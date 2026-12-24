@@ -39,6 +39,12 @@ export class Run {
     this.seconds += dt; this.idle += dt; this.since += dt
     if (this.left === 0) this.end('expired')
   }
+  /** The clock of a hunt that is run elsewhere: it goes on by itself, and never decides that time is up. */
+  follow(seconds: number) {
+    if (!this.live) return
+    const dt = Math.max(0, seconds)
+    this.idle += dt; this.seconds = Math.min(this.seconds + dt, this.rules.window === null ? Infinity : this.rules.window - 0.01)
+  }
   answer(answer: string): Verdict {
     if (!this.live) return 'closed'
     if (this.found.has(answer)) return 'again'

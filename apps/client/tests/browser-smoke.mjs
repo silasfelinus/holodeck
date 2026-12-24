@@ -5,9 +5,11 @@ import { verifySpaceCouch } from './space-couch-preview.mjs'
 import { hangTheArt } from './city-billboards.mjs'
 import { goByTabletInXR, goTo, layoutOfThePage, press, show, tablet, tabletAway } from './page-tools.mjs'
 import { workTheTabletInXR } from './tablet-hands.mjs'
+import { playWithToys } from './toys.mjs'
 import { downThePlughole, visitTheHouseInXR, walkTheTown } from './city-town.mjs'
 import { useBareHands } from './bare-hands.mjs'
 import { fightInXR, playWizBattle } from './wizbattle.mjs'
+import { huntTogether } from './finders-keepers.mjs'
 import { crossTheTearInXR, walkTheWasteland } from './wasteland.mjs'
 import { packTheCouch, rideTheCouchFlat, rideTheCouchInXR } from './space-couch-room.mjs'
 import { verifyTarot } from './tarot-preview.mjs'
@@ -523,6 +525,7 @@ try {
   const canvas = page.locator('#world')
   const shots = process.env.HOLODECK_SCREENSHOT_DIR
   await layoutOfThePage(page, shots)
+  await playWithToys(page)
   // Stowing the tablet changes the CSS viewport without a window resize.
   // Picking must use a render buffer with the same aspect as the canvas.
   await page.waitForFunction(() => {
@@ -1891,9 +1894,11 @@ try {
   assert.equal(await sourceButton.getAttribute('aria-pressed'), 'false')
   const playingTrack = (other = '') => page.waitForFunction(other => {
     const title = document.querySelector('#media-browser-now-title')?.textContent
-    return title && title !== other && [...document.querySelectorAll('#flat-music audio')].some(audio => !audio.paused && audio.currentTime > .05) ? title : false
+    // One track may still be fading out under the new one, and the new one has no length until it has loaded.
+    const playing = [...document.querySelectorAll('#flat-music audio')].filter(audio => !audio.paused)
+    return title && title !== other && playing.length === 1 && Number.isFinite(playing[0].duration) && playing[0].currentTime > .05 ? title : false
   }, other, { polling: 50 }).then(handle => handle.jsonValue())
-  const finishTrack = () => page.evaluate(() => { for (const audio of document.querySelectorAll('#flat-music audio')) if (!audio.paused) audio.currentTime = audio.duration - .12 })
+  const finishTrack = () => page.evaluate(() => { for (const audio of document.querySelectorAll('#flat-music audio')) if (!audio.paused && Number.isFinite(audio.duration)) audio.currentTime = audio.duration - .12 })
   await shuffleButton.click()
   const firstShuffle = await playingTrack()
   assert.match(firstShuffle, /silence|second.track/i)
@@ -1901,9 +1906,11 @@ try {
   const secondShuffle = await playingTrack(firstShuffle)
   assert.match(secondShuffle, /silence|second.track/i)
   await finishTrack()
-  const thirdShuffle = await playingTrack(secondShuffle)
+  await playingTrack(secondShuffle)
   await autoButton.click()
   assert.equal(await autoButton.getAttribute('aria-pressed'), 'false')
+  // The fixtures are two seconds long: what plays once auto-next is off is the one that has to stay.
+  const thirdShuffle = await page.locator('#media-browser-now-title').textContent()
   await finishTrack()
   await page.waitForFunction(() => document.querySelector('#media-browser-toggle')?.textContent === 'Play' && [...document.querySelectorAll('#flat-music audio')].every(audio => audio.paused))
   assert.equal(await page.locator('#media-browser-now-title').textContent(), thirdShuffle)
@@ -2444,7 +2451,7 @@ try {
       console.log('PASS emulated Quest starts Cube World practice in its room, and walking out pauses it')
     }
     // Last, because sitting down turns the emulator's tracking space to face the TV.
-    if (cycle === 1) { await visitTheHouseInXR(xrPage); await crossTheTearInXR(xrPage); await rideTheCouchInXR(xrPage); await fightInXR(xrPage, page); await goByTabletInXR(xrPage); await workTheTabletInXR(xrPage) }
+    if (cycle === 1) { await visitTheHouseInXR(xrPage); await crossTheTearInXR(xrPage); await rideTheCouchInXR(xrPage); await fightInXR(xrPage, page); await huntTogether(xrPage, page, shots); await goByTabletInXR(xrPage); await workTheTabletInXR(xrPage) }
     // Exercise both app-driven exit and system-driven session termination.
     if (cycle === 0) await xrEnter.evaluate(button => button.click())
     else await xrPage.evaluate(() => window.__holodeckTestSession.end())
