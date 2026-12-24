@@ -23,7 +23,7 @@ export type Brain = {
 /** Seconds to notice, radians a second they can turn, how far their aim wanders, how long they remember, and how much of the time they hold the trigger. */
 const SKILL = {
   easy: { notice: 0.62, turn: 3.4, shake: 0.13, lead: 0.2, remembers: 1.6, trigger: 0.5, dodge: 0.25, pace: 0.8 },
-  normal: { notice: 0.36, turn: 6, shake: 0.068, lead: 0.6, remembers: 3, trigger: 0.72, dodge: 0.55, pace: 0.94 },
+  normal: { notice: 0.49, turn: 5, shake: 0.087, lead: 0.5, remembers: 3, trigger: 0.63, dodge: 0.55, pace: 0.94 },
   hard: { notice: 0.2, turn: 9.5, shake: 0.034, lead: 0.92, remembers: 4.5, trigger: 0.9, dodge: 0.85, pace: 1 },
 } as const
 /** How far off each weapon is at its best. */
