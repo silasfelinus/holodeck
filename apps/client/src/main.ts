@@ -2573,7 +2573,7 @@ export async function start(onFirstFrame: () => void) {
           if (!controller || (side !== 'left' && side !== 'right')) return { press: true, pull: false }
           controller.getWorldPointerRayToRef(pinchRay)
           pinchRay.length = 20
-          if (tablet.owns(pinchRay) || zone === 'finders-keepers' || (zone === 'wasteland' && wasteland.armed)) return { press: true, pull: false }
+          if (tablet.owns(pinchRay) || toys.holds(side) || zone === 'finders-keepers' || (zone === 'wasteland' && wasteland.armed)) return { press: true, pull: false }
           if (zone === 'superfamous' || zone === 'wizbattle') return { press: side !== moves.walk, pull: side === moves.walk }
           const pulls = !!gameHands[side] || comicStand.holding(side) || comicStand.under(pinchRay) || (zone === 'band-stage' && bandRoom.hitsRay(pinchRay))
           const hit = pulls ? null : scene.pickWithRay(pinchRay)
