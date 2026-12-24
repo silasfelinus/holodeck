@@ -37,7 +37,7 @@ export function wardOf(g: Game, bustle: number, tune: boolean): Ward {
 // ---- The scenes. Tempi are relatives, so that one can turn into another without a stumble.
 /** What everybody dances to at the end: the same clock that moves them (game.ts, 8.4 a second). */
 export const DANCE = 60 / (Math.PI / 4.2)
-const c = chord, LOUNGE = [c(0, 'six'), c(9, 'min7'), c(2, 'min7'), c(7, 'dom')], EXAM = [c(2, 'min7'), c(2, 'min9'), c(7, 'dom'), c(7, 'dom'), c(2, 'min7'), c(5, 'maj7'), c(4, 'min7'), c(7, 'sus')], HOME = [c(0, 'five')], WARM = [c(5, 'maj9'), c(4, 'min7'), c(2, 'min9'), c(0, 'maj9')], EDGE = [c(7, 'sus'), c(7, 'dom')], SNEAK = [c(9, 'min'), c(9, 'min'), c(4, 'dom'), c(4, 'dom')], CHASE = [c(9, 'min'), c(9, 'min'), c(2, 'min'), c(4, 'dom'), c(9, 'min'), c(5, 'maj'), c(2, 'min'), c(4, 'dom')], REST = [c(0, 'maj7'), c(5, 'maj7'), c(0, 'six'), c(7, 'sus')], WORKS = [c(0, 'min'), c(0, 'min'), c(1, 'maj7'), c(0, 'min')], TRANCE = [c(0, 'five'), c(0, 'min7'), c(3, 'maj'), c(1, 'maj')], HYMN = [c(0), c(7), c(9, 'min'), c(5), c(0), c(5), c(7, 'sus'), c(7)], POLKA = [c(0), c(5), c(7), c(0), c(9, 'min'), c(5), c(7), c(0)]
+const c = chord, LOUNGE = [c(0, 'six'), c(9, 'min7'), c(2, 'min7'), c(7, 'dom')], EXAM = [c(2, 'min7'), c(2, 'min9'), c(7, 'dom'), c(7, 'dom'), c(2, 'min7'), c(5, 'maj7'), c(4, 'min7'), c(7, 'sus')], HOME = [c(0, 'five')], WARM = [c(5, 'maj9'), c(4, 'min7'), c(2, 'min9'), c(0, 'maj9')], EDGE = [c(7, 'sus'), c(7, 'dom')], SNEAK = [c(9, 'min'), c(9, 'min'), c(4, 'dom'), c(4, 'dom')], CHASE = [c(9, 'min'), c(9, 'min'), c(2, 'min'), c(4, 'dom'), c(9, 'min'), c(5, 'maj'), c(2, 'min'), c(4, 'dom')], BEDTIME = [c(0, 'maj7'), c(5, 'maj7'), c(0, 'six'), c(7, 'sus')], WORKS = [c(0, 'min'), c(0, 'min'), c(1, 'maj7'), c(0, 'min')], TRANCE = [c(0, 'five'), c(0, 'min7'), c(3, 'maj'), c(1, 'maj')], HYMN = [c(0), c(7), c(9, 'min'), c(5), c(0), c(5), c(7, 'sus'), c(7)], POLKA = [c(0), c(5), c(7), c(0), c(9, 'min'), c(5), c(7), c(0)]
 export const SCENES: Record<Act, (w: Ward) => Scene> = {
   orientation: () => ({ name: 'Orientation', tempo: 78, heat: 0.2, chords: LOUNGE, swing: 0.8 }),
   examination: w => ({ name: 'Examination', tempo: 84 + 8 * w.far, heat: 0.38 + 0.14 * w.far, chords: EXAM, swing: 0.5 }),
@@ -48,7 +48,7 @@ export const SCENES: Record<Act, (w: Ward) => Scene> = {
   thief: () => ({ name: 'Stop, thief', tempo: 104, heat: 0.34, chords: SNEAK, scale: HARMONIC, swing: 0.3 }),
   calling: () => ({ name: 'The call', tempo: 80, heat: 0.24, chords: HOME }),
   outbreak: w => ({ name: 'Population explosion', tempo: 126 + 34 * Math.min(1, w.awake.length / 8), heat: 0.55 + 0.45 * Math.min(1, w.awake.length / 11), chords: CHASE, scale: HARMONIC }),
-  lullaby: () => ({ name: 'Hush now', tempo: 72, heat: 0.18, chords: REST }),
+  lullaby: () => ({ name: 'Hush now', tempo: 72, heat: 0.18, chords: BEDTIME }),
   plumbing: w => ({ name: 'Plumbing', tempo: 104, heat: w.power ? 0.45 : 0.34, chords: WORKS }),
   loading: w => ({ name: 'Reprocessing', tempo: 104 + 8 * w.far, heat: 0.45 + 0.2 * w.far, chords: WORKS }),
   blending: w => ({ name: 'The great cycle of life', tempo: 112 + 16 * w.blend, heat: 0.7 + 0.2 * w.blend, chords: TRANCE }),
