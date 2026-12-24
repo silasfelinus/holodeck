@@ -4,6 +4,7 @@ import assert from 'node:assert/strict'
 import { goTo, tabsOf } from './page-tools.mjs'
 import { until } from './city-town.mjs'
 import { TAB_X, tabWidth } from '../src/toolkitState.ts'
+import { playWithToysInXR } from './toys.mjs'
 
 const world = (page, key) => page.evaluate(key => document.querySelector('#world').dataset[key] ?? '', key)
 
@@ -56,7 +57,7 @@ export async function workTheTabletInXR(page) {
   await hands('stick', 'left', 0, 1)
   assert.notEqual(await focus(), '', 'a push of the stick brings out the highlight')
   for (let i = 0; i < 6 && !(await focus()).endsWith(',85,' + wide); i++) await hands('stick', 'left', 0, -1)
-  for (let i = 0; i < 6 && await focus() !== tabKey('powers'); i++) await hands('stick', 'left', -1, 0)
+  for (let i = 0; i < tabs.length && await focus() !== tabKey('powers'); i++) await hands('stick', 'left', -1, 0)
   assert.equal(await focus(), tabKey('powers'), 'the stick reaches the tabs')
   await hands('button', 'left', 'trigger'); await pageOpen('powers')
   await hands('stick', 'left', 1, 0); await hands('button', 'left', 'x-button'); await pageOpen('places')
@@ -127,6 +128,8 @@ export async function workTheTabletInXR(page) {
   await hands('ready'); await hands('button', 'left', 'y-button')
   await until(page, 'coming down once it is away', height => Number(document.querySelector('#world').dataset.superfamousAt.split(',')[1]) < height, hung - 2, 60000)
   await goTo(page, 'hall'); await stands('hub')
+  await hands('frames', 6)
+  await playWithToysInXR(page)
   await page.evaluate(() => { window.__hands.back(); delete window.__hands })
   console.log('PASS over the city the tablet opens in a flying hand, holds an emulated Quest in the air and lets it down once it is away')
 }

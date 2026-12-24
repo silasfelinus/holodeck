@@ -92,6 +92,12 @@ export const groundMaterial = (scene: Scene, span: number) => { const m = made(s
 /** The top of the smog, for eyes above it. */
 export const smogMaterial = (scene: Scene) => { const m = made(scene, 'smog', SMOG_VERTEX, SMOG_FRAGMENT, ['position'], ['now']); m.setFloat('now', 0); return m }
 export const paperMaterial = (scene: Scene, name: string, bright = 1) => { const m = made(scene, name, PAPER_VERTEX, PAPER_FRAGMENT, ['position', 'uv'], ['shift', 'bright'], ['picture']); m.setFloat('bright', bright); return m }
+/** Darkness in the shape of a picture: a shadow on the street. */
+const SHADE_FRAGMENT = /* glsl */ `
+precision highp float;
+varying vec2 vUV; varying float vDeep; varying float vUp; uniform sampler2D picture;
+void main() { gl_FragColor = vec4(0.05, 0.02, 0.1, texture2D(picture, vUV).r * 0.62 * exp(-vDeep * 0.012)); }`
+export const shadeMaterial = (scene: Scene, name: string) => { const m = made(scene, name, PAPER_VERTEX, SHADE_FRAGMENT, ['position', 'uv'], ['shift'], ['picture'], true); m.setVector2('shift', { x: 0, y: 0 } as never); m.backFaceCulling = false; m.disableDepthWrite = true; m.zOffset = -2; return m }
 export const screenMaterial = (scene: Scene) => made(scene, 'screens', SCREEN_VERTEX, SCREEN_FRAGMENT, ['position', 'uv', 'show'], ['now'], ['first', 'second'])
 /** Tongues of fire climbing a panel: uv is metres across and share of its height; the third number is the panel's own height. */
 const FLAME_FRAGMENT = /* glsl */ `

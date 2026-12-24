@@ -20,7 +20,7 @@ export function forTouch(view: PowersView, latest: PowerId): PowersView {
   const { mobility, attack, utility, big } = view.slots
   return { ...view, slots: { mobility: { ...mobility, by: 'The hold button' }, attack: { ...attack, by: 'Tap the picture' }, utility: { ...utility, by: 'Tap the picture' }, big: { ...big, by: 'Its own button' } }, how: `${view.cards.find(card => card.id === latest)?.name ?? ''}: ${TOUCH[latest]}` }
 }
-export type PowerButtonState = { move: Move; big: string; on: boolean }
+export type PowerButtonState = { move: Move; big: string; on: boolean; /** How full it is, 0 to 1: at less than 1 the button says so. */ charge: number }
 export class PowerButtons {
   private down: 'Space' | 'KeyF' | null = null
   private drawn = ''
@@ -45,13 +45,13 @@ export class PowerButtons {
   }
   /** Called while frames are drawn. Away from the city there is nothing to press. */
   update() {
-    const now = this.state(), key = now ? `${now.move}|${now.big}|${now.on}` : ''
+    const now = this.state(), full = now ? Math.floor(now.charge * 100) : 0, key = now ? `${now.move}|${now.big}|${now.on}|${full}` : ''
     if (key === this.drawn) return
     this.drawn = key
     this.go.hidden = this.big.hidden = !now
     if (!now) { if (this.down) this.keys.delete(this.down); this.down = null; return }
     this.go.textContent = 'Hold: ' + MOVE_BUTTON[now.move].label.toLowerCase()
-    this.big.textContent = now.big[0] + now.big.slice(1).toLowerCase()
+    this.big.textContent = now.big[0] + now.big.slice(1).toLowerCase() + (now.on || full >= 100 ? '' : ` ${full}%`)
     this.big.setAttribute('aria-pressed', String(now.on))
   }
 }
