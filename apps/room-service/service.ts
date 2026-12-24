@@ -249,7 +249,7 @@ export function createRoomService(options: Options) {
   const gameSockets = new Set<GameSocket>()
   let gameRequests = 0
   // WizBattle among people (wizbattle/t-008): matches run here, on sockets of their own, each open only to members of the room it was opened in.
-  type WizSocket = { socket: WebSocket; session?: Session; line?: WizLine; alive: boolean; checking: boolean }
+  type WizSocket = { socket: WebSocket; session?: Session; line?: WizLine; heardAt: number; checking: boolean }
   const wizHall = new WizHall(), wizSockets = new Set<WizSocket>()
   let wizClock: NodeJS.Timeout | undefined, wizAt = 0
   /** The matches' clock runs only while there are any. */
@@ -1714,15 +1714,16 @@ export function createRoomService(options: Options) {
   // The first message signs in: { type: 'enter', rules, room, key, bearer }. 4403 says that the sign-in is no good or the room is closed to it,
   // 4409 that the page plays by other rules than this service and has to be loaded again. After that, only WizBattle's own messages.
   bwss.on('connection', (socket: WebSocket) => {
-    const record: WizSocket = { socket, alive: true, checking: false }
+    const record: WizSocket = { socket, heardAt: Date.now(), checking: false }
     wizSockets.add(record)
     let joining = false
     const joinTimeout = setTimeout(() => { if (!record.line) socket.close(1008, 'Join required') }, 12_000)
-    socket.on('pong', () => { record.alive = true })
+    socket.on('pong', () => { record.heardAt = Date.now() })
     socket.on('error', () => socket.terminate())
     socket.on('close', () => { clearTimeout(joinTimeout); wizSockets.delete(record); if (record.line) wizHall.leave(record.line) })
     socket.on('message', async (raw, binary) => {
       if (binary) { socket.close(1008, 'Invalid'); return }
+      record.heardAt = Date.now()
       try {
         if (record.line) { wizHall.receive(record.line, raw.toString()); wizTick(); return }
         if (joining) throw Error('Not joined')
@@ -2091,8 +2092,8 @@ export function createRoomService(options: Options) {
     // Contestants are checked like anybody in the room: a refusal ends it at once, silence from Kind Robots only after a while.
     for (const record of wizSockets) {
       if (record.socket.readyState !== WebSocket.OPEN) continue
-      if (!record.alive) { record.socket.terminate(); continue }
-      record.alive = false
+      // A headset that draws a new arena for the first time may say nothing for some seconds: that is not a line that dropped.
+      if (Date.now() - record.heardAt > Math.max(10_000, heartbeatMs * 1.5)) { record.socket.terminate(); continue }
       record.socket.ping()
       const { session, line } = record
       if (!session || !line || record.checking) continue
