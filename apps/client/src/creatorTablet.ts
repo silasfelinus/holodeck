@@ -893,6 +893,13 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       // Keep position attached to the actual controller but orient the display
       // to the viewer, not the controller's often edge-on grip axis.
       controller.grip.computeWorldMatrix(true).decompose(undefined, gripRotation)
+      // A bare hand is turned every way and grips nothing: over it, a little toward the eyes, the tablet stays in reach of the other's finger.
+      if (controller.inputSource.hand) {
+        xr.baseExperience.camera.globalPosition.subtractToRef(controller.grip.getAbsolutePosition(), gripPoint).normalize().scaleInPlace(0.05)
+        gripPoint.y += GRIP_PLACEMENTS[state.gripPlacement][1]
+        controller.grip.getWorldMatrix().invertToRef(tabletInverse)
+        Vector3.TransformNormalToRef(gripPoint, tabletInverse, root.position)
+      }
       root.computeWorldMatrix(true)
       xr.baseExperience.camera.globalPosition.subtractToRef(root.getAbsolutePosition(), forward)
       if (forward.lengthSquared() > 0.001 && Math.abs(forward.normalize().y) < 0.98) {
