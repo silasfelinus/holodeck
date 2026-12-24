@@ -18,7 +18,7 @@ import type { IdentityAdapter } from '../kr-adapter/index.ts'
 import { arrPoster, arrUrl, listArr } from './arr.ts'
 import { libraryCategory, isCategory } from './category.ts'
 import type { CategoryId } from './category.ts'
-import { Gallery } from './gallery.ts'
+import { Gallery, readComicName } from './gallery.ts'
 import type { ComicMetadata, GalleryArt, GalleryTile } from './gallery.ts'
 import { comicFormat, documentFormats, inspectDocument } from './documents.ts'
 import type { DocumentInfo } from './documents.ts'
@@ -649,7 +649,7 @@ export class PrivateMediaCatalog {
     return image
   }
 
-  #id(root: Root, type: 'item' | 'folder' | 'subtitle' | 'page', relativePath: string) {
+  #id(root: Root, type: 'item' | 'folder' | 'subtitle' | 'page' | 'volume', relativePath: string) {
     return createHmac('sha256', this.#key)
       .update(JSON.stringify([root.id, type, relativePath])).digest('hex')
   }
@@ -1085,25 +1085,40 @@ export class PrivateMediaCatalog {
   }
 
   /** One comic this person may open. */
-  async comic(bearer: string, libraryId: string, itemId: string): Promise<{ libraryId: string; item: Item }> {
+  /**
+   * The series a comic belongs to: Kapowarr's own volume, which stays the same
+   * when its files are renamed, or else what the folder and file name say.
+   */
+  #volumes = new WeakMap<Indexed, string>()
+  #volume(root: Root, row: Indexed) {
+    const held = this.#volumes.get(row)
+    if (held) return held
+    const { comic, name } = row.item, read = comic ? undefined : readComicName(name)
+    const says = comic ? (row.cover !== undefined ? ['kapowarr', row.cover] : [row.directory, comic.series])
+      : [row.directory, read!.series.toLowerCase(), read!.issue === undefined ? '' : read!.volume ?? '']
+    const id = this.#id(root, 'volume', JSON.stringify(says))
+    this.#volumes.set(row, id)
+    return id
+  }
+  async comic(bearer: string, libraryId: string, itemId: string): Promise<{ libraryId: string; volume: string; item: Item }> {
     const root = await this.#root(bearer, libraryId)
     if (!opaqueId(itemId)) forbidden()
     const row = (await this.#scan(root)).byId.get(itemId)
     await this.#root(bearer, libraryId)
     if (!row || row.hidden || !this.#comic(root, row)) forbidden()
-    return { libraryId, item: row.item }
+    return { libraryId, volume: this.#volume(root, row), item: row.item }
   }
   /** Every comic this person may open. A library still being indexed is left out rather than waited for. */
-  async comics(bearer: string, actorId: number, includeMature: boolean): Promise<{ libraryId: string; item: Item }[]> {
+  async comics(bearer: string, actorId: number, includeMature: boolean): Promise<{ libraryId: string; volume: string; item: Item }[]> {
     const actor = await this.#principal(bearer)
     if (actor.id !== actorId) forbidden()
-    const found: { libraryId: string; item: Item }[] = []
+    const found: { libraryId: string; volume: string; item: Item }[] = []
     for (const root of this.#roots) {
       if (!root.kinds.includes('document') || (!includeMature && matureLibrary(root)) || !await this.#allowed(bearer, root, actor)) continue
       const catalog = await this.#scan(root).catch(error => { if (error instanceof MediaAccessError) throw error; return undefined })
       if (!catalog) continue
       await this.#root(bearer, root.id, actorId)
-      for (const row of catalog.byId.values()) if (!row.hidden && this.#comic(root, row)) found.push({ libraryId: root.id, item: row.item })
+      for (const row of catalog.byId.values()) if (!row.hidden && this.#comic(root, row)) found.push({ libraryId: root.id, volume: this.#volume(root, row), item: row.item })
     }
     return found
   }
