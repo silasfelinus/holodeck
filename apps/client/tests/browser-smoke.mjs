@@ -524,10 +524,10 @@ try {
     URL.revokeObjectURL(window.testTone.url); delete window.testTone
   })
   await page.waitForFunction(() => document.querySelector('#world')?.dataset.skyListening === 'none')
-  await tablet(page, true); await musicEffects(page); await tablet(page, false)
   const canvas = page.locator('#world')
   const shots = process.env.HOLODECK_SCREENSHOT_DIR
   await layoutOfThePage(page, shots)
+  await tablet(page, true); await musicEffects(page); await tablet(page, false)
   await playWithToys(page)
   // Stowing the tablet changes the CSS viewport without a window resize.
   // Picking must use a render buffer with the same aspect as the canvas.
