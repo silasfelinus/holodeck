@@ -43,7 +43,7 @@ beyond 20 m, plain shapes of the same size stand in.
 | --- | --- |
 | Seashell console, middle of the hall | Is the [music player](music-player.md) ([in a world](world-player.md)): its three crystals are back, play and on, the cover lies in its hollow, and the rest rises over it as a sheet of light for whoever is within 3 m, sits on the steps or presses the shell |
 | Giant clam | Opens on its pearl, and shuts |
-| Conch | Calls; the pillar of A answers |
+| Conch | Calls; the pillar of A answers, and whatever is [rare here](abyssal-wonders.md) is sure to come at the next moment in the music that suits it |
 | Singing coral | Five tubes, a pentatonic run. Each lights the pillar of its note |
 | Drowned bell | Swings and rings |
 | Pearl lantern | Comes along at one's side, and lights what is near. Again, and it stays there |
