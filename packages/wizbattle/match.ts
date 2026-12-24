@@ -424,7 +424,7 @@ export class Match {
     const { state } = this, build = this.build(f), hard = Math.min(9, speed - FLOP.from)
     if (state.phase !== 'live') return
     f.flopAt = state.tick + secs(FLOP.every)
-    this.explode(plus(f.at, [0, 0.3, 0]), (2.3 + 0.24 * hard) * (0.6 + 0.4 * f.size) * (build.combos.includes('kaiju-landing') ? 2 : 1) * build.blast, (22 + 4 * hard) * (0.7 + 0.3 * build.flop) * (0.5 + 0.5 * f.size), f.id, 'flop', [f.id], 0, 0)
+    this.explode(plus(f.at, [0, 0.3, 0]), (2.9 + 0.28 * hard) * (0.6 + 0.4 * f.size) * (build.combos.includes('kaiju-landing') ? 2 : 1) * build.blast, (32 + 5 * hard) * (0.7 + 0.3 * build.flop) * (0.5 + 0.5 * f.size), f.id, 'flop', [f.id], 0, 0)
   }
   /** The big ones tread on the small ones. */
   private tread() {

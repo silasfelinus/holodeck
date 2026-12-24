@@ -267,7 +267,7 @@ test('the bigger powers do what their cards say', () => {
   const pulled = run(hole.match, HZ * 3, tick => new Map([[hole.a.id, { ...shootSouth({ fire: tick < 1 }), aim: [0, -0.18, -0.98] as [number, number, number] }]]))
   assert.equal(pulled.filter(e => e.type === 'hole').length, 1); assert.equal(booms(pulled, 'hole'), 1); assert.equal(hole.match.state.holes.length, 0)
   const flop = duel(['belly-flop']); flop.b.at = [2, 0, 12]
-  assert.equal(booms(run(flop.match, HZ, tick => new Map([[flop.a.id, { ...still(), jump: tick < 2 }]])), 'flop'), 1); assert.ok(flop.b.health < 100 && flop.a.health === 100)
+  assert.equal(booms(run(flop.match, HZ, tick => new Map([[flop.a.id, { ...still(), jump: tick < 2 }]])), 'flop'), 1); assert.ok(flop.b.health < 100 && flop.a.health === 125)
   // Shots swell on the way, and a wrecking ball at every wall.
   const snow = duel(['snowballer', 'rubber-riot']), size: number[] = []
   for (let i = 0; i < 80; i++) { snow.match.step(new Map([[snow.a.id, { ...still(0), aim: [0.6, 0, 0.8] as [number, number, number], muzzle: [0, 1.3, 0] as [number, number, number], fire: i < 1 }]])); const [s] = snow.match.state.shots; if (s) size.push(s.size) }

@@ -90,7 +90,7 @@ export function think(match: Match, me: Fighter, brain: Brain): Input {
     const y = prey.at[1] + (weapon.blast ? 0.6 : 1.05) * prey.size - me.at[1] - 1.35 * me.size + (me.weapon === 'bowl' ? 0 : drop)
     wantYaw = Math.atan2(x, z) + brain.offYaw
     wantPitch = Math.atan2(y, Math.hypot(x, z)) + brain.offPitch
-    const best = RANGE[me.weapon], along = far > best + 2 ? 1 : far < best - 2.5 ? -0.8 : 0
+    const best = build.flop ? Math.min(5, RANGE[me.weapon]) : RANGE[me.weapon], along = far > best + 2 ? 1 : far < best - 2.5 ? -0.8 : 0
     if (tick >= brain.strafeUntil) { brain.strafe = roll(d) < 0.5 ? -1 : 1; brain.strafeUntil = tick + Math.round(between(d, 0.35, 1.1) * HZ) }
     const fx = dx / (far || 1), fz = dz / (far || 1)
     input.move = [(fx * along + fz * brain.strafe * 0.85) * skill.pace, (fz * along - fx * brain.strafe * 0.85) * skill.pace]
@@ -98,7 +98,7 @@ export function think(match: Match, me: Fighter, brain: Brain): Input {
     input.fire = ready && on && (Math.floor(tick / 18) * 7 + me.id * 3) % 10 < skill.trigger * 10
     if (ready && far < 15) input.deploy = roll(d) < 0.02
     if (tick - me.hurtAt < 6 && roll(d) < skill.dodge * 0.12) input.dash = true
-    if (roll(d) < skill.dodge * (build.flop && far < 4.5 ? 0.09 : 0.012)) input.jump = true
+    if (roll(d) < skill.dodge * (build.flop && far < 6 ? 0.09 : 0.012)) input.jump = true
     // Another weapon, if this is the wrong distance for the one in hand.
     if (build.weapons.length > 1 && tick >= brain.weaponAt) {
       brain.weaponAt = tick + 2 * HZ

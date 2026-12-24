@@ -117,7 +117,7 @@ export const MUTATIONS: readonly Mutation[] = [
   { id: 'tiny-terror', name: 'Tiny Terror', family: 'body', line: 'Knee-high, very fast, and nearly impossible to hit.', most: 2, odds: 1.7, not: ['gigantigoo'], grow: b => { b.scale -= 0.3; b.health -= 18; b.pace += 0.18; b.dash -= 0.2; b.size += 0.5 } },
   { id: 'growth-spurt', name: 'Growth Spurt', family: 'body', line: 'Every hit you land makes you bigger and tougher, all round long.', most: 2, odds: 1.4, grow: b => { b.spurt += 0.0045 } },
   { id: 'nesting-doll', name: 'Nesting Doll', family: 'body', line: 'Go down and you are not out: a smaller you climbs out, once a round.', most: 1, odds: 1.3, grow: b => { b.dolls++ } },
-  { id: 'belly-flop', name: 'Belly Flop', family: 'body', line: 'Come down from a jump and the floor goes off. Higher is worse.', most: 2, odds: 1.3, grow: b => { b.flop++ } },
+  { id: 'belly-flop', name: 'Belly Flop', family: 'body', line: 'A bigger belly. Land on it and the floor goes off. Higher is worse.', most: 2, odds: 1.3, grow: b => { b.flop++; b.health += 25 } },
   { id: 'thick-skin', name: 'Thick Skin', family: 'body', line: 'Plates that soak up a beating and grow back.', most: 3, grow: b => { b.plates += 30 } },
   { id: 'frog-legs', name: 'Frog Legs', family: 'body', line: 'One more jump, in the air, and all of them higher. Quicker too.', most: 2, grow: b => { b.jumps++; b.pace += 0.1 } },
   { id: 'phase-jelly', name: 'Phase Jelly', family: 'body', line: 'Nothing touches you while you dash, and you dash much more.', most: 2, grow: b => { b.phase = 1; b.dash -= 0.27 } },
