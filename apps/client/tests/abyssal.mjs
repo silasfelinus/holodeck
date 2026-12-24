@@ -8,6 +8,7 @@ import { chimes } from '../../../packages/abyssal/shapes.ts'
 import { SLUICE } from '../../../packages/superfamous/sluice.ts'
 import { ABYSS_SPACE } from '../src/spaceLayout.ts'
 import { click, stepInto, until } from './city-town.mjs'
+import { screenByTablet, screenInXR } from './theatre.mjs'
 
 const world = (page, key) => page.evaluate(key => document.querySelector('#world').dataset[key] ?? '', key)
 const isIn = (page, zone) => until(page, 'zone ' + zone, zone => document.querySelector('#world').dataset.zone === zone, zone)
@@ -16,7 +17,7 @@ const hold = async (page, key, then) => { await page.keyboard.down(key); try { a
 /** How far up they look from where they are put down. */
 const PITCH = y => Math.atan2(ARRIVAL.look[1] - y, ARRIVAL.look[2] - ARRIVAL.feet[2])
 const pressed = (page, id) => until(page, 'the ' + id, id => (document.querySelector('#world').dataset.abyssalPiece ?? '').startsWith(id + ':'), id)
-async function down(page) {
+export async function down(page) {
   await goTo(page, 'abyssal'); await isIn(page, 'abyssal')
   await until(page, 'the sanctuary', () => { const { abyssal, abyssalAt } = document.querySelector('#world').dataset; return abyssal === 'built' && !!abyssalAt }, undefined, 120000)
   await until(page, 'the way in', ([x, z]) => { const at = document.querySelector('#world').dataset.abyssalAt.split(',').map(Number); return Math.hypot(at[0] - x, at[2] - z) < 1.5 && at[1] < 2.6 }, [ARRIVAL.feet[0], ARRIVAL.feet[2]])
@@ -52,6 +53,7 @@ export async function swimTheSanctuary(page, shots) {
   assert.equal((await look()).running, false, 'nothing plays by itself')
   if (shots) await page.screenshot({ path: shots + '/holodeck-abyssal-console.png' })
   await down(page)
+  await screenByTablet(page, shots); await down(page)
   // Backwards out of the ring: they are in the city, and the water is where it was.
   await stepInto(page, 's', 'superfamous'); await isIn(page, 'superfamous')
   await bySluice(page)
@@ -90,8 +92,9 @@ export async function swimInXR(page) {
   await page.evaluate(() => { const { position, controllers: { right } } = window.__holodeckTestDevice, [x, y, z] = window.__reach; right.position.set(position.x + x, y, position.z - z + 0.05) })
   await pressed(page, 'chimes')
   await page.evaluate(() => { const [x, y, z] = window.__swimHand; window.__holodeckTestDevice.controllers.right.position.set(x, y, z) })
+  await screenInXR(page, await at(page)); await down(page); await page.waitForTimeout(600)
   // Out through the ring, a step at a time, and in again.
-  await move(0, GATE.at[2] - pz + 1); await until(page, 'the ring', z => { const at = document.querySelector('#world').dataset.abyssalAt.split(',').map(Number); return at[2] < z + 1.6 }, GATE.at[2]); await settle(page, 4)
+  await move(0, GATE.at[2] - (await at(page))[2] + 1); await until(page, 'the ring', z => { const at = document.querySelector('#world').dataset.abyssalAt.split(',').map(Number); return at[2] < z + 1.6 }, GATE.at[2]); await settle(page, 4)
   await move(0, -1.5); await isIn(page, 'superfamous')
   await until(page, 'the city', () => document.querySelector('#world').dataset.superfamous === 'built', undefined, 120000)
   await bySluice(page); await settle(page, 4)

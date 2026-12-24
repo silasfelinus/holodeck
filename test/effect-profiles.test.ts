@@ -5,7 +5,7 @@ import { mkdtemp, rm, symlink, mkdir, readdir } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
-  CONTROLS, DEFAULT_SETTINGS, EFFECT_WORLDS, EffectRack, FULL_PROFILE, GLOWING_TRIM, MAX_SAVED_PROFILES, PALETTE_CHOICES, PITCH_HUES, PRESETS, PRESET_IDS, RAINBOW, ROOMS, SILENCE,
+  ABYSSAL, CONTROLS, DEFAULT_SETTINGS, EFFECT_WORLDS, EffectRack, FULL_PROFILE, GLOWING_TRIM, MAX_SAVED_PROFILES, PALETTE_CHOICES, PITCH_HUES, PRESETS, PRESET_IDS, RAINBOW, ROOMS, SILENCE,
   controlsOf, defineEffect, djsFor, offersPreset, paceOf, paletteFor, parseSettings, parseShelf, presetOf, profileName, resolveSettings, withPreset, worldAt, worldHue,
 } from '../packages/resonance/index.ts'
 import type { EffectSettings, EffectWorld, ProfileShelf, Resonance } from '../packages/resonance/index.ts'
@@ -25,15 +25,15 @@ test('four presets, told apart, with the design\'s own numbers for listening', (
   assert.equal(PRESETS.sandbox.look.music, false, 'the sandbox needs no music')
   assert.ok(PRESETS.ambient.look.intensity < PRESETS.immersive.look.intensity && PRESETS.immersive.look.intensity < PRESETS.rave.look.intensity)
   // What is a person's own stays theirs, reduced flashing above all.
-  const mine: EffectSettings = { ...DEFAULT_SETTINGS, soft: true, screen: true, locomotion: 'still' }
-  for (const id of PRESET_IDS) { const next = withPreset(mine, id); assert.deepEqual([next.soft, next.screen, next.locomotion], [true, true, 'still']); assert.equal(presetOf(next), id) }
+  const mine: EffectSettings = { ...DEFAULT_SETTINGS, soft: true, screen: true, screenShape: 'three', screenDark: 1, locomotion: 'still' }
+  for (const id of PRESET_IDS) { const next = withPreset(mine, id); assert.deepEqual([next.soft, next.screen, next.screenShape, next.screenDark, next.locomotion], [true, true, 'three', 1, 'still']); assert.equal(presetOf(next), id) }
   assert.equal(presetOf({ ...withPreset(DEFAULT_SETTINGS, 'rave'), bass: 0.5 }), null)
 })
 
 test('settings are checked, and older ones open in newer worlds', () => {
   assert.deepEqual(parseSettings({}), DEFAULT_SETTINGS)
   assert.deepEqual(parseSettings({ intensity: null, bass: 0.333, later: 1 }), { ...DEFAULT_SETTINGS, bass: 0.33 })
-  for (const bad of [null, [], { bass: 1.2 }, { bass: '1' }, { bass: NaN }, { palette: 'url(x)' }, { soft: 1 }, { djs: 'dj' }, { intensity: -1 }]) assert.throws(() => parseSettings(bad))
+  for (const bad of [null, [], { bass: 1.2 }, { bass: '1' }, { bass: NaN }, { palette: 'url(x)' }, { soft: 1 }, { djs: 'dj' }, { intensity: -1 }, { screenShape: 'cube' }, { screenSize: 2 }, { screenSpot: '../hall' }, { screenSpot: 'here:abyssal:1,2,3' }, { screenAfter: 'loop' }]) assert.throws(() => parseSettings(bad))
   assert.equal(profileName('  Late   night '), 'Late night')
   for (const bad of ['', '   ', '<b>', 'x'.repeat(49), 4]) assert.throws(() => profileName(bad))
   const shelf = { version: 1, revision: 2, current: { rooms: DEFAULT_SETTINGS }, saved: [{ id: 'aaaaaaaa', name: 'One', settings: DEFAULT_SETTINGS }] }
@@ -210,14 +210,14 @@ function listening() {
   const s = { label: '', following: true, inRoom: false, enabled: true, reduced: 'auto' as const, canSave: false, status: '', reacting: true, followMusic: true, followVideo: false, offsetMs: 0, listening: '' }
   return { s, snapshot: () => s, activate: (a: SkyTabletAction) => { if (a === 'sky-follow-music') s.followMusic = !s.followMusic; if (a === 'sky-follow-video') s.followVideo = !s.followVideo; if (a === 'sky-offset-up') s.offsetMs += 10 } }
 }
-test('two tablet pages hold every control, with nothing on top of anything else', async () => {
+test('the tablet\'s pages hold every control, with nothing on top of anything else', async () => {
   const { ask } = service(), p = new EffectProfiles(memory(), { fetch: ask }), heard = listening(), tablet = new EffectsTablet(p, heard)
   p.connect('https://ferngrotto', '1'); await settle(p)
   for (let i = 0; i < 9; i++) await p.saveAs('Set ' + i)
-  for (const world of [ROOMS, SEA]) {
+  for (const world of [ROOMS, SEA, ABYSSAL]) {
     p.enter(world)
     const shown: string[] = []
-    for (const page of ['effects', 'effects-saved'] as const) {
+    for (const page of ['effects', ...world.screens ? ['effects-screen' as const] : [], 'effects-saved'] as const) {
       const { buttons, bars } = tablet.view(page), all = [...buttons, ...bars]
       for (const [i, a] of all.entries()) {
         assert.ok(a.x >= 32 && a.x + a.width <= 736 && a.y >= 156 && a.y + a.height <= 504, page + ' ' + a.id + ' is on the page')

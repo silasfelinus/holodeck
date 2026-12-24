@@ -8,7 +8,7 @@ saved under a name. Each music world has one current set for each person.
 | Presets, settings, worlds and checks. Pure, tested in node | `packages/resonance/profiles.ts` |
 | The account's file on the room service (`/account/effect-profiles`) | `packages/resonance/profile-store.ts` |
 | Current settings, undo, saving, two devices at once | `apps/client/src/effectProfiles.ts` |
-| Two tablet pages | `apps/client/src/effectsTablet.ts` |
+| Tablet pages | `apps/client/src/effectsTablet.ts` |
 | The same on the page, with sliders and typed names | `apps/client/src/effectsPanel.ts` |
 
 ## Where it is
@@ -27,7 +27,7 @@ saved under a name. Each music world has one current set for each person.
 | Full psychedelic rave | 100% | 100% | 90% | 100% | 100% | 90% | 100% | rainbow | both |
 | Motion sandbox | 80% | 80% | 100% | 80% | 40% | 30% | 100% | rainbow | nobody, and no reaction to sound |
 
-A preset leaves three things as they are: getting about, the theatre screen and reduced flashing. Movement
+A preset leaves three things as they are: getting about, the theatre screen, however it hangs, and reduced flashing. Movement
 50% is a world's own pace, 100% twice that. Somebody who has chosen nothing gets Immersive listening, as strong
 as the room or the world is set to; **Reset** goes back there.
 
@@ -48,7 +48,8 @@ The world's effects read the rest from their frame:
 - `paceOf(profile.settings, reduced)`: how fast things move by themselves, 1 being the world's own pace.
 - `paletteFor(profile.settings, OWN_PALETTE)`: the world's palette, or the one chosen over it.
 - `djsFor(profile.settings, mature)`: who stands at the desk. Sabrina only for accounts that allow mature content.
-- `profile.settings.screen`, `.locomotion`.
+- `profile.settings.screen`: see [theatre screens](theatre-screens.md), which a world gets with `screens` in its entry.
+- `profile.settings.locomotion`.
 
 Intensity and bass response are already in every channel. The room service needs no change for a new world.
 

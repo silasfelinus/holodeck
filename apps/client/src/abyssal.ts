@@ -25,6 +25,7 @@ import { SHELL } from './abyssConsole'
 import { AbyssGate } from './abyssGate'
 import { RECIPES, fetchPieces } from './abyssModels'
 import type { Standing } from './abyssModels'
+import type { ShowLight } from './theatreLight'
 import { AbyssPaint } from './abyssShaders'
 import { AbyssSound } from './abyssSound'
 import { ABYSS_SPACE } from './spaceLayout'
@@ -344,6 +345,9 @@ export class AbyssalSymphony {
       this.inHand[side] = on
     }
   }
+
+  /** A theatre screen hangs here, or none does (theatre.ts). */
+  show(light: ShowLight) { if (this.built) this.paint.show(light) }
 
   /** Puts this world's effects on the rack, or takes them off again. */
   listen(rack: EffectRack, on: boolean) {

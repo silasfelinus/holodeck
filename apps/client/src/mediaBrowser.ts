@@ -302,6 +302,11 @@ export class MediaBrowser {
     this.shuffle.addEventListener('click', () => { void this.shufflePlay() })
     this.shuffleSource.addEventListener('click', () => this.toggleShuffleSource())
     this.shuffleContinue.addEventListener('click', () => this.toggleShuffleContinue())
+    panel.onPrivateFilmEnd((library, item, seconds) => {
+      if (!this.followsFilm(seconds)) return false
+      void this.playAfter(library, item)
+      return true
+    })
     panel.onPrivateAudioEnd(() => this.book.ended())
     this.setAvailable(false)
   }
@@ -1450,7 +1455,7 @@ export class MediaBrowser {
       duration: timed ? position.duration : 0 }
   }
 
-  private async play(library: string, kind: 'image' | 'video', item: string, name: string, siblings: string[] | (() => Promise<string[]>), resume = true) {
+  private async play(library: string, kind: 'image' | 'video', item: string, name: string, siblings: string[] | (() => Promise<string[]>), resume = true, follows = false) {
     if (!this.maturity.allows(library)) return
     const play = ++this.playEpoch
     if (!this.panel.canBrowse() && !this.panel.privateNow()) { this.say('Leave the shared room session first, then choose again.'); return }
@@ -1471,7 +1476,23 @@ export class MediaBrowser {
     if (!opened) { this.say('Could not open that one. It may need conversion or your access changed.'); return }
     if (kind !== 'image') this.panel.activate('play')
     this.renderNow()
-    this.close()
+    // Somebody may be looking for the next one while this one starts by itself.
+    if (!follows) this.close()
+  }
+
+  /** Whether something follows a film of so many seconds that has ended, and which of its folder's then: a theatre screen's own rule (theatre.ts). */
+  followsFilm: (seconds: number) => boolean = () => false
+  filmAfter: (library: string, ids: readonly string[], ended: string) => string | null = () => null
+  private async playAfter(library: string, item: string) {
+    const play = this.playEpoch
+    try {
+      const data = await this.get('/media/libraries/' + library + '/items/' + item + '/neighbours?show=video', AbortSignal.timeout(8000))
+      const ids = Array.isArray(data.ids) ? data.ids.filter((id: unknown): id is string => typeof id === 'string' && opaque.test(id)) : [], next = this.filmAfter(library, ids, item)
+      // Something else was chosen, or this one was closed, while the folder was read.
+      if (!next || play !== this.playEpoch || this.panel.privateNow()?.item !== item) return
+      const name = Array.isArray(data.names) ? data.names[data.ids.indexOf(next)] : undefined
+      await this.play(library, 'video', next, typeof name === 'string' ? name.slice(0, 300) : 'Music video', [next], false, true)
+    } catch { /* the last one stays on its last picture */ }
   }
 
   private transport(action: 'previous' | 'next' | 'toggle') {

@@ -57,7 +57,8 @@ drawn already and add no drawing. In silence a slow light goes round the pillars
 trails, are t-010. The sounds of the sea and of the pieces are made in the page (`abyssSound.ts`), and the sea all but
 stops when music plays.
 
-[Effect profiles](effect-profiles.md) steer it: bass, particles, creatures, movement and colors.
+[Effect profiles](effect-profiles.md) steer it: bass, particles, creatures, movement and colors. A
+[theatre screen](theatre-screens.md) can hang in the hall, over the deep or by the temple.
 
 ## What it may cost
 

@@ -5,6 +5,7 @@
 import type { Resonance, ResonanceEvent } from './engine.ts'
 import { MAX_BRIGHTNESS_SWING } from './flash.ts'
 import { PRESETS } from './profiles.ts'
+import { DEFAULT_SCREENS } from './screenSettings.ts'
 import type { ResolvedSettings } from './profiles.ts'
 import { ease, unit } from './spectrum.ts'
 
@@ -54,7 +55,7 @@ export type EffectProfile = {
   settings: ResolvedSettings
 }
 export const FULL_PROFILE: EffectProfile = { reacting: true, strength: 1, bass: 1,
-  settings: { ...PRESETS.rave.look, palette: 'world', locomotion: 'world', screen: false, soft: false } }
+  settings: { ...PRESETS.rave.look, palette: 'world', locomotion: 'world', screen: false, soft: false, ...DEFAULT_SCREENS } }
 
 /** What reduced flashing takes out of the sound: what comes with a beat, a strike or a drop. */
 const SHARP_SIGNALS = ['beat', 'hitLow', 'hitMid', 'hitHigh', 'surge'] as const

@@ -5,6 +5,9 @@
 // effect rack hands them to every effect. Nothing here can lift the flash limit.
 import { RAINBOW } from './color.ts'
 import type { Palette } from './color.ts'
+import { ABYSS_SCREENS } from '../abyssal/screens.ts'
+import { DEFAULT_SCREENS, SCREEN_AFTERS, SCREEN_SHAPES, isScreenSpot } from './screenSettings.ts'
+import type { ScreenSettings, WorldScreens } from './screenSettings.ts'
 
 export const LOCOMOTIONS = ['world', 'still', 'walk', 'drift'] as const
 export type Locomotion = typeof LOCOMOTIONS[number]
@@ -14,7 +17,7 @@ export const PALETTE_CHOICES = ['world', 'rainbow', 'ember', 'forest', 'ocean', 
 export type PaletteChoice = typeof PALETTE_CHOICES[number]
 
 /** Amounts are 0 to 1. */
-export type EffectSettings = {
+export type EffectSettings = ScreenSettings & {
   /** Whether sound moves anything, and how strongly everything shows; null leaves either to the place. */
   music: boolean | null
   intensity: number | null
@@ -37,12 +40,12 @@ export type EffectSettings = {
 /** The settings with nothing left open, as an effect meets them. */
 export type ResolvedSettings = EffectSettings & { music: boolean; intensity: number }
 
-const AMOUNTS = ['bass', 'motion', 'particles', 'creatures', 'movement', 'dance'] as const
+const AMOUNTS = ['bass', 'motion', 'particles', 'creatures', 'movement', 'dance', 'screenSize', 'screenDark'] as const
 const unit = (value: number) => Math.max(0, Math.min(1, value))
 const hundredth = (value: number) => Math.round(unit(value) * 100) / 100
 
 /** The parts a preset sets. How somebody moves about, a screen and reduced flashing are theirs, and stay as they are. */
-export type PresetLook = Omit<ResolvedSettings, 'locomotion' | 'screen' | 'soft'>
+export type PresetLook = Omit<ResolvedSettings, 'locomotion' | 'screen' | 'soft' | keyof ScreenSettings>
 export const PRESET_IDS = ['ambient', 'immersive', 'rave', 'sandbox'] as const
 export type PresetId = typeof PRESET_IDS[number]
 export const PRESETS: Readonly<Record<PresetId, { label: string; short: string; look: PresetLook }>> = {
@@ -57,7 +60,7 @@ export const PRESETS: Readonly<Record<PresetId, { label: string; short: string; 
     music: false, intensity: 0.8, bass: 0.8, motion: 1, particles: 0.8, creatures: 0.4, movement: 0.3, dance: 1, palette: 'rainbow', djs: 'none' } },
 }
 /** Where everybody begins: immersive listening, as strong as the place is set to. */
-export const DEFAULT_SETTINGS: EffectSettings = { ...PRESETS.immersive.look, music: null, intensity: null, locomotion: 'world', screen: false, soft: false }
+export const DEFAULT_SETTINGS: EffectSettings = { ...PRESETS.immersive.look, music: null, intensity: null, locomotion: 'world', screen: false, soft: false, ...DEFAULT_SCREENS }
 
 export function withPreset(settings: EffectSettings, id: PresetId): EffectSettings { return { ...settings, ...PRESETS[id].look } }
 export function sameSettings(a: EffectSettings, b: EffectSettings) {
@@ -77,7 +80,7 @@ export const CONTROL_LABELS: Readonly<Record<Control, string>> = {
 export const CONTROLS = Object.keys(CONTROL_LABELS) as Control[]
 export const AMOUNT_CONTROLS = ['intensity', ...AMOUNTS] as const
 export type AmountControl = typeof AMOUNT_CONTROLS[number]
-export const isAmount = (control: Control): control is AmountControl => (AMOUNT_CONTROLS as readonly string[]).includes(control)
+export const isAmount = (control: Control | keyof ScreenSettings): control is AmountControl => (AMOUNT_CONTROLS as readonly string[]).includes(control)
 export const PALETTE_LABELS: Readonly<Record<PaletteChoice, string>> = { world: 'Its own', rainbow: 'Rainbow', ember: 'Ember', forest: 'Forest', ocean: 'Ocean', violet: 'Violet' }
 export const DJ_LABELS: Readonly<Record<DjChoice, string>> = { both: 'Serendipity & Sabrina', serendipity: 'Serendipity', sabrina: 'Sabrina', none: 'Nobody' }
 export const LOCOMOTION_LABELS: Readonly<Record<Locomotion, string>> = { world: 'Its own way', still: 'Stay put', walk: 'Walk', drift: 'Swim or float' }
@@ -95,6 +98,8 @@ export type EffectWorld = {
   own: { music: boolean; intensity: number }
   controls: readonly Control[]
   locomotions?: readonly Locomotion[]
+  /** Where a theatre screen can hang there (t-020). */
+  screens?: WorldScreens
 }
 export const ROOMS: EffectWorld = {
   // Every place without a world of its own. Its own strength is the room's, or the hub's (skyModel.ts).
@@ -104,7 +109,7 @@ export const ROOMS: EffectWorld = {
 /** The Abyssal Symphony (packages/abyssal). Hands leave trails there with resonance-worlds t-010, and not before. */
 export const ABYSSAL: EffectWorld = {
   id: 'abyssal', label: 'The Abyssal Symphony', zones: ['abyssal'], own: { music: true, intensity: 0.75 },
-  controls: ['bass', 'particles', 'creatures', 'movement', 'palette'],
+  controls: ['bass', 'particles', 'creatures', 'movement', 'palette', 'screen'], screens: ABYSS_SCREENS,
 }
 export const EFFECT_WORLDS: readonly EffectWorld[] = [ROOMS, ABYSSAL]
 export function worldAt(zone: string, worlds: readonly EffectWorld[] = EFFECT_WORLDS): EffectWorld { return worlds.find(w => w.zones.includes(zone)) ?? ROOMS }
@@ -172,6 +177,9 @@ export function parseSettings(value: unknown): EffectSettings {
   if (has('djs')) result.djs = pick('djs', DJ_CHOICES)
   if (has('screen')) result.screen = flag('screen')
   if (has('soft')) result.soft = flag('soft')
+  if (has('screenShape')) result.screenShape = pick('screenShape', SCREEN_SHAPES)
+  if (has('screenAfter')) result.screenAfter = pick('screenAfter', SCREEN_AFTERS)
+  if (has('screenSpot')) { if (!isScreenSpot(row.screenSpot)) throw Error('Invalid screenSpot'); result.screenSpot = row.screenSpot }
   return result
 }
 export function profileName(value: unknown): string {

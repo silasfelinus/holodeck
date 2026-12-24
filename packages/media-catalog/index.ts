@@ -1250,8 +1250,8 @@ export class PrivateMediaCatalog {
     const at = ids.indexOf(itemId)
     const from = Math.max(0, Math.min(at - Math.floor(limit / 2), ids.length - limit))
     const near = at < 0 ? [itemId] : ids.slice(from, from + limit)
-    // An album goes into the music queue with its names, not as numbers.
-    return { ids: near, ...(item.kind === 'audio' ? { tracks: near.map(id => { const { name, metadata } = catalog.byId.get(id)!.item; return { id, name, ...(metadata ? { metadata } : {}) } }) } : {}) }
+    // An album goes into the music queue with its names, not as numbers, and one music video follows another with its own.
+    return { ids: near, ...(item.kind === 'video' ? { names: near.map(id => catalog.byId.get(id)!.item.name) } : {}), ...(item.kind === 'audio' ? { tracks: near.map(id => { const { name, metadata } = catalog.byId.get(id)!.item; return { id, name, ...(metadata ? { metadata } : {}) } }) } : {}) }
   }
 
   /** What a library or folder shows as its picture on the front page. */

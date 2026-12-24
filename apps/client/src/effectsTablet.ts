@@ -9,15 +9,15 @@ import {
 import type { AmountControl, Control, PresetId } from '../../../packages/resonance/profiles.ts'
 import type { EffectProfiles } from './effectProfiles.ts'
 import type { Rect, TabletButtonView, TabletTextView } from './galleryTablet.ts'
-import type { SkyTabletAction, SkyTabletState } from './toolkitState.ts'
+import { pressTheatre, theatrePage } from './theatreTablet.ts'
+import type { EffectsPage, SkyTabletAction, SkyTabletState } from './toolkitState.ts'
 
-export type EffectsPage = 'effects' | 'effects-saved'
 export type TabletBarView = Rect & { id: string; value: number }
 export type EffectsTabletView = { buttons: TabletButtonView[]; texts: TabletTextView[]; bars: TabletBarView[] }
 /** What the sky's own settings say of listening (skyPanel.ts): they belong to the device, not to a profile. */
 export type ListeningControls = { snapshot(): SkyTabletState; activate(action: SkyTabletAction): void }
 /** Where a press leads outside these pages. */
-export type EffectsExit = 'effects' | 'effects-saved' | 'sky' | 'looks'
+export type EffectsExit = EffectsPage | 'sky' | 'looks' | 'library'
 
 /** The first page has room for this many controls. */
 const FIRST = 8
@@ -34,6 +34,8 @@ const followed = (s: SkyTabletState) => s.followMusic ? s.followVideo ? 'both' :
 
 export class EffectsTablet {
   onChange: () => void = () => {}
+  /** Hangs the theatre screen before whoever holds the tablet (t-020). */
+  screenHere: () => void = () => {}
   #profiles: EffectProfiles
   #listening: ListeningControls
   #now: () => number
@@ -57,7 +59,8 @@ export class EffectsTablet {
 
   /** The world's controls, first page and second. */
   #controls(page: EffectsPage): Control[] {
-    const all = controlsOf(this.#profiles.world)
+    // Where a theatre screen can hang, it has a page of its own.
+    const all = controlsOf(this.#profiles.world).filter(control => control !== 'screen' || !this.#profiles.world.screens)
     return page === 'effects' ? all.slice(0, FIRST) : all.slice(FIRST)
   }
   signature(page: EffectsPage) { return JSON.stringify(this.view(page)) }
@@ -84,13 +87,23 @@ export class EffectsTablet {
     if (page === 'effects') {
       const preset = p.preset(), opened = p.opened
       text(p.world.label, 32, 180, 300, 25, { bold: true })
-      text(notice || (opened ? opened.name + (opened.changed ? ' · changed' : '') : preset ? PRESETS[preset].label : p.canReset ? 'Your own mix' : 'Following the room\u2019s setting'), 344, 180, 392, 21, { tone: notice ? 'notice' : 'quiet' })
-      PRESET_IDS.forEach((id, i) => button('preset|' + id, PRESETS[id].short, quarter(i, 194, 50), { size: 24, active: id === preset, disabled: !offersPreset(p.world, id) }))
+      const theatre = !!p.world.screens
+      if (theatre) button('go|effects-screen', 'Theatre screen ▸', { x: 552, y: 156, width: 184, height: TALL }, { size: 19, active: p.resolved().screen })
+      text(notice || (opened ? opened.name + (opened.changed ? ' · changed' : '') : preset ? PRESETS[preset].label : p.canReset ? 'Your own mix' : 'Following the room\u2019s setting'), 344, 180, theatre ? 196 : 392, 21, { tone: notice ? 'notice' : 'quiet' })
+      PRESET_IDS.forEach((id, i) => button('preset|' + id, PRESETS[id].short, theatre ? quarter(i, 204, 46) : quarter(i, 194, 50), { size: 24, active: id === preset, disabled: !offersPreset(p.world, id) }))
       this.#controls(page).forEach((control, i) => place(control, half(i, 256 + Math.floor(i / 2) * 50)))
       if (this.inRooms) button('go|sky', '← Which sky', quarter(0, FOOT)); else button('go|looks', '← Looks', quarter(0, FOOT))
       button('undo', 'Undo', quarter(1, FOOT), { disabled: !p.canUndo })
       button('reset', 'Reset', quarter(2, FOOT), { disabled: !p.canReset })
       button('go|effects-saved', 'Saved, more ▸', quarter(3, FOOT))
+      return view
+    }
+    if (page === 'effects-screen') {
+      text('Theatre screen', 32, 180, 300, 25, { bold: true })
+      text(notice || p.world.label, 344, 180, 392, 21, { tone: notice ? 'notice' : 'quiet' })
+      theatrePage({ button, text, bars: view.bars }, p)
+      button('go|effects', '← Effects', quarter(0, FOOT))
+      button('undo', 'Undo', quarter(1, FOOT), { disabled: !p.canUndo })
       return view
     }
     const heard = this.#listening.snapshot(), controls = this.#controls(page), { opened, state, saved } = p
@@ -146,6 +159,7 @@ export class EffectsTablet {
       case 'preset': p.usePreset(arg as PresetId); break
       case 'down': case 'up': p.step(arg as AmountControl, what === 'up' ? 1 : -1); break
       case 'turn': this.#turn(arg as Control); break
+      case 'screen': pressTheatre(arg, p, this.screenHere); break
       case 'undo': p.undo(); break
       case 'reset': p.reset(); break
       case 'follow': this.#follow(); break

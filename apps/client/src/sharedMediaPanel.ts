@@ -44,6 +44,9 @@ export class SharedMediaPanel {
   private privateAudio = false
   private lastProgress = 0
   private audioEndListener?: () => boolean
+  /** Play was pressed last, and not pause: the element's own word for it goes with a file it cannot read. */
+  private askedToPlay = false
+  private filmEndListener?: (library: string, item: string, seconds: number) => boolean
   private progressListener?: (library: string, item: string, seconds: number, duration: number, state: 'playing' | 'paused' | 'stopped') => void
   // An open comic: its pages are the slides, turned by hand and never wrapping round.
   private slideComic = false
@@ -269,7 +272,8 @@ export class SharedMediaPanel {
         window.clearTimeout(this.renew)
         void previous.close().catch(() => {})
         this.resumeAt = Math.max(this.resumeAt, at)
-        void this.openConvertedWith(epoch, library, item)
+        // It was asked to play before anybody knew that it could not.
+        void this.openConvertedWith(epoch, library, item).then(opened => { if (opened && this.askedToPlay && epoch === this.epoch) this.control('play') })
         return
       }
       this.mediaFailure('Media unavailable or unsupported')
@@ -294,7 +298,10 @@ export class SharedMediaPanel {
     this.video.addEventListener('ended', () => {
       if (this.isHost() && this.state?.playing) this.control('pause')
       if (this.privateAudio && this.audioEndListener?.()) return
-      if (this.privateKind === 'video' && !this.privateAudio) this.progressListener?.(this.privateLibrary, this.privateItem, this.mediaDuration(), this.mediaDuration(), 'stopped')
+      if (this.privateKind === 'video' && !this.privateAudio) {
+        this.progressListener?.(this.privateLibrary, this.privateItem, this.mediaDuration(), this.mediaDuration(), 'stopped')
+        if (this.filmEndListener?.(this.privateLibrary, this.privateItem, this.mediaDuration())) return
+      }
       this.message('End of media')
     })
     this.backToRoom.addEventListener('click', () => {
@@ -481,9 +488,10 @@ export class SharedMediaPanel {
       if (!control.disabled) control.click()
     }
   }
-  updateSpatial(listener: Pose | null, spawn: Pose | null) {
+  /** `stage`: where the sound comes from instead, while a theatre screen shows the film. */
+  updateSpatial(listener: Pose | null, spawn: Pose | null, stage?: Vec3) {
     this.listener = listener
-    this.speaker = spawn ? roomSpeakerPosition(spawn) : null
+    this.speaker = stage ?? (spawn ? roomSpeakerPosition(spawn) : null)
   }
   private async toggleSpatial(resume = false) {
     const epoch = ++this.spatialEpoch
@@ -553,7 +561,7 @@ export class SharedMediaPanel {
     window.clearTimeout(this.slideTimer)
     if (this.privateKind === 'video' && this.mediaTime() > 0) this.progressListener?.(this.privateLibrary, this.privateItem, this.mediaTime(), this.mediaDuration(), 'stopped')
     this.converted = undefined; this.streamOffset = 0; this.convertTried = false
-    this.privateAudio = false
+    this.privateAudio = this.askedToPlay = false
     if (this.slideComic) {
       this.comicPages.leave(); this.comicAfter = undefined
       if (this.comicPhoto) { URL.revokeObjectURL(this.comicPhoto.url); this.comicPhoto = undefined }
@@ -704,6 +712,7 @@ export class SharedMediaPanel {
   private isHost() { return !!this.state && this.state.hostPeerId === this.self }
   private control(action: 'play' | 'pause' | 'seek', position?: number) {
     if (this.privateKind === 'video' && this.playback) {
+      if (action !== 'seek') this.askedToPlay = action === 'play'
       if (action === 'play') void this.video.play().catch(() => this.message('Press Enable playback to allow browser playback'))
       else if (action === 'pause') this.video.pause()
       else if (typeof position === 'number' && Number.isFinite(position) && this.converted) {
@@ -878,6 +887,13 @@ export class SharedMediaPanel {
   /** The page of a comic just turned to, counted from 0. */
   onPrivatePage(listener: (page: number, count: number) => void) { this.pageListener = listener }
   onPrivateAudioEnd(listener: () => boolean) { this.audioEndListener = listener }
+  /** A film or a music video came to its end; true when something follows. */
+  onPrivateFilmEnd(listener: NonNullable<SharedMediaPanel['filmEndListener']>) { this.filmEndListener = listener }
+  /** Which film or slideshow is open, for a screen that opens for a new one: the pictures of one show are one. */
+  get showing(): string | null {
+    if (this.privateKind) return this.privateAudio || this.slideComic ? null : this.privateLibrary + ':' + (this.privateKind === 'image' ? this.slideItems[0] ?? this.privateItem : this.privateItem)
+    return this.state && this.accepted && this.state.kind !== 'audio' ? 'room:' + (this.state.kind === 'video' ? this.state.item.itemId : 'image') : null
+  }
   /** Current private viewing, for the browser's now-playing strip. */
   privateNow(): { kind: 'image' | 'video' | 'audio'; library: string; item: string; index: number; count: number; running: boolean; seconds: number; comic?: boolean } | undefined {
     if (!this.privateKind || !this.privateLibrary) return

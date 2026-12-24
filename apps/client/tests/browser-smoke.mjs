@@ -16,6 +16,7 @@ import { huntTogether } from './finders-keepers.mjs'
 import { askAFriendOver, bringFriend, friendsInXR } from './friends.mjs'
 import { crossTheTearInXR, walkTheWasteland } from './wasteland.mjs'
 import { swimInXR, swimTheSanctuary } from './abyssal.mjs'
+import { filmOnTheScreen } from './theatre.mjs'
 import { packTheCouch, rideTheCouchFlat, rideTheCouchInXR } from './space-couch-room.mjs'
 import { verifyTarot } from './tarot-preview.mjs'
 import assert from 'node:assert/strict'
@@ -1458,6 +1459,7 @@ try {
   await xrPage.waitForFunction(() => document.querySelector('#media-browser-captions')?.textContent === 'CC: Off' &&
     document.querySelector('#world')?.dataset.cinemaCaption === 'false' && document.querySelector('#shared-media-video track') === null)
   console.log('PASS sidecar subtitles on the in-room screen and native track')
+  await filmOnTheScreen(xrPage, shots)
   const browserVideoUrl = await xrPage.locator('#shared-media-video').getAttribute('src')
   await xrPage.locator('#media-browser-stop').click()
   await xrPage.waitForFunction(() => document.querySelector('#world')?.dataset.cinemaVisible === 'false' &&
