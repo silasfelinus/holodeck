@@ -875,7 +875,7 @@ export async function start(onFirstFrame: () => void) {
   floors.push(city.floor)
   const CITY_GATE = hubGateReturn('superfamous')
   function goCity() { const spot = city.arrival(); standAt(spot.position, spot.target) }
-  // Superpowers: the tablet's first tab, and the same on the page (owner direction 2026-12-23).
+  // Superpowers: the tablet's first tab (owner direction 2026-12-23).
   const powers = { view: () => city.powers(immersive), choose: (id: PowerId) => city.choosePower(id), go: () => { if (zone !== 'superfamous') goCity() } }
   toolkit.connectPowers(powers)
   // Zuzu's wasteland, on the far side of the accident in the city's laboratory (owner direction 2026-12-23).
