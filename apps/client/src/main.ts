@@ -1582,6 +1582,8 @@ export async function start(onFirstFrame: () => void) {
   wardrobe.listen(() => companionFigures.tryOn(wardrobe.trying()))
   toolkit.connectWardrobe(wardrobe)
   const dressingMirror = createHubWardrobeMirror(scene, wardrobe)
+  /** Out only for the practice game. */
+  let tabletLent = false
   /** Somebody who is not in has yet to be asked who they are: the tablet was away. */
   let toAsk = false
   // The tablet beside the picture is the one the headset holds. The bar at the top has what is outside the two and nothing else.
@@ -1724,8 +1726,12 @@ export async function start(onFirstFrame: () => void) {
     joinForm.querySelectorAll<HTMLInputElement | HTMLButtonElement>('input, button').forEach(node => {
       if (node !== leave) node.disabled = active
     })
-    if (active) { pageLayout.showScreen(true); pageLayout.showTablet(true); connection.stopCharacterWalk(); camera.detachControl() }
-    else camera.attachControl(canvas, true)
+    if (active) { pageLayout.showScreen(true); tabletLent ||= !tabletOut(); pageLayout.showTablet(true); connection.stopCharacterWalk(); camera.detachControl() }
+    else {
+      camera.attachControl(canvas, true)
+      // It came out for the game's own buttons, and goes away again with them.
+      if (tabletLent) { tabletLent = false; pageLayout.showTablet(false) }
+    }
     if (active) { enter.disabled = true; reset.disabled = true }
     else { enter.disabled = !xrAvailable; reset.disabled = false }
     heading.textContent = active ? 'Cube World · Cubic Broadcasting Network' : current?.name ?? (sharedMode ? 'Private room' : 'Slime City')
