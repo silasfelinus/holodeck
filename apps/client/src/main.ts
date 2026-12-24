@@ -112,6 +112,8 @@ import { EffectsTablet } from './effectsTablet'
 import { createEffectsPanel } from './effectsPanel'
 import { worldAt } from '../../../packages/resonance/profiles'
 import { createRoomResonance } from './roomResonance'
+import { Theatre } from './theatre'
+import { MUSIC_VIDEO, PlayOn } from '../../../packages/resonance/screens.ts'
 import type { PresenceFrame, PlayerPose } from '../../../packages/scene-protocol/presence'
 import type { PlayerAppearance } from '../../../packages/scene-protocol/player-appearance'
 import { boundedCharacterStep } from './characterStepTarget'
@@ -158,7 +160,7 @@ import { AbyssalSymphony } from './abyssal'
 import { AbyssGate } from './abyssGate'
 import { SLUICE } from '../../../packages/superfamous/sluice.ts'
 import { SEA_COSTUME } from '../../../packages/abyssal/costumes.ts'
-import { BOOTH as SEA_BOOTH, GATE as SEA_GATE } from '../../../packages/abyssal/plan.ts'
+import { BOOTH as SEA_BOOTH, GATE as SEA_GATE, ground as seaFloor } from '../../../packages/abyssal/plan.ts'
 import type { WasteHand } from './wasteGuns'
 import { WasteSet } from './wasteSet'
 import { LAB_RIFT, TOWN_RIFT, farFrom, through } from '../../../packages/wasteland/rift.ts'
@@ -172,7 +174,7 @@ import { PlayerHands, registerBareHands } from './playerHands'
 import type { HandsHost } from './playerHands'
 import { HUB_CLICK_REACH, HUB_PREVIEW_ROUTES, hubDoorNotice } from './launchHubLayout'
 import { HUB_SPAWN, HUB_WALK_IN, hubGateReturn } from './launchHubLayout'
-import { CITY_SPACE, COUCH_DOOR, cityPoint, couchPoint, HUB_LAMP_SPOT, HUB_THRONE_SPOT, HUNT_SPACE, MIDWIFE_SPACE, MEDIA_ENTRY_POSE, MEDIA_MODEL_SPOT, ROOM_ENTRY, SLIME_STAGE, WIZ_RETURN, WIZ_SPACE, couchEntry, couchExit, slimeCityPoint, spaceZone } from './spaceLayout'
+import { ABYSS_SPACE, CITY_SPACE, COUCH_DOOR, cityPoint, couchPoint, HUB_LAMP_SPOT, HUB_THRONE_SPOT, HUNT_SPACE, MIDWIFE_SPACE, MEDIA_ENTRY_POSE, MEDIA_MODEL_SPOT, ROOM_ENTRY, SLIME_STAGE, WIZ_RETURN, WIZ_SPACE, couchEntry, couchExit, slimeCityPoint, spaceZone } from './spaceLayout'
 import { COUCH_ENTRY_DEPTH, SpaceCouchRoom } from './spaceCouchRoom'
 import { paintCouchTv } from './spaceCouchScreens'
 import { TV } from '../../../packages/space-couch/room.ts'
@@ -1358,19 +1360,28 @@ export async function start(onFirstFrame: () => void) {
     }
     return { me, others: others.sort((a, b) => a.far - b.far), things: immersive ? toys.carried.map(thing => ({ ...thing, beside: body.eyes })) : [] }
   }
+  // Theatre screens in the music worlds (resonance-worlds t-020): they show what the film player shows, or the cover of the music.
+  const chooseVideo = () => { if (immersive || tabletOut()) toolkit.showLibrary(); else if (mediaBrowserAvailable) void mediaBrowser.open(); else { toolkit.showLibrary(); takeTablet() } }
+  const theatre = new Theatre(scene, canvas, { toggle: () => mediaBrowser.quickAction('toggle'), library: chooseVideo, change: patch => effects.change(patch) })
+  const theatreAt = (): Vec3 => zone === 'abyssal' ? ABYSS_SPACE.origin : [0, 0, 0]
+  const screenHere = () => { const eyes = scene.activeCamera; if (eyes) theatre.bring(effects.world, theatreAt(), eyes.globalPosition, eyes.getDirection(Vector3.Forward())) }
+  const playOn = new PlayOn()
+  mediaBrowser.followsFilm = seconds => theatre.playsFilm && seconds <= MUSIC_VIDEO && effects.resolved().screenAfter !== 'stop'
+  mediaBrowser.filmAfter = (library, ids, ended) => playOn.next(library, ids, ended, effects.resolved().screenAfter)
   // The Resonance Engine (t-105, resonance-worlds t-002): hears the music player, the shared media element and the band, on this client only.
   const resonance = createRoomResonance({ scene, canvas, sky: roomSky, ambient, profiles: effects,
     music: () => player.heard(),
     video: document.querySelector<HTMLVideoElement>('#shared-media-video'),
     roomAnalyser: () => sharedMedia.roomAnalyser(), trims: [hub, cinema.station],
-    band: () => bandRoom.isPlaying ? bandRoom.pulseSource() : null, motion: bodySamples, haptic: (side, strength) => cityHaptic(side, strength) })
+    band: () => bandRoom.isPlaying ? bandRoom.pulseSource() : null, motion: bodySamples, haptic: (side, strength) => cityHaptic(side, strength), onStage: () => theatre.playsFilm, hush: () => theatre.hush })
   const skyPanel = createSkyPanel(roomSky, spec => connection.requestSky(spec), () => resonance.status(), () => effects.followRoom())
   toolkit.connectSky(skyPanel)
   const motionHint = () => handsTaken() ? MOTION_HINTS.away : immersive ? MOTION_HINTS.headset : MOTION_HINTS.desk
   const effectsTablet = new EffectsTablet(effects, skyPanel)
   effectsTablet.hint = motionHint
+  effectsTablet.screenHere = screenHere
   toolkit.connectEffects(effectsTablet)
-  createEffectsPanel(element('effects-panel'), effects)
+  createEffectsPanel(element('effects-panel'), effects, { here: screenHere, library: chooseVideo })
   // Virtual PC desktop (t-096): private to the signed-in admin unless they show it to the room.
   const desktop = new DesktopClient()
   const desktopScreen = new DesktopScreen(scene, canvas, desktop, focused => {
@@ -1846,7 +1857,7 @@ export async function start(onFirstFrame: () => void) {
     if (zone === 'abyssal') {
       const ray = scene.createPickingRay(scene.pointerX, scene.pointerY, null, scene.activeCamera)
       if (cityKeys.has('KeyZ')) return
-      if ((abyss.player.aim(ray) || !djs.press(ray)) && !abyss.press(ray)) {
+      if ((abyss.player.aim(ray) || !djs.press(ray)) && !abyss.press(ray) && !theatre.press(ray)) {
         if ((info.event as PointerEvent).shiftKey) abyss.pointSchool(ray); else tapGround()
       }
       return
@@ -2222,7 +2233,7 @@ export async function start(onFirstFrame: () => void) {
     const cinemaFrame = sharedMedia.cinemaFrame() ?? guestMedia.cinemaFrame()
     comicStand.update(cubeArena.active ? undefined : mediaBrowser.comicView(), comicEyes)
     // The Media Room keeps its screen station, switched off, before a room is joined.
-    cinema.update(cinemaFrame, current?.scene.spawn ?? MEDIA_ENTRY_POSE, current?.roomId ?? 'media-room-idle', performance.now())
+    cinema.update(theatre.draws(cinemaFrame) ? undefined : cinemaFrame, current?.scene.spawn ?? MEDIA_ENTRY_POSE, current?.roomId ?? 'media-room-idle', performance.now(), theatre.stage)
     hub.setMediaJoined(!!current || !!cinemaFrame)
     // The desktop picture takes the screen while it runs; the poster wall steps aside as it does for a film.
     desktopScreen.update(cubeArena.active ? undefined : current?.scene.spawn, current?.roomId)
@@ -2301,10 +2312,16 @@ export async function start(onFirstFrame: () => void) {
     if (toSea < 45) abyss.approach(engine.getDeltaTime())
     if (toSea < 200) sluiceGate.update(performance.now() / 1000, lab)
     if (zone === 'abyssal' && here && farFrom(SEA_GATE, abyss.local(here)) < 16) city.prepare()
+    const song = player.view().track
+    theatre.update({ world: effects.world, origin: theatreAt(), settings: effects.resolved(), frame: cinemaFrame, film: sharedMedia.cinemaShowing ?? guestMedia.cinemaShowing, paused: cinemaFrame?.source instanceof HTMLVideoElement && cinemaFrame.source.paused,
+      music: song ? { key: song.library + ':' + song.id, title: song.title, detail: [song.artist, song.album].filter(Boolean).join(' · '), cover: () => mediaBrowser.trackCover(song) } : null,
+      ground: zone === 'abyssal' ? seaFloor : undefined, deltaMs: engine.getDeltaTime() })
+    theatre.listen(resonance.rack)
+    if (zone === 'abyssal') abyss.show(theatre.lamp)
     abyss.listen(resonance.rack, zone === 'abyssal'); djs.listen(resonance.rack, zone === 'abyssal', mature); djs.update(here, engine.getDeltaTime())
     if (!immersive && zone === 'abyssal') {
       const ray = fingers.matches ? null : scene.createPickingRay(scene.pointerX, scene.pointerY, null, scene.activeCamera)
-      const claimed = abyss.aim(ray)
+      const claimed = abyss.aim(ray) || (ray !== null && theatre.hits(ray))
       abyss.pointerMagic(!claimed && document.activeElement === canvas && cityKeys.has('KeyZ') ? ray : null, cityKeys.has('ShiftLeft') || cityKeys.has('ShiftRight'))
     }
     abyss.update(zone === 'abyssal', here, scene.activeCamera?.getForwardRay(1).direction, engine.getDeltaTime(), immersive, !opened)
@@ -2345,7 +2362,8 @@ export async function start(onFirstFrame: () => void) {
         left: null, right: null,
       }
       voice.updateListener(pose.head)
-      sharedMedia.updateSpatial(pose.head, current.scene.spawn)
+      const stage = scene.activeCamera ? theatre.speaker(scene.activeCamera.globalPosition) : undefined
+      sharedMedia.updateSpatial(pose.head, current.scene.spawn, stage && [stage.x, stage.y, -stage.z])
       sharedMedia.updateMix(voice.speechActive())
       // A match keeps its own people where they are: nobody's everyday body stands about in the arena, or runs through somebody else's match.
       if (zone !== 'wizbattle') connection.sendPose(pose)
@@ -2916,7 +2934,10 @@ export async function start(onFirstFrame: () => void) {
         if (zone === 'wasteland') { wasteland.pickRay(ray); return }
         if (zone === 'abyssal') {
           const side = event.inputSource.handedness
-          if ((abyss.player.aim(ray) || !djs.press(ray)) && !abyss.press(ray, side === 'left' || side === 'right' ? side : null)) abyss.pointSchool(ray)
+          if ((abyss.player.aim(ray) || !djs.press(ray)) && !abyss.press(ray, side === 'left' || side === 'right' ? side : null)) {
+            if (theatre.press(ray)) void pulseToolkitFeedback(canvas.dataset.toolHaptics === 'true', event.inputSource.gamepad)
+            else abyss.pointSchool(ray)
+          }
           return
         }
         // Played on the trigger press (selectstart), not on its release.

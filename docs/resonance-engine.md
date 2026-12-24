@@ -21,6 +21,7 @@ music worlds on it is the [Abyssal Symphony](abyssal-symphony.md).
 | What hands and bodies do, and the light they make | `packages/resonance/motion.ts`, [hands and bodies](motion-magic.md) |
 | The sisters' dancing, one effect on the same rack ([how](sisters-dance.md)) | `packages/choreography`, `apps/client/src/sistersDance.ts` |
 | Presets and a person's own settings for each world | `packages/resonance/profiles.ts`, [effect profiles](effect-profiles.md) |
+| Screens for films, concerts and album covers in the worlds | [theatre screens](theatre-screens.md) |
 
 ## What it hears
 

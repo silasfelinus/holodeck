@@ -74,6 +74,7 @@ trails, are t-010. The sounds of the sea and of the pieces are made in the page 
 stops when music plays.
 
 [Effect profiles](effect-profiles.md) steer it: bass, particles, creatures, movement, colors and who the resident DJ is.
+A [theatre screen](theatre-screens.md) can hang in the hall, over the deep or by the temple.
 
 ## What it may cost
 

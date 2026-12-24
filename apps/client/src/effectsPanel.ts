@@ -8,6 +8,7 @@ import type { Control, EffectSettings, HandSettings } from '../../../packages/re
 import { HAND_TIMINGS } from '../../../packages/resonance/motionTiming'
 import { MOTION_HINTS } from './motionBody'
 import type { EffectProfiles } from './effectProfiles'
+import { theatreFields } from './theatrePanel'
 import { percent } from './effectsTablet'
 
 function make<K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLElementTagNameMap[K]> = {}, ...children: (Node | string)[]): HTMLElementTagNameMap[K] {
@@ -16,17 +17,17 @@ function make<K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTML
   return node
 }
 
-export function createEffectsPanel(root: HTMLElement, profiles: EffectProfiles) {
+export function createEffectsPanel(root: HTMLElement, profiles: EffectProfiles, theatre: { here(): void; library(): void }) {
   const legend = root.querySelector('legend') ?? root.appendChild(make('legend'))
   const presets = PRESET_IDS.map(id => { const button = make('button', { type: 'button', textContent: PRESETS[id].label }); button.dataset.preset = id; button.addEventListener('click', () => { say(''); profiles.usePreset(id) }); return button })
-  const controls = make('div', { className: 'sky-panel__controls' }), hands = make('details', { className: 'sky-panel__controls' })
+  const controls = make('div', { className: 'sky-panel__controls' }), hands = make('details', { className: 'sky-panel__controls' }), screen = theatreFields(profiles, theatre, () => say(''))
   const undo = make('button', { type: 'button', textContent: 'Undo' }), reset = make('button', { type: 'button', textContent: 'Reset' })
   const choice = make('select'), open = make('button', { type: 'button', textContent: 'Open' }), save = make('button', { type: 'button', textContent: 'Save changes' })
   const remove = make('button', { type: 'button', textContent: 'Delete' }), name = make('input', { type: 'text', maxLength: MAX_PROFILE_NAME, placeholder: 'Name' })
   const saveNew = make('button', { type: 'button', textContent: 'Save as new' }), rename = make('button', { type: 'button', textContent: 'Rename' })
   const status = make('p')
   choice.setAttribute('aria-label', 'Saved effect profiles'); name.setAttribute('aria-label', 'Name of the effect profile'); status.setAttribute('role', 'status')
-  root.append(...presets, controls, hands, undo, reset, make('label', {}, 'Saved profiles ', choice), open, save, remove, name, saveNew, rename, status)
+  root.append(...presets, controls, hands, screen.root, undo, reset, make('label', {}, 'Saved profiles ', choice), open, save, remove, name, saveNew, rename, status)
 
   let message = '', busy = false, sure = '', shown = '', listed = ''
   const shows = new Map<Control | keyof HandSettings, () => void>()
@@ -79,7 +80,8 @@ export function createEffectsPanel(root: HTMLElement, profiles: EffectProfiles) 
   }
   function render() {
     const { world, state, saved, opened } = profiles, preset = profiles.preset()
-    if (shown !== world.id) { shown = world.id; shows.clear(); controls.replaceChildren(...controlsOf(world).map(build)); hands.hidden = !followsMotion(world); hands.replaceChildren(...hands.hidden ? [] : buildHands()) }
+    if (shown !== world.id) { shown = world.id; shows.clear(); controls.replaceChildren(...controlsOf(world).filter(c => c !== 'screen' || !world.screens).map(build)); hands.hidden = !followsMotion(world); hands.replaceChildren(...hands.hidden ? [] : buildHands()) }
+    screen.render()
     legend.textContent = 'Music effects: ' + world.label
     PRESET_IDS.forEach((id, i) => {
       const button = presets[i]!, offered = offersPreset(world, id)

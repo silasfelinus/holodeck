@@ -138,6 +138,8 @@ export class GuestMedia {
     this.rightDetails.hidden = true
     this.render()
   }
+  /** The selected public item, even while its next frame is not ready. */
+  get cinemaShowing(): string | null { return this.current && !this.privateRoom ? 'guest:' + this.current.id : null }
   cinemaFrame(): CinemaFrame | undefined {
     if (!this.current || this.privateRoom) return
     if (this.current.play === 'classic' && this.film.readyState >= 2)

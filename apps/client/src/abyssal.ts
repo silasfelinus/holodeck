@@ -31,6 +31,7 @@ import { AbyssGate } from './abyssGate'
 import { AbyssHandFx } from './abyssHandFx'
 import { RECIPES, fetchPieces } from './abyssModels'
 import type { Standing } from './abyssModels'
+import type { ShowLight } from './theatreLight'
 import { AbyssPaint } from './abyssShaders'
 import { AbyssSound } from './abyssSound'
 import { AbyssWonders } from './abyssWonders'
@@ -463,6 +464,9 @@ export class AbyssalSymphony {
     if (current > 0.01) this.canvas.dataset.abyssalCurrent = current.toFixed(2)
     else delete this.canvas.dataset.abyssalCurrent
   }
+
+  /** A theatre screen hangs here, or none does (theatre.ts). */
+  show(light: ShowLight) { if (this.built) this.paint.show(light) }
 
   /** Puts this world's effects on the rack, or takes them off again. */
   listen(rack: EffectRack, on: boolean) {

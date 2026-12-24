@@ -87,8 +87,10 @@ export function createRoomEars(options: {
   roomAnalyser: () => AnalyserNode | undefined
   /** The Band Stage's own sound while the band plays (t-111): its analyser and clock. */
   band?: () => { node: AnalyserNode; position: number } | null
+  /** A film plays on a world's own theatre screen (theatre.ts): there it is what one listens to, so it counts as the music. */
+  onStage?: () => boolean
 }) {
-  const { music, video, roomAnalyser, band } = options
+  const { music, video, roomAnalyser, band, onStage } = options
   // Only until the player has an analyser of its own.
   const musicTaps = new Map<HTMLMediaElement, Tap>()
   const tapped = (element: HTMLMediaElement) => { let tap = musicTaps.get(element); if (!tap) musicTaps.set(element, tap = captureTap(element)); return tap.analyser() }
@@ -124,7 +126,7 @@ export function createRoomEars(options: {
   function pick(follow: SkyFollow): { kind: Source; position: number; shared: boolean; piece: string; node: AnalyserNode | undefined } | null {
     if (audible(video)) {
       const kind = video.videoWidth > 0 ? 'video' : 'music'
-      if (follow[kind]) return { kind, position: video.currentTime, shared: true, piece: video.currentSrc, node: roomAnalyser() ?? videoTap?.analyser() }
+      if (follow[kind] || (follow.music && onStage?.())) return { kind, position: video.currentTime, shared: true, piece: video.currentSrc, node: roomAnalyser() ?? videoTap?.analyser() }
     }
     const own = follow.music ? music() : null
     if (own && audible(own.element)) return { kind: 'music', position: own.position, shared: false, piece: own.piece, node: own.node ?? tapped(own.element) }

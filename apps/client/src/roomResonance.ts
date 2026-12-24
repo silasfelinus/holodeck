@@ -76,6 +76,8 @@ export function createRoomResonance(options: Parameters<typeof createRoomEars>[0
   /** Where hands and bodies are, or null where they have other work (motionBody.ts). */
   motion?: (deltaMs: number) => MotionSamples | null
   haptic?: (side: 'left' | 'right', strength: number) => void
+  /** How much of everything shows while a film has the attention, 0 to 1 (theatre.ts). */
+  hush?: () => number
 }) {
   const { scene, canvas, sky, ambient, trims, profiles } = options
   const engine = new ResonanceEngine()
@@ -160,7 +162,7 @@ export function createRoomResonance(options: Parameters<typeof createRoomEars>[0
       const resolved = sky.resolved()
       const settings = profiles.resolved()
       // Effects off and reduced effects are this device's own switches, and stop everything in every world.
-      const profile: EffectProfile = { reacting: resolved.visible && !resolved.reduced && settings.intensity > 0, strength: settings.intensity, bass: settings.bass, settings }
+      const profile: EffectProfile = { reacting: resolved.visible && !resolved.reduced && settings.intensity > 0, strength: settings.intensity * (options.hush?.() ?? 1), bass: settings.bass, settings }
       // With sound off, only hands and bodies move things.
       following = profile.reacting && settings.music
       const heard = following ? ears.hear(resolved.follow, now) : null

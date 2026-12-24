@@ -7,6 +7,9 @@ import { RAINBOW } from './color.ts'
 import type { Palette } from './color.ts'
 import { HAND_TIMINGS } from './motionTiming.ts'
 import type { HandTiming } from './motionTiming.ts'
+import { ABYSS_SCREENS } from '../abyssal/screens.ts'
+import { DEFAULT_SCREENS, SCREEN_AFTERS, SCREEN_SHAPES, isScreenSpot } from './screenSettings.ts'
+import type { ScreenSettings, WorldScreens } from './screenSettings.ts'
 
 export const LOCOMOTIONS = ['world', 'still', 'walk', 'drift'] as const
 export type Locomotion = typeof LOCOMOTIONS[number]
@@ -34,7 +37,7 @@ export type HandSettings = {
   handMirror: HandMirror
 } & Record<HandEffect, boolean>
 /** Amounts are 0 to 1. */
-export type EffectSettings = HandSettings & {
+export type EffectSettings = HandSettings & ScreenSettings & {
   /** Whether sound moves anything, and how strongly everything shows; null leaves either to the place. */
   music: boolean | null
   intensity: number | null
@@ -57,12 +60,12 @@ export type EffectSettings = HandSettings & {
 /** The settings with nothing left open, as an effect meets them. */
 export type ResolvedSettings = EffectSettings & { music: boolean; intensity: number }
 
-const AMOUNTS = ['bass', 'motion', 'particles', 'creatures', 'movement', 'dance', 'handSize', 'handTrail'] as const
+const AMOUNTS = ['bass', 'motion', 'particles', 'creatures', 'movement', 'dance', 'handSize', 'handTrail', 'screenSize', 'screenDark'] as const
 const unit = (value: number) => Math.max(0, Math.min(1, value))
 const hundredth = (value: number) => Math.round(unit(value) * 100) / 100
 
-/** The parts a preset sets. How somebody moves about, a screen, reduced flashing and what their hands make are theirs, and stay as they are. */
-export type PresetLook = Omit<ResolvedSettings, 'locomotion' | 'screen' | 'soft' | keyof HandSettings>
+/** The parts a preset sets. How somebody moves about, a screen and how it hangs, reduced flashing and what their hands make are theirs, and stay as they are. */
+export type PresetLook = Omit<ResolvedSettings, 'locomotion' | 'screen' | 'soft' | keyof HandSettings | keyof ScreenSettings>
 export const PRESET_IDS = ['ambient', 'immersive', 'rave', 'sandbox'] as const
 export type PresetId = typeof PRESET_IDS[number]
 export const PRESETS: Readonly<Record<PresetId, { label: string; short: string; look: PresetLook }>> = {
@@ -78,7 +81,7 @@ export const PRESETS: Readonly<Record<PresetId, { label: string; short: string; 
 }
 export const DEFAULT_HANDS: Readonly<HandSettings> = { handTiming: 'beat', handColor: 'place', handSize: 0.5, handTrail: 0.5, handMirror: 1, ribbons: true, sparks: true, fields: true, spirals: true, guides: true, footprints: true }
 /** Where everybody begins: immersive listening, as strong as the place is set to. */
-export const DEFAULT_SETTINGS: EffectSettings = { ...PRESETS.immersive.look, music: null, intensity: null, locomotion: 'world', screen: false, soft: false, ...DEFAULT_HANDS }
+export const DEFAULT_SETTINGS: EffectSettings = { ...PRESETS.immersive.look, music: null, intensity: null, locomotion: 'world', screen: false, soft: false, ...DEFAULT_HANDS, ...DEFAULT_SCREENS }
 
 export function withPreset(settings: EffectSettings, id: PresetId): EffectSettings { return { ...settings, ...PRESETS[id].look } }
 export function sameSettings(a: EffectSettings, b: EffectSettings) {
@@ -106,7 +109,7 @@ export const HAND_COLOR_LABELS: Readonly<Record<HandColor, string>> = { place: '
 export const mirrorLabel = (mirror: HandMirror) => mirror === 1 ? 'no' : mirror + ' times'
 export const AMOUNT_CONTROLS = ['intensity', ...AMOUNTS] as const
 export type AmountControl = typeof AMOUNT_CONTROLS[number]
-export const isAmount = (control: Control | keyof HandSettings): control is AmountControl => (AMOUNT_CONTROLS as readonly string[]).includes(control)
+export const isAmount = (control: Control | keyof HandSettings | keyof ScreenSettings): control is AmountControl => (AMOUNT_CONTROLS as readonly string[]).includes(control)
 export const PALETTE_LABELS: Readonly<Record<PaletteChoice, string>> = { world: 'Its own', rainbow: 'Rainbow', ember: 'Ember', forest: 'Forest', ocean: 'Ocean', violet: 'Violet' }
 export const DJ_LABELS: Readonly<Record<DjChoice, string>> = { both: 'Serendipity & Sabrina', serendipity: 'Serendipity', sabrina: 'Sabrina', none: 'Nobody' }
 export const LOCOMOTION_LABELS: Readonly<Record<Locomotion, string>> = { world: 'Its own way', still: 'Stay put', walk: 'Walk', drift: 'Swim or float' }
@@ -124,6 +127,8 @@ export type EffectWorld = {
   own: { music: boolean; intensity: number }
   controls: readonly Control[]
   locomotions?: readonly Locomotion[]
+  /** Where a theatre screen can hang there (t-020). */
+  screens?: WorldScreens
 }
 export const ROOMS: EffectWorld = {
   // Every place without a world of its own. Its own strength is the room's, or the hub's (skyModel.ts).
@@ -133,7 +138,7 @@ export const ROOMS: EffectWorld = {
 /** The Abyssal Symphony (packages/abyssal). Hands leave trails there with resonance-worlds t-010, and not before. */
 export const ABYSSAL: EffectWorld = {
   id: 'abyssal', label: 'The Abyssal Symphony', zones: ['abyssal'], own: { music: true, intensity: 0.75 },
-  controls: ['bass', 'particles', 'creatures', 'movement', 'palette', 'djs'],
+  controls: ['bass', 'particles', 'creatures', 'movement', 'palette', 'djs', 'screen'], screens: ABYSS_SCREENS,
 }
 export const EFFECT_WORLDS: readonly EffectWorld[] = [ROOMS, ABYSSAL]
 export function worldAt(zone: string, worlds: readonly EffectWorld[] = EFFECT_WORLDS): EffectWorld { return worlds.find(w => w.zones.includes(zone)) ?? ROOMS }
@@ -207,6 +212,9 @@ export function parseSettings(value: unknown): EffectSettings {
   if (has('handColor')) result.handColor = pick('handColor', HAND_COLORS)
   if (has('handMirror')) { if (!HAND_MIRRORS.includes(row.handMirror as HandMirror)) throw Error('Invalid handMirror'); result.handMirror = row.handMirror as HandMirror }
   for (const key of HAND_EFFECTS) if (has(key)) result[key] = flag(key)
+  if (has('screenShape')) result.screenShape = pick('screenShape', SCREEN_SHAPES)
+  if (has('screenAfter')) result.screenAfter = pick('screenAfter', SCREEN_AFTERS)
+  if (has('screenSpot')) { if (!isScreenSpot(row.screenSpot)) throw Error('Invalid screenSpot'); result.screenSpot = row.screenSpot }
   return result
 }
 export function profileName(value: unknown): string {

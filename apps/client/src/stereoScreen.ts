@@ -29,7 +29,8 @@ export const OVERLAY_LAYER = 0x40000000
 const ROOM_LAYERS = 0x0fffffff
 
 type EyePair = { left: Mesh; right: Mesh; base: { left: number[]; right: number[] } }
-export type StereoPlacement = { position: Vector3; rotation: Quaternion }
+/** `room`: the largest it may be, where it is not the cinema screen. */
+export type StereoPlacement = { position: Vector3; rotation: Quaternion; room?: { width: number; height: number } }
 
 const CAPTION_W = 1024, CAPTION_H = 168
 
@@ -155,7 +156,7 @@ export class StereoVideoView {
       }
       this.tagOverlay()
     } else if (screen) {
-      const size = screenSize(eyeAspect(video.videoWidth, video.videoHeight, mode.layout))
+      const size = screenSize(eyeAspect(video.videoWidth, video.videoHeight, mode.layout), screen.room?.width, screen.room?.height)
       for (const eye of ['left', 'right'] as Eye[]) {
         pair[eye].position.copyFrom(screen.position)
         pair[eye].rotationQuaternion = screen.rotation.clone()
@@ -209,9 +210,10 @@ export class StereoVideoView {
       const toward = (this.scene.activeCamera?.globalPosition ?? screen.position).subtract(screen.position)
       toward.y = 0
       const length = toward.length()
-      this.captionMesh.position.set(screen.position.x, screen.position.y - 0.8, screen.position.z)
+      this.captionMesh.position.set(screen.position.x, screen.position.y - (screen.room ? screen.room.height * 0.36 : 0.8), screen.position.z)
       if (length > 0.01) this.captionMesh.position.addInPlace(toward.scaleInPlace(0.04 / length))
     }
+    this.captionMesh.scaling.setAll(isImmersive(mode) || !screen?.room ? 1 : screen.room.width / 4)
     this.captionMesh.setEnabled(true)
   }
   /** Mark hands, tablet and help meshes so they stay visible inside immersive video. */

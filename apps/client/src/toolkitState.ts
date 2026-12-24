@@ -43,7 +43,7 @@ export async function pulseToolkitFeedback(enabled: boolean, gamepad: unknown): 
   } catch { return false }
 }
 /** The pages of the music effects (effectsTablet.ts). */
-export const EFFECTS_PAGES = ['effects', 'effects-hands', 'effects-saved'] as const
+export const EFFECTS_PAGES = ['effects', 'effects-hands', 'effects-screen', 'effects-saved'] as const
 export type EffectsPage = typeof EFFECTS_PAGES[number]
 export const isEffectsPage = (page: string | null): page is EffectsPage => (EFFECTS_PAGES as readonly string[]).includes(page as string)
 /** Where each body slider's row starts on the tablet's makeover page, and the buttons below them. */
