@@ -107,6 +107,8 @@ export class PlayerHands {
   /** Whatever a hand is drawn with, for the places where everything else goes away. */
   get meshes(): Mesh[] { return [...this.skins.meshes, ...this.tracked.meshes, ...SIDES.map(side => this.buttons[side].mesh)] }
   setLook(look: HandLook) { this.look = look; this.canvas.dataset.handLook = look; this.skins.setLook(look) }
+  /** For a place that draws hands of its own: the controllers' gloves go too. */
+  setAway(away: boolean) { this.away = away; this.gloves.setAway(away) }
   setPalette(palette: EquipmentPalette) { this.skins.setPalette(palette); this.gloves.setPalette(palette) }
 
   /** One frame: reads the hands, works their buttons, and draws them. `sticks` puts a drumstick in each fist. */

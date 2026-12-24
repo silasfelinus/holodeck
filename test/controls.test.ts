@@ -27,7 +27,7 @@ test('nothing in a place is on one key, button or finger twice', () => {
 
 test('a gamepad does everything that the keyboard does, but for the keys that pick one of many', () => {
   // What a gamepad has another way to: the next one along, or the middle of the picture.
-  const without: Partial<Record<PlaceId, string[]>> = { city: ['pick', 'fire'], couch: ['on', 'answer'], tablet: ['scroll-up', 'scroll-down'] }
+  const without: Partial<Record<PlaceId, string[]>> = { city: ['pick', 'fire'], couch: ['on', 'answer'], tablet: ['scroll-up', 'scroll-down'], ward: ['turn'] }
   for (const place of PLACES.filter(place => !place.own)) assert.deepEqual(place.rows.filter(row => row.keys?.length && !row.pad?.length).map(row => row.act), without[place.id] ?? [], place.name)
 })
 
