@@ -3,6 +3,7 @@ import type { MatureMedia, MaturePinKey } from './matureMedia.ts'
 import type { MeshTransformAction } from '../../../packages/scene-protocol/mesh-catalog.ts'
 import { HEAD_FEATURES, type HeadSlot } from '../../../packages/scene-protocol/head-features.ts'
 import type { AvatarAction } from './avatarWardrobe.ts'
+import { SHAPE_SLIDERS } from '../../../packages/scene-protocol/makeover.ts'
 import type { TransportAction, TransportState } from './mediaTransport.ts'
 import type { SurfaceRow, TileSource } from './mediaBrowser.ts'
 import type { TileArt } from './libraryTileArt.ts'
@@ -41,7 +42,13 @@ export async function pulseToolkitFeedback(enabled: boolean, gamepad: unknown): 
     return await actuator.pulse(0.2, 25) === true
   } catch { return false }
 }
-export type TabletPage = 'powers' | 'places' | 'account' | 'sheet' | 'items' | 'controls' | 'guestbook' | 'desktop' | 'desktop-keys' | 'steam' | 'steam-search' | 'comfort' | 'library' | 'looks' | 'media-3d' | 'artwork' | 'library-player' | 'avatar-wardrobe' | 'avatar-pieces' | 'avatar-head' | 'sky' | 'effects' | 'effects-saved' | 'assets' | 'asset-transform' | 'fit' | 'vault' | 'vault-search' | 'gallery-tablet'
+/** Where each body slider's row starts on the tablet's makeover page, and the buttons below them. */
+export const shapeSpot = (i: number) => ({ x: i % 2 === 0 ? 32 : 392, y: 206 + Math.floor(i / 2) * 52 })
+export const MAKEOVER_ROW = [
+  { action: 'avatar-hair-back', x: 32, width: 48 }, { action: 'avatar-head-hairstyle', x: 84, width: 196 }, { action: 'avatar-makeup', x: 286, width: 168 },
+  { action: 'avatar-extra-freckles', x: 460, width: 92 }, { action: 'avatar-extra-tattoo', x: 556, width: 84 }, { action: 'avatar-extra-jewelry', x: 644, width: 92 },
+] as const
+export type TabletPage = 'powers' | 'places' | 'account' | 'sheet' | 'items' | 'guestbook' | 'friends' | 'desktop' | 'desktop-keys' | 'steam' | 'steam-search' | 'comfort' | 'library' | 'looks' | 'media-3d' | 'artwork' | 'library-player' | 'avatar-wardrobe' | 'avatar-pieces' | 'avatar-head' | 'avatar-makeover' | 'sky' | 'effects' | 'effects-saved' | 'assets' | 'asset-transform' | 'fit' | 'vault' | 'vault-search' | 'gallery-tablet'
 // The Holodeck Media library on the tablet: the same libraries as the desktop
 // browser, as pictures (libraryTablet.ts). These are the presses beside them.
 export type LibraryTabletAction = 'lib-up' | TransportAction | 'lib-mature' | 'lib-pin' | `lib-pin-key-${MaturePinKey}` |
@@ -109,10 +116,11 @@ export function isFitTabletAction(action: unknown): action is FitTabletAction {
 export const TABLET_TABS = [['powers', 'Powers'], ['places', 'Places'], ['items', 'Assets'], ['library-player', 'Menu'], ['library', 'Library'], ['gallery-tablet', 'Gallery'], ['looks', 'Looks'], ['comfort', 'Settings']] as const
 export type TabletTab = typeof TABLET_TABS[number][0]
 /** The tab a page belongs under, or undefined for the desktop's pages and the wardrobe. */
-export function tabOf(page: TabletPage): TabletTab | undefined {
+export function tabOf(page: TabletPage | 'controls'): TabletTab | undefined {
+  if (page === 'controls') return 'comfort'
   if (page === 'assets' || page === 'asset-transform' || page === 'vault' || page === 'vault-search') return 'items'
-  if (page === 'media-3d') return 'library-player'
-  if (page === 'fit' || page === 'controls') return 'comfort'
+  if (page === 'media-3d' || page === 'friends') return 'library-player'
+  if (page === 'fit') return 'comfort'
   if (page === 'sky' || page === 'effects' || page === 'effects-saved') return 'looks'
   return TABLET_TABS.find(([tab]) => tab === page)?.[0]
 }
@@ -190,10 +198,10 @@ export type VaultTabletControls = {
   editSearch(key: MediaSearchKey): void
   searchDraft(): string
 }
-export type TabletAction = MeshTransformAction | DesktopTabletAction | SteamTabletAction | VaultTabletAction | AvatarAction | MediaSearchAction | TabletPage | 'snap' | 'tablet-size' | 'haptics' | 'tablet-hand' | 'grip-placement' | MediaTabletAction | LibraryTabletAction | 'art-sorter' | 'gallery' | 'equipment-style' | 'station-style' | SkyTabletAction | FitTabletAction | 'art-refresh' | 'art-previous' | 'art-next' | 'art-select' | 'art-clear' | 'asset-refresh' | 'asset-prev' | 'asset-next' | 'asset-place' | LookId
+export type TabletAction = 'controls' | MeshTransformAction | DesktopTabletAction | SteamTabletAction | VaultTabletAction | AvatarAction | MediaSearchAction | TabletPage | 'snap' | 'tablet-size' | 'haptics' | 'tablet-hand' | 'grip-placement' | MediaTabletAction | LibraryTabletAction | 'art-sorter' | 'gallery' | 'equipment-style' | 'station-style' | SkyTabletAction | FitTabletAction | 'art-refresh' | 'art-previous' | 'art-next' | 'art-select' | 'art-clear' | 'asset-refresh' | 'asset-prev' | 'asset-next' | 'asset-place' | LookId
 
 // Coordinates match the 768 x 512 texture. No actions in blank margins.
-export function tabletActionAt(page: TabletPage, x: number, y: number, video = false, sorterAvailable = false, artworkAvailable = false, assetsAvailable = false, selectedMesh = false, music = false): TabletAction | null {
+export function tabletActionAt(page: TabletPage | 'controls', x: number, y: number, video = false, sorterAvailable = false, artworkAvailable = false, assetsAvailable = false, selectedMesh = false, music = false): TabletAction | null {
   const inside = (left: number, top: number, width: number, height: number) =>
     x >= left && x < left + width && y >= top && y < top + height
   // The gallery's pages and the library have the whole face and do their own hit testing.
@@ -203,10 +211,10 @@ export function tabletActionAt(page: TabletPage, x: number, y: number, video = f
   if (page === 'desktop') return inside(STEAM_TABLET_ENTRY.x, STEAM_TABLET_ENTRY.y, STEAM_TABLET_ENTRY.width, STEAM_TABLET_ENTRY.height) ? 'steam' : desktopTabletActionAt(x, y)
   if (page === 'steam') return steamTabletActionAt(x, y)
   if (page === 'vault') return vaultTabletActionAt(x, y)
-  // The powers, the places, the items, the music effects and the maps of the controls find their own presses (powersTablet.ts, placesTablet.ts, toyTablet.ts, effectsTablet.ts, controlsMap.ts), and
+  // The powers, the places, the items and the music effects find their own presses (powersTablet.ts, placesTablet.ts, toyTablet.ts, effectsTablet.ts), and
   // so does the account (tabletCorner.ts); a sheet of the page's lies over what would be there (sidePanels.ts).
-  if (page === 'effects' || page === 'effects-saved' || page === 'controls') return null
-  if (page === 'desktop-keys' || page === 'powers' || page === 'places' || page === 'items' || page === 'account' || page === 'sheet') return null
+  if (page === 'effects' || page === 'effects-saved') return null
+  if (page === 'desktop-keys' || page === 'powers' || page === 'places' || page === 'items' || page === 'friends' || page === 'account' || page === 'sheet') return null
   const on = (rect: { x: number; y: number; width: number; height: number }) => inside(rect.x, rect.y, rect.width, rect.height)
   if (page === 'library-player') {
     if (on(MENU.mature)) return 'lib-mature'
@@ -291,6 +299,18 @@ export function tabletActionAt(page: TabletPage, x: number, y: number, video = f
     if (inside(512, 455, 224, 48)) return 'avatar-save'
     return null
   }
+  if (page === 'avatar-makeover') {
+    for (const [i, slider] of SHAPE_SLIDERS.entries()) {
+      const { x, y } = shapeSpot(i)
+      if (inside(x, y, 64, 46)) return `avatar-shape-${slider}-less`
+      if (inside(x + 280, y, 64, 46)) return `avatar-shape-${slider}-more`
+    }
+    for (const { action, x, width } of MAKEOVER_ROW) if (inside(x, 366, width, 52)) return action
+    if (inside(32, 455, 224, 48)) return 'avatar-wardrobe'
+    if (inside(272, 455, 224, 48)) return 'avatar-cancel'
+    if (inside(512, 455, 224, 48)) return 'avatar-save'
+    return null
+  }
   if (page === 'avatar-pieces') {
     if (inside(32, 212, 344, 66)) return 'avatar-piece-top'
     if (inside(392, 212, 344, 66)) return 'avatar-piece-bottom'
@@ -348,6 +368,8 @@ export function tabletActionAt(page: TabletPage, x: number, y: number, video = f
     if (inside(558, 384, 178, 50)) return 'hand-look'
     return null
   }
+  // The maps of the controls find their own presses (controlsMap.ts).
+  if (page === 'controls') return null
   if (page === 'comfort') {
     if (inside(32, 158, 704, 46)) return 'controls'
     if (inside(32, 212, 344, 50)) return 'snap'
@@ -381,7 +403,8 @@ export class Toolkit {
   tabletSize: TabletSize = 'regular'
   gripPlacement: GripPlacement = 'standard'
   haptics = false
-  page: TabletPage = 'powers'
+  /** `controls`: the maps of what every button does. */
+  page: TabletPage | 'controls' = 'powers'
   private objects: string[] = []
   selectedObject = ''
 

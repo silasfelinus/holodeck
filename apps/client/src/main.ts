@@ -9,6 +9,9 @@ import { createPlacesPanel } from './placesPanel'
 import { createSidePanels } from './sidePanels'
 import { PageLayout } from './pageLayout'
 import type { AccountState } from './tabletCorner'
+import { ARRIVED, Friends, paintArrived } from './friends'
+import { GuestDoor } from './guestDoor'
+import type { Entry } from './guestDoor'
 import { GuestbookTablet } from './guestbookTablet'
 import { GuestbookPanel } from './guestbookPanel'
 import { LoadAssetContainerAsync } from '@babylonjs/core/Loading/sceneLoader'
@@ -17,6 +20,7 @@ import { parseMeshReference } from '../../../packages/scene-protocol/mesh-catalo
 import { AvatarWardrobe } from './avatarWardrobe'
 import { wireAvatarWardrobe } from './avatarWardrobeView'
 import { CompanionFigures } from './companionFigures'
+import { mountSistersDance } from './sistersDance'
 import { CompanionTalk } from './companionTalk'
 import { createCompanionTalkCard } from './companionTalkCard'
 import { CompanionEars } from './companionEars'
@@ -127,6 +131,7 @@ import { GalleryTablet } from './galleryTablet'
 import { SuperfamousCity } from './superfamousCity'
 import type { CityHand } from './superfamousCity'
 import type { PowerId } from './powersTablet'
+import { cityWebInput } from './cityWebInput'
 import { PowerButtons, forTouch } from './powerButtons'
 import { FindersKeepers, ROOMS } from './huntRoom'
 import { HuntDoor } from './huntDoor'
@@ -220,7 +225,7 @@ export async function start(onFirstFrame: () => void) {
   camera.keysLeft = [65]
   camera.keysRight = [68]
   camera.attachControl(canvas, true)
-  lookByTouch(camera, canvas, speed => { heldMove = speed })
+  const reserveWebButton = lookByTouch(camera, canvas, speed => { heldMove = speed })
   scene.activeCamera = camera
 
   const ambient = new HemisphericLight('ambient', new Vector3(0, 1, 0), scene)
@@ -303,8 +308,11 @@ export async function start(onFirstFrame: () => void) {
   const mutedSelect = element<HTMLSelectElement>('chat-muted')
   const unmute = element<HTMLButtonElement>('chat-unmute')
   let chatBusy = false
+  /** What people in the room are called. A guest is marked as one, since they chose their name themselves. */
+  const names = new Map<number, string>()
+  const called = (id: number) => names.get(id) ?? 'Member ' + id
   function updateMuted() {
-    mutedSelect.replaceChildren(new Option('Muted members', ''), ...[...muted].map(id => new Option('Member ' + id, String(id))))
+    mutedSelect.replaceChildren(new Option('Muted members', ''), ...[...muted].map(id => new Option(called(id), String(id))))
     mutedSelect.disabled = unmute.disabled = !muted.size
   }
   function receiveChat(message: ChatMessage | null) {
@@ -319,13 +327,13 @@ export async function start(onFirstFrame: () => void) {
     const row = document.createElement('li')
     row.dataset.senderId = String(message.senderId)
     const author = document.createElement('strong')
-    author.textContent = 'Member ' + message.senderId + ': '
+    author.textContent = called(message.senderId) + ': '
     const body = document.createElement('span')
     body.textContent = message.text
     const mute = document.createElement('button')
     mute.type = 'button'
     mute.textContent = 'Mute'
-    mute.setAttribute('aria-label', 'Mute member ' + message.senderId)
+    mute.setAttribute('aria-label', 'Mute ' + called(message.senderId))
     mute.addEventListener('click', () => {
       muted.add(message.senderId)
       for (const item of chatLog.querySelectorAll<HTMLElement>('li')) {
@@ -352,6 +360,9 @@ export async function start(onFirstFrame: () => void) {
   let exitImmersive: (() => void) | undefined
   let finishXRForSorter: (() => Promise<boolean>) | undefined
   let sharedMode = false
+  /** Here by a friend's link, without an account (docs/invites.md). */
+  let visiting = false
+  let guestDoor!: GuestDoor
   let cubeAuthorized = false
   let cubeCheck = 0
   const meshes: import('@babylonjs/core').AbstractMesh[] = []
@@ -563,6 +574,7 @@ export async function start(onFirstFrame: () => void) {
   let zone: SpaceZone = 'hub'
   canvas.dataset.zone = zone
   function applyEnvironment() {
+    reserveWebButton(zone === 'superfamous')
     effects.enter(worldAt(zone))
     // The joined room's sky shows inside the Media Room and eases to the hub's
     // sky at the doorway (t-105); the flat colours below show when the sky is off.
@@ -658,10 +670,12 @@ export async function start(onFirstFrame: () => void) {
     } catch { /* Fail closed: keep the honest room proxy. */ }
   }
   function renderShared(snapshot: Snapshot | null) {
-    manifestationPanel?.setRoom(snapshot?.revision ?? 0)
-    artCollections?.setRoom(snapshot?.revision ?? 0)
-    toolkit.setArtRoom(snapshot?.revision ?? 0)
-    toolkit.setMeshRoom(snapshot?.revision ?? 0, snapshot?.scene.objects.filter(o => o.asset && parseMeshReference(o.asset)).map(o => o.id) ?? [])
+    // A guest sees the room; its owner's art, layouts and models are not theirs to go through.
+    const revision = visiting ? 0 : snapshot?.revision ?? 0
+    manifestationPanel?.setRoom(revision)
+    artCollections?.setRoom(revision)
+    toolkit.setArtRoom(revision)
+    toolkit.setMeshRoom(revision, snapshot?.scene.objects.filter(o => o.asset && parseMeshReference(o.asset)).map(o => o.id) ?? [])
     const previous = current
     const priorMeshSelection = previous?.scene.objects.some(o => o.id === selectedId && o.asset && parseMeshReference(o.asset)) ? selectedId : ''
     const oldPreviews = new Map(characterPreviews.map(p => [p.id, p.rendered]))
@@ -670,12 +684,12 @@ export async function start(onFirstFrame: () => void) {
     cubeAuthorized = false
     const check = ++cubeCheck
     cubeArena.updateAvailability()
-    if (snapshot) void connection.authorizeCubeWorld().then(allowed => {
+    if (snapshot && !visiting) void connection.authorizeCubeWorld().then(allowed => {
       if (check !== cubeCheck || current !== snapshot) return
       cubeAuthorized = allowed
       cubeArena.updateAvailability()
     })
-    toolkit.setObjects(snapshot?.scene.objects.filter(o => o.interaction === 'move').map(o => o.id) ?? [])
+    toolkit.setObjects(visiting ? [] : snapshot?.scene.objects.filter(o => o.interaction === 'move').map(o => o.id) ?? [])
     objectSelect.replaceChildren(new Option('Choose movable object', ''))
     objectSelect.disabled = true
     selectObject('')
@@ -753,7 +767,7 @@ export async function start(onFirstFrame: () => void) {
     canvas.dataset.characterPreviews = String(characterPreviews.length)
     canvas.dataset.characterMotion = String(characterPreviews.filter(p => p.motion).length)
     for (const obj of data.objects) {
-      if (obj.interaction === 'move') objectSelect.add(new Option(obj.id, obj.id))
+      if (obj.interaction === 'move' && !visiting) objectSelect.add(new Option(obj.id, obj.id))
     }
     objectSelect.disabled = objectSelect.options.length === 1
     if (priorMeshSelection) selectObject(priorMeshSelection)
@@ -970,7 +984,7 @@ export async function start(onFirstFrame: () => void) {
   // WizBattle's arena, under Cube World: its own space, through the sewer mouth in the studio.
   let wizEdges: number | undefined
   let wizHaptic: (side: 'left' | 'right', strength: number) => void = () => {}, wizStow = () => {}
-  const wiz = new WizBattle(scene, canvas, { leave: () => leaveWiz(), haptic: (side, strength) => wizHaptic(side, strength), gentle: () => comfort.value === 'gentle', stow: () => wizStow() })
+  const wiz = new WizBattle(scene, canvas, { leave: () => leaveWiz(), haptic: (side, strength) => wizHaptic(side, strength), gentle: () => comfort.value === 'gentle', stow: () => wizStow(), friends: () => friends?.lobby() ?? null, invite: () => friends?.inviteToMatch() })
   wiz.onTurn = yaw => { if (immersive) faceTo(yaw) }
   const downToWiz = () => { const spot = wiz.arrival(); standAt(spot.position, spot.target, spot.floor) }
   const wizGate = new WizGate(scene, downToWiz), labDoor = new WizGate(scene, () => { wiz.intoLab(); downToWiz() }, LAB_MOUTH)
@@ -978,6 +992,14 @@ export async function start(onFirstFrame: () => void) {
     name: 'wiz-invite', words: open => open.host + ' opened a WizBattle match. Join', card: WIZ_CARD, paint: (ctx, open) => paintWizCard(ctx, open.host),
     material: (scene, picture) => { const paint = paperMaterial(scene, 'invite'); paint.setTexture('picture', picture); return paint },
   }, open => { if (cubeArena.active) return; wiz.seek(open.id); downToWiz(); canvas.focus() })
+  // Friends (docs/invites.md): the link to this room, who is in it, and word of who has just come by the link.
+  let friends: Friends | undefined
+  const arrivals = new GameInvite<{ id: string; full: boolean; name: string }>(scene, element<HTMLButtonElement>('friend-here'), {
+    name: 'friend-here', words: who => who.name + ' is here', card: ARRIVED, paint: (ctx, who) => paintArrived(ctx, who.name),
+    material: (scene, picture) => { const paint = paperMaterial(scene, 'friend-here'); paint.setTexture('picture', picture); return paint }, lower: 0.5,
+  }, () => { arrivals.heard(null); if (!immersive) pageLayout.showTablet(true); toolkit.showFriends() })
+  let arrivalTimer = 0
+  const arrived = (id: number, name: string) => { arrivals.heard([{ id: String(id), full: false, name }]); clearTimeout(arrivalTimer); arrivalTimer = window.setTimeout(() => arrivals.heard(null), 15_000) }
   function leaveWiz() {
     standAt(WIZ_RETURN.position, WIZ_RETURN.target)
     if (immersive) faceTo(Math.atan2(WIZ_RETURN.target[0] - WIZ_RETURN.position[0], WIZ_RETURN.target[2] - WIZ_RETURN.position[2]))
@@ -1027,13 +1049,15 @@ export async function start(onFirstFrame: () => void) {
   const cityKeys = new Set<string>(), cityBefore = Vector3.Zero(), AHEAD_ON_PAGE = Vector3.Forward()
   const SPELLS = ['fire', 'stone', 'ice'] as const
   let spellsOn = 0
-  let cityLine = false
+  const cityWebHeld = cityWebInput(canvas, () =>
+    zone === 'superfamous' && !immersive && !cubeArena.active &&
+    scene.activeCamera === camera && camera.inputs.attachedToElement && !games.inPlay,
+  )
   const powerButtons = new PowerButtons(element('power-move'), element('power-big'), cityKeys, () => fingers.matches && !immersive && zone === 'superfamous' && city.isBuilt ? city.buttons : null, () => { city.bigPower(); canvas.focus() })
-  canvas.addEventListener('contextmenu', event => { if (zone === 'superfamous') event.preventDefault() })
   canvas.addEventListener('keydown', event => {
     if (!event.repeat && !immersive && toys.key(event.code)) return
     cityKeys.add(event.code)
-    if (zone === 'wasteland') wasteKeys()
+    if (zone === 'wasteland' && (event.code === 'KeyC' || event.code === 'KeyR')) wasteland.key(event.code === 'KeyC' ? 'duck' : 'load', true)
     if (zone !== 'superfamous') return
     if (event.code === 'Space') event.preventDefault()
     if (event.repeat || event.ctrlKey || event.metaKey || event.altKey) return
@@ -1054,8 +1078,7 @@ export async function start(onFirstFrame: () => void) {
     const next = cards[(at + 1) % cards.length]
     if (next) city.choosePower(next.id)
   }
-  const wasteKeys = () => { wasteland.key('duck', holds(cityKeys, 'guns', 'duck')); wasteland.key('load', holds(cityKeys, 'guns', 'load')) }
-  window.addEventListener('keyup', event => { cityKeys.delete(event.code); wasteKeys() })
+  window.addEventListener('keyup', event => { cityKeys.delete(event.code); if (event.code === 'KeyC') wasteland.key('duck', false); if (event.code === 'KeyR') wasteland.key('load', false) })
   window.addEventListener('blur', () => { cityKeys.clear(); wasteland.key('duck', false); wasteland.key('load', false) })
   /** The Space Couch's house in the city: where its door is, how the city lies round the room, and whether the door is open. */
   const HOUSE_DOOR = cityPoint([HOUSE.door[0], HOUSE.floor, HOUSE.door[2]]), COUCH_ROUND = cityRound(COUCH_DOOR.at, COUCH_DOOR.yaw)
@@ -1063,8 +1086,16 @@ export async function start(onFirstFrame: () => void) {
   /** The ladder between the city's alley and Slime City. */
   const ladder = new ManholeRide()
   camera.onAfterCheckInputsObservable.add(() => {
-    if (!ladder.riding && !immersive && scene.activeCamera === camera && !cubeArena.active && city.isInside && camera.position.x > CITY_SPACE.west)
+    const cityLine = cityWebHeld()
+    if (!ladder.riding && !immersive && scene.activeCamera === camera && !cubeArena.active && city.isInside && camera.position.x > CITY_SPACE.west) {
+      if (!heldMove && !play.walking && !holds(cityKeys, 'city', 'walk')) {
+        camera.position.x = cityBefore.x
+        camera.position.z = cityBefore.z
+        camera.cameraDirection.set(0, 0, 0)
+        camera.movement.resetPanVelocity()
+      }
       city.desktop(camera.position, cityBefore, camera.getDirection(AHEAD_ON_PAGE), { up: holds(cityKeys, 'city', 'up'), down: holds(cityKeys, 'city', 'down'), fast: holds(cityKeys, 'city', 'fast'), line: holds(cityKeys, 'city', 'line') || cityLine }, engine.getDeltaTime() / 1000)
+    }
     cityBefore.copyFrom(camera.position)
   })
   // Going to a place from the page's Places list or the tablet's Places tab, and the page's tap on the ground (owner direction 2026-12-23).
@@ -1385,21 +1416,26 @@ export async function start(onFirstFrame: () => void) {
   toolkit.connectGuestbook(guestbookTablet, () => zone === 'superfamous')
   let accountState: AccountState = 'out'
   const connection = new RoomConnection(renderShared, state => {
-    guestbookTablet.setAvailable(state === 'connected')
-    toys.joined(state === 'connected' ? body => connection.toyScores(body) : null)
-    guestbook.setAvailable(state === 'connected')
-    wardrobe.setMode(state === 'connected' ? 'account' : state === 'connecting' || state === 'reconnecting' ? 'connecting' : 'browser')
-    voice.setAvailable(state === 'connected')
+    guestbookTablet.setAvailable(state === 'connected' && !visiting)
+    toys.joined(state === 'connected' && !visiting ? body => connection.toyScores(body) : null)
+    guestbook.setAvailable(state === 'connected' && !visiting)
+    wardrobe.setMode(visiting ? 'browser' : state === 'connected' ? 'account' : state === 'connecting' || state === 'reconnecting' ? 'connecting' : 'browser')
+    voice.setAvailable(state === 'connected' && !visiting)
     if (state !== 'connected' && mediaBrowserAvailable) { mediaBrowserAvailable = false; mediaBrowser.setAvailable(false); guestMedia.setPrivateRoom(false) }
-    if (state === 'connected') { void refreshSorter(); connection.watchDesktop(); connection.watchGames(); void connection.companions.refresh().catch(() => {}) }
+    if (state === 'connected') {
+      connection.watchGames(); connection.watchCompany()
+      if (!visiting) { void refreshSorter(); connection.watchDesktop(); void connection.companions.refresh().catch(() => {}) }
+      // A guest's games open only once they stand in the room.
+      else { wiz.link.again(); hunt.link.again() }
+    }
     else { sorterCheck++; sorter.hidden = true; sorter.disabled = true }
     if (state !== 'connected') { wizInvite.heard(null); huntInvite.heard(null) }
     if (state === 'denied' || state === 'disconnected') { wiz.link.signOut(); hunt.link.signOut(); if (state === 'denied') { music.forget(); player.forget() } else if (joining) music.setAvailable(false); else { music.disconnect(); player.leave() } sharedMedia.disconnect(); desktop.clear(); steam.clear(); vault.clear(); bandRoom.disconnectSongs(); effects.disconnect(); games.client.disconnect() }
-    else music.setAvailable(state === 'connected')
+    else music.setAvailable(state === 'connected' && !visiting)
     const labels = {
       connecting: 'Connecting to private room',
       connected: 'Shared room · connected',
-      reconnecting: connection.waitingForKindRobots ? 'Kind Robots is not answering · trying again' : 'Reconnecting · scene withheld',
+      reconnecting: connection.waitingForHost ? guestDoor.hostName + ' has gone for a moment · you are back in when they are' : connection.waitingForKindRobots ? 'Kind Robots is not answering · trying again' : 'Reconnecting · scene withheld',
       denied: 'Access denied · sign in again',
       disconnected: sharedMode ? 'Disconnected · join again' : 'Local scene · not connected',
     }
@@ -1410,6 +1446,8 @@ export async function start(onFirstFrame: () => void) {
     if (state === 'connected') { toAsk = false; if (sidePanels.covered === 'account-panel') sidePanels.close() }
     else if (state === 'denied') askWho()
     leave.disabled = !sharedMode
+    // Their key is no longer good: the link brings them in again, or says that it has ended.
+    if (state === 'denied' && visiting) guestDoor.turnedAway()
     if (state !== 'connected') {
       cubeAuthorized = false
       cubeCheck++
@@ -1429,7 +1467,9 @@ export async function start(onFirstFrame: () => void) {
   }, connection.companions)
   // Both sisters stand in the hall for everyone. Who can be talked to or
   // dressed is Kind Robots' list: Sabrina only for mature-allowed accounts.
-  const companionFigures = new CompanionFigures(scene, (slug, kind) => { canvas.dataset[slug + 'Figure'] = kind })
+  const figureListeners: ((slug: string) => void)[] = []
+  const companionFigures = new CompanionFigures(scene, (slug, kind) => { canvas.dataset[slug + 'Figure'] = kind }, slug => { for (const listener of figureListeners) listener(slug) })
+  mountSistersDance(resonance.rack, companionFigures, canvas)
   // Talking with the sisters from inside the room: the card beside them, or
   // a trigger pull on either sister. Speech becomes words on this headset.
   const talkCard = createCompanionTalkCard(scene, action => void companionTalk.press(action))
@@ -1452,7 +1492,12 @@ export async function start(onFirstFrame: () => void) {
   }
   connection.companions.listen(showCompanions)
   showCompanions()
-  wireAvatarWardrobe(wardrobe)
+  wireAvatarWardrobe(wardrobe, {
+    portrait: (...sitting) => companionFigures.portrait(...sitting),
+    listen: listener => { figureListeners.push(listener as (slug: string) => void) },
+  })
+  // A makeover shows on her in the hall while you choose; only a save is remembered.
+  wardrobe.listen(() => companionFigures.tryOn(wardrobe.trying()))
   toolkit.connectWardrobe(wardrobe)
   const dressingMirror = createHubWardrobeMirror(scene, wardrobe)
   /** Somebody who is not in has yet to be asked who they are: the tablet was away. */
@@ -1466,6 +1511,26 @@ export async function start(onFirstFrame: () => void) {
   connection.onDesktopShare = notice => desktop.setNotice(notice)
   connection.onWizOpen = tables => wizInvite.heard(tables)
   connection.onHuntOpen = tables => huntInvite.heard(tables)
+  const [publicHost] = __HOLODECK_PUBLIC_HOSTS__, friendsOpen = element<HTMLButtonElement>('friends-open')
+  friends = new Friends({
+    send: command => connection.sendCompany(command), origin: publicHost ? 'https://' + publicHost : location.origin, match: () => wiz.link.table?.id ?? null,
+    copy: async text => { await navigator.clipboard.writeText(text) },
+    // A headset's own sheet would come up behind the room.
+    get share() { return !immersive && navigator.share ? (url: string) => navigator.share({ title: 'Come over to my Holodeck', url }) : null },
+    arrived: guest => arrived(guest.id, guest.name),
+    changed: () => {
+      const view = friends!.view()
+      names.clear()
+      for (const person of view.people) names.set(person.id, person.name + (person.guest ? ' (guest)' : ''))
+      friendsOpen.disabled = view.state === 'away'; friendsOpen.textContent = view.state === 'guest' ? 'Who is here' : 'Invite friends'
+      canvas.dataset.company = JSON.stringify({ state: view.state, people: view.people.map(p => p.name), link: !!view.code })
+      toolkit.refreshFriends()
+    },
+  })
+  connection.onCompany = company => { friends!.heard(company); if (!company) arrivals.heard(null) }
+  connection.onCompanyRefused = () => friends!.refused()
+  toolkit.connectFriends(friends)
+  friendsOpen.addEventListener('click', () => { pageLayout.showTablet(true); toolkit.showFriends() })
   manifestationPanel = new ManifestationPanel(connection)
   artCollections = new ArtCollectionPanel(connection)
   toolkit.connectArtCollections(signal => connection.listArtCollections(signal))
@@ -1632,10 +1697,8 @@ export async function start(onFirstFrame: () => void) {
   for (const over of ['pointerup', 'pointercancel', 'blur'] as const) window.addEventListener(over, () => { toys.firing = false })
   // Stone and ice work for as long as the page's button is held.
   scene.onPointerObservable.add(info => {
-    if (toyClick) return
-    const second = (info.event as PointerEvent).button === 2
-    if (second) cityLine = info.type === PointerEventTypes.POINTERDOWN && zone === 'superfamous'
-    else if (info.type === PointerEventTypes.POINTERUP) city.release()
+    if (toyClick || (info.event as PointerEvent).button !== 0) return
+    if (info.type === PointerEventTypes.POINTERUP) city.release()
     else if (!immersive && !cubeArena.active && zone === 'superfamous') { const hit = scene.pick(scene.pointerX, scene.pointerY), ray = scene.createPickingRay(scene.pointerX, scene.pointerY, null, scene.activeCamera); if (!games.owns(hit?.pickedMesh) && !huntAim(ray)) city.press(ray, hit) }
   }, PointerEventTypes.POINTERDOWN | PointerEventTypes.POINTERUP)
   // A click there may be at nothing at all: the sky is where most fire goes.
@@ -1677,6 +1740,8 @@ export async function start(onFirstFrame: () => void) {
   }, PointerEventTypes.POINTERPICK)
   function joinRoom(service: string, roomId: string, bearer: string) {
     if (cubeArena.active) return
+    if (guestDoor?.visiting) guestDoor.leave()
+    visiting = false
     sharedMode = true
     cubeArena.updateAvailability()
     // From one room straight into another: the music goes along.
@@ -1701,6 +1766,19 @@ export async function start(onFirstFrame: () => void) {
       connection.disconnect()
       status.textContent = 'Check the trusted service origin, room ID and session token'
     }
+  }
+  /** In as a guest: the room, the chat and the games, and nothing that belongs to an account. */
+  function visitAsGuest(entry: Entry) {
+    if (cubeArena.active) return
+    const service = endpoint.value.trim()
+    visiting = sharedMode = true
+    cubeArena.updateAvailability()
+    connection.connect(service, entry.roomId, entry.key)
+    wiz.link.signIn(serviceOrigin(service), entry.roomId, entry.key)
+    hunt.link.signIn(serviceOrigin(service), entry.roomId, entry.key)
+    signInStatus.textContent = 'You are ' + entry.name + ', a guest of ' + entry.host + '.'
+    if (entry.match) { wiz.seek(entry.match); downToWiz() }
+    canvas.focus()
   }
   joinForm.addEventListener('submit', event => {
     event.preventDefault()
@@ -1840,9 +1918,20 @@ export async function start(onFirstFrame: () => void) {
   if (location.hash.includes('kr-session=')) history.replaceState(null, '', location.pathname + location.search)
   if (returned) rememberSession(storage(), returned)
   // A device that signed in before goes straight back to its room.
+  // Whoever comes by a friend's link is asked in first.
   const saved = rememberedSession(storage())
-  if (saved) { showSignedIn(true); signInStatus.textContent = 'Signing you back in…'; void enterWith(saved, true) }
-  else askWho()
+  // Signed out: the tablet's first screen asks who they are.
+  const backIn = () => { if (saved) { showSignedIn(true); signInStatus.textContent = 'Signing you back in…'; void enterWith(saved, true) } else askWho() }
+  guestDoor = new GuestDoor({ service: () => endpoint.value.trim(), enter: visitAsGuest, declined: () => { if (!sharedMode) backIn() } })
+  if (returned) guestDoor.leave()
+  if (!guestDoor.begin()) backIn()
+  const codeForm = element<HTMLFormElement>('invite-code'), codeText = element<HTMLInputElement>('invite-code-text')
+  codeForm.addEventListener('submit', event => {
+    event.preventDefault()
+    if (cubeArena.active) return
+    if (guestDoor.typed(codeText.value)) codeText.value = ''
+    else signInStatus.textContent = 'An invite code is eight letters and numbers, like ABCD-EFGH.'
+  })
   endpoint.addEventListener('change', () => {
     if (!chooserBearer || !endpoint.value.trim()) return
     const bearer = chooserBearer
@@ -1856,7 +1945,9 @@ export async function start(onFirstFrame: () => void) {
     cubeAuthorized = false
     cubeArena.updateAvailability()
     sharedMode = false
+    if (visiting) guestDoor.leave()
     connection.disconnect()
+    visiting = false
     cubeArena.updateAvailability()
     signInStatus.textContent = 'You left the room.'
   })
@@ -2037,6 +2128,7 @@ export async function start(onFirstFrame: () => void) {
     if (zone === 'wizbattle' && !immersive) wiz.desktop(Math.min(engine.getDeltaTime(), 100) / 1000)
     wiz.update(zone === 'wizbattle', scene.activeCamera, engine.getDeltaTime(), immersive, eyeHeight())
     wizInvite.update(here, scene.activeCamera?.getForwardRay(1).direction, immersive, zone === 'wizbattle' || cubeArena.active || hunt.takesPart)
+    arrivals.update(here, scene.activeCamera?.getForwardRay(1).direction, immersive, ((zone === 'wizbattle' || zone === 'alien-midwife') && immersive) || cubeArena.active || hunt.takesPart)
     huntInvite.update(here, scene.activeCamera?.getForwardRay(1).direction, immersive, zone === 'wizbattle' || cubeArena.active || hunt.takesPart)
     bandRoom.update(zone === 'band-stage', zone === 'hub')
     if (zone === 'space-couch' && city.isBuilt) spaceCouch.inCity(spaceCouch.byStreet)
@@ -2143,6 +2235,7 @@ export async function start(onFirstFrame: () => void) {
     wizGate.dispose(); labDoor.dispose()
     wizInvite.dispose()
     huntInvite.dispose()
+    clearTimeout(arrivalTimer); arrivals.dispose()
     wiz.dispose()
     bandRoom.dispose()
     spaceCouch.dispose()
@@ -2621,7 +2714,7 @@ export async function start(onFirstFrame: () => void) {
         const ray = new Ray(Vector3.Zero(), Vector3.Forward(), 20)
         controller.getWorldPointerRayToRef(ray)
         ray.length = 20
-        if (tablet.select(controller, ray) || wizInvite.pickRay(ray) || huntInvite.pickRay(ray) || zone === 'wizbattle' || zone === 'alien-midwife') return
+        if (tablet.select(controller, ray) || wizInvite.pickRay(ray) || huntInvite.pickRay(ray) || arrivals.pickRay(ray) || zone === 'wizbattle' || zone === 'alien-midwife') return
         const worldHit = scene.pickWithRay(ray)
         // Pressed as it went down, by the frame above.
         if (games.owns(worldHit?.pickedMesh)) return

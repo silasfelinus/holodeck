@@ -34,7 +34,7 @@
         </div>
         <canvas id="world" tabindex="0" aria-label="Three-dimensional threshold room"></canvas>
         <div id="aim-ring" class="aim-ring" aria-hidden="true" hidden></div>
-        <div class="invites"><button id="wiz-invite" class="wiz-invite" type="button" hidden></button><button id="hunt-invite" class="wiz-invite hunt-invite" type="button" hidden></button></div>
+        <div class="invites"><button id="wiz-invite" class="wiz-invite" type="button" hidden></button><button id="hunt-invite" class="wiz-invite hunt-invite" type="button" hidden></button><button id="friend-here" class="wiz-invite friend-here" type="button" hidden></button></div>
       </section>
       <aside id="side" class="side drawers" aria-label="Tablet" inert>
         <section id="tablet" class="tablet" aria-label="Holodeck tablet">
@@ -52,8 +52,10 @@
         </form>
         <form id="join-room" autocomplete="off">
           <select id="room-choice" hidden aria-label="Your rooms"></select>
-          <details id="join-other"><summary>Another way in</summary>
+          <details id="join-other"><summary>Invite code &amp; more</summary>
             <div class="join-other__form">
+              <input id="invite-code-text" form="invite-code" aria-label="Invite code from a friend" placeholder="Invite code" maxlength="20" autocapitalize="characters" spellcheck="false" required />
+              <button type="submit" form="invite-code">Join a friend</button>
               <button id="kr-sign-in" type="button">Use my kindrobots.org sign-in</button>
               <input id="room-endpoint" type="url" required aria-label="Trusted room service" placeholder="Room service, https://room-host:8787" />
               <input id="room-id" required aria-label="Room ID" placeholder="Room ID" />
@@ -63,6 +65,7 @@
             </div>
           </details>
         </form>
+        <form id="invite-code" autocomplete="off" hidden></form>
           <button id="look-round" class="quiet" type="button">Not now, just look round</button>
           </section>
         <p id="kr-sign-in-status" class="hint" role="status">Stays signed in on this device. Your password is never saved.</p>
@@ -79,6 +82,7 @@
             <button type="button" data-panel="flat-music">Music</button>
             <button type="button" data-panel="flat-chat">Chat &amp; voice</button>
             <button type="button" data-panel="flat-shared-media">Watch together</button>
+            <button id="friends-open" type="button" disabled>Invite friends</button>
             <button id="wardrobe-open" disabled type="button" aria-haspopup="dialog">My avatar</button>
             <button type="button" data-panel="move-panel">Moving about</button>
             <button type="button" data-controls>Controls</button>
@@ -432,9 +436,10 @@
           <div id="wardrobe-pieces" class="wardrobe__presets" aria-label="Costume pieces"></div>
           <h3>Hair and face</h3>
           <div id="wardrobe-head" class="wardrobe__colors" aria-label="Head features"></div>
+          <div id="wardrobe-makeover" class="wardrobe__makeover" role="group" aria-label="Body, makeup and skin" hidden></div>
           <h3>Make it your own</h3>
           <div class="wardrobe__colors">
-            <label>Skin <input id="wardrobe-skin" type="color" /></label>
+            <label id="wardrobe-skin-label">Skin <input id="wardrobe-skin" type="color" /></label>
             <label>Hair <input id="wardrobe-hair" type="color" /></label>
             <label>Outfit <input id="wardrobe-outfit" type="color" /></label>
             <label>Gloves <input id="wardrobe-gloves" type="color" /></label>

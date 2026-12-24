@@ -12,6 +12,7 @@ import { useBareHands } from './bare-hands.mjs'
 import { fightInXR, playWizBattle } from './wizbattle.mjs'
 import { wearTheGloves, workAShift } from './alien-midwife.mjs'
 import { huntTogether } from './finders-keepers.mjs'
+import { askAFriendOver, bringFriend, friendsInXR } from './friends.mjs'
 import { crossTheTearInXR, walkTheWasteland } from './wasteland.mjs'
 import { packTheCouch, rideTheCouchFlat, rideTheCouchInXR } from './space-couch-room.mjs'
 import { verifyTarot } from './tarot-preview.mjs'
@@ -29,6 +30,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createServer, request as httpsRequest } from 'node:https'
+import { COMPANION_DEFAULTS } from '../../../packages/scene-protocol/companion-appearance.ts'
 import { createRoomService } from '../../room-service/service.ts'
 import { localStreamConverter } from '../../room-service/video-stream.ts'
 import { ffmpegDesktopSource } from '../../room-service/desktop-stream.ts'
@@ -158,7 +160,18 @@ try {
   let viewerPieces
   const initialAvatar = { body: 'default', skin: '#123456', hair: '#654321', outfit: '#347b81', gloves: '#263746' }
   let ownerAvatar = { version: 1, revision: 0, appearance: initialAvatar }
+  // Listed only while the wardrobe is being checked.
+  let sister = null
   const identity = {
+    async companionAvatars(bearer) {
+      if (bearer !== 'mock.jwt.owner' || !sister) throw new AvatarAccountError('unavailable')
+      return [sister]
+    },
+    async saveCompanionAvatar(bearer, slug, update) {
+      if (bearer !== 'mock.jwt.owner' || slug !== sister?.slug) throw new AvatarAccountError('forbidden')
+      if (update.baseRevision !== sister.revision) throw new AvatarAccountError('conflict')
+      return sister = { ...sister, revision: sister.revision + 1, appearance: update.appearance }
+    },
     async identify(bearer) {
       if (bearer === 'mock.jwt.owner') return { id: 1, admin: true }
       if (bearer === 'mock.jwt.viewer' || bearer === 'mockmock.session1.viewer01') return { id: 2, admin: false }
@@ -431,7 +444,9 @@ try {
   await preview.close()
   await verifyTarot(context, origin)
   await verifySpaceCouch(context, origin)
-  await verifyAvatarWardrobe(browser, origin, joinRoom, () => ownerAvatar)
+  sister = { slug: 'serendipity', name: 'Serendipity', editable: true, version: 1, revision: 0, appearance: COMPANION_DEFAULTS.serendipity }
+  await verifyAvatarWardrobe(browser, origin, joinRoom, () => ownerAvatar, () => sister)
+  sister = null
   ownerAvatar = { version: 1, revision: 0, appearance: initialAvatar }
   const page = await context.newPage()
   // A room's Blender-built set is fetched when someone comes near it: here none can be, and its plain room stands instead.
@@ -877,6 +892,7 @@ try {
   assert.equal(await page.locator('#cube-panel').isVisible(), false)
   assert.equal(await page.locator('#world').getAttribute('data-destination'), 'launch-hub')
   await joinRoom(page, 'mock.jwt.owner')
+  await askAFriendOver(page, browser, origin, roomOrigin, shots)
   await show(page, '#flat-settings')
   await page.locator('#tool-art-refresh').click()
   await page.locator('#tool-art-choice option[value="12"]').waitFor({ state: 'attached' })
@@ -2134,8 +2150,8 @@ try {
   await xrPage.waitForFunction(() => document.querySelector('#chat-status')?.textContent === 'Delivered to room')
   await page.waitForFunction(() => document.querySelector('#chat-log')?.textContent?.includes('<b>hello from viewer</b>'))
   assert.equal(await page.locator('#chat-log b').count(), 0)
-  assert.match(await page.locator('#chat-log').textContent(), /Member 2:/)
-  await page.getByRole('button', { name: 'Mute member 2' }).click()
+  assert.match(await page.locator('#chat-log').textContent(), /^Robin: /)
+  await page.getByRole('button', { name: 'Mute Robin' }).click()
   assert.equal(await page.locator('#chat-log li').count(), 0)
   await page.locator('#chat-muted').selectOption('2')
   await page.locator('#chat-unmute').click()
@@ -2463,7 +2479,7 @@ try {
       console.log('PASS emulated Quest starts Cube World practice in its room, and walking out pauses it')
     }
     // Last, because sitting down turns the emulator's tracking space to face the TV.
-    if (cycle === 1) { await visitTheHouseInXR(xrPage); await crossTheTearInXR(xrPage); await rideTheCouchInXR(xrPage); await fightInXR(xrPage, page); await huntTogether(xrPage, page, shots); await goByTabletInXR(xrPage); await workTheTabletInXR(xrPage) }
+    if (cycle === 1) { await visitTheHouseInXR(xrPage); await crossTheTearInXR(xrPage); await rideTheCouchInXR(xrPage); await fightInXR(xrPage, page, link => bringFriend(browser, roomOrigin, link, 'Sam')); await huntTogether(xrPage, page, shots); await goByTabletInXR(xrPage); await workTheTabletInXR(xrPage); await friendsInXR(xrPage) }
     // Exercise both app-driven exit and system-driven session termination.
     if (cycle === 0) await xrEnter.evaluate(button => button.click())
     else await xrPage.evaluate(() => window.__holodeckTestSession.end())

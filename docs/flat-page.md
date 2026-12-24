@@ -50,8 +50,7 @@ world, not a separate display.
 
 `flatCamera.ts` and, in `main.ts`, `goPlace` and `tapGround`:
 
-- Drag with one finger or the mouse to look; two fingers up or down, W A S D or the arrows under More, Moving about walk. The arrow keys
-  look round, and a gamepad does all of it: every control, place by place, is in [controls.md](controls.md).
+- Drag with one finger or the mouse to look; two fingers up or down, W A S D or the arrows under More, Moving about walk.
 - A tap on the ground goes to that spot, up to 40 m, never through a wall. Doors, signs and buttons keep their own
   answer to a tap. **Tap to go: off** leaves every tap to those.
 - **Places** lists every room and every place in the city, by street (`placesList.ts`, from the city's own list, so a
@@ -63,6 +62,8 @@ the city street by street, a picture for each and the one you are in marked. `pl
 `placePictures.ts` fetches a page's pictures when it is opened. Walking stays one seamless space beside it (owner
 direction 2026-12-19). The six places without a picture on Kind Robots' site have one of their own under
 `/images/holodeck/places/` on its media host, read through `/kr-place`.
+
+The arrow keys look round, and a gamepad does all of it: every control, place by place, is in [controls.md](controls.md).
 
 ## Checked by
 
