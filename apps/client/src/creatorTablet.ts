@@ -38,6 +38,9 @@ import type { FitTarget, XrFit } from './xrFit'
 import { LOOKS, isLookId } from './visualLooks'
 import type { LookId } from './visualLooks'
 import { frameJob } from './galleryPerformance'
+import { drawPowers, powerAt, powersSignature } from './powersTablet'
+import type { PowersControls } from './powersTablet'
+import { PowerPictures } from './powerPictures'
 import { EquipmentPaletteChoice } from './equipmentPalette'
 import type { EquipmentPalette } from './equipmentPalette'
 import { XrArtCollectionPicker } from './xrArtCollectionPicker'
@@ -134,6 +137,11 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
   // Unreal vault: packs on the PC not in Holodeck yet, reached from Assets.
   let vault: VaultTabletControls | undefined
   const vaultSignature = () => JSON.stringify([vault?.snapshot() ?? null, vault?.searchDraft() ?? ''])
+  // Superpowers: the first tab, chosen here and used in the city.
+  let powers: PowersControls | undefined
+  const powerPictures = new PowerPictures()
+  let drawnPowers = '', powersCheck = 0
+  const powersNow = () => powersSignature(powers?.view(), powerPictures.revision)
   let sorter: { available(): boolean; launch(): void } | undefined
   // The Infinite Gallery (t-032): there and back, and its own pages of controls.
   let gallery: { inside(): boolean; go(): void; controls: GalleryTablet } | undefined
@@ -513,7 +521,23 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       if (lastReturn) button('← Back to Holodeck', ...TABLET_RETURN, true)
       button('Desktop', DESKTOP_TABLET_ENTRY.x, DESKTOP_TABLET_ENTRY.y, DESKTOP_TABLET_ENTRY.width, DESKTOP_TABLET_ENTRY.height, state.page === 'desktop' || state.page === 'steam' || state.page === 'steam-search')
       drawMic(79)
-      TABLET_TABS.forEach(([tab, label], index) => button(label, TAB_X(index), 85, TAB_WIDTH, 64, tab === 'library-player' ? state.page === tab || state.page === 'media-3d' || state.page === 'assets' || state.page === 'asset-transform' || state.page === 'vault' || state.page === 'vault-search' : state.page === tab || (tab === 'comfort' && state.page === 'fit') || (tab === 'looks' && (state.page === 'sky' || state.page === 'sky-pulse'))))
+      const tabButton = (label: string, x: number, active: boolean) => {
+        context.fillStyle = active ? '#23796f' : '#28566a'
+        context.fillRect(x, 85, TAB_WIDTH, 64)
+        context.fillStyle = '#ffffff'
+        context.font = 'bold 28px sans-serif'
+        const width = Math.min(TAB_WIDTH - 12, context.measureText(label).width)
+        context.fillText(label, x + (TAB_WIDTH - width) / 2, 127, TAB_WIDTH - 12)
+      }
+      TABLET_TABS.forEach(([tab, label], index) => tabButton(label, TAB_X(index), tab === 'library-player' ? state.page === tab || state.page === 'media-3d' || state.page === 'assets' || state.page === 'asset-transform' || state.page === 'vault' || state.page === 'vault-search' : state.page === tab || (tab === 'comfort' && state.page === 'fit') || (tab === 'looks' && (state.page === 'sky' || state.page === 'sky-pulse'))))
+      if (state.page === 'powers') {
+        const view = powers?.view()
+        drawnPowers = powersNow()
+        if (view) {
+          if (state.equipped) powerPictures.start(view.cards.map(card => card.id))
+          drawPowers(context as unknown as CanvasRenderingContext2D, view, powerPictures.get)
+        }
+      }
       if (state.page === 'desktop') {
         const controls = desktop?.snapshot()
         lastDesktopState = desktopSignature()
@@ -892,6 +916,10 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       canvas.dataset.xrTabletHolder = controller.inputSource.handedness
       canvas.dataset.xrTool = state.equipped
       if (state.equipped !== 'tablet') return
+      if (state.page === 'powers' && performance.now() - powersCheck > 250) {
+        powersCheck = performance.now()
+        if (drawnPowers !== powersNow()) draw()
+      }
       if (state.page === 'comfort' && drawnSorter !== (sorter?.available() === true)) draw()
       if (drawnGallery !== (gallery?.inside() === true) && state.page !== 'desktop-keys') draw()
       if (state.page === 'gallery-tablet' && performance.now() - galleryCheck > 250) {
@@ -997,6 +1025,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       stow()
       delete canvas.dataset.xrGripOffset
       delete canvas.dataset.xrMic
+      powerPictures.dispose()
       root.dispose()
       texture.dispose()
       display.dispose()
@@ -1134,6 +1163,15 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
           const fraction = scrubFraction(x, y, TABLET_TIMELINE)
           if (fraction !== undefined) { library?.seekFraction(fraction); sync(); return true }
         }
+        if (state.page === 'powers' && powers) {
+          const pressed = powerAt(powers.view(), x, y)
+          if (pressed) {
+            if (pressed === 'go') powers.go(); else powers.choose(pressed)
+            sync()
+            void pulseToolkitFeedback(state.haptics, controller.inputSource.gamepad)
+            return true
+          }
+        }
         const action = uv ? tabletActionAt(state.page, uv.x * 768, (1 - uv.y) * 512, drawnVideo, drawnSorter, artwork.available, meshAuthorized, hasSelectedMesh()) : null
         if (action === 'asset-transform') {
           if (meshAuthorized && hasSelectedMesh()) state.page = action
@@ -1189,7 +1227,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
           }
         } else if (isLibraryTabletAction(action)) {
           library?.tabletActivate(action)
-        } else if (action === 'guestbook' || action === 'desktop' || action === 'desktop-keys' || action === 'comfort' || action === 'library' || action === 'library-player' || action === 'looks' || action === 'fit' || action === 'sky' || action === 'sky-pulse' || action === 'media-3d') state.page = action
+        } else if (action === 'powers' || action === 'guestbook' || action === 'desktop' || action === 'desktop-keys' || action === 'comfort' || action === 'library' || action === 'library-player' || action === 'looks' || action === 'fit' || action === 'sky' || action === 'sky-pulse' || action === 'media-3d') state.page = action
         else if (isLookId(action)) look = action
         else if (action === 'equipment-style') equipment.cycle()
         else if (action === 'station-style') chooseStation(nextStationStyle(station))
@@ -1236,7 +1274,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     fit: () => fit,
     /** The saved media station style now, and every later change. */
     connectStation(apply: (style: StationStyle) => void) { applyStation = apply; sync(); return station },
-    reset() { state.stow(); state.page = 'library-player'; sync() },
+    reset() { state.stow(); state.page = 'powers'; sync() },
     connectReturn(available: () => boolean, exit: () => void) { canReturn = available; returnToHolodeck = exit; sync() },
     connectGuestbook(controls: GuestbookTablet, city: () => boolean) {
       guestbook = controls; inCity = city
@@ -1264,15 +1302,16 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     connectVault(controls: VaultTabletControls) { vault = controls; sync() },
     /** Whether the Steam shelf is open on the tablet now. */
     steamOpen() { return state.equipped === 'tablet' && (state.page === 'steam' || state.page === 'steam-search') },
+    connectPowers(controls: PowersControls) { powers = controls; sync() },
     connectSorter(controls: { available(): boolean; launch(): void }) { sorter = controls; sync() },
     connectGallery(controls: { inside(): boolean; go(): void; controls: GalleryTablet }) {
       gallery = controls
       controls.controls.onChange = () => { if (state.page === 'gallery-tablet' && state.equipped === 'tablet') updateXR() }
       sync()
     },
-    /** A stowed tablet comes up on the gallery's controls while in the gallery; they go back to the Menu on leaving. */
+    /** A stowed tablet comes up on the gallery's controls while in the gallery; they go back to the first tab on leaving. */
     galleryEntered(inside: boolean) {
-      if (!inside && state.page === 'gallery-tablet') { state.page = 'library-player'; sync() }
+      if (!inside && state.page === 'gallery-tablet') { state.page = 'powers'; sync() }
       else if (inside && !state.equipped) { gallery?.controls.open('home'); state.page = 'gallery-tablet' }
     },
     /** Pointed at a screen: its controls, on the tablet, whether or not it was up. */
