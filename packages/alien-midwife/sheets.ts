@@ -169,12 +169,12 @@ export function drawPage(m: Mold, page: Page) {
   page.words.forEach((w, i) => new Pen(m, -0.38 + i * 0.2, 0.555, 0.068).word(w, INK, 1.8)); for (let i = 0; i < 3; i++) m.disc([0.3 + i * 0.07, 0.555], 0.016, INK)
   page.panels.forEach((draw, i) => {
     const x = i % 2 ? 0.245 : -0.245, y = i < 2 ? 0.2 : -0.32
-    m.fill([[x - 0.228, y - 0.235], [x + 0.228, y - 0.235], [x + 0.228, y + 0.235], [x - 0.228, y + 0.235]], ['#ffffff', '#fdebd8', '#fdebd8', '#ffffff'][i]!).over(0.0002).line([[x - 0.228, y - 0.235], [x + 0.228, y - 0.235], [x + 0.228, y + 0.235], [x - 0.228, y + 0.235]], 0.007, INK, 0, true)
+    m.afresh(2).fill([[x - 0.228, y - 0.235], [x + 0.228, y - 0.235], [x + 0.228, y + 0.235], [x - 0.228, y + 0.235]], ['#ffffff', '#fdebd8', '#fdebd8', '#ffffff'][i]!).over(0.0002).line([[x - 0.228, y - 0.235], [x + 0.228, y - 0.235], [x + 0.228, y + 0.235], [x - 0.228, y + 0.235]], 0.007, INK, 0, true)
     draw(new Pen(m, x, y, 0.205)); m.over(0.0004).disc([x - 0.19, y + 0.197], 0.026, INK, 0, 12); for (const [a, b] of dots(i + 1)) m.over(0.00005).disc([x - 0.19 + a * 0.024, y + 0.197 + b * 0.024], 0.0055, PAPER, 0, 6)
   })
 }
 /** A card, 2 wide and 1.1 high. */
 export function drawCard(m: Mold, tool: Tool) {
   m.fill([[-1, -0.55], [1, -0.55], [1, 0.55], [-1, 0.55]], PAPER).over(0.0004)
-  CARDS[tool].forEach((draw, i) => { const x = i ? 0.5 : -0.5; draw(new Pen(m, x, 0, 0.43)); m.line([[x - 0.47, -0.51], [x + 0.47, -0.51], [x + 0.47, 0.51], [x - 0.47, 0.51]], 0.02, INK, 0, true) })
+  CARDS[tool].forEach((draw, i) => { const x = i ? 0.5 : -0.5; m.afresh(1); draw(new Pen(m, x, 0, 0.43)); m.line([[x - 0.47, -0.51], [x + 0.47, -0.51], [x + 0.47, 0.51], [x - 0.47, 0.51]], 0.02, INK, 0, true) })
 }

@@ -222,14 +222,19 @@ export class Mold {
 
   /** Where print goes: the middle of a sheet, its right, its up, and how high one unit is. */
   private sheet = { at: [0, 0, 0] as Vec3, right: [1, 0, 0] as Vec3, up: [0, 1, 0] as Vec3, out: [0, 0, -1] as Vec3, unit: 1, lift: 0 }
-  onSheet(at: Vec3, right: Vec3, up: Vec3, unit_ = 1): this { this.sheet = { at, right: unit(right), up: unit(up), out: unit(cross(up, right)), unit: unit_, lift: 0.0012 }; return this }
+  onSheet(at: Vec3, right: Vec3, up: Vec3, unit_ = 1): this { this.sheet = { at, right: unit(right), up: unit(up), out: unit(cross(up, right)), unit: unit_, lift: 0.0012 }; this.layer = 0; this.last = [-1, 0, 0]; return this }
   private flat([x, y]: readonly [number, number]): Vec3 { const { at, right, up, out, unit: u, lift } = this.sheet; return [0, 1, 2].map(i => at[i]! + right[i]! * x * u + up[i]! * y * u + out[i]! * lift) as Vec3 }
   /** Every layer lies over the last one. */
   over(by = 0.0008): this { this.sheet.lift += by; return this }
+  /** Whatever changes colour goes on top of what was there. */
+  private pile(color: Vec3): number { const same = color.every((v, i) => v === this.last[i]); if (!same) { this.last = color; this.layer = Math.min(48, this.layer + 1) } return this.layer }
+  private last: Vec3 = [-1, 0, 0]; private layer = 0
+  /** A new pile beside the last, `from` this many sheets up. */
+  afresh(from: number): this { this.layer = from; return this }
   /** A filled shape without dents in it. */
   fill(points: readonly (readonly [number, number])[], color: string | Vec3, glow = 0): this {
-    const m = this.mesh, c = tone(color), n = this.sheet.out, first = m.positions.length / 3
-    for (const p of points) this.put(this.flat(p), n, c, { glow, shine: 0 }, KIND.print)
+    const m = this.mesh, c = tone(color), n = this.sheet.out, first = m.positions.length / 3, flesh = this.pile(c)
+    for (const p of points) this.put(this.flat(p), n, c, { glow, shine: 0, flesh }, KIND.print)
     let area = 0
     points.forEach((p, i) => { const q = points[(i + 1) % points.length]!; area += p[0] * q[1] - q[0] * p[1] })
     for (let i = 1; i < points.length - 1; i++) if (area > 0) m.indices.push(first, first + i + 1, first + i); else m.indices.push(first, first + i, first + i + 1)
@@ -238,11 +243,11 @@ export class Mold {
   disc(at: readonly [number, number], r: number, color: string | Vec3, glow = 0, sides = 18): this { return this.fill(Array.from({ length: sides }, (_, i) => [at[0] + Math.cos(i / sides * Math.PI * 2) * r, at[1] + Math.sin(i / sides * Math.PI * 2) * r] as const), color, glow) }
   /** A line drawn with a round nib. */
   line(points: readonly (readonly [number, number])[], width: number, color: string | Vec3, glow = 0, closed = false): this {
-    const all = closed ? [...points, points[0]!] : points, m = this.mesh, c = tone(color), n = this.sheet.out, w = width / 2
+    const all = closed ? [...points, points[0]!] : points, m = this.mesh, c = tone(color), n = this.sheet.out, w = width / 2, flesh = this.pile(c)
     const rows = all.map((p, i) => {
       const a = all[i - 1] ?? (closed ? all[all.length - 2]! : p), b = all[i + 1] ?? (closed ? all[1]! : p), d1 = norm(p[0] - a[0], p[1] - a[1]), d2 = norm(b[0] - p[0], b[1] - p[1]), one = d1 ?? d2 ?? [1, 0], two = d2 ?? d1 ?? [1, 0]
       const t = norm(one[0] + two[0], one[1] + two[1]) ?? one, k = Math.min(1.6, 1 / Math.max(0.5, t[0] * one[0] + t[1] * one[1]))
-      return [this.put(this.flat([p[0] - t[1] * w * k, p[1] + t[0] * w * k]), n, c, { glow, shine: 0 }, KIND.print), this.put(this.flat([p[0] + t[1] * w * k, p[1] - t[0] * w * k]), n, c, { glow, shine: 0 }, KIND.print)] as const
+      return [this.put(this.flat([p[0] - t[1] * w * k, p[1] + t[0] * w * k]), n, c, { glow, shine: 0, flesh }, KIND.print), this.put(this.flat([p[0] + t[1] * w * k, p[1] - t[0] * w * k]), n, c, { glow, shine: 0, flesh }, KIND.print)] as const
     })
     for (let i = 0; i < rows.length - 1; i++) { const [a, b] = rows[i]!, [d, e] = rows[i + 1]!; m.indices.push(a, d, b, b, d, e) }
     if (!closed) { this.disc(all[0]!, w, color, glow, 8); this.disc(all[all.length - 1]!, w, color, glow, 8) }

@@ -9,7 +9,7 @@ import type { Vec3 } from './math.ts'
 const modern = (source: string, fragment: boolean) => '#version 300 es\n' + (fragment ? 'precision highp float;\nout vec4 seen;\n' : '') + source.replace('precision highp float;', fragment ? '' : 'precision highp float;').replaceAll('attribute ', 'in ').replaceAll('varying ', fragment ? 'in ' : 'out ').replaceAll('gl_FragColor', 'seen')
 const SIZES = { position: 3, normal: 3, color: 4, look: 4, part: 1 } as const
 /** Looking along `look` from `eyes`, x to the right and z ahead; written a column at a time. */
-export function camera(eyes: Readonly<Vec3>, look: Readonly<Vec3>, fov: number, aspect: number, near = 0.03, far = 30): Float32Array {
+export function camera(eyes: Readonly<Vec3>, look: Readonly<Vec3>, fov: number, aspect: number, near = 0.05, far = 30): Float32Array {
   const f = unit(look), r = unit(cross([0, 1, 0], f)), u = cross(f, r), t = 1 / Math.tan(fov / 2), x = -dot(r, eyes), y = -dot(u, eyes), z = -dot(f, eyes), a = (far + near) / (far - near), b = -2 * far * near / (far - near), s = t / aspect
   return Float32Array.of(r[0] * s, u[0] * t, f[0] * a, f[0], r[1] * s, u[1] * t, f[1] * a, f[1], r[2] * s, u[2] * t, f[2] * a, f[2], x * s, y * t, z * a + b, z)
 }
@@ -43,7 +43,7 @@ export class Painter {
     if (spent > 0.021 && spent < 0.2) { this.slow += spent; this.quick = 0 } else { this.slow = Math.max(0, this.slow - spent * 0.5); this.quick += spent }
     if (this.slow > 1.2 && this.scale > 0.7) { this.scale = Math.max(0.7, this.scale * 0.82); this.slow = 0 } else if (this.quick > 12 && this.scale < this.most) { this.scale = Math.min(this.most, this.scale * 1.12); this.quick = 0 }
     const w = Math.max(1, Math.round(c.clientWidth * this.scale)), h = Math.max(1, Math.round(c.clientHeight * this.scale)); if (c.width !== w || c.height !== h) { c.width = w; c.height = h }
-    gl.viewport(0, 0, w, h); gl.clearColor(0.05, 0.03, 0.08, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT); gl.enable(gl.DEPTH_TEST); gl.enable(gl.CULL_FACE); gl.frontFace(gl.CW); gl.useProgram(this.program)
+    gl.viewport(0, 0, w, h); gl.clearColor(0.05, 0.03, 0.08, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT); gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.enable(gl.CULL_FACE); gl.frontFace(gl.CW); gl.useProgram(this.program)
     const u = (name: string) => this.at.get(name) ?? null
     gl.uniformMatrix4fv(u('viewProjection'), false, camera(eyes, look, fov, w / h)); gl.uniformMatrix4fv(u('world'), false, Float32Array.of(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1)); gl.uniform3f(u('eye'), eyes[0], eyes[1], eyes[2]); gl.uniform1f(u('time'), air.time)
     gl.uniform4fv(u('dents'), air.dents); gl.uniform4fv(u('pushes'), air.pushes); gl.uniform4fv(u('lamps'), air.lamps); gl.uniform4fv(u('shadows'), air.shadows)
