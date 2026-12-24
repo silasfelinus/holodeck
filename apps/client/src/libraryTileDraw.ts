@@ -4,7 +4,7 @@ import type { SurfaceRow, TileSource } from './mediaBrowser'
 import type { LibrarySurface, Rect } from './librarySurface'
 
 type Ctx = CanvasRenderingContext2D
-export type TileLook = { text: number; radius: number; lit?: boolean }
+export type TileLook = { corners?: boolean; text: number; radius: number; lit?: boolean }
 const GLYPH: Record<SurfaceRow['kind'], string> = { folder: '', video: '▶', audio: '♪', image: '', model: '◆', comic: '', book: '' }
 const FACE = 'system-ui, sans-serif'
 
@@ -124,11 +124,13 @@ export function drawTrack(ctx: Ctx, row: SurfaceRow | undefined, picture: ImageB
   }
   ctx.textAlign = 'left'; ctx.fillStyle = '#9fc3d8'; ctx.font = '600 ' + text * .9 + 'px ' + FACE
   if (row.number) { ctx.fillText(String(row.number), x, middle); x += text * 2.2 }
+  // The star and the plus stand at the end of the row where they can be pressed.
+  const end = rect.x + rect.width - (look.corners ? (row.favorite || row.remove ? 50 : 0) + (row.queue ? 48 : 0) : 0) - text * .7
   const detail = row.detail ? fitText(ctx, row.detail, rect.width * .3) : ''
   const right = detail ? ctx.measureText(detail).width + text : 0
-  if (detail) { ctx.textAlign = 'right'; ctx.fillText(detail, rect.x + rect.width - text * .7, middle); ctx.textAlign = 'left' }
+  if (detail) { ctx.textAlign = 'right'; ctx.fillText(detail, end, middle); ctx.textAlign = 'left' }
   ctx.fillStyle = '#ffffff'; ctx.font = '700 ' + text * 1.1 + 'px ' + FACE
-  ctx.fillText(fitText(ctx, row.label, rect.x + rect.width - text * .7 - right - x), x, middle)
+  ctx.fillText(fitText(ctx, row.label, end - right - x), x, middle)
 }
 
 export const drawerOf = (layout: TileSource['layout']) => layout === 'tracks' ? drawTrack : drawTile
