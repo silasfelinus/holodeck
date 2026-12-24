@@ -15,12 +15,12 @@ test('catalog selects only bounded reviewed runtime copies and pins exact digest
   assert.throws(() => parseMeshChoices([item, item]))
   assert.throws(() => parseMeshChoices([{...item, sha256: '../bad'}]))
 })
-test('tablet asset page hit regions are admin-gated and lead back to the menu', () => {
+test('tablet asset page hit regions are admin-gated and lead back to the items', () => {
   const models = [MENU.models.x + 5, MENU.models.y + 5] as const
   assert.equal(tabletActionAt('library-player', ...models), null)
   assert.equal(tabletActionAt('library-player', ...models, false, false, false, true), 'assets')
   assert.equal(tabletActionAt('assets', 400, 380), 'asset-place')
-  assert.equal(tabletActionAt('assets', 100, 455), 'library-player')
+  assert.equal(tabletActionAt('assets', 100, 455), 'items')
   assert.equal(tabletActionAt('assets', 500, 455), null, 'nothing to turn until a model is selected')
 })
 
