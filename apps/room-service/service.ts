@@ -66,6 +66,9 @@ import type { DesktopConnection, DesktopHost } from './desktop.ts'
 import { isDesktopInput, parseDesktopCommand } from '../../packages/scene-protocol/desktop.ts'
 import type { DesktopShareNotice } from '../../packages/scene-protocol/desktop.ts'
 import { GameHub } from './games.ts'
+import { WizHall } from './wiz-hall.ts'
+import type { WizLine } from './wiz-hall.ts'
+import { RULES } from '../../packages/wizbattle/wire.ts'
 import type { GameConnection } from './games.ts'
 import type { GameHost } from './game-browser.ts'
 import { parseGameCommand, parseGameRequest } from '../../packages/scene-protocol/games.ts'
@@ -118,7 +121,7 @@ type Options = {
 }
 type PrivatePreview = { baseRoomRevision: number; id: string; revision: number; instanceId: string }
 type Session = { preview?: PrivatePreview; actor: Principal; bearer: string; roomId: string; until: number; appearance?: PlayerAppearance; appearanceCheckedAt?: number }
-type Peer = { origin: string; desktopWatch?: boolean; mediaBehind?: boolean; id: string; lastPose?: { sequence: number; revision: number; at: number; pose: PlayerPose }; subscribed: boolean; lastPoseAt: number; lastChatAt: number; socket: WebSocket; session?: Session; alive: boolean; revision: number; busy: boolean; checking: boolean; closed: boolean }
+type Peer = { origin: string; desktopWatch?: boolean; wizWatch?: boolean; mediaBehind?: boolean; id: string; lastPose?: { sequence: number; revision: number; at: number; pose: PlayerPose }; subscribed: boolean; lastPoseAt: number; lastChatAt: number; socket: WebSocket; session?: Session; alive: boolean; revision: number; busy: boolean; checking: boolean; closed: boolean }
 const fail = (code: SceneError['code'], message: string): never => { throw new SceneError(code, message) }
 
 function exact(value: unknown, keys: string[]): Record<string, any> {
@@ -245,6 +248,23 @@ export function createRoomService(options: Options) {
   const gameTickets = new Map<string, GameSeat>()
   const gameSockets = new Set<GameSocket>()
   let gameRequests = 0
+  // WizBattle among people (wizbattle/t-008): matches run here, on sockets of their own, each open only to members of the room it was opened in.
+  type WizSocket = { socket: WebSocket; session?: Session; line?: WizLine; alive: boolean; checking: boolean }
+  const wizHall = new WizHall(), wizSockets = new Set<WizSocket>()
+  let wizClock: NodeJS.Timeout | undefined, wizAt = 0
+  /** The matches' clock runs only while there are any. */
+  function wizTick() {
+    if (closing || wizClock || !wizHall.busy) return
+    wizAt = performance.now()
+    wizClock = setInterval(() => {
+      const now = performance.now(), ms = now - wizAt
+      wizAt = now
+      wizHall.advance(ms)
+      if (!wizHall.busy) { clearInterval(wizClock); wizClock = undefined }
+    }, 8)
+    wizClock.unref()
+  }
+  wizHall.onChange = (roomId, tables) => { for (const peer of roomPeers(roomId)) if (peer.wizWatch) send(peer, { type: 'wiz-open', roomId, tables }) }
   function desktopNotice(peer: Peer): DesktopShareNotice {
     const roomId = peer.session!.roomId
     const available = !!desktop && desktopOrigins.has(peer.origin)
@@ -1571,10 +1591,17 @@ export function createRoomService(options: Options) {
   const dwss = new WebSocketServer({ noServer: true, maxPayload: 16 * 1024, perMessageDeflate: false })
   const gwss = new WebSocketServer({ noServer: true, maxPayload: 16 * 1024, perMessageDeflate: false })
   const pwss = new WebSocketServer({ noServer: true, maxPayload: 4096, perMessageDeflate: false })
+  const bwss = new WebSocketServer({ noServer: true, maxPayload: 16 * 1024, perMessageDeflate: false })
   server.on('upgrade', (req, socket, head) => {
     if (!closing && games && req.url === '/games/play' && req.headers.origin && origins.has(req.headers.origin) && gameSockets.size < 16) {
       req.socket.setNoDelay(true)
       pwss.handleUpgrade(req, socket, head, ws => pwss.emit('connection', ws, req))
+      return
+    }
+    if (!closing && req.url === '/wizbattle/live' && req.headers.origin && origins.has(req.headers.origin) && wizSockets.size < 32) {
+      // Sixty small messages a second, and none may wait for the next.
+      req.socket.setNoDelay(true)
+      bwss.handleUpgrade(req, socket, head, ws => bwss.emit('connection', ws, req))
       return
     }
     if (!closing && req.url === '/band/live' && req.headers.origin && origins.has(req.headers.origin) && gwss.clients.size < 32) {
@@ -1684,6 +1711,43 @@ export function createRoomService(options: Options) {
       if (!games!.command(record.conn, command)) socket.close(1008, 'Not playing')
     })
   })
+  // The first message signs in: { type: 'enter', rules, room, key, bearer }. 4403 says that the sign-in is no good or the room is closed to it,
+  // 4409 that the page plays by other rules than this service and has to be loaded again. After that, only WizBattle's own messages.
+  bwss.on('connection', (socket: WebSocket) => {
+    const record: WizSocket = { socket, alive: true, checking: false }
+    wizSockets.add(record)
+    let joining = false
+    const joinTimeout = setTimeout(() => { if (!record.line) socket.close(1008, 'Join required') }, 12_000)
+    socket.on('pong', () => { record.alive = true })
+    socket.on('error', () => socket.terminate())
+    socket.on('close', () => { clearTimeout(joinTimeout); wizSockets.delete(record); if (record.line) wizHall.leave(record.line) })
+    socket.on('message', async (raw, binary) => {
+      if (binary) { socket.close(1008, 'Invalid'); return }
+      try {
+        if (record.line) { wizHall.receive(record.line, raw.toString()); wizTick(); return }
+        if (joining) throw Error('Not joined')
+        joining = true
+        const join = exact(JSON.parse(raw.toString()), ['type', 'rules', 'room', 'key', 'bearer'])
+        if (join.type !== 'enter' || typeof join.key !== 'string' || !/^[a-zA-Z0-9-]{16,64}$/.test(join.key) || typeof join.bearer !== 'string' || !join.bearer || join.bearer.length > 8192) throw Error('Invalid join')
+        if (join.rules !== RULES) { socket.close(4409, 'Load the page again'); return }
+        const roomId = roomIdentifier(join.room)
+        let session: Session, name: string | null | undefined
+        try {
+          const actor = await authenticate(join.bearer)
+          session = { actor, bearer: join.bearer, roomId, until: Date.now() + sessionMs }
+          await store(session).read(roomId, actor.id)
+          name = await options.identity.playerName?.(join.bearer).catch(() => null)
+        } catch (error) { socket.close(noAnswer(error) ? 1013 : 4403, 'Sign in again'); return }
+        if (closing || socket.readyState !== WebSocket.OPEN) return
+        clearTimeout(joinTimeout)
+        record.session = session
+        const line: WizLine = record.line = { roomId, actorId: session.actor.id, key: join.key, name: name || 'Contestant',
+          send: text => { if (socket.readyState === WebSocket.OPEN) socket.send(text) }, buffered: () => socket.bufferedAmount, close: () => socket.close(1000, 'Gone') }
+        wizHall.enter(line)
+        wizTick()
+      } catch { socket.close(1008, 'Invalid') }
+    })
+  })
   // The first message signs in: { type: 'join', role: 'gear' | 'stage', bearer }. 4403 says the sign-in is no good.
   gwss.on('connection', (socket: WebSocket) => {
     let member: RelayMember | undefined, joining = false
@@ -1746,6 +1810,11 @@ export function createRoomService(options: Options) {
             peer.subscribed = true
             peer.lastPose = { sequence: update.sequence, revision: update.revision, at: now, pose: update.pose }
           } catch { /* malformed tracking is never broadcast */ }
+          return
+        }
+        // Opt in to word of WizBattle matches opened in this room. It changes nothing, so it need not wait for a command under way.
+        if (tracking && typeof tracking === 'object' && (tracking as { type?: string }).type === 'wiz-watch' && !peer.session.preview) {
+          if (!peer.wizWatch) { peer.wizWatch = true; send(peer, { type: 'wiz-open', roomId: peer.session.roomId, tables: wizHall.cards(peer.session.roomId) }) }
           return
         }
       }
@@ -2019,6 +2088,20 @@ export function createRoomService(options: Options) {
         if (!noAnswer(error) || Date.now() - (record.refused ??= Date.now()) > sessionMs) games!.deny(seat.actorId)
       }).finally(() => { record.checking = false })
     }
+    // Contestants are checked like anybody in the room: a refusal ends it at once, silence from Kind Robots only after a while.
+    for (const record of wizSockets) {
+      if (record.socket.readyState !== WebSocket.OPEN) continue
+      if (!record.alive) { record.socket.terminate(); continue }
+      record.alive = false
+      record.socket.ping()
+      const { session, line } = record
+      if (!session || !line || record.checking) continue
+      record.checking = true
+      const checkedAt = Date.now()
+      void refresh(session).then(db => db.read(session.roomId, session.actor.id)).then(() => { session.until = checkedAt + sessionMs }, error => {
+        if (!noAnswer(error)) { wizHall.deny(line); record.socket.close(4403, 'Sign in again') }
+      }).finally(() => { record.checking = false })
+    }
     // The owner's desktop does not outlive their visit to the room.
     const owner = desktop?.ownerSession()
     if (!owner || roomPeers(owner.roomId).some(peer => peer.session!.actor.id === owner.actorId)) desktopOwnerMissing = 0
@@ -2045,6 +2128,9 @@ export function createRoomService(options: Options) {
       games?.shutdown()
       gameTickets.clear()
       for (const record of gameSockets) record.socket.terminate()
+      clearInterval(wizClock)
+      wizHall.shutdown()
+      for (const record of wizSockets) record.socket.terminate()
       for (const record of desktopSockets) record.socket.terminate()
       playback?.close(); bookPlaces?.close(); comicPlaces?.close()
       options.plex?.close()
@@ -2062,6 +2148,7 @@ export function createRoomService(options: Options) {
       await new Promise<void>(resolve => wss.close(() => resolve()))
       await new Promise<void>(resolve => dwss.close(() => resolve()))
       await new Promise<void>(resolve => pwss.close(() => resolve()))
+      await new Promise<void>(resolve => bwss.close(() => resolve()))
       await new Promise<void>(resolve => server.close(() => resolve()))
     },
   }

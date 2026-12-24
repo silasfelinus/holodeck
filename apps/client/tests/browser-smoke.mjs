@@ -158,6 +158,7 @@ try {
       return null
     },
     async authorize(_bearer, ref) { return ref.kind !== 'asset' },
+    async playerName() { return 'Robin' },
     async showsMature(bearer) { return bearer === 'mock.jwt.owner' },
     async artCollections() { return [{ id: 12, label: 'Public sketches' }] },
     async avatarAccount(bearer) {
@@ -2350,7 +2351,7 @@ try {
       console.log('PASS emulated Quest starts Cube World practice in its room, and walking out pauses it')
     }
     // Last, because sitting down turns the emulator's tracking space to face the TV.
-    if (cycle === 1) { await visitTheHouseInXR(xrPage); await crossTheTearInXR(xrPage); await rideTheCouchInXR(xrPage); await fightInXR(xrPage) }
+    if (cycle === 1) { await visitTheHouseInXR(xrPage); await crossTheTearInXR(xrPage); await rideTheCouchInXR(xrPage); await fightInXR(xrPage, page) }
     // Exercise both app-driven exit and system-driven session termination.
     if (cycle === 0) await xrEnter.evaluate(button => button.click())
     else await xrPage.evaluate(() => window.__holodeckTestSession.end())

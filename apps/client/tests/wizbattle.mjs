@@ -1,5 +1,6 @@
 // WizBattle, in the page and in an emulated headset: up Splice Avenue to Cube World's door, past the doorman, out of one round,
-// one mutation, into the next, and out again; then a headset steps into the gate, pulls the trigger on the console and runs.
+// one mutation, into the next, and out again; then a headset steps into the gate, opens a match, and the page comes to it from
+// elsewhere in the room: two people in one arena, through the room service.
 import assert from 'node:assert/strict'
 import { ringSigns } from '../../../packages/superfamous/town.ts'
 import { WIZ_SPACE, wizGatePoint } from '../src/spaceLayout.ts'
@@ -16,7 +17,7 @@ const isIn = (page, zone) => until(page, 'zone ' + zone, zone => document.queryS
 const says = (page, want, timeout) => until(page, JSON.stringify(want), want => { const now = JSON.parse(document.querySelector('#world').dataset.wizbattle ?? 'null'); return !!now && Object.entries(want).every(([key, value]) => JSON.stringify(now[key]) === JSON.stringify(value)) }, want, timeout)
 /** The console hangs this far ahead of whoever has just come in; a button's middle, in metres right of and over the console's own. */
 const CONSOLE_AHEAD = 3.3, CONSOLE_UP = 1.68, button = (x, y) => [(x / 1280 - 0.5) * 2.75, (0.5 - y / 860) * 2.75 * 860 / 1280]
-const START = button(475, 764), SEVEN = button(420 + 6 * 114 + 50, 388), HARD = button(420 + 2 * 268 + 125, 498)
+const PEOPLE = button(786, 764), OPEN = button(340, 764), NO_BOTS = button(463, 313), EVERYBODY_IN = button(475, 772), SEVEN = button(420 + 6 * 114 + 50, 388), HARD = button(420 + 2 * 268 + 125, 498)
 
 export async function playWizBattle(page, shots) {
   const picture = async name => { if (shots) await page.screenshot({ path: shots + '/holodeck-wizbattle-' + name + '.png' }) }
@@ -62,8 +63,8 @@ export async function playWizBattle(page, shots) {
   console.log('PASS WizBattle: in by Cube World\'s door on Splice Avenue, a match against seven bots, out of a round, the second of three mutations, the next round, the result and out')
 }
 
-/** Last in a session: a match turns the wearer's world to face where they were put. */
-export async function fightInXR(page) {
+/** Last in a session: a match turns the wearer's world to face where they were put. `friend` is a page in the same room. */
+export async function fightInXR(page, friend) {
   const frames = count => page.evaluate(count => new Promise(resolve => { const session = window.__holodeckTestSession, tick = () => --count > 0 ? session.requestAnimationFrame(tick) : resolve(); session.requestAnimationFrame(tick) }), count)
   const pose = async () => (await told(page)).xr
   const shift = async (x, z) => { await page.evaluate(([x, z]) => { const { position } = window.__holodeckTestDevice; position.x += x; position.z -= z }, [x, z]); await frames(4) }
@@ -76,25 +77,47 @@ export async function fightInXR(page) {
   await go(wizGatePoint([0, 0, -1])); await isIn(page, 'cube-world'); await frames(4)
   await go(wizGatePoint([0, 0, -0.05]))
   await isIn(page, 'wizbattle'); await says(page, { mode: 'setup', box: true }); await frames(6)
-  // The wearer faces the console: point the right hand at its big button and pull.
+  // The wearer faces the console: point the right hand at one of its buttons and pull.
   const eyes = await pose(), spot = boxSpot(arenaOf('undergloop')), at = spot.map((v, i) => v + WIZ_SPACE.origin[i])
   assert.ok(Math.hypot(eyes[0] - at[0], eyes[2] - at[2]) < 0.4 && eyes[1] > at[1] + 1.2 && eyes[1] < at[1] + 2.1, 'on the floor of the box: ' + JSON.stringify([eyes, at]))
-  await page.evaluate(([right, up, ahead]) => {
-    const { position, controllers } = window.__holodeckTestDevice, hand = controllers.right, yaw = -Math.atan2(right, ahead) / 2, pitch = Math.atan2(up, Math.hypot(right, ahead)) / 2
-    hand.position.set(position.x, position.y, position.z)
-    hand.quaternion.set(Math.cos(yaw) * Math.sin(pitch), Math.sin(yaw) * Math.cos(pitch), -Math.sin(yaw) * Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch))
-  }, [at[0] + START[0] - eyes[0], at[1] + BOX.floor - spot[1] + CONSOLE_UP + START[1] - eyes[1], at[2] + CONSOLE_AHEAD - eyes[2]])
-  await says(page, { pointed: 'start' })
-  await page.evaluate(() => window.__holodeckTestDevice.controllers.right.updateButtonValue('trigger', 1))
-  try { await says(page, { mode: 'fight', box: false, phase: 'live' }) } finally { await page.evaluate(() => window.__holodeckTestDevice.controllers.right.updateButtonValue('trigger', 0)) }
+  const pull = async (id, [x, y], want) => {
+    await page.evaluate(([right, up, ahead]) => {
+      const { position, controllers } = window.__holodeckTestDevice, hand = controllers.right, yaw = -Math.atan2(right, ahead) / 2, pitch = Math.atan2(up, Math.hypot(right, ahead)) / 2
+      hand.position.set(position.x, position.y, position.z)
+      hand.quaternion.set(Math.cos(yaw) * Math.sin(pitch), Math.sin(yaw) * Math.cos(pitch), -Math.sin(yaw) * Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch))
+    }, [at[0] + x - eyes[0], at[1] + BOX.floor - spot[1] + CONSOLE_UP + y - eyes[1], at[2] + CONSOLE_AHEAD - eyes[2]])
+    await says(page, { pointed: id })
+    await page.evaluate(() => window.__holodeckTestDevice.controllers.right.updateButtonValue('trigger', 1))
+    try { await says(page, want) } finally { await page.evaluate(() => window.__holodeckTestDevice.controllers.right.updateButtonValue('trigger', 0)); await frames(4) }
+  }
+  await pull('people', PEOPLE, { page: 'hall', line: 'on', tables: 0 })
+  await pull('open', OPEN, { page: 'lobby', tables: 1, people: 1 })
+  await pull('bots-0', NO_BOTS, { page: 'lobby', pointed: 'bots-0' })
+  // Elsewhere in the room somebody hears of it, and one press takes them there.
+  const invite = friend.locator('#wiz-invite')
+  await invite.waitFor({ state: 'visible' })
+  assert.equal(await invite.textContent(), 'Robin opened a WizBattle match. Join')
+  await invite.click()
+  await isIn(friend, 'wizbattle')
+  for (const p of [page, friend]) await says(p, { page: 'lobby', people: 2 })
+  await pull('start', EVERYBODY_IN, { mode: 'fight', among: true, box: false, phase: 'live' })
+  await says(friend, { mode: 'fight', among: true, box: false, phase: 'live', fighters: 2 })
+  const seen = async () => (await told(friend)).wizbattle.seen[0], before = await seen()
+  assert.equal(before[0], 'Robin')
   const from = (await told(page)).wizbattle.at
   await page.evaluate(() => { const { left, right } = window.__holodeckTestDevice.controllers; left.updateAxes('thumbstick', 0.7, -0.7); right.updateButtonValue('trigger', 1) })
   try { await until(page, 'a few steps', from => { const { at } = JSON.parse(document.querySelector('#world').dataset.wizbattle); return Math.hypot(at[0] - from[0], at[2] - from[2]) > 1.5 }, from) }
   finally { await page.evaluate(() => { const { left, right } = window.__holodeckTestDevice.controllers; left.updateAxes('thumbstick', 0, 0); right.updateButtonValue('trigger', 0) }) }
+  await until(friend, 'the other one running', before => { const [, x, , z] = JSON.parse(document.querySelector('#world').dataset.wizbattle).seen[0]; return Math.hypot(x - before[1], z - before[3]) > 1 }, before)
   assert.equal(await page.locator('#enter').textContent(), 'Exit VR')
   // The dock still takes anybody out, in the middle of whatever it is.
   await page.evaluate(() => document.querySelector('#city-enter').click()); await isIn(page, 'superfamous')
   assert.equal((await told(page)).wizbattle, null)
+  // Nobody is left to fight: the match is over for the one who stayed, and theirs to begin again or leave.
+  await says(friend, { mode: 'result', people: 1, phase: 'over' })
+  await friend.locator('#world').focus(); await friend.keyboard.press('x')
+  await isIn(friend, 'cube-world')
+  await friend.locator('#reset').click()
   await page.evaluate(() => document.querySelector('#city-enter').click()); await isIn(page, 'hub')
-  console.log('PASS emulated Quest walks into WizBattle, starts a match with the trigger, runs, shoots and leaves, without leaving VR')
+  console.log('PASS WizBattle among people: an emulated Quest opens a match with the trigger, a page elsewhere in the room joins it, both are in one arena and see each other, and one leaves without leaving VR')
 }

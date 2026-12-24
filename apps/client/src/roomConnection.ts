@@ -14,6 +14,7 @@ import type { MediaCommand, MediaEvent } from '../../../packages/scene-protocol/
 import { parsePresenceFrame } from '../../../packages/scene-protocol/presence'
 import { parseDesktopShare } from '../../../packages/scene-protocol/desktop'
 import type { DesktopShareNotice } from '../../../packages/scene-protocol/desktop'
+import type { TableCard } from '../../../packages/wizbattle/wire'
 import type { PlayerPose, PresenceFrame } from '../../../packages/scene-protocol/presence'
 import type { Snapshot, Vec3 } from '../../../packages/scene-protocol/index'
 import type { SkySpec } from '../../../packages/scene-protocol/sky'
@@ -85,6 +86,17 @@ export class RoomConnection {
     if (!this.revision || !ws || ws.readyState !== WebSocket.OPEN || ws.bufferedAmount > 64 * 1024) return false
     if (this.desktopTold === ws) return true
     ws.send(JSON.stringify({ type: 'desktop-watch' }))
+    return true
+  }
+  /** The WizBattle matches open in this room (null when the room is gone), once asked for. */
+  onWizOpen: (tables: TableCard[] | null) => void = () => {}
+  private wizTold?: WebSocket
+  watchWizBattle() {
+    const ws = this.socket
+    if (!this.revision || !ws || ws.readyState !== WebSocket.OPEN || ws.bufferedAmount > 64 * 1024) return false
+    if (this.wizTold === ws) return true
+    this.wizTold = ws
+    ws.send(JSON.stringify({ type: 'wiz-watch' }))
     return true
   }
   constructor(private readonly update: (snapshot: Snapshot | null) => void,
@@ -668,6 +680,11 @@ export class RoomConnection {
             if (!this.revision || notice.roomId !== credentials.room) throw new Error('Cross-room desktop notice')
             this.desktopTold = ws
             this.onDesktopShare(notice)
+            return
+          }
+          if (data.type === 'wiz-open') {
+            if (!this.revision || data.roomId !== credentials.room || !Array.isArray(data.tables)) throw new Error('Cross-room match notice')
+            this.onWizOpen(data.tables)
             return
           }
           if (data.type === 'presence') {

@@ -3,9 +3,9 @@
 Slime City's televised mutant combat sport, under Cube World. Death is just your
 next mutation. A round goes on until one is left standing. Whoever wins it grows
 nothing; everybody else must take one of three mutations before the next round,
-and they stack until somebody has won enough rounds. Roadmap and design brief: `projects/wizbattle` in
-Conductor. This is its first playable slice: matches against bots, on the page
-and in a headset, in one arena.
+and they stack until somebody has won enough rounds. Matches are against bots, or
+among people with bots filling in, on the page and in a headset, in one arena.
+Roadmap and design brief: `projects/wizbattle` in Conductor.
 
 ## The way in
 
@@ -50,6 +50,51 @@ A round:
 Between bots a round takes about 13 seconds, and a match to 5 about four minutes
 with five and six with eight. Level on rounds, more splats is ahead.
 
+## Among people
+
+Sign in and join the Holodeck room, then *With people* on the console. *Open a
+match*, and everybody else in that room is told: a button over the picture on the
+page, a card to point at in a headset, and either leads straight to it. It is
+also in the list on their own console. Whoever opens it sets rounds, bots (0 to
+7), their skill and how long the slowest choice may take, and starts it; eight
+at most, people and bots together. If they go, the next person has those buttons.
+One account on two devices is two contestants.
+
+- **Slow to choose:** the round's survivor gets nothing, everybody else must take
+  one of three, and the next round waits for them: 20 seconds after the round
+  ended, then the first is taken. 10, 40 or no limit can be set.
+- **Coming late:** they watch until the next round, then go in with as many
+  mutations as whoever is in the middle has, and no rounds won. In a full match
+  the worst bot gives up its place.
+- **Leaving:** they are out at once. If they come back while it lasts, they get
+  their body, mutations and rounds back. With one left, the match is over.
+- **A dropped line:** a bot carries on in their body for 90 seconds, and they are
+  back in it as soon as their page has called again, also after loading it anew.
+- G, or the board, ends the match for whoever opened it; for a guest it leaves.
+- Nothing stops for one person: letting go of the mouse leaves you standing there.
+- Once every person is out and has chosen, the bots finish the round faster.
+
+The room service runs the match (`apps/room-service/wiz-hall.ts`) and is the only
+one that says where anybody is, who was hit and what is offered. Its socket is
+`/wizbattle/live`: the first message signs in, with the room, and access to that
+room is checked again with every heartbeat. A page sends its buttons sixty times
+a second (`packages/wizbattle/wire.ts`); each step counts once, in its turn, and
+nobody gets more steps than there were. Thirty times a second it is sent what has
+changed, whatever that is, so mutations can come and go without a change here.
+A page with other rules than the service (`RULES`) is told to load again.
+
+On the page a `Mirror` (`packages/wizbattle/mirror.ts`) stands in for the match.
+The others are shown about a fifteenth of a second behind, so that they move
+smoothly; your own body and shots answer at once by the same rules, and are put
+right if the service saw it otherwise. A shot flies its first steps among the
+others as its owner saw them, at most a fifth of a second back, so that aiming
+does not depend on the line. The other side of that: a shot can reach you just
+after you thought you were round the corner.
+
+People in WizBattle are not shown in the shared room meanwhile, nor the other way
+round. A page is sent about 20 kB a second, more when a lot flies. Four matches
+fit in a room, eight on the machine.
+
 ## How it is made
 
 - `packages/wizbattle` is the game and knows nothing of pictures: a seeded match
@@ -57,8 +102,7 @@ with five and six with eight. Level on rounds, more splats is ahead.
   a page of grid paper (`arena.ts`), 34 mutations, six weapons and nine combos as
   data (`mutations.ts`), and bots that only act on what they could have seen or
   heard (`bots.ts`). The same seed and inputs give the same match, a saved one
-  carries on where it stopped, and people's input is checked before it is used,
-  so the room service can run it for several people (t-008).
+  carries on where it stopped, and people's input is checked before it is used.
 - `apps/client/src/wizBattle.ts` draws a match and passes input in. It decides
   nothing. `wizArena.ts` turns the grid paper into walls and works their light out
   once, `wizBodies.ts` grows a body from its list of mutations, `wizFx.ts` is
@@ -78,6 +122,8 @@ frames a second gets plainer walls (`data-wizbattle-walls="plain"`).
 
 ## Not known yet
 
-Bots and an emulated headset have played this; no person in a real headset has.
+One person in a real headset has played a match against bots, and it ran well.
+Among people only programs and test browsers have played: how a match feels over
+a real network, and with two real headsets, wants an evening with friends.
 Comfort, frame rate on a Quest 2, the size of the cards and how fast is too fast
 want a playtest (t-015).
