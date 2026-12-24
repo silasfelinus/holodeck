@@ -100,7 +100,7 @@ export async function playWithToysInXR(page, shot = async () => {}) {
   await has(page, 'somebody going up', 'toys => toys.up > 1.2'); await shot('xr-up')
   await tap(spot('away')); await has(page, 'nothing out', "toys => toys.right === 'none' && toys.pads === 0")
   await until(page, 'their feet on the floor', () => Number(document.querySelector('#world').dataset.xrPoseY) < 1.9)
-  await tap(tab('powers')); await tablet(page, false)
+  await tap(await tab(page, 'powers')); await tablet(page, false)
   await page.evaluate(() => window.__hands.ready())
   console.log('PASS in an emulated headset an item comes to the chosen hand, fires, waits while that hand has the tablet, and is dropped and taken up by the grip; a trampoline sends its wearer up and lets them down')
 }
