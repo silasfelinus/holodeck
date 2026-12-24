@@ -27,7 +27,7 @@ const SKILL = {
   hard: { notice: 0.2, turn: 9.5, shake: 0.034, lead: 0.92, remembers: 4.5, trigger: 0.9, dodge: 0.85, pace: 1 },
 } as const
 /** How far off each weapon is at its best. */
-const RANGE: Readonly<Record<WeaponId, number>> = { gel: 11, scatter: 4.5, glob: 9, rail: 17, boomer: 9, needle: 8, bowl: 9 }
+const RANGE: Readonly<Record<WeaponId, number>> = { gel: 11, scatter: 4.5, glob: 9, rail: 17, boomer: 9, needle: 8, bowl: 9, cart: 13 }
 
 export const newBrain = (seed: number, id: number): Brain => ({
   dice: dice(seed * 31 + id * 7919 + 17), prey: -1, seenSince: -1, seenLast: -9999, seenAt: [0, 0, 0], goal: null, goalUntil: 0,
@@ -95,18 +95,33 @@ export function think(match: Match, me: Fighter, brain: Brain): Input {
     wantYaw = Math.atan2(x, z) + brain.offYaw
     wantPitch = Math.atan2(y, Math.hypot(x, z)) + brain.offPitch
     const best = build.flop ? Math.min(5, RANGE[me.weapon]) : RANGE[me.weapon], along = far > best + 2 ? 1 : far < best - 2.5 ? -0.8 : 0
+    // Whoever is behind a cart is asked round to the other side of it: get in close, and go round the way it is not coming.
+    const round = prey.cartYaw !== null && skill.dodge > 0.4 ? wrapped(Math.atan2(-dx, -dz) - prey.cartYaw) : null
     if (tick >= brain.strafeUntil) { brain.strafe = roll(d) < 0.5 ? -1 : 1; brain.strafeUntil = tick + Math.round(between(d, 0.35, 1.1) * HZ) }
     const fx = dx / (far || 1), fz = dz / (far || 1)
     input.move = [(fx * along + fz * brain.strafe * 0.85) * skill.pace, (fz * along - fx * brain.strafe * 0.85) * skill.pace]
-    const ready = tick - brain.seenSince >= skill.notice * HZ, on = Math.abs(wrapped(wantYaw - me.yaw)) < 0.14 + 0.5 / Math.max(2, far)
-    input.fire = ready && on && (Math.floor(tick / 18) * 7 + me.id * 3) % 10 < skill.trigger * 10
+    if (round !== null && far < 14) {
+      const side = Math.abs(round) > 2.4 ? 0 : -Math.sign(round || brain.strafe), near = far > 4 ? 0.75 : far < 2.2 ? -0.4 : 0
+      input.move = [(fx * near + fz * side) * skill.pace, (fz * near - fx * side) * skill.pace]
+      if (roll(d) < skill.dodge * 0.02) input.dash = true
+    }
+    // With a cart of one's own there is no dancing about: face them, and keep coming.
+    if (me.cartYaw !== null) input.move = [fx * along * skill.pace, fz * along * skill.pace]
+    const points = me.cartYaw ?? me.yaw
+    const ready = tick - brain.seenSince >= skill.notice * HZ, on = Math.abs(wrapped(wantYaw - points)) < (me.cartYaw !== null ? 0.3 : 0.14) + 0.5 / Math.max(2, far)
+    input.fire = ready && on && (me.cartYaw !== null || (Math.floor(tick / 18) * 7 + me.id * 3) % 10 < skill.trigger * 10)
     if (ready && far < 15) input.deploy = roll(d) < 0.02
     if (tick - me.hurtAt < 6 && roll(d) < skill.dodge * 0.12) input.dash = true
     if (roll(d) < skill.dodge * (build.flop && far < 6 ? 0.09 : 0.012)) input.jump = true
     // Another weapon, if this is the wrong distance for the one in hand.
-    if (build.weapons.length > 1 && tick >= brain.weaponAt) {
-      brain.weaponAt = tick + 2 * HZ
-      input.weapon = build.weapons.reduce((a, b) => Math.abs(RANGE[b] - far) < Math.abs(RANGE[a] - far) - 1 ? b : a, me.weapon)
+    // Somebody has got round the cart: leave it, and take whatever turns.
+    const caught = me.cartYaw !== null && far < 10 && Math.abs(wrapped(wantYaw - me.cartYaw)) > 0.8
+    if (build.weapons.length > 1 && (tick >= brain.weaponAt || caught)) {
+      brain.weaponAt = tick + (me.weapon === 'cart' && !caught ? 1 : 2) * HZ
+      const cart = build.weapons.includes('cart'), light = build.weapons.filter(w => w !== 'cart')
+      // The cart for whoever is far enough off to be in front of it for a while; for company, anything that turns.
+      if (cart && !caught && far > (me.weapon === 'cart' ? 3 : 8.5)) input.weapon = 'cart'
+      else input.weapon = light.reduce((a, b) => Math.abs(RANGE[b] - far) < Math.abs(RANGE[a] - far) - 1 ? b : a, me.weapon === 'cart' ? light[0]! : me.weapon)
     }
     if (far > best + 2) to = prey.at
   } else {
@@ -122,6 +137,8 @@ export function think(match: Match, me: Fighter, brain: Brain): Input {
       }
       to = brain.goal
     }
+    // Nobody walks a cart round a maze for nothing.
+    if (me.weapon === 'cart' && tick >= brain.weaponAt && tick - brain.seenLast > 2.5 * HZ) { brain.weaponAt = tick; input.weapon = build.weapons.find(w => w !== 'cart') ?? null }
     // With nobody about: something on the way for whoever comes after them. A trap goes on the nearer wall as often as not.
     const next = roll(d) < 0.006 ? match.plants(me) : null
     if (next && tick >= next.at && (next.kind !== 'turret' || roll(d) < 0.3)) { input.deploy = true; if (next.kind === 'trap' && roll(d) < 0.6) aside = roll(d) < 0.5 ? -1 : 1 }

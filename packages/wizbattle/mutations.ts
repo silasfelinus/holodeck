@@ -22,7 +22,7 @@ export const FAMILIES: Readonly<Record<Family, { name: string; color: string }>>
   weapon: { name: 'New weapon', color: '#f4f0ff' },
 }
 
-export type WeaponId = 'gel' | 'scatter' | 'glob' | 'rail' | 'boomer' | 'needle' | 'bowl'
+export type WeaponId = 'gel' | 'scatter' | 'glob' | 'rail' | 'boomer' | 'needle' | 'bowl' | 'cart'
 export type Weapon = {
   id: WeaponId; name: string
   /** Shots a second, what each does, metres a second, how many at once and how far apart (radians). */
@@ -40,8 +40,20 @@ export const WEAPONS: Readonly<Record<WeaponId, Weapon>> = {
   rail: { id: 'rail', name: 'Zap Antenna', rate: 1.35, damage: 54, speed: 130, pellets: 1, spread: 0, size: 0.14, gravity: 0, life: 0.7, bounces: 0, pierce: 2, blast: 0 },
   boomer: { id: 'boomer', name: 'Boomer Rib', rate: 2.1, damage: 32, speed: 27, pellets: 1, spread: 0, size: 0.55, gravity: 0, life: 1.7, bounces: 0, pierce: 9, blast: 0, gives: { home: 1 } },
   needle: { id: 'needle', name: 'Needle Gland', rate: 13, damage: 9.5, speed: 54, pellets: 1, spread: 0.03, size: 0.07, gravity: 0, life: 1, bounces: 0, pierce: 0, blast: 0 },
+  cart: { id: 'cart', name: 'Pushcart Minigun', rate: 20, damage: 13, speed: 52, pellets: 1, spread: 0.032, size: 0.11, gravity: 0, life: 0.95, bounces: 0, pierce: 0, blast: 0 },
   bowl: { id: 'bowl', name: 'Bowling Gland', rate: 1, damage: 46, speed: 20, pellets: 1, spread: 0, size: 1.1, gravity: 16, life: 4.5, bounces: 5, pierce: 9, blast: 0 },
 }
+/**
+ * What makes the pushcart a cow. The gun stands on wheels in front of whoever has
+ * it and follows where they aim in its own time; only the gun does, never anybody's
+ * view. Radians a second at the most, how fast it gets going (radians a second,
+ * every second), the share of a run forward, backward and sideways, how hard it
+ * is to get rolling or stopped (metres a second, every second; legs alone do 80),
+ * seconds until it fires as fast as it can, seconds to get it out (and for so many
+ * more it still points the way it was put away: swapping does not turn it), and how it takes shots from the front:
+ * how far round its shield reaches to either side, and how much still gets through.
+ */
+export const CART = { turn: 1.25, eager: 3, ahead: 0.78, back: 0.42, side: 0.3, push: 13, jump: 0.72, spin: 0.5, out: 0.4, stays: 3, wide: 1.1, through: 0.3, reach: 1.45, high: 0.8, tilt: [-0.4, 0.6] } as const
 /** No shot gets wider than this: it still has to fit down a lane. */
 export const BIGGEST = 1.7
 
@@ -57,7 +69,7 @@ export type Body = {
   mines: number; mineBits: number; turrets: number; overtime: number; cubes: number; traps: number
   buds: number; nurse: number; guard: number
   /** What only a combination does: fire under mines, balls out of cubes, fire out of traps and drains, bowling balls that burn, turrets that bounce, a dash back, wider landings, flat enemies, health past full. */
-  mineFire: number; cubeBalls: number; trapFire: number; volcano: number; gutter: number; turretBounces: number; dashBack: number; flopWide: number; crush: number; overheal: number
+  mineFire: number; cubeBalls: number; trapFire: number; volcano: number; gutter: number; turretBounces: number; dashBack: number; flopWide: number; crush: number; overheal: number; steer: number
   glow: number
 }
 export type Stat = keyof Body | Part
@@ -67,7 +79,7 @@ const BODY: Readonly<Body> = {
   damage: 1, rate: 1, speed: 1, size: 1, pellets: 0, pierce: 0, bounces: 0, hot: 0, blast: 1, trail: 0, leech: 0, grudge: 0, brass: 0,
   health: 100, plates: 0, regen: 0, pace: 1, scale: 1, jumps: 1, dash: 1, phase: 0, spurt: 0, flop: 0, dolls: 0,
   mines: 0, mineBits: 0, turrets: 0, overtime: 0, cubes: 0, traps: 0, buds: 0, nurse: 0, guard: 0,
-  mineFire: 0, cubeBalls: 0, trapFire: 0, volcano: 0, gutter: 0, turretBounces: 0, dashBack: 0, flopWide: 0, crush: 0, overheal: 0, glow: 0,
+  mineFire: 0, cubeBalls: 0, trapFire: 0, volcano: 0, gutter: 0, turretBounces: 0, dashBack: 0, flopWide: 0, crush: 0, overheal: 0, steer: 0, glow: 0,
 }
 const plain = (): Build => ({ ...BODY, ...Object.fromEntries(PART_IDS.map(id => [id, 0])) as Record<Part, number>, weapons: ['gel'], combos: [] })
 /** As small as anybody gets, and as tall: eyes just under the mouth of a drain. */
@@ -175,6 +187,7 @@ export const MUTATIONS: readonly Mutation[] = [
   weapon('zap-antenna', 'rail', 'Slow, exact, and goes through three people.'),
   weapon('boomer-rib', 'boomer', 'Throw a rib. It comes back, through everybody.'),
   weapon('bowling-gland', 'bowl', 'Rolls one enormous ball down the lane. It keeps going.'),
+  weapon('pushcart', 'cart', 'Twenty shots a second, on wheels. It steers like a cow.'),
   weapon('needle-gland', 'needle', 'Thirteen needles a second, none of them sterile.'),
 ]
 /** What is left when there is nothing left: it does nothing at all, very beautifully. */
@@ -219,6 +232,7 @@ export const COMBOS = [
   { id: 'lost-luggage', name: 'Lost Luggage', needs: ['big-boot', 'elsewhere'], line: 'They arrive still flying.', adds: { knock: 1, warp: 1 } },
   { id: 'solar-system', name: 'Solar System', needs: ['merry-go-round', 'event-horizon'], line: 'What circles you pulls everybody in, and then it hits them.', adds: { orbit: 1 } },
   { id: 'eviction', name: 'Eviction Notice', needs: ['stage-fright', 'family-tree'], line: 'They wait in the air as a crowd.', adds: { hang: 1 } },
+  { id: 'stampede', name: 'Stampede', needs: ['pushcart', ['twitch-gland', 'afterburner']], line: 'The cart turns and rolls half as fast again. Still a cow.', adds: { steer: 0.5 } },
 ] satisfies readonly Combo[]
 export type ComboId = typeof COMBOS[number]['id']
 export const comboOf = (id: ComboId): Combo & { id: ComboId } => COMBOS.find(c => c.id === id)!

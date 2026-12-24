@@ -10,7 +10,7 @@ import type { Arena, Vec3 } from './arena.ts'
 import { think, newBrain } from './bots.ts'
 import type { Brain } from './bots.ts'
 import { DT, HZ, clamp, length, minus, partOf, plus, secs, times, unit } from './maths.ts'
-import { BIGGEST, SMALLEST, TALLEST, WEAPONS, buildOf, fireEvery, mutationOf, offerFor } from './mutations.ts'
+import { BIGGEST, CART, SMALLEST, TALLEST, WEAPONS, buildOf, fireEvery, mutationOf, offerFor } from './mutations.ts'
 import type { Build, ComboId, WeaponId } from './mutations.ts'
 import { AT, PARTS, partsFor } from './parts.ts'
 import type { By, How, Parts } from './parts.ts'
@@ -106,6 +106,10 @@ export type Fighter = {
   acidUntil: number; acid: number; acidBy: number; slimedUntil: number; blindUntil: number
   /** Who sent them flying last. */
   thrownBy: number
+  /** Which way their pushcart points and how fast it is coming round (radians); no cart, no way. */
+  cartYaw: number | null; cartTurn: number
+  /** Until when one that was put away still points somewhere, and where. */
+  cartLeft: [number, number] | null
   mineAt: number; turretAt: number; cubeAt: number; trapAt: number; plantAt: number; budAt: number[]; guardAt: number
   burnUntil: number; burnBy: number; burnRate: number; chillUntil: number; safeUntil: number
   fellAt: number
@@ -180,7 +184,7 @@ export type WizEvent =
   | { type: 'mine'; by: number; at: Vec3 } | { type: 'armed'; at: Vec3 } | { type: 'turret'; by: number; at: Vec3 } | { type: 'wilt'; at: Vec3 }
   | { type: 'cube'; by: number; at: Vec3 } | { type: 'trap'; by: number; at: Vec3; normal: Vec3 } | { type: 'bite'; by: number; who: number; at: Vec3; normal: Vec3 }
   | { type: 'jump'; who: number; at: Vec3; again: boolean } | { type: 'spring'; who: number; at: Vec3 } | { type: 'dash'; who: number; at: Vec3; way: [number, number] } | { type: 'drain'; who: number; from: Vec3; to: Vec3 }
-  | { type: 'jar'; who: number; at: Vec3 }
+  | { type: 'jar'; who: number; at: Vec3 } | { type: 'clang'; who: number; at: Vec3 }
   | { type: 'round'; n: number; winner: number } | { type: 'flood' }
   | { type: 'go' } | { type: 'over'; winner: number | null }
 
@@ -233,6 +237,14 @@ export function cleanInput(raw: Input, size = 1): Input {
   }
 }
 
+/** What does its work bit by bit, wherever somebody stands. */
+const SLOW: ReadonlySet<Cause> = new Set(['fire', 'acid', 'gas', 'flood'])
+/** What is left of somebody's way when they push a cart that points along `yaw`: most of it ahead, less back, hardly any aside. */
+export function pushed(yaw: number, [x, z]: readonly [number, number], quick = 1): [number, number] {
+  const s = Math.sin(yaw), c = Math.cos(yaw), along = x * s + z * c, aside = x * c - z * s, a = Math.min(1, (along > 0 ? CART.ahead : CART.back) * quick) * along, b = Math.min(1, CART.side * quick) * aside
+  return [s * a + c * b, c * a - s * b]
+}
+
 export class Match {
   state: MatchState
   readonly arena: Arena
@@ -280,7 +292,7 @@ export class Match {
     const fighter: Fighter = {
       id, name: String(name).slice(0, 24), kind, skill, coat: coat ?? state.fighters.length, here: true, taken: [], offer: [], weapon: 'gel',
       at: [0, 0, 0], velocity: [0, 0, 0], yaw: 0, pitch: 0, aim: [0, 0, 1], grounded: true, jumps: 0, alive: false, health: 0, plates: 0,
-      hurtAt: -9999, hurtBy: -1, nemesis: -1, shotAt: 0, shots: 0, heldFor: 0, dashAt: 0, dashUntil: 0, dashWay: [0, 1], size: 1, swollen: 0, molts: 0, shrunkUntil: 0, cold: 0, frozenUntil: -9999, ready: {}, acidUntil: 0, acid: 0, acidBy: -1, slimedUntil: 0, blindUntil: 0, thrownBy: -1, flopAt: 0, troddenAt: 0, mineAt: 0, turretAt: 0, cubeAt: 0, trapAt: 0, plantAt: 0, budAt: [0, 0, 0], guardAt: 0,
+      hurtAt: -9999, hurtBy: -1, nemesis: -1, shotAt: 0, shots: 0, heldFor: 0, dashAt: 0, dashUntil: 0, dashWay: [0, 1], size: 1, swollen: 0, molts: 0, shrunkUntil: 0, cold: 0, frozenUntil: -9999, ready: {}, acidUntil: 0, acid: 0, acidBy: -1, slimedUntil: 0, blindUntil: 0, thrownBy: -1, cartYaw: null, cartTurn: 0, cartLeft: null, flopAt: 0, troddenAt: 0, mineAt: 0, turretAt: 0, cubeAt: 0, trapAt: 0, plantAt: 0, budAt: [0, 0, 0], guardAt: 0,
       burnUntil: 0, burnBy: -1, burnRate: 0, chillUntil: 0, safeUntil: 0, fellAt: 0, score: 0, splats: 0, falls: 0, streak: 0, best: 0, held: { jump: false, dash: false }, walked: 0,
     }
     if (level) {
@@ -397,6 +409,7 @@ export class Match {
     const { state } = this
     f.yaw = input.yaw; f.pitch = input.pitch; f.aim = input.aim
     if (input.weapon && this.build(f).weapons.includes(input.weapon) && input.weapon !== f.weapon) { f.weapon = input.weapon; f.shotAt = Math.max(f.shotAt, state.tick + secs(0.18)) }
+    this.swing(f)
     const wants = this.wants(f)
     f.size = Math.round((f.size + clamp(wants - f.size, -GROWS * DT, GROWS * DT)) * 1e4) / 1e4
     this.move(f, input, state.phase !== 'count' || live)
@@ -406,6 +419,33 @@ export class Match {
     this.shoot(f, input)
     this.behind = this.stepOf = 0
     if (input.deploy && !this.guessing) this.deploy(f, input.muzzle)
+  }
+  /** The pushcart comes round after its owner's aim, and takes its time. */
+  private swing(f: Fighter) {
+    const { tick } = this.state
+    if (f.weapon !== 'cart') {
+      if (f.cartYaw !== null) f.cartLeft = [tick + secs(CART.stays), f.cartYaw]
+      f.cartYaw = null; f.cartTurn = 0
+      return
+    }
+    const goal = Math.hypot(f.aim[0], f.aim[2]) > 0.05 ? Math.atan2(f.aim[0], f.aim[2]) : f.yaw
+    if (f.cartYaw === null) { f.cartYaw = f.cartLeft && tick < f.cartLeft[0] ? f.cartLeft[1] : Math.round(goal * 1e4) / 1e4; f.cartTurn = 0; f.heldFor = 0; f.shotAt = Math.max(f.shotAt, tick + secs(CART.out)); return }
+    const quick = 1 + this.build(f).steer, left = Math.atan2(Math.sin(goal - f.cartYaw), Math.cos(goal - f.cartYaw))
+    // It slows down in time to stop where it should: heavy, and not drunk.
+    const want = tick < f.frozenUntil ? 0 : Math.sign(left) * Math.min(CART.turn * quick, Math.sqrt(2 * CART.eager * quick * Math.abs(left)) * 0.85)
+    f.cartTurn += clamp(want - f.cartTurn, -CART.eager * quick * DT * 1.5, CART.eager * quick * DT * 1.5)
+    f.cartYaw = Math.abs(left) < 0.004 && Math.abs(f.cartTurn) < 0.05 ? goal : f.cartYaw + f.cartTurn * DT
+    f.cartTurn = Math.round(f.cartTurn * 1e4) / 1e4; f.cartYaw = Math.round(Math.atan2(Math.sin(f.cartYaw), Math.cos(f.cartYaw)) * 1e4) / 1e4
+  }
+  /** Where a pushcart's barrels end, unless a wall is nearer, and which way what comes out of them goes: where its owner aims, as far round as the cart is. */
+  cartAim(f: Fighter, muzzle: Vec3): { from: Vec3; way: Vec3 } {
+    const { arena } = this, yaw = f.cartYaw ?? f.yaw, big = 0.6 + 0.4 * f.size, pitch = clamp(Math.asin(clamp(f.aim[1], -1, 1)), CART.tilt[0], CART.tilt[1]), flat = Math.cos(pitch)
+    const way: Vec3 = [Math.sin(yaw) * flat, Math.sin(pitch), Math.cos(yaw) * flat], back: Vec3 = [f.at[0], f.at[1] + CART.high * big, f.at[2]]
+    const room = arena.trace(back, [Math.sin(yaw), 0, Math.cos(yaw)], CART.reach * big + 0.15), from = plus(back, [Math.sin(yaw), 0, Math.cos(yaw)], Math.max(0, Math.min(CART.reach * big, room.distance - 0.15)))
+    // What somebody aims at is on a line from their eyes or hand; the barrels are lower down, and meet it there.
+    const far = arena.trace([f.at[0], f.at[1] + muzzle[1], f.at[2]], way, 24).distance
+    if (far > 2.5) { const mark = plus([f.at[0], f.at[1] + muzzle[1], f.at[2]], way, far); return { from, way: unit(minus(mark, from)) } }
+    return { from, way }
   }
   /** Shots of people who play from a distance fly their first steps among the others as their owner saw them, and are then where everybody else's are. */
   private catchUp() {
@@ -512,7 +552,7 @@ export class Match {
     f.swollen = 0; f.molts = 0; f.shrunkUntil = 0; f.cold = 0; f.frozenUntil = -9999; f.size = build.scale; f.flopAt = f.troddenAt = 0; f.ready = {}; f.acid = f.acidUntil = f.slimedUntil = f.blindUntil = 0
     f.alive = true; f.health = build.health; f.plates = build.plates
     f.burnUntil = f.chillUntil = 0; f.dashAt = f.dashUntil = f.shotAt = f.mineAt = f.turretAt = f.cubeAt = f.trapAt = f.plantAt = f.guardAt = state.tick
-    f.hurtBy = -1; f.hurtAt = -9999; f.heldFor = 0; f.walked = 0
+    f.hurtBy = -1; f.hurtAt = -9999; f.heldFor = 0; f.cartYaw = f.cartLeft = null; f.cartTurn = 0; f.walked = 0
     f.safeUntil = Math.max(state.tick, state.startsAt) + secs(ROUND.safe)
     this.events.push({ type: 'back', who: f.id, at: [...best] })
   }
@@ -523,7 +563,8 @@ export class Match {
     f.held.jump = input.jump; f.held.dash = input.dash
     if (live && dash && tick >= f.dashAt) {
       const push = Math.hypot(input.move[0], input.move[1])
-      f.dashWay = push > 0.2 ? [input.move[0] / push, input.move[1] / push] : [Math.sin(f.yaw), Math.cos(f.yaw)]
+      // Whoever pushes a cart goes where the cart goes.
+      f.dashWay = f.cartYaw !== null ? [Math.sin(f.cartYaw), Math.cos(f.cartYaw)] : push > 0.2 ? [input.move[0] / push, input.move[1] / push] : [Math.sin(f.yaw), Math.cos(f.yaw)]
       f.dashUntil = tick + secs(PACE.dashFor)
       f.dashAt = tick + secs(PACE.dashEvery * build.dash)
       this.events.push({ type: 'dash', who: f.id, at: [...f.at], way: [...f.dashWay] })
@@ -533,8 +574,8 @@ export class Match {
       v[0] = f.dashWay[0] * PACE.dash; v[2] = f.dashWay[1] * PACE.dash; v[1] = Math.max(v[1], 0)
       if (build.trail && tick % 3 === 0) this.soak(f, f.at, 0.9, 1.6 + build.trail, { fire: 1 })
     } else {
-      const run = ice ? 0 : PACE.run * build.pace * (tick < f.chillUntil ? 0.5 : 1) * (tick < f.shrunkUntil ? SHRUNK.pace : 1) * (tick < f.slimedUntil ? WADE.pace : 1), want: [number, number] = live ? [input.move[0] * run, input.move[1] * run] : [0, 0]
-      const dx = want[0] - v[0], dz = want[1] - v[2], gap = Math.hypot(dx, dz), most = (f.grounded ? PACE.ground : PACE.air) * DT
+      const run = ice ? 0 : PACE.run * build.pace * (tick < f.chillUntil ? 0.5 : 1) * (tick < f.shrunkUntil ? SHRUNK.pace : 1) * (tick < f.slimedUntil ? WADE.pace : 1), go = f.cartYaw === null ? input.move : pushed(f.cartYaw, input.move, 1 + build.steer), want: [number, number] = live ? [go[0] * run, go[1] * run] : [0, 0]
+      const dx = want[0] - v[0], dz = want[1] - v[2], gap = Math.hypot(dx, dz), most = (f.cartYaw !== null ? CART.push * (1 + build.steer) : f.grounded ? PACE.ground : PACE.air) * DT
       const k = gap > most ? most / gap : 1
       v[0] += dx * k; v[2] += dz * k
     }
@@ -542,7 +583,7 @@ export class Match {
       this.events.push({ type: 'jump', who: f.id, at: [...f.at], again: !f.grounded })
       // Off a ledge without a jump, the first one is spent.
       if (!f.grounded && f.jumps === 0) f.jumps = 1
-      if (f.grounded || f.jumps < build.jumps) { v[1] = (f.grounded ? PACE.jump : PACE.second) * (1 + 0.09 * (build.jumps - 1)) * (tick < f.slimedUntil ? WADE.jump : 1); f.jumps++; f.grounded = false }
+      if (f.grounded || f.jumps < build.jumps) { v[1] = (f.grounded ? PACE.jump : PACE.second) * (1 + 0.09 * (build.jumps - 1)) * (tick < f.slimedUntil ? WADE.jump : 1) * (f.cartYaw !== null ? CART.jump : 1); f.jumps++; f.grounded = false }
     }
     const fast = Math.hypot(v[0], v[2])
     // However somebody plays, nobody gets about faster than legs do: real steps are on top of the stick, and there is an end to them.
@@ -631,14 +672,18 @@ export class Match {
     f.heldFor = Math.min(secs(2.5), f.heldFor + 1)
     if (state.tick < f.shotAt) return
     const build = this.build(f), weapon = WEAPONS[f.weapon], brass = 1 + build.brass * f.heldFor / secs(2.5)
-    f.shotAt = state.tick + Math.max(2, Math.round(HZ / (weapon.rate * build.rate * brass)))
+    // A gun with that many barrels has to get going first.
+    const cart = f.cartYaw !== null ? this.cartAim(f, input.muzzle) : null, spun = cart ? 0.3 + 0.7 * Math.min(1, f.heldFor / secs(CART.spin)) : 1
+    // Nothing goes off oftener than every other step. What is faster than that is worse instead.
+    const wait = HZ / (weapon.rate * build.rate * brass * spun), worth = Math.max(1, 2 / wait)
+    f.shotAt = state.tick + Math.max(2, Math.round(wait))
     f.safeUntil = Math.min(f.safeUntil, state.tick)
     f.shots++
     const every = fireEvery(build), fire = every > 0 && f.shots % every === 0
     // Out of the hand, unless the hand is through a wall.
     const chest = partOf(f, 1.3), hand = plus(f.at, input.muzzle), gap = minus(hand, chest), far = length(gap)
-    const from = far > 0.01 && this.arena.trace(chest, unit(gap), far).hit ? chest : hand
-    const scatter = f.weapon === 'scatter', count = weapon.pellets + build.pellets * (scatter ? 2 : 1), aim = input.aim, yaw = Math.atan2(aim[0], aim[2]), flat = Math.hypot(aim[0], aim[2])
+    const from = cart ? cart.from : far > 0.01 && this.arena.trace(chest, unit(gap), far).hit ? chest : hand
+    const scatter = f.weapon === 'scatter', count = weapon.pellets + build.pellets * (scatter ? 2 : 1), aim = cart ? cart.way : input.aim, yaw = Math.atan2(aim[0], aim[2]), flat = Math.hypot(aim[0], aim[2])
     for (let i = 0; i < count; i++) {
       // The one in the middle first: it has what only one of them gets.
       const place = i === 0 ? count >> 1 : i <= count >> 1 ? i - 1 : i
@@ -646,7 +691,7 @@ export class Match {
       const turn = yaw + fan + between(state.dice, -loose, loose), up = aim[1] + between(state.dice, -loose, loose)
       const way = unit([Math.sin(turn) * flat, up, Math.cos(turn) * flat])
       this.launch(f, f.weapon, from, way, weapon.speed * build.speed, {
-        size: weapon.size * build.size, damage: weapon.damage * build.damage, gravity: weapon.gravity, life: weapon.life + build.bounces * 0.35,
+        size: weapon.size * build.size * Math.cbrt(worth), damage: weapon.damage * build.damage * worth, gravity: weapon.gravity, life: weapon.life + build.bounces * 0.35,
         bounces: weapon.bounces + build.bounces, pierce: weapon.pierce + build.pierce, blast: weapon.blast * build.blast, fire, quiet: i > 0, nth: i, more: weapon.gives,
       })
     }
@@ -1024,6 +1069,11 @@ export class Match {
         return 0
       }
       o.hurtBy = by
+      // Behind a cart is a good place to be, and only there: it has one front.
+      if (o.cartYaw !== null && !SLOW.has(cause) && Math.cos(Math.atan2(at[0] - o.at[0], at[2] - o.at[2]) - o.cartYaw) > Math.cos(CART.wide)) {
+        amount *= CART.through
+        if (state.tick >= (o.ready.clang ?? 0)) { o.ready.clang = state.tick + secs(0.12); this.events.push({ type: 'clang', who: o.id, at: [...at] }) }
+      }
       // Whoever has grown this round has that much more to get through.
       amount *= (state.tick < o.shrunkUntil ? SHRUNK.takes : 1) * (state.tick < o.frozenUntil ? ICE.takes : 1) * (state.tick < o.acidUntil ? 1 + 0.15 * o.acid : 1) / (1 + o.swollen)
       const dealt = Math.min(amount, Math.max(0, o.health + o.plates))
@@ -1033,7 +1083,7 @@ export class Match {
       }
     }
     o.hurtAt = state.tick
-    const soaked = Math.min(o.plates, amount), slow = cause === 'fire' || cause === 'acid' || cause === 'gas' || cause === 'flood'
+    const soaked = Math.min(o.plates, amount), slow = SLOW.has(cause)
     if (soaked > 0) { o.plates -= soaked; if (!slow) this.events.push({ type: 'plates', who: o.id, at: [...at] }) }
     o.health -= amount - soaked
     if (!slow || state.tick % 20 === 0) this.events.push({ type: 'hit', who: o.id, by, at: [...at], amount: slow ? amount * 20 : amount, cause })
