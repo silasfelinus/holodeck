@@ -6,6 +6,8 @@
 // Local only: nothing here is sent to a room.
 import { Matrix, Mesh, MeshBuilder, Quaternion, Ray, TransformNode, Vector3, VertexData } from '@babylonjs/core'
 import type { Scene, ShaderMaterial } from '@babylonjs/core'
+import { boothControls, boothStill } from '../../../packages/abyssal/booth.ts'
+import { BOOTH } from '../../../packages/abyssal/plan.ts'
 import { DETAILS, DetailKeeper } from '../../../packages/abyssal/detail.ts'
 import { ABYSS_PALETTE, PUFFS, PUFF_BUBBLES } from '../../../packages/abyssal/effects.ts'
 import { SeaHearing, keepTime } from '../../../packages/abyssal/hearing.ts'
@@ -27,6 +29,7 @@ import { RECIPES, fetchPieces } from './abyssModels'
 import type { Standing } from './abyssModels'
 import { AbyssPaint } from './abyssShaders'
 import { AbyssSound } from './abyssSound'
+import type { BoothDesk } from './residentDjs'
 import { ABYSS_SPACE } from './spaceLayout'
 import type { DeskKnob, MusicDesk } from './musicDesk'
 import { nearFirst } from './superfamousCity'
@@ -54,6 +57,8 @@ export class AbyssalSymphony {
   readonly sound = new AbyssSound()
   readonly swimmer = new Swimmer()
   readonly gate: AbyssGate
+  /** What the sisters' hands move at their booth, once it stands. */
+  desk: BoothDesk | null = null
   private readonly scene: Scene
   private readonly canvas: HTMLCanvasElement
   private readonly host: { haptic(side: Side, strength: number): void; /** The one music player, which the seashell console works. */ music: { desk: MusicDesk; pictures: Pictures }; /** Puts them down here, eyes and what they look at; `floor` is what they stand or sit on. */ put(eyes: Vec3, look: Vec3, floor: number): void }
@@ -131,6 +136,7 @@ export class AbyssalSymphony {
     yield
     this.mesh('hall', hall(), paint.stone); yield
     this.mesh('ruins', ruins(), paint.stone); yield
+    this.stage(); yield
     // What grows: fine near where people are, plainer further out and there by quarters, so that nothing behind them is drawn.
     const all = growths(), q = new Quaternion(), turn = new Quaternion(), up = new Vector3(), size = new Vector3(), at = new Vector3(), m = new Matrix()
     for (const kind of KINDS) {
@@ -170,6 +176,12 @@ export class AbyssalSymphony {
     this.built = true; this.detail(this.keeper.level)
     void fetchPieces(scene, paint, () => this.gone).then(all => { for (const [id, model] of all) this.dress(id, model); this.canvas.dataset.abyssalModels = [...all.keys()].sort().join() })
     this.canvas.dataset.abyssal = 'built'
+  }
+  /** Serendipity and Sabrina's booth (residentDjs.ts), lit by the pillars' notes. */
+  private stage() {
+    const { shape: controls, parts } = boothControls(), still = this.mesh('booth', boothStill(), this.paint.stone, false), mesh = this.mesh('booth-desk', controls, this.paint.stone, false)
+    for (const m of [still, mesh]) { m.position.set(...BOOTH.at); m.rotation.y = BOOTH.yaw; m.computeWorldMatrix(true); m.freezeWorldMatrix(); m.doNotSyncBoundingInfo = true }
+    this.desk = { mesh, parts }
   }
   private fishes() {
     const n = SCHOOLS.reduce((sum, s) => sum + s.many, 0), matrices = new Float32Array(16 * n), place = new Float32Array(4 * n), lose = (i: number) => { const s = Math.sin(i * 78.233 + 1.7) * 43758.5453; return s - Math.floor(s) }, order: [number, number][] = []
