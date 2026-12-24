@@ -2145,7 +2145,7 @@ try {
     assert.equal(await xrTap('left', 'squeeze'), 'none', 'a grip does not open the tablet')
     assert.equal(await xrTap('left', 'y-button'), 'left')
     await xrPage.waitForFunction(tool => document.querySelector('#world')?.dataset.xrTool === tool, 'tablet')
-    assert.equal(await xrPage.locator('#world').getAttribute('data-xr-tablet-page'), 'library-player')
+    assert.equal(await xrPage.locator('#world').getAttribute('data-xr-tablet-page'), 'powers', 'the tablet opens on the superpowers')
     assert.equal(await xrPage.locator('#world').getAttribute('data-xr-equipment-shell'), '#79563e')
     assert.equal(await xrPage.locator('#world').getAttribute('data-xr-grip-offset'), '0,0.115,0.13')
     // The emulator's immersive canvas intercepts real DOM pointer events.

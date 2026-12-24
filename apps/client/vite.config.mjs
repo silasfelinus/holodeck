@@ -187,6 +187,22 @@ export default defineConfig({
           })
         },
       },
+      // A picture of each superpower (powerPictures.ts), kept on Kind Robots' media host.
+      '^/kr-power/[a-z]+\\.webp$': {
+        target: 'https://media.acrocatranch.com',
+        changeOrigin: true,
+        secure: true,
+        rewrite: (path) => path.replace('/kr-power/', '/images/holodeck/powers/'),
+        configure: (proxy) => {
+          proxy.on('proxyReq', (request) => {
+            request.removeHeader('cookie')
+            request.removeHeader('authorization')
+          })
+          proxy.on('proxyRes', (response) => {
+            delete response.headers['set-cookie']
+          })
+        },
+      },
       '^/kr-mesh(/[0-9]+/(model|runtime))?$': {
         target: KR_ORIGIN,
         changeOrigin: true,
