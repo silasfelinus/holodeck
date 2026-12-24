@@ -90,8 +90,8 @@ export const DUCKS: HuntRoom = {
   id: 'ducks', name: 'What the Duck?!', tagline: 'Every duck squeaks. One of them is only being polite.',
   items,
   zones: [
-    { id: 'drift', kind: 'heap', bearing: [-64, 62], still: [-52, 52], layers: 3, cell: 0.118, step: 0.082, under: 0.05, cushion: 0.05 },
-    { id: 'back-drift', kind: 'heap', bearing: [134, 226], still: null, layers: 3, cell: 0.118, step: 0.082, under: 0.05, cushion: 0.05 },
+    { id: 'drift', kind: 'heap', top: 0.8, bearing: [-64, 62], still: [-52, 52], layers: 3, cell: 0.118, step: 0.082, under: 0.004, cushion: 0.05 },
+    { id: 'back-drift', kind: 'heap', top: 0.8, bearing: [134, 226], still: null, layers: 3, cell: 0.118, step: 0.082, under: 0.004, cushion: 0.05 },
   ],
   chomp: { bearing: 97, still: 82 }, board: { bearing: -95, still: -80 },
   challenges: [

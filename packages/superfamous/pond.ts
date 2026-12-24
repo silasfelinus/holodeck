@@ -11,7 +11,7 @@ import type { Panel, Part, Solid, Vec3 } from './plan.ts'
 
 /** The plughole, in the city. */
 const AT = [125, -45] as const
-const N = 0, E = Math.PI / 2, INK = '#1d1226', YELLOW = '#ffd22e', WING = '#f2b01e', BILL = '#ff7f27', CHROME = '#b9b6d2', PINK = '#d98aa6', ROSE = '#c06a8e', TEAL = '#2f9f98', GOLD = '#ffc93c', PLUM = '#5a2f80', FOAM = ['#fff6ff', '#e6dcff', '#cfeaff'] as const
+const N = 0, E = Math.PI / 2, INK = '#1d1226', YELLOW = '#f8c222', WING = '#e89a18', BILL = '#ff7f27', CHROME = '#b9b6d2', PINK = '#d98aa6', ROSE = '#c06a8e', TEAL = '#2f9f98', GOLD = '#ffc93c', PLUM = '#5a2f80', FOAM = ['#fff6ff', '#e6dcff', '#cfeaff'] as const
 const DOME: Part['outline'] = [[1, 0], [0.74, 0.68], [0, 1]]
 
 const turned = ([x, y, z]: Vec3): Vec3 => [AT[0] - z, y, AT[1] + x]
@@ -72,9 +72,9 @@ export function pond(): Outskirt {
       const tone = s > 0 ? '#ff4a5a' : '#4aa8ff'; b.part('ball', [s * 4.8, 6.5, 12], [1.1, 0.8, 1.1], tone, 'glow'); for (let k = 0; k < 4; k++) b.part('box', [s * 4.8 + Math.sin(k * E + 0.4) * 0.85, 6.55, 12 + Math.cos(k * E + 0.4) * 0.85], [0.42, 0.42, 1.1], '#e8e6f6', 'plain', { yaw: k * E + 0.4 }); b.lamp([s * 4.8, 7.4, 13.6], tone, 26)
     }
     b.part('box', [0, 4.3, 12], [9.4, 2.2, 0.24], TEAL, 'plain', { roll: 0.02 }); b.solid([0, 4.3, 12], [9.2, 2.2, 0.3]); for (const s of [1, -1]) signs.push({ at: [0, 5.4, 12 + s * 0.17], yaw: s > 0 ? N : Math.PI, width: 8.6, height: 2.01, says: 'pond' })
-    b.lamp([-5, 6, 7], '#ffe0a0', 110); b.lamp([5.4, 10, 5.4], '#fff0c0', 120); b.lamp([-9, 12, -4], '#ff9ad0', 60); b.lamp([10, 6, -12], '#8ae6ff', 50); b.lamp([0, 4, 15.6], '#ffe0b0', 30)
+    b.lamp([-5, 6, 8], '#ffe0a0', 42); b.lamp([5.4, 11, 7], '#ffe8c0', 58); b.lamp([-10, 13, -3], '#ff9ad0', 50); b.lamp([10, 6, -12], '#8ae6ff', 50); b.lamp([0, 4, 15.6], '#ffe0b0', 30)
   })
-  boards = noticeWall(b, signs, [-6.6, 0, 1.9], 'pond-notice', '#e8b0c4'); b.lamp([-4.4, 3.4, 5.4], '#ffe0a0', 22)
+  boards = noticeWall(b, signs, [-6.6, 0, 1.9], 'pond-notice', '#e8b0c4'); b.lamp([-4.4, 3.4, 5.4], '#ffe0a0', 12)
   // The queue. It has not moved, but nobody wants to be the first to say so.
   const wears: readonly Wear[] = ['hat', null, 'crown', 'cone', null, 'cap'], colors = ['#ff86b6', '#3f93e6', '#ffd42e', '#5dbb55', '#9163cf', '#fff4e2'] as const
   wears.forEach((w, i) => duck(3.6 + i * 0.34 + b.rnd(-0.1, 0.1), 4.6 + i * 1.34, i % 2 ? 0.92 : 1.1, Math.PI + b.rnd(-0.25, 0.25), colors[i]!, w))

@@ -36,8 +36,10 @@ export abstract class HuntSet {
   }
   protected still(mesh: Mesh) { mesh.freezeWorldMatrix(); mesh.doNotSyncBoundingInfo = true; return this.keep(mesh) }
   protected keep(mesh: Mesh) { this.made.push(mesh); return mesh }
+  /** How high the slope is drawn at a bearing, over what can be reached. */
+  abstract crest(heap: Heap, bearing: number): number
   /** Handfuls of the heap that nobody can reach: over the top, along the foot and round the ends. */
-  abstract dress(heap: Heap, point: SlopePoint, high: number): Mesh[]
+  abstract dress(heap: Heap, point: SlopePoint): Mesh[]
   abstract flat(id: string, width: number, deep: number, high: number): Shape[]
   abstract update(now: Moment): void
   /** Something was found that has somewhere to go. */
@@ -59,8 +61,9 @@ class Farm extends HuntSet {
     this.cow.position.set(4.6, 0, -8.4)
     this.saucer = this.keep(stage.mesh('saucer', saucer, paint.scenery)); this.beam = stage.mesh('beam', saucerBeam, paint.scenery); this.beam.parent = this.saucer; this.beam.setEnabled(false)
   }
-  dress(heap: Heap, point: SlopePoint, high: number) {
-    const hay = this.stage.room.items.find(item => item.cover)!, lumps: Shape[] = []
+  crest(heap: Heap, bearing: number) { const side = Math.abs(bearing - (heap.span[0] + heap.span[1]) / 2) / ((heap.span[1] - heap.span[0]) / 2); return heap.top * 1.85 * (1 - 0.42 * Math.max(0, side - 0.45)) }
+  dress(heap: Heap, point: SlopePoint) {
+    const high = heap.top * 1.85, hay = this.stage.room.items.find(item => item.cover)!, lumps: Shape[] = []
     const put = (b: number, y: number, size: number, i: number) => { const p = point(b, y); lumps.push({ form: 'ball', at: [p[0] * 1.03, y, p[2] * 1.03], size: [size, size * 0.62, size * 0.9], color: hay.tints![i % hay.tints!.length]!.color, sides: 7, turn: [i * 37 % 40, i * 71 % 360, i * 53 % 50 - 25] }); for (let k = 0; k < 3; k++) lumps.push({ form: 'tube', at: [p[0] * 0.97, y + size * 0.1 * (k - 1), p[2] * 0.97], size: [0.012, size * 1.1, 0.006], color: k % 2 ? '#c98524' : '#ffe9a0', sides: 3, bare: true, turn: [50 + (i * 29 + k * 50) % 80, i * 47 + k * 120, 0] }) }
     let i = 0
     for (let y = heap.top + 0.14; y < high * 0.98; y += 0.2) for (let b = heap.span[0] * 0.92; b <= heap.span[1] * 0.92; b += 13) { const out = Math.abs(b) / heap.span[1]; if (y < high * (1 - 0.42 * Math.max(0, out - 0.45)) - 0.06) put(b + (i * 5 % 9) - 4, y + (i * 7 % 5) * 0.02, 0.36 + (i * 3 % 5) * 0.03, i); i++ }
@@ -96,7 +99,7 @@ class Bath extends HuntSet {
     // Hundreds more that nobody has to find: near ones drawn with a line, the rest without.
     const floating = paint.skinned('floating', this.duck, stage.skins(), 0.022), at = (n: number, from: number, to: number, seed: number) => Array.from({ length: n }, (_, i) => { const b = i * 137.508 + wander(i + seed) * 30, far = from + (to - from) * ((i + 0.5) / n) ** 0.7; return { at: [Math.sin(b * Math.PI / 180) * far, BATH.water + 0.045, Math.cos(b * Math.PI / 180) * far] as Vec3, yaw: wander(i + seed + 0.3) * 6.28 } })
     this.still(this.flock('floating', NEAR_DUCK, floating, at(64, 2.75, 8, 100))); this.still(this.flock('adrift', FAR_DUCK, floating, at(150, 8, 27, 400), 1.5))
-    this.big = this.keep(stage.mesh('big-one', BIG_ONE, paint.scenery)); this.big.scaling.setAll(96); this.big.position.set(17, 4.6, 24)
+    this.big = this.keep(stage.mesh('big-one', BIG_ONE, paint.scenery)); this.big.scaling.setAll(96); this.big.position.set(17, 4.6, 24); this.big.rotation.y = Math.atan2(-17, -24)
     this.scope = this.keep(stage.mesh('periscope', PERISCOPE, paint.near)); this.scope.position.set(3.4, BATH.water, 3.1)
     this.drop = this.keep(stage.mesh('drop', DROP, paint.scenery)); this.ripple = this.keep(stage.mesh('ripple', RIPPLE, paint.scenery)); this.ripple.setEnabled(false); this.ripple.position.set(TAP_AT.drop[0], BATH.water + 0.03, TAP_AT.drop[2])
     this.bubbles = this.keep(stage.mesh('bubbles', BUBBLE, paint.things)); const tints = new Float32Array(4 * BUBBLES); for (let i = 0; i < BUBBLES; i++) tints.set([...TINTS[i % 3]!, 0], i * 4)
@@ -114,21 +117,23 @@ class Bath extends HuntSet {
     mesh.thinInstanceSetBuffer('matrix', places, 16, true); mesh.thinInstanceSetBuffer('paint', paint, 4, true); mesh.thinInstanceSetBuffer('skin', skin, 2, true); mesh.alwaysSelectAsActiveMesh = true
     return mesh
   }
-  dress(heap: Heap, point: SlopePoint, high: number) {
-    const lumps: Shape[] = [], ducks: { at: Vec3; yaw: number; lean: number }[] = [], mid = (heap.span[0] + heap.span[1]) / 2, half = (heap.span[1] - heap.span[0]) / 2, seed = Math.round(mid)
-    const under = (b: number) => high * (1 - 0.42 * Math.max(0, Math.abs(b - mid) / half - 0.45))
+  crest(heap: Heap, bearing: number) { return heap.tall(bearing) * 1.1 + 0.05 }
+  dress(heap: Heap, point: SlopePoint) {
+    const lumps: Shape[] = [], ducks: { at: Vec3; yaw: number; lean: number }[] = [], seed = Math.round((heap.span[0] + heap.span[1]) / 2)
     let i = 0
     // Suds along the foot and over the top, and ducks up there out of anybody's reach.
     for (let b = heap.span[0] - 4; b <= heap.span[1] + 4; b += 7, i++) { const p = point(b, 0.02), s = 0.16 + wander(i + seed) * 0.13; lumps.push({ form: 'ball', at: [p[0], 0.02, p[2]], size: [s * 1.3, s * 0.8, s], color: i % 4 ? '#fff7f0' : '#fbe3e8', sides: 8, turn: [0, i * 67, 0] }) }
-    for (let y = heap.top + 0.16, row = 0; y < high; y += 0.15, row++) for (let b = heap.span[0] * 1 + 4; b <= heap.span[1] - 4; b += 8.5, i++) {
-      const at = b + (row % 2) * 4 + wander(i + seed) * 2.5, up = y + wander(i + 2) * 0.05
-      if (up > under(at) + 0.02) continue
-      const p = point(at, up), crest = up > under(at) - 0.16
-      if (crest || wander(i + seed + 5) < 0.3) { const s = crest ? 0.34 + wander(i) * 0.16 : 0.2; lumps.push({ form: 'ball', at: [p[0] * 1.02, up, p[2] * 1.02], size: [s * 1.15, s * 0.8, s], color: i % 4 ? '#fff7f0' : '#fbe3e8', sides: 9, turn: [0, i * 67, 0] }) }
-      if (wander(i + seed + 8) < 0.62) ducks.push({ at: [p[0] * 0.97, up + (crest ? 0.15 : 0.05), p[2] * 0.97], yaw: Math.atan2(-p[0], -p[2]) + (wander(i + 4) - 0.5) * 2, lean: 0.24 })
+    // And round both ends, where the slope would otherwise stop like a cut cake.
+    for (const end of [heap.span[0] - 5, heap.span[1] + 5]) for (let y = 0.08; y < this.crest(heap, end) + 0.04; y += 0.1, i++) { const p = point(end, y), s = 0.17 + wander(i + seed) * 0.12; lumps.push({ form: 'ball', at: [p[0] * (0.98 + wander(i) * 0.08), y, p[2] * (0.98 + wander(i) * 0.08)], size: [s, s * 0.86, s], color: i % 4 ? '#fff7f0' : '#fbe3e8', sides: 8, turn: [0, i * 67, 0] }) }
+    // Over the top, following it down at the ends, with ducks looking out between.
+    const puff = (b: number, y: number, s: number, out = 1.02) => { const p = point(b, y); lumps.push({ form: 'ball', at: [p[0] * out, y, p[2] * out], size: [s * 1.12, s * 0.84, s], color: i % 4 ? '#fff7f0' : '#fbe3e8', sides: 9, turn: [0, i * 67, 0] }) }
+    for (let b = heap.span[0] - 5; b <= heap.span[1] + 5; b += 5.5, i++) {
+      const at = b + (wander(i + seed) - 0.5) * 3, y = this.crest(heap, at); puff(at, y - 0.02 + wander(i + 2) * 0.05, 0.15 + wander(i + seed + 1) * 0.13, 1.03)
+      if (wander(i + 5) < 0.4) puff(at + wander(i) * 5, y - 0.08 - wander(i + 9) * 0.2, 0.07 + wander(i + 3) * 0.09, 1.0)
+      if (wander(i + seed + 8) < 0.42) { const p = point(at + 2, y); ducks.push({ at: [p[0] * 1.05, y + 0.1, p[2] * 1.05], yaw: Math.atan2(-p[0], -p[2]) + (wander(i + 4) - 0.5) * 1.8, lean: 0.12 }) }
     }
     const { stage } = this
-    return [stage.mesh('suds', lumps, stage.paint.near), this.flock('watching', NEAR_DUCK, stage.paint.skinned('watching', this.duck, stage.skins()), ducks)]
+    return [stage.mesh('suds', lumps, stage.paint.near), this.flock('watching', this.duck.model as Shape[], stage.paint.skinned('watching', this.duck, stage.skins()), ducks)]
   }
   flat(_id: string, width: number, deep: number, high: number) { return slab(width, deep, high) }
   freed(item: HuntItem) {

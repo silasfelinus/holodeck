@@ -96,7 +96,7 @@ export type SpawnZone = {
   still: readonly [number, number] | null
 } & (
   /** A slope of loose stuff in layers, from the floor to as high as arms go. */
-  | { kind: 'heap'; layers: number; cell: number; /** Metres between two layers, and how deep in the slope the lowest lies. */ step?: number; under?: number; /** How far out of the slope whatever is thrown on it stays, for what lies there already. */ cushion?: number }
+  | { kind: 'heap'; layers: number; cell: number; /** How much of arm's height it takes up: all of it, unless something behind it is worth seeing. */ top?: number; /** Metres between two layers, and how deep in the slope the lowest lies. */ step?: number; under?: number; /** How far out of the slope whatever is thrown on it stays, for what lies there already. */ cushion?: number }
   /** A flat top at a share of the player's eye height: a shelf, a table, a bale. */
   | { kind: 'top'; height: number; deep: number }
   | { kind: 'floor' }

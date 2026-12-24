@@ -40,7 +40,7 @@ void main() {
 const cel = (skinned = false) => `precision highp float;
 ${skinned ? `varying vec2 vSkin; varying vec2 vPart; uniform sampler2D skins; uniform vec3 coatAt; uniform vec3 coatSize; uniform vec3 faceAt; uniform vec3 faceSize;
 // One cell of the sheet, four a side; the same place on it as skinAt() in huntSkins.ts.
-vec4 cell(float which, vec2 uv) { vec2 k = clamp(uv, 0.012, 0.988); return texture2D(skins, (vec2(mod(which, 4.0), 3.0 - floor(which / 4.0)) + k) * 0.25); }` : ''}
+vec4 cell(float at, vec2 uv) { float which = floor(at + 0.5); vec2 k = clamp(uv, 0.012, 0.988); return texture2D(skins, (vec2(mod(which, 4.0), 3.0 - floor(which / 4.0)) + k) * 0.25); }` : ''}
 uniform float hatch; uniform vec3 sun; uniform float time; uniform float straw;
 varying vec3 vP; varying vec3 vN; varying vec4 vPaint; varying float vFar; varying float vLit;
 ${NOISE}${AIR}
@@ -114,7 +114,7 @@ void main() {
       vec3 one = mix(vec3(0.80, 0.66, 0.80), vec3(0.97, 0.86, 0.87), smoothstep(-0.52, -0.46, light)); one = mix(one, vec3(1.0, 0.975, 0.945), smoothstep(-0.05, 0.02, light));
       one = mix(one, vec3(0.74, 0.90, 0.92), rim * 0.55 * step(light, 0.1));
       one = mix(one, vec3(1.0), smoothstep(0.20, 0.17, length((d - vec2(-0.36, 0.46)) * vec2(1.0, 1.35))));
-      one = mix(one, vec3(0.30, 0.18, 0.36), smoothstep(0.93 - soft, 0.95, far) * (layer > 1 ? 0.9 : 0.35));
+      one = mix(one, vec3(0.58, 0.44, 0.66), smoothstep(0.93 - soft, 0.95, far) * (layer > 1 ? 0.75 : 0.3));
       colour = mix(colour, one, smoothstep(1.06, 1.06 - soft * 2.0, far));
     }
   }
@@ -124,7 +124,7 @@ void main() {
 const FOAMED = `precision highp float;
 varying vec3 vP; varying float vFar; uniform sampler2D picture;
 ${AIR}
-void main() { float round = vP.z < 0.0 ? atan(-vP.x, -vP.z) + 3.14159265 : atan(vP.x, vP.z); gl_FragColor = vec4(air(texture2D(picture, vec2(round * 1.27323954, vP.y * 0.92)).rgb, vFar), 1.0); }`
+void main() { float round = vP.z < 0.0 ? atan(-vP.x, -vP.z) + 3.14159265 : atan(vP.x, vP.z); gl_FragColor = vec4(air(texture2D(picture, vec2(round * 1.27323954, vP.y * 1.5)).rgb, vFar), 1.0); }`
 /** The bath water. Flat paint, and white lines that wander over it. */
 const WATER = `precision highp float;
 varying vec3 vP; varying float vFar; uniform float time;

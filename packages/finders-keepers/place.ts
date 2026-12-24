@@ -191,7 +191,7 @@ export function populate(room: HuntRoom, challenge: Challenge, space: PlaySpace,
   // A pile lies in drifts, two or three deep, with bare slope between them: only these columns are used.
   const everywhere = [...heaps].flatMap(([zone, heap]) => heap.cells.map((_, cell) => ({ zone, heap, cell }))), drifts = room.items.some(item => item.pile) && everywhere.length > 0
   const used = drifts ? (() => {
-    const count = Math.min(everywhere.length, Math.ceil((about_ + targets) / 1.55)), middles = Array.from({ length: 5 + Math.round(count / 40) }, () => { const { heap, cell } = layRoll.pick(everywhere); return heap.cells[cell]!.at })
+    const count = Math.min(everywhere.length, Math.ceil((about_ + targets) / 1.25)), middles = Array.from({ length: 5 + Math.round(count / 40) }, () => { const { heap, cell } = layRoll.pick(everywhere); return heap.cells[cell]!.at })
     const far = everywhere.map(spot => { const { at } = spot.heap.cells[spot.cell]!; return { spot, far: Math.min(...middles.map(m => Math.hypot(at[0] - m[0], at[1] - m[1], at[2] - m[2]))) + layRoll.between(0, 0.09) } })
     return far.sort((a, b) => a.far - b.far).slice(0, count).map(f => f.spot)
   })() : everywhere

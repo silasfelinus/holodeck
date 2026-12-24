@@ -27,7 +27,7 @@ import { easel } from './huntFarm'
 import { setFor } from './huntSets'
 import type { HuntSet } from './huntSets'
 import { HuntPaint } from './huntShaders'
-import { SKINS, paintSkins } from './huntSkins'
+import { huntMesh, skinSheet } from './huntFlock'
 import { HuntSound } from './huntSound'
 
 /** Every location, in the order the Department lists them. */
@@ -150,10 +150,7 @@ export class FindersKeepers {
 
   private mesh(name: string, shapes: readonly Shape[], material: ShaderMaterial, ink = true): Mesh { return this.solid(name, build(shapes, empty(), {}, ink), material) }
   private solid(name: string, g: Geometry, material: ShaderMaterial): Mesh {
-    const mesh = new Mesh('hunt-' + name, this.scene), data = new VertexData()
-    data.positions = g.positions; data.normals = g.normals; data.colors = g.colors; data.indices = g.indices; data.applyToMesh(mesh)
-    mesh.material = material; mesh.parent = this.root; mesh.isPickable = false; mesh.hasVertexAlpha = false
-    return mesh
+    return huntMesh(name, g, material, this.scene, this.root)
   }
   private sheet(name: string, width: number, height: number, wide: number): { mesh: Mesh; paint: DynamicTexture; material: ShaderMaterial } {
     const paint = new DynamicTexture('hunt-' + name, { width, height }, this.scene, true, Texture.TRILINEAR_SAMPLINGMODE); paint.hasAlpha = true; paint.anisotropicFilteringLevel = 8
@@ -189,13 +186,7 @@ export class FindersKeepers {
     this.open(room.challenges.find(c => !this.saved.best[this.key(c.id)]) ?? room.challenges[0]!)
   }
   /** What copies of one kind have painted on them, on one sheet. */
-  private skins() {
-    if (!this.sheetOfSkins) {
-      const sheet = this.sheetOfSkins = new DynamicTexture('hunt-skins', { width: SKINS.size, height: SKINS.size }, this.scene, true, Texture.TRILINEAR_SAMPLINGMODE); sheet.hasAlpha = true; sheet.anisotropicFilteringLevel = 4
-      paintSkins(this.ctx(sheet)); sheet.update(true, true)
-    }
-    return this.sheetOfSkins
-  }
+  private skins() { return this.sheetOfSkins ??= skinSheet(this.scene) }
   /** The Department's notices, hung where the set has room for them. */
   private notices(): Mesh {
     const { mesh, paint } = this.sheet('signs', SIGNS.width, SIGNS.height, 1), data = new VertexData(), positions: number[] = [], uvs: number[] = [], indices: number[] = [], w = 0.62, h = 0.31
@@ -219,17 +210,17 @@ export class FindersKeepers {
     const { space } = pop, { paint } = this, scenery = this.scenery!, still = (mesh: Mesh) => { mesh.freezeWorldMatrix(); this.set.push(mesh) }
     for (const heap of pop.heaps.values()) {
       // The slope itself, and the rest of the stack going up behind it.
-      const g = empty(), bearings: number[] = [], rows = 22, high = heap.top * 1.85
+      const g = empty(), bearings: number[] = [], rows = 22
       for (let b = heap.span[0] - 5; b <= heap.span[1] + 5.01; b += 3) bearings.push(b)
       const point = (b: number, y: number) => heap.point(Math.max(heap.span[0] - 6, Math.min(heap.span[1] + 6, b)), y)
       for (let r = 0; r <= rows; r++) for (const b of bearings) {
-        const mid = (heap.span[0] + heap.span[1]) / 2, side = Math.abs(b - mid) / ((heap.span[1] - heap.span[0]) / 2), y = high * r / rows * (1 - 0.42 * Math.max(0, side - 0.45)), p = point(b, y), n = heap.normal(Math.max(heap.span[0], Math.min(heap.span[1], b)), Math.min(y, heap.top))
+        const y = scenery.crest(heap, b) * r / rows, p = point(b, y), n = heap.normal(Math.max(heap.span[0], Math.min(heap.span[1], b)), Math.min(y, heap.top))
         g.positions.push(p[0], p[1], p[2]); g.normals.push(...n); g.colors.push(0.93, 0.68, 0.24, 1)
       }
       const across = bearings.length
       for (let r = 0; r < rows; r++) for (let i = 0; i < across - 1; i++) { const a = r * across + i, b = a + 1, c = a + across, d = c + 1; g.indices.push(a, c, b, b, c, d) }
       const slope = this.solid('slope', g, scenery.slope); (slope.material as ShaderMaterial).backFaceCulling = false; still(slope)
-      for (const mesh of scenery.dress(heap, point, high)) still(mesh)
+      for (const mesh of scenery.dress(heap, point)) still(mesh)
     }
     for (const top of pop.tops) { const mesh = this.mesh('top-' + top.zone, scenery.flat(top.zone, top.width + 0.12, top.deep + 0.06, top.at[1]), paint.near); mesh.position.set(...top.at); mesh.rotation.y = top.yaw; still(mesh) }
     const { at, yaw } = pop.board, high = BOARD.wide * BOARD.height / BOARD.width, y = Math.max(high / 2 + 0.22, Math.min(at[1], space.eye * 0.86)), tilt = 0.12
@@ -317,9 +308,9 @@ export class FindersKeepers {
       if (item.alive) { this.say('A real one! I did not chew. It is being walked to a pond. Hand in wing.', 5); this.scenery!.freed(item) }
       this.chomp.filled(run.found.size / run.wanted); this.hungry = 18; this.stale = true
       const left = run.wanted - run.found.size
-      if (run.outcome) { if (item.alive) this.wait(3.4, () => this.finish()); else this.finish(); return }
+      if (run.outcome) { if (item.alive) { this.seeing = true; this.wait(3.4, () => this.finish()) } else this.finish(); return }
       this.wait(0.55, () => this.say(left === 1 ? this.lines.next(CHOMP.last) : run.streak > 1 && run.streak % 2 === 0 ? this.lines.nth(this.room.words.streak ?? CHOMP.streak, run.streak - 2) : fill(this.lines.next(this.room.words.right), { n: numberWord(left) })))
-    } else { this.refuse(thing, item); this.stale = true; if (run.outcome) this.wait(1.1, () => this.finish()) }
+    } else { this.refuse(thing, item); this.stale = true; if (run.outcome) { this.seeing = true; this.wait(1.1, () => this.finish()) } }
   }
   /** Tastes it, thinks about it, sends it back. */
   private refuse(thing: Thing, item: HuntItem) {
@@ -371,7 +362,10 @@ export class FindersKeepers {
       this.scatter(this.chomp.mouth.subtract(this.origin), [0.95, 0.75, 0.3], 40, 3.4)
     })
   }
+  /** It is over, but something is still being said or seen before the report comes up. */
+  private seeing = false
   private finish() {
+    this.seeing = false
     const { run, pop } = this
     if (!run || !pop || this.report) return
     const outcome = run.outcome ?? 'left', { classification, window } = this.challenge, medal = medalFor({ classification, outcome, found: run.found.size, wrong: run.wrong, seconds: run.seconds, window })
@@ -725,7 +719,7 @@ export class FindersKeepers {
     if (!awake) return
     dt = Math.min(0.1, dt); this.time += dt; this.paint.tick(this.time)
     run.tick(dt)
-    if (run.phase === 'over' && !this.report) this.finish()
+    if (run.phase === 'over' && !this.report && !this.seeing) this.finish()
     for (const event of loose.step(dt)) this.happened(event)
     for (const flying of loose.flying) { flying.thing.at = [...flying.at]; flying.thing.turn = flying.turn; this.touch(flying.thing) }
     const due = this.later.filter(l => l.at <= this.time); if (due.length) { this.later = this.later.filter(l => l.at > this.time); for (const l of due) l.do() }
