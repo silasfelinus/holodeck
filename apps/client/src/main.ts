@@ -96,6 +96,7 @@ import { CubeRoom } from './cubeRoom'
 import { WizBattle } from './wizBattle'
 import type { WizHand } from './wizBattle'
 import { WizGate } from './wizGate'
+import { WizInvite } from './wizInvite'
 import { BandRoom } from './bandRoom'
 import { GalleryRoom } from './galleryRoom'
 import { GameTables } from './gameSurface'
@@ -928,7 +929,9 @@ export async function start(onFirstFrame: () => void) {
   let wizHaptic: (side: 'left' | 'right', strength: number) => void = () => {}
   const wiz = new WizBattle(scene, canvas, { leave: () => leaveWiz(), haptic: (side, strength) => wizHaptic(side, strength), gentle: () => comfort.value === 'gentle' })
   wiz.onTurn = yaw => { if (immersive) faceTo(yaw) }
-  const wizGate = new WizGate(scene, () => { const spot = wiz.arrival(); standAt(spot.position, spot.target, spot.floor) })
+  const downToWiz = () => { const spot = wiz.arrival(); standAt(spot.position, spot.target, spot.floor) }
+  const wizGate = new WizGate(scene, downToWiz)
+  const wizInvite = new WizInvite(scene, element<HTMLButtonElement>('wiz-invite'), table => { if (cubeArena.active) return; wiz.seek(table); downToWiz(); canvas.focus() })
   function leaveWiz() {
     standAt(WIZ_RETURN.position, WIZ_RETURN.target)
     if (immersive) faceTo(Math.atan2(WIZ_RETURN.target[0] - WIZ_RETURN.position[0], WIZ_RETURN.target[2] - WIZ_RETURN.position[2]))
@@ -1311,9 +1314,10 @@ export async function start(onFirstFrame: () => void) {
     wardrobe.setMode(state === 'connected' ? 'account' : state === 'connecting' || state === 'reconnecting' ? 'connecting' : 'browser')
     voice.setAvailable(state === 'connected')
     if (state !== 'connected' && mediaBrowserAvailable) { mediaBrowserAvailable = false; mediaBrowser.setAvailable(false); guestMedia.setPrivateRoom(false) }
-    if (state === 'connected') { void refreshSorter(); connection.watchDesktop(); void connection.companions.refresh().catch(() => {}) }
+    if (state === 'connected') { void refreshSorter(); connection.watchDesktop(); connection.watchWizBattle(); void connection.companions.refresh().catch(() => {}) }
     else { sorterCheck++; sorter.hidden = true; sorter.disabled = true }
-    if (state === 'denied' || state === 'disconnected') { music.disconnect(); sharedMedia.disconnect(); desktop.clear(); steam.clear(); vault.clear(); bandRoom.disconnectSongs(); games.client.disconnect() }
+    if (state !== 'connected') wizInvite.heard(null)
+    if (state === 'denied' || state === 'disconnected') { wiz.link.signOut(); music.disconnect(); sharedMedia.disconnect(); desktop.clear(); steam.clear(); vault.clear(); bandRoom.disconnectSongs(); games.client.disconnect() }
     else music.setAvailable(state === 'connected')
     const labels = {
       connecting: 'Connecting to private room',
@@ -1393,6 +1397,7 @@ export async function start(onFirstFrame: () => void) {
   wardrobe.open() // Load the saved palette, without opening a dialog or writing it back.
   connection.skyStatus = message => skyPanel.status(message)
   connection.onDesktopShare = notice => desktop.setNotice(notice)
+  connection.onWizOpen = tables => wizInvite.heard(tables)
   manifestationPanel = new ManifestationPanel(connection)
   artCollections = new ArtCollectionPanel(connection)
   toolkit.connectArtCollections(signal => connection.listArtCollections(signal))
@@ -1565,6 +1570,7 @@ export async function start(onFirstFrame: () => void) {
       music.connect(service, bearer)
       bandRoom.connectSongs(serviceOrigin(service), bearer)
       games.client.connect(serviceOrigin(service), bearer)
+      wiz.link.signIn(serviceOrigin(service), roomId, bearer)
       sharedMedia.configure(service, bearer)
       desktop.configure(serviceOrigin(service), roomId, bearer)
       steam.configure(serviceOrigin(service), roomId, bearer)
@@ -1893,6 +1899,7 @@ export async function start(onFirstFrame: () => void) {
     if (spare !== (wizEdges !== undefined) && headset) { if (spare) { wizEdges = headset.fixedFoveation ?? 0; headset.fixedFoveation = 1 } else { if (immersive) headset.fixedFoveation = wizEdges!; wizEdges = undefined } }
     if (zone === 'wizbattle' && !immersive) wiz.desktop(Math.min(engine.getDeltaTime(), 100) / 1000)
     wiz.update(zone === 'wizbattle', scene.activeCamera, engine.getDeltaTime(), immersive, eyeHeight())
+    wizInvite.update(here, scene.activeCamera?.getForwardRay(1).direction, immersive, zone === 'wizbattle' || cubeArena.active)
     bandRoom.update(zone === 'band-stage', zone === 'hub')
     if (zone === 'space-couch' && city.isBuilt) spaceCouch.inCity(spaceCouch.byStreet)
     spaceCouch.update(zone === 'space-couch', here, engine.getDeltaTime())
@@ -1945,7 +1952,8 @@ export async function start(onFirstFrame: () => void) {
       voice.updateListener(pose.head)
       sharedMedia.updateSpatial(pose.head, current.scene.spawn, jukeboxSpeaker(current.scene.spawn))
       sharedMedia.updateMix(voice.speechActive())
-      connection.sendPose(pose)
+      // A match keeps its own people where they are: nobody's everyday body stands about in the arena, or runs through somebody else's match.
+      if (zone !== 'wizbattle') connection.sendPose(pose)
     } else { voice.updateListener(null); sharedMedia.updateSpatial(null, null); sharedMedia.updateMix(false) }
     canvas.dataset.cameraX = camera.position.x.toFixed(3)
     canvas.dataset.cameraZ = camera.position.z.toFixed(3)
@@ -1983,6 +1991,7 @@ export async function start(onFirstFrame: () => void) {
     cubeArena.dispose()
     cubeRoom.dispose()
     wizGate.dispose()
+    wizInvite.dispose()
     wiz.dispose()
     bandRoom.dispose()
     spaceCouch.dispose()
@@ -2419,7 +2428,7 @@ export async function start(onFirstFrame: () => void) {
         const ray = new Ray(Vector3.Zero(), Vector3.Forward(), 20)
         controller.getWorldPointerRayToRef(ray)
         ray.length = 20
-        if (tablet.select(controller, ray) || zone === 'wizbattle') return
+        if (tablet.select(controller, ray) || wizInvite.pickRay(ray) || zone === 'wizbattle') return
         const worldHit = scene.pickWithRay(ray)
         // Pressed as it went down, by the frame above.
         if (games.owns(worldHit?.pickedMesh)) return
