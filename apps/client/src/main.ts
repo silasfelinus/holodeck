@@ -1493,7 +1493,7 @@ export async function start(onFirstFrame: () => void) {
     toys.update(seconds, { eyes: here, way: toyWay, right: toyRight, tall, floor, world: toyWorld(here, floor), camera: eyes, immersive,
       rising: inCity ? city.rising : hop.up, grounded: inCity ? city.onFeet : !hop.high && hop.up <= 0,
       // The roofs are in the city; a room is for a hop.
-      jump: up => { if (inCity) city.launch(up); else hop.up = Math.min(8.4, up) } })
+      jump: (up, x, z) => { if (inCity) city.launch(up, x, z); else hop.up = Math.min(8.4, up) } })
   }
   scene.onPointerObservable.add(info => {
     if (info.type === PointerEventTypes.POINTERDOWN) toyClick = !immersive && !cubeArena.active && toys.armed && (info.event as PointerEvent).button === 0

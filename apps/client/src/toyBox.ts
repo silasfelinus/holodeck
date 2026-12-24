@@ -14,7 +14,7 @@ import { ITEMS, ITEM_ORDER, SIDES, SPECIAL, isItem } from '../../../packages/toy
 import type { ItemId, Side } from '../../../packages/toys/items.ts'
 import type { Row } from '../../../packages/toys/scores.ts'
 import { ToyScores, boardsOf } from '../../../packages/toys/scores.ts'
-import { SPRING, height, lands, overPad, spring, sprung } from '../../../packages/toys/springs.ts'
+import { SPRING, height, lands, overPad, spring, sprung, steady } from '../../../packages/toys/springs.ts'
 import type { Pad } from '../../../packages/toys/springs.ts'
 import type { Vec3, World } from '../../../packages/toys/world.ts'
 import type { Shape } from '../../../packages/toys/shapes.ts'
@@ -47,7 +47,7 @@ export type ToyScene = {
   world: World | null
   floor: number
   /** How fast they go up, whether they stand on something, and what sends them up. */
-  rising: number; grounded: boolean; jump(up: number): void
+  rising: number; grounded: boolean; /** `x` and `z`: aside, in metres a second. */ jump(up: number, x: number, z: number): void
   camera: Camera | null; immersive: boolean
 }
 /** The page has no hands: what its pointer and keys ask for. */
@@ -339,7 +339,9 @@ export class ToyBox implements Stage {
     const pad = this.now - this.bouncedAt > 0.2 ? lands(this.pads, feet, was, -rising) : null
     if (pad) {
       const up = spring(this.fell, pad.mega), top = pad.at[1] + SPRING.high, hard = up / SPRING.most, p = fx.local([pad.at[0], top, pad.at[2]])
-      scenery.jump(up); this.bouncedAt = this.now; this.fell = 0; pad.press = 1; pad.mega = false
+      // The way they ran is left behind, so that whoever does nothing comes down on it again:
+      // over to a roof is what the stick is for.
+      const { x, z } = steady(pad, feet, up); scenery.jump(up, x, z); this.bouncedAt = this.now; this.fell = 0; pad.press = 1; pad.mega = false
       this.flight ??= { from: top, most: 0, peak: 0, bounces: 0 }
       this.flight.most = Math.max(this.flight.most, height(up)); this.flight.bounces++
       this.sound.sproing(null, hard); for (const side of SIDES) this.haptic(side, 0.4 + 0.6 * Math.min(1, hard))
@@ -461,7 +463,7 @@ export class ToyBox implements Stage {
   }
   private verdict({ id, score, wave, place }: NonNullable<ToyBox['last']>): PlateView['over'] {
     const { board } = ITEMS[id], { much, how } = toyRow(board, { score, wave })
-    return { title: place ? nth(place) : board === 'horde' ? 'They had you for lunch' : 'Back on the ground', good: !!place, much, how: `${board === 'horde' ? 'Wave ' + wave : how} · ${this.scores.who}` }
+    return { title: place ? nth(place) : board === 'height' ? 'Back on the ground' : this.kit!.horde.rules.hearts > 0 ? 'Called off' : 'They had you for lunch', good: !!place, much, how: `${board === 'horde' ? 'Wave ' + wave : how} · ${this.scores.who}` }
   }
   /** Where in the picture the one of the horde nearest its middle is, from its top left corner. */
   private spotted(): [number, number] | null {

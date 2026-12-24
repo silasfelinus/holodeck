@@ -13,6 +13,8 @@ export function spring(fell: number, mega = false): number {
   if (mega) return SPRING.mega
   return Math.min(SPRING.most, Math.max(SPRING.first, fell * SPRING.more + SPRING.plus))
 }
+/** How fast aside, to come down in the middle of it from here. */
+export function steady(pad: Pad, feet: Vec3, up: number) { const air = 2 * up / SPRING.weight; return { x: (pad.at[0] - feet[0]) / air, z: (pad.at[2] - feet[2]) / air } }
 /** Metres up from the canvas, at this speed. */
 export const height = (speed: number) => speed * speed / (2 * SPRING.weight)
 

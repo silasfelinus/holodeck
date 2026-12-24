@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { CATS, Cats } from '../packages/toys/cats.ts'
 import type { CatEvent } from '../packages/toys/cats.ts'
 import { DISCO, Disco, shine } from '../packages/toys/laser.ts'
-import { SPRING, height, lands, spring, sprung } from '../packages/toys/springs.ts'
+import { SPRING, height, lands, spring, sprung, steady } from '../packages/toys/springs.ts'
 import type { Pad } from '../packages/toys/springs.ts'
 import { Horde } from '../packages/toys/horde.ts'
 import { Balls } from '../packages/toys/balls.ts'
@@ -64,6 +64,9 @@ test('a trampoline sends whoever comes down on it higher every time, over the ro
   for (let t = 0; t < 60 && bounces < 14; t += DT) { const was = y; v -= SPRING.weight * DT; y += v * DT; most = Math.max(most, y); if (lands([pad], [0.2, y, 0], [0.2, was, 0], -v)) { v = spring(-v); y = SPRING.high; bounces++ } }
   assert.ok(height(spring(0)) > 1.4 && height(spring(0)) < 2, 'a hop to begin with')
   assert.ok(most > 24 && most < 28, `${most.toFixed(1)} m`); assert.ok(height(spring(0, true)) > 38, 'and the special is something else')
+  // Somebody who ran onto its edge is over the middle again when they come down.
+  const up = spring(6), go = steady(pad, [0.9, SPRING.high, -0.3], up), air = 2 * up / SPRING.weight
+  assert.ok(Math.hypot(0.9 + go.x * air, -0.3 + go.z * air) < 1e-9)
   assert.equal(lands([pad], [2, 0.3, 0], [2, 0.5, 0], 3), null, 'not beside it'); assert.equal(lands([pad], [0, 0.3, 0], [0, 0.2, 0], -5), null, 'not on the way up')
 })
 test('one of the horde that walks onto a trampoline goes up, comes down sore, and that is nobody\'s shot', () => {
