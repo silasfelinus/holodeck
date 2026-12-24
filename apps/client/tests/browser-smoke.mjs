@@ -541,7 +541,7 @@ try {
   await page.locator('#reset').click()
   await page.waitForFunction(z => Math.abs(Number(document.querySelector('#world')?.dataset.cameraZ) - z) < 0.08, HUB_SPAWN.position[2])
   assert.equal(await canvas.getAttribute('data-zone'), 'hub')
-  { const t = Date.now(); await workAShift(page, shots); console.log('TEMP the ward first ' + (Date.now() - t)) } await page.locator('#reset').click(); await page.waitForTimeout(1500)
+  { const t = Date.now(); await workAShift(page, undefined); console.log('TEMP the ward first ' + (Date.now() - t)) } await page.locator('#reset').click(); await page.waitForTimeout(1500)
   // The Media Room's, Cube World's, the Band Stage's and Slime City's doorways stand open, so the hall has four membranes fewer than it has rooms.
   assert.equal(await canvas.getAttribute('data-hub-portals'), '7')
   // The Band Stage stands open behind the spawn: walking backwards through the doorway enters it.
