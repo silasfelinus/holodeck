@@ -354,6 +354,8 @@ test('a page that cannot keep up is left out and shown everything afresh, and on
 
 test('what is sent is what is seen: frames add up to the match, and an input survives its packing', () => {
   const match = new Match({ seed: 9, arena: 'undergloop', target: 0, countdown: 0, fighters: Array.from({ length: 6 }, (_, i) => ({ name: 'Bot ' + i, kind: 'bot' as const, skill: 'hard' as const })) })
+  for (const f of match.state.fighters) f.taken = ['gelatinous-cube', 'mouth-trap']
+  let planted = 0
   let was = sightOf(match), seen = follow(null, JSON.parse(JSON.stringify(frameOf(null, was, 0, []))))
   for (let i = 1; i <= 3600; i++) {
     match.step(new Map())
@@ -361,8 +363,11 @@ test('what is sent is what is seen: frames add up to the match, and an input sur
     const now = sightOf(match)
     seen = follow(seen, JSON.parse(JSON.stringify(frameOf(was, now, i, []))))
     was = now
-    if (i % 100 === 0) assert.deepEqual(JSON.parse(JSON.stringify([seen!.all, [...seen!.fighters], [...seen!.shots], [...seen!.mines], [...seen!.turrets], [...seen!.puddles]])), JSON.parse(JSON.stringify([now.all, [...now.fighters], [...now.shots], [...now.mines], [...now.turrets], [...now.puddles]])))
+    planted = Math.max(planted, now.cubes.size && now.traps.size)
+    const all = (sight: typeof now) => JSON.parse(JSON.stringify([sight.all, ...(['fighters', 'shots', 'mines', 'turrets', 'puddles', 'holes', 'cubes', 'traps'] as const).map(list => [...sight[list]])]))
+    if (i % 100 === 0) assert.deepEqual(all(seen!), all(now))
   }
+  assert.ok(planted > 0)
   assert.ok(!JSON.stringify(frameOf(null, was, 0, [])).includes('"dice"'))
   const input: Input = { ...still(9), move: [0.6, -0.8], pitch: -0.4, aim: [0.36, 0.48, 0.8], muzzle: [0.2, 1.4, -0.3], fire: true, dash: true, weapon: 'needle', nudge: [0.02, -0.01] }, back = unpackInput(JSON.parse(JSON.stringify(packInput(input))))
   assert.ok(Math.abs(Math.sin(back.yaw) - Math.sin(9)) < 1e-3); assert.deepEqual({ ...back, yaw: 9 }, input)
