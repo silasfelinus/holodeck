@@ -1454,7 +1454,8 @@ export async function start(onFirstFrame: () => void) {
   }, connection.companions)
   // Both sisters stand in the hall for everyone. Who can be talked to or
   // dressed is Kind Robots' list: Sabrina only for mature-allowed accounts.
-  const companionFigures = new CompanionFigures(scene, (slug, kind) => { canvas.dataset[slug + 'Figure'] = kind })
+  const figureListeners: ((slug: string) => void)[] = []
+  const companionFigures = new CompanionFigures(scene, (slug, kind) => { canvas.dataset[slug + 'Figure'] = kind }, slug => { for (const listener of figureListeners) listener(slug) })
   mountSistersDance(resonance.rack, companionFigures, canvas)
   // Talking with the sisters from inside the room: the card beside them, or
   // a trigger pull on either sister. Speech becomes words on this headset.
@@ -1478,7 +1479,12 @@ export async function start(onFirstFrame: () => void) {
   }
   connection.companions.listen(showCompanions)
   showCompanions()
-  wireAvatarWardrobe(wardrobe)
+  wireAvatarWardrobe(wardrobe, {
+    portrait: (...sitting) => companionFigures.portrait(...sitting),
+    listen: listener => { figureListeners.push(listener as (slug: string) => void) },
+  })
+  // A makeover shows on her in the hall while you choose; only a save is remembered.
+  wardrobe.listen(() => companionFigures.tryOn(wardrobe.trying()))
   toolkit.connectWardrobe(wardrobe)
   const dressingMirror = createHubWardrobeMirror(scene, wardrobe)
   // The tablet beside the picture is the one the headset holds; this button puts away the tablet and nothing else.

@@ -1,10 +1,11 @@
 // Strict mirror of Kind Robots' public-safe v1 procedural appearance.
 // Only these fields may cross the room boundary; account/revision metadata stays private.
 import { parseHeadFeatures, type HeadFeatures } from './head-features.ts'
+import { parseMakeover, type Makeover } from './makeover.ts'
 import { parseStarterPieces, type StarterPieces } from './starter-costume.ts'
 
 export type PlayerAppearance = {
-  body: 'default'; skin: string; hair: string; outfit: string; gloves: string; pieces?: StarterPieces; head?: HeadFeatures
+  body: 'default'; skin: string; hair: string; outfit: string; gloves: string; pieces?: StarterPieces; head?: HeadFeatures; makeover?: Makeover
 }
 function exact(value: unknown, keys: string[]): Record<string, unknown> {
   if (!value || typeof value !== 'object' || Array.isArray(value) ||
@@ -20,12 +21,14 @@ export function parsePlayerAppearance(value: unknown): PlayerAppearance {
   const keys = ['body', 'skin', 'hair', 'outfit', 'gloves']
   if (value && typeof value === 'object' && Object.hasOwn(value, 'pieces')) keys.push('pieces')
   if (value && typeof value === 'object' && Object.hasOwn(value, 'head')) keys.push('head')
+  if (value && typeof value === 'object' && Object.hasOwn(value, 'makeover')) keys.push('makeover')
   const row = exact(value, keys)
   if (row.body !== 'default') throw Error('Unsupported player body')
   return { body: 'default', skin: color(row.skin), hair: color(row.hair),
     outfit: color(row.outfit), gloves: color(row.gloves),
     ...(Object.hasOwn(row, 'pieces') ? { pieces: parseStarterPieces(row.pieces) } : {}),
-    ...(Object.hasOwn(row, 'head') ? { head: parseHeadFeatures(row.head) } : {}) }
+    ...(Object.hasOwn(row, 'head') ? { head: parseHeadFeatures(row.head) } : {}),
+    ...(Object.hasOwn(row, 'makeover') ? { makeover: parseMakeover(row.makeover) } : {}) }
 }
 // Account-only receipt and update. Neither revision nor reset instruction
 // belongs in presence; only parseAccountAppearance's projection is public.

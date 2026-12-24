@@ -1,6 +1,6 @@
-// The companion sisters' shared Holodeck looks, as Kind Robots stores them:
-// one look per sister, dressed by the owner, seen by every account allowed
-// to see her. Kind Robots decides visibility (Sabrina only for mature-allowed
+// The companion sisters' Holodeck looks, as Kind Robots stores them: each
+// account's own makeover of each sister, starting from the owner's until it
+// saves one. Kind Robots decides visibility (Sabrina only for mature-allowed
 // accounts); this module only validates the receipt strictly. Same v1
 // procedural appearance as a player avatar.
 import { parsePlayerAppearance, parseAvatarUpdate } from './player-appearance.ts'
