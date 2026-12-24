@@ -5,7 +5,7 @@
 
 The town's parts come from packages/wasteland, so what is seen here is what is
 bumped into there; figures.py has its people. Light is baked on every point (a low
-sun, the sky, every lantern and fire, and what the sand throws back) and, for the
+moon, the sky, every lantern and fire, and what the sand throws back) and, for the
 ground, into a picture. The studio is the city's (../superfamous-city/city.py).
 """
 import json
@@ -24,11 +24,11 @@ import glb
 import sculpt
 from city import GLOW, MOST, swap
 
-SAND = (0.76, 0.46, 0.28)
+SAND = (0.44, 0.38, 0.36)
 
 
 class Desert(city.Studio):
-    """The same studio with another evening in it."""
+    """The same studio with a night in it."""
 
     def evening(self, sun):
         scene, world = self.scene, self.scene.world
@@ -39,8 +39,8 @@ class Desert(city.Studio):
             ramp.elements.remove(ramp.elements[-1])
         # Below the horizon, along it, and overhead.
         sky = np.array(sun["sky"])
-        ramp.elements[0].position, ramp.elements[0].color = 0.46, (0.20, 0.10, 0.06, 1)
-        ramp.elements.new(0.52).color = (0.95, 0.36, 0.15, 1); ramp.elements.new(0.64).color = (0.50, 0.24, 0.20, 1); ramp.elements.new(0.9).color = (*(sky * 0.85), 1)
+        ramp.elements[0].position, ramp.elements[0].color = 0.46, (0.035, 0.028, 0.040, 1)
+        ramp.elements.new(0.52).color = (0.44, 0.38, 0.47, 1); ramp.elements.new(0.64).color = (0.30, 0.27, 0.42, 1); ramp.elements.new(0.9).color = (*(sky * 0.7), 1)
         world.node_tree.nodes["Background"].inputs[1].default_value = 1.0
         light, way = np.array(sun["light"]), np.array(sun["way"])
         data = bpy.data.lights.new("sun", "SUN"); data.energy, data.color, data.angle = float(light.max() * np.pi * 1.05), light / light.max(), 0.05
@@ -48,7 +48,7 @@ class Desert(city.Studio):
 
     def fire(self, at, color, power):
         data = bpy.data.lights.new("lamp", "POINT")
-        data.energy, data.color, data.shadow_soft_size = power * 22, city.linear(city.hexed(color)) * 0.8 + 0.2 * np.array(city.hexed(color)), 0.14
+        data.energy, data.color, data.shadow_soft_size = power * 17, city.linear(city.hexed(color)) * 0.55 + 0.45 * np.array(city.hexed(color)), 0.14
         thing = bpy.data.objects.new("lamp", data); thing.location = swap(at)
         self.scene.collection.objects.link(thing)
 
@@ -93,10 +93,9 @@ def placed(body, at, yaw):
 
 
 def even(normals):
-    """What falls on somebody who moves about: a warm side to the sun, a cool one, and their own shape."""
-    n = normals; k = 0.40 + 0.24 * n[:, 2]; sun = np.clip(n[:, 0] * -0.19 + n[:, 1] * 0.98, 0, 1)
-    ahead = np.clip(-n[:, 1] * 0.5 + 0.3, 0, 1)
-    return np.column_stack([k + sun * 1.2 + ahead * 0.35 + 0.14, k * 0.86 + sun * 0.62 + ahead * 0.22 + 0.09, k * 0.86 + sun * 0.3 + ahead * 0.12 + 0.09])
+    """What falls on somebody who moves about: the moon from the end of the street, a little of somebody's lamp, and their own shape."""
+    n = normals; k = 0.34 + 0.24 * n[:, 2]; moon = np.clip(n[:, 0] * -0.08 + n[:, 1] * 0.93, 0, 1); lamp = np.clip(0.25 - n[:, 1] * 0.4 + n[:, 0] * 0.3, 0, 1)
+    return np.column_stack([k * 0.9 + moon * 0.8 + lamp * 0.62, k * 0.85 + moon * 0.86 + lamp * 0.42, k * 1.1 + moon * 1.05 + lamp * 0.2])
 
 
 def main():
