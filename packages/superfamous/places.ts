@@ -42,7 +42,7 @@ function railings(b: Builder, from: [number, number], to: [number, number], colo
   for (let i = 0; i <= n; i++) {
     const x = from[0] + dx * i / n, z = from[1] + dz * i / n
     // At a corner, the perpendicular span already has this post.
-    if ((i === 0 || i === n) && b.parts.some(p => p.shape === 'box' && p.at[0] === x && p.at[1] === 0 && p.at[2] === z && p.size[0] === 0.14 && p.size[2] === 0.14 && p.color === color)) continue
+    if ((i === 0 || i === n) && b.plan.parts.some(p => p.shape === 'box' && Math.abs(p.at[0] - x) < 1e-6 && p.at[1] === 0 && Math.abs(p.at[2] - z) < 1e-6 && p.size[0] === 0.14 && p.size[2] === 0.14 && p.color === color)) continue
     b.part('box', [x, 0, z], [0.14, high + (i % 2 ? 0 : 0.3), 0.14], color)
   }
   // Stop each rail inside its end posts so perpendicular rails never share a top face.
