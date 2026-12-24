@@ -47,6 +47,10 @@ beyond 20 m, plain shapes of the same size stand in.
 | Drowned bell | Swings and rings |
 | Pearl lantern | Comes along at one's side, and lights what is near. Again, and it stays there |
 
+Before the eastern pillars, looking over the steps, stands Serendipity and Sabrina's booth: a scallop-fronted
+desk under a coral arch and a dance floor in the shape of a flower, lit by the notes like the pillars
+(`packages/abyssal/booth.ts`). What they do there is [the DJ booth](dj-booth.md).
+
 ## Music
 
 Five effects are on the [Resonance Engine](resonance-engine.md)'s registry while somebody is inside (`packages/abyssal/effects.ts`):
@@ -56,7 +60,7 @@ drawn already and add no drawing. In silence a slow light goes round the pillars
 trails, are t-010. The sounds of the sea and of the pieces are made in the page (`abyssSound.ts`), and the sea all but
 stops when music plays.
 
-[Effect profiles](effect-profiles.md) steer it: bass, particles, creatures, movement and colors.
+[Effect profiles](effect-profiles.md) steer it: bass, particles, creatures, movement, colors and who the resident DJ is.
 
 ## What it may cost
 
@@ -65,7 +69,8 @@ drifting specks. No live lights, shadows, reflections or screen passes; one smal
 1,024 px picture for each piece. `DetailKeeper` takes specks, shafts, fish and outer growth away in four steps when
 frames come late and gives them back once there has been room for a while. The fixed foveation that WizBattle uses is on here too.
 
-Widest view measured in a software renderer: 65 draws, 284,000 triangles. **Not measured on a physical headset.**
+Widest view measured in a software renderer: 65 draws, 284,000 triangles, before the booth. Both sisters at it add up to 26 draws and 66,000 triangles where
+they are in view, which is over the budget with everything else at its finest, so `DetailKeeper` has more to do there. **Not measured on a physical headset.**
 
 ## Evidence
 

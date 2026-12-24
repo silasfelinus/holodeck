@@ -3,12 +3,12 @@
 // on her. All made by tools/sisters-set and kept with Kind Robots, each checked
 // against its digest. If one never arrives, the procedural figure
 // (rigBody.ts) stands in her place.
-import { AnimationGroup, Color3, MorphTarget, PBRMaterial, Quaternion, RawTexture, StandardMaterial, TransformNode, Vector3, VertexBuffer } from '@babylonjs/core'
+import { AnimationGroup, BoundingInfo, Color3, MorphTarget, PBRMaterial, Quaternion, RawTexture, StandardMaterial, TransformNode, Vector3, VertexBuffer } from '@babylonjs/core'
 import type { AbstractMesh, AssetContainer, BaseTexture, Mesh, Scene } from '@babylonjs/core'
 import { LoadAssetContainerAsync } from '@babylonjs/core/Loading/sceneLoader'
 import '@babylonjs/loaders/glTF/2.0'
 import { B, DANCE_BONES, DanceRig } from '../../../packages/choreography/index.ts'
-import type { Pose } from '../../../packages/choreography/index.ts'
+import type { Held, Pose } from '../../../packages/choreography/index.ts'
 import type { CompanionSlug } from '../../../packages/scene-protocol/companion-appearance.ts'
 import type { PlayerAppearance } from '../../../packages/scene-protocol/player-appearance.ts'
 import { dyePixels, dyesFor } from './sisterDye.ts'
@@ -86,6 +86,11 @@ class Shaped {
     }
     this.mesh.setVerticesData(VertexBuffer.PositionKind, at, true)
     this.mesh.setVerticesData(VertexBuffer.NormalKind, facing, true)
+    // New points forget the size her bones give them: without this her body is a centimetre wide to whatever decides what is in
+    // view, and is gone as soon as her feet are. With room to spare for arms that go up and out.
+    this.mesh.refreshBoundingInfo({ applySkeleton: true })
+    const { minimum, maximum } = this.mesh.getBoundingInfo(), room = maximum.subtract(minimum).scaleInPlace(.3)
+    this.mesh.setBoundingInfo(new BoundingInfo(minimum.subtract(room), maximum.add(room)))
   }
 }
 
@@ -166,7 +171,7 @@ export class SisterModel {
   private line: { steps: MouthStep[]; from: number } | null = null
   /** The bones a dance moves, on the rig she already has; null if hers lacks one. */
   private readonly rig: { solve: DanceRig; nodes: TransformNode[] } | null
-  private dancing: { pose: Pose; much: number } | null = null
+  private dancing: { pose: Pose; much: number; held: readonly Held[] | undefined } | null = null
   /** How much of her is free to dance: nothing while she talks with someone. */
   private free = 1
   private readonly bone = new Quaternion()
@@ -347,17 +352,18 @@ export class SisterModel {
     else this.line = { steps: mouthSteps(text), from: this.clock }
   }
 
-  /** The pose she is to dance, and how much of her movement it is; null leaves her to her clips. */
-  dance(pose: Pose | null, much: number) { this.dancing = pose && this.rig && much > 0 ? { pose, much } : null }
+  /** The pose she is to dance, how much of her movement it is, and what her hands are kept on; null leaves her to her clips. */
+  dance(pose: Pose | null, much: number, held?: readonly Held[]) { this.dancing = pose && this.rig && much > 0 ? { pose, much, held } : null }
+  build() { return { leg: this.rig?.solve.size ?? 1, size: this.root.scaling.y } }
   private get danced() { return this.dancing ? this.dancing.much * this.free : 0 }
 
-  /** Once a frame. */
-  step(milliseconds: number) {
+  /** Once a frame. She holds still for anybody further off than `awake`. */
+  step(milliseconds: number, awake = AWAKE) {
     const camera = this.scene.activeCamera
     if (!camera) return
     const eye = camera.globalPosition, here = this.root.getAbsolutePosition()
     const away = Math.hypot(eye.x - here.x, eye.z - here.z)
-    if ((away <= AWAKE) !== this.awake) {
+    if ((away <= awake) !== this.awake) {
       this.awake = !this.awake
       for (const name of CLIPS) if (this.awake) this.clips[name].play(true); else this.clips[name].pause()
     }
@@ -386,7 +392,7 @@ export class SisterModel {
     const much = this.awake ? this.danced : 0
     if (much && this.rig && this.dancing) {
       const { solve, nodes } = this.rig
-      solve.solve(this.dancing.pose)
+      solve.solve(this.dancing.pose, this.dancing.held)
       for (let i = 0; i < nodes.length; i++) {
         const own = nodes[i]!.rotationQuaternion!
         Quaternion.SlerpToRef(own, this.bone.set(...solve.turns[i]!), much, own)

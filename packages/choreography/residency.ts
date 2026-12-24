@@ -29,7 +29,7 @@ const HELLO = 6.5, GONE = 9.5
 /** They come out when somebody is this near, and are put away when nobody is. */
 export const COMES = 25, LEAVES = 44
 
-export type Visitor = { x: number; z: number; /** How far off the ground their eyes are, in metres. */ y: number; /** They are dancing themselves, 0 to 1, where somebody can tell. */ dancing?: number }
+export type Visitor = { x: number; z: number; /** How far off the ground their eyes are, in metres. */ y: number }
 export type Place = 'away' | 'desk' | 'floor'
 type Plan = { move: DeskMove; start: number }
 
@@ -76,7 +76,7 @@ export class Resident {
   get side(): 1 | -1 { const { x } = this.walker.goal; return this.place !== 'desk' || Math.abs(x) < 0.05 ? SIDE[this.slug] : x > 0 ? 1 : -1 }
   /** At her place behind the desk, with both feet there. */
   get working() { return this.place === 'desk' && this.walker.moving < 0.5 && this.walker.left < 0.3 }
-  get doing(): string | null { return this.greeting?.moment.id ?? this.plan?.move.id ?? this.idle?.move.id ?? null }
+  get doing(): string | null { return this.greeting ? this.greeting.moment.id : this.place !== 'desk' ? null : this.plan?.move.id ?? this.idle?.move.id ?? null }
   greet(what: Greeting | Moment, clock: number) { this.greeting = { moment: typeof what === 'string' ? GREETINGS[what][this.slug] : what, start: clock, flip: this.random() < 0.5 } }
 
   private pick(list: readonly DeskMove[], count: number, level: number): DeskMove {
@@ -215,6 +215,9 @@ export class Residency {
   private entering = new Map<Slug, number>()
   private onFloor = 0
   private build = 0
+  /** How much a visitor's head is going, in metres a second, over and above getting somewhere. */
+  private sway = 0
+  private seen: { x: number; y: number; z: number; vx: number; vy: number; vz: number } | null = null
   private readonly offsets: [number, number] = [0, 0]
 
   constructor(troupe: Troupe, seed = Math.floor(Math.random() * 2 ** 31)) {
@@ -310,6 +313,7 @@ export class Residency {
     } else if (this.quiet > 7 && this.down.size) { this.down.clear(); this.since = count }
     const here = cast.filter(slug => { const r = this.residents[slug]; return r.place !== 'away' && !r.leaving }), floorDistance = Math.hypot(visitor.x - FLOOR.at[0], visitor.z - FLOOR.at[1]), dancingWith = floorDistance < FLOOR.radius + 0.5 && visitor.y < 2.6
     this.onFloor = dancingWith ? this.onFloor + dt : 0
+    if (!dancingWith) { this.sway = 0; this.seen = null }
     // Somebody alone on the floor with music on does not stay alone.
     if (playing && this.onFloor > 6 && !here.some(s => this.residents[s].place === 'floor') && here.length) { const who = here.length > 1 ? here.find(s => s !== this.lead) ?? here[0]! : here[0]!; if (this.residents[who].working) { this.down.clear(); this.down.add(who); this.since = count } }
     for (const [slug, ask] of this.asked) if (clock > ask.until) { this.asked.delete(slug); if (ask.place === 'floor') this.down.delete(slug) }
@@ -325,20 +329,29 @@ export class Residency {
       }
     }
     // Whoever is at the desk by herself has the set; together they take it in turns.
-    const working = here.filter(s => this.residents[s].working)
+    const working = here.filter(s => this.residents[s].working), led = this.lead
     this.lead = working.length < 2 ? working[0] ?? null : working[Math.floor(count / 32) % 2]!
-    for (const slug of working) { const r = this.residents[slug]; if (playing && count - r.planned >= 16) r.next(count, troupe.size, slug === this.lead) }
+    for (const slug of working) { const r = this.residents[slug]; if (playing && (count - r.planned >= 16 || this.lead !== led)) r.next(count, troupe.size, slug === this.lead) }
 
     // --- whoever has come
     const say = (what: Greeting, gap: number, who = here) => { if (clock - this.metAt[what] < gap) return; this.metAt[what] = clock; who.forEach((slug, i) => this.queue.push({ slug, at: clock + 0.3 + i * 1.5, what })) }
     if (!this.met && far < HELLO && working.length) { this.met = true; say('hello', 45, working) }
     if (this.met && far > GONE) { this.met = false; say('bye', 45) }
-    if (dancingWith && (visitor.dancing ?? 0) > 0.5) say('cheer', 24, [here.find(s => this.residents[s].place === 'desk') ?? here[0]!].filter(Boolean))
+    if (dancingWith && playing && this.swaying(visitor, dt) > 0.16) say('cheer', 24, [here.find(s => this.residents[s].place === 'desk') ?? here[0]!].filter(Boolean))
 
     // --- bodies
     this.build += (near01((sound.build - 0.2) / 0.7) - this.build) * (1 - Math.exp(-dt / 0.26))
     for (const r of all) r.update(clock, dt, troupe.pose(r.slug), dancing, troupe.dancers[r.slug].now?.moment != null, count, pace, troupe.size, this.build)
     this.work(sound, dt)
+  }
+  /** Dancing is a head that keeps changing its mind; walking is one that does not. */
+  private swaying({ x, y, z }: Visitor, dt: number): number {
+    const was = this.seen, k = 1 - Math.exp(-dt / 0.6)
+    if (!was || !dt || Math.hypot(x - was.x, z - was.z) > 1) { this.seen = { x, y, z, vx: 0, vy: 0, vz: 0 }; return this.sway }
+    const vx = (x - was.x) / dt, vy = (y - was.y) / dt, vz = (z - was.z) / dt
+    this.sway += (Math.min(1, Math.hypot(vx - was.vx, vy - was.vy, vz - was.vz)) - this.sway) * (1 - Math.exp(-dt / 3))
+    this.seen = { x, y, z, vx: was.vx + (vx - was.vx) * k, vy: was.vy + (vy - was.vy) * k, vz: was.vz + (vz - was.vz) * k }
+    return this.sway
   }
   /** The desk, by itself and under their hands. */
   private work(sound: Resonance, dt: number) {

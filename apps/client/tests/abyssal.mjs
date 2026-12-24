@@ -1,9 +1,10 @@
 // The Abyssal Symphony, in the page and in an emulated headset: down from the Places list,
 // up off the ground and back, a thing that answers, out by the ring of water to the sluice
-// where the drains end, and in again.
+// where the drains end, and in again; and Serendipity at the booth, who comes down to dance.
 import assert from 'node:assert/strict'
 import { goTo, settle } from './page-tools.mjs'
-import { ARRIVAL, GATE, PIECES } from '../../../packages/abyssal/plan.ts'
+import { ARRIVAL, GATE, PIECES, boothPoint } from '../../../packages/abyssal/plan.ts'
+import { AT_DESK, STAGE } from '../../../packages/choreography/index.ts'
 import { chimes } from '../../../packages/abyssal/shapes.ts'
 import { SLUICE } from '../../../packages/superfamous/sluice.ts'
 import { ABYSS_SPACE } from '../src/spaceLayout.ts'
@@ -23,6 +24,25 @@ async function down(page) {
 /** Until they are where they were a moment ago. */
 async function hangs(page) { for (let i = 0, last = await at(page); i < 40; i++) { await settle(page, 6); const now = await at(page); if (Math.hypot(...now.map((v, k) => v - last[k])) < 0.05) return now; last = now } assert.fail('they go on and on') }
 const bySluice = page => until(page, 'the sluice', ([x, z]) => { const at = document.querySelector('#world').dataset.superfamousAt?.split(',').map(Number); return !!at && Math.hypot(at[0] - x, at[2] - z) < 6 }, [SLUICE.at[0], SLUICE.at[2]])
+
+const djs = (page, what, test) => until(page, what, where => new RegExp('serendipity:' + where).test(document.querySelector('#world').dataset.djs ?? ''), test, 120000)
+/** Serendipity's middle while she works the decks: by herself she goes from one to the other, with Sabrina there she keeps to her own. */
+const atDecks = both => boothPoint([both ? AT_DESK.shared : AT_DESK.alone, STAGE.high + 1.2, AT_DESK.z])
+/** From the way in to the booth, where Serendipity turns up, and a press on her brings her down to the dance floor. */
+async function theBooth(page, shots) {
+  await down(page); const [, y] = await at(page), pitch = Math.atan2(ARRIVAL.look[1] - y, ARRIVAL.look[2] - ARRIVAL.feet[2])
+  await page.locator('#world').focus()
+  const until_ = (axis, more) => until(page, 'the booth', ([axis, more]) => Number(document.querySelector('#world').dataset.abyssalAt.split(',')[axis]) > more, [axis, more])
+  await hold(page, 'w', () => until_(2, -8)); await hold(page, 'd', () => until_(0, 3))
+  await djs(page, 'Serendipity at the decks', 'desk'); await settle(page, 4)
+  if (shots) { await page.waitForTimeout(1500); await page.screenshot({ path: shots + '/holodeck-abyssal-booth.png' }) }
+  const eyes = await at(page); if (eyes[2] < -4) { await hold(page, 'w', () => until_(2, -4)); await settle(page, 4) }
+  const now = await at(page), her = atDecks((await world(page, 'djs')).includes('sabrina'))
+  assert.ok(Math.hypot(...her.map((v, i) => v - now[i])) < 12, 'near enough to press: ' + now)
+  await click(page, her.map((v, i) => v - now[i]), pitch)
+  await until(page, 'Serendipity asked down', () => (document.querySelector('#world').dataset.djAsked ?? '').startsWith('serendipity:'))
+  await djs(page, 'Serendipity on the dance floor', 'floor')
+}
 
 export async function swimTheSanctuary(page, shots) {
   await down(page); await page.waitForTimeout(1500)
@@ -51,8 +71,9 @@ export async function swimTheSanctuary(page, shots) {
   // Everything in it can be drawn.
   await until(page, 'the paint', () => document.querySelector('#world').dataset.abyssalBroken !== undefined)
   assert.equal(await world(page, 'abyssalBroken'), '')
+  await theBooth(page, shots)
   await goTo(page, 'city'); await isIn(page, 'superfamous')
-  console.log('PASS the Abyssal Symphony: in from the Places list, up into the water and down, the lantern, and out and in by the sluice')
+  console.log('PASS the Abyssal Symphony: in from the Places list, up into the water and down, the lantern, out and in by the sluice, and Serendipity comes from her decks to the dance floor')
 }
 
 /** A headset: a stick and a button swim, a hand plays the singing coral, and a step goes through the ring and back. */
@@ -79,6 +100,19 @@ export async function swimInXR(page) {
   await page.evaluate(() => { const { position, controllers: { right } } = window.__holodeckTestDevice, [x, y, z] = window.__reach; right.position.set(position.x + x, y, position.z - z + 0.05) })
   await pressed(page, 'chimes')
   await page.evaluate(() => { const [x, y, z] = window.__swimHand; window.__holodeckTestDevice.controllers.right.position.set(x, y, z) })
+  // Before the booth, a trigger at Serendipity asks her down to dance; then back to where they came in.
+  const [bx, , bz] = boothPoint([0, 0, 6]); await move(bx - px, bz - pz)
+  await djs(page, 'Serendipity at the decks', 'desk'); await settle(page, 4)
+  const eyes = await at(page), her = atDecks((await world(page, 'djs')).includes('sabrina')).map((v, i) => v - eyes[i])
+  await page.evaluate(([right, up, ahead]) => {
+    const { position, controllers: { right: hand } } = window.__holodeckTestDevice, yaw = -Math.atan2(right, ahead) / 2, pitch = Math.atan2(up, Math.hypot(right, ahead)) / 2
+    hand.position.set(position.x, position.y, position.z)
+    hand.quaternion.set(Math.cos(yaw) * Math.sin(pitch), Math.sin(yaw) * Math.cos(pitch), -Math.sin(yaw) * Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch))
+  }, her)
+  await settle(page, 4); await right({ trigger: 1 })
+  await until(page, 'Serendipity asked down', () => (document.querySelector('#world').dataset.djAsked ?? '').startsWith('serendipity:')).finally(() => right({ trigger: 0 }))
+  await page.evaluate(() => { const [x, y, z] = window.__swimHand, { right } = window.__holodeckTestDevice.controllers; right.position.set(x, y, z); right.quaternion.set(0, 0, 0, 1) })
+  await move(px - bx, pz - bz); await settle(page, 4)
   // Out through the ring, a step at a time, and in again.
   await move(0, GATE.at[2] - pz + 1); await until(page, 'the ring', z => { const at = document.querySelector('#world').dataset.abyssalAt.split(',').map(Number); return at[2] < z + 1.6 }, GATE.at[2]); await settle(page, 4)
   await move(0, -1.5); await isIn(page, 'superfamous')
@@ -88,5 +122,5 @@ export async function swimInXR(page) {
   const pose = await page.evaluate(() => { const { xrPoseX, xrPoseY, xrPoseZ } = document.querySelector('#world').dataset; return [xrPoseX, xrPoseY, xrPoseZ].map(Number) })
   assert.ok(Math.hypot(pose[0] - ABYSS_SPACE.origin[0] - GATE.at[0], pose[2] - ABYSS_SPACE.origin[2] - GATE.at[2]) < 2.6 && pose[1] > 1, 'a step into the sea: ' + pose)
   await goTo(page, 'hall'); await isIn(page, 'hub')
-  console.log('PASS emulated Quest swims in the Abyssal Symphony by stick and by button, plays the singing coral by hand, and steps through the sluice and back')
+  console.log('PASS emulated Quest swims in the Abyssal Symphony by stick and by button, plays the singing coral by hand, asks Serendipity down from her decks, and steps through the sluice and back')
 }

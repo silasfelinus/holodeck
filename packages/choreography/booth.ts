@@ -48,3 +48,26 @@ export type DeskState = {
   knobs: [number, number]
   cross: number
 }
+
+/** One thing on the desk that moves: which points of the mesh are its own. */
+export type ControlPart = { does: 'platter' | 'channel' | 'knob' | 'cross'; side: 0 | 1; from: number; to: number }
+/**
+ * Every control where the desk says it is. A world draws them all as one mesh, each modelled in the middle of its own travel, or at no
+ * turn at all; `out` gets the points, and the normals of what turns.
+ */
+export function setControls(parts: readonly ControlPart[], desk: DeskState, rest: { positions: ArrayLike<number>; normals: ArrayLike<number> }, out: { positions: Float32Array; normals: Float32Array }) {
+  for (const { does, side, from, to } of parts) {
+    const s = side ? 1 : -1
+    if (does === 'channel' || does === 'cross') {
+      const x = does === 'cross' ? (desk.cross - 0.5) * 2 * MIXER.cross.reach : 0, z = does === 'channel' ? (desk.channels[side] - 0.5) * (MIXER.channel.to - MIXER.channel.from) : 0
+      for (let i = from * 3; i < to * 3; i += 3) { out.positions[i] = rest.positions[i]! + x; out.positions[i + 1] = rest.positions[i + 1]!; out.positions[i + 2] = rest.positions[i + 2]! + z }
+      continue
+    }
+    const at = does === 'platter' ? DECKS : MIXER.knob, turn = does === 'platter' ? desk.platters[side] : (desk.knobs[side] - 0.5) * 4.6, sin = Math.sin(turn), cos = Math.cos(turn), ox = at.x * s, oz = at.z
+    for (let i = from * 3; i < to * 3; i += 3) {
+      const x = rest.positions[i]! - ox, z = rest.positions[i + 2]! - oz, nx = rest.normals[i]!, nz = rest.normals[i + 2]!
+      out.positions[i] = ox + x * cos + z * sin; out.positions[i + 1] = rest.positions[i + 1]!; out.positions[i + 2] = oz - x * sin + z * cos
+      out.normals[i] = nx * cos + nz * sin; out.normals[i + 1] = rest.normals[i + 1]!; out.normals[i + 2] = -nx * sin + nz * cos
+    }
+  }
+}

@@ -19,6 +19,7 @@ import { AvatarWardrobe } from './avatarWardrobe'
 import { wireAvatarWardrobe } from './avatarWardrobeView'
 import { CompanionFigures } from './companionFigures'
 import { mountSistersDance } from './sistersDance'
+import { ResidentDjs } from './residentDjs'
 import { CompanionTalk } from './companionTalk'
 import { createCompanionTalkCard } from './companionTalkCard'
 import { CompanionEars } from './companionEars'
@@ -146,7 +147,7 @@ import { Wasteland } from './wasteland'
 import { AbyssalSymphony } from './abyssal'
 import { AbyssGate } from './abyssGate'
 import { SLUICE } from '../../../packages/superfamous/sluice.ts'
-import { GATE as SEA_GATE } from '../../../packages/abyssal/plan.ts'
+import { BOOTH as SEA_BOOTH, GATE as SEA_GATE } from '../../../packages/abyssal/plan.ts'
 import type { WasteHand } from './wasteGuns'
 import { WasteSet } from './wasteSet'
 import { LAB_RIFT, TOWN_RIFT, farFrom, through } from '../../../packages/wasteland/rift.ts'
@@ -1490,7 +1491,10 @@ export async function start(onFirstFrame: () => void) {
   // dressed is Kind Robots' list: Sabrina only for mature-allowed accounts.
   const figureListeners: ((slug: string) => void)[] = []
   const companionFigures = new CompanionFigures(scene, (slug, kind) => { canvas.dataset[slug + 'Figure'] = kind }, slug => { for (const listener of figureListeners) listener(slug) })
-  mountSistersDance(resonance.rack, companionFigures, canvas)
+  const { troupe } = mountSistersDance(resonance.rack, companionFigures, canvas)
+  // They also have a booth at the bottom of the sea (resonance-worlds t-014).
+  const djs = new ResidentDjs({ at: new Vector3(...abyss.point(SEA_BOOTH.at)), yaw: SEA_BOOTH.yaw, desk: () => abyss.desk }, companionFigures, troupe, canvas)
+  const mature = () => !!connection.companions.companions()?.some(c => c.slug === 'sabrina')
   // Talking with the sisters from inside the room: the card beside them, or
   // a trigger pull on either sister. Speech becomes words on this headset.
   const talkCard = createCompanionTalkCard(scene, action => void companionTalk.press(action))
@@ -1745,7 +1749,7 @@ export async function start(onFirstFrame: () => void) {
   scene.onPointerObservable.add(info => {
     if (!immersive && !cubeArena.active && zone === 'finders-keepers' && (info.event as PointerEvent).button === 0) hunt.tap(scene.createPickingRay(scene.pointerX, scene.pointerY, null, scene.activeCamera))
     if (toyClick || immersive || cubeArena.active || (zone !== 'wasteland' && zone !== 'abyssal') || (info.event as PointerEvent).button !== 0) return
-    if (zone === 'abyssal') { if (!abyss.press(scene.createPickingRay(scene.pointerX, scene.pointerY, null, scene.activeCamera))) tapGround(); return }
+    if (zone === 'abyssal') { const ray = scene.createPickingRay(scene.pointerX, scene.pointerY, null, scene.activeCamera); if (!djs.press(ray) && !abyss.press(ray)) tapGround(); return }
     if (!games.owns(scene.pick(scene.pointerX, scene.pointerY)?.pickedMesh) && !wasteland.press(scene.createPickingRay(scene.pointerX, scene.pointerY, null, scene.activeCamera))) tapGround()
   }, PointerEventTypes.POINTERTAP)
   // The wheel scrolls the poster wall under the mouse.
@@ -2181,7 +2185,7 @@ export async function start(onFirstFrame: () => void) {
     if (toSea < 45) abyss.approach(engine.getDeltaTime())
     if (toSea < 200) sluiceGate.update(performance.now() / 1000, lab)
     if (zone === 'abyssal' && here && farFrom(SEA_GATE, abyss.local(here)) < 16) city.prepare()
-    abyss.listen(resonance.rack, zone === 'abyssal')
+    abyss.listen(resonance.rack, zone === 'abyssal'); djs.listen(resonance.rack, zone === 'abyssal', mature); djs.update(here, engine.getDeltaTime())
     if (!immersive && zone === 'abyssal') abyss.aim(fingers.matches ? null : scene.createPickingRay(scene.pointerX, scene.pointerY, null, scene.activeCamera))
     abyss.update(zone === 'abyssal', here, scene.activeCamera?.getForwardRay(1).direction, engine.getDeltaTime(), immersive, !opened)
     if (couchBelow !== null) city.backdrop({ ...COUCH_ROUND, below: couchBelow }, engine.getDeltaTime())
@@ -2775,7 +2779,7 @@ export async function start(onFirstFrame: () => void) {
         if (zone === 'superfamous') { if (!pressHunt(ray)) city.pickRay(ray); return }
         if (zone === 'finders-keepers') return
         if (zone === 'wasteland') { wasteland.pickRay(ray); return }
-        if (zone === 'abyssal') { const side = event.inputSource.handedness; abyss.press(ray, side === 'left' || side === 'right' ? side : null); return }
+        if (zone === 'abyssal') { const side = event.inputSource.handedness; if (!djs.press(ray)) abyss.press(ray, side === 'left' || side === 'right' ? side : null); return }
         // Played on the trigger press (selectstart), not on its release.
         if (zone === 'band-stage' && bandRoom.hitsRay(ray)) return
         if (!current) return

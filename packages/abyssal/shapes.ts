@@ -17,7 +17,7 @@ const add = (a: Vec3, b: Vec3, k = 1): Vec3 => [a[0] + b[0] * k, a[1] + b[1] * k
 const less = (a: Vec3, b: Vec3): Vec3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
 
 /** Winds every triangle the way round that Babylon calls its front, which is where its own light falls. */
-function faced(s: Shape): Shape {
+export function faced(s: Shape): Shape {
   const { positions: p, normals: n, indices: i } = s
   for (let t = 0; t < i.length; t += 3) {
     const [a, b, c] = [i[t]! * 3, i[t + 1]! * 3, i[t + 2]! * 3], at = (k: number): Vec3 => [p[k]!, p[k + 1]!, p[k + 2]!], way = cross(less(at(b), at(a)), less(at(c), at(a)))
@@ -27,7 +27,7 @@ function faced(s: Shape): Shape {
 }
 
 /** Puts shapes into one mesh, each turned and moved as `move` says. */
-class Maker {
+export class Maker {
   readonly s: Shape
   private place: (p: Vec3) => Vec3 = p => p
   private turn: (n: Vec3) => Vec3 = n => n
@@ -350,7 +350,7 @@ export function turtle(): Shape {
 
 // ---- Plain shapes that keep the places of the pieces being modelled.
 /** A scallop shell, its hinge at the middle, its lip toward z; the inside is mother of pearl. */
-function scallop(m: Maker, size: number, up: number, outside: Vec3, inside: Vec3, glow: number, own: Own) {
+export function scallop(m: Maker, size: number, up: number, outside: Vec3, inside: Vec3, glow: number, own: Own) {
   const ribs = 15, rows = 7
   for (const face of [1, -1]) {
     const first = m.s.positions.length / 3

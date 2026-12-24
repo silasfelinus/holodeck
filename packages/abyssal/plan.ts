@@ -84,7 +84,14 @@ export const SEATS: readonly Seat[] = [
 /** Where somebody arrives by the Places list: a few steps in from the ring. */
 export const ARRIVAL = { feet: stood(0, -29), look: [0, 3.4, 0] as Vec3 }
 
+/** Serendipity and Sabrina's booth (packages/choreography/booth.ts), on the round floor before the eastern pillars, looking over its dance floor at the steps. */
+export const BOOTH = { at: [6.3, 0.045, 6.7] as Vec3, yaw: Math.atan2(-6.3, -7.7) }
+/** A place in the booth, in the sanctuary's own metres. */
+export function boothPoint([x, y, z]: Vec3): Vec3 { const s = Math.sin(BOOTH.yaw), c = Math.cos(BOOTH.yaw); return [BOOTH.at[0] + x * c + z * s, BOOTH.at[1] + y, BOOTH.at[2] - x * s + z * c] }
+
 export const POSTS: readonly Post[] = [
+  // The desk and whoever works it.
+  ...[-0.85, 0, 0.85].map(x => { const at = boothPoint([x, 0, 0.1]); return { at: [at[0], at[2]] as [number, number], radius: 0.72, from: -1, to: 2.3 } }),
   ...PILLARS.map(p => ({ at: [p.at[0], p.at[2]] as [number, number], radius: 0.86, from: -1, to: p.tall })),
   ...PIECES.map(p => ({ at: [p.at[0], p.at[2]] as [number, number], radius: p.radius, from: p.at[1] - 1, to: p.at[1] + p.tall })),
   // The bell hangs between two posts, and there is room beside it for whoever rings it.

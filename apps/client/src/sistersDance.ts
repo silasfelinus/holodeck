@@ -10,6 +10,8 @@ import type { CompanionFigures } from './companionFigures.ts'
 export type SistersDance = {
   /** How big they dance, 0 (not at all) to 1; null follows the strength each person sets for all music effects. */
   intensity: number | null
+  /** The dancing itself, for a booth to build on (residentDjs.ts). */
+  readonly troupe: Troupe
   dispose(): void
 }
 export function mountSistersDance(rack: EffectRack, figures: CompanionFigures, canvas: HTMLCanvasElement): SistersDance {
@@ -23,6 +25,7 @@ export function mountSistersDance(rack: EffectRack, figures: CompanionFigures, c
   })
   figures.danceWith(troupe)
   return {
+    troupe,
     get intensity() { return own }, set intensity(next) { own = next },
     dispose() { unmount(); figures.danceWith(null) },
   }
