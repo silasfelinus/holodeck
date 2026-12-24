@@ -58,21 +58,21 @@ clock, so the sky never travels over the network.
 Whatever is audibly playing and followed drives the sky and the room: the
 music player, the jukebox and private music, and (when the room or the person
 asks for it) film and shared video sound. Live voices never drive it. Each
-client analyses its own sound (`apps/client/src/soundPulse.ts`): bass, mid and
-treble levels, beat onsets in the low end, and tempo from the same estimator
-Beat Breaker's chart analyser uses (`estimateTempo` in
-`packages/cube-world/beatChart.ts`). Once the tempo is steady, beats are
+client analyses its own sound with the [Resonance Engine](resonance-engine.md),
+which every music effect in Holodeck runs on. Once the tempo is steady, beats are
 predicted, so pulses land on the beat rather than just after it.
 
 What pulses:
 
 - **Sky**: pattern speed, colour, cloud and ray lighting and bloom follow the
-  bands and beats; each new section of the music (every 24 seconds of playback)
-  and each drop (music suddenly much louder) moves the pattern further. When the
-  sound stops, the sky eases back to its calm drift over a few seconds.
+  bands and beats. The harmony colours it: the psychedelic skies turn towards the
+  colour of the note the music leans on, and the calm ones take a tint of it. Each
+  new section of the music and each drop (music suddenly much louder) moves the
+  pattern further. When the sound stops, the sky eases back to its calm drift over
+  a few seconds.
 - **Lights**: the room's ambient light swings with the same capped brightness, at half size.
 - **Glowing trim**: the hub's glow and doorway accents and the media station's frame.
-- **Floor ripples**: a thin coloured ring spreads out across the floor from you on strong beats.
+- **Floor ripples**: a thin ring spreads out across the floor from you on strong beats, in the colour of the leading note.
 
 Where the shared media element already has its spatial Web Audio graph, the
 analyser hangs off that graph; otherwise it listens through `captureStream()`
@@ -84,9 +84,10 @@ unless spatial audio is on. No audio or analysis data is sent to the room
 service or kept anywhere.
 
 For shared playback, everyone in the room hears the same sound at the same
-shared playback position, and the sky's seed, clock and section changes come
-from the room seed and that position, so everyone sees the same sky and pulses.
-Private playback reacts only for the person listening.
+shared playback position, and the sky's seed, clock and section changes (every 24
+seconds) come from the room seed and that position, so everyone sees the same sky and
+pulses. Private playback reacts only for the person listening, and its sections are
+the ones heard in the music.
 
 ### Controls
 
@@ -130,8 +131,8 @@ two levels at once. The lightest level is 256 × 128 redrawn every sixth frame.
 It climbs back only after twenty smooth seconds, never above a step that has
 already proved too heavy. The sky starts drawing once the page has loaded.
 
-The pulse adds one frequency read of 1,024 values a frame, three ring meshes
-and a handful of material colour changes.
+The pulse adds one frequency read of 1,024 values a frame, one of 4,096 values about
+twenty times a second, three ring meshes and a handful of material colour changes.
 
 Not yet measured on a physical Quest 2 or Quest 3: the 72 FPS floor with music
 and the heaviest sky at full strength, and the beat-to-visual offset (target

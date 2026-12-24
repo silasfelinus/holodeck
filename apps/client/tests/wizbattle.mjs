@@ -131,6 +131,11 @@ export async function fightInXR(page, friend) {
       await steer(0.7, -0.7, 1)
       try { await ran('a few steps', 15000) } catch { await steer(-0.7, 0.7, 1); await ran('a few steps the other way') }
     } finally { await steer(0, 0, 0) }
+    // X is the button that plants, and nothing else's: with nothing to plant it says so, and no tablet opens.
+    const tablet = () => page.evaluate(() => document.querySelector('#world').dataset.xrTabletHolder ?? 'none'), held = await tablet()
+    await page.evaluate(() => window.__holodeckTestDevice.controllers.left.updateButtonValue('x-button', 1))
+    try { await says(page, { said: 'NOTHING TO PLANT YET', plants: null, box: false }) } finally { await page.evaluate(() => window.__holodeckTestDevice.controllers.left.updateButtonValue('x-button', 0)) }
+    await frames(6); assert.equal(await tablet(), held, 'X leaves the tablet alone')
     await until(friend, 'the other one running', before => { const [, x, , z] = JSON.parse(document.querySelector('#world').dataset.wizbattle).seen[0]; return Math.hypot(x - before[1], z - before[3]) > 1 }, before)
   })
   assert.equal(await page.locator('#enter').textContent(), 'Exit VR')
