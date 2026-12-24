@@ -17,6 +17,7 @@ import type { Perch } from '../../../packages/gallery-core/dreamscape.ts'
 import { BODY, WAY_IN } from '../../../packages/gallery-core/museum.ts'
 import type { Spot } from '../../../packages/gallery-core/museum.ts'
 import { museumSizes } from '../../../packages/gallery-core/museumHang.ts'
+import { containRect } from '../../../packages/gallery-core/pictureLevels.ts'
 import { planDecoders, videosDue } from '../../../packages/gallery-core/budget.ts'
 import type { DecoderCandidate } from '../../../packages/gallery-core/budget.ts'
 import { GalleryProgramRunner } from '../../../packages/gallery-core/programs.ts'
@@ -119,10 +120,6 @@ export type GalleryTravel = {
 }
 
 function now() { return Math.floor(performance.timeOrigin + performance.now()) }
-function containRect(w: number, h: number, W: number, H: number) {
-  const s = Math.min(W / w, H / h)
-  return { x: (W - w * s) / 2, y: (H - h * s) / 2, width: w * s, height: h * s }
-}
 
 function setPose(mesh: Mesh, pose: SurfacePose) {
   mesh.position.copyFromFloats(...pose.position)
@@ -425,6 +422,7 @@ export class GalleryRoom {
         room.#keeper.reset()
       },
       showTest(config, videos) { room.#test!.videos = videos; room.#apply(config); room.#changed() },
+      hung: () => [...room.#views.values()].every(v => v.live || room.#sheets.hung(v.screen.id)),
       endTest() {
         const before = room.#test?.before
         for (const d of [...room.#decoders.values()]) room.#dropDecoder(d)
@@ -915,16 +913,12 @@ export class GalleryRoom {
     if (this.#loads >= MAX_IMAGE_LOADS) { view.wanted = ''; return }
     this.#loads++
     const large = view.screen.tier === 'giant' || view.screen.tier === 'midsize'
-    void this.#source.image(item, large).then(bitmap => {
+    void this.#source.picture(item, large, view.width, view.height).then(picture => {
       if (view.wanted !== key || this.#views.get(view.screen.id) !== view) return
-      if (!bitmap) { this.#card(view, 'Picture unavailable', '', key); return }
+      if (!picture) { this.#card(view, 'Picture unavailable', '', key); return }
       view.drawn = key
       // Faded in, never cropped.
-      this.#sheets.paint(view.screen.id, (ctx, W, H) => {
-        const r = containRect(bitmap.width, bitmap.height, W, H)
-        ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H)
-        try { ctx.drawImage(bitmap, r.x, r.y, r.width, r.height) } catch { view.drawn = view.wanted = '' /* closed by the cache: ask again */ }
-      }, true)
+      this.#sheets.hang(view.screen.id, picture)
     }).finally(() => { this.#loads-- })
   }
   #card(view: View, title: string, detail: string, key: string, background = '#0c0e1d') {

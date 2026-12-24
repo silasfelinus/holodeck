@@ -8,7 +8,9 @@
 import { authorizedGalleryItems } from '../../../packages/gallery-core/catalog'
 import type { CatalogBrowse, GalleryFolder } from '../../../packages/gallery-core/catalog'
 import type { GalleryImage } from '../../../packages/gallery-core/timeline'
+import type { Picture } from '../../../packages/gallery-core/pictureLevels.ts'
 import { MediaPlayback } from './mediaPlayback'
+import { PictureMaker } from './pictureMaker'
 import { parseGalleryConfig } from '../../../packages/gallery-core/screens'
 import type { GalleryConfig } from '../../../packages/gallery-core/screens'
 import { parseSpeedResult } from '../../../packages/gallery-core/speedTest'
@@ -24,7 +26,8 @@ export type VideoSlot = { readonly video: HTMLVideoElement; open(ref: GalleryIma
 export type GallerySource = {
   readonly available: boolean
   items(folders: readonly GalleryFolder[], kind: 'image' | 'video'): Promise<GalleryImage[]>
-  image(ref: GalleryImage, large: boolean): Promise<ImageBitmap | undefined>
+  /** A picture at a screen's size in pixels, ready to hang; undefined when it cannot be had. */
+  picture(ref: GalleryImage, large: boolean, width: number, height: number): Promise<Picture | undefined>
   clearImages(): void
   decoder(): VideoSlot | undefined
   /** Milliseconds the latest pictures took, from being asked for until decoded. */
@@ -39,6 +42,8 @@ const POOL_TTL = 60_000
 export class GalleryMedia implements GallerySource {
   readonly pictureTimes: number[] = []
   #images = new Map<string, Promise<ImageBitmap | undefined>>()
+  #pictures = new Map<string, Promise<Picture | undefined>>()
+  readonly #maker = new PictureMaker()
   #pools = new Map<string, { at: number; items: Promise<GalleryImage[]> }>()
   #grantQueue: Promise<unknown> = Promise.resolve()
   #folderNames = new Map<string, string>()
@@ -124,16 +129,31 @@ export class GalleryMedia implements GallerySource {
   }
   forgetPools() { this.#pools.clear() }
 
-  /** A picture for a screen. Large screens ask for the 1600 px preview, small ones the 360 px thumbnail. */
+  /** A picture's file. Large screens ask for the 1600 px preview, small ones the 360 px thumbnail. */
+  #file(ref: GalleryImage, large: boolean) {
+    return large ? this.#preview(ref).then(b => b ?? this.#thumbnail(ref)) : this.#thumbnail(ref).then(b => b ?? this.#preview(ref))
+  }
+  picture(ref: GalleryImage, large: boolean, width: number, height: number): Promise<Picture | undefined> {
+    if (!this.allows(ref.libraryId)) return Promise.resolve(undefined)
+    const key = width + 'x' + height + ':' + ref.libraryId + ':' + ref.itemId, hit = this.#pictures.get(key)
+    if (hit) { this.#pictures.delete(key); this.#pictures.set(key, hit); return hit }
+    const asked = performance.now(), work = this.#file(ref, large).then(file => file && this.#maker.make(file, width, height)).catch(() => undefined)
+    void work.then(p => { if (p) this.#took(asked) })
+    this.#pictures.set(key, work)
+    while (this.#pictures.size > IMAGE_CACHE) this.#pictures.delete(this.#pictures.keys().next().value!)
+    return work
+  }
+  #took(asked: number) { this.pictureTimes.push(performance.now() - asked); if (this.pictureTimes.length > 60) this.pictureTimes.shift() }
+  /** The same as a bitmap, for whoever paints around it. */
   image(ref: GalleryImage, large: boolean): Promise<ImageBitmap | undefined> {
     if (!this.allows(ref.libraryId)) return Promise.resolve(undefined)
     const key = (large ? 'L:' : 'S:') + ref.libraryId + ':' + ref.itemId
     const hit = this.#images.get(key)
     if (hit) { this.#images.delete(key); this.#images.set(key, hit); return hit }
-    const work = (large ? this.#preview(ref).then(b => b ?? this.#thumbnail(ref)) : this.#thumbnail(ref).then(b => b ?? this.#preview(ref)))
-      .catch(() => undefined)
+    // Bounded decode: never more than the screen can show.
+    const work = this.#file(ref, large).then(file => file && createImageBitmap(file, { resizeWidth: large ? 1280 : 512, resizeQuality: 'medium' })).catch(() => undefined)
     const asked = performance.now()
-    void work.then(b => { if (b) { this.pictureTimes.push(performance.now() - asked); if (this.pictureTimes.length > 60) this.pictureTimes.shift() } })
+    void work.then(b => { if (b) this.#took(asked) })
     this.#images.set(key, work)
     while (this.#images.size > IMAGE_CACHE) {
       const [oldest, bitmap] = this.#images.entries().next().value as [string, Promise<ImageBitmap | undefined>]
@@ -141,10 +161,6 @@ export class GalleryMedia implements GallerySource {
       void bitmap.then(b => b?.close())
     }
     return work
-  }
-  async #decode(blob: Blob, large: boolean) {
-    // Bounded decode: never more than the screen can show.
-    return await createImageBitmap(blob, { resizeWidth: large ? 1280 : 512, resizeQuality: 'medium' })
   }
   async #thumbnail(ref: GalleryImage) {
     const access = this.#access()
@@ -154,10 +170,10 @@ export class GalleryMedia implements GallerySource {
     if (!res.ok || res.headers.get('Content-Type') !== 'image/jpeg') return undefined
     const blob = await res.blob()
     if (blob.size > 2 * 1024 * 1024 || !this.allows(ref.libraryId)) return undefined
-    return await this.#decode(blob, false)
+    return blob
   }
   /** One private grant at a time for previews, revoked as soon as the bytes are in. */
-  #preview(ref: GalleryImage): Promise<ImageBitmap | undefined> {
+  #preview(ref: GalleryImage): Promise<Blob | undefined> {
     const run = this.#grantQueue.catch(() => {}).then(async () => {
       const access = this.#access()
       if (!access || !this.allows(ref.libraryId)) return undefined
@@ -170,7 +186,7 @@ export class GalleryMedia implements GallerySource {
         if (!res.ok || !/^image\//.test(res.headers.get('Content-Type') ?? '')) return undefined
         const blob = await res.blob()
         if (blob.size > 24 * 1024 * 1024) return undefined
-        return await this.#decode(blob, true)
+        return blob
       } finally { await playback.close().catch(() => {}) }
     })
     this.#grantQueue = run
@@ -180,6 +196,7 @@ export class GalleryMedia implements GallerySource {
   clearImages() {
     for (const work of this.#images.values()) void work.then(b => b?.close())
     this.#images.clear()
+    this.#pictures.clear(); this.#maker.rest()
   }
   /** Bytes held by decoded pictures, for the diagnostics line. */
   async imageBytes() {
