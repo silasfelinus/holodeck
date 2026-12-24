@@ -33,7 +33,7 @@ export async function press(page, { x, y, width = 0, height = 0 }) {
 }
 export const pageOf = page => page.locator('#world').getAttribute('data-xr-tablet-page')
 /** The tabs there are now: an administrator has Messages too. */
-const tabsOf = async page => (await page.locator('#world').getAttribute('data-tablet-tabs')).split(',')
+export const tabsOf = async page => (await page.locator('#world').getAttribute('data-tablet-tabs')).split(',')
 const openTab = async (page, id) => { const tabs = await tabsOf(page); return { x: TAB_X(tabs.indexOf(id), tabs.length), y: 85, width: tabWidth(tabs.length), height: 64 } }
 /** Through every tab, and out of the two pages that cover the tabs. */
 export async function everyTab(page) {
