@@ -74,6 +74,10 @@ export class CityAudio {
     this.hiss(0.9, 1400, 90, 0.5 + power * 0.4); this.note(110, 0, 0.8, 0.4 * power, 'sawtooth', 0.35)
     for (let i = 0; i < Math.min(14, Math.ceil(windows / 6)); i++) this.note(2200 + Math.random() * 3600, 0.12 + i * 0.05 + Math.random() * 0.08, 0.2 + Math.random() * 0.25, 0.05, 'triangle', 0.8)
   }
+  /** Seams giving way and bones getting longer: the larger, the lower. */
+  grow(size: number) { const low = 150 / Math.sqrt(size); this.note(low * 1.5, 0, 0.55, 0.34, 'sawtooth', 0.45); this.note(low, 0.03, 0.6, 0.3, 'triangle', 0.5); this.hiss(0.16, 5200, 1500, 0.3) }
+  /** One step of somebody large. */
+  stomp(size: number) { const v = Math.min(1, 0.32 + size * 0.09); this.hiss(0.55, 420, 45, v); this.note(74 - size * 4, 0, 0.5, v * 0.9, 'sine', 0.42); this.note(48, 0.02, 0.28, v * 0.4, 'triangle', 0.6) }
   boing() { this.note(150, 0, 0.35, 0.3, 'triangle', 3.2) }
   stick() { this.hiss(0.12, 900, 300, 0.4); this.note(240, 0, 0.1, 0.2, 'triangle', 0.5) }
   puff() { this.hiss(0.4, 1800, 120, 0.5); this.note(330, 0, 0.3, 0.2, 'sine', 0.3) }
