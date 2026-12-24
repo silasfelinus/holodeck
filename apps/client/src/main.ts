@@ -96,7 +96,14 @@ import { CubeRoom } from './cubeRoom'
 import { WizBattle } from './wizBattle'
 import type { WizHand } from './wizBattle'
 import { WizGate } from './wizGate'
-import { WizInvite } from './wizInvite'
+import { GameInvite } from './gameInvite'
+import { INVITE as WIZ_CARD, paintInvite as paintWizCard } from './wizHud'
+import { paperMaterial } from './wizShaders'
+import { INVITE as HUNT_CARD, paintAsk } from './huntBoard'
+import { HuntPaint } from './huntShaders'
+import { jobOf } from '../../../packages/finders-keepers/records'
+import type { TableCard as WizCard } from '../../../packages/wizbattle/wire'
+import type { TableCard as HuntCard } from '../../../packages/finders-keepers/wire'
 import { BandRoom } from './bandRoom'
 import { GalleryRoom } from './galleryRoom'
 import { GameTables } from './gameSurface'
@@ -445,6 +452,9 @@ export async function start(onFirstFrame: () => void) {
       apply(avatar.right, avatar.target.right)
       // Their rig's arms reach for their tracked hands instead of hanging at its sides.
       if (avatar.rig) reachArms(avatar.rig, { left: peerWrist(avatar.left, true), right: peerWrist(avatar.right, false) })
+      // A hunt has one floor for everybody: whoever hunts along is drawn by the hunt, and nobody else belongs in it.
+      if (avatar.head.position.z < HUNT_SPACE.north && spaceZone([avatar.head.position.x, avatar.head.position.y, avatar.head.position.z]) === 'finders-keepers') { for (const mesh of [avatar.head, avatar.torso, avatar.left, avatar.right]) mesh.setEnabled(false); avatar.rig?.root.setEnabled(false); continue }
+      avatar.torso.setEnabled(true); avatar.rig?.root.setEnabled(true)
     }
   }
   // Where a remote player's glove wrist is: their controller pose, back along
@@ -723,7 +733,8 @@ export async function start(onFirstFrame: () => void) {
     if (priorMeshSelection) selectObject(priorMeshSelection)
     // Joining from the flat page starts at the room's entrance, inside the
     // Media Room. In the headset nobody is moved: the room fills in around them.
-    if (first && !immersive) spawn(data.spawn)
+    // Nor is anybody taken out of a hunt or a match, least of all when a line that dropped is back.
+    if (first && !immersive && !['finders-keepers', 'wizbattle'].includes(spaceZone([camera.position.x, camera.position.y, camera.position.z]))) spawn(data.spawn)
     canvas.dataset.roomRevision = String(snapshot.revision)
     canvas.dataset.roomObjects = String(meshes.length)
     legend.textContent += ' / ' + meshes.length + ' objects'
@@ -930,7 +941,10 @@ export async function start(onFirstFrame: () => void) {
   wiz.onTurn = yaw => { if (immersive) faceTo(yaw) }
   const downToWiz = () => { const spot = wiz.arrival(); standAt(spot.position, spot.target, spot.floor) }
   const wizGate = new WizGate(scene, downToWiz)
-  const wizInvite = new WizInvite(scene, element<HTMLButtonElement>('wiz-invite'), table => { if (cubeArena.active) return; wiz.seek(table); downToWiz(); canvas.focus() })
+  const wizInvite = new GameInvite<WizCard>(scene, element<HTMLButtonElement>('wiz-invite'), {
+    name: 'wiz-invite', words: open => open.host + ' opened a WizBattle match. Join', card: WIZ_CARD, paint: (ctx, open) => paintWizCard(ctx, open.host),
+    material: (scene, picture) => { const paint = paperMaterial(scene, 'invite'); paint.setTexture('picture', picture); return paint },
+  }, open => { if (cubeArena.active) return; wiz.seek(open.id); downToWiz(); canvas.focus() })
   function leaveWiz() {
     standAt(WIZ_RETURN.position, WIZ_RETURN.target)
     if (immersive) faceTo(Math.atan2(WIZ_RETURN.target[0] - WIZ_RETURN.position[0], WIZ_RETURN.target[2] - WIZ_RETURN.position[2]))
@@ -940,7 +954,11 @@ export async function start(onFirstFrame: () => void) {
   function leaveCity() { standAt(CITY_GATE.position, CITY_GATE.target) }
   // Finders Keepers: rooms of its own, through the haystack at Slime City Farm, down the plughole behind the circus, or from the dock.
   let huntHaptic: (side: 'left' | 'right', strength: number) => void = () => {}
-  const hunt = new FindersKeepers(scene, canvas, HUNT_SPACE.origin, { leave: () => leaveHunt(), haptic: (side, strength) => huntHaptic(side, strength), store: storage() ?? null })
+  const hunt = new FindersKeepers(scene, canvas, HUNT_SPACE.origin, { leave: () => leaveHunt(), haptic: (side, strength) => huntHaptic(side, strength), store: storage() ?? null, step: (x, z) => { camera.position.x += x; camera.position.z += z } })
+  const huntInvite = new GameInvite<HuntCard>(scene, element<HTMLButtonElement>('hunt-invite'), {
+    name: 'hunt-invite', words: open => open.host + ' could use a hand in ' + jobOf(open)!.room.name.replace(/\W*$/, '') + '. Join', card: HUNT_CARD, paint: (ctx, open) => paintAsk(ctx, open.host, jobOf(open)!.room.name),
+    material: (scene, picture) => new HuntPaint(scene).picture('invite', picture), lower: 0.3,
+  }, open => { if (cubeArena.active) return; goHunt(open.room as HuntId); hunt.join(open.id); canvas.focus() })
   /** Where somebody was when they left for it: leaving sets them down there again. */
   let huntFrom: { position: Vec3; target: Vec3 } | null = null
   /** Without a room it is the one they were in last. `back` is where they come out again, when that is not where they stand. */
@@ -1257,10 +1275,10 @@ export async function start(onFirstFrame: () => void) {
     wardrobe.setMode(state === 'connected' ? 'account' : state === 'connecting' || state === 'reconnecting' ? 'connecting' : 'browser')
     voice.setAvailable(state === 'connected')
     if (state !== 'connected' && mediaBrowserAvailable) { mediaBrowserAvailable = false; mediaBrowser.setAvailable(false); guestMedia.setPrivateRoom(false) }
-    if (state === 'connected') { void refreshSorter(); connection.watchDesktop(); connection.watchWizBattle(); void connection.companions.refresh().catch(() => {}) }
+    if (state === 'connected') { void refreshSorter(); connection.watchDesktop(); connection.watchGames(); void connection.companions.refresh().catch(() => {}) }
     else { sorterCheck++; sorter.hidden = true; sorter.disabled = true }
-    if (state !== 'connected') wizInvite.heard(null)
-    if (state === 'denied' || state === 'disconnected') { wiz.link.signOut(); music.disconnect(); sharedMedia.disconnect(); desktop.clear(); steam.clear(); vault.clear(); bandRoom.disconnectSongs(); games.client.disconnect() }
+    if (state !== 'connected') { wizInvite.heard(null); huntInvite.heard(null) }
+    if (state === 'denied' || state === 'disconnected') { wiz.link.signOut(); hunt.link.signOut(); music.disconnect(); sharedMedia.disconnect(); desktop.clear(); steam.clear(); vault.clear(); bandRoom.disconnectSongs(); games.client.disconnect() }
     else music.setAvailable(state === 'connected')
     const labels = {
       connecting: 'Connecting to private room',
@@ -1341,6 +1359,7 @@ export async function start(onFirstFrame: () => void) {
   connection.skyStatus = message => skyPanel.status(message)
   connection.onDesktopShare = notice => desktop.setNotice(notice)
   connection.onWizOpen = tables => wizInvite.heard(tables)
+  connection.onHuntOpen = tables => huntInvite.heard(tables)
   manifestationPanel = new ManifestationPanel(connection)
   artCollections = new ArtCollectionPanel(connection)
   toolkit.connectArtCollections(signal => connection.listArtCollections(signal))
@@ -1515,6 +1534,7 @@ export async function start(onFirstFrame: () => void) {
       bandRoom.connectSongs(serviceOrigin(service), bearer)
       games.client.connect(serviceOrigin(service), bearer)
       wiz.link.signIn(serviceOrigin(service), roomId, bearer)
+      hunt.link.signIn(serviceOrigin(service), roomId, bearer)
       sharedMedia.configure(service, bearer)
       desktop.configure(serviceOrigin(service), roomId, bearer)
       steam.configure(serviceOrigin(service), roomId, bearer)
@@ -1841,7 +1861,8 @@ export async function start(onFirstFrame: () => void) {
     if (spare !== (wizEdges !== undefined) && headset) { if (spare) { wizEdges = headset.fixedFoveation ?? 0; headset.fixedFoveation = 1 } else { if (immersive) headset.fixedFoveation = wizEdges!; wizEdges = undefined } }
     if (zone === 'wizbattle' && !immersive) wiz.desktop(Math.min(engine.getDeltaTime(), 100) / 1000)
     wiz.update(zone === 'wizbattle', scene.activeCamera, engine.getDeltaTime(), immersive, eyeHeight())
-    wizInvite.update(here, scene.activeCamera?.getForwardRay(1).direction, immersive, zone === 'wizbattle' || cubeArena.active)
+    wizInvite.update(here, scene.activeCamera?.getForwardRay(1).direction, immersive, zone === 'wizbattle' || cubeArena.active || hunt.takesPart)
+    huntInvite.update(here, scene.activeCamera?.getForwardRay(1).direction, immersive, zone === 'wizbattle' || cubeArena.active || hunt.takesPart)
     bandRoom.update(zone === 'band-stage', zone === 'hub')
     if (zone === 'space-couch' && city.isBuilt) spaceCouch.inCity(spaceCouch.byStreet)
     spaceCouch.update(zone === 'space-couch', here, engine.getDeltaTime())
@@ -1935,6 +1956,7 @@ export async function start(onFirstFrame: () => void) {
     cubeRoom.dispose()
     wizGate.dispose()
     wizInvite.dispose()
+    huntInvite.dispose()
     wiz.dispose()
     bandRoom.dispose()
     spaceCouch.dispose()
@@ -2378,7 +2400,7 @@ export async function start(onFirstFrame: () => void) {
         const ray = new Ray(Vector3.Zero(), Vector3.Forward(), 20)
         controller.getWorldPointerRayToRef(ray)
         ray.length = 20
-        if (tablet.select(controller, ray) || wizInvite.pickRay(ray) || zone === 'wizbattle') return
+        if (tablet.select(controller, ray) || wizInvite.pickRay(ray) || huntInvite.pickRay(ray) || zone === 'wizbattle') return
         const worldHit = scene.pickWithRay(ray)
         // Pressed as it went down, by the frame above.
         if (games.owns(worldHit?.pickedMesh)) return
