@@ -1,7 +1,9 @@
 import { DEFAULT_HEAD_FEATURES, HEAD_FEATURES, type HeadSlot } from '../../../packages/scene-protocol/head-features.ts'
 import { DEFAULT_STARTER_PIECES, STARTER_COSTUME, type StarterSlot } from '../../../packages/scene-protocol/starter-costume.ts'
 import { drawAvatarGeometry } from './avatarGeometryPreview.ts'
-import { AVATAR_COLORS, HEAD_LABELS, subjectName, type AvatarWardrobe } from './avatarWardrobe'
+import { AVATAR_COLORS, HEAD_LABELS, SHAPE_LABELS, styleName, subjectName, type AvatarWardrobe } from './avatarWardrobe'
+import { MAKEUPS, SHAPE_LIMIT, SHAPE_SLIDERS, SKIN_EXTRAS } from '../../../packages/scene-protocol/makeover.ts'
+import type { CompanionSlug } from '../../../packages/scene-protocol/companion-appearance.ts'
 import type { PlayerAppearance } from '../../../packages/scene-protocol/player-appearance'
 
 /** A private, illustrated preview of the same four colors rendered on the room avatar. */
@@ -31,7 +33,12 @@ export function drawAvatarWardrobe(ctx: CanvasRenderingContext2D, appearance: Pl
   ctx.restore()
 }
 
-export function wireAvatarWardrobe(wardrobe: AvatarWardrobe) {
+/** Pictures of the sisters' own models, and word when one has changed. */
+type Sitters = {
+  portrait(slug: CompanionSlug, yaw: number, close: boolean, side: number): Promise<ImageData | null>
+  listen(listener: (slug: CompanionSlug) => void): void
+}
+export function wireAvatarWardrobe(wardrobe: AvatarWardrobe, sitters?: Sitters) {
   const button = <T extends HTMLElement>(id: string) => document.getElementById('wardrobe-' + id) as T
   const dialog = button<HTMLDialogElement>('dialog')
   const trigger = button<HTMLButtonElement>('open')
@@ -59,13 +66,55 @@ export function wireAvatarWardrobe(wardrobe: AvatarWardrobe) {
     const select = document.createElement('select')
     select.id = 'head-' + slot
     for (const value of HEAD_FEATURES[slot]) {
-      const option = document.createElement('option'); option.value = value; option.textContent = value
+      const option = document.createElement('option'); option.value = value; option.textContent = styleName(value)
       select.add(option)
     }
     label.append(select); button('head').append(label)
     select.addEventListener('change', () => { faceOnly = true; wardrobe.setHead(slot, select.value) })
     return { slot, select }
   })
+  const makeover = button('makeover'), skinLabel = button('skin-label')
+  const field = (text: string, node: HTMLElement) => {
+    const label = document.createElement('label')
+    label.append(text + ' ', node); makeover.append(label)
+    return label.firstChild as Text
+  }
+  const shapeControls = SHAPE_SLIDERS.map(slider => {
+    const node = document.createElement('input')
+    node.type = 'range'; node.min = String(-SHAPE_LIMIT); node.max = String(SHAPE_LIMIT); node.step = '1'; node.id = 'shape-' + slider
+    node.addEventListener('input', () => wardrobe.setShape(slider, Number(node.value)))
+    return { slider, node, text: field(SHAPE_LABELS[slider], node) }
+  })
+  const makeup = document.createElement('select')
+  makeup.id = 'makeup'
+  for (const name of MAKEUPS) makeup.add(new Option(name, name))
+  makeup.addEventListener('change', () => { faceOnly = true; wardrobe.setMakeup(makeup.value) })
+  field('Makeup', makeup)
+  const extraControls = SKIN_EXTRAS.map(extra => {
+    const node = document.createElement('input')
+    node.type = 'checkbox'; node.id = 'extra-' + extra
+    node.addEventListener('change', () => wardrobe.setExtra(extra, node.checked))
+    field(extra[0]!.toUpperCase() + extra.slice(1), node)
+    return { extra, node }
+  })
+  // One picture of her at a time; whatever changed meanwhile is drawn next.
+  let posing = false, again = false, pictured = ''
+  async function pose() {
+    if (posing) { again = true; return }
+    posing = true
+    do {
+      again = false
+      const view = wardrobe.current(), ctx = preview.getContext('2d')
+      if (!dialog.open || view.subject === 'me' || !view.appearance || !ctx) break
+      const slug = view.subject, picture = await sitters?.portrait(slug, yaw, faceOnly, preview.width).catch(() => null) ?? null
+      const now = wardrobe.current()
+      if (now.subject !== slug || !now.appearance) continue
+      if (picture) ctx.putImageData(picture, 0, 0)
+      else { ctx.clearRect(0, 0, preview.width, preview.height); drawAvatarGeometry(ctx, slug, now.appearance, yaw, preview.width, faceOnly) }
+    } while (again)
+    posing = false
+  }
+  sitters?.listen(slug => { if (wardrobe.current().subject === slug) void pose() })
   let presetSubject = ''
   let presetButtons: HTMLButtonElement[] = []
   // Each subject (you or a sister) has her own row of starting looks.
@@ -109,19 +158,28 @@ export function wireAvatarWardrobe(wardrobe: AvatarWardrobe) {
     buildSubjects()
     buildPresets()
     const view = wardrobe.current()
-    pieces.hidden = false
-    pieces.style.display = ''
+    // A sister's own model has her own clothes, face and skin; hair, body and makeup change.
+    const sister = view.subject !== 'me', now = wardrobe.makeover()
+    pieces.hidden = skinLabel.hidden = sister
+    makeover.hidden = !sister
+    for (const { slider, node, text } of shapeControls) {
+      const value = now?.shape[slider] ?? 0
+      node.disabled = !view.ready; node.value = String(value)
+      text.data = `${SHAPE_LABELS[slider]} ${value > 0 ? '+' : ''}${value} `
+    }
+    makeup.disabled = !view.ready; makeup.value = now?.makeup ?? 'signature'
+    for (const { extra, node } of extraControls) { node.disabled = !view.ready; node.checked = !!now?.[extra] }
     for (const { slot, tile } of pieceButtons) {
       tile.disabled = !view.ready
       tile.textContent = slot + ': ' + (view.appearance?.pieces ?? DEFAULT_STARTER_PIECES)[slot]
     }
-    const scope = view.subject === 'serendipity' ? 'Serendipity · everyone sees this look'
-      : view.subject === 'sabrina' ? 'Sabrina · mature-allowed accounts only'
+    const scope = sister ? view.name + ' · your account remembers her look'
         : view.mode === 'account' ? 'Kind Robots account' : view.mode === 'browser' ? 'This browser only' : 'Connecting…'
     button('title').textContent = view.subject === 'me' ? 'Make it yours' : 'Dress ' + view.name
     preview.setAttribute('aria-label', 'Full-body costume preview of ' + (view.subject === 'me' ? 'your avatar' : view.name))
     for (const { slot, select } of headControls) {
       select.disabled = !view.ready
+      select.parentElement!.hidden = sister && slot !== 'hairstyle'
       select.value = (view.appearance?.head ?? DEFAULT_HEAD_FEATURES)[slot]
     }
     rotate.disabled = zoom.disabled = !view.appearance
@@ -133,8 +191,16 @@ export function wireAvatarWardrobe(wardrobe: AvatarWardrobe) {
     const key = JSON.stringify([view.subject, view.appearance, yaw, faceOnly])
     if (ctx && key !== previewKey) {
       previewKey = key
-      ctx.clearRect(0, 0, preview.width, preview.height)
-      if (view.appearance) drawAvatarGeometry(ctx, view.subject === 'me' ? 'player' : view.subject, view.appearance, yaw, preview.width, faceOnly)
+      if (sister) {
+        // Never leave somebody else's picture up while hers is taken.
+        if (pictured !== view.subject) ctx.clearRect(0, 0, preview.width, preview.height)
+        void pose()
+      }
+      else {
+        ctx.clearRect(0, 0, preview.width, preview.height)
+        if (view.appearance) drawAvatarGeometry(ctx, 'player', view.appearance, yaw, preview.width, faceOnly)
+      }
+      pictured = view.subject
     }
     for (const { channel, node } of controls) {
       node.disabled = !view.ready

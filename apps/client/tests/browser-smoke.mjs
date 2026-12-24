@@ -30,6 +30,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createServer, request as httpsRequest } from 'node:https'
+import { COMPANION_DEFAULTS } from '../../../packages/scene-protocol/companion-appearance.ts'
 import { createRoomService } from '../../room-service/service.ts'
 import { localStreamConverter } from '../../room-service/video-stream.ts'
 import { ffmpegDesktopSource } from '../../room-service/desktop-stream.ts'
@@ -160,8 +161,19 @@ try {
   const initialAvatar = { body: 'default', skin: '#123456', hair: '#654321', outfit: '#347b81', gloves: '#263746' }
   let ownerAvatar = { version: 1, revision: 0, appearance: initialAvatar }
   const messages = messagesStandIn()
+  // Listed only while the wardrobe is being checked.
+  let sister = null
   const identity = {
     messages: messages.messages,
+    async companionAvatars(bearer) {
+      if (bearer !== 'mock.jwt.owner' || !sister) throw new AvatarAccountError('unavailable')
+      return [sister]
+    },
+    async saveCompanionAvatar(bearer, slug, update) {
+      if (bearer !== 'mock.jwt.owner' || slug !== sister?.slug) throw new AvatarAccountError('forbidden')
+      if (update.baseRevision !== sister.revision) throw new AvatarAccountError('conflict')
+      return sister = { ...sister, revision: sister.revision + 1, appearance: update.appearance }
+    },
     async identify(bearer) {
       if (bearer === 'mock.jwt.owner') return { id: 1, admin: true }
       if (bearer === 'mock.jwt.viewer' || bearer === 'mockmock.session1.viewer01') return { id: 2, admin: false }
@@ -432,7 +444,9 @@ try {
   await preview.close()
   await verifyTarot(context, origin)
   await verifySpaceCouch(context, origin)
-  await verifyAvatarWardrobe(browser, origin, joinRoom, () => ownerAvatar)
+  sister = { slug: 'serendipity', name: 'Serendipity', editable: true, version: 1, revision: 0, appearance: COMPANION_DEFAULTS.serendipity }
+  await verifyAvatarWardrobe(browser, origin, joinRoom, () => ownerAvatar, () => sister)
+  sister = null
   ownerAvatar = { version: 1, revision: 0, appearance: initialAvatar }
   const page = await context.newPage()
   // A room's Blender-built set is fetched when someone comes near it: here none can be, and its plain room stands instead.
