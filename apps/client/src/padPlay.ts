@@ -238,6 +238,8 @@ export class PadPlay {
     if (told !== this.shown) this.canvas.dataset.playedBy = this.shown = told
   }
   /** Something is plugged in that the browser has no layout for. */
+  /** The stick is what walks them now. */
+  get walking() { return !!this.pad && (this.pad.walk.x !== 0 || this.pad.walk.y !== 0) && this.before === this.host.place() && !placeMap(this.before).stickKeys && this.before !== 'tablet' }
   get stranger() { return this.reader.unknown }
   dispose() { this.rest(); for (const undo of this.undo) undo() }
 }

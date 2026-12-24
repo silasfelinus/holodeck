@@ -71,6 +71,9 @@ export async function playByGamepad(page) {
 export async function flyByGamepad(page) {
   // From the ground, and looking down a little: higher up is a ring of signs, and a press on one of those goes there.
   await goTo(page, 'city'); await frames(page)
+  const from = await world(page, 'superfamousAt')
+  await push(page, 0, -1, 0, 0)
+  try { await until(page, 'a walk in the city by the stick', from => { const [a, b] = [from, document.querySelector('#world').dataset.superfamousAt].map(at => at.split(',').map(Number)); return Math.hypot(a[0] - b[0], a[2] - b[2]) > 0.5 }, from, 30000) } finally { await push(page, 0, 0, 0, 0) }
   const casts = Number(await world(page, 'superfamousCasts'))
   await push(page, 0, 0, 0, 0.6); await page.waitForTimeout(250); await push(page, 0, 0, 0, 0); await frames(page)
   await press(page, 'rt')

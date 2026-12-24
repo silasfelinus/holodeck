@@ -175,7 +175,7 @@ test('a gamepad walks, looks, presses, and holds the city\'s keys, and nothing s
   pads[0] = pad
   pad.axes.splice(0, 4, 0, -1, 1, 0); frame()
   assert.deepEqual(eyes.walked.map(v => v + 0), [0, 1]); assert.ok(eyes.yaw > 0.03 && eyes.yaw < 0.06); assert.equal(play.used, 'pad'); assert.equal(ring.hidden, false); assert.equal(world.dataset.playedBy, 'pad xbox')
-  pad.axes.fill(0)
+  assert.equal(play.walking, true); pad.axes.fill(0); frame(); assert.equal(play.walking, false)
   const push = (button: PadButton, down: boolean) => { pad.buttons[PAD_BUTTONS[button]]!.pressed = down; frame() }
   push('a', true); assert.deepEqual(take(told), ['down 0']); frame(); assert.deepEqual(take(told), [], 'once'); push('a', false); assert.deepEqual(take(told), ['up 0'])
   push('x', true); push('x', false); assert.deepEqual(take(acts), ['play']); push('menu', true); push('menu', false); assert.deepEqual(take(acts), ['tablet']); take(told)
