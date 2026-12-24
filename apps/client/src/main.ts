@@ -1836,7 +1836,14 @@ export async function start(onFirstFrame: () => void) {
   scene.onPointerObservable.add(info => {
     if (!immersive && !cubeArena.active && zone === 'finders-keepers' && (info.event as PointerEvent).button === 0) hunt.tap(scene.createPickingRay(scene.pointerX, scene.pointerY, null, scene.activeCamera))
     if (toyClick || immersive || cubeArena.active || (zone !== 'wasteland' && zone !== 'abyssal') || (info.event as PointerEvent).button !== 0) return
-    if (zone === 'abyssal') { const ray = scene.createPickingRay(scene.pointerX, scene.pointerY, null, scene.activeCamera); if ((abyss.player.aim(ray) || !djs.press(ray)) && !abyss.press(ray)) tapGround(); return }
+    if (zone === 'abyssal') {
+      const ray = scene.createPickingRay(scene.pointerX, scene.pointerY, null, scene.activeCamera)
+      if (cityKeys.has('KeyZ')) return
+      if ((abyss.player.aim(ray) || !djs.press(ray)) && !abyss.press(ray)) {
+        if ((info.event as PointerEvent).shiftKey) abyss.pointSchool(ray); else tapGround()
+      }
+      return
+    }
     if (!games.owns(scene.pick(scene.pointerX, scene.pointerY)?.pickedMesh) && !wasteland.press(scene.createPickingRay(scene.pointerX, scene.pointerY, null, scene.activeCamera))) tapGround()
   }, PointerEventTypes.POINTERTAP)
   // The wheel scrolls the poster wall under the mouse.
@@ -2273,7 +2280,11 @@ export async function start(onFirstFrame: () => void) {
     if (toSea < 200) sluiceGate.update(performance.now() / 1000, lab)
     if (zone === 'abyssal' && here && farFrom(SEA_GATE, abyss.local(here)) < 16) city.prepare()
     abyss.listen(resonance.rack, zone === 'abyssal'); djs.listen(resonance.rack, zone === 'abyssal', mature); djs.update(here, engine.getDeltaTime())
-    if (!immersive && zone === 'abyssal') abyss.aim(fingers.matches ? null : scene.createPickingRay(scene.pointerX, scene.pointerY, null, scene.activeCamera))
+    if (!immersive && zone === 'abyssal') {
+      const ray = fingers.matches ? null : scene.createPickingRay(scene.pointerX, scene.pointerY, null, scene.activeCamera)
+      const claimed = abyss.aim(ray)
+      abyss.pointerMagic(!claimed && document.activeElement === canvas && cityKeys.has('KeyZ') ? ray : null, cityKeys.has('ShiftLeft') || cityKeys.has('ShiftRight'))
+    }
     abyss.update(zone === 'abyssal', here, scene.activeCamera?.getForwardRay(1).direction, engine.getDeltaTime(), immersive, !opened)
     // The sisters stand in this light, and under the coral moon there is less of it.
     if (zone === 'abyssal') { const night = abyss.wonders?.sea.now.night ?? 0; ambient.diffuse.set(1 - 0.62 * night, 1 - 0.52 * night, 1 - 0.25 * night) }
@@ -2676,7 +2687,10 @@ export async function start(onFirstFrame: () => void) {
       const seaRay = new Ray(Vector3.Zero(), Vector3.Forward(), 20)
       const seaFrame = manager.onXRFrameObservable.add(() => {
         if (!immersive || cubeArena.active || session.visibilityState !== 'visible' || zone !== 'abyssal') return
-        abyss.touch(playerHands.fingertips().filter(tip => tip.side !== tablet.hand()).map(tip => ({ ...tip, closed: xr.input.controllers.find(controller => controller.inputSource.handedness === tip.side)?.inputSource.gamepad?.buttons[1]?.pressed === true })))
+        const sources = [...session.inputSources]
+        abyss.touch(playerHands.fingertips().filter(tip => tip.side !== tablet.hand()).map(tip => ({
+          ...tip, closed: padOf(sources.find(source => source.handedness === tip.side))?.buttons[1]?.pressed === true,
+        })))
         const aims = xr.input.controllers.some(controller => { if (controller.inputSource.targetRayMode !== 'tracked-pointer' || tablet.holding(controller)) return false; controller.getWorldPointerRayToRef(seaRay); return !tablet.owns(seaRay) && abyss.aim(seaRay) })
         if (!aims) abyss.aim(null)
       })
@@ -2875,7 +2889,11 @@ export async function start(onFirstFrame: () => void) {
         if (zone === 'superfamous') { if (!pressHunt(ray)) city.pickRay(ray); return }
         if (zone === 'finders-keepers') return
         if (zone === 'wasteland') { wasteland.pickRay(ray); return }
-        if (zone === 'abyssal') { const side = event.inputSource.handedness; if (abyss.player.aim(ray) || !djs.press(ray)) abyss.press(ray, side === 'left' || side === 'right' ? side : null); return }
+        if (zone === 'abyssal') {
+          const side = event.inputSource.handedness
+          if ((abyss.player.aim(ray) || !djs.press(ray)) && !abyss.press(ray, side === 'left' || side === 'right' ? side : null)) abyss.pointSchool(ray)
+          return
+        }
         // Played on the trigger press (selectstart), not on its release.
         if (zone === 'band-stage' && bandRoom.hitsRay(ray)) return
         if (!current) return
