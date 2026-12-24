@@ -17,7 +17,10 @@ Pure TypeScript: no engine, no page, no clock of its own. The same files run her
 | `mother.ts`, `dennis.ts`, `tools.ts`, `things.ts`, `ward.ts` | What everything is made of. `mold.ts` models it: soft bodies, turned and bent shapes, print. |
 | `glyphs.ts`, `sheets.ts` | The alien language (opposites are each other in a mirror, numbers are dots) and the pictures that teach the instruments. |
 | `paint.ts` | One shader for everything, in a dozen draws. |
-| `sound.ts` | Every sound and both pieces of music, made on the spot. |
+| `voices.ts` | Who and what is in the ward, by ear: both parents, six kinds of baby, eight instruments. Recipes for the Organic Orchestra (`docs/organic-orchestra.md`). |
+| `score.ts` | The music: sixteen scenes and thirty-odd layers that come and go with what is happening. |
+| `foley.ts`, `mishaps.ts` | What everything that can happen sounds like, and what is only heard to happen, offstage. |
+| `sound.ts` | Puts those together for a page. Sounds are made in a worker on the way in. |
 | `flat.ts`, `gl.ts` | Playing without a headset, and drawing without an engine. |
 | `stock.ts` | Every mesh by name. A worker makes them while somebody is on their way in. |
 | `trainee.ts` | Two stand-ins who know nothing: one with a mouse, one with two hands. They follow the hints and repeat the tunes they hear. |

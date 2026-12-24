@@ -14,7 +14,8 @@ import { clamp, facing } from '../../../packages/alien-midwife/math.ts'
 import { roughly } from '../../../packages/alien-midwife/mold.ts'
 import { ATTRIBUTES, FRAGMENT, UNIFORMS, VERTEX } from '../../../packages/alien-midwife/paint.ts'
 import { STEPS, fresh } from '../../../packages/alien-midwife/shift.ts'
-import { Sound } from '../../../packages/alien-midwife/sound.ts'
+import { FITS, Sound, larder } from '../../../packages/alien-midwife/sound.ts'
+import type { Larder } from '../../../packages/alien-midwife/sound.ts'
 import type { Show } from '../../../packages/alien-midwife/stage.ts'
 import { LIGHT, restock, stocked } from '../../../packages/alien-midwife/stock.ts'
 import { NAMES } from '../../../packages/alien-midwife/tools.ts'
@@ -33,7 +34,7 @@ export class MidwifeWard {
   private readonly drawn: { mesh: Mesh; show: Show; paint: ShaderMaterial }[] = []
   private game: Game | null = null; private flat: Flat | null = null; private kept: Kept
   private coming: Promise<void> | null = null; private built = false
-  private context: AudioContext | null = null; private sound: Sound | null = null
+  private context: AudioContext | null = null; private sound: Sound | null = null; private larder: Larder | null = null; private fits: typeof FITS[keyof typeof FITS] = FITS.full
   private inside = false; private worn = false; private saveIn = 0; private hands: WardHand[] = []; private snapped = false; private lift = 0; private measured = 0
   private readonly hud = document.createElement('div'); private readonly verbs: HTMLButtonElement[] = []; private readonly name = document.createElement('p'); private readonly tips = document.createElement('p'); private told = ''; private readonly bar = document.createElement('div'); private readonly held = document.createElement('div'); private unsure = 0
   private lens: { camera: Camera; fov: number } | null = null; private frame = 0
@@ -52,6 +53,9 @@ export class MidwifeWard {
     if (this.coming) return this.coming
     // Every headset but the newest gets the lighter one.
     const light = /OculusBrowser/.test(navigator.userAgent) && !/Quest 3/.test(navigator.userAgent); if (light) roughly(LIGHT)
+    this.fits = light ? FITS.small : /OculusBrowser/.test(navigator.userAgent) ? FITS.headset : FITS.full
+    // The orchestra tunes up on the way in as well.
+    this.larder ??= larder(() => new Worker(new URL('../../../packages/alien-midwife/sound.worker.ts', import.meta.url), { type: 'module' }), this.fits)
     return this.coming = restock(() => new Worker(new URL('../../../packages/alien-midwife/stock.worker.ts', import.meta.url), { type: 'module', name: light ? 'light' : 'full' }))
   }
   /** They are through the door. */
@@ -87,7 +91,7 @@ export class MidwifeWard {
     BARE.forEach((bare, i) => { const b = document.createElement('button'); b.type = 'button'; b.innerHTML = icon(bare) + `<span>${bare[0]!.toUpperCase()}${bare.slice(1)}</span><kbd>${i + 1}</kbd>`; b.addEventListener('click', () => { this.flat?.pick(bare); this.canvas.focus() }); this.verbs.push(b); bar.append(b) })
     const side = document.createElement('div'); side.className = 'midwife-side'
     const small = (label: string, word: Parameters<typeof inkPath>[0], act: (b: HTMLButtonElement) => void) => { const b = document.createElement('button'); b.type = 'button'; b.title = label; b.setAttribute('aria-label', label); b.innerHTML = icon(word); b.addEventListener('click', () => { act(b); this.canvas.focus() }); side.append(b); return b }
-    small('Ask for a hint', 'partner', () => this.game?.hint()); const ear = small('Sound', 'sing', b => { this.kept.sound = !this.kept.sound; b.setAttribute('aria-pressed', String(this.kept.sound)); if (this.sound) this.sound.volume = this.kept.sound ? 0.8 : 0; this.save() }); ear.setAttribute('aria-pressed', String(this.kept.sound)); small('Start over with a new patient', 'again', b => {
+    small('Ask for a hint', 'partner', () => this.game?.hint()); const ear = small('Sound', 'power', b => { this.kept.sound = !this.kept.sound; b.setAttribute('aria-pressed', String(this.kept.sound)); this.tune(); this.save() }); ear.setAttribute('aria-pressed', String(this.kept.sound)); const band = small('Music', 'sing', b => { this.kept.music = !this.kept.music; b.setAttribute('aria-pressed', String(this.kept.music)); this.tune(); this.save() }); band.setAttribute('aria-pressed', String(this.kept.music)); small('Start over with a new patient', 'again', b => {
       // Only on a second press, once there is something to lose.
       if (this.game?.state.hello && !this.game.state.done && !this.unsure) { const sure = () => { this.unsure = 0; b.classList.remove('sure'); b.title = 'Start over with a new patient'; b.setAttribute('aria-label', b.title) }; this.unsure = window.setTimeout(sure, 5000); b.classList.add('sure'); b.title = 'Press again to leave this patient and start over'; b.setAttribute('aria-label', b.title); return }
       clearTimeout(this.unsure); this.unsure = 0; b.classList.remove('sure'); this.again()
@@ -109,6 +113,9 @@ export class MidwifeWard {
     this.tips.textContent = game.state.done ? 'Shift over. The door is behind you, and there is always another patient.' : tool === 'resonator' ? 'Press its bulbs, or 1 to 8 (with Shift, the notes between)' : tool === 'lullaby' ? game.amok ? 'Click a baby, or close to one' : 'Click to bring it down on something' : tool === 'extractoplasm' && !game.amok && game.state.asleep ? 'Hold it on whoever is asleep' : tool ? 'Click or hold to use it' : item ? 'Click where it should go' : game.state.hello ? 'Drag, or point near an edge, to look round · click to touch or take' : 'Somebody is waving at you. Wave back: click the hand.'
   }
 
+  /** As loud as they like it: the music, and everything else. */
+  private tune() { this.sound?.volume(this.kept.sound && this.kept.music ? 0.8 : 0, this.kept.sound ? 0.8 : 0) }
+
   // ---- Every frame
   /** What two hands in a headset did, and where a stick wants to go. */
   headset(hands: readonly WardHand[], walk: { x: number; y: number }, turn: number, seconds: number, eyes: Vector3, ahead: Vector3) {
@@ -128,12 +135,12 @@ export class MidwifeWard {
     this.hud.hidden = worn; flat.awake = !worn
     if (!awake) { void this.context?.suspend(); return }
     if (this.context?.state === 'suspended') void this.context.resume()
-    if (!this.context && (worn || navigator.userActivation?.hasBeenActive)) try { this.context = new AudioContext(); this.sound = new Sound(this.context, this.context.destination, this.kept.sound ? 0.8 : 0) } catch { /* it will be a quiet birth */ }
+    if (!this.context && (worn || navigator.userActivation?.hasBeenActive)) try { this.context = new AudioContext(); this.sound = new Sound(this.context, { ...this.fits, ...(this.larder ? { shelf: this.larder.shelf } : {}) }); this.tune() } catch { /* it will be a quiet birth */ }
     const input = worn ? this.wearing(camera, seconds) : flat.step(seconds)
     if (!worn) { this.lens ??= { camera, fov: camera.fov }; camera.fov = flat.fov; this.holdEyes(camera) }
     game.update(seconds, input)
     for (const { hand, much } of game.felt) if (hand !== 'mouse') this.acts.haptic(hand, much); game.felt.length = 0
-    if (this.sound) this.sound.update(game, seconds, input.eyes, input.look); else game.heard.length = 0
+    if (this.sound) { this.sound.worn = worn; this.sound.update(game, seconds, input.eyes, input.look) } else game.heard.length = 0
     if (!worn) this.say()
     this.saveIn -= seconds; if (game.changed && this.saveIn < 0) { game.changed = false; this.saveIn = 2; this.save() }
     this.canvas.dataset.midwifeStep = game.shift.step
@@ -168,6 +175,6 @@ export class MidwifeWard {
     this.hud.hidden = true; if (this.flat) this.flat.awake = false; this.hands = []; if (this.game) { this.game.putBack(this.game.left); this.game.putBack(this.game.right); this.game.putBack() } if (this.built) this.save()
     if (this.lens) { this.lens.camera.fov = this.lens.fov; this.lens = null } void this.context?.suspend(); delete this.canvas.dataset.midwifeStep; this.root.position.y = this.origin[1]
   }
-  dispose() { this.away(); this.flat?.dispose(); this.sound?.dispose(); void this.context?.close(); this.hud.remove(); for (const { mesh, paint } of this.drawn) { mesh.dispose(); paint.dispose() } this.root.dispose() }
+  dispose() { this.away(); this.flat?.dispose(); this.larder?.close(); this.sound?.dispose(); void this.context?.close(); this.hud.remove(); for (const { mesh, paint } of this.drawn) { mesh.dispose(); paint.dispose() } this.root.dispose() }
 }
 export const WARD_STEPS = STEPS
