@@ -5,6 +5,7 @@ import { RATE } from './bench.ts'
 import { Bag, Dice } from './dice.ts'
 import { cook, idOf, originOf } from './recipe.ts'
 import type { Origin, Recipe, Take } from './recipe.ts'
+import type { Instead } from './kit.ts'
 
 export type ShelfOptions = { rate?: number; /** How much of the library to keep: 1 is all of it. Older headsets want about a third. */ share?: number; seed?: number }
 export class Shelf {
@@ -14,7 +15,14 @@ export class Shelf {
   /** Which takes of a recipe are kept here: spread over all of them, so that what is tuned still covers its range. */
   takesOf(id: string): number[] { const r = this.recipes.get(id); if (!r) return []; const n = Math.min(r.takes, Math.max(Math.min(r.takes, r.tuned ? 4 : 3), Math.round(r.takes * this.share))); return Array.from({ length: n }, (_, i) => n === 1 ? 0 : Math.round(i * (r.takes - 1) / (n - 1))) }
   /** Everything to be made, the most wanted first. */
-  list(first: readonly string[] = []): string[] { const ids = [...new Set([...first.filter(id => this.recipes.has(id)), ...this.recipes.keys()])], out: string[] = []; for (let round = 0; round < 40; round++) for (const id of ids) { const takes = this.takesOf(id); if (round < takes.length) out.push(idOf(id, takes[round]!)) } return out }
+  list(first: readonly string[] = []): string[] { const ids = [...new Set([...first.filter(id => this.recipes.has(id)), ...this.recipes.keys()])], out: string[] = []; for (let round = 0; round < 40; round++) for (const id of ids) { const takes = this.takesOf(id); if (round < takes.length && !this.recorded(id)) out.push(idOf(id, takes[round]!)) } return out }
+  /** Recordings, which go before anything made here: by the recipe they are for, or standing in for another. */
+  private readonly real = new Map<string, Take[]>(); private instead: Instead = {}
+  stock(takes: readonly Take[], origins: readonly Origin[] = [], instead: Instead = {}) { for (const t of takes) { this.made.set(t.id, t); const of = this.real.get(t.recipe); if (of) of.push(t); else this.real.set(t.recipe, [t]) } for (const o of origins) this.extra.set(o.id, o); this.instead = { ...this.instead, ...instead } }
+  /** Which recordings answer to this name, and how fast. */
+  private recorded(id: string): { takes: readonly Take[]; speed: number; as: string } | null { const to = this.instead[id], as = to === undefined ? id : typeof to === 'string' ? to : to[0], takes = this.real.get(as); return takes ? { takes, as, speed: to === undefined || typeof to === 'string' ? 1 : to[1] } : null }
+  /** How much faster what is picked for this ought to go. */
+  speed(id: string) { return this.recorded(id)?.speed ?? 1 }
   put(take: Take, origin?: Origin) { this.made.set(take.id, take); if (origin) this.extra.set(take.id, origin) }
   get(id: string): Take | undefined { return this.made.get(id) }
   /** One made now, if it is not there yet. */
@@ -25,9 +33,9 @@ export class Shelf {
   /** A take of this recipe: never the last one again while there are others, and near the note if one is wanted. */
   pick(id: string, note?: number): Take | null {
     const r = this.recipes.get(id); if (!r) return null
-    const have = [...this.takesOf(id).map(t => this.made.get(idOf(id, t))), ...[...this.extra.values()].filter(o => o.recipe === id).map(o => this.made.get(o.id))].filter((t): t is Take => !!t); if (!have.length) return null
-    let bag = this.bags.get(id); if (!bag) this.bags.set(id, bag = new Bag(this.dice))
-    if (note === undefined || !r.tuned) return have[bag.draw(have.length)] ?? null
+    const real = this.recorded(id), have: readonly Take[] = real ? real.takes : [...this.takesOf(id).map(t => this.made.get(idOf(id, t))), ...[...this.extra.values()].filter(o => o.recipe === id).map(o => this.made.get(o.id))].filter((t): t is Take => !!t); if (!have.length) return null
+    const name = real?.as ?? id; let bag = this.bags.get(name); if (!bag) this.bags.set(name, bag = new Bag(this.dice))
+    if (note === undefined || (real ? have[0]!.note === null : !r.tuned)) return have[bag.draw(have.length)] ?? null
     // Bending a sound a little is nobody's business; a lot makes it somebody else.
     const notes = have.map(t => t.note ?? 0), near = Math.min(...notes.map(n => Math.abs(n - note))), gap = (Math.max(...notes) - Math.min(...notes)) / Math.max(1, new Set(notes).size - 1), i = bag.draw(have.length, k => Math.abs(notes[k]! - note) <= Math.max(near + 0.01, Math.min(4.6, Math.max(2.01, gap * 1.05)))); return have[i] ?? null
   }

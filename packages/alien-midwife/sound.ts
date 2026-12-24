@@ -6,6 +6,8 @@ import { BODY } from '../organic-orchestra/body.ts'
 import { PaperDesk, WebDesk } from '../organic-orchestra/desk.ts'
 import type { Desk } from '../organic-orchestra/desk.ts'
 import { Offstage } from '../organic-orchestra/gags.ts'
+import { originsOf, unpack } from '../organic-orchestra/kit.ts'
+import type { Kit } from '../organic-orchestra/kit.ts'
 import { MACHINE } from '../organic-orchestra/machine.ts'
 import { Orchestra } from '../organic-orchestra/orchestra.ts'
 import type { Play } from '../organic-orchestra/orchestra.ts'
@@ -21,9 +23,10 @@ import type { State } from './shift.ts'
 import { MISHAPS } from './mishaps.ts'
 import { BREAK, SCORE, wardOf } from './score.ts'
 import type { Ward } from './score.ts'
+import { KITCHEN, INSTEAD } from './kitchen.ts'
 import { VOICES } from './voices.ts'
 
-export const BOOKS = [BODY, MACHINE, TOON, VOICES] as const
+export const BOOKS = [KITCHEN, BODY, MACHINE, TOON, VOICES] as const
 /** What is wanted before anybody has done anything. */
 export const FIRST = ['lub', 'dub', 'grumble', 'bloop', 'drip', 'tick-wet', 'airs', 'inhale', 'exhale', 'beep', 'chime', 'tiptoe', 'tick', 'mum-hello', 'dad-proud', 'stab', 'reso', 'skronk', 'door-slide', 'ding', 'mum-coo', 'mum-giggle', 'dad-hm', 'dad-chat', 'mum-chat', 'poff', 'ratchet', 'tickle-run', 'zap-low', 'grab', 'kiss', 'squelch', 'let-go', 'raspberry', 'creak', 'suck', 'clink', 'gurgle', 'tummy', 'burble', 'gloop', 'blup'] as const
 /** Talking over somebody who is being taught a tune is rude, and so is humming another. */
@@ -35,6 +38,8 @@ const AT_ONCE = 9
 
 /** What a machine can carry: an old headset gets a third of the library, and fewer voices at once. */
 export const FITS = { full: { share: 0.7, voices: 40 }, headset: { share: 0.5, voices: 36 }, small: { share: 0.35, voices: 28, rate: 24000 } } as const
+/** Puts the recordings on the shelf, once somebody has fetched them. */
+export const serveKitchen = (shelf: Shelf, kit: Kit, long: Float32Array, rate = kit.rate) => shelf.stock(unpack(kit, long, rate), originsOf(kit), INSTEAD)
 export type Larder = { shelf: Shelf; close: () => void }
 /** Starts making sounds before anybody is in the room to hear one. */
 export function larder(hire: () => Worker, options: ShelfOptions = {}): Larder { const shelf = new Shelf(BOOKS, options); return { shelf, close: stockUp(shelf, shelf.list(FIRST), hire) } }
