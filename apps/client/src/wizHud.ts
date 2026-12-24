@@ -16,33 +16,33 @@ import { EDGES, TURNS } from './wizOptions'
 import type { WizOptions } from './wizOptions'
 
 type Ctx = CanvasRenderingContext2D
-const LOUD = '"Arial Black", Impact, "Helvetica Neue", sans-serif', PLAIN = 'system-ui, "Segoe UI", Roboto, sans-serif', INK = '#120a1c', PAPER = '#fbf4dc', LIME = '#c8ff3a', HOT = '#ff3fa0'
+export const LOUD = '"Arial Black", Impact, "Helvetica Neue", sans-serif', PLAIN = 'system-ui, "Segoe UI", Roboto, sans-serif', INK = '#120a1c', PAPER = '#fbf4dc', LIME = '#c8ff3a', HOT = '#ff3fa0'
 export const CARDS = { width: 1536, height: 420, each: 512 } as const
 export const CONSOLE = { width: 1280, height: 860 } as const
 export const HUD = { width: 1024, height: 512 } as const
 export const SHOUT = { width: 1024, height: 224 } as const
 
-function fit(c: Ctx, text: string, size: number, wide: number, weight = '900', face = LOUD) { do { c.font = `${weight} ${size}px ${face}`; size -= 2 } while (c.measureText(text).width > wide && size > 10) }
+export function fit(c: Ctx, text: string, size: number, wide: number, weight = '900', face = LOUD) { do { c.font = `${weight} ${size}px ${face}`; size -= 2 } while (c.measureText(text).width > wide && size > 10) }
 /** How many rows some words need at this width, in the letters that are set. */
 export function rowsOf(c: Pick<Ctx, 'measureText'>, text: string, wide: number) {
   let rows = 1, row = ''
   for (const word of text.split(' ')) { const next = row ? row + ' ' + word : word; if (c.measureText(next).width > wide && row) { rows++; row = word } else row = next }
   return rows
 }
-function wrap(c: Ctx, text: string, x: number, y: number, wide: number, line: number, most = 4) {
+export function wrap(c: Ctx, text: string, x: number, y: number, wide: number, line: number, most = 4) {
   let row = '', n = 0
   for (const word of text.split(' ')) { const next = row ? row + ' ' + word : word; if (c.measureText(next).width > wide && row) { c.fillText(row, x, y + n++ * line); row = word; if (n >= most) return } else row = next }
   c.fillText(row, x, y + n * line)
 }
 /** A shape cut by hand: no edge of it is quite straight. */
-function slab(c: Ctx, x: number, y: number, w: number, h: number, fill: string, pen = 8, lean = 6) {
+export function slab(c: Ctx, x: number, y: number, w: number, h: number, fill: string, pen = 8, lean = 6) {
   c.beginPath(); c.moveTo(x + lean, y); c.lineTo(x + w, y + lean * 0.6); c.lineTo(x + w - lean * 0.8, y + h); c.lineTo(x, y + h - lean * 0.5); c.closePath()
   c.fillStyle = fill; c.fill(); c.lineWidth = pen; c.lineJoin = 'round'; c.strokeStyle = INK; c.stroke()
 }
-const drips = (c: Ctx, x: number, y: number, w: number, color: string) => { c.fillStyle = color; for (let i = 0; i < w / 34; i++) { const h = 10 + ((i * 37) % 29); c.beginPath(); c.roundRect(x + i * 34 + 4, y - 4, 22, h, 11); c.fill() } }
+export const drips = (c: Ctx, x: number, y: number, w: number, color: string) => { c.fillStyle = color; for (let i = 0; i < w / 34; i++) { const h = 10 + ((i * 37) % 29); c.beginPath(); c.roundRect(x + i * 34 + 4, y - 4, 22, h, 11); c.fill() } }
 
 /** What a card is about, said again for anybody who cannot tell the colours apart. */
-const SIGN: Readonly<Record<Family, string>> = { rubber: '●', cinder: '▲', spore: '♣', bud: '♥', body: '■', splice: '✚', weapon: '➤' }
+export const SIGN: Readonly<Record<Family, string>> = { rubber: '●', cinder: '▲', spore: '♣', bud: '♥', body: '■', splice: '✚', weapon: '➤' }
 export function paintCards(c: Ctx, offer: readonly string[], taken: readonly string[], pointed: number | null, key: string, marks: readonly string[] = ['1', '2', '3']) {
   const { width, height, each } = CARDS, ranks = ranksOf(taken)
   c.clearRect(0, 0, width, height)
@@ -104,7 +104,7 @@ function pageButtons(page: Exclude<ConsolePage, 'fit'>, rows: number): Button[] 
     ...[1, 2, 3, 4, 5, 6, 7].map((n, i) => ({ id: 'bots-' + n, x: 420 + i * 114, y: 346, w: 100, h: 84 })),
     ...SKILLS.map((s, i) => ({ id: 'skill-' + s, x: 420 + i * 268, y: 456, w: 250, h: 84 })),
     ...Array.from({ length: 8 }, (_, i) => ({ id: 'coat-' + i, x: 420 + i * 100, y: 566, w: 84, h: 84 })),
-    { id: 'start', x: 60, y: 706, w: 500, h: 116 }, { id: 'people', x: 586, y: 706, w: 400, h: 116 }, { id: 'leave', x: 1012, y: 706, w: 208, h: 116 },
+    { id: 'start', x: 60, y: 706, w: 416, h: 116 }, { id: 'people', x: 496, y: 706, w: 270, h: 116 }, { id: 'lab', x: 786, y: 706, w: 270, h: 116 }, { id: 'leave', x: 1076, y: 706, w: 144, h: 116 },
   ]
 }
 export const buttonAt = (page: ConsolePage, x: number, y: number, rows = 0) => consoleButtons(page, rows).find(b => x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h)?.id ?? null
@@ -173,8 +173,8 @@ export function paintSetup(c: Ctx, setup: Setup, pointed: string | null, keys: b
   for (const b of pageButtons('setup', 0)) {
     const [kind, value] = b.id.split('-')
     if (kind === 'coat') { paintCoat(c, b, Number(value), pointed === b.id, chosen(b.id, setup)); continue }
-    const label = kind === 'target' ? value === '0' ? 'ENDLESS' : value! : kind === 'start' ? enter ? 'GET IN THERE  (Enter)' : 'GET IN THERE' : kind === 'people' ? 'WITH PEOPLE' : kind === 'leave' ? 'LEAVE' : value!.toUpperCase?.() ?? b.id
-    button(c, b, label, chosen(b.id, setup), pointed === b.id, kind === 'start' ? HOT : kind === 'people' ? '#1f7f96' : undefined)
+    const label = kind === 'target' ? value === '0' ? 'ENDLESS' : value! : kind === 'start' ? enter ? 'GET IN THERE  (Enter)' : 'GET IN THERE' : kind === 'people' ? 'WITH PEOPLE' : kind === 'lab' ? 'LABORATORY' : kind === 'leave' ? 'LEAVE' : value!.toUpperCase?.() ?? b.id
+    button(c, b, label, chosen(b.id, setup), pointed === b.id, kind === 'start' ? HOT : kind === 'people' ? '#1f7f96' : kind === 'lab' ? '#5b8a10' : undefined)
   }
   c.textAlign = 'left'; c.font = `600 25px ${PLAIN}`; c.fillStyle = '#cdbfe0'
   const where = ARENAS[0]!.name + ': ' + ARENAS[0]!.line; fit(c, where, 26, CONSOLE.width - 130, '700', PLAIN); c.fillText(where, 66, 682)
@@ -200,6 +200,8 @@ export type Status = {
   health: number; most: number; plates: number; weapon: WeaponId; weapons: readonly WeaponId[]; dash: number; guard: boolean
   /** What the next press plants and how ready it is, and whether to name keys or a headset's buttons. */
   plant: { kind: Planted; ready: number } | null; press: { dash: string; plant: string; look: string }
+  /** In the Laboratory there are no rounds: what has been grown, how hard it hits, and what to do next. */
+  lab: { grown: number; combos: number; rate: number; best: number; line: string } | null
   /** Under two thumbs the buttons say the rest themselves. */
   bare: boolean
   round: number; left: number; watching: string | null; waiting: string | null; score: number; place: number; of: number; leader: { name: string; score: number; coat: number } | null; coat: number; seconds: number; feed: readonly { text: string; you: boolean }[]; taken: readonly string[]
@@ -216,11 +218,13 @@ export function paintHud(c: Ctx, s: Status) {
   const { width } = HUD
   c.clearRect(0, 0, HUD.width, HUD.height); c.textBaseline = 'middle'
   slab(c, 292, 12, 440, 78, '#241633e8', 7, 6)
+  if (s.lab) paintMeter(c, s.lab); else {
   c.textAlign = 'center'; c.font = `900 46px ${LOUD}`; c.fillStyle = LIME; c.fillText(String(s.score), 372, 53)
   c.fillStyle = '#ffffff'; c.font = `800 26px ${PLAIN}`; c.fillText('round ' + s.round, 512, 38); c.font = `700 23px ${PLAIN}`; c.fillStyle = s.left === 2 ? '#ffd23f' : '#cdbfe0'; c.fillText(s.left > 1 ? s.left + ' left' : 'one left', 512, 68)
   if (s.leader) { c.fillStyle = coatOf(s.leader.coat).skin; c.font = `900 46px ${LOUD}`; c.fillText(String(s.leader.score), 652, 53) }
-  c.font = `700 25px ${PLAIN}`
-  const above = s.waiting ? 'Waiting for ' + s.waiting + ' to choose' : s.watching ? 'Watching ' + s.watching + '. ' + s.press.look + ' for somebody else.' : ''
+  }
+  c.font = `700 25px ${PLAIN}`; c.textAlign = 'center'
+  const above = s.lab ? s.lab.line : s.waiting ? 'Waiting for ' + s.waiting + ' to choose' : s.watching ? 'Watching ' + s.watching + '. ' + s.press.look + ' for somebody else.' : ''
   if (above) { const text = above, w = c.measureText(text).width; c.fillStyle = LIME; c.fillRect(width / 2 - w / 2 - 12, 100, w + 24, 31); c.fillStyle = INK; c.fillText(text, width / 2, 116) }
   s.feed.slice(above ? -3 : -4).forEach((line, n) => { const i = n + (above ? 1 : 0); const w = c.measureText(line.text).width; c.fillStyle = line.you ? '#ff3fa0dd' : '#120a1caa'; c.fillRect(width / 2 - w / 2 - 12, 100 + i * 34, w + 24, 31); c.fillStyle = '#ffffff'; c.fillText(line.text, width / 2, 116 + i * 34) })
   // Below: health in goo, plates over it, and what is ready.
@@ -248,6 +252,11 @@ export function paintHud(c: Ctx, s: Status) {
   c.textAlign = 'left'
   s.taken.slice(-9).forEach((id, i) => { const { family } = mutationOf(id); c.fillStyle = FAMILIES[family].color; c.beginPath(); c.arc(980 - i * 30, y + 66, 12, 0, 7); c.fill(); c.lineWidth = 3; c.strokeStyle = INK; c.stroke() })
 }
+/** What a build does, in the place where a match has its score. */
+function paintMeter(c: Ctx, { grown, combos, rate, best }: NonNullable<Status['lab']>) {
+  c.textAlign = 'center'; c.fillStyle = LIME; fit(c, String(Math.round(rate)), 44, 122); c.fillText(String(Math.round(rate)), 372, 52)
+  c.font = `800 23px ${PLAIN}`; c.fillStyle = '#ffffff'; c.fillText('damage a second', 584, 38); const more = `best ${Math.round(best)} \u00b7 ${grown} grown \u00b7 ${combos} ${combos === 1 ? 'combo' : 'combos'}`; fit(c, more, 21, 276, '700', PLAIN); c.fillStyle = '#cdbfe0'; c.fillText(more, 584, 67)
+}
 export const PLANTED: Readonly<Record<Planted, string>> = { turret: 'TURRET', cube: 'CUBE', mine: 'MINE', trap: 'TRAP' }
 /** On the wrist that does not shoot: health, the round, what is ready, and below them, for whoever looks at it, everything they have turned into. */
 export const WRIST = { width: 512, height: 640, top: 292 } as const
@@ -255,9 +264,11 @@ export function paintWrist(c: Ctx, s: Status, open: boolean) {
   const { width, height, top } = WRIST
   c.clearRect(0, 0, width, height); c.textBaseline = 'middle'
   slab(c, 8, 8, width - 18, top - 18, '#241633f2', 10, 8); goo(c, 28, 28, width - 58, 92, s)
-  const line = s.waiting ? 'Waiting for ' + s.waiting : 'Round ' + s.round + ', ' + (s.left > 1 ? s.left + ' left' : 'one left')
-  c.textAlign = 'left'; fit(c, line, 34, 310, '800', PLAIN); c.fillStyle = s.left === 2 ? '#ffd23f' : '#ffffff'; c.fillText(line, 34, 152)
-  c.textAlign = 'right'; c.font = `900 46px ${LOUD}`; c.fillStyle = LIME; const mine = String(s.score); if (s.leader) { const theirs = String(s.leader.score); c.fillStyle = coatOf(s.leader.coat).skin; c.fillText(theirs, 478, 154); const w = c.measureText(theirs).width; c.fillStyle = '#cdbfe0'; c.fillText(':', 478 - w - 6, 150); c.fillStyle = LIME; c.fillText(mine, 478 - w - 30, 154) } else c.fillText(mine, 478, 154)
+  const line = s.lab ? s.lab.line || Math.round(s.lab.rate) + ' damage a second' : s.waiting ? 'Waiting for ' + s.waiting : 'Round ' + s.round + ', ' + (s.left > 1 ? s.left + ' left' : 'one left')
+  c.textAlign = 'left'
+  // In the Laboratory there is no score, and all of that room is for what to do next.
+  if (s.lab) { c.fillStyle = '#ffffff'; c.font = `800 30px ${PLAIN}`; if (rowsOf(c, line, 440) > 2) c.font = `800 23px ${PLAIN}`; const rows = rowsOf(c, line, 440); wrap(c, line, 34, rows > 1 ? 138 : 152, 440, rows > 2 ? 22 : 31, 3) } else { fit(c, line, 34, 310, '800', PLAIN); c.fillStyle = s.left === 2 ? '#ffd23f' : '#ffffff'; c.fillText(line, 34, 152) }
+  c.textAlign = 'right'; c.font = `900 46px ${LOUD}`; c.fillStyle = LIME; const mine = String(s.score); if (s.leader && !s.lab) { const theirs = String(s.leader.score); c.fillStyle = coatOf(s.leader.coat).skin; c.fillText(theirs, 478, 154); const w = c.measureText(theirs).width; c.fillStyle = '#cdbfe0'; c.fillText(':', 478 - w - 6, 150); c.fillStyle = LIME; c.fillText(mine, 478 - w - 30, 154) } else if (!s.lab) c.fillText(mine, 478, 154)
   let x = 28
   for (const [button, label, k] of [[s.press.dash, 'DASH', s.dash], [s.press.plant, s.plant ? PLANTED[s.plant.kind] : '', s.plant?.ready ?? null]] as const) {
     if (k === null) continue
@@ -327,6 +338,15 @@ export function paintGate(c: Ctx) {
   c.fillStyle = INK; fit(c, 'Death is just your next mutation. Walk in.', 40, width - 120, '800', PLAIN); c.fillText('Death is just your next mutation. Walk in.', width / 2, 222)
   slab(c, 14, height + 12, width - 28, 150, HOT, 16, 10); c.fillStyle = '#ffffff'; c.textAlign = 'left'; fit(c, 'WIZBATTLE', 108, 700, 'italic 900'); c.fillText('WIZBATTLE', 54, height + 90)
   c.beginPath(); c.moveTo(770, height + 66); c.lineTo(880, height + 66); c.lineTo(880, height + 34); c.lineTo(972, height + 88); c.lineTo(880, height + 142); c.lineTo(880, height + 110); c.lineTo(770, height + 110); c.closePath(); c.fill()
+}
+/** The same two parts for the Laboratory's own door: its board, and the arrow over the stage, the other way. */
+export function paintLabGate(c: Ctx) {
+  const { width, board: height } = GATE_SIGN, name = 'MUTATION LABORATORY', line = 'Every power there is. No match, no waiting. Walk in.'
+  c.clearRect(0, 0, width, GATE_SIGN.height); slab(c, 14, 14, width - 28, height - 60, HOT, 18, 12); drips(c, 40, height - 52, width - 80, HOT)
+  c.textAlign = 'center'; c.textBaseline = 'middle'; c.lineJoin = 'round'; fit(c, name, 168, width - 110, 'italic 900'); c.lineWidth = 22; c.strokeStyle = INK; c.strokeText(name, width / 2, 112); c.fillStyle = LIME; c.fillText(name, width / 2, 112)
+  c.fillStyle = '#ffffff'; fit(c, line, 40, width - 120, '800', PLAIN); c.fillText(line, width / 2, 222)
+  slab(c, 14, height + 12, width - 28, 150, LIME, 16, 10); c.fillStyle = INK; c.textAlign = 'right'; fit(c, 'LABORATORY', 108, 700, 'italic 900'); c.fillText('LABORATORY', width - 54, height + 90)
+  c.beginPath(); for (const [x, y] of [[770, 66], [880, 66], [880, 34], [972, 88], [880, 142], [880, 110], [770, 110]] as const) c.lineTo(width - x, height + y); c.closePath(); c.fill()
 }
 /** What somebody elsewhere in the room is shown when a match is opened. */
 export const INVITE = { width: 1024, height: 384 } as const

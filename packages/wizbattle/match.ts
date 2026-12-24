@@ -188,7 +188,9 @@ export type MatchSetup = { seed: number; arena: string; target: Target; fighters
   /** Seconds a finished round waits for whoever has not chosen before the first is taken for them; without it, it waits for them. */
   patience?: number
   /** People play from a distance: keep where everybody was for the last few steps, so that a shot meets what its owner saw. */
-  distant?: boolean }
+  distant?: boolean
+  /** The Laboratory (lab.ts): nobody wins, nobody waits, no drains back up, and whoever goes down is offered nothing. */
+  sandbox?: boolean }
 export type MatchState = {
   version: number; seed: number; arena: string; target: Target
   /** `won` is between rounds: one is left, and the others choose. */
@@ -201,6 +203,7 @@ export type MatchState = {
   /** What goes off in the next steps, because this one had enough. */
   late: Boom[]
   jars: number[]; brains: Record<number, Brain>
+  sandbox?: boolean
 }
 
 const number = (v: unknown, low: number, high: number) => typeof v === 'number' && Number.isFinite(v) ? clamp(v, low, high) : 0
@@ -265,7 +268,7 @@ export class Match {
     this.state = {
       version: WIZ_VERSION, seed: from.seed, arena: from.arena, target: from.target,
       phase: 'count', tick: 0, startsAt: secs(from.countdown ?? 3), winner: null, round: 1, restUntil: 0, patience: from.patience ?? 0, trail: from.distant ? [] : null, dice: dice(from.seed), nextId: 1,
-      fighters: [], shots: [], mines: [], turrets: [], puddles: [], holes: [], cubes: [], traps: [], slabs: [], late: [], jars: this.arena.jars.map(() => 0), brains: {},
+      fighters: [], shots: [], mines: [], turrets: [], puddles: [], holes: [], cubes: [], traps: [], slabs: [], late: [], jars: this.arena.jars.map(() => 0), brains: {}, ...(from.sandbox ? { sandbox: true } : {}),
     }
     for (const f of from.fighters) this.join(f.name, f.kind, f.skill, f.coat)
   }
@@ -443,19 +446,19 @@ export class Match {
   }
 
   /** The last two of a round, and everybody once the drains back up, stand in a spotlight that shows over the walls. */
-  get lit() { const { state } = this; return state.phase === 'live' && (this.fought > FLOOD.after || (state.fighters.filter(f => f.here).length > 2 && state.fighters.filter(f => f.alive).length === 2)) }
+  get lit() { const { state } = this; return state.phase === 'live' && !state.sandbox && (this.fought > FLOOD.after || (state.fighters.filter(f => f.here).length > 2 && state.fighters.filter(f => f.alive).length === 2)) }
   /** How long this round has been fought, in seconds. */
   get fought() { return Math.max(0, this.state.tick - this.state.startsAt) * DT }
   private flood() {
     const ticks = this.state.tick - this.state.startsAt - secs(FLOOD.after), over = ticks * DT
-    if (ticks < 0) return
+    if (ticks < 0 || this.state.sandbox) return
     if (!ticks) this.events.push({ type: 'flood' })
     for (const f of this.state.fighters) if (f.alive) this.hurt(f, (FLOOD.hurts + FLOOD.more * over) * DT, f.id, 'flood', plus(f.at, [0, 0.3, 0]))
   }
   /** One left standing has the round; it is over there and then, so nobody ever goes down with the last of the others. */
   private judge(told: WizEvent[]) {
     const { state } = this, up = state.fighters.filter(f => f.alive)
-    if (state.phase !== 'live' || up.length > 1) return
+    if (state.phase !== 'live' || up.length > 1 || state.sandbox) return
     const last = up[0]
     if (!last) { this.nextRound(); return }
     last.score++
@@ -471,9 +474,26 @@ export class Match {
   private nextRound() {
     const { state } = this
     state.round++; state.phase = 'count'; state.startsAt = state.tick + secs(ROUND.ready)
-    state.shots = []; state.mines = []; state.turrets = []; state.puddles = []; state.holes = []; state.cubes = []; state.traps = []; state.slabs = []; state.late = []; state.jars = state.jars.map(() => 0)
+    this.sweep()
     for (const f of state.fighters) { f.alive = false; f.streak = 0 }
     for (const f of state.fighters) if (f.here) this.bringBack(f)
+  }
+
+  /** Nothing lies, flies or hangs about any more. */
+  sweep() {
+    const { state } = this
+    state.shots = []; state.mines = []; state.turrets = []; state.puddles = []; state.holes = []; state.cubes = []; state.traps = []; state.slabs = []; state.late = []; state.jars = state.jars.map(() => 0)
+  }
+  /** Somebody is at once whatever this list of mutations makes of them, and as healthy as that can be. Only the Laboratory does this. */
+  become(f: Fighter, taken: readonly string[]) {
+    const { combos, weapons } = this.build(f)
+    f.taken = [...taken]; f.offer = []
+    this.builds.delete(f.id)
+    const build = this.build(f), fresh = build.weapons.filter(w => !weapons.includes(w))
+    f.weapon = fresh.at(-1) ?? (build.weapons.includes(f.weapon) ? f.weapon : build.weapons.at(-1)!)
+    f.molts = 0
+    if (f.alive) { f.health = build.health; f.plates = build.plates }
+    for (const id of build.combos) if (!combos.includes(id)) this.between.push({ type: 'combo', who: f.id, id })
   }
 
   private choosing(f: Fighter, input: Input) {
@@ -496,8 +516,8 @@ export class Match {
     const { weapon } = mutationOf(id)
     if (weapon) f.weapon = weapon
   }
-  /** The way in that is furthest from everybody who is up, near enough. */
-  private bringBack(f: Fighter) {
+  /** By the way in that is furthest from everybody who is up, near enough; or where somebody says. */
+  bringBack(f: Fighter, post?: { at: Vec3; yaw: number }) {
     const { state, arena } = this
     let best = arena.spawns[0]!, view = 0, most = -1
     for (const [i, spawn] of arena.spawns.entries()) {
@@ -506,6 +526,7 @@ export class Match {
       const worth = Math.min(near, 24) + roll(state.dice) * 8
       if (worth > most) { most = worth; best = spawn; view = arena.views[i]! }
     }
+    if (post) { best = post.at; view = post.yaw }
     const build = this.build(f)
     f.at = [...best]; f.velocity = [0, 0, 0]; f.grounded = true; f.jumps = 0
     f.yaw = view
@@ -1051,8 +1072,10 @@ export class Match {
       if (this.build(by).dashBack) by.dashAt = state.tick
     }
     this.events.push({ type: 'fall', who: o.id, by: by?.here ? by.id : null, cause, at: partOf(o, 0.9) })
-    o.offer = offerFor(o.taken, state.dice)
-    this.events.push({ type: 'offer', who: o.id, offer: [...o.offer] })
+    if (!state.sandbox) {
+      o.offer = offerFor(o.taken, state.dice)
+      this.events.push({ type: 'offer', who: o.id, offer: [...o.offer] })
+    }
     // Judged before they go off: the last of the others takes nobody along.
     this.judge(this.events)
     if (by?.alive && this.build(by).pop) this.explode(partOf(o, 0.9), 2.4 + 0.5 * this.build(by).pop, 26 + 12 * this.build(by).pop, by.id, 'pop', [by.id, o.id], {}, 0)

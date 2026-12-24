@@ -165,6 +165,45 @@ People in WizBattle are not shown in the shared room meanwhile, nor the other wa
 round. A page is sent 17 to 50 kB a second, and more with the wildest powers up
 (see Limits). Four matches fit in a room, eight on the machine.
 
+## The Laboratory
+
+A room to try any build in, without a match: nobody wins, nothing counts, and
+whatever is grown stays on until it is taken off. In by its own door across the
+studio from the sewer mouth, or by *Laboratory* on the console. G, or *Leave* on
+the rack, goes back to the console.
+
+| | Keys and mouse | Controller | Thumbs | Headset |
+| --- | --- | --- | --- | --- |
+| Call the rack, or send it away | Tab or B | Back (View) | *Mutate* | point at the wrist display and pull |
+| Press something on it | click, or arrows and Enter | the cross and A | tap | point and pull |
+| Put the room straight | T | on the rack | on the rack | on the rack |
+| Undo the last change | Backspace, with the rack up | on the rack | on the rack | on the rack |
+
+- **The rack** has every mutation by its family, one press a rank, and a smaller
+  button beside it to take a rank off. Gun and body change there and then, and
+  whoever they would turn into turns round beside it. Under *Combos* are all the
+  named ones: before one is found it shows only which families it takes; after
+  that one press grows what is missing. While the rack is up, the dummies hold their fire.
+- **Dummies** stand, walk to and fro, or shoot back, and *Tough* gives them 600
+  health. The strip over the picture says how much is being done a second, and the most
+  so far with this build. Whoever goes down is back after 1.2 seconds, the visitor too.
+- **Builds:** eight to begin with, among them Silas's four, and five places to
+  keep one's own (`holodeck.wizbattle.lab.v1` in this browser, with the last build
+  and the combos found).
+- **Codes** look like `WIZ-1CHVFGBKMY-VP`: a rank, three letters for each mutation at
+  that rank, and two that check the rest. The letters come from the mutation's id, so a
+  new mutation changes no code, and renaming an id breaks the codes it is in. A code is
+  only ever read as that list, held to each mutation's most, and says so when it is
+  miscopied or has a mutation this page does not know yet.
+- **The first lesson** goes through walking, shooting, climbing, a drain, going
+  down and the choice of three, using what was chosen, and putting the room straight.
+
+It is a `Match` with `sandbox` on (`packages/wizbattle/lab.ts`), so a power does
+there exactly what it does in a match. The room is `LABORATORY` in `arena.ts`, codes
+and builds are `builds.ts`, the lesson `lesson.ts`. What is on the rack
+(`wizRack.ts`) is read from `MUTATIONS`, `COMBOS` and `FAMILIES`: whatever is added to
+those hangs there by itself. `wizLab.ts` draws it.
+
 ## On each device
 
 **The whole picture.** Owner direction 2026-12-24: "absolutely no messenger button,

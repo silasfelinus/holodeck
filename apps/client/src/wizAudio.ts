@@ -92,7 +92,7 @@ export class WizAudio {
   bite(where: Vec3) { this.hiss(where, 0.06, 6000, 1500, 0.6); this.note(where, 240, 0.1, 0.6, 'square', 0.35); this.note(where, 95, 0.3, 0.5, 'sine', 0.5, 0.04); this.hiss(where, 0.25, 900, 200, 0.3, 0.08) }
   armed(where: Vec3) { for (const i of [0, 1, 2]) this.note(where, 1400, 0.05, 0.3, 'square', 1, i * 0.08) }
   jar() { for (const [i, f] of [523, 659, 880].entries()) this.note(null, f, 0.18, 0.15, 'sine', 1.1, i * 0.05) }
-  guard(where: Vec3) { this.note(where, 1700, 0.25, 0.25, 'triangle', 0.6) }
+  guard(where: Vec3 | null) { this.note(where, 1700, 0.25, 0.25, 'triangle', 0.6) }
   go() { for (const [i, f] of [392, 392, 784].entries()) this.note(null, f, i === 2 ? 0.8 : 0.18, 0.24, 'sawtooth', 1, i * 0.2) }
   over(won: boolean) { for (const [i, f] of (won ? [523, 659, 784, 1047, 784, 1047, 1319] : [392, 370, 349, 330, 196]).entries()) this.note(null, f, i >= (won ? 6 : 4) ? 1.6 : 0.26, 0.22, 'sawtooth', 1, i * 0.15) }
 
