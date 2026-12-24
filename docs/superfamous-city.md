@@ -95,7 +95,7 @@ except true flight, and a hero carries one power in each slot:
 | | In the headset | On the page | Its game |
 | --- | --- | --- | --- |
 | Jetpack | Squeeze to fire; the push is away from where the hand points | Hold Space, lean with WASD | **The Runway**: 15 rings against the clock |
-| Swing | A ring shows what your line would catch. Squeeze, pull your arm back (or A) to be reeled in, let go to fly on | F or the right button, Space reels in, let go to fly on | **No Pavement**: metres until you touch the street |
+| Swing | A ring shows what your line would catch. Squeeze, pull your arm back (or A) to be reeled in, let go to fly on | Hold right mouse or F for the web; Space reels in. Left drag only looks. Let go to fly on. | **No Pavement**: metres until you touch the street |
 | Speed | Push the stick; A jumps | W, Space jumps | **Rush Hour**: below |
 | Frog leap | Hold and point where to land, let go; a frog hangs on a wall for a few seconds and can leap on from it | The same with F | **Lily Pads**: from pad to pad before they sink |
 | Zip | Hold and point, let go and you are there, in the air too, where you hang long enough to aim the next one. It finds drones and foes by itself and goes into them | The same with F | **Nine Lives**: into them before they have aimed |

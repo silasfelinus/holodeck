@@ -47,6 +47,26 @@ async function sound(data: ArrayBuffer, piece: PieceFile) {
   return hex === piece.sha256
 }
 
+/** One file of a set, checked; null if it did not come whole. */
+export async function fetchPiece(
+  base: string,
+  piece: PieceFile,
+  fetcher: typeof fetch = fetch,
+  signal: AbortSignal = AbortSignal.timeout(PATIENCE),
+): Promise<ArrayBuffer | null> {
+  try {
+    const response = await fetcher(
+      `${base}/${piece.file}?v=${piece.sha256.slice(0, 10)}`,
+      { credentials: 'omit', signal },
+    )
+    if (!response.ok) return null
+    const data = await response.arrayBuffer()
+    return (await sound(data, piece)) ? data : null
+  } catch {
+    return null
+  }
+}
+
 /** Everything of a set that arrived whole; null if a core piece did not. */
 export async function fetchSet(
   base: string,
@@ -65,17 +85,9 @@ export async function fetchSet(
     const files = new Map<string, ArrayBuffer>()
     await Promise.all(
       pieces.map(async (piece) => {
-        try {
-          const response = await fetcher(
-            `${base}/${piece.file}?v=${piece.sha256.slice(0, 10)}`,
-            { credentials: 'omit', signal },
-          )
-          if (!response.ok) return
-          const data = await response.arrayBuffer()
-          if (await sound(data, piece)) files.set(piece.file, data)
-        } catch {
-          // Left out, like any other piece that did not come.
-        }
+        // One that does not come is left out.
+        const data = await fetchPiece(base, piece, fetcher, signal)
+        if (data) files.set(piece.file, data)
       }),
     )
     return pieces.every((piece) => !piece.core || files.has(piece.file))

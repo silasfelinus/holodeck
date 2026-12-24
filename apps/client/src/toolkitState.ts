@@ -3,6 +3,7 @@ import type { MatureMedia, MaturePinKey } from './matureMedia.ts'
 import type { MeshTransformAction } from '../../../packages/scene-protocol/mesh-catalog.ts'
 import { HEAD_FEATURES, type HeadSlot } from '../../../packages/scene-protocol/head-features.ts'
 import type { AvatarAction } from './avatarWardrobe.ts'
+import { SHAPE_SLIDERS } from '../../../packages/scene-protocol/makeover.ts'
 import type { TransportAction, TransportState } from './mediaTransport.ts'
 import type { SurfaceRow, TileSource } from './mediaBrowser.ts'
 import type { TileArt } from './libraryTileArt.ts'
@@ -41,7 +42,13 @@ export async function pulseToolkitFeedback(enabled: boolean, gamepad: unknown): 
     return await actuator.pulse(0.2, 25) === true
   } catch { return false }
 }
-export type TabletPage = 'powers' | 'places' | 'items' | 'guestbook' | 'friends' | 'desktop' | 'desktop-keys' | 'steam' | 'steam-search' | 'comfort' | 'library' | 'looks' | 'media-3d' | 'artwork' | 'library-player' | 'avatar-wardrobe' | 'avatar-pieces' | 'avatar-head' | 'sky' | 'effects' | 'effects-saved' | 'assets' | 'asset-transform' | 'fit' | 'vault' | 'vault-search' | 'gallery-tablet'
+/** Where each body slider's row starts on the tablet's makeover page, and the buttons below them. */
+export const shapeSpot = (i: number) => ({ x: i % 2 === 0 ? 32 : 392, y: 206 + Math.floor(i / 2) * 52 })
+export const MAKEOVER_ROW = [
+  { action: 'avatar-hair-back', x: 32, width: 48 }, { action: 'avatar-head-hairstyle', x: 84, width: 196 }, { action: 'avatar-makeup', x: 286, width: 168 },
+  { action: 'avatar-extra-freckles', x: 460, width: 92 }, { action: 'avatar-extra-tattoo', x: 556, width: 84 }, { action: 'avatar-extra-jewelry', x: 644, width: 92 },
+] as const
+export type TabletPage = 'powers' | 'places' | 'items' | 'guestbook' | 'friends' | 'desktop' | 'desktop-keys' | 'steam' | 'steam-search' | 'comfort' | 'library' | 'looks' | 'media-3d' | 'artwork' | 'library-player' | 'avatar-wardrobe' | 'avatar-pieces' | 'avatar-head' | 'avatar-makeover' | 'sky' | 'effects' | 'effects-saved' | 'assets' | 'asset-transform' | 'fit' | 'vault' | 'vault-search' | 'gallery-tablet'
 // The Holodeck Media library on the tablet: the same libraries as the desktop
 // browser, as pictures (libraryTablet.ts). These are the presses beside them.
 export type LibraryTabletAction = 'lib-up' | TransportAction | 'lib-mature' | 'lib-pin' | `lib-pin-key-${MaturePinKey}` |
@@ -285,6 +292,18 @@ export function tabletActionAt(page: TabletPage, x: number, y: number, video = f
     for (const [i, slot] of slots.entries()) {
       if (inside(i % 2 === 0 ? 322 : 536, 212 + Math.floor(i / 2)*55, 196, 48)) return `avatar-head-${slot}`
     }
+    if (inside(32, 455, 224, 48)) return 'avatar-wardrobe'
+    if (inside(272, 455, 224, 48)) return 'avatar-cancel'
+    if (inside(512, 455, 224, 48)) return 'avatar-save'
+    return null
+  }
+  if (page === 'avatar-makeover') {
+    for (const [i, slider] of SHAPE_SLIDERS.entries()) {
+      const { x, y } = shapeSpot(i)
+      if (inside(x, y, 64, 46)) return `avatar-shape-${slider}-less`
+      if (inside(x + 280, y, 64, 46)) return `avatar-shape-${slider}-more`
+    }
+    for (const { action, x, width } of MAKEOVER_ROW) if (inside(x, 366, width, 52)) return action
     if (inside(32, 455, 224, 48)) return 'avatar-wardrobe'
     if (inside(272, 455, 224, 48)) return 'avatar-cancel'
     if (inside(512, 455, 224, 48)) return 'avatar-save'

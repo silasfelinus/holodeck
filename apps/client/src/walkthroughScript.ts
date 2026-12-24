@@ -60,10 +60,10 @@ export const WALK_STEPS: readonly WalkStep[] = [
     built: 'Kind Robots #7706; Holodeck #230',
   },
   {
-    id: 'dress-serendipity', part: 'room', title: 'Dress Serendipity',
-    text: 'On the tablet open Looks, then My avatar, and press Who until it reads Serendipity. Press Next preset, then Save her look. Her hair and outfit in the hall should take the new colors.',
-    ask: 'Did her colors change to the look you saved?',
-    problems: ['No Who button', 'Save her look failed', 'Her colors did not change'],
+    id: 'makeover-serendipity', part: 'room', title: 'Give Serendipity a makeover',
+    text: 'On the tablet open Looks, then My avatar, and press Who until it reads Serendipity. Try another Hair and Body & makeup: she changes as you press. Then press Save her look.',
+    ask: 'Did she change as you pressed, and did it save?',
+    problems: ['No Who button', 'Save her look failed', 'She did not change'],
     go: { label: 'Open her wardrobe', open: 'avatar-wardrobe', subject: 'serendipity' },
     built: 'Kind Robots #7706; Holodeck #230',
   },
@@ -77,7 +77,7 @@ export const WALK_STEPS: readonly WalkStep[] = [
   },
   {
     id: 'looks-persist', part: 'room', title: 'Saved looks survive a reload',
-    text: 'Leave VR, reload the Holodeck page and come back in. Both sisters should still wear the colors you saved. This walkthrough reopens at the first step you have not answered.',
+    text: 'Leave VR, reload the Holodeck page and come back in. Both sisters should still wear the looks you saved. This walkthrough reopens at the first step you have not answered.',
     ask: 'Were both saved looks still there?',
     problems: ['Back to the default looks', 'Only one sister kept hers', 'Could not get back in'],
     go: { label: 'Go to the sisters', spot: 'sisters' },
