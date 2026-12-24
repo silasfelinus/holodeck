@@ -1811,11 +1811,14 @@ try {
     const wall = JSON.parse(document.querySelector('#world')?.dataset.posterWall ?? 'null')
     return wall?.library === 'Music' && wall.tiles[0] === 'Albums'
   }))
-  // From the shelves to the folders; the wall is a view of the same library.
+  // The library launcher lives on the tablet's More sheet now. Open the
+  // sheet before using its actual button; restore the previous canvas size afterward.
+  await show(xrPage, '#more-panel')
   await xrPage.locator('#media-browser-open').click()
   await xrPage.locator('#media-browser-grid .media-tile', { hasText: 'Folders' }).click()
   await xrPage.waitForFunction(() => document.querySelector('.media-track .media-track__title')?.textContent === 'silence')
   await xrPage.locator('#media-browser-close').click()
+  await show(xrPage, '#more-panel', false)
   // Browse can move the poster wall, and the reset has just turned the camera.
   // A stale projected tile can hit the floor (Tap to go) instead of the wall.
   const musicTile = await xrPage.evaluate(() => new Promise((resolve, reject) => {
