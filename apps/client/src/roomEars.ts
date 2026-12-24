@@ -1,6 +1,6 @@
 // What the Resonance Engine listens to in the browser (Conductor holodeck
 // t-105, resonance-worlds t-002). Each frame it finds what is audibly playing
-// and followed (the music player, the jukebox, film and shared video sound,
+// and followed (the music player, film and shared video sound,
 // or the band) and reads its spectra.
 //
 // Analysis happens on this client only. Where an element already has the
@@ -81,14 +81,17 @@ export type Heard = {
 }
 
 export function createRoomEars(options: {
-  music: HTMLMediaElement | null; video: HTMLVideoElement | null
+  /** The music player: the element that plays, and its own analyser once it has one. */
+  music: () => { element: HTMLMediaElement; node?: AnalyserNode; position: number; piece: string } | null; video: HTMLVideoElement | null
   /** The shared media element's spatial graph analyser, when that graph is attached. */
   roomAnalyser: () => AnalyserNode | undefined
   /** The Band Stage's own sound while the band plays (t-111): its analyser and clock. */
   band?: () => { node: AnalyserNode; position: number } | null
 }) {
   const { music, video, roomAnalyser, band } = options
-  const musicTap = music ? captureTap(music) : undefined
+  // Only until the player has an analyser of its own.
+  const musicTaps = new Map<HTMLMediaElement, Tap>()
+  const tapped = (element: HTMLMediaElement) => { let tap = musicTaps.get(element); if (!tap) musicTaps.set(element, tap = captureTap(element)); return tap.analyser() }
   const videoTap = video ? captureTap(video) : undefined
   // The careful ear hangs off whichever quick ear is in use. An analyser passes sound through
   // unchanged, and this one leads nowhere, so nothing is heard twice.
@@ -123,7 +126,8 @@ export function createRoomEars(options: {
       const kind = video.videoWidth > 0 ? 'video' : 'music'
       if (follow[kind]) return { kind, position: video.currentTime, shared: true, piece: video.currentSrc, node: roomAnalyser() ?? videoTap?.analyser() }
     }
-    if (audible(music) && follow.music) return { kind: 'music', position: music.currentTime, shared: false, piece: music.currentSrc, node: musicTap?.analyser() }
+    const own = follow.music ? music() : null
+    if (own && audible(own.element)) return { kind: 'music', position: own.position, shared: false, piece: own.piece, node: own.node ?? tapped(own.element) }
     // The band counts as music.
     const playing = follow.music ? band?.() : null
     if (playing && !bandWas) bandRun++
@@ -145,6 +149,6 @@ export function createRoomEars(options: {
       if (due) { carefulAt = nowMs; carefulEar(node).getByteFrequencyData(carefulBuffer) }
       return { ...rest, sampleRate: node.context.sampleRate, quick: quickBuffer, careful: due ? carefulBuffer : null }
     },
-    dispose() { musicTap?.dispose(); videoTap?.dispose() },
+    dispose() { for (const tap of musicTaps.values()) tap.dispose(); videoTap?.dispose() },
   }
 }

@@ -49,11 +49,3 @@ export function jukeboxPose(spawn: Pose, eyeHeight = spawn.position[1]): Pose {
     rotation: [x * cos - z * sin, y * cos + w * sin, z * cos + x * sin, w * cos - y * sin],
   }
 }
-
-/** Where the sound comes from: the middle of the cabinet. */
-export function jukeboxSpeaker(spawn: Pose, eyeHeight = spawn.position[1]): Vec3 {
-  const pose = jukeboxPose(spawn, eyeHeight)
-  const [x, y, z, w] = spawn.rotation
-  const up = [2 * (x * y - w * z), 1 - 2 * (x * x + z * z), 2 * (y * z + w * x)]
-  return [0, 1, 2].map(i => pose.position[i]! + up[i]!) as Vec3
-}
