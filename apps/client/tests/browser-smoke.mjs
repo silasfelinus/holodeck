@@ -7,6 +7,7 @@ import { goByTabletInXR, goTo, layoutOfThePage, press, show, tablet, tabletAway 
 import { workTheTabletInXR } from './tablet-hands.mjs'
 import { playWithToys } from './toys.mjs'
 import { downThePlughole, visitTheHouseInXR, walkTheTown } from './city-town.mjs'
+import { useBareHands } from './bare-hands.mjs'
 import { fightInXR, playWizBattle } from './wizbattle.mjs'
 import { crossTheTearInXR, walkTheWasteland } from './wasteland.mjs'
 import { packTheCouch, rideTheCouchFlat, rideTheCouchInXR } from './space-couch-room.mjs'
@@ -161,6 +162,7 @@ try {
       return null
     },
     async authorize(_bearer, ref) { return ref.kind !== 'asset' },
+    async playerName() { return 'Robin' },
     async showsMature(bearer) { return bearer === 'mock.jwt.owner' },
     async artCollections() { return [{ id: 12, label: 'Public sketches' }] },
     async avatarAccount(bearer) {
@@ -2406,7 +2408,7 @@ try {
       console.log('PASS emulated Quest starts Cube World practice in its room, and walking out pauses it')
     }
     // Last, because sitting down turns the emulator's tracking space to face the TV.
-    if (cycle === 1) { await visitTheHouseInXR(xrPage); await crossTheTearInXR(xrPage); await rideTheCouchInXR(xrPage); await fightInXR(xrPage); await goByTabletInXR(xrPage); await workTheTabletInXR(xrPage) }
+    if (cycle === 1) { await visitTheHouseInXR(xrPage); await crossTheTearInXR(xrPage); await rideTheCouchInXR(xrPage); await fightInXR(xrPage, page); await goByTabletInXR(xrPage); await workTheTabletInXR(xrPage) }
     // Exercise both app-driven exit and system-driven session termination.
     if (cycle === 0) await xrEnter.evaluate(button => button.click())
     else await xrPage.evaluate(() => window.__holodeckTestSession.end())
@@ -2713,6 +2715,10 @@ try {
   assert.equal(await quest3World.getAttribute('data-xr-teleport-hand'), 'both')
   assert.equal(await quest3Page.locator('#tool-walk-speed').isDisabled(), true)
   console.log('PASS emulated Quest 3 walks with the chosen thumbstick and hands teleport to the other controller')
+  // The controllers put down: bare hands walk, close, and open and put away the tablet with nothing in them.
+  await quest3Page.locator('#tool-walk').evaluate(button => button.click())
+  assert.equal(await quest3World.getAttribute('data-xr-walk'), 'left/normal')
+  await useBareHands(quest3Page)
   await quest3Page.evaluate(() => window.__holodeckTestSession.end())
   await quest3Page.waitForFunction(() => document.querySelector('#enter')?.textContent === 'Enter VR')
   assert.equal(await quest3Page.locator('#world').getAttribute('data-xr-hands'), '0')

@@ -85,7 +85,7 @@ export function isSkyTabletAction(action: unknown): action is SkyTabletAction {
 // The tablet's Fit and walking page: turn the hand or tablet mesh a few degrees
 // at a time, and choose which thumbstick walks. Saved on every press.
 export type FitTurnAction = `fit-${FitAxis}-${'m' | 'p'}${5 | 15}`
-export type FitTabletAction = 'fit-hands' | 'fit-tablet' | 'fit-reset' | 'walk-stick' | 'walk-speed' | 'hand-size' | FitTurnAction
+export type FitTabletAction = 'fit-hands' | 'fit-tablet' | 'fit-reset' | 'walk-stick' | 'walk-speed' | 'hand-size' | 'hand-look' | FitTurnAction
 export const FIT_ROW_Y = (row: number) => 214 + row * 54
 export const FIT_STEP_X = (index: number) => 212 + index * 134
 export const FIT_STEP_WIDTH = 122
@@ -99,7 +99,7 @@ export function fitTurn(action: unknown): { axis: FitAxis; degrees: FitStep } | 
   return { axis: match[1] as FitAxis, degrees: (Number(match[3]) * (match[2] === 'm' ? -1 : 1)) as FitStep }
 }
 export function isFitTabletAction(action: unknown): action is FitTabletAction {
-  return action === 'fit-hands' || action === 'fit-tablet' || action === 'fit-reset' || action === 'walk-stick' || action === 'walk-speed' || action === 'hand-size' || !!fitTurn(action)
+  return action === 'fit-hands' || action === 'fit-tablet' || action === 'fit-reset' || action === 'walk-stick' || action === 'walk-speed' || action === 'hand-size' || action === 'hand-look' || !!fitTurn(action)
 }
 /**
  * The tablet's tabs, the one list of them: the tablet in the hand and the one beside the picture on the page are the
@@ -339,9 +339,10 @@ export function tabletActionAt(page: TabletPage, x: number, y: number, video = f
     if (inside(566, 158, 170, 46)) return 'comfort'
     for (const [row, axis] of FIT_AXES.entries()) for (const [index, step] of FIT_STEPS.entries())
       if (inside(FIT_STEP_X(index), FIT_ROW_Y(row), FIT_STEP_WIDTH, 46)) return fitTurnAction(axis, step)
-    if (inside(32, 384, 230, 50)) return 'walk-stick'
-    if (inside(272, 384, 230, 50)) return 'walk-speed'
-    if (inside(512, 384, 224, 50)) return 'hand-size'
+    if (inside(32, 384, 194, 50)) return 'walk-stick'
+    if (inside(234, 384, 164, 50)) return 'walk-speed'
+    if (inside(406, 384, 144, 50)) return 'hand-size'
+    if (inside(558, 384, 178, 50)) return 'hand-look'
     return null
   }
   if (page === 'comfort') {
