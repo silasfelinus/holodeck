@@ -7,6 +7,22 @@ owner's existing Holodeck authoring project's location.
 
 ## Host discovery
 
+If the project path is unknown, first run bounded, read-only discovery on
+Ferngrotto from the Holodeck checkout. For example, search likely project
+folders (not an entire disk):
+
+```powershell
+node tools/unreal-world-builder-preflight.mjs --discover 'D:\code' 'E:\UE' "$env:USERPROFILE\Documents\Unreal Projects"
+```
+
+Discovery lists existing .uproject files, prioritizing names containing
+Holodeck. It never selects one, opens Unreal, follows nested directory links,
+or modifies a project. It skips generated/cache/content folders and stops
+at project roots. The default depth is four and directory budget is 2,000;
+`limitReached` means the search is incomplete. Empty results are not proof
+that a project does not exist. Confirm the correct existing authoring
+project rather than substituting CinemAI, a project copy or the vault.
+
 The read-only preflight accepts the exact existing Holodeck .uproject
 and installed UnrealEditor.exe (or UnrealEditor-Cmd.exe) as arguments:
 
