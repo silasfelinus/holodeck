@@ -1,4 +1,5 @@
 import { Guestbooks, guestbookPlace } from './guestbook.ts'
+import { ToyBoards } from './toyScores.ts'
 import type { PhotoPreviewCache } from '../../packages/media-catalog/photo-previews.ts'
 import { meshReference, parseMeshReference, editMeshTransform, isMeshTransformAction } from '../../packages/scene-protocol/mesh-catalog.ts'
 import { MediaAccessError } from '../../packages/media-catalog/delivery.ts'
@@ -226,7 +227,7 @@ export function createRoomService(options: Options) {
   const comicPlaces = options.media ? new ComicPlaces(options.root, options.media) : undefined
   let comicRequests = 0
   // Band Stage songs (t-111), per account, whether or not private media is set up.
-  const guestbooks = new Guestbooks(options.root)
+  const guestbooks = new Guestbooks(options.root), toyBoards = new ToyBoards(options.root)
   const bandSongs = new BandSongStore(options.root)
   const bandRigs = new BandRigStore(options.root)
   const effectProfiles = new EffectProfileStore(options.root)
@@ -1252,7 +1253,7 @@ export function createRoomService(options: Options) {
       } finally { requests-- }
       return
     }
-    const match = /^\/rooms\/([0-9a-f-]+)\/(ticket|art-sorter|cube-world|sprint-start|sprint-submit|sprint-best|sprint-cancel|sprint-leaderboard|sprint-withdraw|manifestation-read|manifestation-publish|manifestation-list|manifestation-preview|manifestation-ticket|art-collections|mesh-catalog|mesh-place|mesh-transform|mesh-model|character-identity|desktop-ticket|steam-library|steam-status|steam-cover|steam-launch|steam-quit|vault-list|vault-queue|guestbook)$/.exec(url)
+    const match = /^\/rooms\/([0-9a-f-]+)\/(ticket|art-sorter|cube-world|sprint-start|sprint-submit|sprint-best|sprint-cancel|sprint-leaderboard|sprint-withdraw|manifestation-read|manifestation-publish|manifestation-list|manifestation-preview|manifestation-ticket|art-collections|mesh-catalog|mesh-place|mesh-transform|mesh-model|character-identity|desktop-ticket|steam-library|steam-status|steam-cover|steam-launch|steam-quit|vault-list|vault-queue|guestbook|toy-scores)$/.exec(url)
     if (url !== '/rooms' && !match) { respond(res, 404, { error: 'not-found' }); return }
     if (requests >= 32) { respond(res, 503, { error: 'busy' }); return }
     requests++
@@ -1295,6 +1296,20 @@ export function createRoomService(options: Options) {
             return { removed: true }
           }
           return fail('invalid', 'Unknown guestbook action')
+        })
+        respond(res, 200, result)
+        return
+      }
+      if (match![2] === 'toy-scores') {
+        if (!options.tls || req.headers['content-type']?.split(';')[0]?.trim().toLowerCase() !== 'application/json')
+          fail('forbidden', 'Secure JSON required')
+        const result = await serialize(roomId, async () => {
+          const fresh = await authenticate(bearer)
+          if (fresh.id !== actor.id) fail('forbidden', 'Identity changed')
+          await store(session).read(roomId, actor.id)
+          if (body?.action === 'read') { exact(body, ['action']); return { boards: await toyBoards.read(roomId) } }
+          if (body?.action === 'add') { exact(body, ['action', 'item', 'run', 'row']); return { boards: await toyBoards.add(roomId, actor.id, body.item, body.run, body.row) } }
+          return fail('invalid', 'Unknown scores action')
         })
         respond(res, 200, result)
         return

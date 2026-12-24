@@ -41,7 +41,7 @@ export async function pulseToolkitFeedback(enabled: boolean, gamepad: unknown): 
     return await actuator.pulse(0.2, 25) === true
   } catch { return false }
 }
-export type TabletPage = 'powers' | 'places' | 'guestbook' | 'desktop' | 'desktop-keys' | 'steam' | 'steam-search' | 'comfort' | 'library' | 'looks' | 'media-3d' | 'artwork' | 'library-player' | 'avatar-wardrobe' | 'avatar-pieces' | 'avatar-head' | 'sky' | 'effects' | 'effects-saved' | 'assets' | 'asset-transform' | 'fit' | 'vault' | 'vault-search' | 'gallery-tablet'
+export type TabletPage = 'powers' | 'places' | 'items' | 'guestbook' | 'desktop' | 'desktop-keys' | 'steam' | 'steam-search' | 'comfort' | 'library' | 'looks' | 'media-3d' | 'artwork' | 'library-player' | 'avatar-wardrobe' | 'avatar-pieces' | 'avatar-head' | 'sky' | 'effects' | 'effects-saved' | 'assets' | 'asset-transform' | 'fit' | 'vault' | 'vault-search' | 'gallery-tablet'
 // The Holodeck Media library on the tablet: the same libraries as the desktop
 // browser, as pictures (libraryTablet.ts). These are the presses beside them.
 export type LibraryTabletAction = 'lib-up' | TransportAction | 'lib-mature' | 'lib-pin' | `lib-pin-key-${MaturePinKey}` |
@@ -105,17 +105,19 @@ export function isFitTabletAction(action: unknown): action is FitTabletAction {
  * The tablet's tabs, the one list of them: the tablet in the hand and the one beside the picture on the page are the
  * same canvas (creatorTablet.ts). Powers is first, and what it opens on (owner direction 2026-12-23: "Primary tab").
  */
-export const TABLET_TABS = [['powers', 'Powers'], ['places', 'Places'], ['library-player', 'Menu'], ['library', 'Library'], ['gallery-tablet', 'Gallery'], ['looks', 'Looks'], ['comfort', 'Comfort']] as const
+export const TABLET_TABS = [['powers', 'Powers'], ['places', 'Places'], ['items', 'Assets'], ['library-player', 'Menu'], ['library', 'Library'], ['gallery-tablet', 'Gallery'], ['looks', 'Looks'], ['comfort', 'Comfort']] as const
 export type TabletTab = typeof TABLET_TABS[number][0]
 /** The tab a page belongs under, or undefined for the desktop's pages and the wardrobe. */
 export function tabOf(page: TabletPage): TabletTab | undefined {
-  if (page === 'media-3d' || page === 'assets' || page === 'asset-transform' || page === 'vault' || page === 'vault-search') return 'library-player'
+  if (page === 'assets' || page === 'asset-transform' || page === 'vault' || page === 'vault-search') return 'items'
+  if (page === 'media-3d') return 'library-player'
   if (page === 'fit') return 'comfort'
   if (page === 'sky' || page === 'effects' || page === 'effects-saved') return 'looks'
   return TABLET_TABS.find(([tab]) => tab === page)?.[0]
 }
-export const TAB_X = (index: number) => 32 + index * 101
-export const TAB_WIDTH = 98
+const TAB_STEP = Math.floor(707 / TABLET_TABS.length)
+export const TAB_X = (index: number) => 32 + index * TAB_STEP
+export const TAB_WIDTH = TAB_STEP - 3
 /**
  * The Menu page (owner direction 2026-12-22): the mature switch, what is playing now, and the way to the room's
  * 3D models. Shared media, personal music and room objects are run from the flat page.
@@ -197,9 +199,9 @@ export function tabletActionAt(page: TabletPage, x: number, y: number, video = f
   if (page === 'desktop') return inside(STEAM_TABLET_ENTRY.x, STEAM_TABLET_ENTRY.y, STEAM_TABLET_ENTRY.width, STEAM_TABLET_ENTRY.height) ? 'steam' : desktopTabletActionAt(x, y)
   if (page === 'steam') return steamTabletActionAt(x, y)
   if (page === 'vault') return vaultTabletActionAt(x, y)
-  // The powers, the places and the music effects find their own presses (powersTablet.ts, placesTablet.ts, effectsTablet.ts).
+  // The powers, the places, the items and the music effects find their own presses (powersTablet.ts, placesTablet.ts, toyTablet.ts, effectsTablet.ts).
   if (page === 'effects' || page === 'effects-saved') return null
-  if (page === 'desktop-keys' || page === 'powers' || page === 'places') return null
+  if (page === 'desktop-keys' || page === 'powers' || page === 'places' || page === 'items') return null
   const on = (rect: { x: number; y: number; width: number; height: number }) => inside(rect.x, rect.y, rect.width, rect.height)
   if (page === 'library-player') {
     if (on(MENU.mature)) return 'lib-mature'
@@ -228,7 +230,7 @@ export function tabletActionAt(page: TabletPage, x: number, y: number, video = f
     if (inside(32, 286, 344, 60)) return 'asset-prev'
     if (inside(392, 286, 344, 60)) return 'asset-next'
     if (inside(32, 356, 704, 60)) return 'asset-place'
-    if (inside(32, 435, 344, 42)) return 'library-player'
+    if (inside(32, 435, 344, 42)) return 'items'
     if (selectedMesh && inside(392, 435, 344, 42)) return 'asset-transform'
     return null
   }
