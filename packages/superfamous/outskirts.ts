@@ -80,7 +80,8 @@ function farm(): Outskirt {
     // Dirt under the whole city, a hand below the streets: what shows between their end and the hills.
     b.part('box', [0, -0.34, 0], [440, 0.2, 440], '#45305a')
     b.part('box', [(x0 + x1) / 2 + 4, 0, (z0 + z1) / 2 - 7], [x1 - x0 + 8, 0.05, z1 - z0 + 14], SOIL, 'plain')
-    b.part('box', [42, 0, -117], [4, 0.09, 12], '#a57a52', 'stone'); b.part('box', [47, 0, -122.4], [14, 0.09, 4.2], '#a57a52', 'stone')
+    // Butt into the east path at its north edge, rather than laying two coplanar tops across the bend.
+    b.part('box', [42, 0, -115.65], [4, 0.09, 9.3], '#a57a52', 'stone'); b.part('box', [47, 0, -122.4], [14, 0.09, 4.2], '#a57a52', 'stone')
     // The haystack. The field it was meant for was the size of its shadow at noon.
     for (const [y, wide, high, tone, lean] of [[-0.3, 21.6, 6.2, HAY, 0], [4.4, 21, 6, '#f0c04a', 0.03], [8.9, 17.6, 5.4, HAY, -0.04], [12.8, 11.4, 5.6, '#f6cc5a', 0.09]] as const) {
       b.part('turned', [hx + lean * 9, y, hz], [wide, high, wide * 0.96], tone, 'shutter', { lumps: 0.026, roll: lean, outline: high > 6.1 ? [[0.95, 0], [1, 0.12], [0.96, 0.8], [0.7, 1]] : wide < 12 ? [[0.86, 0.1], [1, 0], [0.86, 0.3], [0.42, 0.72], [0, 1]] : [[0.84, 0.12], [1, 0], [0.99, 0.2], [0.84, 0.82], [0.5, 1]] })
@@ -131,7 +132,7 @@ function farm(): Outskirt {
   for (let i = 0; i < 26; i++) { const a = i / 26 * Math.PI * 2 + 0.1, s = Math.sin(a), c = Math.cos(a); if (c > 0.72) continue; b.part('box', [hx + s * 12.2, 0, hz + c * 11.6], [0.42, 1.15, 0.1], BONE, 'plain', { yaw: a, tip: 0.35 + b.rnd(0, 0.5) }) }
   // Loose straw, and bales that got away.
   for (let i = 0; i < 44; i++) { const a = b.rnd(0, 6.28), y = b.rnd(0.5, 13), r = 11 * Math.sqrt(Math.max(0.05, 1 - (y / 16.6) ** 1.7)), s = Math.sin(a), c = Math.cos(a), l = b.rnd(1.2, 2.6); b.part('cone', [hx + s * r, y - l / 2, hz + c * r * 0.96], [0.22, l, 0.22], b.pick([HAY, '#ffd868', '#b8822e']), 'plain', { top: 0, yaw: a, tip: b.rnd(0.7, 1.5) }) }
-  for (const [x, z, y] of [[44.2, -126.6, 0], [45.6, -127.6, 0.5], [70.5, -127, 0.9], [61.8, -120.4, 0.2]] as const) { b.wall([x, 0, z], [1.7, 1, 1.1], HAY); for (const t of [-0.45, 0.45]) b.part('box', [x + t, 0, z], [0.1, 1.03, 1.14], RUST); b.part('box', [x, 0.02, z], [2.4, 0.06, 1.8], '#b8822e', 'plain', { yaw: y }) }
+  for (const [x, z, y] of [[44.2, -126.6, 0], [45.6, -127.6, 0.5], [70.5, -127, 0.9], [61.8, -120.4, 0.2]] as const) { b.wall([x, 0, z], [1.7, 1, 1.1], HAY); for (const t of [-0.45, 0.45]) b.part('box', [x + t, 0, z], [0.1, 1.03, 1.14], RUST); b.part('box', [x, 0.02, z], [1.4, 0.06, 1.0], '#b8822e', 'plain', { yaw: y }) }
   // Eye corn. It is always knee high, and it always sees you coming.
   for (let row = 0; row < 2; row++) for (let i = 0; i < 9; i++) {
     const x = 48.6 + i * 1.62 + b.rnd(-0.2, 0.2), z = -112.6 - row * 1.9, high = b.rnd(1.7, 2.7), lean = b.rnd(-0.3, 0.3)
@@ -220,7 +221,7 @@ function wood(): Outskirt {
     for (const s of [1, -1]) signs.push({ at: [-42, 4.48, z1 + s * 0.17], yaw: s > 0 ? 0 : Math.PI, width: 7.9, height: 1.85, says: 'wood' })
   })
   // The path, trodden by whoever comes back.
-  for (const [x, z, w, d, yaw] of [[-42.4, -114, 3, 6, 0.1], [-43.6, -119, 2.8, 5.4, 0.35], [-45.6, -124, 5, 2.8, 0.1], [-55.8, -130.4, 4.6, 2.6, 0.3]] as const) b.part('box', [x, 0, z], [w, 0.08, d], '#4a4a42', 'stone', { yaw })
+  for (const [x, z, w, d, yaw] of [[-42.4, -114, 3, 4.2, 0.1], [-43.6, -119, 2.8, 4.2, 0.35], [-45.6, -124, 5, 2.8, 0.1], [-55.8, -130.4, 4.6, 2.6, 0.3]] as const) b.part('box', [x, 0, z], [w, 0.08, d], '#4a4a42', 'stone', { yaw })
   for (const [x, z] of [[-57, -124.4], [-58.6, -125.4], [-60, -126.6]] as const) b.part('tube', [x, 0, z], [1.5, 0.34, 1.5], '#7a7286', 'stone')
   nails(b, [lx, 2.2, mz + 0.12], 5.6, '#8a5a3a')
   boards = noticeWall(b, signs, [lx + 7.6, 0, mz + 0.4], 'wood-notice', '#5a4a44'); b.lamp([lx + 6.4, 3.4, mz + 4], '#ffe0a0', 20)

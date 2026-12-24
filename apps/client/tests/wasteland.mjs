@@ -60,23 +60,25 @@ export async function walkTheWasteland(page, shots) {
   let [x, y, z] = await at(page)
   assert.ok(Math.abs(x) < 3 && z > TOWN_RIFT.at[2] && z < TOWN_RIFT.at[2] + 9, 'just inside the desert: ' + [x, y, z])
   if (shots) await page.screenshot({ path: shots + '/holodeck-wasteland.png' })
+  // Everything in it can be drawn, and the scarecrows are out.
+  await until(page, 'whoever is about', () => (document.querySelector('#world').dataset.wastelandHaunts ?? '').startsWith('8,'))
+  assert.equal(await world(page, 'wastelandBroken'), '')
   // Backwards out of it, and in once more: the tear is where it was.
   await into(page, 's', 'superfamous')
   await into(page, 'w', 'wasteland')
   await byThePost(page, 'showdown')
   await until(page, 'the Showdown', () => document.querySelector('#world').dataset.wastelandFront === 'showdown')
   if (shots) { await page.waitForTimeout(1500); await page.screenshot({ path: shots + '/holodeck-wasteland-showdown.png' }) }
-  // The shooting gallery: a shot at its board begins it.
+  // The shooting gallery: a shot at the target in its yard begins it.
   await goTo(page, 'city'); await isIn(page, 'superfamous')
   await toTheTear(page); await into(page, 'w', 'wasteland')
   await byThePost(page, 'gallery')
   await until(page, 'guns', () => document.querySelector('#world').dataset.wastelandArmed === 'true')
   await page.waitForTimeout(400);
   [x, y, z] = await at(page)
-  const over = RANGE.board.at
-  // Off its middle.
-  await click(page, [z - over[2] + 1.6, over[1] - 0.25 - y, over[0] - x])
-  await until(page, 'the alley', () => document.querySelector('#world').dataset.wastelandAlley.startsWith('on'))
+  const over = RANGE.start.at
+  await click(page, [z - over[2], over[1] - y, over[0] - x])
+  await until(page, 'the gallery', () => document.querySelector('#world').dataset.wastelandAlley.startsWith('on'))
   if (shots) { await page.waitForTimeout(1600); await page.screenshot({ path: shots + '/holodeck-wasteland-alley.png' }) }
   // Boot Hill: walking in begins it, and C is down behind something.
   await goTo(page, 'city'); await isIn(page, 'superfamous')
@@ -90,7 +92,8 @@ export async function walkTheWasteland(page, shots) {
   await until(page, 'getting up', () => Number(document.querySelector('#world').dataset.wastelandAt.split(',')[1]) > 1.5)
   if (shots) { await page.waitForTimeout(4500); await page.screenshot({ path: shots + '/holodeck-wasteland-boot-hill.png' }) }
   await goTo(page, 'city'); await isIn(page, 'superfamous')
-  console.log('PASS the accident in the laboratory: in, out and in again on foot, by the signpost to a game, a round in the alley and a shot on Boot Hill')
+  await page.evaluate(open => { for (const id of open) document.getElementById(id).open = true }, open)
+  console.log('PASS the accident in the laboratory: in, out and in again on foot, by the signpost to a game, a round at the gallery and a shot on Boot Hill')
 }
 
 /** A headset steps through and back: the same step, and nothing jumps. */
