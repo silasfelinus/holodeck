@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { HUB, HUB_BUDGET, HUB_SIDES, HUB_SPAWN, HUB_WALK_IN, hubLayout, portalAt } from '../apps/client/src/launchHubLayout.ts'
-import { HUNT_SPACE,
+import { HUNT_SPACE, MIDWIFE_SPACE,
   BAND_STAGE, BAND_WING, SLIME_BOUNDS, SLIME_STAGE, slimeCityPoint, CUBE_STAGE, CUBE_WING, HUB_THRONE_SPOT, bandStagePoint, MEDIA_ENTRY_POSE, MEDIA_MODEL_SPOT, MEDIA_WING, cubeStagePoint, spaceLayout, spaceZone,
 } from '../apps/client/src/spaceLayout.ts'
 import type { WingBounds } from '../apps/client/src/spaceLayout.ts'
@@ -183,4 +183,9 @@ test('hall and wings together stay inside the Quest 2 budget', () => {
 test('the hunt has its whole floor to itself, between the hub and the wasteland', () => {
   const [x, y, z] = HUNT_SPACE.origin
   for (const dx of [-6, 0, 6]) for (const dz of [-6, 0, 6]) assert.equal(spaceZone([x + dx, y + 1.6, z + dz]), 'finders-keepers')
+})
+
+test('the ward of Alien Midwife is a place of its own, clear of every other', () => {
+  const [x, y, z] = MIDWIFE_SPACE.origin
+  for (const dx of [-3, 0, 3]) for (const dz of [-3, 0, 3]) assert.equal(spaceZone([x + dx, y + 1.6, z + dz]), 'alien-midwife')
 })

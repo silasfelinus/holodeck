@@ -2,10 +2,10 @@
 // (docs/resonance-engine.md). They light and move what is there already, so they add no
 // drawing of their own. The rest of the twelve are Conductor resonance-worlds t-010.
 import { defineEffect } from '../resonance/effects.ts'
-import type { Palette } from '../resonance/color.ts'
+import { WORLD_PALETTES } from '../resonance/color.ts'
 
 /** Every note's own colour, gathered a little toward the blue of deep water. */
-export const ABYSS_PALETTE: Palette = { center: 205, pull: 0.42, saturation: 0.62, value: 1 }
+export const ABYSS_PALETTE = WORLD_PALETTES.abyssal
 const nothing = { draws: 0, triangles: 0, particles: 0 }
 
 export const DEEP_SWELL = defineEffect({

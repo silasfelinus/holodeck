@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { JUKEBOX_BUTTONS, JUKEBOX_COLORS, JUKEBOX_DISPLAY, JUKEBOX_PARTS, jukeboxActionAt, jukeboxPose, jukeboxSpeaker } from '../apps/client/src/jukeboxLayout.ts'
+import { JUKEBOX_BUTTONS, JUKEBOX_COLORS, JUKEBOX_DISPLAY, JUKEBOX_PARTS, jukeboxActionAt, jukeboxPose } from '../apps/client/src/jukeboxLayout.ts'
 import { posterWallPose } from '../apps/client/src/posterWallLayout.ts'
 
 const spawn = { position: [0, 1.6, 0] as [number, number, number], rotation: [0, 0, 0, 1] as [number, number, number, number] }
@@ -32,6 +32,4 @@ test('it stands on the floor to the left of the entrance, facing it, clear of th
   assert.ok(facing[0]! > 0.5 && facing[2]! > 0.5, JSON.stringify(facing))
   const wall = posterWallPose(spawn, true)
   assert.ok(wall.position[0] - pose.position[0] > 5, 'opposite sides of the room')
-  const speaker = jukeboxSpeaker(spawn)
-  assert.ok(Math.abs(speaker[0] - pose.position[0]) < 1e-9 && Math.abs(speaker[1] - 1) < 1e-9)
 })

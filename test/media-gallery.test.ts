@@ -111,6 +111,13 @@ test('the catalog serves galleries in stretches, with covers, neighbours and the
     assert.ok(second.type === 'item')
     const around = await catalog.neighbours('1', 'music', second.item.id)
     assert.equal(around.ids.length, 3); assert.equal(around.ids[1], second.item.id)
+    // The music queue gets their names with them.
+    assert.deepEqual(around.tracks, around.ids.map((id, at) => ({ id, name: ['01 one.mp3', '02 two.mp3', '10 ten.mp3'][at] })))
+    // A track with a cover beside it shows that one; without any it asks for the one inside, and there is none.
+    assert.equal(await catalog.pictureOf('1', 'music', second.item.id), (album.art as { id: string }).id)
+    const loose = top.tiles[1]!
+    assert.ok(loose.type === 'item')
+    await assert.rejects(catalog.readRange('1', 'music', await catalog.pictureOf('1', 'music', loose.item.id)), /unavailable/i)
     assert.equal((await catalog.cover('1', 'music')).count, 4)
     await assert.rejects(catalog.gallery('2', 'music'), /unavailable/i)
     await assert.rejects(catalog.gallery('1', 'music', { folderId: 'f'.repeat(64) }), /unavailable/i)

@@ -40,7 +40,7 @@ beyond 20 m, plain shapes of the same size stand in.
 
 | Piece | Does now |
 | --- | --- |
-| Seashell console, middle of the hall | Opens the player that Holodeck has. Its own face and knobs wait for the music player (t-003, t-005) |
+| Seashell console, middle of the hall | Opens the [music player](music-player.md): its panel on the page, the library in a headset. Its own knobs and cover wait for the shared console (t-005) |
 | Giant clam | Opens on its pearl, and shuts |
 | Conch | Calls; the pillar of A answers |
 | Singing coral | Five tubes, a pentatonic run. Each lights the pillar of its note |

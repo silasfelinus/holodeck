@@ -15,6 +15,8 @@ export const BEAT_OFFSET_LIMIT = 250
 /** With nothing new in the music for this long, the scenery moves on by itself. */
 export const LONGEST_SECTION_MS = 48000
 const SHORTEST_SECTION_MS = 9000
+/** Pieces whose look is remembered while the page is open. */
+const REMEMBERED = 64
 /** What a full passage usually measures, so that a quiet opening is known for one. */
 const LOUD_MUSIC = -22
 /** Below this there is nothing to measure, in decibels. */
@@ -65,8 +67,10 @@ export type Resonance = {
   chroma: Float32Array
   /** The twelve notes over the last few seconds: the harmony. The same array every frame. */
   harmony: Float32Array
-  /** The twelve notes over the whole piece so far, adding up to 1: its own look. The same array every frame. */
+  /** The twelve notes over the whole piece so far, adding up to 1: its own look. A piece heard before goes on from there. The same array every frame. */
   signature: Float32Array
+  /** How settled that is, 0 to 1: about ten seconds of clear notes make it half sure, and thirty nearly so. */
+  signatureSure: number
   /** The leading note now, and of the harmony; 0 is C. */
   note: number | null
   home: number | null
@@ -224,7 +228,10 @@ export class ResonanceEngine {
   private readonly chroma = new Float32Array(PITCHES)
   private readonly shown = new Float32Array(PITCHES)
   private readonly harmony = new Float32Array(PITCHES)
+  /** Seconds of each note, and in all, over the piece so far. */
   private readonly signature = new Float32Array(PITCHES)
+  /** The same for pieces heard since the page opened, so one played again opens in its own colours. Never stored or sent. */
+  private readonly pieces = new Map<string, Float32Array>()
   private readonly octaves = new Float32Array(OCTAVES)
   private reading: { chroma: Float32Array; clarity: number } | null = null
   private noteSure = 0
@@ -235,10 +242,18 @@ export class ResonanceEngine {
   private position = 0
   private above = false
 
-  /** Forget the piece, keep listening: its tuning, look, loudness range and sections. */
-  private newPiece() {
+  /** Another piece: its own tuning, look, loudness range and sections. */
+  private newPiece(next: string | undefined) {
+    const last = this.piece
+    if (last && this.signature.some(v => v > 0)) {
+      this.pieces.delete(last); this.pieces.set(last, this.signature.slice())
+      if (this.pieces.size > REMEMBERED) this.pieces.delete(this.pieces.keys().next().value!)
+    }
+    this.piece = next
     this.pitch.retune(); this.lead.reset()
-    this.signature.fill(0); this.harmony.fill(0)
+    const known = next ? this.pieces.get(next) : undefined
+    if (known) this.signature.set(known); else this.signature.fill(0)
+    this.harmony.fill(0)
     this.beats = new BeatFinder(); this.shape = new ShapeFinder()
     this.ceiling = LOUD_MUSIC; this.floor = 0; this.loud = -100; this.build = 0
     this.section = 0; this.sectionAge = 0; this.waiting = 0
@@ -251,7 +266,7 @@ export class ResonanceEngine {
     this.lastNow = now
     const offset = clamp(Number.isFinite(input.offsetMs) ? input.offsetMs! : 0, -BEAT_OFFSET_LIMIT, BEAT_OFFSET_LIMIT)
     if (Number.isFinite(input.position)) this.position = Math.max(0, input.position)
-    if (input.quick && input.piece !== this.piece) { this.piece = input.piece; this.newPiece() }
+    if (input.quick && input.piece !== this.piece) this.newPiece(input.piece)
     for (const key of ['low', 'mid', 'high'] as const) this.hits[key] *= Math.exp(-delta / (key === 'low' ? 150 : key === 'mid' ? 110 : 80))
     if (input.quick) this.listen(input.quick, input.careful ?? null, input.sampleRate, now, delta, offset, events)
     else this.rest(now, delta, events)
@@ -395,7 +410,7 @@ export class ResonanceEngine {
       beat, beatPhase: phase, beatCount: beats.count, bpm: beats.period === null ? null : Math.round(600000 / beats.period) / 10, beatSure: this.beatSure * a,
       hitLow: hits.low * a, hitMid: hits.mid * a, hitHigh: hits.high * a,
       energy: this.energy * a, intensity: big * (0.55 + 0.45 * unit(this.busy / 6)) * a, build: smooth(this.build) * a, surge: this.surge * a,
-      chroma: this.shown, harmony: this.harmony, signature: this.total,
+      chroma: this.shown, harmony: this.harmony, signature: this.total, signatureSure: 1 - Math.exp(-sum / 14),
       note: this.lead.pitch, home: this.noteSure > 0.05 ? strongest(this.harmony) : null, noteSure: this.noteSure * a,
       octaves: this.octaves, height: this.height,
       section: this.section, sectionAge: this.sectionAge / 1000, position: this.position, events,
@@ -407,6 +422,6 @@ export class ResonanceEngine {
 export const SILENCE: Resonance = {
   active: 0, calm: 1, sub: 0, bass: 0, mid: 0, treble: 0, low: 0, beat: 0, beatPhase: 0, beatCount: 0, bpm: null, beatSure: 0,
   hitLow: 0, hitMid: 0, hitHigh: 0, energy: 0, intensity: 0, build: 0, surge: 0,
-  chroma: new Float32Array(PITCHES), harmony: new Float32Array(PITCHES), signature: new Float32Array(PITCHES), note: null, home: null, noteSure: 0,
+  chroma: new Float32Array(PITCHES), harmony: new Float32Array(PITCHES), signature: new Float32Array(PITCHES), signatureSure: 0, note: null, home: null, noteSure: 0,
   octaves: new Float32Array(OCTAVES), height: 0.5, section: 0, sectionAge: 0, position: 0, events: [],
 }
