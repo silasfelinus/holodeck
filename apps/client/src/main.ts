@@ -4,6 +4,7 @@ import type { ToyHand } from './toyBox'
 import { MeshWorld } from './toyWorlds'
 import { WalkingCamera } from './walkingCamera'
 import { blink, floorUnder, lookByTouch } from './flatCamera'
+import { lockDesktopLook } from './desktopLook'
 import { HERE, placeGroups } from './placesList'
 import { createPlacesPanel } from './placesPanel'
 import { createSidePanels } from './sidePanels'
@@ -1825,8 +1826,13 @@ export async function start(onFirstFrame: () => void) {
   const visit = ({ 'finders-keepers': 'haystack', 'what-the-duck': 'ducks' } as Record<string, HuntId | undefined>)[new URLSearchParams(location.search).get('visit') ?? '']
   if (!sharedMode && visit) throughDoor(visit)
   canvas.addEventListener('pointerdown', () => canvas.focus())
+  const updateDesktopLook = lockDesktopLook(canvas, button =>
+    !immersive && !cubeArena.active && !wiz.inPlay && !games.inPlay && scene.activeCamera === camera &&
+    camera.inputs.attachedToElement && (button !== 0 || !toys.armed),
+  )
   let renderedFrames = 0, opened = false
   engine.runRenderLoop(() => {
+    updateDesktopLook()
     const frameStarted = performance.now()
     galleryRoom.meter.begin()
     steam.tick()
