@@ -651,7 +651,7 @@ try {
   console.log('PASS Slime City opens from the hall and stands without its files')
   await goTo(page, 'infinite-gallery')
   await page.waitForFunction(() => document.querySelector('#world')?.dataset.zone === 'infinite-gallery', undefined, { timeout: 10000 })
-  await page.waitForFunction(() => document.querySelector('#world')?.dataset.galleryBoard === 'drawn' && !!document.querySelector('#world')?.dataset.galleryNextPoint, undefined, { timeout: 10000 })
+  await page.waitForFunction(() => document.querySelector('#world')?.dataset.galleryPlaced === '36', undefined, { timeout: 10000 })
   assert.equal(await canvas.getAttribute('data-gallery-screens'), '36')
   assert.equal(await canvas.getAttribute('data-gallery-placed'), '36')
   assert.equal(await canvas.getAttribute('data-gallery-unplaced'), '0')
@@ -663,6 +663,7 @@ try {
   assert.equal(await canvas.getAttribute('data-gallery-board-at'), 'away')
   await page.setViewportSize({ width: 1900, height: 560 })
   await tablet(page, true)
+  await page.waitForFunction(() => document.querySelector('#world')?.dataset.galleryBoard === 'drawn' && !!document.querySelector('#world')?.dataset.galleryNextPoint, undefined, { timeout: 10000 })
   assert.notEqual(await canvas.getAttribute('data-gallery-board-at'), 'away')
   assert.equal(await canvas.getAttribute('data-xr-tablet-page'), 'gallery-tablet')
   // The drawing viewport can change when the tablet is restored. Let the
@@ -1628,31 +1629,42 @@ try {
   console.log('PASS virtual PC desktop: admin starts it, pictures decode onto the screen, click and keys reach the PC, viewer sees it only while shared')
   // The jukebox stands to the left of the entrance: turn to it, open music on
   // the wall from its display, play a track from the wall, stop it at the jukebox.
-  await xrPage.locator('#reset').click()
-  const jukePoint = async (spot, turn) => {
-    // Cabinet hit coordinates are sampled on the render loop, at most every
-    // 200ms. Wait for new, stable projections after yaw, not an arbitrary delay.
+  const resetJukeView = async () => {
+    const before = Number(await xrPage.locator('#world').getAttribute('data-reset-count') ?? 0)
+    await xrPage.locator('#reset').click()
+    await xrPage.waitForFunction(before => Number(document.querySelector('#world').dataset.resetCount) > before, before)
+  }
+  const jukePoint = async spot => {
+    // Start from the authored pose each time. The reset is queued on the render
+    // loop; do not turn before the frame that consumes it.
+    await resetJukeView()
+    const control = xrPage.locator('[data-turn="-1"]')
+    await control.scrollIntoViewIfNeeded()
+    // Sample projections after the button's actual click. A changed pixel
+    // is not proof of yaw when a resize also shifts the old projection.
     await xrPage.evaluate(spot => {
       const canvas = document.querySelector('#world')
       const probe = window.__jukeProbe
       const projection = () => JSON.parse(canvas.dataset.jukebox ?? 'null')?.[spot] || ''
-      probe.observer?.disconnect()
       probe.before = projection()
       probe.recent = []
-      probe.observer = new MutationObserver(() => {
-        probe.recent.push(projection())
-        if (probe.recent.length > 8) probe.recent.shift()
-      })
-      probe.observer.observe(canvas, { attributes: true, attributeFilter: ['data-jukebox'] })
+      const begin = () => {
+        probe.observer = new MutationObserver(() => {
+          probe.recent.push(projection())
+          if (probe.recent.length > 8) probe.recent.shift()
+        })
+        probe.observer.observe(canvas, { attributes: true, attributeFilter: ['data-jukebox'] })
+      }
+      const turn = document.querySelector('[data-turn="-1"]')
+      turn.addEventListener('click', begin, { capture: true, once: true })
+      probe.listeners.push([turn, 'click', begin])
     }, spot)
-    await xrPage.locator(`[data-turn="${turn}"]`).click()
-    // An offscreen target is allowed on the return-to-hall turn.
-    await xrPage.waitForFunction(turn => {
-      const { before, recent } = window.__jukeProbe
+    await control.click()
+    await xrPage.waitForFunction(() => {
+      const { recent } = window.__jukeProbe
       const current = recent.at(-1)
-      return recent.length >= 2 && current !== before &&
-        current === recent.at(-2) && (turn === 1 || !!current)
-    }, turn)
+      return recent.length >= 2 && !!current && current === recent.at(-2)
+    })
   }
   const jukeClick = async (spot, action, verify) => {
     const responses = []
@@ -1676,7 +1688,7 @@ try {
         on(document, type, e => note([type, e.clientX, e.clientY, e.target?.tagName, e.target?.id]))
     })
     try {
-      await jukePoint(spot, -1)
+      await jukePoint(spot)
       await xrPage.locator('#world').scrollIntoViewIfNeeded()
       const target = await xrPage.evaluate(spot => {
         const canvas = document.querySelector('#world')
@@ -1692,7 +1704,7 @@ try {
       if (shots && spot === 'browse') await xrPage.screenshot({ path: join(shots, 'jukebox.png') })
       await xrPage.mouse.click(target.clientX, target.clientY)
       await verify()
-      await jukePoint(spot, 1)
+      await resetJukeView()
     } catch (cause) {
       const state = await xrPage.evaluate(() => {
         const canvas = document.querySelector('#world')
@@ -1728,8 +1740,29 @@ try {
     const wall = JSON.parse(document.querySelector('#world')?.dataset.posterWall ?? 'null')
     return wall?.library === 'Music' && wall.tiles[0] === 'silence'
   }))
-  await xrPage.waitForFunction(() => JSON.parse(document.querySelector('#world')?.dataset.posterWall ?? 'null')?.tile0)
-  await wallClick('tile0')
+  // Browse can move the poster wall, and the reset has just turned the camera.
+  // A stale projected tile can hit the floor (Tap to go) instead of the wall.
+  const musicTile = await xrPage.evaluate(() => new Promise((resolve, reject) => {
+    const canvas = document.querySelector('#world')
+    let last, stable = 0
+    const observer = new MutationObserver(() => {
+      const wall = JSON.parse(canvas.dataset.posterWall ?? 'null')
+      const point = wall?.library === 'Music' && wall.tiles[0] === 'silence' ? wall.tile0 : ''
+      stable = point && point === last ? stable + 1 : 0
+      last = point
+      if (stable < 2) return
+      clearTimeout(timeout)
+      observer.disconnect()
+      resolve(point)
+    })
+    const timeout = setTimeout(() => {
+      observer.disconnect()
+      reject(new Error('The first Music tile never settled in the room view'))
+    }, 10000)
+    observer.observe(canvas, { attributes: true, attributeFilter: ['data-poster-wall'] })
+  }))
+  const [musicX, musicY] = musicTile.split(',').map(Number)
+  await xrPage.locator('#world').click({ position: { x: musicX, y: musicY } })
   try {
     // Polled on a timer, not on animation frames: the fixture track is two seconds long.
     await xrPage.waitForFunction(() => { const j = JSON.parse(document.querySelector('#world')?.dataset.jukebox ?? 'null')

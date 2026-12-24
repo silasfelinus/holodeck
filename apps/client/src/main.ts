@@ -1004,6 +1004,8 @@ export async function start(onFirstFrame: () => void) {
     else if (id === 'slime-city') { slimeRoom.prepare(); standAt(slimeCityPoint([0, 1.65, 1.2]), slimeCityPoint([0, 1.5, 6])) }
     else if (id === 'space-couch') standAt(couchPoint([0, 1.65, COUCH_ENTRY_DEPTH]), couchPoint([0, 1.4, COUCH_ENTRY_DEPTH + 4]))
     else if (id === 'zuzu-wasteland') goWasteland()
+    // Leaving the gallery leads back to the city or the hall, whichever they came from.
+    else if (id === 'infinite-gallery') goGallery()
     else if (place?.door.kind === 'room') enterRoom(place)
     else if (place) { if (from !== 'superfamous') goCity(); wanted = id }
     canvas.dataset.wentTo = id
@@ -1313,6 +1315,7 @@ export async function start(onFirstFrame: () => void) {
     showTablet(shown)
   })
   showTablet(storage()?.getItem('holodeck-tablet') !== 'away')
+  if (tabletOut()) sidePanels.begin()
   wardrobe.open() // Load the saved palette, without opening a dialog or writing it back.
   connection.skyStatus = message => skyPanel.status(message)
   connection.onDesktopShare = notice => desktop.setNotice(notice)

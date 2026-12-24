@@ -9,14 +9,17 @@ import type { Door, Hall, MuseumPlan, Place, Room, Vec3 } from './museum.ts'
 import { stretches } from './museumHang.ts'
 import { Shape as Sheet, bench, daylight, hoopSculpture, mix, pier, planter, rgb, ringPendant, ringSeat, spot, stripLight, tint as toned, twistSculpture } from './kit.ts'
 import type { KitMesh, Rgb } from './kit.ts'
+import { SCULPTURES, anyModels, model, standModel } from './models.ts'
 
 export type MuseumMesh = KitMesh
 /**
  * solid: walls, stairs, ramp and column. floor: what the Floor switch turns to
  * clear glass. glass: balustrades. mural: painted walls, sharing one picture of
- * MURALS rows. steps: the slopes a teleport may land on, never drawn.
+ * MURALS rows. steps: the slopes a teleport may land on, never drawn. pieces:
+ * the tree and the sculptures once any of them is a generated model, apart from
+ * solid so that a pointer is never tried against their many small triangles.
  */
-export type MuseumGeometry = Record<'solid' | 'floor' | 'glass' | 'mural' | 'steps', MuseumMesh>
+export type MuseumGeometry = Record<'solid' | 'floor' | 'glass' | 'mural' | 'steps' | 'pieces', MuseumMesh>
 /** Paintings stacked in the shared mural picture. */
 export const MURALS = 4
 const WHITE = rgb('#f6f3ee'), PLASTER = rgb('#ebe6df'), LIGHT: Rgb = [1, 0.99, 0.95], WOOD = rgb('#c79a68'), DARK = rgb('#3a3b45'), METAL = rgb('#8b8f9b'), LEAF = rgb('#6aa05a'), BARK = rgb('#7a5a42')
@@ -74,6 +77,10 @@ const lamp = (solid: Sheet, x: number, z: number, halfX: number, halfZ: number, 
 /** Sculptures: rounded figures in the spirit of the owner's picture, a few soft shapes leaning together, or hoops, or a turning slab. */
 function statue(solid: Sheet, x: number, y: number, z: number, size: number, random: () => number, colors: readonly Rgb[]) {
   const kind = random(), three = [colors[0]!, colors[1 % colors.length]!, colors[2 % colors.length]!]
+  const made = SCULPTURES.flatMap(p => model(p) ?? []), which = Math.floor(kind * (made.length + 1))
+  // One in a few stays a hoop, so the halls keep some variety.
+  if (made.length && which < made.length) { solid.at([x, y, z], random() * 6, () => standModel(solid, made[which]!, size * 2.1, [mix(three[1]!, WHITE, 0.2), three[0]!, three[0]!], { reach: size * 1.05 })); return }
+  if (made.length) { solid.at([x, y, z], random() * 6, () => hoopSculpture(solid, 0, size * 1.25, three)); return }
   if (kind < 0.3) { solid.at([x, y, z], random() * 6, () => hoopSculpture(solid, 0, size * 1.25, three)); return }
   if (kind < 0.55) { solid.at([x, y, z], random() * 6, () => twistSculpture(solid, 0, size * 1.15, three)); return }
   const count = 3 + Math.floor(random() * 2)
@@ -87,7 +94,7 @@ function statue(solid: Sheet, x: number, y: number, z: number, size: number, ran
 }
 
 function buildHall(plan: MuseumPlan, hall: Hall): MuseumGeometry {
-  const solid = new Sheet(), floor = new Sheet(), glass = new Sheet(), mural = new Sheet(), steps = new Sheet()
+  const solid = new Sheet(), floor = new Sheet(), glass = new Sheet(), mural = new Sheet(), steps = new Sheet(), pieces = anyModels() ? new Sheet() : solid
   const { storeys, top } = plan, palette = PALETTES[hall.palette]!, accent = rgb(palette.accent), second = rgb(palette.second), deep = rgb(palette.deep)
   const F = HALL_HALF - WALL / 2, V = VOID_HALF, tint = mix(WHITE, accent, 0.25)
   const doors = plan.doors(hall), has = (axis: 'x' | 'z', sign: number, s: number) => doors.some(d => d.axis === axis && d.storey === s && Math.sign(d.position[axis === 'x' ? 0 : 2] - hall.centre[axis === 'x' ? 0 : 2]) === sign)
@@ -99,7 +106,12 @@ function buildHall(plan: MuseumPlan, hall: Hall): MuseumGeometry {
   // Piers at the corners of the opening carry the balconies up to the roof.
   for (const [x, z] of HALL_PIER.at) solid.at([x, 0, z], 0, () => pier(solid, HALL_PIER.half, top, STOREY, WHITE, accent, LIGHT))
   // Under the open corner, a tree with a seat round it; over the two corners without a giant picture, hoops of light.
-  solid.at([HALL_TREE[0], 0, HALL_TREE[1]], 0, () => { ringSeat(solid, 0.52, HALL_TREE[2], 0.45, mix(WOOD, WHITE, 0.15), DARK); planter(solid, 0.52, 4.3, WHITE, LEAF, BARK) })
+  solid.at([HALL_TREE[0], 0, HALL_TREE[1]], 0, () => { ringSeat(solid, 0.52, HALL_TREE[2], 0.45, mix(WOOD, WHITE, 0.15), DARK) })
+  const tree = model('gallery-hall-tree')
+  if (tree) {
+    solid.at([HALL_TREE[0], 0, HALL_TREE[1]], 0, () => { solid.tube(0, 0, 0, 0.55, 0.45, 0.52, WHITE, 16); solid.disc(0, 0, 0.5, 0.49, toned(BARK, 0.6), 16) })
+    pieces.at([HALL_TREE[0], 0.49, HALL_TREE[1]], 0, () => standModel(pieces, tree, 3.9, [BARK, BARK, LEAF], { reach: 2.1, foot: 0.44 }))
+  } else pieces.at([HALL_TREE[0], 0, HALL_TREE[1]], 0, () => planter(pieces, 0.52, 4.3, WHITE, LEAF, BARK))
   for (const w of [-1, 1]) for (const [k, r] of [[1.6, 0.85], [2.6, 0.6], [3.5, 0.4]] as const) solid.at([w * 6.6, top - k, -w * 6.6], 0, () => ringPendant(solid, r, k - 0.02, METAL, LIGHT))
   for (let s = 0; s < storeys; s++) {
     const y = s * STOREY, tall = STOREY - (s === storeys - 1 ? 0 : SLAB)
@@ -203,7 +215,7 @@ function buildHall(plan: MuseumPlan, hall: Hall): MuseumGeometry {
   HALL_STATUES.forEach(([x, z, r], i) => {
     solid.tube(x, z, 0, 0.4, r, r, i ? deep : second); solid.disc(x, z, 0.4, r, mix(i ? deep : second, WHITE, 0.25))
     const first = Math.floor(random() * others.length)
-    statue(solid, x, 0.4, z, r * 0.9, random, [accent, others[first]!, second])
+    statue(pieces, x, 0.4, z, r * 0.9, random, [accent, others[first]!, second])
   })
   for (const s of stretches(plan, hall)) if (s.mural) {
     const [x, y, z] = [s.centre[0] - hall.centre[0], s.centre[1], s.centre[2] - hall.centre[2]], half = s.length / 2 + 0.1, rx = Math.cos(s.yaw), rz = -Math.sin(s.yaw), back = 0.055
@@ -212,11 +224,11 @@ function buildHall(plan: MuseumPlan, hall: Hall): MuseumGeometry {
     const n: Vec3 = [-Math.sin(s.yaw), 0, -Math.cos(s.yaw)], bright = Math.min(1, shade(n) + 0.12), c: Rgb = [bright, bright, bright]
     mural.quad([at(-half, 0.35), at(half, 0.35), at(half, 4.5), at(-half, 4.5)], n, c, 1, [[u0, v0], [1 - u0, v0], [1 - u0, v1], [u0, v1]])
   }
-  return { solid: solid.mesh, floor: floor.mesh, glass: glass.mesh, mural: mural.mesh, steps: steps.mesh }
+  return { solid: solid.mesh, floor: floor.mesh, glass: glass.mesh, mural: mural.mesh, steps: steps.mesh, pieces: pieces === solid ? new Sheet().mesh : pieces.mesh }
 }
 
 function buildRoom(plan: MuseumPlan, room: Room): MuseumGeometry {
-  const solid = new Sheet(), floor = new Sheet(), palette = PALETTES[room.palette]!, accent = rgb(palette.accent), second = rgb(palette.second), deep = rgb(palette.deep)
+  const solid = new Sheet(), floor = new Sheet(), pieces = anyModels() ? new Sheet() : solid, palette = PALETTES[room.palette]!, accent = rgb(palette.accent), second = rgb(palette.second), deep = rgb(palette.deep)
   const h = museumHash(plan.plan, 'paint', room.key), tall = STOREY - SLAB, U = ROOM.length / 2, W = ROOM.half
   // Built with u along z, then turned for a wing that runs along x.
   const turn = room.axis === 'x'
@@ -258,10 +270,10 @@ function buildRoom(plan: MuseumPlan, room: Room): MuseumGeometry {
     const [x, z] = at(b.u, b.v)
     if (b.height < 0.8) { solid.at([x, 0, z], (b.halfU > b.halfV) === turn ? 0 : Math.PI / 2, () => bench(solid, Math.max(b.halfU, b.halfV), Math.min(b.halfU, b.halfV), b.height, mix(accent, WHITE, 0.12), mix(WOOD, DARK, 0.35))); continue }
     block(b, b.height, WHITE)
-    { statue(solid, x, b.height, z, 0.42, random, [accent, deep, second]) }
+    statue(pieces, x, b.height, z, 0.42, random, [accent, deep, second])
   }
   const none = (): MuseumMesh => ({ positions: [], colors: [], uvs: [], indices: [] })
-  return { solid: solid.mesh, floor: floor.mesh, glass: none(), mural: none(), steps: none() }
+  return { solid: solid.mesh, floor: floor.mesh, glass: none(), mural: none(), steps: none(), pieces: pieces === solid ? none() : pieces.mesh }
 }
 
 export function buildPlace(plan: MuseumPlan, place: Place): MuseumGeometry { return place.kind === 'hall' ? buildHall(plan, place) : buildRoom(plan, place) }

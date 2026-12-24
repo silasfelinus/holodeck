@@ -11,7 +11,7 @@ export function createSidePanels() {
   const show = (panel: HTMLDetailsElement, open: boolean) => {
     if (open) for (const other of panels) if (other !== panel) other.open = false
     panel.open = open
-    if (open) panel.scrollIntoView({ block: 'start' })
+    if (open) panel.scrollIntoView({ block: 'nearest' })
   }
   let newest = 0
   for (const panel of panels) panel.addEventListener('toggle', () => {
@@ -32,6 +32,8 @@ export function createSidePanels() {
   document.addEventListener('pointerdown', event => { if (menu.open && !menu.contains(event.target as Node)) menu.open = false })
   document.addEventListener('keydown', event => { if (event.key === 'Escape' && menu.open) { menu.open = false; menu.querySelector('summary')?.focus() } })
   return {
+    /** Where there is room beside the picture, the places to go stand open under the tablet from the start. */
+    begin() { if (!matchMedia(NARROW).matches && !panels.some(panel => panel.open)) (document.getElementById('places-panel') as HTMLDetailsElement).open = true },
     /** After a jump: on a narrow screen the list makes way for the picture. */
     makeWay() { if (matchMedia(NARROW).matches) for (const panel of panels) panel.open = false },
   }
