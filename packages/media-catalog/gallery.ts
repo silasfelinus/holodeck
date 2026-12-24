@@ -60,6 +60,26 @@ const plain = (text: string) => text.replace(/[._]+/g, ' ').replace(/\s+/g, ' ')
 export function comicName(comic: ComicMetadata) {
   return comic.series + (comic.issue === undefined ? '' : (comic.form === 'volume' ? ' · Volume ' : ' #') + comic.issue)
 }
+/**
+ * What a comic's file name says: "Kind Tales (2020) Volume 01 Issue 003 (digital).cbz"
+ * is Kind Tales, volume 1, issue 3, 2020.
+ */
+export function readComicName(fileName: string): { series: string; volume?: number; issue?: number; title?: string; year: string } {
+  const stem = plain(fileName.replace(/\.[a-z0-9]{2,5}$/i, ''))
+  const year = /\((?:[^()]*\D)?((?:19|20)\d{2})(?:\D[^()]*)?\)/.exec(stem)?.[1] ?? ''
+  const bare = stem.replace(/\s*[([][^()[\]]*[)\]]/g, ' ').replace(/\s+/g, ' ').trim()
+  const issue = /^(.*?)[\s-]*(?:\b(?:vol(?:ume)?|v)\.?\s*(\d+))?[\s-]*(?:\bissue\s*#?|#|\s)(\d+(?:\.\d+)?)(?:\s*of\s*\d+)?(?:\s*-\s*(.+))?$/i.exec(bare)
+  const volume = /^(.*?)[\s-]*\b(?:vol(?:ume)?|v)\.?\s*(\d+)$/i.exec(bare)
+  if (volume?.[1]) return { series: volume[1], volume: Number(volume[2]), year }
+  if (issue?.[1] && !/^(?:19|20)\d{2}$/.test(issue[3]!)) return { series: issue[1], ...(issue[2] && { volume: Number(issue[2]) }), issue: Number(issue[3]), ...(issue[4] && { title: issue[4] }), year }
+  return { series: bare || stem || fileName, year }
+}
+/** Where a comic goes in its series, when anything says so. */
+export function comicOrder(item: Pick<GalleryItem, 'name' | 'comic'>) {
+  if (item.comic) return item.comic.order
+  const { issue, volume } = readComicName(item.name)
+  return issue ?? volume
+}
 // Issues sort by their place in the series, so #½ and #1.5 stand where they belong.
 const comicPlace = (comic: ComicMetadata) => comic.series + ' #' + ((comic.order ?? 0) + 1000).toFixed(3).padStart(12, '0')
 const FORMAT_ORDER = ['.glb', '.gltf', '.fbx', '.obj', '.stl']

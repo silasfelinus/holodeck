@@ -81,7 +81,7 @@ test('a page turned here is in YACReader, and a page turned there is here', asyn
   await places.save(1, TWO, { page: 25, count: 26 })
   assert.deepEqual([server.of('12').current_page, server.of('12').read], [24, true])
   const list = await places.list(1, [ONE, TWO, OTHER, EDITED])
-  assert.deepEqual(list.reading.map(row => [row.comic.item.id, row.place.page]), [[id(1), 8]])
+  assert.deepEqual(list.reading.map(row => [row.comic.item.id, row.place?.page]), [[id(1), 8]])
   assert.deepEqual([...list.read].sort(), [id(2), id(4)], 'read here, and read there under a file that has changed since')
   assert.ok(server.state.calls.filter(call => !call.startsWith('GET ')).every(call => /^POST \/v2\/library\/3\/comic\/1[12]\/update$/.test(call)), 'nothing else is changed')
 })
@@ -98,7 +98,7 @@ test('while YACReader is away the place is kept here, and the newer one wins aft
   await places.save(1, ONE, { page: 4, count: 20 })
   server.state.up = false; clock.now = 5_000_000
   assert.equal((await places.save(1, ONE, { page: 6, count: 20 })).synced, false)
-  assert.deepEqual([(await places.view(1, ONE)).place?.page, (await places.list(1, [ONE])).reading[0]?.place.page], [6, 6])
+  assert.deepEqual([(await places.view(1, ONE)).place?.page, (await places.list(1, [ONE])).reading[0]?.place?.page], [6, 6])
   server.state.up = true; server.state.now = 5_001
   assert.deepEqual(await places.view(1, ONE).then(view => [view.place?.page, view.synced]), [6, true])
   assert.equal(server.of('11').current_page, 7, 'it went out once it could')
@@ -106,9 +106,10 @@ test('while YACReader is away the place is kept here, and the newer one wins aft
   await places.save(1, ONE, { page: 2, count: 20 })
   server.state.up = true; server.of('11').current_page = 15; server.of('11').last_time_opened = 6_000
   assert.equal((await places.view(1, ONE)).place?.page, 14, 'read further there since')
-  // Marked as unread there: gone here too.
+  // Marked as unread there: Holodeck still remembers.
   Object.assign(server.of('11'), { current_page: 1, has_been_opened: false, last_time_opened: undefined })
-  assert.equal((await places.view(1, ONE)).place, undefined)
+  assert.equal((await places.view(1, ONE)).place?.page, 14)
+  assert.equal((await places.list(1, [ONE])).reading[0]?.place?.page, 14)
 })
 
 test('a comic YACReader has twice, or not at all, stays with Holodeck', async t => {
@@ -117,7 +118,112 @@ test('a comic YACReader has twice, or not at all, stays with Holodeck', async t 
   assert.deepEqual(await reader.find({ name: 'kind tales 002: home.CBR', bytes: 2000 }), { library: 3, comic: '12' })
   assert.deepEqual(await places.save(1, OTHER, { page: 1, count: 9 }).then(view => [view.sync, view.synced]), ['holodeck', true])
   assert.equal((await places.view(1, OTHER)).place?.page, 1)
-  assert.deepEqual((await places.list(1, [OTHER])).reading.map(row => row.place.page), [1])
+  assert.deepEqual((await places.list(1, [OTHER])).reading.map(row => row.place?.page), [1])
+})
+
+/** Issues of one series, as the catalog lists them. */
+const SERIES = 'a'.repeat(64), issue = (n: number, more: { id?: number; volume?: string } = {}) => ({ libraryId: 'comics', volume: more.volume ?? SERIES, item: { id: id(100 + (more.id ?? n)), name: 'Kind Tales ' + String(n).padStart(3, '0') + '.cbz', bytes: n } })
+const shape = (list: Awaited<ReturnType<ComicPlaces['list']>>) => list.reading.map(row => [row.comic.item.name, row.place?.page, !!row.next, !!row.fresh])
+
+test('a series shows once: the issue in hand, then the next one, and a later one when it arrives', async t => {
+  const { places, clock, create } = await keep(t), shelf = [issue(10), issue(2), issue(1)]
+  await places.save(1, issue(1), { page: 3, count: 20 })
+  assert.deepEqual(shape(await places.list(1, shelf)), [['Kind Tales 001.cbz', 3, false, false]])
+  assert.deepEqual((await places.list(1, shelf)).reading[0]!.later.map(row => row.item.name), ['Kind Tales 002.cbz', 'Kind Tales 010.cbz'], 'in the order of the series')
+  clock.now += 1000
+  await places.save(1, issue(1), { page: 19, count: 20 })
+  assert.deepEqual(shape(await places.list(1, shelf)), [['Kind Tales 002.cbz', undefined, true, false]])
+  // Something else read since stands before it, until a new issue comes.
+  for (const n of [2, 10]) { clock.now += 1000; await places.save(1, issue(n), { page: 19, count: 20 }) }
+  clock.now += 1000
+  await places.save(1, ONE, { page: 1, count: 9 })
+  assert.deepEqual(shape(await places.list(1, [...shelf, ONE])), [[ONE.item.name, 1, false, false]], 'caught up')
+  clock.now += 1_000_000
+  const again = create(), more = [...shelf, ONE, issue(11), issue(12)]
+  assert.deepEqual(shape(await again.list(1, more)), [['Kind Tales 011.cbz', undefined, true, true], [ONE.item.name, 1, false, false]])
+  clock.now += 1000
+  assert.deepEqual(shape(await again.list(1, more))[0], ['Kind Tales 011.cbz', undefined, true, true], 'new until it is opened')
+  await again.save(1, issue(11), { page: 0, count: 20 })
+  assert.deepEqual(shape(await again.list(1, more))[0], ['Kind Tales 011.cbz', 0, false, false])
+  assert.deepEqual((await again.list(2, more)).reading, [])
+})
+
+test('a series taken off the list stays off, new issues included, until it is put back or read again', async t => {
+  const { places, clock, create } = await keep(t), shelf = [issue(1), issue(2), ONE]
+  await places.save(1, ONE, { page: 1, count: 9 })
+  await places.save(1, issue(1), { page: 19, count: 20 })
+  clock.now += 1000
+  await places.shelve(1, SERIES, false)
+  const off = await create().list(1, [...shelf, issue(3)])
+  assert.deepEqual([shape(off).map(row => row[0]), off.hidden.map(row => [row.volume, row.comic.item.name])], [[ONE.item.name], [[SERIES, 'Kind Tales 001.cbz']]])
+  assert.deepEqual(off.read, [id(101)], 'what was read stays read')
+  await places.shelve(1, SERIES, true)
+  const back = await places.list(1, shelf)
+  assert.deepEqual([shape(back).map(row => row[0]).sort(), back.hidden], [[ONE.item.name, 'Kind Tales 002.cbz'].sort(), []])
+  await places.shelve(1, SERIES, false)
+  clock.now += 1000
+  await places.save(1, issue(2), { page: 1, count: 20 })
+  assert.equal(shape(await places.list(1, shelf))[0]![0], 'Kind Tales 002.cbz')
+  await assert.rejects(places.shelve(1, '../x', false))
+})
+
+test('a place outlives the file it was read in', async t => {
+  const { places } = await keep(t), upgraded = issue(4, { id: 44 })
+  await places.save(1, issue(4), { page: 7, count: 20 })
+  assert.equal((await places.view(1, upgraded)).place?.page, 7)
+  assert.deepEqual(shape(await places.list(1, [upgraded, issue(5)])), [['Kind Tales 004.cbz', 7, false, false]])
+  await places.save(1, issue(4), { page: 19, count: 20 })
+  assert.deepEqual(shape(await places.list(1, [issue(3), issue(5)])), [['Kind Tales 005.cbz', undefined, true, false]], 'even when no file of it is left')
+})
+
+test('a YACReader that hangs costs a moment and no place', async t => {
+  const server = yac(), { places } = await keep(t, { ...server, fetch: (() => new Promise(() => {})) as unknown as typeof fetch })
+  const from = Date.now()
+  assert.equal((await places.save(1, ONE, { page: 4, count: 20 })).place?.page, 4)
+  assert.deepEqual((await places.list(1, [ONE])).reading.map(row => row.place?.page), [4])
+  assert.ok(Date.now() - from < 6000)
+})
+
+test('on the page a finished issue gives way to the next, and a series can be taken off and put back', async () => {
+  const sent: [string, unknown][] = [], row = (n: number) => ({ id: id(n), name: 'Kind Tales ' + n + '.cbz' })
+  let refuse = false
+  const progress = new ComicProgress(async (path, json) => {
+    if (json) { sent.push([path, json]); if (refuse) throw Error('busy'); return {} }
+    return { reading: [{ libraryId: 'comics', volume: SERIES, item: row(1), place: { page: 3, count: 10, read: false }, later: [row(2), { id: 'x' }, row(3)] }, { libraryId: 'comics', item: row(9), next: true, fresh: true }, { libraryId: 'comics', item: row(8) }],
+      hidden: [{ volume: 'b'.repeat(64), libraryId: 'comics', item: row(7) }, { volume: 'x', libraryId: 'comics', item: row(7) }], read: [id(2)] } }, () => {})
+  await progress.refresh(false)
+  assert.deepEqual(progress.reading.map(row => [row.item.name, !!row.next, !!row.fresh]), [['Kind Tales 1.cbz', false, false], ['Kind Tales 9.cbz', true, true]])
+  progress.turned('comics', id(1), 9, 10)
+  assert.deepEqual(progress.reading[0], { libraryId: 'comics', volume: SERIES, item: { ...row(3), comic: undefined }, place: undefined, next: true, fresh: false, later: [] }, 'the second was read before')
+  refuse = true
+  assert.equal(await progress.show(SERIES, false), false)
+  assert.equal(progress.reading.length, 2)
+  refuse = false; sent.length = 0
+  progress.turned('comics', id(9), 2, 10)
+  assert.equal(await progress.show(SERIES, false), true)
+  assert.deepEqual(sent.map(([path]) => path), ['/media/comics/comics/' + id(9) + '/place', '/media/comics/volumes/' + SERIES], 'the last page goes first')
+  assert.deepEqual([progress.reading.length, progress.hidden.map(row => row.volume)], [1, [SERIES, 'b'.repeat(64)]])
+  await progress.show(SERIES, true)
+  assert.equal(progress.hidden.length, 1)
+})
+
+test('a comic opened from its shelf is on Reading now without asking twice', async () => {
+  let kept: unknown, lists = 0, changed = 0
+  const progress = new ComicProgress(async (path, json) => {
+    if (json) { kept = json; return {} }
+    lists++
+    return { reading: kept ? [{ libraryId: 'comics', volume: SERIES, item: { id: id(1), name: 'Kind Tales 1.cbz' }, place: { ...kept as object, read: false } }] : [], hidden: [], read: [] }
+  }, () => { changed++ })
+  await progress.refresh(false)
+  assert.deepEqual([progress.reading.length, lists, changed], [0, 1, 1])
+  progress.turned('comics', id(1), 0, 10)
+  await progress.flush()
+  await new Promise(done => setTimeout(done, 5))
+  assert.deepEqual([progress.reading[0]?.place?.page, lists, changed], [0, 2, 2])
+  progress.turned('comics', id(1), 1, 10)
+  await progress.flush()
+  await new Promise(done => setTimeout(done, 5))
+  assert.equal(lists, 2, 'turning on in it asks nothing')
 })
 
 test('the reader sends the page it rests on, and never the opening page of a comic it knows nothing about', async () => {
@@ -201,5 +307,16 @@ test('the routes answer only for comics this person may open, mature ones when a
   await assert.rejects(ask('kid', '/media/comics/comics/' + all[0]!.item.id + '/place'))
   await assert.rejects(ask('kid', '/media/comics/comics/' + all[0]!.item.id + '/place', { page: 1, count: 9 }))
   await assert.rejects(ask('silas', '/media/comics/comics/' + 'f'.repeat(64) + '/place'))
-  for (const url of ['/media/comics/', '/media/comics?mature=0', '/media/comics/comics/x/place']) assert.equal(isComicPlaceRequest(url), false)
+  // A series goes off its reader's list by its own number, and only one they can open.
+  const [{ volume }] = (await ask('silas', '/media/comics')).reading, take = '/media/comics/volumes/' + volume
+  await ask('silas', take, { shown: false })
+  const without = await ask('silas', '/media/comics')
+  assert.deepEqual([without.reading, without.hidden.map((row: any) => [row.volume, row.item.name])], [[], [[volume, 'comics 1.cbz']]])
+  await ask('silas', take, { shown: true })
+  assert.equal((await ask('silas', '/media/comics')).reading.length, 1)
+  await assert.rejects(ask('kid', take, { shown: false }))
+  await assert.rejects(ask('silas', '/media/comics/volumes/' + 'e'.repeat(64), { shown: false }))
+  await assert.rejects(ask('silas', take, { shown: 'no' }), /Invalid page/)
+  assert.equal(await ask('silas', take), undefined, 'only a change')
+  for (const url of ['/media/comics/volumes/x', '/media/comics/', '/media/comics?mature=0', '/media/comics/comics/x/place']) assert.equal(isComicPlaceRequest(url), false)
 })

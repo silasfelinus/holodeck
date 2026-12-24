@@ -1522,6 +1522,22 @@ try {
   assert.equal(await xrPage.locator('#media-browser-prev').isDisabled(), true)
   if (shots) { await xrPage.waitForTimeout(400); await xrPage.screenshot({ path: join(shots, 'comic-page.png') }) }
   await xrPage.waitForFunction(() => document.querySelector('#world')?.dataset.comicReady === 'after')
+  // Reading now: the series is on it, comes off it, and goes back.
+  await xrPage.locator('#media-browser-open').click()
+  await xrPage.locator('.media-browser__tab', { hasText: 'Reading' }).click()
+  const readingTile = xrPage.locator('.media-recent', { hasText: 'Kind Tales #1' })
+  await readingTile.waitFor()
+  assert.match(await readingTile.textContent(), /Page 1 of 2/)
+  await readingTile.hover()
+  await xrPage.getByRole('button', { name: 'Take Kind Tales off Reading now' }).click()
+  await readingTile.waitFor({ state: 'detached' })
+  await xrPage.locator('.media-tile', { hasText: 'Taken off' }).click()
+  await xrPage.locator('.media-tile', { hasText: 'Put back' }).click()
+  await readingTile.waitFor()
+  await readingTile.locator('.media-tile').click()
+  await comicPage('1/2')
+  console.log('PASS a series comes off Reading now, goes back, and opens where it was left')
+  await xrPage.waitForFunction(() => document.querySelector('#world')?.dataset.comicReady === 'after')
   const stage = await xrPage.locator('#world').boundingBox()
   await xrPage.locator('#world').click({ position: { x: stage.width / 2 + 40, y: stage.height / 2 } })
   await comicPage('2/2')
@@ -1536,6 +1552,8 @@ try {
   console.log('PASS a comic opens from its cover, stands in front of the reader and turns page by page')
   // Its last page was reached, so it is marked as read, by the room service and not this browser alone.
   await xrPage.locator('#media-browser-open').click()
+  // Its series has no other issue, so it is off Reading now; the shelf shows the mark.
+  await xrPage.locator('.media-browser__tab', { hasText: 'Comics' }).click()
   await xrPage.locator('.media-tile--comic .media-tile__read').waitFor()
   // The mark shows as soon as the page is turned; the room service writes it down a moment later.
   let comicPlaces, keepsRead = false

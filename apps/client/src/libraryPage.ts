@@ -189,7 +189,7 @@ export class LibraryPage {
     const cell = node('div', 'media-recent')
     const remove = node('button', 'media-recent__remove', '×')
     remove.type = 'button'
-    remove.setAttribute('aria-label', 'Remove ' + row.label + ' from Recent')
+    remove.setAttribute('aria-label', row.removeLabel ?? 'Remove ' + row.label + ' from Recent')
     remove.addEventListener('click', () => row.remove?.())
     cell.append(tile, remove)
     return cell
