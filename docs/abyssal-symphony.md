@@ -4,6 +4,7 @@ Owner design 2026-12-24: "An underwater sanctuary filled with bioluminescent cor
 manta rays, luminous plankton and submerged ruins", to be "enjoyable even when you're sitting still and
 listening to an album". It is the first of the Resonance Worlds and the pattern for the others. This is its
 opening: the place, what lives there, how one gets about and the way in. It is alive with no music.
+How it answers music, all sixteen ways, is in [its own guide](abyssal-music.md).
 
 ## Getting in
 
@@ -60,16 +61,19 @@ stops when music plays.
 
 ## What it may cost
 
-`BUDGET` in `packages/abyssal/detail.ts`, for a Quest 2 with everything in view: 90 draws, 290,000 triangles, 1,100
+`BUDGET` in `packages/abyssal/detail.ts`, for a Quest 2 with everything in view: 90 draws, 290,000 triangles, 2,300
 drifting specks. No live lights, shadows, reflections or screen passes; one small texture made in the page and one
 1,024 px picture for each piece. `DetailKeeper` takes specks, shafts, fish and outer growth away in four steps when
 frames come late and gives them back once there has been room for a while. The fixed foveation that WizBattle uses is on here too.
 
-Widest view measured in a software renderer: 65 draws, 284,000 triangles. **Not measured on a physical headset.**
+Widest view measured in a software renderer: 66 draws, 284,000 triangles, and 2,520 more since the plankton grew thicker. **Not measured on a physical headset.**
 
 ## Evidence
 
 `test/abyssal.test.ts`: the way in both ways, that everything can be walked or swum to and nobody leaves the water,
 that seats and arrival are clear, the clearance of what swims, the budget, the detail steps, the effects in silence
-and in sound, and the reader of the models. `apps/client/tests/abyssal.mjs` goes in, up, down, out and in on the page
+and in sound, and the reader of the models. `test/abyssal-hears.test.ts` gives each part of the music to the sea by itself and looks that only its own
+answer comes, plays it an original piece in all three presets, and checks reduced flashing, the figures' room and the loops.
+A film of 73 seconds, drawn in software in all three presets, had more than three flashes a second in half a percent of the picture at most
+(WCAG 2.2 allows them in a quarter of the middle of the view). `apps/client/tests/abyssal.mjs` goes in, up, down, out and in on the page
 and in an emulated Quest.

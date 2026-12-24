@@ -1,7 +1,7 @@
 // The sanctuary's shapes, made in code: ruins, corals, and everything that swims. Each is
 // one mesh of plain numbers. A vertex has a colour, whose fourth number is how much it
 // glows, and two numbers of its own that the shaders read: for stone, which of the twelve
-// notes lights it (-1 for none) and how much the open water reaches it; for what grows or
+// notes lights it (-1 for none) and whether light can wake in its seams (0 for sand); for what grows or
 // swims, how far it moves and where in its movement it is.
 import { cross, seeded, smooth, unit } from '../space-couch/sculpt.ts'
 import { ARCH, FLOOR, GATE, LINTELS, ORGAN, PILLARS, STEPS, TEMPLE, ground, noise, slope } from './plan.ts'
@@ -116,7 +116,7 @@ export function seaFloor(sides = 112): Shape {
       // Sand where it lies flat, rock where it does not, and the gardens' own carpet between.
       const sand = 0.86 + 0.24 * noise(x * 0.3, z * 0.3), rock = smooth(0.1, 0.34, steep + 0.12 * (noise(x * 0.5, z * 0.5) - 0.5)), green = smooth(0.42, 0.7, noise(x * 0.11 + 30, z * 0.11)) * smooth(15, 22, r) * 0.55 * (1 - rock)
       const tone = [0, 1, 2].map(c => ([0.62, 0.66, 0.6][c]! * (1 - green) + [0.16, 0.46, 0.4][c]! * green) * sand * (1 - rock) + [0.2, 0.3, 0.38][c]! * (0.7 + 0.5 * noise(x * 0.8, z * 0.8 + y * 0.4)) * rock)
-      s.positions.push(x, y, z); s.normals.push(...n); s.colors.push(tone[0]!, tone[1]!, tone[2]!, 0); s.own.push(-1, 1)
+      s.positions.push(x, y, z); s.normals.push(...n); s.colors.push(tone[0]!, tone[1]!, tone[2]!, 0); s.own.push(-1, 0)
     }
     if (i) for (let k = 0; k < sides; k++) { const w = sides + 1, a = (i - 1) * w + k; if (i > 1) s.indices.push(a, a + w, a + 1); s.indices.push(a + 1, a + w, a + w + 1) }
   })
