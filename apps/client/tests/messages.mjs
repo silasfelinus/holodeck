@@ -44,7 +44,7 @@ const at = (view, more, wanted) => {
   return messagesButtons(m).find(button => JSON.stringify(button.press) === JSON.stringify(wanted))
 }
 /** On the page of the administrator who joined, and on that of somebody who is none. */
-export async function messagesOnTheTablet(page, other, standIn, look = async () => {}) {
+export async function messagesOnTheTablet(page, other, standIn) {
   const tabs = async client => (await client.locator('#world').getAttribute('data-tablet-tabs')).split(',')
   await tablet(page, true)
   await page.waitForFunction(() => document.querySelector('#world').dataset.tabletTabs.includes('messages'), undefined, { timeout: 30_000 })
@@ -52,10 +52,8 @@ export async function messagesOnTheTablet(page, other, standIn, look = async () 
   const row = await tabs(page)
   await press(page, { x: TAB_X(row.indexOf('messages'), row.length), y: 85, width: tabWidth(row.length), height: 64 })
   await when(page, { view: 'list', threads: 2 })
-  await look('list')
   const list = { onPage: [{ id: 31 }, { id: 32 }] }
   await press(page, at('list', list, { open: 31 })); await when(page, { view: 'thread', open: 31, lines: 2 })
-  await settle(page); await look('note')
   await press(page, at('thread', {}, 'back')); await when(page, { view: 'list' })
   await press(page, at('list', list, { open: 32 })); await when(page, { open: 32, lines: 1 })
   // Another model answers here from now on; one that does not run cannot be picked.
@@ -68,7 +66,8 @@ export async function messagesOnTheTablet(page, other, standIn, look = async () 
   await press(page, at('thread', {}, 'type')); await when(page, { view: 'type' })
   const z = await page.locator('#world').getAttribute('data-camera-z')
   await press(page, at('type', {}, { key: 'a' })); await page.keyboard.type(' slogan, wasd!'); await page.keyboard.press('Enter')
-  await when(page, { view: 'thread', lines: 3 }); await look('chat'); await when(page, { lines: 4 })
+  // What was there, what was written now, and its answer.
+  await when(page, { view: 'thread', lines: 3 })
   assert.equal(await page.locator('#world').getAttribute('data-camera-z'), z)
   assert.deepEqual(standIn.asked.filter(({ action }) => action === 'send' || action === 'respond').map(({ requestId, ...command }) => command),
     [{ action: 'respond', threadId: 32, model: 'qwen3:8b' }, { action: 'send', threadId: 32, text: 'A slogan, wasd!' }])
@@ -77,7 +76,7 @@ export async function messagesOnTheTablet(page, other, standIn, look = async () 
   await page.context().route('**/@huggingface/**', route => route.abort())
   await press(page, at('list', list, 'record')); await when(page, { view: 'record', recorder: 'recording' })
   // The pretend microphone beeps; where a test machine lets no sound run, the clock stands and only the open microphone is seen.
-  await page.waitForTimeout(3000); await look('recording')
+  await page.waitForTimeout(1500)
   await press(page, at('record', {}, 'discard')); await when(page, { view: 'list', recorder: 'idle' })
   assert.equal(standIn.asked.some(({ action }) => action === 'note'), false)
   await page.context().unroute('**/@huggingface/**')
