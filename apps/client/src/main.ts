@@ -131,6 +131,7 @@ import { GalleryTablet } from './galleryTablet'
 import { SuperfamousCity } from './superfamousCity'
 import type { CityHand } from './superfamousCity'
 import type { PowerId } from './powersTablet'
+import { cityWebInput } from './cityWebInput'
 import { PowerButtons, forTouch } from './powerButtons'
 import { FindersKeepers, ROOMS } from './huntRoom'
 import { HuntDoor } from './huntDoor'
@@ -219,7 +220,7 @@ export async function start(onFirstFrame: () => void) {
   camera.keysLeft.push(65)
   camera.keysRight.push(68)
   camera.attachControl(canvas, true)
-  lookByTouch(camera, canvas, speed => { heldMove = speed })
+  const reserveWebButton = lookByTouch(camera, canvas, speed => { heldMove = speed })
   scene.activeCamera = camera
 
   const ambient = new HemisphericLight('ambient', new Vector3(0, 1, 0), scene)
@@ -568,6 +569,7 @@ export async function start(onFirstFrame: () => void) {
   let zone: SpaceZone = 'hub'
   canvas.dataset.zone = zone
   function applyEnvironment() {
+    reserveWebButton(zone === 'superfamous')
     effects.enter(worldAt(zone))
     // The joined room's sky shows inside the Media Room and eases to the hub's
     // sky at the doorway (t-105); the flat colours below show when the sky is off.
@@ -1040,10 +1042,13 @@ export async function start(onFirstFrame: () => void) {
   camera.onAfterCheckInputsObservable.add(() => { if (!immersive && scene.activeCamera === camera && !cubeArena.active && zone === 'alien-midwife' && camera.position.z > MIDWIFE_SPACE.south) { stopWalking(); ward.holdEyes(camera) } })
   // On the page the camera's own small step becomes flight: the arrow and letter keys, plus these.
   const cityKeys = new Set<string>(), cityBefore = Vector3.Zero(), AHEAD_ON_PAGE = Vector3.Forward()
+  const walkKeys = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowLeft', 'ArrowDown', 'ArrowRight']
   const CITY_KEYS = ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6', 'Digit7', 'Digit8', 'Digit9', 'Digit0', 'Minus', 'Equal', 'Backslash']
-  let cityLine = false
+  const cityWebHeld = cityWebInput(canvas, () =>
+    zone === 'superfamous' && !immersive && !cubeArena.active &&
+    scene.activeCamera === camera && camera.inputs.attachedToElement && !games.inPlay,
+  )
   const powerButtons = new PowerButtons(element('power-move'), element('power-big'), cityKeys, () => !immersive && zone === 'superfamous' && city.isBuilt ? city.buttons : null, () => { city.bigPower(); canvas.focus() })
-  canvas.addEventListener('contextmenu', event => { if (zone === 'superfamous') event.preventDefault() })
   canvas.addEventListener('keydown', event => {
     if (!event.repeat && !immersive && toys.key(event.code)) return
     cityKeys.add(event.code)
@@ -1068,8 +1073,16 @@ export async function start(onFirstFrame: () => void) {
   /** The ladder between the city's alley and Slime City. */
   const ladder = new ManholeRide()
   camera.onAfterCheckInputsObservable.add(() => {
-    if (!ladder.riding && !immersive && scene.activeCamera === camera && !cubeArena.active && city.isInside && camera.position.x > CITY_SPACE.west)
+    const cityLine = cityWebHeld()
+    if (!ladder.riding && !immersive && scene.activeCamera === camera && !cubeArena.active && city.isInside && camera.position.x > CITY_SPACE.west) {
+      if (!heldMove && !walkKeys.some(key => cityKeys.has(key))) {
+        camera.position.x = cityBefore.x
+        camera.position.z = cityBefore.z
+        camera.cameraDirection.set(0, 0, 0)
+        camera.movement.resetPanVelocity()
+      }
       city.desktop(camera.position, cityBefore, camera.getDirection(AHEAD_ON_PAGE), { up: cityKeys.has('Space') || cityKeys.has('KeyE'), down: cityKeys.has('KeyC') || cityKeys.has('KeyQ'), fast: cityKeys.has('ShiftLeft') || cityKeys.has('ShiftRight'), line: cityKeys.has('KeyF') || cityLine }, engine.getDeltaTime() / 1000)
+    }
     cityBefore.copyFrom(camera.position)
   })
   // Going to a place from the page's Places list or the tablet's Places tab, and the page's tap on the ground (owner direction 2026-12-23).
@@ -1393,7 +1406,8 @@ export async function start(onFirstFrame: () => void) {
   }, connection.companions)
   // Both sisters stand in the hall for everyone. Who can be talked to or
   // dressed is Kind Robots' list: Sabrina only for mature-allowed accounts.
-  const companionFigures = new CompanionFigures(scene, (slug, kind) => { canvas.dataset[slug + 'Figure'] = kind })
+  const figureListeners: ((slug: string) => void)[] = []
+  const companionFigures = new CompanionFigures(scene, (slug, kind) => { canvas.dataset[slug + 'Figure'] = kind }, slug => { for (const listener of figureListeners) listener(slug) })
   mountSistersDance(resonance.rack, companionFigures, canvas)
   // Talking with the sisters from inside the room: the card beside them, or
   // a trigger pull on either sister. Speech becomes words on this headset.
@@ -1417,7 +1431,12 @@ export async function start(onFirstFrame: () => void) {
   }
   connection.companions.listen(showCompanions)
   showCompanions()
-  wireAvatarWardrobe(wardrobe)
+  wireAvatarWardrobe(wardrobe, {
+    portrait: (...sitting) => companionFigures.portrait(...sitting),
+    listen: listener => { figureListeners.push(listener as (slug: string) => void) },
+  })
+  // A makeover shows on her in the hall while you choose; only a save is remembered.
+  wardrobe.listen(() => companionFigures.tryOn(wardrobe.trying()))
   toolkit.connectWardrobe(wardrobe)
   const dressingMirror = createHubWardrobeMirror(scene, wardrobe)
   // The tablet beside the picture is the one the headset holds; this button puts away the tablet and nothing else.
@@ -1629,10 +1648,8 @@ export async function start(onFirstFrame: () => void) {
   for (const over of ['pointerup', 'pointercancel', 'blur'] as const) window.addEventListener(over, () => { toys.firing = false })
   // Stone and ice work for as long as the page's button is held.
   scene.onPointerObservable.add(info => {
-    if (toyClick) return
-    const second = (info.event as PointerEvent).button === 2
-    if (second) cityLine = info.type === PointerEventTypes.POINTERDOWN && zone === 'superfamous'
-    else if (info.type === PointerEventTypes.POINTERUP) city.release()
+    if (toyClick || (info.event as PointerEvent).button !== 0) return
+    if (info.type === PointerEventTypes.POINTERUP) city.release()
     else if (!immersive && !cubeArena.active && zone === 'superfamous') { const hit = scene.pick(scene.pointerX, scene.pointerY), ray = scene.createPickingRay(scene.pointerX, scene.pointerY, null, scene.activeCamera); if (!games.owns(hit?.pickedMesh) && !huntAim(ray)) city.press(ray, hit) }
   }, PointerEventTypes.POINTERDOWN | PointerEventTypes.POINTERUP)
   // A click there may be at nothing at all: the sky is where most fire goes.

@@ -64,6 +64,8 @@ export class WizFx {
   readonly walls: Sheet
   readonly flashes = new Array<number>(FLASHES * 4).fill(0)
   readonly tones = new Array<number>(FLASHES * 4).fill(0)
+  /** The same flashes where they are when the arena is a model on a table. */
+  readonly away = new Array<number>(FLASHES * 4).fill(0)
   private readonly lit: { at: Vec3; tone: Rgb; reach: number; until: number; life: number }[] = []
   private readonly bits: Bit[] = []
   private readonly words: DynamicTexture
@@ -169,6 +171,9 @@ export class WizFx {
   glow(at: Vec3, tone: Rgb, size: number, life: number) { this.bit('glow', at, { tone, size, life }) }
   puff(at: Vec3, tone: Rgb, size: number, life: number, way: Vec3 = [0, 0.8, 0]) { this.bit('smoke', at, { tone, size, grows: size, life, way, drag: 2 }) }
 
+  shift(out: (at: Vec3) => Vec3, scale: number) { const { flashes, away } = this; for (let i = 0; i < FLASHES * 4; i += 4) { const [x, y, z] = out([flashes[i]!, flashes[i + 1]!, flashes[i + 2]!]); away[i] = x; away[i + 1] = y; away[i + 2] = z; away[i + 3] = flashes[i + 3]! * scale } }
+  /** Nothing is drawn further than this from there; 0 is everything, everywhere. */
+  rim(x: number, z: number, reach: number) { for (const { material } of [this.air, this.walls]) material.setVector3('rim', new Vector3(x, z, reach)) }
   /** Where the eyes are and which way they look, for how much of the view everything covers. */
   look(at: Vec3, way: Vec3) { this.eyes = { at, way } }
   /** Roughly how much of the view a square covers: 1 is all of it. */

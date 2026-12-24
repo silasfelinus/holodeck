@@ -24,7 +24,7 @@ export function twoFingerWalk(from: number, now: number): number {
  */
 export function lookByTouch(camera: UniversalCamera, canvas: HTMLCanvasElement, walk: (speed: number) => void) {
   camera.inputs.removeByType('FreeCameraTouchInput')
-  const mouse = camera.inputs.attached.mouse as unknown as { touchEnabled: boolean; angularSensibility: number }
+  const mouse = camera.inputs.attached.mouse as unknown as { touchEnabled: boolean; angularSensibility: number; buttons: number[] }
   mouse.touchEnabled = true
   const look = mouse.angularSensibility, fingers = new Map<number, number>()
   let from: number | null = null
@@ -46,6 +46,7 @@ export function lookByTouch(camera: UniversalCamera, canvas: HTMLCanvasElement, 
     if (from !== null) walk(twoFingerWalk(from, height()))
   })
   for (const name of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) canvas.addEventListener(name, lift)
+  return (reserveRightButton: boolean) => { mouse.buttons = reserveRightButton ? [0, 1] : [0, 1, 2] }
 }
 
 /** The spot on a floor that a ray meets before anything else, moved clear of walls; null when it meets none near enough. */
