@@ -65,14 +65,16 @@ predicted, so pulses land on the beat rather than just after it.
 What pulses:
 
 - **Sky**: pattern speed, colour, cloud and ray lighting and bloom follow the
-  bands and beats. The harmony colours it: the psychedelic skies turn towards the
-  colour of the note the music leans on, and the calm ones take a tint of it. Each
+  bands and beats. The song colours it: a psychedelic sky starts from the song's main colour and
+  turns towards the mix of the chord sounding now. In the calm ones the chord lights the clouds or
+  the river of stars and the song's second colour lies in their shade, and each of the aurora's
+  three curtains takes one note of the chord. Each
   new section of the music and each drop (music suddenly much louder) moves the
   pattern further. When the sound stops, the sky eases back to its calm drift over
   a few seconds.
 - **Lights**: the room's ambient light swings with the same capped brightness, at half size.
 - **Glowing trim**: the hub's glow and doorway accents and the media station's frame.
-- **Floor ripples**: a thin ring spreads out across the floor from you on strong beats, in the colour of the leading note.
+- **Floor ripples**: a flower of light spreads out across the floor from you on strong beats: twelve petals, one a note, in the song's own shape, with the notes sounding now bright. See [colours](resonance-engine.md#colours-resonance-worlds-t-007).
 
 Where the shared media element already has its spatial Web Audio graph, the
 analyser hangs off that graph; otherwise it listens through `captureStream()`

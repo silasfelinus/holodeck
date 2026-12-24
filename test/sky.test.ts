@@ -163,6 +163,11 @@ test('the harmony colours the sky, and a section heard in the music changes it, 
   const red = skyFrame(resolved, 100, { ...drive, hue: 0 }), blue = skyFrame(resolved, 100, { ...drive, hue: 2 / 3 })
   assert.ok(red.tone[0] > red.tone[2] && blue.tone[2] > blue.tone[0] && red.tone[3] > 0.5)
   assert.equal(skyFrame(resolved, 100, { ...drive, tone: 0 }).tone[3], 0, 'no note, no tint')
+  // A song has a sky of its own under its chords, and its second colour and the chord's notes go along.
+  const song = (color: [number, number, number]) => skyFrame(resolved, 100, { ...drive, tone: 0.3, hue: 0.5, song: { colors: [color, [0, 1, 0], [0, 0, 1]], voices: [[1, 0, 0], [0, 1, 0], [0, 0, 1]], sure: 1 } })
+  assert.ok(Math.abs(way(song([1, 0, 0]).hue, song([0, 1, 0]).hue)) > 0.05, 'two songs, one chord, two skies')
+  assert.deepEqual([song([1, 0, 0]).song.slice(0, 3), song([1, 0, 0]).voices[2]], [[0, 1, 0], [0, 0, 1]])
+  assert.equal(skyFrame(resolved, 100, SILENT_DRIVE).song[3], 0, 'no song, none of it')
   // A new section starts from the look before it and has arrived a few seconds later.
   const at = (index: number, age: number) => skyFrame(resolved, 100, { ...drive, tone: 0, section: { index, age } }).morph
   assert.ok(Math.abs(at(3, 0) - at(2, 60)) < 1e-9)

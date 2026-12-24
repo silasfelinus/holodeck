@@ -9,7 +9,9 @@ nothing in a world listens to the music by itself, and there is no second analys
 | --- | --- |
 | What is playing, and reading its spectra | `apps/client/src/roomEars.ts` |
 | The engine: spectra in, signals out. Pure, tested in node | `packages/resonance/engine.ts`, with `spectrum.ts`, `tempo.ts`, `pitch.ts` |
-| Notes to colours, and world palettes | `packages/resonance/color.ts` |
+| Notes to colours, note shapes, and world palettes | `packages/resonance/color.ts` |
+| A world's colours in motion: the chord, its mix, and the song's own look | `packages/resonance/worldColor.ts` |
+| The song's flower, a flat ring of light | `packages/resonance/flower.ts` |
 | The flash limit | `packages/resonance/flash.ts` |
 | Declaring and running effects | `packages/resonance/effects.ts` |
 | Effects any room can use | `packages/resonance/roomEffects.ts` |
@@ -24,7 +26,7 @@ nothing in a world listens to the music by itself, and there is no second analys
 | Beat and tempo | `beat`, `beatPhase`, `beatCount`, `bpm`, `beatSure` | How the strikes of the last seven seconds repeat, 60 to 190 a minute; beats are then predicted |
 | Percussion | `hitLow`, `hitMid`, `hitHigh`, and an event for each | Sudden rises in three parts of the spectrum |
 | Pitch | `chroma` (the notes now), `harmony` (the last few seconds), `note`, `home`, `noteSure`, `octaves`, `height` | All twelve pitch classes from the spectrum's peaks, less the overtones of lower notes, tuned to the recording |
-| A song's own look | `signature` | The twelve notes over the piece so far |
+| A song's own look | `signature`, `signatureSure` | The twelve notes over the piece so far, and how settled that is; a piece heard before, while the page is open, goes on from where it was |
 | Intensity | `intensity`, `energy` | Loudness within this piece's own range, and how busy it is |
 | Crescendo | `build`, event `crescendo` | It keeps getting louder for nine seconds or more, and not in one step |
 | Drop | `surge`, event `drop` | Suddenly much louder than the last few seconds |
@@ -40,9 +42,46 @@ Two spectra are read: a quick one of 2,048 samples each frame for timing, and a 
 8,192 about twenty times a second, because close notes can only be told apart over a longer
 stretch of sound.
 
-**Colours.** `PITCH_HUES` gives each note its hue: the rainbow in semitone steps from C = red.
-Another chart replaces it there and nowhere else. A world's `Palette` gathers the hues round its
-own colour without ever changing their order.
+## Colours (resonance-worlds t-007)
+
+`PITCH_HUES` gives each note its hue: the rainbow in semitone steps from C = red. Another chart
+replaces it there and nowhere else.
+
+A world's `Palette` gathers those hues round its own colour without ever changing their order:
+`WORLD_PALETTES` holds `rainbow` (the rooms today), `abyssal`, `faerie`, `neon` and `theatre`. In
+every one of them any two notes stay at least 0.05 apart in OKLab, two to three times the least an
+eye tells apart, low, middle or high. Low notes are deep, high ones bright; `noteSize` makes their
+marks broad or fine.
+
+```ts
+const color = new WorldColor('abyssal')
+color.update(resonance.sound, deltaMs, profile.reacting)   // once a frame
+```
+
+| It gives | What it is | For |
+| --- | --- | --- |
+| `mix` | The chord as one light | Water, fog, large lights |
+| `voices` | Up to three notes of the chord, each with its `share`; a voice keeps its note while it sounds | Three groups of anything |
+| `notes`, `note(pitch)` | How strongly each of the twelve sounds, and its colour at this height | Things that belong to one note |
+| `look` | The song: three `colors` with their `shares`, twelve `petals`, and how `sure` it is | Anything that should stay the same all song long |
+
+With no music, everything rests in the world's own colour.
+
+**A song's look** is made of its twelve notes over the whole piece, so it takes shape in the first
+half minute and then hardly moves. It is the same each time the song is played. While the page is
+open the engine remembers the last 64 pieces, so a song heard again opens in its colours. That
+memory is never stored or sent.
+
+**Shapes say it too**, for anybody who cannot tell the colours apart. `noteShape` gives each note a
+place on a clock, C at the top and a semitone an hour, and a figure: two to seven round lobes from
+C to F, as many sharp points from F sharp to B. `songOutline` is the song's flower, twelve petals
+as long as its notes are common. The floor ripples in the rooms are that flower, C towards +z, with a wide
+bright petal for each note sounding.
+
+**No colour can flash.** `mix`, `voices` and `look` are `SteadyColor`s: each eases straight to a goal
+that may change once in 340 ms at most, and a flash takes two changes. So they may fill the view.
+One note's own level starts to rise three times a second at most. A test plays random notes, songs
+and heights as often as every frame and counts flashes the way WCAG 2.2 does, saturated red included.
 
 ## Declaring an effect
 
@@ -88,6 +127,10 @@ On the seven Triangle Hero songs, plainly synthesised, the tempo is right 90 to 
 five of them, 62% in the slow, free Spoonlight Sonata and almost never in The Long Rest, which
 is mostly silence. The estimator before it managed 88% in one song and 0 to 47% in the others.
 87 to 100% of its predicted beats fall within 75 ms of the written ones.
+
+`test/resonance-color.test.ts` plays fifteen pieces: the seven Triangle Hero songs and eight old
+tunes, among them pairs in the same key. Each played again, at a third of the volume, comes out less
+than half as far from itself as the two most alike pieces are from each other.
 
 Not measured: commercial recordings, and a physical Quest 2 or 3 (frame time, and the delay from
 sound to light).
