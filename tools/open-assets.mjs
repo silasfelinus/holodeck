@@ -408,8 +408,8 @@ export async function run(options, { request = fetch, log = console.log, invento
   }
   if (pending) {
     await addLibrary(options.media, config, raw, pending)
-    log('Added the 3D assets library to ' + join(options.media, 'media-config.json') + '. Restart the room service to load it:')
-    log('  pm2 restart holodeck-room')
+    log('Added the 3D assets library to ' + join(options.media, 'media-config.json') + '. Restart Holodeck to load it, with your usual line:')
+    log('  node tools/holodeck-up.mjs --media ' + options.media)
   }
   log('On the tablet: Library > All libraries > 3D assets, then the ' + Object.keys(results).map(id => SETS[id].label).join(' or ') + ' folder.')
   if (!ok) log('Some models could not be fetched; run the same command again to retry only those.')

@@ -8,6 +8,7 @@
 // gallery's home spot, y up.
 import { DREAM_EYE, FLIGHT_RADIUS, direction } from './dreamscape.ts'
 import type { GalleryEnvironment } from './screens.ts'
+import { model, whaleColor } from './models.ts'
 
 type Vec3 = [number, number, number]
 type Rgb = readonly [number, number, number]
@@ -307,20 +308,26 @@ function oceanic(): EnvironmentProp[] {
     }
   }
   // A whale going by, far enough off to be a slow blue shape first.
-  const whale = empty(), W = 15, along = (t: number): Vec3 => [(t - 0.5) * W, Math.sin(t * Math.PI) * 0.7 + 1.6 * Math.max(0, t - 0.72) ** 1.5 * 6, 0]
+  const whale = empty(), W = 15, made = model('gallery-whale'), along = (t: number): Vec3 => [(t - 0.5) * W, Math.sin(t * Math.PI) * 0.7 + 1.6 * Math.max(0, t - 0.72) ** 1.5 * 6, 0]
   const girth = (t: number) => 2.15 * Math.sin(Math.PI * Math.min(1, t * 1.02 + 0.04) ** 0.62) ** 0.85 + 0.12, around = 14, rows = 18, first = whale.positions.length / 3
-  for (let r = 0; r <= rows; r++) for (let s = 0; s <= around; s++) {
-    const t = r / rows, a = s / around * 2 * Math.PI, c = along(t), g = girth(t), n: Vec3 = [0, Math.sin(a), Math.cos(a)], belly = Math.max(0, -Math.sin(a) - 0.25)
-    vertex(whale, [c[0], c[1] + n[1] * g * 0.86, n[2] * g], n, mix([0.16, 0.34, 0.5], [0.72, 0.84, 0.9], Math.min(1, belly * 1.8) * (t < 0.62 ? 1 : Math.max(0, 1 - (t - 0.62) * 5))))
+  if (made) {
+    const at = (list: Float32Array, v: number, k: number): Vec3 => [list[v * 3]! * k, list[v * 3 + 1]! * k, list[v * 3 + 2]! * k]
+    for (let v = 0; v < made.part.length; v++) { const n = at(made.normals, v, 1); vertex(whale, at(made.positions, v, W * 1.12), n, whaleColor(made.positions[v * 3]!, n[1])) }
+    for (const i of made.indices) whale.indices.push(i)
+  } else {
+    for (let r = 0; r <= rows; r++) for (let s = 0; s <= around; s++) {
+      const t = r / rows, a = s / around * 2 * Math.PI, c = along(t), g = girth(t), n: Vec3 = [0, Math.sin(a), Math.cos(a)], belly = Math.max(0, -Math.sin(a) - 0.25)
+      vertex(whale, [c[0], c[1] + n[1] * g * 0.86, n[2] * g], n, mix([0.16, 0.34, 0.5], [0.72, 0.84, 0.9], Math.min(1, belly * 1.8) * (t < 0.62 ? 1 : Math.max(0, 1 - (t - 0.62) * 5))))
+    }
+    for (let r = 0; r < rows; r++) for (let s = 0; s < around; s++) { const a = first + r * (around + 1) + s, w = around + 1; whale.indices.push(a, a + 1, a + w, a + 1, a + w + 1, a + w) }
+    const fin = (points: Vec3[], color: Rgb) => { const b = whale.positions.length / 3; for (const p of points) vertex(whale, p, [0, 1, 0], color); for (let i = 1; i + 1 < points.length; i++) whale.indices.push(b, b + i, b + i + 1) }
+    const tail = along(1)
+    for (const z of [-1, 1]) {
+      fin([[tail[0] - 0.7, tail[1], 0], [tail[0] + 0.5, tail[1] + 0.35, z * 1.2], [tail[0] + 2.1, tail[1] + 0.75, z * 3.1], [tail[0] + 1.35, tail[1] + 0.45, z * 1.3], [tail[0] + 0.9, tail[1] + 0.2, 0]], [0.2, 0.4, 0.56])
+      fin([[-3.9, -0.7, z * 1.7], [-3, -1.6, z * 3.4], [-0.9, -2.5, z * 5], [-1.5, -1.5, z * 3.1], [-2.3, -0.8, z * 1.8]], [0.22, 0.42, 0.58])
+    }
+    fin([[2.4, along(0.66)[1] + 1.1, 0], [3.7, along(0.72)[1] + 1.9, 0], [3.5, along(0.72)[1] + 0.9, 0]], [0.18, 0.36, 0.52])
   }
-  for (let r = 0; r < rows; r++) for (let s = 0; s < around; s++) { const a = first + r * (around + 1) + s, w = around + 1; whale.indices.push(a, a + 1, a + w, a + 1, a + w + 1, a + w) }
-  const fin = (points: Vec3[], color: Rgb) => { const b = whale.positions.length / 3; for (const p of points) vertex(whale, p, [0, 1, 0], color); for (let i = 1; i + 1 < points.length; i++) whale.indices.push(b, b + i, b + i + 1) }
-  const tail = along(1)
-  for (const z of [-1, 1]) {
-    fin([[tail[0] - 0.7, tail[1], 0], [tail[0] + 0.5, tail[1] + 0.35, z * 1.2], [tail[0] + 2.1, tail[1] + 0.75, z * 3.1], [tail[0] + 1.35, tail[1] + 0.45, z * 1.3], [tail[0] + 0.9, tail[1] + 0.2, 0]], [0.2, 0.4, 0.56])
-    fin([[-3.9, -0.7, z * 1.7], [-3, -1.6, z * 3.4], [-0.9, -2.5, z * 5], [-1.5, -1.5, z * 3.1], [-2.3, -0.8, z * 1.8]], [0.22, 0.42, 0.58])
-  }
-  fin([[2.4, along(0.66)[1] + 1.1, 0], [3.7, along(0.72)[1] + 1.9, 0], [3.5, along(0.72)[1] + 0.9, 0]], [0.18, 0.36, 0.52])
   // It swims the way it circles: turned so that its nose leads.
   const berth = place(72, 17, 74), swim = Math.atan2(berth[0], berth[2]), cw = Math.cos(swim), sw = Math.sin(swim)
   for (const list of [whale.positions, whale.normals]) for (let v = 0; v < list.length; v += 3) { const x = -list[v]!, z = -list[v + 2]!; list[v] = x * cw + z * sw; list[v + 2] = -x * sw + z * cw }

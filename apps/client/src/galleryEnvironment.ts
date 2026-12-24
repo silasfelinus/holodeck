@@ -41,6 +41,7 @@ export class GalleryEnvironmentView {
   #dome?: Mesh
   #panorama?: ProceduralTexture
   #materials: StandardMaterial[] = []
+  readonly #looks = new Map<PropMaterial, StandardMaterial>()
   #textures: DynamicTexture[] = []
   #seconds = 0
   #on = false
@@ -58,6 +59,14 @@ export class GalleryEnvironmentView {
   /** Graphics memory: the panorama and the round shapes the soft props are cut with. */
   get bytes() { return (this.#panorama ? PANORAMA.width * PANORAMA.height * 4 : 0) + this.#textures.length * 128 * 128 * 4 * 4 / 3 }
 
+  /** A generated model has arrived: make the props again, leaving the drawn sky alone. */
+  refresh() {
+    if (!this.#shown) return
+    for (const { mesh } of this.#props) mesh.dispose()
+    this.#props = []
+    this.#furnish(this.#shown)
+    this.#pose()
+  }
   show(environment: GalleryEnvironment) {
     const next = environment === 'void' ? null : environment
     if (next === this.#shown) return
@@ -90,7 +99,12 @@ export class GalleryEnvironmentView {
       this.#canvas.dataset.galleryPanorama = 'ready'
     })
     this.#dome = dome; this.#panorama = panorama
-    const looks = new Map<PropMaterial, StandardMaterial>()
+    this.#furnish(next)
+    this.#seconds = 0
+    this.#pose()
+  }
+  #furnish(next: BuiltEnvironment) {
+    const looks = this.#looks, scene = this.#scene
     for (const prop of joined(environmentProps(next))) {
       const mesh = new Mesh('gallery-prop-' + prop.name, scene)
       const data = new VertexData()
@@ -108,8 +122,6 @@ export class GalleryEnvironmentView {
       else if (prop.material === 'glow') mesh.alphaIndex = 2
       this.#props.push({ spec: prop, mesh })
     }
-    this.#seconds = 0
-    this.#pose()
   }
 
   #material(name: string) {
@@ -185,7 +197,7 @@ export class GalleryEnvironmentView {
     this.#panorama?.dispose(); this.#panorama = undefined
     for (const t of this.#textures) t.dispose()
     for (const m of this.#materials) m.dispose()
-    this.#textures = []; this.#materials = []
+    this.#textures = []; this.#materials = []; this.#looks.clear()
     this.#shown = null
   }
   dispose() { this.#clear(); this.#root.dispose() }

@@ -379,7 +379,8 @@ picks a set, `--max-mb 32` leaves out larger Eidoverse models, `--list` shows
 what would be fetched, and `--to <folder>` names the 3D assets folder directly.
 If the media setup has no 3D assets library yet (the folder did not exist when
 `media-provision` ran), the tool creates the folder beside `kindrobots\images`,
-adds the library for the same users, and asks for `pm2 restart holodeck-room`.
+adds the library for the same users, and asks for a restart with `holodeck-up` (never `pm2 restart` on Windows: pm2
+can lose the copy it has just started, and `holodeck-up` then refuses to touch it).
 
 On the tablet: Library, 3D assets, then the Eidoverse or Poly
 Haven folder. Pressing a model shows its picture and details, and **Place in
@@ -472,7 +473,7 @@ allow us to access an index of all mature content". It does. Once, on the PC
 that runs the room service:
 
 ```
-git pull; node tools/jellyfin-setup.mjs --media D:\holodeck-media; pm2 restart holodeck-room
+git pull; node tools/jellyfin-setup.mjs --media D:\holodeck-media; node tools/holodeck-up.mjs --media D:\holodeck-media
 ```
 
 The tool finds Jellyfin on the machine that has the shares, asks for an API key
@@ -502,7 +503,7 @@ Owner request 2026-12-23: "can we actually get synced with plex playtimes?
 Watchlist? Categories?" (t-137). Once, on the PC that runs the room service:
 
 ```
-git pull; node tools/plex-setup.mjs --media D:\holodeck-media; pm2 restart holodeck-room
+git pull; node tools/plex-setup.mjs --media D:\holodeck-media; node tools/holodeck-up.mjs --media D:\holodeck-media
 ```
 
 The tool shows a four-character code to type at plex.tv/link while signed in to

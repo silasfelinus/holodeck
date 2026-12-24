@@ -2,6 +2,7 @@ import { Color3, StandardMaterial, Vector3 } from '@babylonjs/core'
 import type { AbstractMesh, Scene } from '@babylonjs/core'
 import { LoadAssetContainerAsync } from '@babylonjs/core/Loading/sceneLoader'
 import '@babylonjs/loaders/glTF/2.0'
+import { pieceOf } from '../../../packages/gallery-core/models.ts'
 
 // The first generated Kind Robots prop in a Holodeck room (roadmap t-085).
 // Kind Robots publishes approved, public meshes at /api/art/meshes; the local
@@ -26,6 +27,8 @@ function validFile(bytes: unknown, sha256: unknown) {
 
 export interface CatalogPropEntry {
   id: number
+  /** What it was asked for as, when Kind Robots knows. */
+  key: string | null
   title: string
   bytes: number
   sha256: string
@@ -33,9 +36,10 @@ export interface CatalogPropEntry {
   runtimeTriangles: number | null
 }
 
-export function pickCatalogProp(value: unknown): CatalogPropEntry | null {
-  const data = (value as { data?: unknown } | null)?.data
-  if (!Array.isArray(data)) return null
+/** Every approved entry this page can load, in the catalog's own order. */
+export function catalogEntries(value: unknown): CatalogPropEntry[] {
+  const data = (value as { data?: unknown } | null)?.data, entries: CatalogPropEntry[] = []
+  if (!Array.isArray(data)) return entries
   for (const raw of data) {
     const entry = raw as Partial<CatalogPropEntry> | null
     if (
@@ -58,31 +62,48 @@ export function pickCatalogProp(value: unknown): CatalogPropEntry | null {
         (runtime.triangles as number) > 0 &&
         (runtime.triangles as number) <= RUNTIME_TRIANGLE_BUDGET
       ) {
-        return {
+        entries.push({
           id: entry.id as number,
+          key: typeof entry.key === 'string' ? entry.key : null,
           title: entry.title,
           bytes: runtime.bytes as number,
           sha256: runtime.sha256 as string,
           url: base + '/runtime',
           runtimeTriangles: runtime.triangles as number,
-        }
+        })
+        continue
       }
-      return {
+      entries.push({
         id: entry.id as number,
+        key: typeof entry.key === 'string' ? entry.key : null,
         title: entry.title,
         bytes: entry.bytes as number,
         sha256: entry.sha256 as string,
         url: base + '/model',
         runtimeTriangles: null,
-      }
+      })
     }
   }
-  return null
+  return entries
+}
+
+/** The hub's piece: the newest approved one that was not made for the Infinite Gallery. */
+export function pickCatalogProp(value: unknown): CatalogPropEntry | null {
+  return catalogEntries(value).find((entry) => !pieceOf(entry)) ?? null
 }
 
 async function sha256Hex(bytes: ArrayBuffer) {
   const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))
   return Array.from(digest, (b) => b.toString(16).padStart(2, '0')).join('')
+}
+
+/** The file itself, or null when it is not byte for byte what was approved. */
+export async function catalogBytes(entry: CatalogPropEntry, fetcher: typeof fetch = fetch): Promise<Uint8Array | null> {
+  const response = await fetcher(entry.url, { credentials: 'omit' })
+  if (!response.ok) return null
+  const bytes = await response.arrayBuffer()
+  if (bytes.byteLength !== entry.bytes) return null
+  return (await sha256Hex(bytes)) === entry.sha256 ? new Uint8Array(bytes) : null
 }
 
 export interface PlacedCatalogProp {
@@ -100,14 +121,10 @@ export async function placeCatalogProp(
     if (!list.ok) return null
     const entry = pickCatalogProp(await list.json())
     if (!entry) return null
-    const response = await fetcher(entry.url, { credentials: 'omit' })
-    if (!response.ok) return null
-    const bytes = await response.arrayBuffer()
-    if (bytes.byteLength !== entry.bytes) return null
-    if ((await sha256Hex(bytes)) !== entry.sha256) return null
-    if (scene.isDisposed) return null
+    const bytes = await catalogBytes(entry, fetcher)
+    if (!bytes || scene.isDisposed) return null
 
-    const container = await LoadAssetContainerAsync(new Uint8Array(bytes), scene, {
+    const container = await LoadAssetContainerAsync(bytes, scene, {
       pluginExtension: '.glb',
       name: 'catalog-prop-' + entry.id + '.glb',
     })

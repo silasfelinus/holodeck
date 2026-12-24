@@ -118,6 +118,21 @@ export class MuseumView {
     for (const b of this.#built.values()) b.floor.material = on ? this.#floor : this.#clear
   }
 
+  /** A generated model has arrived: the places already up get it too, without taking down what hangs in them. */
+  refresh() {
+    for (const built of this.#built.values()) {
+      const data = buildPlace(this.#plan, built.place), old = built.meshes.find(m => m.metadata?.pieces)
+      if (old) { built.meshes.splice(built.meshes.indexOf(old), 1); old.dispose() }
+      this.#fill(built.solid, data.solid)
+      // Its bounds were measured before it was put in its place: put it there again, or it is taken for out of sight.
+      built.solid.unfreezeWorldMatrix(); built.solid.computeWorldMatrix(true); built.solid.freezeWorldMatrix()
+      if (!data.pieces.indices.length) continue
+      const pieces = this.#mesh('pieces', data.pieces, this.#solid, built.root)
+      pieces.computeWorldMatrix(true); pieces.freezeWorldMatrix()
+      built.meshes.push(pieces)
+    }
+  }
+
   /** Be in a place at once: by teleport, or because the visitor turned up there. */
   enter(place: Place) {
     if (this.#place && this.#place.key !== place.key) this.#came = this.#place.key
@@ -217,10 +232,15 @@ export class MuseumView {
   }
 
   // ----- drawing -----
-  #mesh(name: string, data: MuseumMesh, material: StandardMaterial, parent: TransformNode) {
-    const mesh = new Mesh('gallery-museum-' + name, this.#scene), v = new VertexData()
+  #fill(mesh: Mesh, data: MuseumMesh) {
+    const v = new VertexData()
     v.positions = data.positions; v.colors = data.colors; v.uvs = data.uvs; v.indices = data.indices
     v.applyToMesh(mesh)
+  }
+  #mesh(name: string, data: MuseumMesh, material: StandardMaterial, parent: TransformNode) {
+    const mesh = new Mesh('gallery-museum-' + name, this.#scene)
+    if (name === 'pieces') mesh.metadata = { pieces: true }
+    this.#fill(mesh, data)
     mesh.parent = parent; mesh.material = material
     mesh.hasVertexAlpha = name === 'glass'
     mesh.isPickable = false; mesh.checkCollisions = false; mesh.applyFog = false
@@ -233,6 +253,7 @@ export class MuseumView {
     const data = buildPlace(this.#plan, place), meshes: Mesh[] = []
     const add = (name: keyof typeof data, material: StandardMaterial) => { const m = this.#mesh(name, data[name], material, root); meshes.push(m); return m }
     const solid = add('solid', this.#solid), floor = add('floor', this.#glassFloor ? this.#clear : this.#floor)
+    if (data.pieces.indices.length) add('pieces', this.#solid)
     if (data.glass.indices.length) add('glass', this.#glass)
     if (data.mural.indices.length) add('mural', this.#mural)
     let steps: Mesh | undefined

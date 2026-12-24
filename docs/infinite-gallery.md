@@ -215,7 +215,7 @@ While one shows, the visitor's own sky is hidden and stops drawing.
 Owner roadmap Phase 3: "reusable modular asset kits rather than ... a unique model for every screen". The
 owner's list proposed 62 pieces in ten families. Every piece here is a function that adds triangles to a
 mesh (`packages/gallery-core/kit.ts`, `frames.ts`, `stage.ts`, `museumBuild.ts`, `environments.ts`), with its light
-worked into the vertex colours. There are no model files, so there is nothing to download, license or commit, and a
+worked into the vertex colours. No model file is committed, and a
 whole set (all the frames, all the furniture, all the lanterns) is one mesh and one draw call.
 
 | Family | Proposed | Here |
@@ -232,6 +232,22 @@ whole set (all the frames, all the furniture, all the lanterns) is one mesh and 
 | Decorations | 15 | 15 and more: potted tree, three kinds of sculpture, murals, and what is in the six environments above |
 
 Left out: two more kinds of stairs or bridges, because no layout has a place for them yet.
+
+**Generated models.** The owner asked for the trees, the sculptures and the whale as real models, made on the owner's own GPU
+(2026-12-23). Conductor's `projects/holodeck/art/GALLERY-MODELS-ROUND-1.yaml` asks for them, the owner approves
+each one in Kind Robots Admin, and the page reads the approved ones from the same catalog as the hub's throne
+(`/kr-mesh`, checked by digest, only copies of 10,000 triangles or fewer). `galleryModels.ts` keeps the bare
+triangles; `packages/gallery-core/models.ts` stands each piece up, tells its pot, trunk and leaves or its stand
+and figure apart by shape, finds the whale's nose, and the kits merge it in with their own colours. In the museum
+they are one more draw call for each place in sight. Until a piece is approved, or if it cannot be read, the shape
+made in code stands there. `data-gallery-models` on the canvas names the ones in use.
+
+| Piece | Where |
+| --- | --- |
+| `gallery-hall-tree` | the tree in every museum hall |
+| `gallery-potted-tree` | the two trees on the Wall of Wonders' deck |
+| `gallery-sculpture-embrace`, `-bear`, `-reading-robot` | plinths in the museum's halls and rooms, with a hoop among them now and then |
+| `gallery-whale` | Oceanic Dream |
 
 - **Frames.** *To suit the place* gives each surroundings its own, and the museum a mixed hang, the same picture always
   in the same frame. **Frames** in the desktop panel puts one style on every screen, saved with the setup (`frames`).

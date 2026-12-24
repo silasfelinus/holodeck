@@ -9,6 +9,7 @@
 import { Shape, bollard, curvedSofa, daylight, desk, lantern, mix, planter, pouf, pylon, rgb, screenlight, spot, tint, truss, trussTower } from './kit.ts'
 import type { KitMesh, Rgb, Vec3 } from './kit.ts'
 import { surroundings } from './frames.ts'
+import { model, standModel } from './models.ts'
 import { DREAM_EYE, FLIGHT_RADIUS } from './dreamscape.ts'
 import type { Perch } from './dreamscape.ts'
 import type { Furnishing, GalleryEnvironment, SurfacePose } from './screens.ts'
@@ -138,7 +139,10 @@ export function wallStage(wall: WallStage, environment: GalleryEnvironment, furn
     curvedSofa(solid, seats, from, to, cloth.seat, tint(cloth.metal, 0.6), 9)
     block.arc(seats + 0.1, seats + 0.85, 0, 2, from, to, 4, cloth.seat, 'b')
     stand([Math.sin(118 * w * RAD) * 3.3, 0, Math.cos(118 * w * RAD) * 3.3], 0, () => pouf(solid, 0.34, 0.4, mix(cloth.seat, accent, 0.45)), 0.3)
-    stand([Math.sin(84 * w * RAD) * 5.6, 0, Math.cos(84 * w * RAD) * 5.6], w, () => planter(solid, 0.46, 2.7, tint(cloth.metal, 0.9), cloth.leaf, TRUNK), 0.45)
+    stand([Math.sin(84 * w * RAD) * 5.6, 0, Math.cos(84 * w * RAD) * 5.6], w, () => {
+      const tree = model('gallery-potted-tree'), pot = tint(cloth.metal, 0.9)
+      if (tree) standModel(solid, tree, 2.5, [pot, TRUNK, cloth.leaf], { reach: 0.95 }); else planter(solid, 0.46, 2.7, pot, cloth.leaf, TRUNK)
+    }, 0.45)
   }
   if (wall.distance >= 9) {
     const r = Math.min(6.6, wall.distance * 0.44)
