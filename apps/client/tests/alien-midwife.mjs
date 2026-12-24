@@ -12,20 +12,24 @@ const next = page => page.evaluate(() => {
   const x = d[0] * cy - d[2] * sy, ahead = d[0] * sy + d[2] * cy, z = ahead * cp + d[1] * sp, y = d[1] * cp - ahead * sp
   return { x: box.left + box.width * (0.5 + x / z / t * box.height / box.width / 2), y: box.top + box.height * (0.5 - y / z / t / 2), seen: z > 0.1 && Math.abs(x / z / t * box.height / box.width) < 0.78 && Math.abs(y / z / t) < 0.8, side: x, take, how: hint.how, tool: hint.tool, step: game.shift.step }
 })
+/** Lets the ward draw this many more pictures of itself, however long this machine takes over each. */
+const pictures = (page, n) => page.evaluate(n => new Promise(done => { const told = []; document.querySelector('#world').dispatchEvent(new CustomEvent('holodeck:midwife-peek', { detail: told })); let last = told[0].time; const look = () => { if (told[0].time !== last) { last = told[0].time; n-- } if (n > 0) requestAnimationFrame(look); else done() }; look() }), n)
+/** Points at something, sees it noticed, and clicks it where it is by then. */
+async function click(page) { let to = await face(page); await page.mouse.move(to.x, to.y, { steps: 3 }); await pictures(page, 12); to = await next(page); await page.mouse.move(to.x, to.y); await page.mouse.down(); await pictures(page, 3); await page.mouse.up(); await pictures(page, 4) }
 /** Turns, as a hand on the arrow keys would, until it is in the picture. */
 async function face(page) {
-  for (let i = 0; i < 60; i++) { const to = await next(page); if (to.seen) return to; const key = to.side > 0 ? 'ArrowRight' : 'ArrowLeft'; await page.keyboard.down(key); await page.waitForTimeout(140); await page.keyboard.up(key); await page.waitForTimeout(160) }
+  for (let i = 0; i < 60; i++) { const to = await next(page); if (to.seen) return to; const key = to.side > 0 ? 'ArrowRight' : 'ArrowLeft'; await page.keyboard.down(key); await pictures(page, 3); await page.keyboard.up(key); await pictures(page, 8) }
   throw new Error('the next thing to do never came into sight: ' + JSON.stringify(await next(page)))
 }
 
 export async function workAShift(page, shots) {
   const picture = async name => { if (shots) await page.screenshot({ path: shots + '/holodeck-alien-midwife-' + name + '.png' }); console.log('PICTURE ' + name + ' ' + (await page.locator('#world').screenshot({ type: 'jpeg', quality: 40 })).toString('base64')) }
   await page.locator('#midwife-enter').click(); await becomes(page, 'hello'); await page.waitForTimeout(600); await picture('hello')
-  const wave = await face(page); await page.mouse.move(wave.x, wave.y, { steps: 3 }); await page.waitForTimeout(300); const now = await next(page); await page.mouse.click(now.x, now.y, { delay: 120 })
-  await becomes(page, 'open')
+  await click(page)
+  await becomes(page, 'open'); const t0 = Date.now(); await pictures(page, 20); console.log('TEMP a picture takes ' + (Date.now() - t0) / 20 + ' ms')
   // Off its hook, and held to the thing that dangles until she cannot stop laughing.
-  for (let i = 0; i < 6 && (await next(page)).tool === 'tickle' && (await next(page)).take; i++) { const to = await face(page); await page.mouse.move(to.x, to.y, { steps: 3 }); await page.waitForTimeout(250); await page.mouse.click(to.x, to.y, { delay: 120 }); await page.waitForTimeout(500) }
-  const lobe = await face(page); assert.equal(lobe.take, false, 'the Tickle Stick is in hand'); await page.mouse.move(lobe.x, lobe.y, { steps: 3 }); await page.mouse.down(); await page.waitForTimeout(500); await picture('tickle')
+  for (let i = 0; i < 6 && (await next(page)).take; i++) await click(page)
+  const lobe = await face(page); if (lobe.take) await picture('stick'); assert.equal(lobe.take, false, 'the Tickle Stick is in hand'); await page.mouse.move(lobe.x, lobe.y, { steps: 3 }); await page.mouse.down(); await pictures(page, 10); await picture('tickle')
   await page.waitForFunction(() => { const told = []; document.querySelector('#world').dispatchEvent(new CustomEvent('holodeck:midwife-peek', { detail: told })); return told[0].state.loose > 0 }, undefined, { timeout: 60000 }); await page.mouse.up()
   assert.equal(await page.locator('.midwife-hud').isVisible(), true)
   await page.locator('#midwife-enter').click(); await page.waitForFunction(() => document.querySelector('#world').dataset.zone === 'hub', undefined, { timeout: 10000 }); assert.equal(await step(page), null)
