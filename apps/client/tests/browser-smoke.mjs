@@ -2686,6 +2686,10 @@ try {
   await quest3Page.evaluate(() => window.__holodeckTestSession.end())
   await quest3Page.waitForFunction(() => document.querySelector('#enter')?.textContent === 'Enter VR')
   assert.equal(await quest3Page.locator('#world').getAttribute('data-xr-hands'), '0')
+  // The carry fixture intentionally leaves the comic open; the art fixture
+  // needs an idle media renderer because reading pauses nearby billboards.
+  await quest3Page.locator('#media-browser-stop').evaluate(button => button.click())
+  await quest3Page.waitForFunction(() => !document.querySelector('#world')?.dataset.comicPage)
   await hangTheArt(quest3Page, shots)
   assert.deepEqual(quest3Errors, [])
   await quest3Context.close()

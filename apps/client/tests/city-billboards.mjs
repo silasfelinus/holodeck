@@ -40,7 +40,13 @@ export async function hangTheArt(page, shots) {
   if (shots) await page.screenshot({ path: shots + '/holodeck-billboards-folders.png' })
   await tile(page, 443, 250, LEVEL)
   await page.waitForFunction(folder => localStorage.getItem('holodeck-superfamous-billboards')?.includes(folder), FOLDER, { timeout: 10000 })
-  await until(page, 'the art', () => Number(document.querySelector('#world').dataset.superfamousArt) > 60)
+  // The full suite ends here after several software-rendered XR scenes.
+  // Keep the actual render threshold and report its progress on slow runners.
+  await page.waitForFunction(() => Number(document.querySelector('#world').dataset.superfamousArt) > 60, undefined, { timeout: 120000 })
+    .catch(async error => {
+      const state = await world.evaluate(canvas => ({ hung: canvas.dataset.superfamousArt, comic: canvas.dataset.comicPage, fps: document.querySelector('#fps')?.textContent }))
+      throw new Error('Billboard photos did not finish rendering: ' + JSON.stringify(state), { cause: error })
+    })
   await page.keyboard.press('p'); await page.waitForTimeout(1500)
   if (shots) await page.screenshot({ path: shots + '/holodeck-billboards.png' })
   const after = await photoShare(page)
