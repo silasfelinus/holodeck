@@ -1,0 +1,28 @@
+# Dune Digger Dash cabinet pilot
+
+The first physical Kind Arcade cabinet sits beside the existing Arcade
+storefront in Superfamous Town. The storefront remains the way to browse and
+play the rest of Kind Arcade. The cabinet's monitor uses the existing game
+session, game rules, save and score systems. On the deck the four directions
+send arrow keys, Pump sends Space and Start sends Enter. Controller rays,
+near touch, and desktop pointer presses use the same key transitions; look
+away, release, account changes and departure give the keys back.
+
+## Private shell and paint
+
+Install the authorized `kind-arcade-upright-cabinet.glb` from the owner’s
+Library as `arcade/cabinet.glb` under the room service’s configured private
+storage root, outside any public/static or media sharing tree. Its expected
+size is 44,304 bytes and SHA-256 is
+`d71ddb4253a0332549dfceed414454119ce36a989276501f0af7c972a2c07c20`.
+Do not commit, republish, rename another mesh as this receipt, or widen access.
+No install or restart is performed by this change.
+
+The room service checks the requesting account against the existing
+Kind Robots admin registry before serving these preview assets. Both
+images are independently authorized and served by their assigned source job;
+the proxy takes only `left`, `right` or `shell`, never a URL, file path,
+game slug, or image ID from a browser. If the asset is missing or the user
+is not authorized, the usual storefront remains available.
+
+This is a one-cabinet pilot, not completion of the full 39-cabinet hall.

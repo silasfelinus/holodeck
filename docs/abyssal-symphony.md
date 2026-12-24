@@ -28,6 +28,16 @@ Nobody sinks: whoever lets go hangs where they are, and close to the ground they
 Gentle comfort takes the glide away. Three shells to sit in: on the steps of the hall, in the temple up the
 west slope, and at the edge of the drop-off.
 
+## Motion magic
+
+- Sweep an open hand to draw a trail. A fast straight push sends a ring through the water; tracing a circle draws a vortex.
+- Hold a fist or the free controller's grip briefly to gather plankton. The hand holding the tablet does not paint the sea.
+- Point at open water and press the trigger to lead one school. Objects and music controls still get first choice of a press.
+- Stay still for three seconds and nearby small jellyfish drift closer. They give you room again when you move.
+- On desktop, focus the scene and hold **Z** to paint with the mouse; add **Shift** to gather plankton. **Shift-click** on open water calls a school without moving you.
+
+Reduced motion and low detail limit the visual effects. The interactions also work in silence and do not add audio.
+
 ## What is there
 
 `packages/abyssal/plan.ts` is the layout, in metres: a round hall of twelve pillars, one for each note; a path from

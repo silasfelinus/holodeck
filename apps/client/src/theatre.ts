@@ -340,11 +340,13 @@ export class Theatre {
 
   /** A click, a trigger or a pinch on a screen: a film pauses or goes on, and an empty one opens the library. */
   press(ray: Ray): boolean {
-    if (!this.isUp || !this.meets(ray)) return false
+    if (!this.hits(ray)) return false
     this.pressed++
     if (this.showing === 'card') this.host.library(); else this.host.toggle()
     return true
   }
+  /** While aiming, keep the screen from becoming a motion-magic target. */
+  hits(ray: Ray): boolean { return this.isUp && this.meets(ray) }
   private meets(ray: Ray) {
     const from = ray.origin.subtract(this.origin).asArray() as Vec3, way = ray.direction.asArray() as Vec3
     return this.poses.some(p => meetsScreen(p, from, way) < REACH)

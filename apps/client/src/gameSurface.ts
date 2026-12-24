@@ -56,7 +56,35 @@ export function gameCard(view: GameView, own: GameId, immersive: boolean): GameC
   return { title, line: immersive ? 'Touch to play' : 'Click to play', note: 'The real game, on your own account.' }
 }
 
+type CabinetKey = 'ArrowLeft' | 'ArrowRight' | 'ArrowUp' | 'ArrowDown' | 'Space' | 'Enter'
+type Hand = 'left' | 'right' | 'mouse'
+
 export class GameSurface {
+  private physical = new Map<AbstractMesh, CabinetKey>()
+  private pushed = new Map<Hand, AbstractMesh>()
+
+  addPhysicalKey(mesh: AbstractMesh, code: CabinetKey) { this.physical.set(mesh, code) }
+  removePhysicalKeys(keys: readonly AbstractMesh[]) { for (const [hand, mesh] of this.pushed) if (keys.includes(mesh)) this.pushPhysical(hand); for (const key of keys) this.physical.delete(key) }
+  releaseCabinetKeys() { this.releasePhysical() }
+  private releasePhysical(by?: Hand) {
+    for (const [hand] of this.pushed) if (!by || by === hand) this.pushPhysical(hand)
+  }
+  private pushPhysical(by: Hand, mesh?: AbstractMesh) {
+    const old = this.pushed.get(by)
+    if (old === mesh) return
+    if (old) {
+      this.pushed.delete(by)
+      if (![...this.pushed.values()].includes(old)) {
+        old.scaling.y = 1
+        this.games.client.input({ type: 'key', code: this.physical.get(old)!, down: false })
+      }
+    }
+    if (!mesh || !mesh.isEnabled() || !this.physical.has(mesh)) return
+    if (!this.playing) { if (this.games.client.view().phase === 'idle' || this.games.client.view().phase === 'failed') this.start(); return }
+    const first = ![...this.pushed.values()].includes(mesh)
+    this.pushed.set(by, mesh)
+    if (first) { mesh.scaling.y = .5; this.games.client.input({ type: 'key', code: this.physical.get(mesh)!, down: true }) }
+  }
   readonly root: TransformNode
   readonly mesh: Mesh
   /** Whether a visitor is at this surface. Set it each frame, or whenever it changes. */
@@ -213,9 +241,15 @@ export class GameSurface {
     const uv = info.getTextureCoordinates()
     return uv ? surfacePoint(uv.x, uv.y) : null
   }
-  owns(mesh: AbstractMesh | null | undefined) { return mesh === this.mesh }
+  owns(mesh: AbstractMesh | null | undefined) { return mesh === this.mesh || !!mesh && mesh.isEnabled() && this.physical.has(mesh) }
 
   mouse(kind: 'down' | 'move' | 'up', info: PickingInfo | null, button: 'left' | 'right' | 'middle') {
+    const key = info?.pickedMesh
+    if (kind === 'up') this.releasePhysical('mouse')
+    if (key && this.physical.has(key)) {
+      if (kind === 'down' && button === 'left') this.pushPhysical('mouse', key)
+      return true
+    }
     const at = this.fraction(info)
     if (at) this.hover(at)
     if (kind === 'down' && at) this.down('mouse', at, button)
@@ -230,6 +264,24 @@ export class GameSurface {
     let shown = false
     const size = { width: this.options.width, height: this.height }, inverse = this.mesh.computeWorldMatrix(true).clone().invert()
     for (const { side, ray, trigger, tip } of hands) {
+      let physical: AbstractMesh | undefined, closest = Infinity
+      for (const control of this.physical.keys()) {
+        if (!control.isEnabled()) continue
+        const hit = ray.intersectsMesh(control as Mesh)
+        const touching = tip && control.getAbsolutePosition().subtract(tip).length() < .026
+        const distance = touching ? 0 : hit.distance
+        if ((touching || hit.hit && !blocked(ray, distance)) && distance < closest) {
+          physical = control; closest = distance
+        }
+      }
+      if (physical) {
+        this.up(side)
+        this.held[side] = trigger
+        this.pushPhysical(side, trigger || closest === 0 ? physical : undefined)
+        on.push(side)
+        continue
+      }
+      this.releasePhysical(side)
       let at: { x: number; y: number } | null = null, press = trigger
       const touch = tip ? touchDepth(Vector3.TransformCoordinates(tip, inverse).asArray() as [number, number, number], size, this.touching[side]) : null
       if (touch) { at = touch.at; this.touching[side] = touch.pressed; press ||= touch.pressed }
@@ -251,7 +303,7 @@ export class GameSurface {
       if (press && !was) this.down(side, at)
       else if (!press && was) this.up(side)
     }
-    for (const side of ['left', 'right'] as const) if (!hands.some(hand => hand.side === side)) { this.held[side] = this.touching[side] = false; this.up(side) }
+    for (const side of ['left', 'right'] as const) if (!hands.some(hand => hand.side === side)) { this.releasePhysical(side); this.held[side] = this.touching[side] = false; this.up(side) }
     this.cursor.setEnabled(shown && this.playing)
     return on
   }
@@ -264,7 +316,7 @@ export class GameSurface {
   }
 
   /** Lets go of everything. */
-  blur() { for (const by of ['left', 'right', 'mouse'] as const) this.up(by); this.held.left = this.held.right = this.touching.left = this.touching.right = false; this.cursor.setEnabled(false) }
+  blur() { this.releasePhysical(); for (const by of ['left', 'right', 'mouse'] as const) this.up(by); this.held.left = this.held.right = this.touching.left = this.touching.right = false; this.cursor.setEnabled(false) }
 
   dispose() {
     this.blur()

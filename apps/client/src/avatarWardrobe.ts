@@ -84,12 +84,25 @@ export class BrowserAvatarStore {
 }
 
 export type WardrobeMode = 'browser' | 'account' | 'connecting'
-export type AvatarAction = 'avatar-preset' | 'avatar-save' | 'avatar-cancel' | 'avatar-load' | 'avatar-subject' | `avatar-color-${AvatarColor}` | `avatar-piece-${StarterSlot}` | `avatar-head-${HeadSlot}` | 'avatar-hair-back' | 'avatar-makeup' | `avatar-extra-${SkinExtra}` | `avatar-shape-${ShapeSlider}-${'less' | 'more'}`
+export type AvatarAction = 'avatar-preset' | 'avatar-save' | 'avatar-cancel' | 'avatar-load' | 'avatar-subject' | 'avatar-preview' | `avatar-color-${AvatarColor}` | `avatar-piece-${StarterSlot}` | `avatar-head-${HeadSlot}` | 'avatar-hair-back' | 'avatar-makeup' | `avatar-extra-${SkinExtra}` | `avatar-shape-${ShapeSlider}-${'less' | 'more'}`
 export function isAvatarAction(action: unknown): action is AvatarAction {
-  return typeof action === 'string' && /^avatar-(preset|save|cancel|load|subject|hair-back|color-(skin|hair|outfit|gloves)|piece-(top|bottom|footwear|headwear)|head-(hairstyle|eyes|brows|nose|mouth|beard|iris)|makeup|extra-(freckles|tattoo|jewelry)|shape-(height|arms|tone|bust|waist|hips)-(less|more))$/.test(action)
+  return typeof action === 'string' && /^avatar-(preset|save|cancel|load|subject|preview|hair-back|color-(skin|hair|outfit|gloves)|piece-(top|bottom|footwear|headwear)|head-(hairstyle|eyes|brows|nose|mouth|beard|iris)|makeup|extra-(freckles|tattoo|jewelry)|shape-(height|arms|tone|bust|waist|hips)-(less|more))$/.test(action)
 }
 
 export class AvatarWardrobe {
+  preview?: { has(slug: CompanionSlug): boolean; active(slug: CompanionSlug): boolean; set(slug: CompanionSlug, enabled: boolean, data?: ArrayBuffer): Promise<boolean> }
+  previewState() {
+    const slug = this.subject
+    if (slug === 'me' || !this.subjects().includes(slug) || !this.preview) return null
+    return { slug, revision: this.roster?.authorizationRevision(), available: this.preview.has(slug), active: this.preview.active(slug) }
+  }
+  async selectPreview(enabled: boolean, data?: ArrayBuffer) {
+    const state = this.previewState()
+    if (!state) return false
+    const ok = await this.preview!.set(state.slug, enabled, data)
+    if (ok) this.changed()
+    return ok
+  }
   private readonly browser: AvatarDraft
   private mode: WardrobeMode = 'browser'
   private subject: WardrobeSubject = 'me'
@@ -251,7 +264,10 @@ export class AvatarWardrobe {
     this.setHead(slot, options[(options.indexOf(current) + step + options.length) % options.length]!)
   }
   activate(action: AvatarAction) {
-    if (action === 'avatar-preset') this.choose((this.preset + 1) % this.presets().length)
+    if (action === 'avatar-preview') {
+      const state = this.previewState()
+      if (state?.available) void this.selectPreview(!state.active)
+    } else if (action === 'avatar-preset') this.choose((this.preset + 1) % this.presets().length)
     else if (action === 'avatar-subject') {
       const subjects = this.subjects()
       this.setSubject(subjects[(subjects.indexOf(this.subject) + 1) % subjects.length]!)

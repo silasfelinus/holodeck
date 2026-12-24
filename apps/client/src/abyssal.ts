@@ -11,12 +11,14 @@ import { BOOTH } from '../../../packages/abyssal/plan.ts'
 import { DETAILS, DetailKeeper } from '../../../packages/abyssal/detail.ts'
 import { ABYSS_PALETTE, PUFFS, PUFF_BUBBLES } from '../../../packages/abyssal/effects.ts'
 import { SeaHearing, keepTime } from '../../../packages/abyssal/hearing.ts'
-import { GIANTS, MANTAS, SCHOOLS, SMALL, TURTLES, drift, loopAt, poseAt } from '../../../packages/abyssal/life.ts'
+import { GIANTS, MANTAS, SCHOOLS, SMALL, STAGES, TURTLES, drift, loopAt, poseAt, roundAt } from '../../../packages/abyssal/life.ts'
 import { ARRIVAL, GATE, KINDS, PIECES, PILLARS, SEATS, WATERS, ground, growths, under } from '../../../packages/abyssal/plan.ts'
 import type { PieceId, Vec3 } from '../../../packages/abyssal/plan.ts'
 import { BELL, CLAM, NEEDLES, chimes, fish, hall, jellyfish, manta, organPipes, part, plant, ruins, seaFloor, turtle } from '../../../packages/abyssal/shapes.ts'
 import type { PartId, Shape } from '../../../packages/abyssal/shapes.ts'
 import { seeded } from '../../../packages/space-couch/sculpt.ts'
+import { HandMagic } from '../../../packages/abyssal/handMagic.ts'
+import type { HandMagicEvent } from '../../../packages/abyssal/handMagic.ts'
 import { Swimmer } from '../../../packages/abyssal/swim.ts'
 import type { Push } from '../../../packages/abyssal/swim.ts'
 import { noteColor } from '../../../packages/resonance/color.ts'
@@ -26,6 +28,7 @@ import { paceOf, paletteFor } from '../../../packages/resonance/profiles.ts'
 import type { EffectSettings } from '../../../packages/resonance/profiles.ts'
 import { SHELL } from './abyssConsole'
 import { AbyssGate } from './abyssGate'
+import { AbyssHandFx } from './abyssHandFx'
 import { RECIPES, fetchPieces } from './abyssModels'
 import type { Standing } from './abyssModels'
 import type { ShowLight } from './theatreLight'
@@ -93,6 +96,12 @@ export class AbyssalSymphony {
   private lantern: { at: Vector3; taken: boolean } | null = null
   /** What was struck by hand, by note: it lights its pillar as music does. */
   private readonly struck = new Float32Array(12)
+  private readonly magic = new HandMagic()
+  private handFx: AbyssHandFx | null = null
+  private readonly flow = new Array<number>(SCHOOLS.length * 4).fill(0)
+  private pull: { school: number; at: Vec3; until: number } | null = null
+  private visitors: { at: Vec3; eyes: Vec3; ids: readonly number[]; until: number } | null = null
+  private welcome = 0
   private readonly inHand: Record<Side, string> = { left: '', right: '' }
   /** What the music does here now; the rack writes it. */
   private readonly sea = new SeaHearing()
@@ -290,7 +299,7 @@ export class AbyssalSymphony {
     return null
   }
   /** They were put somewhere by something else: a teleport, the Places list, the gate. */
-  arrived() { this.swimmer.still(); this.seated = null; this.tall = STANDS }
+  arrived() { this.swimmer.still(); this.seated = null; this.tall = STANDS; this.resetMagic() }
 
   /** The page: `position` is where the camera's own keys have moved it to from `before`. */
   desktop(position: Vector3, before: Vector3, look: Vector3, keys: { up: boolean; down: boolean; fast: boolean }, seconds: number, gentle: boolean) {
@@ -358,14 +367,102 @@ export class AbyssalSymphony {
   /** Hands in the water: whatever a fingertip comes to answers once, until it has gone again. */
   touch(tips: readonly { side: Side; at: Vector3; closed?: boolean }[]) {
     if (!this.built || !this.inside) return
-    for (const side of this.player.touch(tips)) this.host.haptic(side, 0.35)
-    for (const { side, at } of tips) {
+    const used = this.player.touch(tips)
+    for (const side of used) this.host.haptic(side, 0.35)
+    const free: { side: Side; at: Vec3; closed?: boolean }[] = []
+    for (const { side, at, closed } of tips) {
       const [x, y, z] = this.local(at); let on = '', tube = 0
       this.tubes().forEach(([a, b, c, tall], i) => { if (Math.hypot(x - a, z - c) < 0.15 && y > b && y < b + tall + 0.08) { on = 'chimes' + i; tube = i } })
       if (!on) for (const p of PIECES) { if (p.id === 'chimes' || p.id === 'console') continue; const l = this.lantern!.at, near = p.id === 'lantern' ? Math.hypot(x - l.x, y - l.y, z - l.z) < 0.2 : p.id === 'bell' ? Math.hypot(x - p.at[0], z - p.at[2]) < 0.52 && y > p.at[1] + 1.1 && y < p.at[1] + BELL.hangs : p.id === 'conch' ? Math.hypot(x - p.at[0], y - p.at[1] - 1.18, z - p.at[2]) < 0.24 : Math.hypot(x - p.at[0], z - p.at[2]) < 1 && y < p.at[1] + 1.1; if (near) on = p.id }
       if (on && on !== this.inHand[side]) { this.answer(on.startsWith('chimes') ? 'chimes' : on as PieceId, tube); this.host.haptic(side, 0.5) }
       this.inHand[side] = on
+      if (!on && !used.includes(side)) free.push({ side, at: [x, y, z], closed })
     }
+    for (const side of ['left', 'right'] as const) if (!tips.some(tip => tip.side === side)) this.inHand[side] = ''
+    this.makeMagic(this.magic.hands(free, this.magicTime()))
+  }
+
+  private magicTime() { return performance.now() / 1000 }
+
+  private resetMagic() {
+    this.magic.reset(); this.handFx?.reset(); this.pull = null; this.visitors = null; this.welcome = 0; this.flow.fill(0)
+    this.inHand.left = this.inHand.right = ''
+    delete this.canvas.dataset.abyssalGesture
+    delete this.canvas.dataset.abyssalCurrent
+  }
+
+  /** The page offers a projected fingertip without changing normal click-to-swim. */
+  pointerMagic(ray: Ray | null, closed: boolean) {
+    if (!this.inside || !this.built || this.worn) return
+    const tip = ray && this.local(ray.origin.add(ray.direction.scale(1.65)))
+    this.makeMagic(this.magic.hands(tip ? [{ side: 'right', at: tip, closed }] : [], this.magicTime()))
+  }
+
+  /** Unclaimed trigger rays (or Shift-click on the page) beckon one school, not the whole sea. */
+  pointSchool(ray: Ray) {
+    if (!this.inside || !this.built || !this.wish.creatures || this.wish.pace === 0) return false
+    const [x, y, z] = this.local(ray.origin.add(ray.direction.scale(6)))
+    if (Math.hypot(x, z) >= WATERS.radius - 2) return false
+    const event = this.magic.point([x, Math.max(ground(x, z) + 2, Math.min(y, 19)), z], [ray.direction.x, ray.direction.y, ray.direction.z], this.magicTime())
+    if (event) this.makeMagic([event])
+    return !!event
+  }
+
+  private makeMagic(events: readonly HandMagicEvent[], eyes?: Vec3) {
+    if (!events.length || this.wish.pace === 0) return
+    const now = this.magicTime()
+    for (const event of events) {
+      if (event.kind === 'fish') {
+        let school = 0, best = Infinity
+        for (let i = 0; i < SCHOOLS.length; i++) {
+          const d = Vector3.DistanceSquared(new Vector3(...this.schoolCenter(i)), new Vector3(...event.at))
+          if (d < best) { school = i; best = d }
+        }
+        this.pull = { school, at: event.at, until: now + 5.5 }
+      }
+      if (event.kind === 'still' && eyes && this.wish.creatures) {
+        const near = SMALL.slice(0, this.jellies[1]?.mesh.thinInstanceCount ?? 0)
+          .map((j, id) => ({ id, distance: Vector3.DistanceSquared(new Vector3(...drift(j, this.seconds, j.phase)), new Vector3(...event.at)) }))
+          .filter(j => j.distance < 16 * 16).sort((a, b) => a.distance - b.distance).slice(0, 3)
+        this.visitors = { at: event.at, eyes, ids: near.map(j => j.id), until: now + 6 }
+      }
+      if (this.wish.motes > 0 && this.level < DETAILS.length - 1) {
+        this.handFx ??= new AbyssHandFx(this.scene, this.root)
+        this.handFx.step(now, this.calm || this.wish.pace < 0.75 || this.level > 1)
+        this.handFx.add(event, now)
+      }
+      if (event.kind !== 'trail' || !this.canvas.dataset.abyssalGesture) this.canvas.dataset.abyssalGesture = event.kind
+    }
+  }
+
+  private schoolCenter(id: number): Vec3 {
+    const base = roundAt(SCHOOLS[id]!, this.seconds), stage = STAGES[id]!, come = this.sea.schools[id]!.come
+    return [base[0] + (stage[0] - base[0]) * come, base[1] + (stage[1] - base[1]) * come, base[2] + (stage[2] - base[2]) * come]
+  }
+
+  private waterMoves(here: Vec3, ahead: Vector3 | undefined, dt: number, covered: boolean) {
+    const now = this.magicTime(), gentle = this.calm || this.wish.pace < 0.75 || this.level > 1
+    if (!covered && ahead && !document.hidden) this.makeMagic(this.magic.watch(here, [ahead.x, ahead.y, ahead.z], now), here)
+    if (this.wish.motes === 0 || this.wish.pace === 0 || this.level >= DETAILS.length - 1) this.handFx?.reset()
+    this.handFx?.step(now, gentle)
+    const visitors = this.visitors
+    if (visitors && (Vector3.DistanceSquared(new Vector3(...here), new Vector3(...visitors.eyes)) > 0.23 ** 2 || !this.wish.creatures || !this.wish.pace)) visitors.until = Math.min(visitors.until, now)
+    this.welcome += ((visitors && now < visitors.until ? (gentle ? 0.45 : 0.8) : 0) - this.welcome) * ease(dt, 1.15)
+    if (visitors && now >= visitors.until && this.welcome < 0.005) this.visitors = null
+    const pull = this.pull
+    if (pull && (now >= pull.until || !this.wish.creatures || !this.wish.pace)) this.pull = null
+    for (let i = 0; i < SCHOOLS.length; i++) {
+      const delta = this.pull?.school === i ? new Vector3(...this.pull.at).subtractInPlace(new Vector3(...this.schoolCenter(i))) : null
+      if (delta) { const n = delta.length(), max = gentle ? 4 : 8; if (n > max) delta.scaleInPlace(max / n) }
+      const j = i * 4, t = ease(dt, gentle ? 2.4 : 1.6)
+      this.flow[j] = this.flow[j]! + ((delta?.x ?? 0) - this.flow[j]!) * t
+      this.flow[j + 1] = this.flow[j + 1]! + ((delta?.y ?? 0) - this.flow[j + 1]!) * t
+      this.flow[j + 2] = this.flow[j + 2]! + ((delta?.z ?? 0) - this.flow[j + 2]!) * t
+    }
+    this.paint.fish.setArray4('handCurrent', this.flow)
+    const current = this.flow.reduce((max, v) => Math.max(max, Math.abs(v)), 0)
+    if (current > 0.01) this.canvas.dataset.abyssalCurrent = current.toFixed(2)
+    else delete this.canvas.dataset.abyssalCurrent
   }
 
   /** A theatre screen hangs here, or none does (theatre.ts). */
@@ -381,7 +478,7 @@ export class AbyssalSymphony {
     if (inside !== this.inside) {
       this.inside = inside; this.root.setEnabled(inside); this.scene.setRenderingOrder(0, inside ? nearFirst : null)
       this.canvas.dataset.abyssalInside = String(inside)
-      if (inside) this.arrived(); else if (this.lantern) this.lantern.taken = false
+      if (inside) this.arrived(); else { this.resetMagic(); if (this.lantern) this.lantern.taken = false }
       const { at, yaw } = PIECES.find(p => p.id === 'console')!
       if (inside) this.player.stand(new Vector3(...this.point(at)), Quaternion.RotationAxis(Vector3.Up(), yaw + Math.PI)); else this.player.away()
     }
@@ -406,6 +503,7 @@ export class AbyssalSymphony {
     this.wonders!.update(here, now, dt, pillars, immersive ? strength => { for (const side of ['left', 'right'] as const) this.host.haptic(side, strength) } : null)
     paint.stone.setFloats('notes', pillars); paint.mote.setFloats('notes', pillars); paint.living.setFloats('notes', corals)
     this.player.update(eyes, performance.now()); this.saying(performance.now(), immersive)
+    this.waterMoves(here, look, dt, covered)
     this.swim(now, dt); this.work_(here, look, dt, pillars)
     this.gate.update(now, here)
     this.canvas.dataset.abyssalAt = here.map(v => v.toFixed(1)).join(','); this.canvas.dataset.abyssalStanding = String(this.swimmer.standing)
@@ -427,8 +525,14 @@ export class AbyssalSymphony {
       j.all.forEach((d, i) => {
         // Each at its own pace; with a beat to go by they come into time with it, the giants at half of it.
         j.stroke[i] = keepTime(j.stroke[i]!, d.seconds, heard.beats + (i % 3) * 0.02 * j.every, j.every, heard.sure, dt, this.wish.pace * (this.calm ? 0.4 : 1))
-        const s = ((j.stroke[i]! % 1) + 1) % 1, [x, y, z] = this.past(drift(d, now, s))
-        Quaternion.RotationYawPitchRollToRef(d.phase * 6 + now * 0.03, 0.14 * Math.sin(now * 0.13 + i), 0.14 * Math.cos(now * 0.11 + i * 2), q); Matrix.ComposeToRef(size.setAll(d.size), q, at.set(x, y, z), m); m.copyToArray(j.matrices, i * 16)
+        const s = ((j.stroke[i]! % 1) + 1) % 1, base = this.past(drift(d, now, s)), guests = this.visitors
+        at.set(...base)
+        if (j.every === 1 && guests?.ids.includes(i) && this.welcome > 0.005) {
+          const shift = guests.ids.indexOf(i) - 1
+          const to = new Vector3(guests.at[0] + shift * 0.65, Math.max(ground(guests.at[0], guests.at[2]) + 0.9, guests.at[1] + 0.45 + Math.abs(shift) * 0.23), guests.at[2] + shift * 0.23)
+          Vector3.LerpToRef(at, to, this.welcome * (1 - Math.min(1, heard.startle)), at)
+        }
+        Quaternion.RotationYawPitchRollToRef(d.phase * 6 + now * 0.03, 0.14 * Math.sin(now * 0.13 + i), 0.14 * Math.cos(now * 0.11 + i * 2), q); Matrix.ComposeToRef(size.setAll(d.size), q, at, m); m.copyToArray(j.matrices, i * 16)
         j.tint[i * 4 + 3] = s; j.lit[i] = 0.72 - 0.2 * heard.awake + 0.12 * Math.sin(now * 0.4 + i) + heard.beat * 1.05 + this.struck[d.note]! * 0.7
       })
       for (const name of ['matrix', 'tint', 'lit']) j.mesh.thinInstanceBufferUpdated(name)
@@ -478,5 +582,5 @@ export class AbyssalSymphony {
     paint.setFloat('open', p.glow)
     paint.setFloats('lits', rest.map((r, i) => r * (0.88 + 0.12 * Math.sin(this.seconds * 0.7 + i * 1.7)) + (own[i]! >= 0 ? (notes[own[i]!] ?? 0) * 0.55 : 0) + (r > 0 && p.id !== 'chimes' ? p.lit * 0.35 : 0) + (p.id === 'clam' ? this.clam * 0.3 : 0) + (p.id === 'console' ? this.lit(i) : 0)))
   }
-  dispose() { this.gone = true; this.player.dispose(); for (const p of this.pieces.values()) p.model?.picture.dispose(); this.sound.dispose(); this.gate.dispose(); this.wonders?.dispose(); if (this.paint) this.paint.dispose(); this.root.dispose() }
+  dispose() { this.gone = true; this.handFx?.dispose(); this.player.dispose(); for (const p of this.pieces.values()) p.model?.picture.dispose(); this.sound.dispose(); this.gate.dispose(); this.wonders?.dispose(); if (this.paint) this.paint.dispose(); this.root.dispose() }
 }

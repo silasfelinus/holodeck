@@ -62,6 +62,16 @@ export async function swimTheSanctuary(page, shots) {
   assert.ok(Math.hypot(x - ARRIVAL.feet[0], z - ARRIVAL.feet[2]) < 1 && Math.abs(y - ARRIVAL.feet[1] - 1.65) < 0.3, 'a few steps in from the ring: ' + [x, y, z])
   assert.equal(await world(page, 'abyssalStanding'), 'true')
   assert.equal(await world(page, 'effectWorld'), 'abyssal', 'with music effects of its own')
+  // Shift-click beckons a school without walking toward the pointer.
+  const stage = await page.locator('#world').boundingBox()
+  assert.ok(stage, 'full underwater canvas')
+  const before = await at(page)
+  for (const [u, v] of [[0.85, 0.36], [0.15, 0.35], [0.9, 0.2], [0.55, 0.15]]) {
+    await hold(page, 'Shift', () => page.mouse.click(stage.x + stage.width * u, stage.y + stage.height * v))
+    if ((await world(page, 'abyssalGesture')) === 'fish') break
+  }
+  await until(page, 'the school follows the current', () => Number(document.querySelector('#world').dataset.abyssalCurrent ?? 0) > 0.12)
+  assert.ok(Math.hypot(...(await at(page)).map((v, i) => v - before[i])) < 0.3, 'only the school moves')
   if (shots) await page.screenshot({ path: shots + '/holodeck-abyssal.png' })
   // The pearl lantern, by the path.
   const lantern = PIECES.find(piece => piece.id === 'lantern').at

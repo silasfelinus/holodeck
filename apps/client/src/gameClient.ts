@@ -84,6 +84,7 @@ class GameSpeaker {
 
 export class GameClient {
   readonly speaker = new GameSpeaker()
+  private cabinetEpoch = 0
   private account?: { origin: string; bearer: string }
   private game: GameId | null = null
   private phase: 'idle' | 'opening' | 'playing' | 'failed' = 'idle'
@@ -113,6 +114,7 @@ export class GameClient {
   connect(origin: string, bearer: string) {
     if (this.account?.origin === origin && this.account.bearer === bearer) return
     this.stop()
+    this.cabinetEpoch++
     this.account = { origin, bearer }
     this.onChange()
   }
@@ -204,6 +206,22 @@ export class GameClient {
       }
       return able
     })()
+  }
+
+  get cabinetAccountKey() { return this.account ? this.cabinetEpoch : null }
+
+  async cabinetAsset(part: 'shell' | 'left' | 'right'): Promise<Blob | null> {
+    const account = this.account
+    if (!account) return null
+    try {
+      const response = await fetch(account.origin + '/games/arcade-cabinet', {
+        method: 'POST', headers: { Authorization: 'Bearer ' + account.bearer, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ part }), credentials: 'omit', redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(15000),
+      })
+      if (!response.ok || this.account !== account) return null
+      const blob = await response.blob()
+      return this.account === account && blob.size <= 4 * 1024 * 1024 ? blob : null
+    } catch { return null }
   }
 
   private async open() {

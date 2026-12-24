@@ -15,7 +15,7 @@ const look = page => page.evaluate(() => JSON.parse(document.querySelector('#wor
 const shows = (page, wanted) => until(page, 'the screen: ' + JSON.stringify(wanted), wanted => { const now = JSON.parse(document.querySelector('#world').dataset.theatre); return Object.entries(wanted).every(([key, value]) => now[key] === value) }, wanted)
 /** The page's own switch, which is there in a headset too. */
 const turn = page => page.locator('#theatre-panel input[type=checkbox]').evaluate(box => box.click())
-const pressIt = async page => { await settle(page, 6); const { point } = await look(page), [x, y] = point.split(',').map(Number); await page.locator('#world').click({ position: { x, y } }) }
+const pressIt = async (page, modifiers = []) => { await settle(page, 6); const { point } = await look(page), [x, y] = point.split(',').map(Number); await page.locator('#world').click({ position: { x, y }, modifiers }) }
 
 export async function screenByTablet(page, shots) {
   const profiles = new EffectProfiles(undefined)
@@ -55,7 +55,7 @@ export async function filmOnTheScreen(page, shots) {
   assert.equal(await page.locator('#world').getAttribute('data-cinema-visible'), 'false', 'it is drawn once')
   if (shots) { await page.waitForTimeout(1500); await page.screenshot({ path: shots + '/holodeck-theatre-film.png' }) }
   const paused = wanted => until(page, wanted ? 'paused' : 'playing', wanted => document.querySelector('#shared-media-video').paused === wanted, wanted)
-  await paused(false); await pressIt(page); await paused(true); await pressIt(page); await paused(false)
+  await paused(false); await pressIt(page, ['Shift']); await paused(true); await pressIt(page); await paused(false)
   // It was short: the next one of its folder follows, and off is off.
   const title = await page.locator('#media-browser-now-title').textContent()
   await goesRound(false); await page.locator('#shared-media-video').evaluate(video => { video.currentTime = video.duration - 0.4 })
