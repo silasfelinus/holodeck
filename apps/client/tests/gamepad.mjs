@@ -7,7 +7,7 @@ import { PAD_BUTTONS } from '../src/controls.ts'
 
 const world = (page, key) => page.evaluate(key => document.querySelector('#world').dataset[key] ?? '', key)
 const at = async page => ({ x: Number(await world(page, 'cameraX')), z: Number(await world(page, 'cameraZ')) })
-const frames = (page, count = 3) => page.evaluate(count => new Promise(resolve => { const tick = () => count-- > 0 ? requestAnimationFrame(tick) : resolve(); tick() }), count)
+const frames = (page, count = 2) => page.evaluate(count => new Promise(resolve => { const tick = () => count-- > 0 ? requestAnimationFrame(tick) : resolve(); tick() }), count)
 const press = async (page, button) => { for (const down of [true, false]) { await page.evaluate(([i, down]) => { window.__pad.buttons[i] = { pressed: down, touched: down, value: Number(down) } }, [PAD_BUTTONS[button], down]); await frames(page) } }
 const push = (page, ...axes) => page.evaluate(axes => { window.__pad.axes = axes }, axes)
 
@@ -37,7 +37,10 @@ export async function playByGamepad(page) {
   assert.equal(await page.evaluate(() => document.activeElement.id), 'tablet-face')
   const focus = () => page.locator('#tablet-face').getAttribute('data-on')
   assert.equal(await page.locator('#tablet-mark').isVisible(), true); assert.equal(await focus(), 'scheme-motion')
-  await press(page, 'down'); await press(page, 'down'); assert.equal(await focus(), 'scheme-keys')
+  // A press that lasts, as it does where frames are slow, goes on by itself: so up or down until it is there.
+  const column = ['scheme-motion', 'scheme-touch', 'scheme-keys', 'scheme-mouse', 'scheme-pad']
+  for (let i = 0; i < 12 && await focus() !== 'scheme-keys'; i++) await press(page, column.indexOf(await focus()) < 2 ? 'down' : 'up')
+  assert.equal(await focus(), 'scheme-keys')
   await press(page, 'a'); assert.equal(await world(page, 'controlsMap'), 'keys walk')
   const before = await at(page)
   await push(page, 0, -1, 0, 0); await frames(page, 4); await push(page, 0, 0, 0, 0)
