@@ -166,6 +166,8 @@ export class Game {
   private reachable(t: ToolBody) { return this.shutter > 0.8 && !t.by && t.where !== 'stolen' && !(t.where === 'home' && t.t < 0.4) }
   private glandAt(): Vec3 { return this.mother.gland ?? add(DRUM, scale(unit([-0.42, 0.2, -0.9]), 0.08)) }
 
+  /** Whether anybody would mind some music: not while a tune is being taught, or tried. */
+  get musicOk(): boolean { const step = this.shift.step; return !this.holding('resonator') && !this.singing && this.quiet > 6 && !['scale', 'tune', 'thief', 'call'].includes(step) && !(this.state.blend > 0 && this.state.blend < 1) }
   /** For whoever wants to know what there is. */
   everything(): readonly Spot[] { return this.spotted }
 
