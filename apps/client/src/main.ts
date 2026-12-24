@@ -24,6 +24,12 @@ import { CompanionTalk } from './companionTalk'
 import { createCompanionTalkCard } from './companionTalkCard'
 import { CompanionEars } from './companionEars'
 import { CompanionVoice } from './companionVoice'
+import { WhisperWords } from './whisperWords'
+import { VoiceRecorder } from './voiceRecorder'
+import { Messages } from './messages'
+import { tabletCamera } from './tabletCamera'
+import { MessageFaces } from './messageFaces'
+import { COMPANION_DEFAULTS } from '../../../packages/scene-protocol/companion-appearance'
 import { createHubWardrobeMirror } from './hubWardrobeMirror'
 import { previewTorso, peerRigPose } from './playerBodyPreview'
 import { buildRigBody, lookHead, RIG_EYES } from './rigBody'
@@ -65,7 +71,9 @@ import { GuestMedia } from './guestMedia'
 import { MatureMedia } from './matureMedia'
 import { MediaBrowser } from './mediaBrowser'
 import { PosterWall } from './posterWall'
-import { Jukebox } from './jukebox'
+import { jukeboxCase } from './jukebox'
+import { JUKEBOX, jukeboxPose } from './jukeboxLayout'
+import { WorldPlayer } from './worldPlayer'
 import { CinemaScreen } from './cinemaScreen'
 import { ComicStand } from './comicStand'
 import { DesktopClient } from './desktopClient'
@@ -971,7 +979,7 @@ export async function start(onFirstFrame: () => void) {
     canvas.dataset.torn = String(Number(canvas.dataset.torn ?? 0) + 1)
   }
   // The Abyssal Symphony, behind the sluice where the drains end (resonance-worlds t-009).
-  const abyss = new AbyssalSymphony(scene, canvas, { haptic: (side, strength) => cityHaptic(side, strength), player: () => { if (immersive) toolkit.showLibrary(); else element<HTMLDetailsElement>('flat-music').open = true }, put: (eyes, look, floor) => { standAt(eyes, look, floor); if (immersive) faceTo(Math.atan2(look[0] - eyes[0], look[2] - eyes[2])) } })
+  const abyss = new AbyssalSymphony(scene, canvas, { haptic: (side, strength) => cityHaptic(side, strength), music: mediaBrowser, put: (eyes, look, floor) => { standAt(eyes, look, floor); if (immersive) faceTo(Math.atan2(look[0] - eyes[0], look[2] - eyes[2])) } })
   const sluiceGate = new AbyssGate(scene, 0, SLUICE, city.root)
   floors.push(abyss.floor)
   function goAbyss() { const { position, target, floor } = abyss.arrival(); abyss.arrived(); standAt(position, target, floor); if (immersive) faceTo(Math.atan2(target[0] - position[0], target[2] - position[2])) }
@@ -1246,7 +1254,23 @@ export async function start(onFirstFrame: () => void) {
     const eyes = scene.activeCamera
     return eyes ? { head: eyes.globalPosition, ahead: eyes.getDirection(Vector3.Forward()), floor: eyes.globalPosition.y - eyeHeight() } : undefined
   }
-  const jukebox = new Jukebox(scene, canvas, mediaBrowser)
+  // The music player that stands in a joined room (resonance-worlds t-005); each music world has the same one in a body of its own.
+  const jukebox = new WorldPlayer(scene, mediaBrowser.desk, mediaBrowser.pictures, JUKEBOX, 'jukebox', jukeboxCase)
+  let jukeboxFor: Pose | undefined, jukeboxSaid = 0
+  function updateJukebox(now: number) {
+    const spawn = cubeArena.active || !current?.roomId ? undefined : current.scene.spawn
+    if (spawn !== jukeboxFor) {
+      jukeboxFor = spawn
+      if (spawn) { const { position: [x, y, z], rotation: [a, b, c, d] } = jukeboxPose(spawn); jukebox.stand(new Vector3(x, y, -z), new Quaternion(-a, -b, c, d)) }
+      else { jukebox.away(); delete canvas.dataset.jukebox }
+    }
+    if (!spawn) return
+    jukebox.update(scene.activeCamera?.globalPosition, now)
+    if (now - jukeboxSaid < 200) return
+    jukeboxSaid = now
+    // For the browser smoke and support: what it shows, and where its keys fall on the page.
+    canvas.dataset.jukebox = JSON.stringify({ ...mediaBrowser.deskSnapshot(), ...(immersive ? jukebox.places() : { points: jukebox.points(canvas) }) })
+  }
   // Inside 180°/360° video only the hands, tablet, help card and captions stay
   // visible (t-030); the XR session fills in its controllers once it starts.
   let xrOverlayRoots: () => Node[] = () => []
@@ -1498,11 +1522,13 @@ export async function start(onFirstFrame: () => void) {
   // Talking with the sisters from inside the room: the card beside them, or
   // a trigger pull on either sister. Speech becomes words on this headset.
   const talkCard = createCompanionTalkCard(scene, action => void companionTalk.press(action))
-  const companionEars = new CompanionEars(view => companionTalk.earsChanged(view))
+  const speech = new WhisperWords()
+  const companionEars = new CompanionEars(view => companionTalk.earsChanged(view), speech)
+  const sisterVoice = new CompanionVoice(slug => companionFigures.speaking(slug), (slug, text, char) => companionFigures.line(slug, text, char))
   const companionTalk = new CompanionTalk({
     chat: connection.companionChat,
     ears: companionEars,
-    voice: new CompanionVoice(slug => companionFigures.speaking(slug), (slug, text, char) => companionFigures.line(slug, text, char)),
+    voice: sisterVoice,
   }, view => {
     talkCard.draw(view)
     canvas.dataset.companionTalk = view.phase
@@ -1517,6 +1543,27 @@ export async function start(onFirstFrame: () => void) {
   }
   connection.companions.listen(showCompanions)
   showCompanions()
+  // The tablet's Messages tab: conversations, voice notes and who answers, for administrators.
+  const otherVoice = new CompanionVoice()
+  const recorder: VoiceRecorder = new VoiceRecorder(speech, () => messages.changed())
+  const messages: Messages = new Messages({
+    client: connection.messages, recorder,
+    voice: { available: () => otherVoice.available(), stop: () => { otherVoice.stop(); sisterVoice.stop() },
+      speak: (text, companion) => companion ? sisterVoice.speak(text, companion) : otherVoice.speak(text, 'serendipity') },
+    sisters: () => connection.companions.companions()?.map(({ slug }) => slug) ?? ['serendipity'],
+    hush: () => companionEars.cancel(),
+    camera: tabletCamera(scene, { mature: () => maturity.enabled, immersed: () => immersive,
+      hidden: mesh => { for (let at: Node | null = mesh; at; at = at.parent) if (at.name === 'private-tool-tablet') return true; return false } }),
+  })
+  let mayShow = maturity.enabled
+  maturity.subscribe(() => { if (mayShow !== maturity.enabled) { mayShow = maturity.enabled; messages.recheckPictures(mayShow) } })
+  connection.messages.onGone(() => messages.reset())
+  toolkit.connectMessages(messages, new MessageFaces(slug => connection.companions.companions()?.find(sister => sister.slug === slug)?.appearance ?? COMPANION_DEFAULTS[slug]))
+  window.setInterval(() => {
+    const seen = toolkit.seen()
+    if (messages.recording && !seen.tablet) messages.putAway()
+    messages.tick(seen.messages, seen.tablet)
+  }, 500)
   wireAvatarWardrobe(wardrobe, {
     portrait: (...sitting) => companionFigures.portrait(...sitting),
     listen: listener => { figureListeners.push(listener as (slug: string) => void) },
@@ -1749,20 +1796,20 @@ export async function start(onFirstFrame: () => void) {
   scene.onPointerObservable.add(info => {
     if (!immersive && !cubeArena.active && zone === 'finders-keepers' && (info.event as PointerEvent).button === 0) hunt.tap(scene.createPickingRay(scene.pointerX, scene.pointerY, null, scene.activeCamera))
     if (toyClick || immersive || cubeArena.active || (zone !== 'wasteland' && zone !== 'abyssal') || (info.event as PointerEvent).button !== 0) return
-    if (zone === 'abyssal') { const ray = scene.createPickingRay(scene.pointerX, scene.pointerY, null, scene.activeCamera); if (!djs.press(ray) && !abyss.press(ray)) tapGround(); return }
+    if (zone === 'abyssal') { const ray = scene.createPickingRay(scene.pointerX, scene.pointerY, null, scene.activeCamera); if ((abyss.player.aim(ray) || !djs.press(ray)) && !abyss.press(ray)) tapGround(); return }
     if (!games.owns(scene.pick(scene.pointerX, scene.pointerY)?.pickedMesh) && !wasteland.press(scene.createPickingRay(scene.pointerX, scene.pointerY, null, scene.activeCamera))) tapGround()
   }, PointerEventTypes.POINTERTAP)
   // The wheel scrolls the poster wall under the mouse.
   scene.onPointerObservable.add(info => {
     if (immersive || cubeArena.active) return
     const event = info.event as WheelEvent
-    if (posterWall.wheel(scene.pick(scene.pointerX, scene.pointerY), event.deltaY * (event.deltaMode === 1 ? 32 : 1.4))) event.preventDefault()
+    if (posterWall.wheel(scene.pick(scene.pointerX, scene.pointerY), event.deltaY * (event.deltaMode === 1 ? 32 : 1.4)) || [jukebox, abyss.player].some(player => player.wheel(scene.createPickingRay(scene.pointerX, scene.pointerY, null, scene.activeCamera), event.deltaY, performance.now()))) event.preventDefault()
   }, PointerEventTypes.POINTERWHEEL)
   scene.onPointerObservable.add(info => {
     // In the headset the trigger's own ray has already pressed it (select, below). Babylon's click comes as well when a pinch
     // turns into a pull, and when a hand or controller that ever pressed anything is put away: neither is a press.
     if (immersive || (info.event as PointerEvent).pointerType === 'xr') return
-    if (toyClick || cubeArena.active || zone === 'wizbattle' || zone === 'alien-midwife' || games.owns(info.pickInfo?.pickedMesh) || comicStand.pick(info.pickInfo) || desktopScreen.pick(info.pickInfo) || posterWall.pick(info.pickInfo) || jukebox.pick(info.pickInfo)) return
+    if (toyClick || cubeArena.active || zone === 'wizbattle' || zone === 'alien-midwife' || games.owns(info.pickInfo?.pickedMesh) || comicStand.pick(info.pickInfo) || desktopScreen.pick(info.pickInfo) || posterWall.pick(info.pickInfo) || jukebox.press(scene.createPickingRay(scene.pointerX, scene.pointerY, null, scene.activeCamera), info.pickInfo)) return
     // A desktop click that only focuses the canvas from across the hall must not open a door.
     if (zone === 'hub' && dressingMirror.pick(info.pickInfo, camera.position, HUB_CLICK_REACH)) {
       element<HTMLButtonElement>('wardrobe-open').click()
@@ -2111,7 +2158,7 @@ export async function start(onFirstFrame: () => void) {
     // The desktop picture takes the screen while it runs; the poster wall steps aside as it does for a film.
     desktopScreen.update(cubeArena.active ? undefined : current?.scene.spawn, current?.roomId)
     posterWall.update(cubeArena.active ? undefined : current?.scene.spawn, current?.roomId, !!cinemaFrame || desktopScreen.showing, performance.now())
-    jukebox.update(cubeArena.active ? undefined : current?.scene.spawn, current?.roomId, performance.now())
+    updateJukebox(performance.now())
     // The camera's own position: its derived world position reads as the
     // origin, which is inside the Media Room, until a first frame has rendered.
     const here = scene.activeCamera?.position
@@ -2587,7 +2634,7 @@ export async function start(onFirstFrame: () => void) {
       const seaRay = new Ray(Vector3.Zero(), Vector3.Forward(), 20)
       const seaFrame = manager.onXRFrameObservable.add(() => {
         if (!immersive || cubeArena.active || session.visibilityState !== 'visible' || zone !== 'abyssal') return
-        abyss.touch(playerHands.fingertips())
+        abyss.touch(playerHands.fingertips().filter(tip => tip.side !== tablet.hand()).map(tip => ({ ...tip, closed: xr.input.controllers.find(controller => controller.inputSource.handedness === tip.side)?.inputSource.gamepad?.buttons[1]?.pressed === true })))
         const aims = xr.input.controllers.some(controller => { if (controller.inputSource.targetRayMode !== 'tracked-pointer' || tablet.holding(controller)) return false; controller.getWorldPointerRayToRef(seaRay); return !tablet.owns(seaRay) && abyss.aim(seaRay) })
         if (!aims) abyss.aim(null)
       })
@@ -2668,7 +2715,10 @@ export async function start(onFirstFrame: () => void) {
         // Whether something stands in front of the wall is asked a few times a second.
         const ask = now - nearestIsWall.at > 200
         if (ask) nearestIsWall.at = now
-        let stick: 'left' | 'right' | undefined
+        let stick: 'left' | 'right' | undefined, atPlayer = false
+        const padOf = (side: 'left' | 'right') => xr.input.controllers.find(controller => controller.inputSource.handedness === side)?.inputSource.gamepad
+        for (const side of jukebox.touch(active && jukebox.standing ? playerHands.fingertips().filter(tip => tip.side !== tablet.hand()).map(tip => ({ ...tip, closed: padOf(tip.side)?.buttons[1]?.pressed === true })) : []))
+          void pulseToolkitFeedback(canvas.dataset.toolHaptics === 'true', padOf(side))
         for (const controller of active ? xr.input.controllers : []) {
           const side = controller.inputSource.handedness
           if ((side !== 'left' && side !== 'right') || controller.inputSource.targetRayMode !== 'tracked-pointer' || tablet.holding(controller)) continue
@@ -2692,8 +2742,11 @@ export async function start(onFirstFrame: () => void) {
           if (posterWall.follow(controller, libraryRay, () => {
             if (ask) nearestIsWall[side] = posterWall.owns(scene.pickWithRay(libraryRay))
             return nearestIsWall[side]
-          })) { stick = side; posterWall.surface.stick(tilt, seconds) }
+          })) { stick = side; posterWall.surface.stick(tilt, seconds); continue }
+          if (jukebox.aim(libraryRay)) { atPlayer = true; if (jukebox.stick(side, libraryRay, tablet.yours(side).x, now)) stick = side }
+          else if (abyss.player.stick(side, libraryRay, tablet.yours(side).x, now)) stick = side
         }
+        if (immersive && !atPlayer) jukebox.aim(null)
         // Held a moment longer, so the end of a scroll is not the start of a teleport.
         if (stick) { libraryStick = stick; stickKept = now + 350 }
         else if (now > stickKept) libraryStick = undefined
@@ -2769,7 +2822,8 @@ export async function start(onFirstFrame: () => void) {
         if (desktopScreen.pick(worldHit)) return
         if (current) {
           const hit = scene.pickWithRay(ray)
-          if (posterWall.pick(hit) || jukebox.pick(hit)) return
+          if (posterWall.pick(hit)) return
+          if (jukebox.press(ray, hit)) { void pulseToolkitFeedback(canvas.dataset.toolHaptics === 'true', event.inputSource.gamepad); return }
         }
         // Doorways answer from inside the hall only: a ray from another room never reaches through its walls.
         if (zone === 'hub' && hub.pickRay(ray)) return
@@ -2779,7 +2833,7 @@ export async function start(onFirstFrame: () => void) {
         if (zone === 'superfamous') { if (!pressHunt(ray)) city.pickRay(ray); return }
         if (zone === 'finders-keepers') return
         if (zone === 'wasteland') { wasteland.pickRay(ray); return }
-        if (zone === 'abyssal') { const side = event.inputSource.handedness; if (!djs.press(ray)) abyss.press(ray, side === 'left' || side === 'right' ? side : null); return }
+        if (zone === 'abyssal') { const side = event.inputSource.handedness; if (abyss.player.aim(ray) || !djs.press(ray)) abyss.press(ray, side === 'left' || side === 'right' ? side : null); return }
         // Played on the trigger press (selectstart), not on its release.
         if (zone === 'band-stage' && bandRoom.hitsRay(ray)) return
         if (!current) return

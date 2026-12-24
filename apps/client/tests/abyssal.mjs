@@ -3,7 +3,7 @@
 // where the drains end, and in again; and Serendipity at the booth, who comes down to dance.
 import assert from 'node:assert/strict'
 import { goTo, settle } from './page-tools.mjs'
-import { ARRIVAL, GATE, PIECES, boothPoint } from '../../../packages/abyssal/plan.ts'
+import { ARRIVAL, GATE, PIECES, boothPoint, ground } from '../../../packages/abyssal/plan.ts'
 import { AT_DESK, STAGE } from '../../../packages/choreography/index.ts'
 import { chimes } from '../../../packages/abyssal/shapes.ts'
 import { SLUICE } from '../../../packages/superfamous/sluice.ts'
@@ -14,6 +14,8 @@ const world = (page, key) => page.evaluate(key => document.querySelector('#world
 const isIn = (page, zone) => until(page, 'zone ' + zone, zone => document.querySelector('#world').dataset.zone === zone, zone)
 const at = async page => (await world(page, 'abyssalAt')).split(',').map(Number)
 const hold = async (page, key, then) => { await page.keyboard.down(key); try { await then() } finally { await page.keyboard.up(key) } }
+/** How far up they look from where they are put down. */
+const PITCH = y => Math.atan2(ARRIVAL.look[1] - y, ARRIVAL.look[2] - ARRIVAL.feet[2])
 const pressed = (page, id) => until(page, 'the ' + id, id => (document.querySelector('#world').dataset.abyssalPiece ?? '').startsWith(id + ':'), id)
 async function down(page) {
   await goTo(page, 'abyssal'); await isIn(page, 'abyssal')
@@ -26,21 +28,26 @@ async function hangs(page) { for (let i = 0, last = await at(page); i < 40; i++)
 const bySluice = page => until(page, 'the sluice', ([x, z]) => { const at = document.querySelector('#world').dataset.superfamousAt?.split(',').map(Number); return !!at && Math.hypot(at[0] - x, at[2] - z) < 6 }, [SLUICE.at[0], SLUICE.at[2]])
 
 const djs = (page, what, test) => until(page, what, where => new RegExp('serendipity:' + where).test(document.querySelector('#world').dataset.djs ?? ''), test, 120000)
-/** Serendipity's middle while she works the decks: by herself she goes from one to the other, with Sabrina there she keeps to her own. */
-const atDecks = both => boothPoint([both ? AT_DESK.shared : AT_DESK.alone, STAGE.high + 1.2, AT_DESK.z])
+/** Her middle while she works the decks, so far along the desk. */
+const atDecks = x => boothPoint([x, STAGE.high + 1.2, AT_DESK.z])
 /** From the way in to the booth, where Serendipity turns up, and a press on her brings her down to the dance floor. */
 async function theBooth(page, shots) {
-  await down(page); const [, y] = await at(page), pitch = Math.atan2(ARRIVAL.look[1] - y, ARRIVAL.look[2] - ARRIVAL.feet[2])
+  await down(page); const [, y] = await at(page), pitch = PITCH(y)
   await page.locator('#world').focus()
   const until_ = (axis, more) => until(page, 'the booth', ([axis, more]) => Number(document.querySelector('#world').dataset.abyssalAt.split(',')[axis]) > more, [axis, more])
   await hold(page, 'w', () => until_(2, -8)); await hold(page, 'd', () => until_(0, 3))
   await djs(page, 'Serendipity at the decks', 'desk'); await settle(page, 4)
   if (shots) { await page.waitForTimeout(1500); await page.screenshot({ path: shots + '/holodeck-abyssal-booth.png' }) }
   const eyes = await at(page); if (eyes[2] < -4) { await hold(page, 'w', () => until_(2, -4)); await settle(page, 4) }
-  const now = await at(page), her = atDecks((await world(page, 'djs')).includes('sabrina'))
-  assert.ok(Math.hypot(...her.map((v, i) => v - now[i])) < 12, 'near enough to press: ' + now)
-  await click(page, her.map((v, i) => v - now[i]), pitch)
-  await until(page, 'Serendipity asked down', () => (document.querySelector('#world').dataset.djAsked ?? '').startsWith('serendipity:'))
+  // By herself she may be at either deck: a click at each until one finds her.
+  const asked = async () => (await world(page, 'djAsked')).startsWith('serendipity:')
+  for (const x of (await world(page, 'djs')).includes('sabrina') ? [AT_DESK.shared] : [AT_DESK.alone, -AT_DESK.alone]) {
+    const now = await at(page), her = atDecks(x)
+    assert.ok(Math.hypot(...her.map((v, i) => v - now[i])) < 12, 'near enough to press: ' + now)
+    await click(page, her.map((v, i) => v - now[i]), pitch); await settle(page, 6)
+    if (await asked()) break
+  }
+  assert.ok(await asked(), 'Serendipity asked down')
   await djs(page, 'Serendipity on the dance floor', 'floor')
 }
 
@@ -61,6 +68,15 @@ export async function swimTheSanctuary(page, shots) {
   assert.equal(await world(page, 'abyssalStanding'), 'false')
   const high = await hangs(page); assert.ok(high[1] > y + 1, 'nobody sinks: ' + high)
   await hold(page, 'c', () => until(page, 'the ground', () => document.querySelector('#world').dataset.abyssalStanding === 'true'))
+  // Nearer by taps on the path, and a press on the seashell console: its sheet of light opens, and closes for nobody but them.
+  const console_ = PIECES.find(piece => piece.id === 'console').at, look = () => page.evaluate(() => JSON.parse(document.querySelector('#world').dataset.abyssalPlayer ?? '{}'))
+  await down(page)
+  for (let i = 0; i < 4 && (await at(page))[2] < -9; i++) { const [x, y, z] = await at(page); await click(page, [-x, ground(0, z + 9) - y, 9], PITCH(y)); await page.waitForTimeout(600) }
+  { const [x, y, z] = await at(page); await click(page, [console_[0] - x, console_[1] + 0.95 - y, console_[2] - z], PITCH(1.65 + ARRIVAL.feet[1])) }
+  await until(page, 'the console', () => JSON.parse(document.querySelector('#world').dataset.abyssalPlayer ?? '{}').open === true)
+  assert.equal((await look()).running, false, 'nothing plays by itself')
+  if (shots) await page.screenshot({ path: shots + '/holodeck-abyssal-console.png' })
+  await down(page)
   // Backwards out of the ring: they are in the city, and the water is where it was.
   await stepInto(page, 's', 'superfamous'); await isIn(page, 'superfamous')
   await bySluice(page)
@@ -104,12 +120,11 @@ export async function swimInXR(page) {
   const [bx, , bz] = boothPoint([0, 0, 6]); await move(bx - px, bz - pz)
   await djs(page, 'Serendipity at the decks', 'desk'); await settle(page, 4)
   const eyes = await at(page), both = (await world(page, 'djs')).includes('sabrina')
-  // A solo resident alternates decks; the two centers are farther apart than
-  // the interaction radius. Aim at each possible desk position using a real
-  // trigger, with the controller slightly ahead of and below the headset.
+  // By herself she goes from one deck to the other, further apart than a press forgives: a pull at each until one finds her.
+  // A trigger answers when it is let go, so nothing can be waited for while it is held.
   const before = await world(page, 'djAsked'), centers = both ? [AT_DESK.shared] : [AT_DESK.alone, -AT_DESK.alone]
   for (const x of centers) {
-    const her = boothPoint([x, STAGE.high + 1.2, AT_DESK.z]).map((v, i) => v - eyes[i])
+    const her = atDecks(x).map((v, i) => v - eyes[i])
     await page.evaluate(([right, up, ahead]) => {
       const below = -0.15, forward = 0.3
       const { position, controllers: { right: hand } } = window.__holodeckTestDevice

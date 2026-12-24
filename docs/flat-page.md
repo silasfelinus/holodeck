@@ -26,7 +26,8 @@ document, hidden, because the browser smoke moves shared objects with it.
 It is the headset's tablet, not a copy. `creatorTablet.ts` draws one 768 x 512 canvas, `#tablet-face`, which stands on
 the page; in a headset the tablet in the hand shows that same canvas as its texture. `pressAt` answers a press from a
 controller's ray, a finger or a mouse, so a new page or button needs building once. `TABLET_TABS` in `toolkitState.ts`
-is the only list of tabs: Powers, Places, Assets, Menu, Library, Gallery, Looks, Settings. The library scrolls by pulling it or with the
+is the only list of tabs: Powers, Places, Assets, Menu, Library, Gallery, Looks, Settings. An
+administrator has Messages too ([messages.md](messages.md)). The library scrolls by pulling it or with the
 wheel. The face is sent to the graphics card only while a headset is on.
 
 **Hide tablet** puts away the tablet and nothing else, and is remembered on the device. With the tablet away, a click on

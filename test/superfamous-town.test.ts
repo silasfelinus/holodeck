@@ -30,7 +30,12 @@ test('every game Holodeck can play has an address, and every address a game it c
   const own: Record<string, string> = { lift: 'superfamous', manhole: 'slime-city', house: 'space-couch' }
   // Zuzu's are all on the far side of the accident in the laboratory (owner direction 2026-12-23).
   const behind = PLACES.some(place => place.door.kind === 'rift') ? WASTE_PLACES.flatMap(place => place.game ?? []) : []
-  assert.deepEqual([...behind, ...PLACES.flatMap(({ door }) => door.kind === 'game' ? [door.game] : own[door.kind] ?? [])].sort(), Object.keys(GAMES).sort())
+  const destinations = [...behind, ...PLACES.flatMap(({ door }) => door.kind === 'game' ? [door.game] : own[door.kind] ?? [])]
+  // Individual arcade games share Kind Arcade's street address; they are not separate shops.
+  assert.ok(destinations.includes('arcade'))
+  const cabinets = Object.entries(GAMES).filter(([id]) => id.startsWith('arcade-'))
+  for (const [id, game] of cabinets) assert.equal(game.path, '/play/arcade?game=' + id.slice('arcade-'.length))
+  assert.deepEqual([...destinations, ...cabinets.map(([id]) => id)].sort(), Object.keys(GAMES).sort())
 })
 
 test('nothing of the city shows through a front', () => {

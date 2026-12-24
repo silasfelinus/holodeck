@@ -1,26 +1,31 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { JUKEBOX_BUTTONS, JUKEBOX_COLORS, JUKEBOX_DISPLAY, JUKEBOX_PARTS, jukeboxActionAt, jukeboxPose } from '../apps/client/src/jukeboxLayout.ts'
+import { JUKEBOX, JUKEBOX_BUTTON, JUKEBOX_COLORS, JUKEBOX_PARTS, jukeboxPose } from '../apps/client/src/jukeboxLayout.ts'
+import { faceHeight } from '../apps/client/src/worldPlayerBody.ts'
 import { posterWallPose } from '../apps/client/src/posterWallLayout.ts'
 
 const spawn = { position: [0, 1.6, 0] as [number, number, number], rotation: [0, 0, 0, 1] as [number, number, number, number] }
 
-test('each display button answers at its centre, is at least 14 cm, and the gaps answer nothing', () => {
-  for (const [action, rect] of Object.entries(JUKEBOX_BUTTONS)) {
-    assert.equal(jukeboxActionAt(rect.x + rect.width / 2, rect.y + rect.height / 2), action)
-    assert.ok(rect.x >= 0 && rect.x + rect.width <= JUKEBOX_DISPLAY.width && rect.y + rect.height <= JUKEBOX_DISPLAY.height)
-    assert.ok(Math.min(rect.width, rect.height) / JUKEBOX_DISPLAY.width * JUKEBOX_DISPLAY.metres[0] >= 0.14)
-  }
-  assert.equal(jukeboxActionAt(400, 100), null)
-  assert.equal(jukeboxActionAt(208, 370), null)
-})
-
-test('the cabinet stands on the floor, is a handful of simple parts and its display is at standing height', () => {
+test('the cabinet stands on the floor, is a handful of simple parts and its face is at standing height', () => {
   assert.ok(JUKEBOX_PARTS.length <= 10)
   assert.ok(new Set(JUKEBOX_PARTS.map(part => part.material)).size <= Object.keys(JUKEBOX_COLORS).length)
-  const lowest = Math.min(...JUKEBOX_PARTS.filter(part => part.shape === 'box').map(part => part.position[1] - part.size[1] / 2))
+  const boxes = JUKEBOX_PARTS.filter(part => part.shape === 'box'), lowest = Math.min(...boxes.map(part => part.position[1] - part.size[1] / 2))
   assert.ok(Math.abs(lowest) < 1e-9)
-  assert.ok(JUKEBOX_DISPLAY.centre > 1.1 && JUKEBOX_DISPLAY.centre < 1.6)
+  const { at, width } = JUKEBOX.face, top = at[1] + faceHeight(JUKEBOX.face) / 2, foot = top - faceHeight(JUKEBOX.face)
+  assert.ok(foot > 0.85 && top < 1.8)
+  // Inside its frame, and in front of it.
+  const frame = boxes.at(-1)!
+  assert.ok(width < frame.size[0] && top < frame.position[1] + frame.size[1] / 2 && foot > frame.position[1] - frame.size[1] / 2 && at[2] < frame.position[2] - frame.size[2] / 2)
+})
+
+test('the brass buttons are where a hand presses them: apart from each other, under the face and out of the cabinet', () => {
+  const knobs = JUKEBOX.knobs!, foot = JUKEBOX.face.at[1] - faceHeight(JUKEBOX.face) / 2
+  assert.deepEqual(knobs.map(knob => knob.does), ['previous', 'toggle', 'next'])
+  knobs.forEach(({ at, radius }, i) => {
+    assert.ok(at[1] + JUKEBOX_BUTTON.radius < foot && radius > JUKEBOX_BUTTON.radius)
+    assert.ok(at[2] - JUKEBOX_BUTTON.deep / 2 + JUKEBOX_BUTTON.in < -0.3, 'pressed in, it still stands out')
+    if (i) assert.ok(at[0] - knobs[i - 1]!.at[0] > radius * 2)
+  })
 })
 
 test('it stands on the floor to the left of the entrance, facing it, clear of the docked poster wall', () => {

@@ -1,15 +1,16 @@
 // The tablet worked by hand in an emulated headset (Conductor holodeck/t-154): by the stick and
 // trigger of the hand that holds it, by a fingertip of the other, and whose stick moves you meanwhile.
 import assert from 'node:assert/strict'
-import { goTo } from './page-tools.mjs'
+import { goTo, tabsOf } from './page-tools.mjs'
 import { until } from './city-town.mjs'
+import { TAB_X, tabWidth } from '../src/toolkitState.ts'
 import { playWithToysInXR } from './toys.mjs'
-import { TABLET_TABS, TAB_WIDTH, TAB_X } from '../src/toolkitState.ts'
 
 const world = (page, key) => page.evaluate(key => document.querySelector('#world').dataset[key] ?? '', key)
-const tabKey = id => [TAB_X(TABLET_TABS.findIndex(([tab]) => tab === id)), 85, TAB_WIDTH].join()
 
 export async function workTheTabletInXR(page) {
+  // An administrator has Messages too, and narrower tabs.
+  const tabs = await tabsOf(page), wide = tabWidth(tabs.length), tabKey = id => [TAB_X(tabs.indexOf(id), tabs.length), 85, wide].join()
   await page.evaluate(() => {
     const device = window.__holodeckTestDevice, session = window.__holodeckTestSession, { left, right } = device.controllers
     const frames = async count => { while (count--) await new Promise(resolve => session.requestAnimationFrame(resolve)) }
@@ -55,8 +56,8 @@ export async function workTheTabletInXR(page) {
   const stood = await pose(), focus = () => world(page, 'xrTabletFocus')
   await hands('stick', 'left', 0, 1)
   assert.notEqual(await focus(), '', 'a push of the stick brings out the highlight')
-  for (let i = 0; i < 6 && !(await focus()).endsWith(',85,' + TAB_WIDTH); i++) await hands('stick', 'left', 0, -1)
-  for (let i = 0; i < TABLET_TABS.length && await focus() !== tabKey('powers'); i++) await hands('stick', 'left', -1, 0)
+  for (let i = 0; i < 6 && !(await focus()).endsWith(',85,' + wide); i++) await hands('stick', 'left', 0, -1)
+  for (let i = 0; i < tabs.length && await focus() !== tabKey('powers'); i++) await hands('stick', 'left', -1, 0)
   assert.equal(await focus(), tabKey('powers'), 'the stick reaches the tabs')
   await hands('button', 'left', 'trigger'); await pageOpen('powers')
   await hands('stick', 'left', 1, 0); await hands('button', 'left', 'x-button'); await pageOpen('places')
@@ -80,7 +81,7 @@ export async function workTheTabletInXR(page) {
   // By touch: a finger to a tab and back is a press, and that hand's stick then turns to the next tab in place of moving anybody.
   await page.evaluate(() => { const { left, right } = window.__holodeckTestDevice.controllers; right.position.set(left.position.x + 0.05, left.position.y + 0.1, left.position.z + 0.05) })
   await hands('frames', 3)
-  const [x, y] = [TAB_X(TABLET_TABS.length - 1) + TAB_WIDTH / 2, 117], still = await pose()
+  const [x, y] = [TAB_X(tabs.length - 1, tabs.length) + wide / 2, 117], still = await pose()
   await hands('finger', x, y, 30)
   const near = await hands('finger', x, y, 30)
   assert.ok(near.startsWith('right') && Math.abs(near.split(' ')[1] - x) < 25 && Math.abs(near.split(' ')[2] - y) < 25, 'the finger is before the last tab: ' + near)
