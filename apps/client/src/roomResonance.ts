@@ -83,7 +83,7 @@ export function createRoomResonance(options: Parameters<typeof createRoomEars>[0
       bass: sound.low, mid: sound.mid, treble: sound.treble, beat: sound.beat, energy: sound.energy, position: sound.position, active: sound.active, surge: sound.surge,
       hue: tone.hue / 360, tone: tone.amount,
       // Shared playback keeps to the shared clock, so everyone sees the same sky; your own music changes it where the music changes.
-      section: shared ? undefined : { index: sound.section, age: Math.abs(sound.position - sound.sectionAt) },
+      section: shared ? undefined : { index: sound.section, age: sound.sectionAge },
     }, 1 + values.brightness)
   })
   let ambientBase = ambient.intensity

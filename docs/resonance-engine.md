@@ -28,7 +28,7 @@ nothing in a world listens to the music by itself, and there is no second analys
 | Intensity | `intensity`, `energy` | Loudness within this piece's own range, and how busy it is |
 | Crescendo | `build`, event `crescendo` | It keeps getting louder for nine seconds or more, and not in one step |
 | Drop | `surge`, event `drop` | Suddenly much louder than the last few seconds |
-| Transitions | `section`, event `section` | The last 2.5 seconds are unlike the ten before; it waits for the next beat. At least 9 seconds apart. If nothing changes for 48 seconds the scenery moves on by itself |
+| Transitions | `section`, `sectionAge`, event `section` | The last 2.5 seconds are unlike the ten before; it waits for the next beat. At least 9 seconds apart. If nothing changes for 48 seconds the scenery moves on by itself |
 | Silence | `calm`, `active`, events `start` and `silence` | Two seconds without sound; everything eases back to a world's own movement |
 
 This is not transcription. In a full mix the leading note is an impression, and `noteSure` says
@@ -64,9 +64,9 @@ the function that takes the effect away.
 
 - `beat` leaves the engine already inside the limit of three flashes a second.
 - An effect that fills the view says `fullField: true`. It may follow only slow signals and the
-  limited beat, and its brightness may swing 20% at most. Declared on anything that could flash,
+  limited beat, and each channel may swing 20% at most unless it is marked as changing no light. Declared on anything that could flash,
   it refuses to load.
-- Colours travel round the circle over about a second.
+- A colour that fills the view travels at most 150 degrees of the colour circle a second.
 - Reduced effects, or sky effects off, bring every effect to rest.
 
 ## What it listens to, and what it never does

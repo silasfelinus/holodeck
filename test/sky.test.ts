@@ -4,8 +4,9 @@ import { parseScene, parseSnapshot, SceneError } from '../packages/scene-protoco
 import { SKY_PRESETS, defaultSky, isSkyPreset, parseSky, skySeed } from '../packages/scene-protocol/sky.ts'
 import {
   DEFAULT_SKY_SETTINGS, HUB_SKY, SKY_FADE_MS, SKY_LABELS, SKY_SECTION_SECONDS, SKY_TIERS, SKY_TIME_WRAP, SILENT_DRIVE,
-  SkyFade, SkyQuality, bestTier, isPsychedelic, nextSkyPreset, parseSkySettings, resolveSky, roomSkyFrom, skyFrame, startTier,
+  SkyFade, SkyQuality, bestTier, glideSkyHue, isPsychedelic, nextSkyPreset, parseSkySettings, resolveSky, roomSkyFrom, skyFrame, startTier,
 } from '../apps/client/src/skyModel.ts'
+import { HUE_SPEED } from '../packages/resonance/color.ts'
 import { SKY_FRAGMENT } from '../apps/client/src/skyShader.ts'
 import { tabletActionAt, isSkyTabletAction } from '../apps/client/src/toolkitState.ts'
 
@@ -143,15 +144,22 @@ test('the sky drifts by itself and two clients reach the same sky from the same 
 test('the harmony colours the sky, and a section heard in the music changes it, both without a jump', () => {
   const resolved = resolveSky({ background: '#1a1424', sky: { ...sky, preset: 'plasma', intensity: 1 }, key: 'r' }, DEFAULT_SKY_SETTINGS, false)
   const drive = { ...SILENT_DRIVE, active: 1, position: 60, tone: 1, section: { index: 0, age: 60 } }
-  // Round the whole colour circle in small steps: the sky follows, and never leaps to the far side.
-  const step = (a: number, b: number) => Math.abs(((b - a) % 1 + 1.5) % 1 - 0.5)
-  let before = skyFrame(resolved, 100, { ...drive, hue: 0 }), travelled = 0
-  for (let i = 1; i <= 360; i++) {
-    const now = skyFrame(resolved, 100, { ...drive, hue: i / 360 })
-    assert.ok(step(before.hue, now.hue) < 0.02, 'at ' + i + ': ' + step(before.hue, now.hue))
-    travelled += step(before.hue, now.hue); before = now
+  const way = (a: number, b: number) => ((b - a) % 1 + 1.5) % 1 - 0.5
+  // Whatever the music does, the colour on show never moves faster than its limit: notes that leap,
+  // a note half trusted and opposite the sky's own colour, and two skies fading into each other.
+  const other = resolveSky({ background: '#1a1424', sky: { ...sky, preset: 'tunnel', seed: 7, intensity: 1 }, key: 'r' }, DEFAULT_SKY_SETTINGS, false)
+  let shown: number | null = null
+  for (let i = 0; i < 2000; i++) {
+    const now = { ...drive, treble: (i % 7) / 7, tone: 0.3 + 0.7 * ((i % 90) / 90), hue: (Math.floor(i / 50) * 5 % 12) / 12 }
+    const next: number = glideSkyHue(shown, skyFrame(resolved, 100, now).hue, skyFrame(other, 100, now).hue, (i % 180) / 180, 1000 / 72)
+    if (shown !== null) assert.ok(Math.abs(way(shown, next)) * 360 <= HUE_SPEED / 72 + 1e-6, 'at ' + i)
+    assert.ok(next >= 0 && next <= 1)
+    shown = next
   }
-  assert.ok(travelled > 0.9, 'all the way round: ' + travelled)
+  // And it does get there.
+  const goal = skyFrame(resolved, 100, { ...drive, hue: 0.3 }).hue
+  for (let i = 0; i < 72 * 6; i++) shown = glideSkyHue(shown, goal, goal, 0, 1000 / 72)
+  assert.ok(Math.abs(way(shown!, goal)) < 0.01)
   const red = skyFrame(resolved, 100, { ...drive, hue: 0 }), blue = skyFrame(resolved, 100, { ...drive, hue: 2 / 3 })
   assert.ok(red.tone[0] > red.tone[2] && blue.tone[2] > blue.tone[0] && red.tone[3] > 0.5)
   assert.equal(skyFrame(resolved, 100, { ...drive, tone: 0 }).tone[3], 0, 'no note, no tint')
@@ -160,7 +168,6 @@ test('the harmony colours the sky, and a section heard in the music changes it, 
   assert.ok(Math.abs(at(3, 0) - at(2, 60)) < 1e-9)
   assert.ok(Math.abs(at(3, 60) - at(2, 60)) > 0.01)
   assert.equal(at(3, 3), at(3, 60))
-  assert.ok(SKY_FRAGMENT.includes('uniform vec4 skyTone;'))
 })
 
 test('sky detail steps down before the frame rate does, and does not bounce', () => {

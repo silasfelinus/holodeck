@@ -17,6 +17,8 @@ export const LONGEST_SECTION_MS = 48000
 const SHORTEST_SECTION_MS = 9000
 /** What a full passage usually measures, so that a quiet opening is known for one. */
 const LOUD_MUSIC = -22
+/** Below this there is nothing to measure, in decibels. */
+const QUIETEST = -75
 
 export type ResonanceEvent =
   /** A beat, already inside the flash limit. */
@@ -72,9 +74,9 @@ export type Resonance = {
   /** How strong each octave is, C2 first, and where the notes lie, 0 low to 1 high. */
   octaves: Float32Array
   height: number
-  /** Sections since the music began, and when this one began, in seconds of playback. */
+  /** Sections since the piece began, and how many seconds this one has been heard for; seeking does not turn it back. */
   section: number
-  sectionAt: number
+  sectionAge: number
   /** Seconds into what is playing. */
   position: number
   events: readonly ResonanceEvent[]
@@ -228,19 +230,18 @@ export class ResonanceEngine {
   private noteSure = 0
   private height = 0.5
   private section = 0
-  private sectionAt = 0
-  private sectionSince = 0
+  private sectionAge = 0
   private waiting = 0
   private position = 0
   private above = false
 
   /** Forget the piece, keep listening: its tuning, look, loudness range and sections. */
-  private newPiece(now: number) {
+  private newPiece() {
     this.pitch.retune(); this.lead.reset()
     this.signature.fill(0); this.harmony.fill(0)
     this.beats = new BeatFinder(); this.shape = new ShapeFinder()
     this.ceiling = LOUD_MUSIC; this.floor = 0; this.loud = -100; this.build = 0
-    this.section = 0; this.sectionAt = this.position; this.sectionSince = now; this.waiting = 0
+    this.section = 0; this.sectionAge = 0; this.waiting = 0
     this.heardSince = Infinity
   }
 
@@ -250,7 +251,7 @@ export class ResonanceEngine {
     this.lastNow = now
     const offset = clamp(Number.isFinite(input.offsetMs) ? input.offsetMs! : 0, -BEAT_OFFSET_LIMIT, BEAT_OFFSET_LIMIT)
     if (Number.isFinite(input.position)) this.position = Math.max(0, input.position)
-    if (input.quick && input.piece !== this.piece) { this.piece = input.piece; this.newPiece(now) }
+    if (input.quick && input.piece !== this.piece) { this.piece = input.piece; this.newPiece() }
     for (const key of ['low', 'mid', 'high'] as const) this.hits[key] *= Math.exp(-delta / (key === 'low' ? 150 : key === 'mid' ? 110 : 80))
     if (input.quick) this.listen(input.quick, input.careful ?? null, input.sampleRate, now, delta, offset, events)
     else this.rest(now, delta, events)
@@ -258,13 +259,14 @@ export class ResonanceEngine {
   }
 
   private rest(now: number, delta: number, events: ResonanceEvent[]) {
-    if (this.heardSince !== Infinity) { this.heardSince = Infinity; events.push('silence') }
+    // A stall or a short pause is not the end of the music: only two seconds of it are.
+    if (this.heardSince !== Infinity && now - this.lastLoud >= 2000) { this.heardSince = Infinity; this.shape = new ShapeFinder(); events.push('silence') }
     this.active = ease(this.active, 0, delta, 1500)
     for (const key of LEVELS) this.bands[key] = ease(this.bands[key], 0, delta, 300)
     this.energy = ease(this.energy, 0, delta, 1500); this.fast = ease(this.fast, 0, delta, 300)
     this.surge = ease(this.surge, 0, delta, 600); this.build = ease(this.build, 0, delta, 800); this.busy = ease(this.busy, 0, delta, 1000)
     this.last = null; this.carefulLevels = null; this.reading = null
-    this.beats.quiet(now); this.shape = new ShapeFinder()
+    this.beats.quiet(now)
     this.notes(now, delta, events)
   }
 
@@ -279,8 +281,9 @@ export class ResonanceEngine {
       const since = Math.min(250, now - this.carefulAt)
       for (let i = 0; i < OCTAVES; i++) this.octaves[i] = ease(this.octaves[i]!, heard.octaves[i]! * tonal, since, 160)
       if (tonal > 0.05) this.height = ease(this.height, centre, since, 300)
+      // A new analyser gives an empty first read, which says nothing about the music.
       const level = loudness(careful, rate)
-      this.loud = this.loud < -95 ? level : ease(this.loud, level, since, 700)
+      if (level > QUIETEST) this.loud = this.loud < QUIETEST ? level : ease(this.loud, level, since, 700)
       this.carefulAt = now
     } else if (now - this.carefulAt > 1000) { this.carefulLevels = null; this.reading = null }
     const low = bandLevel(quick, rate, BANDS.low)
@@ -289,7 +292,7 @@ export class ResonanceEngine {
     // Sound counts as present for two seconds after anything audible, so quiet gaps between beats do not fade it.
     if (Math.max(raw.low, raw.mid, raw.treble) > 0.12) {
       this.lastLoud = now
-      if (this.heardSince === Infinity) { this.heardSince = now; this.sectionSince = now; this.sectionAt = this.position; events.push('start') }
+      if (this.heardSince === Infinity) { this.heardSince = now; events.push('start') }
     }
     const present = now - this.lastLoud < 2000
     if (!present && this.heardSince !== Infinity) { this.heardSince = Infinity; events.push('silence') }
@@ -311,15 +314,15 @@ export class ResonanceEngine {
     this.beats.hear(raw.low + 0.35 * raw.mid, rose, now, offset)
     this.busy = ease(this.busy, struck / Math.max(0.001, delta / 1000), delta, 2500)
     // How big this is, within the range this piece has shown so far.
-    if (this.carefulLevels && present) {
+    if (this.carefulLevels && present && this.loud > QUIETEST) {
       this.ceiling = Math.max(this.loud, this.ceiling - 0.15 * delta / 1000)
-      this.floor = Math.min(this.loud, (this.floor || this.loud) + 0.1 * delta / 1000)
+      if (heard > 1500) this.floor = Math.min(this.loud, (this.floor || this.loud) + 0.1 * delta / 1000)
       this.shape.hear(this.loud, [raw.low, raw.mid, raw.treble], struck, this.chroma, delta)
       this.build = ease(this.build, this.shape.rise, delta, 700)
       if (this.shape.topped && heard > 11000 && now - this.lastTop > 20000) { this.lastTop = now; events.push('crescendo') }
     }
     this.notes(now, delta, events)
-    this.sections(now, events)
+    this.sections(now, delta, events)
   }
 
   /** Drums and plucks, in three parts of the spectrum. Returns how many were struck this frame, and how much rose in all. */
@@ -360,14 +363,15 @@ export class ResonanceEngine {
   }
 
   /** A change waits for the next beat, up to 700 ms, so the scenery moves with the music. */
-  private sections(now: number, events: ResonanceEvent[]) {
+  private sections(now: number, delta: number, events: ResonanceEvent[]) {
     if (this.heardSince === Infinity) return
-    const long = now - this.sectionSince
+    this.sectionAge += delta
+    const long = this.sectionAge
     if (!this.waiting && long > SHORTEST_SECTION_MS && (this.shape.moved || events.includes('drop') || long > LONGEST_SECTION_MS)) this.waiting = now
     if (!this.waiting) return
     const period = this.beats.period
     if (period !== null && now - this.waiting < 700 && this.beats.read(now, 0).phase > 0.12) return
-    this.waiting = 0; this.section++; this.sectionAt = this.position; this.sectionSince = now
+    this.waiting = 0; this.section++; this.sectionAge = 0
     this.shape.settle(); events.push('section')
   }
 
@@ -379,8 +383,8 @@ export class ResonanceEngine {
     if (above && !this.above) events.push('beat')
     this.above = above
     this.beatSure = ease(this.beatSure, this.beats.sure, delta, 400)
-    const range = clamp(this.ceiling - this.floor, 10, 30)
-    const big = this.carefulLevels ? unit(1 - (this.ceiling - this.loud) / range) : this.energy
+    const range = clamp(this.ceiling - (this.floor || this.loud), 10, 30)
+    const big = this.carefulLevels && this.loud > QUIETEST ? unit(1 - (this.ceiling - this.loud) / range) : this.energy
     let sum = 0
     for (const v of this.signature) sum += v
     for (let i = 0; i < PITCHES; i++) this.total[i] = sum > 0 ? this.signature[i]! / sum : 0
@@ -394,7 +398,7 @@ export class ResonanceEngine {
       chroma: this.shown, harmony: this.harmony, signature: this.total,
       note: this.lead.pitch, home: this.noteSure > 0.05 ? strongest(this.harmony) : null, noteSure: this.noteSure * a,
       octaves: this.octaves, height: this.height,
-      section: this.section, sectionAt: this.sectionAt, position: this.position, events,
+      section: this.section, sectionAge: this.sectionAge / 1000, position: this.position, events,
     }
   }
 }
@@ -404,5 +408,5 @@ export const SILENCE: Resonance = {
   active: 0, calm: 1, sub: 0, bass: 0, mid: 0, treble: 0, low: 0, beat: 0, beatPhase: 0, beatCount: 0, bpm: null, beatSure: 0,
   hitLow: 0, hitMid: 0, hitHigh: 0, energy: 0, intensity: 0, build: 0, surge: 0,
   chroma: new Float32Array(PITCHES), harmony: new Float32Array(PITCHES), signature: new Float32Array(PITCHES), note: null, home: null, noteSure: 0,
-  octaves: new Float32Array(OCTAVES), height: 0.5, section: 0, sectionAt: 0, position: 0, events: [],
+  octaves: new Float32Array(OCTAVES), height: 0.5, section: 0, sectionAge: 0, position: 0, events: [],
 }

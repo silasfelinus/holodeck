@@ -30,7 +30,11 @@ export class BeatFinder {
   private peak = 0
   private usual = 0.02
   private lookAt = 0
-  private believed = 0
+  /** Another tempo than the one held, and how often in a row it was heard. */
+  private rival = 0
+  private heard = 0
+  /** Looks in a row that put the beat elsewhere in the spacing. */
+  private shifted = 0
   private doubted = 0
   private anchor = 0
   private previousLow = 0
@@ -58,7 +62,7 @@ export class BeatFinder {
     this.previousLow = 0; this.rises.reset(); this.write(0, now)
     if (this.period !== null && now - this.lookAt > 4 * this.period) this.forget()
   }
-  private forget() { this.period = null; this.sure = 0; this.believed = 0; this.doubted = 0; this.filled = 0; this.usual = 0.02 }
+  private forget() { this.period = null; this.sure = 0; this.heard = 0; this.shifted = 0; this.doubted = 0; this.filled = 0; this.usual = 0.02 }
 
   private write(value: number, now: number) {
     if (this.stepAt === null || now - this.stepAt > 1000) { this.stepAt = now; this.peak = 0 }
@@ -137,21 +141,25 @@ export class BeatFinder {
     const spacing = period * STEP_MS, beatAt = (this.stepAt ?? now) - STEP_MS / 2 - phase * STEP_MS
     this.doubted = 0
     const same = this.period !== null && Math.abs(spacing / this.period - 1) < 0.06
-    if (same || ++this.believed >= 2) {
-      if (!same) { this.anchor = beatAt; this.period = spacing }
-      else {
-        const miss = (beatAt - this.anchor) - Math.round((beatAt - this.anchor) / spacing) * spacing
-        // A small miss is steered out; a wrong half of the beat is only believed when it is heard twice.
-        const far = Math.abs(miss) > 0.25 * spacing
-        if (!far || ++this.believed >= 4) { this.anchor = this.lastBeat(now) + (far ? miss : miss * 0.45); this.believed = 0 }
-        this.period = this.period! + (spacing - this.period!) * 0.35
-      }
+    if (same) {
+      this.heard = 0
+      const miss = (beatAt - this.anchor) - Math.round((beatAt - this.anchor) / spacing) * spacing
+      // A small miss is steered out; the other half of the beat is only believed when it is heard again and again.
+      const far = Math.abs(miss) > 0.25 * spacing
+      this.shifted = far ? this.shifted + 1 : 0
+      if (!far || this.shifted >= 4) { this.anchor = this.lastBeat(now) + (far ? miss : miss * 0.45); this.shifted = 0 }
+      this.period = this.period! + (spacing - this.period!) * 0.35
+    } else {
+      // A tempo is believed when two looks agree on it, and gives way to another only when four do.
+      this.heard = this.heard > 0 && Math.abs(spacing / this.rival - 1) < 0.06 ? this.heard + 1 : 1
+      this.rival = spacing
+      if (this.heard >= (this.period === null ? 2 : 4)) { this.anchor = beatAt; this.period = spacing; this.heard = 0; this.shifted = 0 }
     }
-    this.sure = clamp(bestScore * 1.7, 0.2, 1)
+    if (this.period !== null) this.sure = clamp(bestScore * 1.7, 0.2, 1)
   }
   private lastBeat(now: number) { return this.anchor + Math.floor((now - this.anchor) / this.period!) * this.period! }
   private doubt() {
-    this.believed = 0
+    this.heard = 0
     if (this.period === null) return
     this.sure *= 0.7
     if (++this.doubted >= 6) { this.period = null; this.sure = 0; this.doubted = 0 }

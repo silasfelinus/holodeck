@@ -265,6 +265,29 @@ test('a long steady rise builds to a crescendo; one step up does not', () => {
   assert.deepEqual(times(swell(t => t < 9 ? 0.25 : 1), 'crescendo'), [])
 })
 
+test('a stall, a short pause and a seek leave the section alone; two seconds of silence end the music', () => {
+  const samples = silence(12)
+  for (let t = 0; t < 12; t += 0.5) { kick(samples, t); play(samples, 57 + (t * 2 % 3) * 5, t, t + 0.45) }
+  const engine = new ResonanceEngine(), frames = run(samples, 12, { engine }), before = frames.at(-1)!.sound
+  const quiet = (nowMs: number) => engine.update({ quick: null, sampleRate: RATE, nowMs, position: 12, piece: 'a' })
+  assert.ok(!quiet(12_014).events.includes('silence'), 'one empty frame')
+  const again = engine.update({ quick: quickAt(samples, 11.9 * RATE), careful: null, sampleRate: RATE, nowMs: 12_028, position: 3, piece: 'a' })
+  assert.ok(!again.events.includes('start'), 'and the music is simply still there')
+  assert.equal(again.section, before.section)
+  assert.ok(again.sectionAge >= before.sectionAge, 'the section goes on, though the listener went back nine seconds')
+  const ends: string[] = []
+  for (let ms = 12_042; ms < 15_000; ms += 14) ends.push(...quiet(ms).events.filter(e => e !== 'beat'))
+  assert.deepEqual(ends, ['silence'])
+})
+
+test('a steady tempo is held, and no tempo means not sure of one', () => {
+  const held = run(clickTrack(14, 500).samples, 14, { careful: false }).filter(f => f.t > 5000).map(f => f.sound.bpm)
+  assert.ok(held.every(v => v !== null && Math.abs(v - 120) < 2), 'held throughout')
+  const free = silence(12)
+  for (const t of [0.4, 1.3, 1.75, 3.1, 3.9, 5.35, 6.0, 7.45, 8.1, 9.6, 10.2, 11.5]) kick(free, t)
+  assert.ok(run(free, 12, { careful: false }).every(f => f.sound.bpm !== null || f.sound.beatSure < 0.35))
+})
+
 test('without the careful ear there is still a beat, and no guess at notes', () => {
   const samples = play(silence(4), 60, 0, 4)
   for (let t = 0.3; t < 4; t += 0.5) kick(samples, t)
@@ -342,7 +365,10 @@ test('an effect that fills the view cannot be declared on anything that could fl
   assert.throws(make({ fullField: true, channels: { glow: { mix: { hitHigh: 1 } } } }), /may not follow hitHigh/)
   assert.throws(make({ fullField: true, fires: { on: ['hit-low'] } }), /may not fire on hit-low/)
   assert.throws(make({ fullField: true, channels: { brightness: { mix: { beat: 1 }, peak: 0.5 } } }), /too far/)
+  assert.throws(make({ fullField: true, channels: { glow: { mix: { beat: 1 }, peak: 5 } } }), /too far/)
+  assert.doesNotThrow(make({ fullField: true, channels: { height: { mix: { intensity: 1 }, peak: 5, light: false } } }))
   assert.throws(make({ channels: { glow: { mix: { loudness: 1 } } } }), /unknown signal/)
+  assert.throws(make({ fires: { on: ['hit-low'], when: { lowe: 0.4 } } }), /unknown signal: lowe/)
   assert.throws(make({ id: 'No Spaces' }), /id/)
   assert.throws(make({ cost: { ...cost, particles: -1 } }), /cost/)
 })

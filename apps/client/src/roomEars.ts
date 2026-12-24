@@ -98,6 +98,13 @@ export function createRoomEars(options: {
   let carefulAt = -Infinity
   let bandRun = 0, bandWas = false
 
+  // The band and the hero games keep analysers set up for themselves, so the engine listens beside them with its own.
+  const beside = new WeakMap<AnalyserNode, AnalyserNode>()
+  function ownEar(node: AnalyserNode) {
+    let ear = beside.get(node)
+    if (!ear) { ear = quickEar(node.context.createAnalyser()); node.connect(ear); beside.set(node, ear) }
+    return ear
+  }
   function carefulEar(node: AnalyserNode) {
     let ear = careful.get(node)
     if (!ear) {
@@ -121,7 +128,7 @@ export function createRoomEars(options: {
     const playing = follow.music ? band?.() : null
     if (playing && !bandWas) bandRun++
     bandWas = !!playing
-    if (playing) return { kind: 'band', position: playing.position, shared: false, piece: 'band-' + bandRun, node: playing.node }
+    if (playing) return { kind: 'band', position: playing.position, shared: false, piece: 'band-' + bandRun, node: ownEar(playing.node) }
     return null
   }
 

@@ -46,7 +46,15 @@ export function chordColors(chroma: ArrayLike<number>, palette: Palette = RAINBO
   return list.map(n => ({ pitch: n.pitch, share: n.share / sum, color: noteColor(n.pitch, palette) }))
 }
 
-/** A hue that travels the short way round, slowly enough never to flash. */
+/** The fastest any colour that fills the view may travel round the circle, in degrees a second. */
+export const HUE_SPEED = 150
+/** One step from a hue towards another, the short way round. Wherever the target jumps to, the colour only glides. */
+export function glideHue(from: number, to: number, deltaMs: number, ms: number): number {
+  const delta = Math.max(0, deltaMs), way = ((to - from) % 360 + 540) % 360 - 180, most = HUE_SPEED * delta / 1000
+  return turn(from + Math.max(-most, Math.min(most, way * (1 - Math.exp(-delta / ms)))))
+}
+
+/** The hue of a note as it leads, and how much of it to show. */
 export class HueEase {
   /** Degrees. */
   hue = 0
@@ -56,8 +64,7 @@ export class HueEase {
     if (target !== null) {
       // With no colour showing yet there is nothing to travel from.
       if (this.amount < 0.02) this.hue = turn(target)
-      const way = ((target - this.hue) % 360 + 540) % 360 - 180
-      this.hue = turn(this.hue + way * (1 - Math.exp(-Math.max(0, deltaMs) / ms)))
+      this.hue = glideHue(this.hue, target, deltaMs, ms)
     }
     this.amount = ease(this.amount, target === null ? 0 : unit(sure), deltaMs, 700)
   }

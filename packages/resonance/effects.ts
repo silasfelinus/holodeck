@@ -24,6 +24,8 @@ export type Channel = {
   /** How fast it climbs and falls, in ms; 0 follows at once. */
   up?: number
   down?: number
+  /** In a full-field effect, false for a channel that changes no brightness, like a hue or a height; every other one is held to the brightness cap. */
+  light?: false
 }
 export type EffectSpec = {
   id: string
@@ -63,10 +65,13 @@ export function defineEffect<const T extends EffectSpec>(spec: T): T {
       if (spec.fullField && !FIELD_SIGNALS.has(signal)) throw wrong('is full field, so ' + name + ' may not follow ' + signal)
     }
     for (const value of [channel.rest ?? 0, channel.peak ?? 1, channel.up ?? 0, channel.down ?? 0]) if (!Number.isFinite(value)) throw wrong(name + ' has a value that is not a number')
-    if (spec.fullField && name === 'brightness' && Math.abs((channel.peak ?? 1) - (channel.rest ?? 0)) > MAX_BRIGHTNESS_SWING + 1e-9) throw wrong('swings brightness too far')
+    if (spec.fullField && channel.light !== false && Math.abs((channel.peak ?? 1) - (channel.rest ?? 0)) > MAX_BRIGHTNESS_SWING + 1e-9) throw wrong('swings brightness too far')
   }
   if (spec.fires) {
     if (!spec.fires.on.length) throw wrong('fires on nothing')
+    for (const [signal, least] of Object.entries(spec.fires.when ?? {}) as [Signal, number][]) {
+      if (!SIGNALS.includes(signal) || !Number.isFinite(least)) throw wrong('waits for an unknown signal: ' + signal)
+    }
     for (const event of spec.fires.on) if (spec.fullField && !FIELD_EVENTS.has(event)) throw wrong('is full field, so it may not fire on ' + event)
   }
   for (const value of Object.values(spec.cost)) if (!Number.isFinite(value) || value < 0) throw wrong('needs a cost of zero or more')

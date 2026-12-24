@@ -2,7 +2,7 @@
 // how its detail steps down, and each person's own settings. No Babylon and no
 // DOM here, so node can test it; skyDome.ts draws what this decides.
 import { SKY_PRESETS, defaultSky, isSkyPreset } from '../../../packages/scene-protocol/sky.ts'
-import { hsv } from '../../../packages/resonance/color.ts'
+import { glideHue, hsv } from '../../../packages/resonance/color.ts'
 import type { SkyFollow, SkyPreset, SkySpec } from '../../../packages/scene-protocol/sky.ts'
 
 export const SKY_LABELS: Record<SkyPreset, string> = {
@@ -171,7 +171,7 @@ export type SkyFrame = {
   seed: number
   /** Extra forward push of the pattern while the music is loud. */
   flow: number
-  /** Palette rotation, 0..1. */
+  /** Where the palette rotation is heading, 0..1; roomSky glides there, so a new target is never a jump. */
   hue: number
   /** Pattern shape, 0..1: where a section change moves the pattern to. */
   morph: number
@@ -203,7 +203,7 @@ export function skyFrame(sky: ResolvedSky, clockSeconds: number, drive: SkyDrive
   const base = (unit(sky.seed, 1) + strength * (look(100) * 0.35 + clamp(drive.treble, 0, 1) * 0.04)) % 1
   // The rainbow in the shader runs from red to blue to green, so a hue is found the other way round it.
   const wanted = (1 - (Number.isFinite(drive.hue) ? drive.hue : 0) % 1) % 1
-  // Blended as arrows on the colour circle, so the sky glides to the note's colour and never jumps past the far side.
+  // Blended as arrows on the colour circle: the stronger the note, the nearer its own colour.
   const lean = TONE_TURN * Math.min(1, tone * 1.6), turnTo = 2 * Math.PI * wanted, turnFrom = 2 * Math.PI * base
   const hue = lean > 0 ? Math.atan2((1 - lean) * Math.sin(turnFrom) + lean * Math.sin(turnTo), (1 - lean) * Math.cos(turnFrom) + lean * Math.cos(turnTo)) / (2 * Math.PI) : base
   return {
@@ -216,6 +216,12 @@ export function skyFrame(sky: ResolvedSky, clockSeconds: number, drive: SkyDrive
     pulse: [level(drive.bass), level(drive.mid), level(drive.treble), level(drive.beat)],
     tone: [...hsv((Number.isFinite(drive.hue) ? drive.hue : 0) * 360, 0.65, 1), tone * TONE_TINT],
   }
+}
+
+/** The one palette rotation both skies of a cross-fade show, a step nearer to where they are heading. */
+export function glideSkyHue(shown: number | null, from: number, to: number, blend: number, deltaMs: number): number {
+  const target = from + (((to - from) % 1 + 1.5) % 1 - 0.5) * blend
+  return shown === null ? (target % 1 + 1) % 1 : glideHue(shown * 360, target * 360, deltaMs, 450) / 360
 }
 
 /**
