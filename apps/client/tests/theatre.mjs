@@ -9,7 +9,7 @@ import { EffectProfiles } from '../src/effectProfiles.ts'
 import { EffectsTablet } from '../src/effectsTablet.ts'
 import { down } from './abyssal.mjs'
 import { until } from './city-town.mjs'
-import { goTo, openTab, pageOf, press, settle, tablet } from './page-tools.mjs'
+import { openTab, pageOf, press, settle, tablet } from './page-tools.mjs'
 
 const look = page => page.evaluate(() => JSON.parse(document.querySelector('#world').dataset.theatre))
 const shows = (page, wanted) => until(page, 'the screen: ' + JSON.stringify(wanted), wanted => { const now = JSON.parse(document.querySelector('#world').dataset.theatre); return Object.entries(wanted).every(([key, value]) => now[key] === value) }, wanted)
@@ -35,7 +35,7 @@ export async function screenByTablet(page, shots) {
   console.log('PASS the theatre screen is hung and taken down from the tablet')
 }
 
-/** For somebody in a room whose film is playing. They come back to the hall of the hub. */
+/** For somebody in a room whose film is playing. Return to the authored cinema viewpoint. */
 export async function filmOnTheScreen(page, shots) {
   // Slow pictures here take longer than the film does.
   const goesRound = on => page.locator('#shared-media-video').evaluate((video, on) => { video.loop = on }, on)
@@ -62,7 +62,18 @@ export async function filmOnTheScreen(page, shots) {
   await until(page, 'the next one', title => { const now = document.querySelector('#media-browser-now-title').textContent, video = document.querySelector('#shared-media-video'); return !!now && now !== title && video.currentTime > 0.2 && !video.paused }, title, 60000)
   await shows(page, { up: true, showing: 'film' })
   await turn(page); await shows(page, { on: false, up: false })
-  await goTo(page, 'hall'); await until(page, 'the hall', () => document.querySelector('#world').dataset.zone === 'hub')
+  // The joined room's cinema is not at the hub spawn. Restore the authored
+  // viewpoint before the remaining browser checks sample that cinema's pixels.
+  const canvas = page.locator('#world')
+  const reset = Number(await canvas.getAttribute('data-reset-count') ?? 0)
+  const roomRevision = await canvas.getAttribute('data-room-revision')
+  assert.ok(roomRevision, 'the theatre visit stayed in the joined room')
+  await page.locator('#reset').evaluate(button => button.click())
+  await until(page, 'the joined Media Room spawn after theatre', (before) => {
+    const { resetCount, zone } = document.querySelector('#world').dataset
+    return Number(resetCount ?? 0) > before && zone === 'media-room'
+  }, reset)
+  assert.equal(await canvas.getAttribute('data-room-revision'), roomRevision)
   console.log('PASS a film shows on the theatre screen, a press pauses it, and the next video of its folder follows')
 }
 
