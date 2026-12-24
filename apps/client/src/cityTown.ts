@@ -61,6 +61,8 @@ export class CityTown {
   *build(): Generator<void, Mesh[]> {
     const { host, plan } = this, still: Mesh[] = []
     for (const cast of castCity({ ...host.plan, parts: plan.parts, lamps: plan.lamps, screens: [] })) { const mesh = host.mesh(cast, 'city-town-' + cast.name); mesh.material = host.wall(); mesh.metadata = { seenFrom: 150 }; still.push(mesh); yield }
+    this.mounts = [...castCity({ ...host.plan, parts: plan.mounts, lamps: plan.lamps, screens: [] })].map(cast => { const mesh = host.mesh(cast, 'city-town-mounts'); mesh.material = host.wall(); mesh.metadata = { seenFrom: 60 }; return mesh })
+    still.push(...this.mounts)
     for (const piece of ['roof', 'shut', 'ajar'] as const) {
       this.home[piece] = [...castCity({ ...host.plan, parts: plan.house[piece], lamps: plan.lamps, screens: [] })].map(cast => { const mesh = host.mesh(cast, 'city-house-' + piece); mesh.material = host.wall(); mesh.metadata = { seenFrom: piece === 'roof' ? 250 : 90 }; return mesh })
       still.push(...this.home[piece])
@@ -191,6 +193,9 @@ export class CityTown {
     c.fillStyle = '#e8dcff'; fitted(c, card.note, 26, 430, '600', BODY); c.textAlign = 'right'; c.fillText(card.note, 1240, 742)
   }
 
+  /** The signs that hang round the middle, which are in the way of somebody whose head is up there. */
+  signs(on: boolean) { if (this.ring && this.ring.isEnabled(false) !== on) for (const mesh of [this.ring, ...this.mounts]) mesh.setEnabled(on) }
+  private mounts: Mesh[] = []
   /** The sign of the ring under a ray, for somebody who stands inside it. */
   aim(ray: Ray, here: Vec3 | null): PickingInfo | null {
     if (!this.ring?.isEnabled() || !here || Math.hypot(here[0], here[2]) > RING.radius - 0.5 || here[1] > 9) return null
