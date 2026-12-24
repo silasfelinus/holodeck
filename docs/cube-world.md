@@ -1,6 +1,8 @@
 # Cube World foundation (t-034)
 
-The studio is also the way in to [WizBattle](wizbattle.md), Cube World's first full game.
+The studio is also the way in to [WizBattle](wizbattle.md), Cube World's first full game: the sewer mouth on
+its right is the match, and the door across from it the [Laboratory](wizbattle.md#the-laboratory),
+where any build can be tried on dummies.
 
 The Holodeck local demo can enter and exit a separate procedural cubic
 broadcast arena without modifying a shared room or creating media grants.
