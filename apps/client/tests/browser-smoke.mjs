@@ -1740,8 +1740,29 @@ try {
     const wall = JSON.parse(document.querySelector('#world')?.dataset.posterWall ?? 'null')
     return wall?.library === 'Music' && wall.tiles[0] === 'silence'
   }))
-  await xrPage.waitForFunction(() => JSON.parse(document.querySelector('#world')?.dataset.posterWall ?? 'null')?.tile0)
-  await wallClick('tile0')
+  // Browse can move the poster wall, and the reset has just turned the camera.
+  // A stale projected tile can hit the floor (Tap to go) instead of the wall.
+  const musicTile = await xrPage.evaluate(() => new Promise((resolve, reject) => {
+    const canvas = document.querySelector('#world')
+    let last, stable = 0
+    const observer = new MutationObserver(() => {
+      const wall = JSON.parse(canvas.dataset.posterWall ?? 'null')
+      const point = wall?.library === 'Music' && wall.tiles[0] === 'silence' ? wall.tile0 : ''
+      stable = point && point === last ? stable + 1 : 0
+      last = point
+      if (stable < 2) return
+      clearTimeout(timeout)
+      observer.disconnect()
+      resolve(point)
+    })
+    const timeout = setTimeout(() => {
+      observer.disconnect()
+      reject(new Error('The first Music tile never settled in the room view'))
+    }, 10000)
+    observer.observe(canvas, { attributes: true, attributeFilter: ['data-poster-wall'] })
+  }))
+  const [musicX, musicY] = musicTile.split(',').map(Number)
+  await xrPage.locator('#world').click({ position: { x: musicX, y: musicY } })
   try {
     // Polled on a timer, not on animation frames: the fixture track is two seconds long.
     await xrPage.waitForFunction(() => { const j = JSON.parse(document.querySelector('#world')?.dataset.jukebox ?? 'null')
