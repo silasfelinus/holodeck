@@ -1,4 +1,4 @@
-// Every place the page's Places list can put somebody down in: the rooms first,
+// Every place the page's Places list and the tablet's Places tab can put somebody down in: the rooms first,
 // then the rest of the city street by street, as packages/superfamous/town.ts has
 // them. A place added to the city is on the list without another word here.
 import { AVENUES, PLACES } from '../../../packages/superfamous/town.ts'
@@ -22,10 +22,14 @@ const from = (id: string): ListedPlace => {
 export function placeGroups(): PlaceGroup[] {
   const rooms = new Set<string>(ROOMS)
   return [
-    { title: 'Rooms', places: [CITY, HALL, ...ROOMS.map(from), HUNT] },
+    { title: 'Main places', places: [CITY, HALL, ...ROOMS.map(from), HUNT] },
     ...(Object.keys(AVENUES) as Avenue[]).map(avenue => ({ title: AVENUES[avenue].name, places: PLACES.filter(p => p.avenue === avenue && !rooms.has(p.id)).map(p => from(p.id)) })),
   ]
 }
+/** These have no picture on Kind Robots' site, and one of their own on its media host. */
+const DRAWN = new Set(['media-room', 'infinite-gallery', 'cube-world', 'finders-keepers', 'farm', 'wood'])
+/** Where this page reads a place's picture; null when it has none, and its colour stands in. */
+export const placePicture = ({ id, art }: ListedPlace): string | null => art ? `/kr-play/${art}.webp` : DRAWN.has(id) ? `/kr-place/${id}.webp` : null
 /** Whether a place answers to these words: every one of them, anywhere in its name, line or street. */
 export function matches(place: ListedPlace, group: string, words: string): boolean {
   const text = `${place.name} ${place.line} ${group}`.toLowerCase()

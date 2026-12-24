@@ -1,5 +1,6 @@
 import { WalkingCamera } from './walkingCamera'
 import { blink, floorUnder, lookByTouch } from './flatCamera'
+import { HERE, placeGroups } from './placesList'
 import { createPlacesPanel } from './placesPanel'
 import { createSidePanels } from './sidePanels'
 import { GuestbookTablet } from './guestbookTablet'
@@ -986,28 +987,35 @@ export async function start(onFirstFrame: () => void) {
       city.desktop(camera.position, cityBefore, camera.getDirection(AHEAD_ON_PAGE), { up: cityKeys.has('Space') || cityKeys.has('KeyE'), down: cityKeys.has('KeyC') || cityKeys.has('KeyQ'), fast: cityKeys.has('ShiftLeft') || cityKeys.has('ShiftRight'), line: cityKeys.has('KeyF') || cityLine }, engine.getDeltaTime() / 1000)
     cityBefore.copyFrom(camera.position)
   })
-  // The page's Places list and its tap on the ground: for a screen without a headset (owner direction 2026-12-23).
+  // Going to a place from the page's Places list or the tablet's Places tab, and the page's tap on the ground (owner direction 2026-12-23).
   const sidePanels = createSidePanels()
   /** The city's own place to go on to, once it stands. */
   let wanted: string | null = null
+  /** There, and in a headset turned to what they came for. */
+  function land(position: Vec3, target: Vec3) {
+    standAt(position, target)
+    if (immersive) faceTo(Math.atan2(target[0] - position[0], target[2] - position[2]))
+  }
   function goPlace(id: string) {
     if (cubeArena.active || ladder.riding) return
     const place = placeOf(id), from = zone, byStreet = !!cityDoor
     wanted = null; cityDoor = null
     if (!immersive) blink(canvas)
     if (id === 'city') goCity()
-    else if (id === 'hall') { if (from === 'superfamous') leaveCity(); else if (from === 'infinite-gallery' && !galleryFromCity && !byStreet) leaveGallery(); else standAt(HUB_SPAWN.position, HUB_SPAWN.target) }
+    else if (id === 'hall') { if (from === 'superfamous') leaveCity(); else if (from === 'infinite-gallery' && !galleryFromCity && !byStreet) leaveGallery(); else land(HUB_SPAWN.position, HUB_SPAWN.target) }
     else if (id === 'finders-keepers') goHunt()
-    else if (id === 'slime-city') { slimeRoom.prepare(); standAt(slimeCityPoint([0, 1.65, 1.2]), slimeCityPoint([0, 1.5, 6])) }
-    else if (id === 'space-couch') standAt(couchPoint([0, 1.65, COUCH_ENTRY_DEPTH]), couchPoint([0, 1.4, COUCH_ENTRY_DEPTH + 4]))
+    else if (id === 'slime-city') { slimeRoom.prepare(); land(slimeCityPoint([0, 1.65, 1.2]), slimeCityPoint([0, 1.5, 6])) }
+    else if (id === 'space-couch') land(couchPoint([0, 1.65, COUCH_ENTRY_DEPTH]), couchPoint([0, 1.4, COUCH_ENTRY_DEPTH + 4]))
     else if (id === 'zuzu-wasteland') goWasteland()
     else if (place?.door.kind === 'room') enterRoom(place)
     else if (place) { if (from !== 'superfamous') goCity(); wanted = id }
     canvas.dataset.wentTo = id
     sidePanels.makeWay()
-    canvas.focus({ preventScroll: true })
+    if (!immersive) canvas.focus({ preventScroll: true })
   }
   const placesPanel = createPlacesPanel(goPlace)
+  // The same on the tablet, in the hand and on the page (owner direction 2026-12-23: "teleport to any main locale").
+  toolkit.connectPlaces({ groups: placeGroups(), here: () => HERE[zone] ?? zone, go: goPlace })
   const goBack = element<HTMLButtonElement>('go-back')
   goBack.addEventListener('click', () => { if (zone === 'finders-keepers') leaveHunt(); else if (zone === 'infinite-gallery') leaveGallery(); if (!immersive) blink(canvas); canvas.focus() })
   const TAP_KEY = 'holodeck-tap-to-go', tapButton = element<HTMLButtonElement>('tap-to-go')

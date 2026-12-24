@@ -6,6 +6,8 @@ import { MOVE_ORDER } from '../../../packages/superfamous/moves.ts'
 import { powerLayout } from '../src/powersTablet.ts'
 import { GALLERY_EXIT } from '../src/galleryTabletView.ts'
 import { libraryBar } from '../src/libraryTabletLayout.ts'
+import { placeGroups } from '../src/placesList.ts'
+import { placesLayout, placesPages } from '../src/placesTablet.ts'
 import { TABLET_TABS, TAB_WIDTH, TAB_X } from '../src/toolkitState.ts'
 
 export const settle = (page, frames = 3) => page.evaluate(frames => new Promise(resolve => { const tick = () => --frames > 0 ? requestAnimationFrame(tick) : resolve(); requestAnimationFrame(tick) }), frames)
@@ -35,7 +37,7 @@ export async function everyTab(page) {
   for (const [index, [id]] of TABLET_TABS.entries()) {
     await press(page, { x: TAB_X(index), y: 85, width: TAB_WIDTH, height: 64 })
     assert.equal(await pageOf(page), id, 'a press on the tablet beside the picture opens its tab')
-    if (id === 'library' || id === 'gallery-tablet' || id === 'library-player') await tell(page, 'tab-' + id)
+    if (id !== 'powers') await tell(page, 'tab-' + id)
     if (id === 'library') await press(page, libraryBar(false, false).find(row => row.action === 'menu').rect)
     if (id === 'gallery-tablet') await press(page, GALLERY_EXIT)
   }
@@ -45,6 +47,30 @@ export async function everyTab(page) {
 }
 const POWERS = powerLayout([...MOVE_ORDER.map(id => ({ id, slot: 'mobility' })), ...ACT_ORDER.map(id => ({ id, slot: SLOT_OF[id] }))]).cards
 export const pressPower = (page, id) => press(page, POWERS.find(({ card }) => card.id === id).rect)
+
+const openTab = id => ({ x: TAB_X(TABLET_TABS.findIndex(([tab]) => tab === id)), y: 85, width: TAB_WIDTH, height: 64 })
+const placeSpot = id => placesLayout(placesPages(placeGroups())[0].places).find(({ place }) => place.id === id).rect
+const stands = (page, zone) => page.waitForFunction(zone => document.querySelector('#world').dataset.zone === zone, zone, { timeout: 30000 })
+/** To main places and back by the tablet's Places tab. */
+export async function goByTablet(page) {
+  await press(page, openTab('places'))
+  assert.equal(await pageOf(page), 'places')
+  for (const [id, zone] of [['media-room', 'media-room'], ['zuzu-wasteland', 'wasteland'], ['hall', 'hub']]) { await press(page, placeSpot(id)); await stands(page, zone) }
+  await press(page, openTab('powers'))
+}
+/** The same with a headset on. The emulator lies over the page, so the presses are made on the face itself. */
+export async function goByTabletInXR(page) {
+  await tablet(page, true)
+  const tap = ({ x, y, width, height }) => page.locator('#tablet-face').evaluate((face, [x, y]) => {
+    const box = face.getBoundingClientRect(), at = { button: 0, isPrimary: true, pointerId: 1, pointerType: 'mouse', clientX: box.left + x / 768 * box.width, clientY: box.top + y / 512 * box.height }
+    for (const type of ['pointerdown', 'pointerup']) face.dispatchEvent(new PointerEvent(type, at))
+  }, [x + width / 2, y + height / 2])
+  await tap(openTab('places'))
+  for (const [id, zone] of [['space-couch', 'space-couch'], ['infinite-gallery', 'infinite-gallery'], ['cube-world', 'cube-world'], ['city', 'superfamous'], ['hall', 'hub']]) { await tap(placeSpot(id)); await stands(page, zone) }
+  assert.equal(await page.locator('#enter').textContent(), 'Exit VR', 'going from place to place never ends the session')
+  await tablet(page, false)
+  console.log('PASS the tablet\'s Places tab takes an emulated Quest to five places without leaving VR')
+}
 
 const SIZES = [['ipad', 1194, 834, true], ['phone', 390, 844, false], ['computer', 1440, 900, true]]
 /** The page at three sizes: nothing on the picture, the tablet beside it (below it on a phone), and put away it takes nothing else along. */
@@ -75,6 +101,8 @@ export async function layoutOfThePage(page, shots) {
     await tablet(page, true)
   }
   await everyTab(page)
+  await goByTablet(page)
+  await settle(page)
   // A tap on the floor ahead is a step there.
   const { width, height } = await world.boundingBox(), gone = async () => Number(await world.getAttribute('data-taps-gone') ?? 0), at = await gone(), z = Number(await world.getAttribute('data-camera-z'))
   // Left of the round pool that the hall's middle has.

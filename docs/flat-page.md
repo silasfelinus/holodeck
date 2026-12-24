@@ -25,7 +25,7 @@ document, hidden, because the browser smoke moves shared objects with it.
 It is the headset's tablet, not a copy. `creatorTablet.ts` draws one 768 x 512 canvas, `#tablet-face`, which stands on
 the page; in a headset the tablet in the hand shows that same canvas as its texture. `pressAt` answers a press from a
 controller's ray, a finger or a mouse, so a new page or button needs building once. `TABLET_TABS` in `toolkitState.ts`
-is the only list of tabs: Powers, Menu, Library, Gallery, Looks, Comfort. The library scrolls by pulling it or with the
+is the only list of tabs: Powers, Places, Menu, Library, Gallery, Looks, Comfort. The library scrolls by pulling it or with the
 wheel. The face is sent to the graphics card only while a headset is on.
 
 **Hide tablet** puts away the tablet and nothing else, and is remembered on the device. With the tablet away, a click on
@@ -41,7 +41,12 @@ a screen in the gallery opens Gallery fine tuning instead, and the gallery's lec
 - **Places** lists every room and every place in the city, by street (`placesList.ts`, from the city's own list, so a
   new place is on it by itself), with a search. A press goes there.
 
-A headset still walks through one seamless space (owner direction 2026-12-19); the jumps are the page's.
+**The tablet's Places tab** has the same list, in the headset and on the page (owner direction 2026-12-23: "We need a
+teleportation tab on the tablet anyway. We should be able to teleport to any main locale"): the main places first, then
+the city street by street, a picture for each and the one you are in marked. `placesTablet.ts` lays it out and draws it;
+`placePictures.ts` fetches a page's pictures when it is opened. Walking stays one seamless space beside it (owner
+direction 2026-12-19). The six places without a picture on Kind Robots' site have one of their own under
+`/images/holodeck/places/` on its media host, read through `/kr-place`.
 
 ## Checked by
 

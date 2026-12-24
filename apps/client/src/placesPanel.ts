@@ -1,7 +1,7 @@
 // The page's Places list: a picture for every place, and one press to be there.
-// The pictures are Kind Robots' own, through this page's /kr-play proxy; until one
+// The pictures are Kind Robots' own, through this page's proxies; until one
 // comes, and where there is none, the place's own colours stand in.
-import { HERE, matches, placeGroups } from './placesList'
+import { HERE, matches, placeGroups, placePicture } from './placesList'
 
 export function createPlacesPanel(go: (id: string) => void) {
   const panel = document.getElementById('places-panel') as HTMLDetailsElement
@@ -29,11 +29,12 @@ export function createPlacesPanel(go: (id: string) => void) {
     if (pictured || !panel.open) return
     pictured = true
     for (const { rows } of sections) for (const { place, tile } of rows) {
-      if (!place.art) continue
+      const source = placePicture(place)
+      if (!source) continue
       const picture = document.createElement('img')
       picture.alt = ''; picture.loading = 'lazy'; picture.decoding = 'async'
       picture.addEventListener('error', () => picture.remove(), { once: true })
-      picture.src = `/kr-play/${place.art}.webp`
+      picture.src = source
       tile.prepend(picture)
     }
   }

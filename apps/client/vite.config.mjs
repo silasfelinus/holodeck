@@ -203,6 +203,22 @@ export default defineConfig({
           })
         },
       },
+      // And of the places that have none on the site (placesList.ts), beside them.
+      '^/kr-place/[a-z-]+\\.webp$': {
+        target: 'https://media.acrocatranch.com',
+        changeOrigin: true,
+        secure: true,
+        rewrite: (path) => path.replace('/kr-place/', '/images/holodeck/places/'),
+        configure: (proxy) => {
+          proxy.on('proxyReq', (request) => {
+            request.removeHeader('cookie')
+            request.removeHeader('authorization')
+          })
+          proxy.on('proxyRes', (response) => {
+            delete response.headers['set-cookie']
+          })
+        },
+      },
       '^/kr-mesh(/[0-9]+/(model|runtime))?$': {
         target: KR_ORIGIN,
         changeOrigin: true,

@@ -41,6 +41,9 @@ import { frameJob } from './galleryPerformance'
 import { drawPowers, powerAt, powersSignature } from './powersTablet'
 import type { PowersControls } from './powersTablet'
 import { PowerPictures } from './powerPictures'
+import { drawPlaces, placesAt, placesPages } from './placesTablet'
+import type { PlacesControls, PlacesPage } from './placesTablet'
+import { PlacePictures } from './placePictures'
 import { EquipmentPaletteChoice } from './equipmentPalette'
 import type { EquipmentPalette } from './equipmentPalette'
 import { XrArtCollectionPicker } from './xrArtCollectionPicker'
@@ -142,6 +145,12 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
   const powerPictures = new PowerPictures()
   let drawnPowers = '', powersCheck = 0
   const powersNow = () => powersSignature(powers?.view(), powerPictures.revision)
+  // Places: the second tab, to go anywhere from anywhere.
+  let places: PlacesControls | undefined
+  let placesPage: PlacesPage[] = [], placesOpen = 0
+  const placePictures = new PlacePictures()
+  let drawnPlaces = '', placesCheck = 0
+  const placesNow = () => [placesOpen, places?.here(), placePictures.revision].join('|')
   let sorter: { available(): boolean; launch(): void } | undefined
   // The Infinite Gallery (t-032): there and back, and its own pages of controls.
   let gallery: { inside(): boolean; go(): void; controls: GalleryTablet } | undefined
@@ -427,7 +436,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       context.fillStyle = active ? '#23796f' : '#28566a'
       context.fillRect(x, 85, TAB_WIDTH, 64)
       context.fillStyle = '#ffffff'
-      context.font = 'bold 27px sans-serif'
+      context.font = 'bold 24px sans-serif'
       const width = Math.min(TAB_WIDTH - 10, context.measureText(label).width)
       context.fillText(label, x + (TAB_WIDTH - width) / 2, 127, TAB_WIDTH - 10)
     }
@@ -439,6 +448,12 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         if (inUse()) powerPictures.start(view.cards.map(card => card.id))
         drawPowers(context as unknown as CanvasRenderingContext2D, view, powerPictures.get)
       }
+    }
+    if (state.page === 'places' && places) {
+      const page = placesPage[placesOpen]!
+      if (inUse()) placePictures.want(page.places)
+      drawnPlaces = placesNow()
+      drawPlaces(context as unknown as CanvasRenderingContext2D, page, placesOpen, placesPage.length, places.here(), placePictures.get)
     }
     if (state.page === 'desktop') {
       const controls = desktop?.snapshot()
@@ -736,6 +751,10 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       powersCheck = performance.now()
       if (drawnPowers !== powersNow()) draw()
     }
+    if (state.page === 'places' && performance.now() - placesCheck > 250) {
+      placesCheck = performance.now()
+      if (drawnPlaces !== placesNow()) draw()
+    }
     if (state.page === 'comfort' && drawnSorter !== (sorter?.available() === true)) draw()
     if (drawnGallery !== (gallery?.inside() === true) && state.page !== 'desktop-keys') draw()
     if (state.page === 'gallery-tablet' && performance.now() - galleryCheck > 250) {
@@ -843,6 +862,16 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         return
       }
     }
+    if (state.page === 'places' && places) {
+      const pressed = placesAt(placesPage[placesOpen]!, x, y)
+      if (pressed) {
+        if ('go' in pressed) places.go(pressed.go)
+        else placesOpen = (placesOpen + pressed.turn + placesPage.length) % placesPage.length
+        sync()
+        felt()
+        return
+      }
+    }
     const action = tabletActionAt(state.page, x, y, drawnVideo, drawnSorter, artwork.available, meshAuthorized, hasSelectedMesh())
     if (action === 'gallery-tablet') {
       if (gallery) { gallery.controls.open('home'); state.page = action }
@@ -900,7 +929,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       }
     } else if (isLibraryTabletAction(action)) {
       library?.tabletActivate(action)
-    } else if (action === 'powers' || action === 'guestbook' || action === 'desktop' || action === 'desktop-keys' || action === 'comfort' || action === 'library' || action === 'library-player' || action === 'looks' || action === 'fit' || action === 'sky' || action === 'sky-pulse' || action === 'media-3d') state.page = action
+    } else if (action === 'powers' || action === 'places' || action === 'guestbook' || action === 'desktop' || action === 'desktop-keys' || action === 'comfort' || action === 'library' || action === 'library-player' || action === 'looks' || action === 'fit' || action === 'sky' || action === 'sky-pulse' || action === 'media-3d') state.page = action
     else if (isLookId(action)) look = action
     else if (action === 'equipment-style') equipment.cycle()
     else if (action === 'station-style') chooseStation(nextStationStyle(station))
@@ -1207,6 +1236,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       delete canvas.dataset.xrGripOffset
       delete canvas.dataset.xrMic
       powerPictures.dispose()
+      placePictures.dispose()
       root.dispose()
       texture = undefined; immersed = () => false
       picture.dispose()
@@ -1374,6 +1404,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     connectVault(controls: VaultTabletControls) { vault = controls; sync() },
     /** Whether the Steam shelf is open on the tablet now. */
     steamOpen() { return inUse() && (state.page === 'steam' || state.page === 'steam-search') },
+    connectPlaces(controls: PlacesControls) { places = controls; placesPage = placesPages(controls.groups); sync() },
     connectPowers(controls: PowersControls) { powers = controls; sync() },
     connectSorter(controls: { available(): boolean; launch(): void }) { sorter = controls; sync() },
     connectGallery(controls: { inside(): boolean; go(): void; controls: GalleryTablet }) {
