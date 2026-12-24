@@ -2036,8 +2036,9 @@ export async function start(onFirstFrame: () => void) {
   window.addEventListener('resize', resize)
   // The fitted console can resize its canvas when a drawer opens or the
   // tablet stows, without any browser resize event. Keep picking in sync.
-  let canvasWidth = canvas.clientWidth
-  let canvasHeight = canvas.clientHeight
+  // Nothing yet: with the tablet put away the page has already given the picture another shape than the engine began with.
+  let canvasWidth = 0
+  let canvasHeight = 0
   const canvasResize = new ResizeObserver(() => {
     const width = canvas.clientWidth
     const height = canvas.clientHeight
