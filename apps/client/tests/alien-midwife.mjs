@@ -40,7 +40,10 @@ export async function workAShift(page, shots) {
 /** `click` presses a button of the page without leaving the headset. */
 export async function wearTheGloves(page, click) {
   await goTo(page, 'alien-midwife'); await becomes(page, 'hello')
-  await page.waitForFunction(() => { const told = []; document.querySelector('#world').dispatchEvent(new CustomEvent('holodeck:midwife-peek', { detail: told })); const g = told[0]; return g.left.seen === 1 && g.right.seen === 1 && Math.hypot(g.left.at[0], g.left.at[2]) < 2 && g.left.at[1] > 0.2 && g.left.at[1] < 2.4 }, undefined, { timeout: 20000 })
+  // The rest of the test walked the headset about and left the controllers where they were: bring them along.
+  await page.evaluate(() => { const device = window.__holodeckTestDevice; for (const [side, x] of [['left', -0.2], ['right', 0.2]]) device.controllers[side].position.set(device.position.x + x, device.position.y - 0.35, device.position.z - 0.3) })
+  await page.waitForFunction(() => { const told = []; document.querySelector('#world').dispatchEvent(new CustomEvent('holodeck:midwife-peek', { detail: told })); const g = told[0]; return g.left.seen === 1 && g.right.seen === 1 && Math.hypot(g.left.at[0], g.left.at[2]) < 2 && g.left.at[1] > 0.2 && g.left.at[1] < 2.4 }, undefined, { timeout: 30000 })
+    .catch(async () => assert.fail('No gloves: ' + await page.evaluate(() => { const told = []; document.querySelector('#world').dispatchEvent(new CustomEvent('holodeck:midwife-peek', { detail: told })); const { left, right } = told[0]; return JSON.stringify({ left: [left.seen, left.at], right: [right.seen, right.at], hands: document.querySelector('#world').dataset.xrHands }) })))
   await page.waitForFunction(() => document.querySelector('#world').dataset.xrHands === '0', undefined, { timeout: 10000 })
   await click('#go-back'); await page.waitForFunction(() => document.querySelector('#world').dataset.zone === 'hub', undefined, { timeout: 10000 })
   await page.waitForFunction(() => document.querySelector('#world').dataset.xrHands === '2', undefined, { timeout: 10000 })

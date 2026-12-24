@@ -40,15 +40,20 @@ export class CompanionFigures {
       if (!figure) { void this.arrive(slug, this.place(slug, appearance, key)); continue }
       if (figure.key === key) continue
       figure.look = appearance; figure.key = key
-      // Her model wears its own outfit; only the procedural figure shows the wardrobe's colours.
-      if (figure.settled && !figure.model) { figure.stand?.dispose(); figure.stand = this.procedural(slug, figure) }
+      if (figure.model) void figure.model.wear(appearance)
+      else if (figure.settled) { figure.stand?.dispose(); figure.stand = this.procedural(slug, figure) }
     }
   }
   private async arrive(slug: CompanionSlug, figure: Figure) {
     this.figures.set(slug, figure)
     figure.model = await SisterModel.load(this.scene, slug)
     figure.settled = true
-    if (figure.model) { figure.model.root.parent = figure.root; this.direct() }
+    if (figure.model) {
+      // Dressed before she is seen, so she does not change in front of you.
+      figure.model.root.setEnabled(false)
+      await figure.model.wear(figure.look)
+      figure.model.root.setEnabled(true)
+      figure.model.root.parent = figure.root; this.direct() }
     else figure.stand = this.procedural(slug, figure)
     this.settled(slug, figure.model ? 'model' : 'procedural')
   }

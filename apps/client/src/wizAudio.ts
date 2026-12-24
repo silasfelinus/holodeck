@@ -87,6 +87,9 @@ export class WizAudio {
   dash(where: Vec3) { this.hiss(where, 0.24, 700, 4200, 0.3) }
   drain(where: Vec3) { this.note(where, 700, 0.4, 0.26, 'sine', 0.15); this.hiss(where, 0.4, 2200, 200, 0.26) }
   plant(where: Vec3) { this.note(where, 180, 0.2, 0.24, 'triangle', 1.6); this.hiss(where, 0.1, 800, 200, 0.2) }
+  /** Something wet and heavy is let out, or slides a bit further. */
+  ooze(where: Vec3, out = false) { this.note(where, out ? 130 : 85, out ? 0.4 : 0.22, out ? 0.4 : 0.12, 'sine', out ? 2.4 : 1.6); this.hiss(where, out ? 0.35 : 0.2, 500, 160, out ? 0.4 : 0.1) }
+  bite(where: Vec3) { this.hiss(where, 0.06, 6000, 1500, 0.6); this.note(where, 240, 0.1, 0.6, 'square', 0.35); this.note(where, 95, 0.3, 0.5, 'sine', 0.5, 0.04); this.hiss(where, 0.25, 900, 200, 0.3, 0.08) }
   armed(where: Vec3) { for (const i of [0, 1, 2]) this.note(where, 1400, 0.05, 0.3, 'square', 1, i * 0.08) }
   jar() { for (const [i, f] of [523, 659, 880].entries()) this.note(null, f, 0.18, 0.15, 'sine', 1.1, i * 0.05) }
   guard(where: Vec3) { this.note(where, 1700, 0.25, 0.25, 'triangle', 0.6) }
