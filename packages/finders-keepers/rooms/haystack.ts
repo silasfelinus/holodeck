@@ -231,5 +231,6 @@ export const HAYSTACK: HuntRoom = {
     notices: [
       'EVERY OBJECT HAS A HOME.\nSOME HAVE\nRESTRAINING ORDERS.', 'THIS FENCE IS\nELECTRIFIED.\nTHIS FENCE IS NOT\nELECTRIFIED.', 'EMPLOYEE OF THE MONTH\n(MISSING SINCE FEBRUARY)', 'DO NOT READ\nTHIS SIGN.', 'PLEASE DO NOT FEED CHOMP\nAFTER THE INVENTION\nOF MIDNIGHT.',
     ],
+    cleared: 'Hay disturbed', heaps: 'The objects are safe. The haystack is now more of a hay rumour.',
   },
 }

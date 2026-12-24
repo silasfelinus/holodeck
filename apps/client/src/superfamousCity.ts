@@ -30,6 +30,7 @@ import type { Act, Slot } from '../../../packages/superfamous/slots.ts'
 import { BLINK, SIZE, Stretch, blinkBeside, blinkTo, roomFor } from '../../../packages/superfamous/wild.ts'
 import { EPITAPHS, placeAt, places } from '../../../packages/superfamous/places.ts'
 import { WHEEL, WISPS, outskirts } from '../../../packages/superfamous/outskirts.ts'
+import { pond } from '../../../packages/superfamous/pond.ts'
 import type { Place } from '../../../packages/superfamous/places.ts'
 import { LAB_RIFT, TOWN_RIFT } from '../../../packages/wasteland/rift.ts'
 import { WasteRift } from './wasteRift'
@@ -98,7 +99,7 @@ export class SuperfamousCity {
   /** Three places to fight in, apart from the plan the Blender set is made of. */
   readonly places = places()
   /** The farm and the wood, where nobody fights. */
-  readonly outskirts = outskirts()
+  readonly outskirts = [...outskirts(), pond()]
   /** Every game and room of the Holodeck, each at its own address. */
   readonly town: CityTown
   readonly solids = new Solids([...this.plan.solids, ...this.places.flatMap(place => place.solids), ...this.outskirts.flatMap(place => place.solids)])
@@ -371,8 +372,8 @@ export class SuperfamousCity {
     this.still.push(...yield* this.town.build())
     yield
     for (const place of this.outskirts) for (const [parts, seenFrom] of [[place.parts, 200], [place.small, 60]] as const) for (const cast of castCity({ ...plan, parts, lamps: place.lamps, screens: [] })) { const mesh = this.meshOf(cast, `city-${place.id}-${seenFrom}-${cast.name}`); mesh.material = this.wall; mesh.metadata = { seenFrom }; this.still.push(mesh); yield }
-    const hoardings = this.quads('city-outskirts', this.outskirts.flatMap(place => place.signs.map(panel => ({ panel, cell: outskirtCell(panel.says) }))), OUTSKIRTS_SHEET, OUTSKIRTS_SHEET)
-    hoardings.material = this.paper('outskirts', this.sheet('outskirts', OUTSKIRTS_SHEET, OUTSKIRTS_SHEET, paintOutskirts), 1.05); hoardings.metadata = { seenFrom: 120 }; this.still.push(hoardings)
+    const hoardings = this.quads('city-outskirts', this.outskirts.flatMap(place => place.signs.map(panel => ({ panel, cell: outskirtCell(panel.says) }))), OUTSKIRTS_SHEET.width, OUTSKIRTS_SHEET.height)
+    hoardings.material = this.paper('outskirts', this.sheet('outskirts', OUTSKIRTS_SHEET.width, OUTSKIRTS_SHEET.height, paintOutskirts), 1.05); hoardings.metadata = { seenFrom: 120 }; this.still.push(hoardings)
     yield
     const strip = this.sheet('ticker', TICKER_SIZE.width, TICKER_SIZE.height, paintTicker, true)
     const tickers = this.quads('city-tickers', plan.tickers.map(panel => { const long = panel.width / panel.height * TICKER_SIZE.height; return { panel, cell: [panel.offset * TICKER_SIZE.width, 0, long, TICKER_SIZE.height] as Cell } }), TICKER_SIZE.width, TICKER_SIZE.height)
@@ -557,6 +558,8 @@ export class SuperfamousCity {
   get isBuilt() { return this.built }
   /** In a run, where nothing of the city is near, or another size than its tables were made for. */
   get away() { return !!this.race || this.size !== 1 }
+  /** One of its games or fights, or Rush Hour. */
+  get inPlay() { return !!this.race || !!this.acts?.bout }
   arrival(): { position: Vec3; target: Vec3 } {
     return this.pose(ARRIVAL)
   }

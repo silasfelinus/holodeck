@@ -27,6 +27,38 @@ export class TapHold {
   }
 }
 
+/** Two sticks clicked within this long of each other are one press of both. */
+export const PAIR_MS = 300
+
+/**
+ * The clicks of the two thumbsticks. Clicked together in a game they are the tablet
+ * (owner direction 2026-12-24: "Maybe we change tablet inside games to toggle to l and r 3
+ * at same time?"), and then neither does what it does by itself. So where `pairs` is true
+ * a stick waits to see whether the other joins in: it has clicked by itself once it comes
+ * up, or has been down too long to be half of a pair. A stick leaned on while running can
+ * therefore never open the tablet when the other one is clicked. Anywhere else a stick
+ * clicks as it goes down. One already down when first seen counts for nothing until let go.
+ */
+export class StickPair {
+  private state = { left: 'unseen', right: 'unseen' } as Record<'left' | 'right', 'unseen' | 'up' | 'waits' | 'spent'>
+  private since = { left: 0, right: 0 }
+  step(pressed: Record<'left' | 'right', boolean | null>, now: number, pairs: boolean): { left: boolean; right: boolean; both: boolean } {
+    const { state, since } = this, clicked = { left: false, right: false, both: false }
+    for (const side of ['left', 'right'] as const) {
+      const down = pressed[side]
+      if (down === null) state[side] = 'unseen'
+      else if (!down) { clicked[side] = state[side] === 'waits'; state[side] = 'up' }
+      else if (state[side] === 'up') { state[side] = 'waits'; since[side] = now }
+    }
+    if (pairs && state.left === 'waits' && state.right === 'waits' && Math.abs(since.left - since.right) < PAIR_MS) {
+      state.left = state.right = 'spent'
+      return { ...clicked, both: true }
+    }
+    for (const side of ['left', 'right'] as const) if (state[side] === 'waits' && (!pairs || now - since[side] >= PAIR_MS)) { state[side] = 'spent'; clicked[side] = true }
+    return clicked
+  }
+}
+
 /** Left X for whatever this person plays privately: once is play or pause, twice is the next one. */
 export type QuickMediaAction = 'toggle' | 'next'
 export class QuickMedia {
