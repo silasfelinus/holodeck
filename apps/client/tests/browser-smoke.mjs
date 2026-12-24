@@ -2594,7 +2594,7 @@ try {
     position.x += back[0] + front[0] * 0.6 - Number(d.xrPoseX); position.z += Number(d.xrPoseZ) - (back[2] + front[2] * 0.6)
     right.position.x += position.x - before[0]; right.position.z += position.z - before[2]
     await frames(4)
-    for (const off of [0.06, 0.06, -0.006, 0.06]) {
+    for (const off of [0.06, -0.006, 0.06]) {
       const { tip } = juke()
       if (!tip) throw new Error('No fingertip near the jukebox: ' + d.jukebox)
       const [x, y, z] = [0, 1, 2].map(i => back[i] + front[i] * off - tip[i])
