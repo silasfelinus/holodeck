@@ -67,7 +67,7 @@ import { shaftMesh } from './manholeRide'
 export type CityHand = { side: 'left' | 'right'; at: Vector3; point: Vector3; squeeze: boolean; trigger: boolean; busy: boolean }
 export type CityStick = { x: number; y: number }
 /** A on the right controller jumps; X on the left opens the powers with a tap and uses the big one when held. */
-export type CityButtons = { a: boolean; deck: boolean; big: boolean; /** The tablet is out, in either hand. */ tablet: boolean }
+export type CityButtons = { a: boolean; deck: boolean; big: boolean; /** The hand that has the tablet out. */ tablet: 'left' | 'right' | null }
 export type CityKeys = { up: boolean; down: boolean; fast: boolean; line: boolean }
 /** `admin` is whether this visitor may switch the hidden powers on. */
 /** `face` turns the visitor to a heading, and `enter` takes them through the door of a room. */
@@ -726,10 +726,12 @@ export class SuperfamousCity {
   }
   private moored = false
   private unmoored = false
+  /** Held in the air by the tablet being out. */
+  get hangs() { return this.moored && !this.unmoored }
   /** In a race on the terrace the stick goes sideways, and turning is no use. */
   get sidesteps() { return !!this.race }
   /** The tablet is out, high up: they hang where they are while they use it, unless a grip carries them. `drop` lets go of the sky. */
-  private moor(here: Vec3, high: number, out: boolean, carried: boolean, drop: boolean) {
+  private moor(here: Vec3, high: number, out: 'left' | 'right' | null, carried: boolean, drop: boolean) {
     if (!out || this.body.grounded) this.moored = this.unmoored = false
     else if (carried || this.springing) this.moored = this.unmoored = false
     else if (drop) this.unmoored = true
@@ -737,9 +739,9 @@ export class SuperfamousCity {
       const feet = here[1] - high
       // Not for a hop off the kerb.
       this.moored = feet - this.solids.under(here[0], here[2], feet) > 2
-      if (this.moored) this.say('Hanging here while the tablet is out. A lets you drop.', 3)
+      if (this.moored) this.say(`Hanging here while the tablet is out. ${out === 'left' ? 'A' : 'X'} lets you drop.`, 3)
     }
-    const hangs = this.moored && !this.unmoored
+    const { hangs } = this
     if (hangs !== (this.canvas.dataset.superfamousMoored === 'true')) this.canvas.dataset.superfamousMoored = String(hangs)
     return hangs ? { rise: 0 } : null
   }

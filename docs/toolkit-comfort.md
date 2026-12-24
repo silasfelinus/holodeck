@@ -75,8 +75,8 @@ tablet crosses the ray. Everything is worked out anew each frame from whether th
 tablet is in a hand, so the usual controls are back however it went away.
 
 In the city a grip that was flying when the tablet opened goes on flying. Hands off,
-more than two metres up, whoever has the tablet out hangs where they are; A lets go
-of the sky, and so does putting the tablet away.
+more than two metres up, whoever has the tablet out hangs where they are; the free
+hand's A or X lets go of the sky, and so does putting the tablet away.
 
 Fingertips come from `attachControllerHands(...).fingertips()` for a glove and from
 `TrackedHands.fingers` for a bare hand. The emulator covers the stick, trigger, X,

@@ -2067,12 +2067,12 @@ export async function start(onFirstFrame: () => void) {
       const cityRay = new Ray(Vector3.Zero(), Vector3.Forward(), 20)
       const cityX = new TapHold(), cityGrips = { left: new GripLatch(), right: new GripLatch() }
       const cityFrame = manager.onXRFrameObservable.add(() => {
-        if (!immersive || cubeArena.active || session.visibilityState !== 'visible' || zone !== 'superfamous') { cityX.step(null, 0); cityGrips.left.step(false, false); cityGrips.right.step(false, false); return }
+        if (!immersive || cubeArena.active || session.visibilityState !== 'visible' || zone !== 'superfamous') { cityX.step(null, 0); for (const grip of [cityGrips.left, cityGrips.right]) grip.step(false, false, false); return }
         if (floorPending !== undefined || ladder.riding) return
         const head = xr.baseExperience.camera, hands: CityHand[] = []
         // Just sent home, before the zone is worked out again: the city would hold them at its edge.
         if (spaceZone([head.position.x, head.position.y, head.position.z]) !== 'superfamous') return
-        const buttons = { a: false, deck: false, big: false, tablet: !!tablet.hand() }
+        const buttons = { a: false, deck: false, big: false, tablet: tablet.hand() }
         let leftX: boolean | null = null
         for (const controller of xr.input.controllers) {
           const side = controller.inputSource.handedness, pad = controller.inputSource.gamepad
@@ -2081,7 +2081,7 @@ export async function start(onFirstFrame: () => void) {
           cityRay.length = 20
           const holds = tablet.holding(controller), aims = !!gameHands[side] || !!city.aimsAt(cityRay) || !!huntDoor.aim(cityRay)
           // What a grip took hold of it keeps, whatever comes in front of that hand since: opening the tablet lets nobody fall.
-          const squeeze = cityGrips[side].step(pad?.buttons[1]?.pressed === true, holds || aims || tablet.within(controller))
+          const squeeze = cityGrips[side].step(pad?.buttons[1]?.pressed === true, holds || tablet.within(controller), aims)
           hands.push({ side, at: (controller.grip ?? controller.pointer).absolutePosition, point: cityRay.direction.clone(), trigger: tablet.yours(side).trigger, squeeze, busy: holds || aims || !!tablet.owns(cityRay) })
           if (side === 'right') buttons.a = tablet.yours(side).face
           else leftX = pad?.buttons[4] ? tablet.yours(side).face : null
@@ -2089,6 +2089,8 @@ export async function start(onFirstFrame: () => void) {
         const played = steam.gameKeys || (moves.walk && gameHands[moves.walk])
         const stick = played ? { x: 0, y: 0 } : city.sidesteps && moves.walk ? tablet.yours(moves.walk) : walkStick()
         if (!played && !city.sidesteps) turnToo()
+        // With the tablet in the right hand X stands in for A, up where there is something to let go of.
+        if (buttons.tablet === 'right' && city.hangs) { buttons.a = leftX === true; leftX = null }
         const x = cityX.step(leftX, performance.now())
         buttons.deck = x.tap
         buttons.big = x.held

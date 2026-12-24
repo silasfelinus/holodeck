@@ -85,7 +85,10 @@ export class Steps {
   step({ x, y }: Point, now: number): Way | null {
     const far = Math.max(Math.abs(x), Math.abs(y))
     if (far < EASED) { this.way = null; return null }
-    const way: Way = Math.abs(x) > Math.abs(y) ? x > 0 ? 'right' : 'left' : y > 0 ? 'down' : 'up'
+    // Held into a corner it keeps to the way it began, or a trembling stick would run off along both.
+    const level = this.way === 'left' || this.way === 'right', lean = this.way ? 1.5 : 1
+    const across = level ? Math.abs(x) * lean > Math.abs(y) : Math.abs(x) > Math.abs(y) * lean
+    const way: Way = across ? x > 0 ? 'right' : 'left' : y > 0 ? 'down' : 'up'
     if (far < PUSH || (this.way === way && now < this.next)) return null
     this.next = now + (this.way === way ? 130 : 400)
     this.way = way
@@ -156,13 +159,19 @@ export class Touch {
   static near(tip: Tip | null) { return !!tip && tip.front > TOUCH.through && tip.front < TOUCH.near && tip.x >= 0 && tip.x < 768 && tip.y >= 0 && tip.y < 512 }
 }
 
-/** A closed grip that keeps what it took hold of: whatever its hand passes over since, it holds on until it opens. */
+/**
+ * A closed grip that keeps what it took hold of: whatever its hand passes over since, it holds on until it
+ * opens. Closed by a hand that is `full` it does nothing at all; closed while it `aims` at something that
+ * answers a press, it takes hold as soon as it is past that.
+ */
 export class GripLatch {
   private down = false
   private held = false
-  step(pressed: boolean, full: boolean) {
-    if (!pressed) this.held = false
-    else if (!this.down) this.held = !full
+  private refused = false
+  step(pressed: boolean, full: boolean, aims: boolean) {
+    if (!pressed) this.held = this.refused = false
+    else if (!this.down) { this.refused = full; this.held = !full && !aims }
+    else if (!this.held && !this.refused && !full) this.held = !aims
     this.down = pressed
     return this.held
   }

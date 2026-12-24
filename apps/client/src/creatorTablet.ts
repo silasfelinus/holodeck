@@ -1187,7 +1187,11 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         aims[side] = holds && side !== holds && controller ? Touch.near(tips[side]) ? tips[side]! : screenPoint(controller) : undefined
         shares[side].step({ x: pad?.axes[2] ?? 0, y: pad?.axes[3] ?? 0, face: pad?.buttons[4]?.pressed === true, trigger: pad?.buttons[0]?.pressed === true }, side === holds ? 'holds' : aims[side] ? 'points' : 'away')
       }
-      if (!holds) for (const side of SIDES) { steps[side].step({ x: 0, y: 0 }, 0); touches[side].step(null, false) }
+      if (!holds) for (const side of SIDES) {
+        steps[side].step({ x: 0, y: 0 }, 0)
+        // Put away from under a finger: what it had hold of is let go.
+        if (touches[side].step(null, false)) shelf.cancel()
+      }
     }
     function work(now: number, seconds: number) {
       const holds = holdingHand()
@@ -1199,7 +1203,11 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
           if (way) walkFocus(way)
           if (mine.face || mine.trigger) {
             if (!focus) walkFocus(null)
-            else { pressAt(focus.x + focus.width / 2, focus.y + focus.height / 2, felt); keepFocus() }
+            else {
+              // The other hand may have scrolled the tile away since: it is shown before it is opened.
+              if (focus.key.startsWith('tile-')) { shelf.reveal(focus); keepFocus() }
+              pressAt(focus.x + focus.width / 2, focus.y + focus.height / 2, felt); keepFocus()
+            }
           }
           continue
         }
@@ -1477,8 +1485,14 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         if (!holder || !root.isEnabled()) return false
         // The trigger of the hand that has it presses what is highlighted, as it goes down (work, above).
         if (controller === holder) return true
-        const hit = scene.pickWithRay(ray, mesh => mesh === screen)
-        if (!hit?.hit) return false
+        const hit = scene.pickWithRay(ray, mesh => mesh === screen), side = controller.inputSource.handedness
+        if (!hit?.hit) {
+          // A finger right at the glass has the trigger too, though the hand points past the edge.
+          const tip = side === 'left' || side === 'right' ? tips[side] : null
+          if (!tip || !Touch.near(tip)) return false
+          pressAt(tip.x, tip.y, () => void pulseToolkitFeedback(state.haptics, controller.inputSource.gamepad))
+          return true
+        }
         const uv = hit.getTextureCoordinates()
         const x = uv ? uv.x * 768 : -1
         const y = uv ? (1 - uv.y) * 512 : -1

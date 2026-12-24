@@ -65,6 +65,10 @@ test('the highlight takes one step for a push and more while it is kept there', 
   assert.equal(steps.step({ x: 0, y: 0 }, 550), null)
   assert.equal(steps.step({ x: 0, y: -0.9 }, 560), 'up')
   assert.equal(steps.step({ x: 0, y: 0.4 }, 600), null)
+  steps.step({ x: 0, y: 0 }, 610)
+  assert.equal(steps.step({ x: 0.71, y: 0.7 }, 1000), 'right')
+  for (let i = 1; i < 20; i++) assert.equal(steps.step({ x: 0.7, y: 0.7 + (i % 2) * 0.02 }, 1000 + i * 14), null, 'a corner does not run off')
+  assert.equal(steps.step({ x: 0.1, y: 0.9 }, 1300), 'down', 'a plain change of way is taken at once')
 })
 
 test('the stick reaches every button of a page and every tab, and gets back', () => {
@@ -122,9 +126,12 @@ test('a hand on its way through, from behind, or closing on the tablet presses n
 
 test('a grip that took hold stays closed on it when the tablet opens in that hand', () => {
   const grip = new GripLatch()
-  assert.equal(grip.step(true, false), true)
-  assert.equal(grip.step(true, true), true, 'flying on while the tablet opens')
-  assert.equal(grip.step(false, true), false)
-  assert.equal(grip.step(true, true), false, 'a full hand takes hold of nothing new')
-  assert.equal(grip.step(true, false), false, 'nor by the tablet closing under it')
+  assert.equal(grip.step(true, false, false), true)
+  assert.equal(grip.step(true, true, true), true, 'flying on while the tablet opens, and past a sign')
+  assert.equal(grip.step(false, true, false), false)
+  assert.equal(grip.step(true, true, false), false, 'a full hand takes hold of nothing new')
+  assert.equal(grip.step(true, false, false), false, 'nor by the tablet closing under it')
+  grip.step(false, false, false)
+  assert.equal(grip.step(true, false, true), false, 'closed on a sign')
+  assert.equal(grip.step(true, false, false), true, 'and past it, it takes off')
 })
