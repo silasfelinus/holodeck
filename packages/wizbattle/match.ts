@@ -147,6 +147,9 @@ const number = (v: unknown, low: number, high: number) => typeof v === 'number' 
 /** A point on somebody, this high up on somebody of the usual size. */
 export const partOf = (f: Pick<Fighter, 'at' | 'size'>, up: number): Vec3 => [f.at[0], f.at[1] + up * f.size, f.at[2]]
 
+/** Seconds between two mines of somebody's, and between two turrets. */
+export const everyMine = () => MINE.every, everyTurret = (build: Build) => TURRET.every / (1 + 0.6 * build.overtime)
+
 /** Whatever was sent, as something the rules can trust: nobody runs, reaches or walks further than a body can. */
 export function cleanInput(raw: Input, size = 1): Input {
   let mx = number(raw.move?.[0], -1, 1), mz = number(raw.move?.[1], -1, 1)
@@ -800,7 +803,7 @@ export class Match {
       if (own.length >= build.turrets) state.turrets.splice(state.turrets.indexOf(own[0]!), 1)
       if (state.turrets.length < LIMITS.turrets) {
         state.turrets.push({ id: state.nextId++, owner: f.id, at, yaw: f.yaw, health: TURRET.health * (1 + 0.5 * build.overtime), until: state.tick + secs(TURRET.lasts + 9 * build.overtime), shotAt: state.tick + secs(0.7), prey: -1, sawAt: 0 })
-        f.turretAt = state.tick + secs(TURRET.every / (1 + 0.6 * build.overtime))
+        f.turretAt = state.tick + secs(everyTurret(build))
         f.mineAt = Math.max(f.mineAt, state.tick + secs(0.3))
         this.events.push({ type: 'turret', by: f.id, at: [...at] })
       }
