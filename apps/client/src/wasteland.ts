@@ -1,6 +1,6 @@
 // Zuzu's wasteland (owner direction 2026-12-23: "it's a lab accident that opens a
 // portal to zuzu's wasteland. We should have the Zuzu content there"): Dustwater
-// Crossing at dusk, on the far side of the tear in Slime City's laboratory. Every one
+// Crossing by night, on the far side of the tear in Slime City's laboratory. Every one
 // of Zuzu's games is played at a place of its own here. packages/wasteland says what
 // stands where; Blender's town comes as a checked set and the plain one stands without
 // it. Walking is the hall's own. Local only: nothing here is sent to a room.
@@ -32,10 +32,11 @@ import { paintNotice, paintSign, sheetOf } from './wastePaint'
 import type { Placed } from './wastePaint'
 import { Splinters, WasteGuns, WastePlate } from './wasteGuns'
 import type { WasteHand } from './wasteGuns'
+import { WasteHaunts } from './wasteHaunts'
 import { WasteRift } from './wasteRift'
 import type { WasteSet } from './wasteSet'
 import { CUTOUT_SHEET } from './wasteCutouts'
-import { FalseFront, cutoutSheet } from './wasteGallery'
+import { DustwaterRange, cutoutSheet } from './wasteGallery'
 import { BootHill } from './wasteShootout'
 import type { WasteStage } from './wasteShootout'
 import { WasteSound } from './wasteSound'
@@ -48,6 +49,7 @@ const EARSHOT = 3.4
 export const WASTE_SCORES = 'holodeck.wasteland-scores.v1'
 /** How high the page's eyes are, up and down behind something. */
 const UP = 1.65, DUCKED = 0.84
+const AHEAD = Vector3.Forward()
 type Person = Folk & { mesh: Mesh; yawNow: number; said: number }
 
 export class Wasteland {
@@ -60,12 +62,12 @@ export class Wasteland {
   readonly sound = new WasteSound()
   private inside = false
   private built = false
+  private checked = -9
   private work: Generator<void> | undefined
   private seconds = 0
   private wall!: ShaderMaterial
   private ground!: ShaderMaterial
   private rift: WasteRift | null = null
-  private readonly timed: ShaderMaterial[] = []
   private readonly eyed: ShaderMaterial[] = []
   private readonly still: AbstractMesh[] = []
   private readonly textures: BaseTexture[] = []
@@ -81,8 +83,9 @@ export class Wasteland {
   private at: WastePlace | null = null
   private poster: { id: string; image: ImageBitmap | null } | null = null
   private here: Vec3 | null = null
+  haunts: WasteHaunts | null = null
   private hill: BootHill | null = null
-  private alley: FalseFront | null = null
+  private alley: DustwaterRange | null = null
   private guns: WasteGuns | null = null
   private splinters: Splinters | null = null
   private hands: readonly WasteHand[] = []
@@ -131,8 +134,8 @@ export class Wasteland {
     const tiles = blankTiles(scene, 'waste-blank-tiles', LOOKS.length)
     this.textures.push(tiles)
     for (const material of [this.wall, this.ground]) { material.setTexture('tiles', tiles); this.eyed.push(material) }
-    const sky = MeshBuilder.CreateSphere('waste-evening', { diameter: 900, segments: 10 }, scene)
-    sky.material = wasteSky(scene); sky.parent = this.root; sky.isPickable = false; sky.infiniteDistance = true; sky.metadata = { seenFrom: 900, after: 9e6 }
+    const sky = MeshBuilder.CreateSphere('waste-night', { diameter: 900, segments: 10 }, scene)
+    const night = wasteSky(scene); this.eyed.push(night); sky.material = night; sky.parent = this.root; sky.isPickable = false; sky.infiniteDistance = true; sky.metadata = { seenFrom: 900, after: 9e6 }
     yield
     this.solids()
     yield
@@ -163,6 +166,10 @@ export class Wasteland {
     this.rift = new WasteRift(scene, 'waste', TOWN_RIFT, LAB_RIFT, this.root, (cast, name) => this.meshOf(cast, name))
     this.speech()
     yield
+    const haunts = new WasteHaunts({ scene, root: this.root, eyed: this.eyed, sound: this.sound, meshOf: (cast, name) => this.meshOf(cast, name), still: mesh => { this.still.push(mesh) }, calm: this.reducedMotion }, plan.solids, plan.panes)
+    yield* haunts.make(plan.lamps)
+    this.haunts = haunts
+    yield
     const meshOf = (cast: Cast, name: string) => this.meshOf(cast, name)
     this.splinters = new Splinters(meshOf, this.root, this.reducedMotion); this.guns = new WasteGuns(scene, this.root, meshOf)
     const big = new WastePlate('big', this.sheet('plate-big', 1024, 320), scene, this.root, 4.2, this.eyed), small = new WastePlate('small', this.sheet('plate-small', 512, 176), scene, this.root, 0.24, this.eyed)
@@ -171,7 +178,7 @@ export class Wasteland {
     yield* hill.make()
     this.hill = hill
     yield* cutoutSheet(cutouts)
-    this.alley = new FalseFront(this.stage('false-front', big, small), { cutouts, board: this.sheet('alley-board', 1280, 256) }, this.eyed, this.best('false-front', 0).best)
+    this.alley = new DustwaterRange(this.stage('dustwater-range', big, small), { cutouts, board: this.sheet('range-board', 1536, 256) }, this.eyed, this.best('dustwater-range', 0).best)
     this.alley.update(0, [0, 1.65, 0], this.down)
     yield
     for (const mesh of this.still) { mesh.computeWorldMatrix(true); mesh.freezeWorldMatrix(); mesh.doNotSyncBoundingInfo = true }
@@ -239,7 +246,6 @@ export class Wasteland {
     for (let i = 0; i < around; i++) { const a = i / around * Math.PI * 2; positions.push(Math.sin(a) * rx * 1.02, 0, Math.cos(a) * rz * 1.02); indices.push(0, 1 + i, 1 + (i + 1) % around) }
     rim.positions = positions; rim.indices = indices; rim.applyToMesh(pool); pool.setVerticesData('lights', new Array<number>(positions.length / 3 * 4).fill(1), false, 4)
     this.placed(pool); pool.position.set(WATER.at[0], 0.025, WATER.at[2]); pool.material = water; this.eyed.push(water); this.still.push(pool)
-    if (!this.reducedMotion) this.timed.push(flame, water)
   }
 
   // --- being there -------------------------------------------------------
@@ -272,22 +278,32 @@ export class Wasteland {
       if (!inside) { this.guns?.away(); this.tall = UP; this.hush(); this.open(null); if (this.surface) this.surface.active = false }
     }
     const dt = Math.min(0.1, deltaMs / 1000)
-    this.sound.update(inside ? 1 : 0, this.here ?? [0, 0, 0])
+    this.sound.update(inside ? 1 : 0, this.here ?? [0, 0, 0], look ? [look.x, look.y, look.z] : undefined)
     if (!inside || !eyes) return
     if (!this.built) { const until = performance.now() + (covered ? 250 : 12); do this.prepare(); while (!this.built && !this.set.coming && performance.now() < until); if (!this.built) return }
     this.seconds += dt
     const here = this.here = this.local(eyes)
     if (this.set.tiles) { const data = this.set.tiles; this.set.tiles = null; void drawnTiles(this.scene, data, 'waste-tiles', LOOKS.length).then(tiles => { this.textures.push(tiles); for (const material of [this.wall, this.ground]) { material.setTexture('tiles', tiles); material.setFloat('drawn', 1) } this.canvas.dataset.wastelandTiles = 'drawn' }, () => undefined) }
-    for (const material of this.eyed) material.setVector3('eye', eyes)
-    for (const material of this.timed) material.setFloat('now', this.seconds % 1000)
+    const gaze = look ?? AHEAD, slow = this.reducedMotion ? this.seconds * 0.15 : this.seconds
+    for (const material of this.eyed) { material.setVector3('eye', eyes); material.setVector3('gaze', gaze); material.setFloat('now', slow % 1000) }
     this.rift!.look(this.set.views.lab); this.rift!.update(this.reducedMotion ? dt * 0.2 : dt)
     this.listen(here, eyes, dt)
+    this.haunts!.update(dt, here, [gaze.x, gaze.y, gaze.z], this.wide(immersive))
     this.shoot(here, dt, immersive)
     this.attend(here)
     if (this.marked < this.seconds - 0.12) this.mark!.setEnabled(false)
     if (!immersive && look) this.mouse()
     this.canvas.dataset.wastelandAt = here.map(v => v.toFixed(1)).join(',')
     this.canvas.dataset.wastelandFront = this.at?.id ?? ''
+    // What the drawing itself could not make of a material; a check asks.
+    if (this.seconds - this.checked > 2) { this.checked = this.seconds; this.canvas.dataset.wastelandBroken = [...new Set([this.wall, this.ground, ...this.eyed])].filter(m => m.getEffect()?.getCompilationError()).map(m => m.name).join(); this.canvas.dataset.wastelandHaunts = [this.haunts!.rules.crows.length, this.haunts!.rules.shapes.filter(s => s.here > 0).length, this.haunts!.rules.watchers.filter(w => w.on).length].join() }
+  }
+
+  /** How far to the side they could be seeing something, as a cosine, with a little over. */
+  private wide(immersive: boolean) {
+    if (immersive) return 0.42
+    const engine = this.scene.getEngine(), half = Math.tan((this.scene.activeCamera?.fov ?? 0.8) / 2), across = engine.getRenderWidth() / Math.max(1, engine.getRenderHeight())
+    return Math.cos(Math.min(1.4, Math.atan(half * Math.hypot(1, across)) + 0.1))
   }
 
   // --- the shooting --------------------------------------------------------
@@ -323,6 +339,7 @@ export class Wasteland {
       down[side] = immersive ? !!hand && hand.way.y < -0.8 : this.keys.load
       // A trigger that was already down when they walked in does not count.
       if (!hand || hand.busy || !armed) { this.pulled[side] = true; continue }
+      if (this.playing === alley) alley.touch(this.local(hand.at))
       if (hand.trigger && !this.pulled[side] && !down[side]) this.fire(side, new Ray(hand.from, hand.way, 90))
       this.pulled[side] = hand.trigger
     }
@@ -343,7 +360,7 @@ export class Wasteland {
     const { game } = hill
     this.canvas.dataset.wastelandArmed = String(armed)
     this.canvas.dataset.wastelandHill = [game.phase, game.stretch, game.left, game.hearts, game.score].join()
-    this.canvas.dataset.wastelandAlley = [alley.game.phase, alley.game.wave, alley.game.strikes, alley.game.score].join()
+    this.canvas.dataset.wastelandAlley = [alley.game.phase, alley.game.round, alley.game.hearts, alley.game.score].join()
   }
 
   /** Whoever is near looks round, and the nearest has something to say. */
