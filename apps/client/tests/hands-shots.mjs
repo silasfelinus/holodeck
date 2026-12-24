@@ -49,6 +49,12 @@ export async function handShots(browser, origin) {
   await page.evaluate(async () => { const right = window.__holodeckTestDevice.hands.right; window.__put(right, 0.15, -0.2, 0.35, [-0.2, 0, 0, 0.98]); await window.__frames(4); right.updatePinchValue(1); await window.__frames(4); window.__put(right, 0.15, -0.2, 0.5, [-0.2, 0, 0, 0.98]); await window.__frames(12) }); await shot('teleport-aim')
   await page.evaluate(async () => { window.__holodeckTestDevice.hands.right.updatePinchValue(0); window.__holodeckTestDevice.position.x += 0; await window.__frames(6) })
   try { await useBareHands(page); console.log('BARE ok') } catch (e) { console.log('BARE failed', e.message, await data()) }
-  await page.evaluate(async () => { const device = window.__holodeckTestDevice; device.primaryInputMode = 'hand'; await window.__frames(4) })
+  await page.evaluate(async () => { const device = window.__holodeckTestDevice, d = document.querySelector('#world').dataset, { left, right } = device.hands, from = (x, y, z) => [device.position.x + x, device.position.y + y, device.position.z - z]
+    device.primaryInputMode = 'hand'; left.poseId = 'open'; right.poseId = 'point'; window.__put(right, 0.3, -0.3, 0.3)
+    window.__pin = () => left.setPin({ anchor: 'wrist', target: from(-0.09, -0.12, 0.3), wristRotation: [0, Math.SQRT1_2, -Math.SQRT1_2, 0] }); window.__pin(); await window.__frames(30)
+    window.__touch = at => right.setPin({ anchor: 'index-tip', target: from(...at) }); window.__at = d.wristButton.split(',').map(Number) })
+  await page.evaluate(async () => { const at = window.__at; window.__touch([at[0] + 0.03, at[1] - 0.02, at[2] - 0.03]); await window.__frames(8) }); await shot('wrist-reach')
+  await page.evaluate(async () => { window.__touch(window.__at); await window.__frames(8); window.__touch([0.12, -0.1, 0.26]); window.__holodeckTestDevice.hands.left.poseId = 'grip'; await window.__frames(12) }); await shot('tablet'); console.log('DATA', await data())
+  await look('smooth'); await shot('tablet-smooth')
   console.log('ERRORS', JSON.stringify(errors))
 }
