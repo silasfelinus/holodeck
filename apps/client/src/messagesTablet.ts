@@ -20,6 +20,7 @@ export const LOOKED_AT: Rect = { x: LEFT, y: 208, width: 432, height: 243 }
 const SENT_HEIGHT = 124
 const ROW = 24, TALK_FONT = '19px sans-serif', WIDEST = 520
 const tile = (i: number): Rect => ({ x: LEFT + i % 2 * 356, y: 210 + Math.floor(i / 2) * 63, width: 348, height: 57 })
+export const inboxRow = (i: number): Rect => ({ x: LEFT, y: 210 + i * 63, width: RIGHT - LEFT, height: 57 })
 const answerRow = (i: number): Rect => ({ x: LEFT, y: 210 + i * 42, width: RIGHT - LEFT, height: 38 })
 const KEYS = { letters: ['qwertyuiop', "asdfghjkl'", 'zxcvbnm,.?'], signs: ['1234567890', '@#$%&*()-_', '/:;!"+=~[]'] } as const
 const pager = (off = false) => [button('newer', '◀', LEFT, FOOT, 110, 40, { off }), button('older', '▶', RIGHT - 110, FOOT, 110, 40, { off })]
@@ -34,8 +35,8 @@ export function messagesButtons(m: Messages): Button[] {
     button('people', 'New chat', 266, TOP, 136, 44, { tone: 'go' }),
     button('chats', 'All', 470, TOP, 90, 44, { tone: m.notesOnly ? 'plain' : 'on' }),
     button('notes', 'Voice notes', 568, TOP, 168, 44, { tone: m.notesOnly ? 'on' : 'plain' }),
-    ...m.onPage.map((row, i) => ({ ...tile(i), press: { open: row.id }, label: '' })),
-    ...pager(m.pages < 2)]
+    ...m.onPage.map((row, i) => ({ ...inboxRow(i), press: { open: row.id }, label: '' })),
+    ...(m.pages < 2 ? [] : [button('newer', '‹', 270, FOOT, 56, 40), button('older', '›', 442, FOOT, 56, 40)])]
   if (m.view === 'people') return [
     button('back', '‹ Back', LEFT, TOP, 96, 44),
     ...(['bot', 'character', 'narrator'] as const).map((source, i) => button({ source }, ['Bots', 'Characters', 'Narrators'][i]!, [136, 224, 366][i]!, TOP, [80, 134, 124][i]!, 44, { tone: m.people?.source === source ? 'on' : 'plain', size: 20 })),
@@ -158,9 +159,9 @@ export class MessagesTablet {
     }
     c.restore()
   }
-  private tiles(c: CanvasRenderingContext2D, rows: { partner: MessagePartner; name: string; below: string; time?: string; unread?: number; note?: boolean }[], picture: FacePicture) {
+  private tiles(c: CanvasRenderingContext2D, rows: { partner: MessagePartner; name: string; below: string; time?: string; unread?: number; note?: boolean }[], picture: FacePicture, placement = tile) {
     rows.forEach((row, i) => {
-      const { x, y, width, height } = tile(i)
+      const { x, y, width, height } = placement(i)
       tabletSurface(c, x, y, width, height, row.unread ? '#342d40' : FRONT.quiet, row.unread ? '#756078' : FRONT.border)
       this.face(c, row.partner, x + 6, y + 6, 45, picture)
       const left = x + 60, time = row.time ?? ''
@@ -186,7 +187,7 @@ export class MessagesTablet {
   }
   private list(c: CanvasRenderingContext2D, m: Messages, picture: FacePicture, now: number) {
     this.tiles(c, m.onPage.map((row: MessageThread) => ({ partner: row.partner, name: row.title || row.partner.name, note: row.note, time: moment(row.at, now, true), unread: row.unread,
-      below: row.activity === 'typing' || row.activity === 'seen' ? 'Writing back…' : row.last ? (row.last.mine ? 'You: ' : row.title ? row.partner.name + ': ' : '') + row.last.text : row.title ? row.partner.name : 'No messages yet' })), picture)
+      below: row.activity === 'typing' || row.activity === 'seen' ? 'Writing back…' : row.last ? (row.last.mine ? 'You: ' : row.title ? row.partner.name + ': ' : '') + row.last.text : row.title ? row.partner.name : 'No messages yet' })), picture, inboxRow)
     if (m.threads && !m.listed.length) {
       this.text(c, m.notesOnly ? 'No voice notes yet.' : 'No conversations yet.', 384, 300, 600, 'bold 24px sans-serif', '#ffffff', 'center')
       this.text(c, 'Press Voice note and say what is on your mind. Serendipity reads it and answers.', 384, 334, 690, '18px sans-serif', '#a6c5d8', 'center')

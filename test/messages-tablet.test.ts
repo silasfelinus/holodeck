@@ -252,3 +252,15 @@ test('pictures of a conversation are fetched one after another, and one that is 
   assert.deepEqual(messages.open!.lines.map(l => messages.pictureOf(l)), [image, 'gone'])
   assert.deepEqual(asked.filter(c => c.action === 'picture').map(c => c.action === 'picture' && c.messageId), [2, 1])
 })
+
+
+test('the inbox gives four rows the full width and keeps the pager separate', () => {
+  const m = { view: 'list', notesOnly: false, pages: 3, onPage: [1, 2, 3, 4].map(id => ({ id })) } as unknown as Messages
+  const rows = messagesButtons(m).filter(b => typeof b.press === 'object' && 'open' in b.press)
+  assert.deepEqual(rows.map(row => [row.x, row.y, row.width, row.height]), [
+    [32, 210, 704, 57], [32, 273, 704, 57], [32, 336, 704, 57], [32, 399, 704, 57],
+  ])
+  assert.deepEqual(messagesAt(m, 700, 420), { open: 4 })
+  assert.equal(messagesAt(m, 470, 482), 'older')
+  assert.equal(messagesAt(m, 298, 482), 'newer')
+})

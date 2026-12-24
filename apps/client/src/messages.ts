@@ -40,7 +40,7 @@ export type MessagesDeps = {
   clock?(): number
 }
 /** Threads on a page of the list, people on one of theirs, and models on one of theirs. */
-export const THREADS_SHOWN = 8, PEOPLE_SHOWN = 8, RESPONDERS_SHOWN = 6
+export const THREADS_SHOWN = 4, PEOPLE_SHOWN = 8, RESPONDERS_SHOWN = 6
 const LIST_MS = 15_000, WAITING_MS = 2500, RESTING_MS = 12_000, ASK_AGAIN_MS = 20_000
 /** Seconds to look where the picture should be taken, and how many pictures of a conversation are held. */
 const COUNT_FROM = 3, PICTURES_HELD = 12
