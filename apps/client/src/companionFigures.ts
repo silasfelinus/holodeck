@@ -32,7 +32,8 @@ export class CompanionFigures {
       for (const [slug, figure] of this.figures) {
         if (!figure.model) continue
         figure.model.dance(troupe?.pose(slug) ?? null, troupe?.dancing ?? 0)
-        figure.root.position.x = COMPANION_SPOTS[slug][0] + ROOM_TO_DANCE[slug] * (troupe?.dancing ?? 0)
+        const x = COMPANION_SPOTS[slug][0] + ROOM_TO_DANCE[slug] * (troupe?.dancing ?? 0)
+        if (figure.root.position.x !== x) figure.root.position.x = x
         figure.model.step(elapsed)
       }
     })

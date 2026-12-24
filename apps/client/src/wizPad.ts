@@ -9,14 +9,14 @@ export type PadRead = {
   move: [number, number]; look: [number, number]
   fire: boolean; jump: boolean; dash: boolean; plant: boolean
   /** Only on the frame they go down. */
-  weapon: -1 | 0 | 1; pause: boolean; yes: boolean; no: boolean
+  weapon: -1 | 0 | 1; view: boolean; pause: boolean; back: boolean; yes: boolean; no: boolean
   /** One of the three cards by its own button: left, top, right. */
   card: 0 | 1 | 2 | null
   step: [number, number]
   /** Whether anything on it was touched just now. */
   busy: boolean
 }
-const B = { a: 0, b: 1, x: 2, y: 3, lb: 4, rb: 5, lt: 6, rt: 7, back: 8, start: 9, up: 12, down: 13, left: 14, right: 15 } as const
+const B = { a: 0, b: 1, x: 2, y: 3, lb: 4, rb: 5, lt: 6, rt: 7, back: 8, start: 9, rs: 11, up: 12, down: 13, left: 14, right: 15 } as const
 export class WizPadReader {
   private held = new Set<number>()
   private who = -1
@@ -34,7 +34,7 @@ export class WizPadReader {
     if (push > 0.6 && !this.flicked) { this.flicked = true; if (Math.abs(move[0]) > Math.abs(move[1])) sx ||= Math.sign(move[0]); else sy ||= Math.sign(move[1]) } else if (push < 0.3) this.flicked = false
     const read: PadRead = {
       move: [move[0], 0 - move[1]], look: [look[0], 0 - look[1]], fire: down(B.rt), jump: down(B.a), dash: down(B.b) || down(B.lt), plant: down(B.x) || down(B.rb),
-      weapon: fresh(B.y) || fresh(B.right) ? 1 : fresh(B.lb) || fresh(B.left) ? -1 : 0, pause: fresh(B.start), yes: fresh(B.a), no: fresh(B.b),
+      weapon: fresh(B.y) || fresh(B.right) ? 1 : fresh(B.lb) || fresh(B.left) ? -1 : 0, view: fresh(B.rs), pause: fresh(B.start), back: fresh(B.back), yes: fresh(B.a), no: fresh(B.b),
       card: fresh(B.x) ? 0 : fresh(B.y) ? 1 : fresh(B.b) ? 2 : null, step: [sx, sy], busy: touched(pad),
     }
     this.held = now

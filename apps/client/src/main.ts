@@ -91,6 +91,10 @@ import type { XrFit } from './xrFit'
 import { createLocalLooks } from './localLooks'
 import { createRoomSky } from './roomSky'
 import { createSkyPanel } from './skyPanel'
+import { EffectProfiles, skyProfiles } from './effectProfiles'
+import { EffectsTablet } from './effectsTablet'
+import { createEffectsPanel } from './effectsPanel'
+import { worldAt } from '../../../packages/resonance/profiles'
 import { createRoomResonance } from './roomResonance'
 import type { PresenceFrame, PlayerPose } from '../../../packages/scene-protocol/presence'
 import type { PlayerAppearance } from '../../../packages/scene-protocol/player-appearance'
@@ -100,7 +104,7 @@ import { LaunchHub } from './launchHub'
 import { CubeRoom } from './cubeRoom'
 import { WizBattle } from './wizBattle'
 import type { WizHand } from './wizBattle'
-import { WizGate } from './wizGate'
+import { LAB_MOUTH, WizGate } from './wizGate'
 import { GameInvite } from './gameInvite'
 import { INVITE as WIZ_CARD, paintInvite as paintWizCard } from './wizHud'
 import { paperMaterial } from './wizShaders'
@@ -188,6 +192,8 @@ export async function start(onFirstFrame: () => void) {
   scene.collisionsEnabled = true
   // Living sky (t-105). The clear colour above stays as the fallback behind it.
   const roomSky = createRoomSky(scene, canvas)
+  // Presets, controls and saved profiles for the music effects of whichever world this is (resonance-worlds t-004).
+  const effects = skyProfiles(storage(), roomSky, canvas)
 
   const camera = new WalkingCamera(
     'desktop',
@@ -547,6 +553,7 @@ export async function start(onFirstFrame: () => void) {
   let zone: SpaceZone = 'hub'
   canvas.dataset.zone = zone
   function applyEnvironment() {
+    effects.enter(worldAt(zone))
     // The joined room's sky shows inside the Media Room and eases to the hub's
     // sky at the doorway (t-105); the flat colours below show when the sky is off.
     roomSky.setRoom(zone === 'media-room' ? current : null)
@@ -945,7 +952,7 @@ export async function start(onFirstFrame: () => void) {
   const wiz = new WizBattle(scene, canvas, { leave: () => leaveWiz(), haptic: (side, strength) => wizHaptic(side, strength), gentle: () => comfort.value === 'gentle', stow: () => wizStow() })
   wiz.onTurn = yaw => { if (immersive) faceTo(yaw) }
   const downToWiz = () => { const spot = wiz.arrival(); standAt(spot.position, spot.target, spot.floor) }
-  const wizGate = new WizGate(scene, downToWiz)
+  const wizGate = new WizGate(scene, downToWiz), labDoor = new WizGate(scene, () => { wiz.intoLab(); downToWiz() }, LAB_MOUTH)
   const wizInvite = new GameInvite<WizCard>(scene, element<HTMLButtonElement>('wiz-invite'), {
     name: 'wiz-invite', words: open => open.host + ' opened a WizBattle match. Join', card: WIZ_CARD, paint: (ctx, open) => paintWizCard(ctx, open.host),
     material: (scene, picture) => { const paint = paperMaterial(scene, 'invite'); paint.setTexture('picture', picture); return paint },
@@ -990,7 +997,7 @@ export async function start(onFirstFrame: () => void) {
   camera.onAfterCheckInputsObservable.add(() => { if (!immersive && scene.activeCamera === camera && !cubeArena.active && zone === 'finders-keepers' && camera.position.z < HUNT_SPACE.north) hunt.keepIn(camera.position) })
   // On the page the camera's own small step becomes flight: the arrow and letter keys, plus these.
   const cityKeys = new Set<string>(), cityBefore = Vector3.Zero(), AHEAD_ON_PAGE = Vector3.Forward()
-  const CITY_KEYS = ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6', 'Digit7', 'Digit8', 'Digit9', 'Digit0', 'Minus', 'Equal']
+  const CITY_KEYS = ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6', 'Digit7', 'Digit8', 'Digit9', 'Digit0', 'Minus', 'Equal', 'Backslash']
   let cityLine = false
   const powerButtons = new PowerButtons(element('power-move'), element('power-big'), cityKeys, () => !immersive && zone === 'superfamous' && city.isBuilt ? city.buttons : null, () => { city.bigPower(); canvas.focus() })
   canvas.addEventListener('contextmenu', event => { if (zone === 'superfamous') event.preventDefault() })
@@ -1133,13 +1140,15 @@ export async function start(onFirstFrame: () => void) {
       else if (eyes) posterWall.call(eyes.globalPosition, eyes.getDirection(Vector3.Forward()), eyes.globalPosition.y - eyeHeight())
     } })
   // The Resonance Engine (t-105, resonance-worlds t-002): hears the music player, the shared media element and the band, on this client only.
-  const resonance = createRoomResonance({ scene, canvas, sky: roomSky, ambient,
+  const resonance = createRoomResonance({ scene, canvas, sky: roomSky, ambient, profiles: effects,
     music: document.querySelector<HTMLMediaElement>('#music-audio'),
     video: document.querySelector<HTMLVideoElement>('#shared-media-video'),
     roomAnalyser: () => sharedMedia.roomAnalyser(), trims: [hub, cinema.station],
     band: () => bandRoom.isPlaying ? bandRoom.pulseSource() : null })
-  const skyPanel = createSkyPanel(roomSky, spec => connection.requestSky(spec), () => resonance.status())
+  const skyPanel = createSkyPanel(roomSky, spec => connection.requestSky(spec), () => resonance.status(), () => effects.followRoom())
   toolkit.connectSky(skyPanel)
+  toolkit.connectEffects(new EffectsTablet(effects, skyPanel))
+  createEffectsPanel(element('effects-panel'), effects)
   // Virtual PC desktop (t-096): private to the signed-in admin unless they show it to the room.
   const desktop = new DesktopClient()
   const desktopScreen = new DesktopScreen(scene, canvas, desktop, focused => {
@@ -1285,7 +1294,7 @@ export async function start(onFirstFrame: () => void) {
     if (state === 'connected') { void refreshSorter(); connection.watchDesktop(); connection.watchGames(); void connection.companions.refresh().catch(() => {}) }
     else { sorterCheck++; sorter.hidden = true; sorter.disabled = true }
     if (state !== 'connected') { wizInvite.heard(null); huntInvite.heard(null) }
-    if (state === 'denied' || state === 'disconnected') { wiz.link.signOut(); hunt.link.signOut(); music.disconnect(); sharedMedia.disconnect(); desktop.clear(); steam.clear(); vault.clear(); bandRoom.disconnectSongs(); games.client.disconnect() }
+    if (state === 'denied' || state === 'disconnected') { wiz.link.signOut(); hunt.link.signOut(); music.disconnect(); sharedMedia.disconnect(); desktop.clear(); steam.clear(); vault.clear(); bandRoom.disconnectSongs(); effects.disconnect(); games.client.disconnect() }
     else music.setAvailable(state === 'connected')
     const labels = {
       connecting: 'Connecting to private room',
@@ -1569,7 +1578,7 @@ export async function start(onFirstFrame: () => void) {
     }
     if (zone === 'hub' && talkCard.pick(info.pickInfo, camera.position, HUB_CLICK_REACH)) return
     if (zone === 'hub' && hub.pick(info.pickInfo, HUB_CLICK_REACH)) return
-    if (zone === 'cube-world' && (cubeRoom.pick(info.pickInfo) || wizGate.pick(info.pickInfo, scene.activeCamera?.position ?? camera.position))) return
+    if (zone === 'cube-world' && (cubeRoom.pick(info.pickInfo) || wizGate.pick(info.pickInfo, scene.activeCamera?.position ?? camera.position) || labDoor.pick(info.pickInfo, scene.activeCamera?.position ?? camera.position))) return
     if (zone === 'infinite-gallery' && galleryRoom.pick(info.pickInfo)) return
     if (zone === 'space-couch' && spaceCouch.pick(info.pickInfo)) return
     if (zone === 'superfamous' || zone === 'finders-keepers') return
@@ -1584,6 +1593,7 @@ export async function start(onFirstFrame: () => void) {
       connection.connect(service, roomId, bearer)
       music.connect(service, bearer)
       bandRoom.connectSongs(serviceOrigin(service), bearer)
+      effects.connect(serviceOrigin(service), bearer)
       games.client.connect(serviceOrigin(service), bearer)
       wiz.link.signIn(serviceOrigin(service), roomId, bearer)
       hunt.link.signIn(serviceOrigin(service), roomId, bearer)
@@ -1907,7 +1917,7 @@ export async function start(onFirstFrame: () => void) {
     cubeRoom.update(zone === 'cube-world', engine.getDeltaTime())
     // The arena is built while somebody is still in the studio.
     if (zone === 'cube-world') wiz.prepare()
-    wizGate.update(zone === 'cube-world', here, engine.getDeltaTime())
+    for (const mouth of [wizGate, labDoor]) mouth.update(zone === 'cube-world', here, engine.getDeltaTime())
     // Every pixel of the arena is painted by sums, so in a headset the corners of the eye get fewer of them.
     const spare = immersive && zone === 'wizbattle' && !!headset?.isFixedFoveationSupported
     if (spare !== (wizEdges !== undefined) && headset) { if (spare) { wizEdges = headset.fixedFoveation ?? 0; headset.fixedFoveation = 1 } else { if (immersive) headset.fixedFoveation = wizEdges!; wizEdges = undefined } }
@@ -2007,7 +2017,7 @@ export async function start(onFirstFrame: () => void) {
     connection.disconnect()
     cubeArena.dispose()
     cubeRoom.dispose()
-    wizGate.dispose()
+    wizGate.dispose(); labDoor.dispose()
     wizInvite.dispose()
     huntInvite.dispose()
     wiz.dispose()
@@ -2504,7 +2514,7 @@ export async function start(onFirstFrame: () => void) {
         }
         // Doorways answer from inside the hall only: a ray from another room never reaches through its walls.
         if (zone === 'hub' && hub.pickRay(ray)) return
-        if (zone === 'cube-world' && (cubeRoom.pickRay(ray) || wizGate.pick(worldHit, ray.origin))) return
+        if (zone === 'cube-world' && (cubeRoom.pickRay(ray) || wizGate.pick(worldHit, ray.origin) || labDoor.pick(worldHit, ray.origin))) return
         if (zone === 'infinite-gallery' && galleryRoom.pickRay(ray)) return
         if (zone === 'space-couch' && spaceCouch.pickRay(ray)) return
         if (zone === 'superfamous') { if (!pressHunt(ray)) city.pickRay(ray); return }

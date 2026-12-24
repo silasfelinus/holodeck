@@ -40,8 +40,9 @@ dance they stand a little further apart, so open arms do not meet.
 
 ## Settings
 
-How big they dance follows the strength each person sets for music effects, on the Sky and music page: low is
-a gentle sway, full strength is all of it, and none is no dancing. `mountSistersDance` answers an object whose
+How big they dance follows the intensity each person sets for the place, in its preset or by hand ([effect
+profiles](effect-profiles.md)): low is a gentle sway, full is all of it, and none is no dancing. With reduced
+flashing on they still dance, without the leap on a drop. `mountSistersDance` answers an object whose
 `intensity` sets it apart from the rest where a profile wants that. Reduced effects, or sky effects off, stop
 the dancing like every other effect. It draws nothing extra.
 
