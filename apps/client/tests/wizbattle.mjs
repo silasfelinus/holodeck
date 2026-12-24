@@ -65,6 +65,15 @@ export async function playWizBattle(page, shots) {
 
 /** Last in a session: a match turns the wearer's world to face where they were put. `friend` is a page in the same room. */
 export async function fightInXR(page, friend) {
+  // What the line to the match carries, for whoever has to find out why it stopped.
+  const lines = [], logged = []
+  page.on('websocket', socket => {
+    if (!socket.url().endsWith('/wizbattle/live')) return
+    const line = { heard: 0, last: '', said: 0, closed: false }
+    lines.push(line)
+    socket.on('framereceived', ({ payload }) => { line.heard++; line.last = String(payload).slice(0, 160) }); socket.on('framesent', () => { line.said++ }); socket.on('close', () => { line.closed = true })
+  })
+  page.on('console', message => { if (message.type() === 'error') logged.push(message.text().slice(0, 300)) })
   const frames = count => page.evaluate(count => new Promise(resolve => { const session = window.__holodeckTestSession, tick = () => --count > 0 ? session.requestAnimationFrame(tick) : resolve(); session.requestAnimationFrame(tick) }), count)
   const pose = async () => (await told(page)).xr
   const shift = async (x, z) => { await page.evaluate(([x, z]) => { const { position } = window.__holodeckTestDevice; position.x += x; position.z -= z }, [x, z]); await frames(4) }
@@ -105,7 +114,7 @@ export async function fightInXR(page, friend) {
     requestAnimationFrame(count); await new Promise(resolve => setTimeout(resolve, 3000)); on = false
     return { drawn, seen: document.visibilityState, focus: document.hasFocus(), xr: window.__holodeckTestSession?.visibilityState }
   }) }))))
-  const together = async act => { try { return await act() } catch (error) { console.error('WizBattle among people:', await both(), errors); throw error } }
+  const together = async act => { try { return await act() } catch (error) { console.error('WizBattle among people:', await both(), JSON.stringify(lines.slice(-3)), errors, logged.slice(-6)); throw error } }
   // Elsewhere in the room somebody hears of it, and one press takes them there.
   const invite = friend.locator('#wiz-invite')
   await invite.waitFor({ state: 'visible' })
