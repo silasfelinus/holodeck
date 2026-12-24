@@ -8,6 +8,10 @@ import { COMPANION_SPOTS, companionCast } from './companionCast.ts'
 import { buildRigBody } from './rigBody.ts'
 import type { PlayerAppearance } from '../../../packages/scene-protocol/player-appearance.ts'
 import { SisterModel } from './sisterModels.ts'
+import type { Troupe } from '../../../packages/choreography/index.ts'
+
+/** How far each steps aside to dance, in metres, so that open arms do not meet. */
+const ROOM_TO_DANCE: Record<CompanionSlug, number> = { serendipity: -.35, sabrina: .1 }
 
 type Stand = { dispose(): void }
 type Figure = { root: TransformNode; look: PlayerAppearance; key: string; plate: Mesh; settled: boolean; model: SisterModel | null; stand: Stand | null }
@@ -18,12 +22,20 @@ export class CompanionFigures {
   private readonly settled: (slug: CompanionSlug, kind: 'model' | 'procedural') => void
   private talking: CompanionSlug | null = null
   private hearing: CompanionSlug | null = null
+  private troupe: Troupe | null = null
   constructor(scene: Scene, settled: (slug: CompanionSlug, kind: 'model' | 'procedural') => void = () => {}) {
     this.scene = scene
     this.settled = settled
     scene.registerBeforeRender(() => {
       const elapsed = scene.getEngine().getDeltaTime()
-      for (const figure of this.figures.values()) figure.model?.step(elapsed)
+      const { troupe } = this
+      for (const [slug, figure] of this.figures) {
+        if (!figure.model) continue
+        figure.model.dance(troupe?.pose(slug) ?? null, troupe?.dancing ?? 0)
+        const x = COMPANION_SPOTS[slug][0] + ROOM_TO_DANCE[slug] * (troupe?.dancing ?? 0)
+        if (figure.root.position.x !== x) figure.root.position.x = x
+        figure.model.step(elapsed)
+      }
     })
     scene.onAfterAnimationsObservable.add(() => { for (const figure of this.figures.values()) figure.model?.look() })
   }
@@ -33,6 +45,8 @@ export class CompanionFigures {
   listening(slug: CompanionSlug | null) { if (slug !== this.hearing) { this.hearing = slug; this.direct() } }
   /** The words she is on, and how far into them the voice has come. */
   line(slug: CompanionSlug, text: string, char: number) { this.figures.get(slug)?.model?.say(text, char) }
+  /** The dancing they join in while music plays; null and they only idle. */
+  danceWith(troupe: Troupe | null) { this.troupe = troupe }
   present(): CompanionSlug[] { return [...this.figures.keys()] }
   update(list: readonly CompanionAccount[] | null) {
     for (const { slug, appearance } of companionCast(list)) {

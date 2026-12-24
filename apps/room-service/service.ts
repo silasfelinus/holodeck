@@ -81,6 +81,10 @@ import { LiveSockets } from './live-games.ts'
 import type { LiveDoor } from './live-games.ts'
 import type { GameConnection } from './games.ts'
 import type { GameHost } from './game-browser.ts'
+import { GuestDesk, guestLook } from './guests.ts'
+import type { Guest } from './guests.ts'
+import { guestName, parseCompanyCommand } from '../../packages/scene-protocol/guests.ts'
+import type { Company, RoomPerson } from '../../packages/scene-protocol/guests.ts'
 import { parseGameCommand, parseGameRequest } from '../../packages/scene-protocol/games.ts'
 import type { GameEvent, GameRequest } from '../../packages/scene-protocol/games.ts'
 import type { SteamShelf } from './steam.ts'
@@ -123,6 +127,8 @@ type Options = {
   desktopOrigins?: readonly string[]
   // How long the desktop owner may be missing from their room before it ends.
   desktopGraceMs?: number
+  // How long guests may stay once the owner whose link they came by has gone (docs/invites.md).
+  hostGraceMs?: number
   // Kind Robots games on a table or a screen (t-045): a hidden browser on this machine.
   games?: GameHost
   // Steam library (t-097): games installed on this host, played through the desktop.
@@ -133,8 +139,8 @@ type Options = {
 /** A game people play together that the rest of the room can hear of. */
 type LiveWatch = 'wiz' | 'hunt'
 type PrivatePreview = { baseRoomRevision: number; id: string; revision: number; instanceId: string }
-type Session = { preview?: PrivatePreview; actor: Principal; bearer: string; roomId: string; until: number; appearance?: PlayerAppearance; appearanceCheckedAt?: number }
-type Peer = { origin: string; desktopWatch?: boolean; /** Games whose open matches this page wants to hear of. */ gameWatch?: Set<LiveWatch>; mediaBehind?: boolean; id: string; lastPose?: { sequence: number; revision: number; at: number; pose: PlayerPose }; subscribed: boolean; lastPoseAt: number; lastChatAt: number; socket: WebSocket; session?: Session; alive: boolean; revision: number; busy: boolean; checking: boolean; closed: boolean }
+type Session = { preview?: PrivatePreview; /** A friend who came by a link: no account, and nothing here but what is opened to guests by name. */ guest?: Guest; name?: string; actor: Principal; bearer: string; roomId: string; until: number; appearance?: PlayerAppearance; appearanceCheckedAt?: number }
+type Peer = { origin: string; desktopWatch?: boolean; /** Games whose open matches this page wants to hear of. */ gameWatch?: Set<LiveWatch>; /** Whether it wants to hear who is here, and what it was last told. */ company?: string; /** Of the room's owner. */ owner?: boolean; mediaBehind?: boolean; id: string; lastPose?: { sequence: number; revision: number; at: number; pose: PlayerPose }; subscribed: boolean; lastPoseAt: number; lastChatAt: number; socket: WebSocket; session?: Session; alive: boolean; revision: number; busy: boolean; checking: boolean; closed: boolean }
 const fail = (code: SceneError['code'], message: string): never => { throw new SceneError(code, message) }
 
 function exact(value: unknown, keys: string[]): Record<string, any> {
@@ -219,6 +225,10 @@ export function createRoomService(options: Options) {
   let warmingRequests = 0
   let playbackControls = 0
   const appearanceRequests = new Set<Peer>()
+  // Friends by a link (docs/invites.md). When each room's owner was last seen to go, by room.
+  const desk = new GuestDesk(options.root), hostGraceMs = options.hostGraceMs ?? 120_000
+  const hostLeft = new Map<string, number>()
+  let guestRequests = 0
   let avatarAccountRequests = 0
   const playback = options.media ? new PlaybackSessions(options.media, options.mediaIdentity ?? options.identity, Date.now, sharedPlaybackScope, options.audioConverter, options.videoStreamer, options.photoPreviews) : undefined
   const playlists = options.media ? new PlaylistStore(options.root) : undefined
@@ -279,6 +289,14 @@ export function createRoomService(options: Options) {
   const liveDoor: LiveDoor = {
     welcome: req => !closing && !!req.headers.origin && origins.has(req.headers.origin), silent: noAnswer,
     async admit(bearer, room) {
+      const guest = desk.guest(bearer)
+      if (guest) {
+        const check = async () => { if (!mayStay(guest)) fail('forbidden', 'The visit is over') }
+        if (roomIdentifier(room) !== guest.roomId) fail('forbidden', 'Another room')
+        await check()
+        // `may` is about accounts. A guest is none: no board shows them the household's names, and nothing is earned for them.
+        return { roomId: guest.roomId, actorId: guest.id, name: guest.name, may: () => false, check }
+      }
       const roomId = roomIdentifier(room), actor = await authenticate(bearer), session: Session = { actor, bearer, roomId, until: Date.now() + sessionMs }
       let { access } = await store(session).read(roomId, actor.id)
       const name = await options.identity.playerName?.(bearer).catch(() => null) ?? null
@@ -317,6 +335,8 @@ export function createRoomService(options: Options) {
     return actor!
   }
   async function refresh(session: Session) {
+    // Whatever asks here acts for an account. A guest has none, so all of it is closed to them.
+    if (session.guest) fail('forbidden', 'Not for guests')
     if (Date.now() >= session.until) fail('forbidden', 'Session expired')
     const actor = await authenticate(session.bearer)
     if (actor.id !== session.actor.id) fail('forbidden', 'Identity changed')
@@ -370,7 +390,16 @@ export function createRoomService(options: Options) {
     if (peer.socket.bufferedAmount > LIMIT * 2) { peer.socket.terminate(); return }
     peer.socket.send(JSON.stringify(message))
   }
+  /** Somebody's page has gone, or is about to: called while it still has its session. */
+  function parting(peer: Peer) {
+    const roomId = peer.session?.roomId
+    if (!roomId || peer.session!.preview) return
+    if (peer.owner) hostLeft.set(roomId, Date.now())
+    if (peer.session!.guest) desk.seen(peer.session!.guest)
+    setImmediate(() => tellCompany(roomId))
+  }
   function drop(peer: Peer) {
+    parting(peer)
     voiceLeave(peer)
     voiceRates.delete(peer)
     mediaDisconnect(peer)
@@ -391,6 +420,7 @@ export function createRoomService(options: Options) {
     await Promise.all(roomPeers(roomId).map(async peer => {
       try {
         const session = peer.session!
+        if (session.guest) { const scene = await guestScene(roomId); if (scene) snapshot(peer, scene, 'revision'); return }
         const db = await refresh(session)
         const latest = await db.read(roomId, session.actor.id)
         snapshot(peer, latest, 'revision')
@@ -404,6 +434,103 @@ export function createRoomService(options: Options) {
   type MediaRoom = NonNullable<ReturnType<SharedMediaRooms['get']>>
   function roomPeers(roomId: string) {
     return [...peers].filter(peer => !peer.closed && peer.session?.roomId === roomId && !peer.session.preview)
+  }
+  // --- Friends who came by a link (docs/invites.md) ---------------------------------
+  const ownersIn = (roomId: string) => roomPeers(roomId).filter(peer => peer.owner && !peer.session!.guest)
+  /** Guests are company for the owner: they are let in while the owner is here, and for a moment after a line has dropped. */
+  const hostHere = (roomId: string) => ownersIn(roomId).length > 0 || Date.now() - (hostLeft.get(roomId) ?? -Infinity) < hostGraceMs
+  const mayStay = (guest: Guest) => desk.knows(guest) && hostHere(guest.roomId)
+  /** The room as a guest sees it, read with the sign-in of its owner: without the list of who else may come here. */
+  async function guestScene(roomId: string): Promise<Snapshot | undefined> {
+    for (const { session } of ownersIn(roomId)) {
+      try {
+        const scene = await (await refresh(session!)).read(roomId, session!.actor.id)
+        if (scene.access.ownerId === session!.actor.id) return { ...scene, access: { ownerId: scene.access.ownerId, editors: [], viewers: [] } }
+      } catch { /* another of the owner's pages, or none for now */ }
+    }
+    return undefined
+  }
+  /** Who is in the room, to every page that asked, whenever that is not what it was told last. */
+  function tellCompany(roomId: string) {
+    const here = roomPeers(roomId), asked = here.filter(peer => peer.company !== undefined)
+    if (closing || !asked.length) return
+    const people = new Map<number, RoomPerson>()
+    for (const { session } of here) people.set(session!.actor.id, { id: session!.actor.id, name: session!.guest?.name ?? session!.name ?? 'Member ' + session!.actor.id, guest: !!session!.guest })
+    const tell = (peer: Peer, invite?: Company['invite']) => {
+      if (peer.closed || peer.session?.roomId !== roomId) return
+      const message: Company = { type: 'company', roomId, people: [...people.values()], ...peer.owner ? { invite: invite ?? null } : {} }, text = JSON.stringify(message)
+      if (peer.company !== text) { peer.company = text; send(peer, message) }
+    }
+    for (const peer of asked) if (!peer.owner) tell(peer)
+    const owner = asked.find(peer => peer.owner)
+    if (owner) void desk.link(roomId, owner.session!.actor.id).then(link => { for (const peer of asked) if (peer.owner) tell(peer, link && { code: link.code, until: link.until }) }, () => { /* told with the next change */ })
+  }
+  /** What the owner does about guests. */
+  async function companyCommand(peer: Peer, session: Session, current: Snapshot, message: unknown) {
+    const { roomId } = session
+    let command: ReturnType<typeof parseCompanyCommand>
+    try { command = parseCompanyCommand(message) } catch { return fail('invalid', 'Invalid company command') }
+    if (roomRole(current.access, session.actor.id) !== 'owner') fail('forbidden', 'Only the room owner invites')
+    peer.owner = true
+    if (command.type === 'invite-make') await desk.make(roomId, session.actor.id, session.name ?? 'A friend')
+    else if (command.type === 'invite-end') await desk.end(roomId)
+    else {
+      await desk.remove(roomId, command.id)
+      for (const other of roomPeers(roomId)) if (other.session!.guest && !desk.knows(other.session!.guest)) drop(other)
+      for (const game of liveGames) game.recheck()
+    }
+    tellCompany(roomId)
+  }
+  /** Everything a guest's page may ask of the room; the rest is refused. Where they are and what is open to play do not come this way. */
+  async function guestCommand(peer: Peer, session: Session, message: any) {
+    if (!mayStay(session.guest!)) { drop(peer); return }
+    if (message?.type === 'chat-send') { await say(peer, session, message); return }
+    if (message?.type !== 'sync') fail('forbidden', 'Not for guests')
+    exact(message, ['type'])
+    const scene = await guestScene(session.roomId)
+    if (scene) snapshot(peer, scene, 'snapshot', true)
+  }
+  /** Whether somebody may still be told what is said in the room. */
+  async function listens(session: Session) {
+    if (session.guest) { if (!mayStay(session.guest)) fail('forbidden', 'The visit is over'); return }
+    await (await refresh(session)).read(session.roomId, session.actor.id)
+  }
+  async function say(peer: Peer, session: Session, message: unknown) {
+    let command: ReturnType<typeof parseChatSend>
+    try { command = parseChatSend(message) } catch { return fail('invalid', 'Invalid chat message') }
+    const now = Date.now()
+    if (now - peer.lastChatAt < 1000) fail('conflict', 'Chat rate limit')
+    peer.lastChatAt = now
+    const frame = { type: 'chat', roomId: session.roomId, id: randomBytes(16).toString('hex'),
+      senderId: session.actor.id, peerId: peer.id, sentAt: now, text: command.text }
+    // Revalidate every recipient before sending private text. No disk,
+    // public Chat API, history replay, or client-chosen routing.
+    await Promise.all(roomPeers(session.roomId).filter(p => p !== peer).map(async recipient => {
+      try {
+        const membership = recipient.session!
+        await listens(membership)
+        if (recipient.session === membership) send(recipient, frame)
+      } catch { drop(recipient) }
+    }))
+    if (peer.session === session) {
+      send(peer, frame)
+      send(peer, { type: 'chat-ack', nonce: command.nonce })
+    }
+  }
+  /** `/rooms/guest`: whose link this is, and in by it. No account, so a code is all there is to go by. */
+  async function guestDoor(body: any): Promise<{ status: number; data: unknown }> {
+    const command = body?.action === 'enter' ? exact(body, ['action', 'code', 'name', 'page']) : exact(body, ['action', 'code'])
+    if (command.action !== 'look' && command.action !== 'enter') fail('invalid', 'Unknown guest action')
+    const link = await desk.find(command.code)
+    if (link === 'busy') return { status: 503, data: { error: 'busy' } }
+    if (!link) return { status: 404, data: { error: 'not-found' } }
+    const here = hostHere(link.roomId), at = { host: link.name, here }
+    if (command.action === 'look') return { status: 200, data: at }
+    const name = guestName(command.name)
+    if (!name || typeof command.page !== 'string' || !/^[a-zA-Z0-9-]{16,64}$/.test(command.page)) return fail('invalid', 'Invalid guest')
+    if (!here) return { status: 200, data: at }
+    const guest = desk.enter(link, name, command.page)
+    return guest ? { status: 200, data: { ...at, roomId: guest.roomId, key: guest.key, name: guest.name } } : { status: 409, data: { error: 'full' } }
   }
   function voicePeers(roomId: string) {
     return roomPeers(roomId).filter(peer => voiceMembers.has(peer) &&
@@ -1267,12 +1394,49 @@ export function createRoomService(options: Options) {
       } finally { requests-- }
       return
     }
+    if (url === '/rooms/guest') {
+      if (guestRequests >= 8) { respond(res, 503, { error: 'busy' }); return }
+      guestRequests++
+      try {
+        if (req.headers['content-type']?.split(';')[0]?.trim().toLowerCase() !== 'application/json') fail('invalid', 'Expected JSON')
+        const { status, data } = await guestDoor(await readBody(req))
+        respond(res, status, data)
+      } catch (error) {
+        if (!res.destroyed && !res.headersSent) respond(res, httpStatus(error), { error: publicCode(error) })
+      } finally { guestRequests-- }
+      return
+    }
     const match = /^\/rooms\/([0-9a-f-]+)\/(ticket|art-sorter|cube-world|sprint-start|sprint-submit|sprint-best|sprint-cancel|sprint-leaderboard|sprint-withdraw|manifestation-read|manifestation-publish|manifestation-list|manifestation-preview|manifestation-ticket|art-collections|mesh-catalog|mesh-place|mesh-transform|mesh-model|character-identity|desktop-ticket|steam-library|steam-status|steam-cover|steam-launch|steam-quit|vault-list|vault-queue|guestbook|toy-scores)$/.exec(url)
     if (url !== '/rooms' && !match) { respond(res, 404, { error: 'not-found' }); return }
     if (requests >= 32) { respond(res, 503, { error: 'busy' }); return }
     requests++
     try {
       const bearer = bearerOf(req)
+      const guest = desk.guest(bearer)
+      if (guest) {
+        // Two things of all these are for guests: coming in, and the models that stand in the room.
+        if (!match || (match[2] !== 'ticket' && match[2] !== 'mesh-model') || roomIdentifier(match[1]) !== guest.roomId) fail('forbidden', 'Not for guests')
+        const body = await readBody(req)
+        if (!mayStay(guest)) { respond(res, 503, { error: 'busy', waitingFor: 'host' }); return }
+        desk.seen(guest)
+        if (match![2] === 'mesh-model') {
+          const cmd = exact(body, ['baseRoomRevision', 'objectId']), scene = await serialize(guest.roomId, () => guestScene(guest.roomId))
+          if (scene?.revision !== cmd.baseRoomRevision) fail('conflict', 'Room revision changed')
+          const ref = scene!.scene.objects.find(o => o.id === cmd.objectId)?.asset
+          if (!ref || !parseMeshReference(ref) || !options.identity.meshBytes) return fail('not-found', 'Mesh unavailable')
+          const bytes = await options.identity.meshBytes(ref)
+          res.writeHead(200, { 'Content-Type': 'model/gltf-binary', 'Content-Length': bytes.byteLength, 'Cache-Control': 'no-store' })
+          res.end(bytes)
+          return
+        }
+        exact(body, [])
+        expireTickets()
+        if (tickets.size >= 512) { respond(res, 503, { error: 'busy' }); return }
+        const ticket = randomBytes(32).toString('base64url'), until = Date.now() + ticketMs
+        tickets.set(ticket, { guest, name: guest.name, bearer, roomId: guest.roomId, actor: { id: guest.id, admin: false }, until, appearance: guestLook(guest.id) })
+        respond(res, 200, { ticket, expiresAt: until })
+        return
+      }
       const actor = await authenticate(bearer)
       if (url === '/rooms') {
         if (!actor.admin) fail('forbidden', 'Admin creation required')
@@ -1639,7 +1803,8 @@ export function createRoomService(options: Options) {
       }
       // Read only the authenticated account after room access has been verified.
       // A missing/failed profile never blocks joining or leaks private fields.
-      session.appearance = await readAppearance(bearer)
+      const [appearance, name] = await Promise.all([readAppearance(bearer), options.identity.playerName?.(bearer).catch(() => null)])
+      session.appearance = appearance; session.name = name ?? undefined
       session.appearanceCheckedAt = Date.now()
       session.until = Date.now() + ticketMs
       expireTickets()
@@ -1817,7 +1982,7 @@ export function createRoomService(options: Options) {
     const joinTimeout = setTimeout(() => { if (!peer.session) drop(peer) }, 5000)
     socket.on('pong', () => { peer.alive = true })
     socket.on('error', () => drop(peer))
-    socket.on('close', () => { voiceLeave(peer); voiceRates.delete(peer); mediaDisconnect(peer); leases.removeHolder(peer.id); clearTimeout(joinTimeout); peer.closed = true; peer.session = undefined; peers.delete(peer) })
+    socket.on('close', () => { parting(peer); voiceLeave(peer); voiceRates.delete(peer); mediaDisconnect(peer); leases.removeHolder(peer.id); clearTimeout(joinTimeout); peer.closed = true; peer.session = undefined; peers.delete(peer) })
     socket.on('message', async (raw, binary) => {
       // One outstanding command per socket prevents unbounded queues.
       if (peer.closed || binary) { drop(peer); return }
@@ -1838,8 +2003,13 @@ export function createRoomService(options: Options) {
           } catch { /* malformed tracking is never broadcast */ }
           return
         }
-        // Opt in to word of the matches and hunts opened in this room. It changes nothing, so it need not wait for a command under way.
         const watch = tracking && typeof tracking === 'object' ? (tracking as { type?: string }).type : undefined
+        // Opt in to word of who is here.
+        if (watch === 'company-watch' && !peer.session.preview) {
+          if (peer.company === undefined) { peer.company = ''; tellCompany(peer.session.roomId) }
+          return
+        }
+        // Opt in to word of the matches and hunts opened in this room. It changes nothing, so it need not wait for a command under way.
         if ((watch === 'wiz-watch' || watch === 'hunt-watch') && !peer.session.preview) {
           const game = watch === 'wiz-watch' ? 'wiz' : 'hunt', { roomId } = peer.session
           if (!peer.gameWatch?.has(game)) { (peer.gameWatch ??= new Set()).add(game); send(peer, { type: game + '-open', roomId, tables: liveOpen[game](roomId) }) }
@@ -1858,6 +2028,7 @@ export function createRoomService(options: Options) {
       let sharedMediaCommand = false
       let privateVoiceCommand = false
       let skyCommand = false
+      let companyAsk = false
       try {
         const message = JSON.parse(raw.toString())
         if (!peer.session) {
@@ -1869,6 +2040,16 @@ export function createRoomService(options: Options) {
           const active = session!
           active.until = Date.now() + sessionMs
           await serialize(active.roomId, async () => {
+            if (active.guest) {
+              const scene = mayStay(active.guest) ? await guestScene(active.roomId) : undefined
+              if (!scene) return fail('unavailable', 'The host is away')
+              if (peer.closed) return
+              peer.session = active
+              clearTimeout(joinTimeout)
+              snapshot(peer, scene, 'snapshot', true)
+              tellCompany(active.roomId)
+              return
+            }
             const db = await refresh(active)
             if (active.preview) {
               const frame = await previewFrame(active, db)
@@ -1881,8 +2062,10 @@ export function createRoomService(options: Options) {
             const current = await db.read(active.roomId, active.actor.id)
             if (peer.closed) return
             peer.session = active
+            peer.owner = roomRole(current.access, active.actor.id) === 'owner'
             clearTimeout(joinTimeout)
             snapshot(peer, current, 'snapshot', true)
+            tellCompany(active.roomId)
             if (options.media) {
               const role = roomRole(current.access, active.actor.id)
               send(peer, { type: 'media-self', roomId: active.roomId, peerId: peer.id,
@@ -1901,6 +2084,15 @@ export function createRoomService(options: Options) {
           // the heartbeat does, never answer with "forbidden", which the client
           // must read as access withdrawn.
           if (session.until <= Date.now()) { drop(peer); return }
+          const sort = () => {
+            interactionCommand = ['hold', 'move', 'release', 'character-step'].includes(message?.type)
+            chatCommand = message?.type === 'chat-send'
+            sharedMediaCommand = typeof message?.type === 'string' && message.type.startsWith('media-')
+            privateVoiceCommand = typeof message?.type === 'string' && message.type.startsWith('voice-')
+            skyCommand = message?.type === 'sky'
+            companyAsk = ['invite-make', 'invite-end', 'guest-out'].includes(message?.type)
+          }
+          if (session.guest) { sort(); await guestCommand(peer, session, message); return }
           const db = await refresh(session)
           if (session.preview) {
             // Only explicit read-only resync is supported. No pose, chat,
@@ -1913,39 +2105,16 @@ export function createRoomService(options: Options) {
           }
           // A revoked membership or reference must not be allowed to mutate.
           const current = await db.read(session.roomId, session.actor.id)
-          interactionCommand = ['hold', 'move', 'release', 'character-step'].includes(message?.type)
-          chatCommand = message?.type === 'chat-send'
-          sharedMediaCommand = typeof message?.type === 'string' && message.type.startsWith('media-')
-          privateVoiceCommand = typeof message?.type === 'string' && message.type.startsWith('voice-')
-          skyCommand = message?.type === 'sky'
-          if (privateVoiceCommand) {
+          sort()
+          if (companyAsk) await companyCommand(peer, session, current, message)
+          else if (privateVoiceCommand) {
             let command: VoiceCommand
             try { command = parseVoiceCommand(message) } catch { return fail('invalid', 'Invalid voice command') }
             await voiceCommand(peer, session, command)
           } else if (sharedMediaCommand) {
             await mediaCommand(peer, session, current, parseMediaCommand(message))
           } else if (chatCommand) {
-            let command: ReturnType<typeof parseChatSend>
-            try { command = parseChatSend(message) } catch { return fail('invalid', 'Invalid chat message') }
-            const now = Date.now()
-            if (now - peer.lastChatAt < 1000) fail('conflict', 'Chat rate limit')
-            peer.lastChatAt = now
-            const frame = { type: 'chat', roomId: session.roomId, id: randomBytes(16).toString('hex'),
-              senderId: session.actor.id, peerId: peer.id, sentAt: now, text: command.text }
-            // Revalidate every recipient before sending private text. No disk,
-            // public Chat API, history replay, or client-chosen routing.
-            await Promise.all(roomPeers(session.roomId).filter(p => p !== peer).map(async recipient => {
-              try {
-                const membership = recipient.session!
-                const recipientStore = await refresh(membership)
-                await recipientStore.read(session.roomId, membership.actor.id)
-                if (recipient.session === membership) send(recipient, frame)
-              } catch { drop(recipient) }
-            }))
-            if (peer.session === session) {
-              send(peer, frame)
-              send(peer, { type: 'chat-ack', nonce: command.nonce })
-            }
+            await say(peer, session, message)
           } else if (message?.type === 'desktop-watch') {
             // Opt in to notices about the virtual PC desktop for this room.
             exact(message, ['type'])
@@ -2013,7 +2182,7 @@ export function createRoomService(options: Options) {
       } catch (error) {
         if (!peer.session) drop(peer)
         else send(peer, { type: 'error', code: error instanceof SyntaxError ? 'invalid' : publicCode(error),
-          ...(interactionCommand ? { scope: 'interaction' } : chatCommand ? { scope: 'chat' } : sharedMediaCommand ? { scope: 'media' } : privateVoiceCommand ? { scope: 'voice' } : skyCommand ? { scope: 'sky' } : {}) })
+          ...(interactionCommand ? { scope: 'interaction' } : chatCommand ? { scope: 'chat' } : sharedMediaCommand ? { scope: 'media' } : privateVoiceCommand ? { scope: 'voice' } : skyCommand ? { scope: 'sky' } : companyAsk ? { scope: 'company' } : {}) })
       } finally { peer.busy = false }
     })
   })
@@ -2053,6 +2222,13 @@ export function createRoomService(options: Options) {
       peer.socket.ping()
       if (!peer.session || peer.busy || peer.checking) continue
       const session = peer.session
+      if (session.guest) {
+        if (!mayStay(session.guest)) { drop(peer); continue }
+        desk.seen(session.guest); session.until = Date.now() + sessionMs
+        // A change that did not reach them when it was made.
+        if (roomPeers(session.roomId).some(other => other.revision > peer.revision)) void serialize(session.roomId, async () => { const scene = await guestScene(session.roomId); if (scene && peer.session === session) snapshot(peer, scene, 'revision') }).catch(() => {})
+        continue
+      }
       peer.checking = true
       void serialize(session.roomId, async () => {
         try {
@@ -2064,6 +2240,7 @@ export function createRoomService(options: Options) {
           if (session.preview) { await previewFrame(session, db); session.until = checkedAt + sessionMs; return }
           const current = await db.read(session.roomId, session.actor.id)
           session.until = checkedAt + sessionMs
+          peer.owner = roomRole(current.access, session.actor.id) === 'owner'
           snapshot(peer, current, 'revision')
           maybeRefreshAppearance(peer, session)
           const media = sharedMedia.get(session.roomId)
