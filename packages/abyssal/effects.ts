@@ -1,8 +1,8 @@
 // The ways the ocean hears music (Conductor resonance-worlds t-010), declared for the
 // Resonance Engine (docs/resonance-engine.md). `label` is what somebody watching sees and
 // `follows` what in the music does it. They move and light what is there already, so none of
-// them adds a drawing; hearing.ts is what each one does. Hands (t-011) and the Leviathan
-// (t-012) bring their own.
+// them adds a drawing; hearing.ts is what each one does. Hands (t-011) and the rare
+// events (wonders.ts) bring their own.
 import { defineEffect } from '../resonance/effects.ts'
 import { WORLD_PALETTES } from '../resonance/color.ts'
 import { MAX_BRIGHTNESS_SWING } from '../resonance/flash.ts'
