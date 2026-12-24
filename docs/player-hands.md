@@ -48,3 +48,7 @@ The palm turned up and pinched belongs to the headset (the right hand opens its 
 Unit tests cover the reading of the model, the bending, and every gesture. The browser smoke puts an emulated Quest 3's controllers down and
 walks, makes a fist, and opens and puts away the tablet by the wrist. Not tried: a physical headset, its frame rate, and how
 readily real hands make the fist and the palm. The thumb swipes and tap come from Quest Browser where it offers them.
+
+A press is only ever the trigger's (or the pinch's) own `select` event, which leaves out pinches that became a pull. Babylon's
+pointer clicks are ignored in the headset: it also sends one when a pinch turns into a pull, and when a hand or controller that
+ever pressed something is put away, and either would open whatever doorway was pointed at.
