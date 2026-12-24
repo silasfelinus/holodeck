@@ -14,8 +14,8 @@ export type DanceSettings = {
 }
 export const DANCE_DEFAULTS: DanceSettings = { intensity: 0.75 }
 
-/** Phrases danced together, out of all of them. */
-const TOGETHER = 0.3
+/** The chance that a phrase is danced together. */
+const TOGETHER = 0.4
 
 export class Troupe {
   settings: DanceSettings = { ...DANCE_DEFAULTS }
@@ -53,20 +53,23 @@ export class Troupe {
     const { count } = clock, { serendipity, sabrina } = this.dancers
     const dropped = sound.events.includes('drop'), moved = sound.events.includes('section')
     if ((dropped || moved) && clock.dancing > 0.6) {
+      // A drop is as big as it gets, whatever came just before it.
+      if (dropped) { this.lift = 1; this.level = Math.max(this.level, 0.8 * Math.min(1, 0.3 + 0.95 * intensity)) }
       const beat = Math.round(count), start = Math.max(beat, count)
-      clock.mark()
+      if (dropped) clock.mark()
       // A drop is also a new part of the song a moment later: that is one event, not two.
       if (beat - this.marked >= 8) {
         this.marked = beat
         for (const d of [serendipity, sabrina]) d.refresh(beat, this.level)
-        this.plan(Math.ceil(count + 0.35))
+        // The mark of the moment comes at once; the new moves with the next bar, under it.
+        this.plan(Math.round(count + (clock.toBar < 0.6 ? clock.toBar + 4 : clock.toBar)))
         if (!dropped) {
           const moment = serendipity.flourish(start, this.level)
           // In step, both; otherwise she waits, and answers.
           if (this.together) sabrina.flourish(start, this.level, moment.moment, !moment.flip); else sabrina.flourish(start + (this.random() < 0.5 ? 4 : 0), this.level)
         }
       }
-      if (dropped) { this.lift = 1; for (const d of [serendipity, sabrina]) d.drop(start) }
+      if (dropped) for (const d of [serendipity, sabrina]) d.drop(start)
     } else if (count > serendipity.until - 1.05) this.plan(serendipity.until > count - 4 ? serendipity.until : Math.floor(count))
     const build = Math.max(0, Math.min(1, (sound.build - 0.2) / 0.7))
     this.build += (build - this.build) * (1 - Math.exp(-delta / 260))
@@ -75,7 +78,8 @@ export class Troupe {
   private plan(start: number) {
     const { dancers: { serendipity, sabrina }, clock } = this
     const mine = serendipity.compose(start, this.level)
-    this.together = this.random() < TOGETHER
+    // Seldom twice running: it is worth seeing because it passes.
+    this.together = this.random() < (this.together ? TOGETHER / 5 : TOGETHER)
     const hers = this.together ? mirrored(mine) : sabrina.compose(start, this.level)
     if (this.together) sabrina.note(mine, start)
     const extra = this.toBarFrom(start)

@@ -135,7 +135,7 @@ test('new moves come with the bar and the phrase, and at once with a new part of
   const steady = changes.filter(c => c.t > 4 && c.t < 32)
   assert.ok(steady.length >= 3, 'moves change')
   for (const c of steady) assert.ok(Math.abs((c.count - steady[0]!.count) % 8) < 0.05 || Math.abs((c.count - steady[0]!.count) % 8 - 8) < 0.05, 'on an eight: ' + c.count)
-  assert.ok(changes.some(c => c.t > 33 && c.t < 34), 'and right after the section')
+  assert.ok(changes.some(c => c.t > 33 && c.t < 35.4), 'and with the next bar after the section')
 })
 
 test('a rise lifts their arms, and a drop sets each off in her own way within a beat', () => {
