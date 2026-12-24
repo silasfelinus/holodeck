@@ -75,7 +75,11 @@ export async function playWizBattle(page, shots) {
   const { x, y, width, height } = await page.locator('#world').boundingBox(), middle = [x + width / 2, y + height / 2]
   for (let turn = 0; turn < 24 && await page.locator('#world').getAttribute('data-zone') === 'cube-world'; turn++) {
     await page.mouse.move(...middle); await page.mouse.down()
-    await page.mouse.move(middle[0] + (turn ? 50 : 100), middle[1], { steps: 4 }); await page.mouse.up()
+    // CDP sends absolute coordinates even when locked; one drag event gives
+    // Babylon the intended displacement before the asynchronous lock grant.
+    await page.mouse.move(middle[0] + (turn ? 50 : 100), middle[1])
+    await page.mouse.up()
+    await page.waitForFunction(() => !document.pointerLockElement)
     await page.waitForTimeout(700)
     await page.mouse.click(...middle); await page.waitForTimeout(400)
   }
