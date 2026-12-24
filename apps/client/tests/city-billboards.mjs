@@ -59,14 +59,5 @@ export async function hangTheArt(page, shots) {
   assert.ok(still > 4 && Math.abs(still - rest) < 0.15, `hanging still: ${rest}, then ${still}`)
   await page.keyboard.press('h')
   await until(page, 'the street', () => Number(document.querySelector('#world').dataset.superfamousAt.split(',')[1]) < 1.8)
-  // The tablet's first tab, as the page has it: while they are tested every power is on, and a press chooses.
-  await page.locator('#flat-powers > summary').click()
-  await page.locator('#flat-powers .power').first().waitFor()
-  assert.equal(await page.locator('#flat-powers .power:enabled').count(), 12, 'every power is there to choose')
-  for (const move of ['swing', 'jet']) {
-    await page.locator(`#flat-powers [data-power="${move}"]`).click()
-    await page.waitForFunction(move => document.querySelector('#world').dataset.superfamousMove === move && document.querySelector(`#flat-powers [data-power="${move}"]`).getAttribute('aria-pressed') === 'true', move)
-  }
-  await page.locator('#flat-powers > summary').click()
   console.log('PASS the city\'s billboards show pictures from a folder chosen on the deck, and the jetpack hovers when asked')
 }

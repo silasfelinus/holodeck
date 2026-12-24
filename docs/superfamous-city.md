@@ -134,9 +134,9 @@ leaves the charge alone.
 dedicated tab on the tablet. Primary tab, on by default for testing"). It is the tablet's first
 tab and what the tablet opens on: a picture of every power, by the button that uses it, with the
 chosen ones marked. A press chooses, the same choice as on the deck. Powers work in the city only;
-anywhere else the tab still chooses, says so, and has a way to the city. The page has the same as
-**Superpowers**, over the picture. `powersTablet.ts` lays it out and draws it, `powersPanel.ts` is
-the page's, and `powerPictures.ts` reads the pictures from Kind Robots' media host
+anywhere else the tab still chooses, says so, and has a way to the city. Without a
+headset it names the keys instead. `powersTablet.ts` lays it out and draws it, and
+`powerPictures.ts` reads the pictures from Kind Robots' media host
 (`/images/holodeck/powers/`, asked for in Conductor's `projects/art-prompts.yaml`) through the
 page's `/kr-power` proxy. A picture that does not come leaves the power's own colour.
 

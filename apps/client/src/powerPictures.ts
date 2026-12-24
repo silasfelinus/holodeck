@@ -6,7 +6,7 @@ import type { PowerId } from './powersTablet.ts'
 const MAX_BYTES = 2 * 1024 * 1024
 /** About twice what the tablet shows, which keeps twelve of them under 4 MB. */
 const WIDTH = 256
-export const powerPicture = (id: PowerId) => `/kr-power/${id}.webp`
+const powerPicture = (id: PowerId) => `/kr-power/${id}.webp`
 export class PowerPictures {
   private readonly held = new Map<PowerId, ImageBitmap>()
   private started = false

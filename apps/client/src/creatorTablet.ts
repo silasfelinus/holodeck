@@ -1272,7 +1272,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     fit: () => fit,
     /** The saved media station style now, and every later change. */
     connectStation(apply: (style: StationStyle) => void) { applyStation = apply; sync(); return station },
-    reset() { state.stow(); state.page = 'library-player'; sync() },
+    reset() { state.stow(); state.page = 'powers'; sync() },
     connectReturn(available: () => boolean, exit: () => void) { canReturn = available; returnToHolodeck = exit; sync() },
     connectGuestbook(controls: GuestbookTablet, city: () => boolean) {
       guestbook = controls; inCity = city
