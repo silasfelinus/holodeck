@@ -3,7 +3,12 @@
 Conductor holodeck/t-149. Owner direction 2026-12-23: "Idea for the connection portal:
 it's a lab accident that opens a portal to zuzu's wasteland. We should have the Zuzu
 content there; as well as a weird west cover shooter and something that feels Logan's
-alleyish."
+alleyish." And, after the first pictures: "the gothic horror of the weird west, oppressive
+architecture, yes, the prairie is stark, but there are sounds, and shadows, and things
+just out of sight. Things should disappear sometimes when you look away. Scarecrows might
+change direction, or follow you as you move. This is a wasteland, but also a land of
+death. Not actually a western, but a post apocalyptic anthropomorphic world where animals
+have taken over"; and the gallery "like a horror themed hogans alley".
 
 ## The accident
 
@@ -20,7 +25,34 @@ page's address begins there. In the Holodeck's metres it lies far to the south
 
 ## Dustwater Crossing
 
-One street between the tear and the bell tower, with the sun going down behind it.
+One street between the tear and the bell tower, by night, under a moon with a piece out
+of it and a crack in the sky. The road in goes through grain higher than a head, then
+under the ribs of something, and the houses lean out over whoever walks between them:
+pointed windows, too many gables, darker ones with no signs behind them. What is left of
+whoever was here before stands about in it: cars, pylons, a road sign to the last exit.
+
+### What is only there sometimes
+
+`haunts.ts` has the rules, `wasteHaunts.ts` draws them, and `wasteSound.ts` puts each
+sound where it comes from, round the head of whoever hears it.
+
+- **Scarecrows** turn to face whoever is not looking, and come closer, never nearer than
+  4.6 m and never more than two of them at once. Nobody sees one move: anything in view
+  stands still, and in a headset "in view" is taken wide.
+- **Somebody** stands at the end of an alley or on the bridge. Looked at for long enough,
+  or come up to, they are not there; looked away from, they are gone or somewhere else.
+- **Windows** that are lit have a head in them, with ears, until the second look.
+- **Something** runs through the grain and parts it, and a shadow crosses the road with
+  nobody to throw it.
+- **The thing on the horizon** is only there while nobody looks straight at it
+  (`gaze` in `wasteShaders.ts`).
+- Footsteps behind stop when whoever hears them stops, or turns round. There are
+  whispers, knocking, a crow, breath at an ear, and two low notes that do not agree.
+
+None of it touches anybody or can be lost to, and none of it happens to people who are
+shooting or in Mags'. With reduced motion asked for, wind and sky hardly move.
+
+### What is played there
 
 | Place | What is played there |
 | --- | --- |
@@ -67,18 +99,33 @@ Grave Marshal is at the end of it. Walking out puts everything back.
 `shootout.ts` has the rules and `test/wasteland-shootout.test.ts` plays it through.
 `wasteShootout.ts` draws it, with the guns in `wasteGuns.ts`.
 
-## False Front Alley
+## The Dustwater Shooting Gallery
 
-The gallery on the street, across from Mags': a counter, and a second main street that
-is only fronts. A shot at the board overhead begins it. Painted people swing up; whoever
-holds a weapon is crooked, and whoever holds the shopping is not. Six kinds of animal
-come as both, in the same coat with the same face, since what somebody is says nothing
-about what they are up to. The koala is always honest. Three mistakes (somebody honest
-hit, somebody crooked too late) end it; each four right ones in a row are worth more,
-and there are bottles for a shot to spare. The best score of both games is kept on the
-device (`holodeck.wasteland-scores.v1`).
+On the street, across from Mags', after two pictures of the owner's: a counter, and
+behind it a yard of trapdoors, shacks and rails, under a moon somebody painted. The red
+button on the counter begins it, by hand or by a shot, and so does a shot at the target
+that stands in the yard or at the count over the gate.
 
-Rules in `gallery.ts`, people in `wasteCutouts.ts`, the rest in `wasteGallery.ts`.
+- **Five rounds.** Things climb out of the trapdoors, boards lean out of windows, and
+  from the second round boards run along the rails. More at a time each round, further
+  off, and for less long.
+- **Shoot the crooked, spare the neighbors.** The crooked have fire in their eyes. A
+  neighbor has the shopping. Six kinds of animal come as both, since what somebody is
+  says nothing about what they are up to; the koala is always a neighbor.
+- **Three hearts.** A neighbor hit costs one, and so does anything crooked left standing
+  too long.
+- **Combo.** Each four right ones in a row are worth more, up to four times. A miss ends it.
+- **Bonus rounds** after the second and the fourth: eleven seconds, everything is worth
+  shooting, nothing bites, and there is a heart back at the end.
+- **Dark magic.** A purple hand out of the ground, hit, takes everything crooked in the
+  yard with it, and everything counts twice for six seconds.
+- **The two big scarecrows** hold up a target now and then. The bottles are for a shot to spare.
+- **What comes after the fifth** is on nobody's list: it stands up in front of the moon,
+  and only its eyes, while they are open, can be hurt.
+
+The best score of both games is kept on the device (`holodeck.wasteland-scores.v1`).
+Rules in `gallery.ts`, the yard in `range.ts`, who comes up in `wasteCutouts.ts`, the rest
+in `wasteGallery.ts`. `test/wasteland-gallery.test.ts` plays it through.
 
 ## Whose idea each part is
 
@@ -91,9 +138,13 @@ coyotes, lantern ghosts and the Grave Marshal.
 
 Made up for this place, and the owner's to keep or throw out: that the laboratory's
 slime leaks through and Brother Peddler bottles it as blessed water; that whoever drank a
-case of it came out a mutant; the Silver Gulch Hotel standing in Dustwater; False Front
-Alley, Hester Kell running it and everybody painted there; Boot Hill as a place to
-shoot, and all that happens in it; the shop names, signs and most of what people say.
+case of it came out a mutant; the Silver Gulch Hotel standing in Dustwater; the shooting
+gallery, Hester Kell running it, the hare who shows people in and everybody who comes up
+there, with what stands before the moon; Boot Hill as a place to shoot, its crypts, the
+church at the end and all that happens in it; that the scarecrows are shaped like people,
+since people are what animals were afraid of; the broken moon, the crack in the sky, the
+antlered thing on the horizon and whoever stands in the alleys; the ribs over the road,
+the undertaker, the pylons and the cars; the shop names, signs and most of what people say.
 
 What stays out, by the guide's own rules: no child is ever a target or a spectacle, what
 became of the lost humans and of Hollow Bell stays open, nobody hints at what the Abbess
@@ -109,10 +160,10 @@ Kind Robots' public files and checked on arrival. Without it, or when it does no
 the plan, the plain town of the plan stands.
 
 `apps/client/src/wasteland.ts` is the place, `wasteShaders.ts` its look: the gamebook's
-plates, with flat paint, a low red sun, shadows that are nearly all ink and a pen line
-round every edge. Nothing is lit live. `woodType.ts` is the lettering, drawn letter by
+plates, with flat paint gone grey, moonlight and lamps, shadows that are nearly all ink
+and a pen line round every edge. Nothing is lit live. `woodType.ts` is the lettering, drawn letter by
 letter because no headset has such a font.
 
-About 77,000 triangles with everybody in it and 14,000 of sand, in some forty meshes; a
-fight adds at most twenty-five draws, since everybody of a kind is one.
-Not yet tried in a headset.
+About 124,000 triangles and 14,000 of sand in some thirty meshes, and 41,000 of grain in
+twenty; what is behind somebody is not drawn. A fight adds at most twenty-five draws,
+since everybody of a kind is one. Not yet tried in a headset.
