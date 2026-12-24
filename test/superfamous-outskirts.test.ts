@@ -76,7 +76,7 @@ function flatTopsOverlap(a: Part, b: Part) {
 
 test('near-ground flat models across the city never share overlapping top faces', () => {
   const surfaces = [
-    ...plan.parts, ...places().flatMap(p => p.parts), ...list.flatMap(p => [...p.parts, ...p.small]),
+    ...plan.parts, ...town().parts, ...places().flatMap(p => p.parts), ...list.flatMap(p => [...p.parts, ...p.small]),
   ].filter(p => p.shape === 'box' && p.size[1] <= 0.3 && Math.abs(p.at[1]) <= 0.4 && !p.tip && !p.roll)
   assert.ok(surfaces.length > 90, 'covers the whole city, not just named problem spots')
   for (const [index, a] of surfaces.entries()) for (const b of surfaces.slice(index + 1)) {
