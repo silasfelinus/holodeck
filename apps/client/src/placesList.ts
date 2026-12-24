@@ -11,6 +11,7 @@ export type PlaceGroup = { title: string; places: readonly ListedPlace[] }
 const CITY: ListedPlace = { id: 'city', name: 'Slime City', line: 'The middle of the crossing', color: '#d5ff22', art: 'images/slime-city/slime-city-02-gene-riot-laboratory-desktop' }
 const HALL: ListedPlace = { id: 'hall', name: 'The old hall', line: 'A doorway to every room', color: '#4fd8c8', art: 'images/channels/projects/holodeck' }
 const HUNT: ListedPlace = { id: 'finders-keepers', name: 'Finders Keepers', line: 'Something is lost in the hay', color: '#f2bd2e' }
+const WARD: ListedPlace = { id: 'alien-midwife', name: 'Alien Midwife', line: 'Your first delivery', color: '#ff9c7a', art: 'alien-midwife/alien-midwife-highlight' }
 /** Rooms that have an address in the city too: from this list somebody lands inside. */
 export const ROOMS = ['media-room', 'infinite-gallery', 'cube-world', 'band-stage', 'space-couch', 'slime-city', 'zuzu-wasteland', 'superfamous'] as const
 
@@ -22,7 +23,7 @@ const from = (id: string): ListedPlace => {
 export function placeGroups(): PlaceGroup[] {
   const rooms = new Set<string>(ROOMS)
   return [
-    { title: 'Main places', places: [CITY, HALL, ...ROOMS.map(from), HUNT] },
+    { title: 'Main places', places: [CITY, HALL, ...ROOMS.map(from), HUNT, WARD] },
     ...(Object.keys(AVENUES) as Avenue[]).map(avenue => ({ title: AVENUES[avenue].name, places: PLACES.filter(p => p.avenue === avenue && !rooms.has(p.id)).map(p => from(p.id)) })),
   ]
 }
