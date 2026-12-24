@@ -979,7 +979,7 @@ export class WizBattle {
     const speed = fighter?.alive && !this.inBox ? Math.hypot(fighter.velocity[0], fighter.velocity[2]) : 0
     if (!this.options.calm) this.bob += speed * 0.022
     // Thumbs need bigger buttons than a mouse does: the console fills a screen that is touched.
-    if (this.inBox && this.hold_ === 'touch' && this.mode !== 'fight') this.pitch = 0.024
+    if (this.inBox && this.mode !== 'fight') this.pitch = this.hold_ === 'touch' ? 0.024 : -0.04
     this.eyes.set(home.x + at[0], home.y + at[1] + BODY.eyes + high, home.z + at[2])
     this.tilt = this.pitch
     const star = this.watching ? this.star : undefined
