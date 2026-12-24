@@ -1,7 +1,7 @@
 // Finders Keepers for two: a page asks for a colleague, an emulated headset elsewhere in the room takes the card it is shown, takes a
 // needle out of the page's hand and gives it to CHOMP, and both have found it. The page's hunt goes on alone when the headset has gone.
 import assert from 'node:assert/strict'
-import { goTo } from './page-tools.mjs'
+import { goTo, tap } from './page-tools.mjs'
 
 const told = page => page.evaluate(() => Object.fromEntries(Object.entries(document.querySelector('#world').dataset).filter(([key]) => key === 'zone' || key.startsWith('hunt'))))
 async function until(page, what, test, arg, timeout = +(process.env.HOLODECK_WAIT ?? 60000)) {
@@ -102,6 +102,6 @@ export async function huntTogether(page, friend, shots) {
   await press(friend, 'bureau'); await press(friend, 'records:'); await has(friend, 'listed:')
   await goTo(friend, 'hall'); await until(friend, 'the hub', () => document.querySelector('#world').dataset.zone === 'hub')
   if (size) await friend.setViewportSize(size)
-  await friend.locator('#reset').click()
+  await tap(friend, '#reset')
   console.log('PASS Finders Keepers for two: a page asks for a colleague, an emulated Quest takes the card and then the needle out of its hand, both have found it, and the page goes on alone with the records at hand')
 }

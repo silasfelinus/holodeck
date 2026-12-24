@@ -4,6 +4,7 @@ import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { localComicArchiver } from '../../packages/media-catalog/comics.ts'
 import { createRoomService } from './service.ts'
+import { arcadeCabinetHost } from './arcade-cabinet.ts'
 import { wizRewardSender } from './wiz-rewards.ts'
 import { kindRobotsAdapter } from '../../packages/kr-adapter/index.ts'
 import { briefIdentity } from '../../packages/kr-adapter/brief-identity.ts'
@@ -103,6 +104,7 @@ function wizRewardHost() {
 const service = createRoomService({
   wizRewards: wizRewardHost(),
   root: HOLODECK_ROOT,
+  cabinet: arcadeCabinetHost(HOLODECK_ROOT, process.env.HOLODECK_KR_ORIGIN || 'https://kindrobots.org'),
   origins: HOLODECK_ORIGINS.split(',').map(x => x.trim()),
   // Kind Robots pages that may read private media here (Serendipity's Media tab).
   mediaOrigins: (process.env.HOLODECK_MEDIA_ORIGINS ?? '').split(',').map(x => x.trim()).filter(Boolean),

@@ -1,3 +1,4 @@
+import { createTabletShell, nearTablet, TABLET_SCREEN_Z } from './tabletShell'
 import { GUESTBOOK_MENU } from './guestbookTablet'
 import type { GuestbookTablet } from './guestbookTablet'
 import { FRIENDS_BACK, FRIENDS_MENU, drawFriends } from './friends'
@@ -13,6 +14,9 @@ import { SHAPE_LIMIT, SHAPE_SLIDERS, SKIN_EXTRAS } from '../../../packages/scene
 import { drawAvatarWardrobe } from './avatarWardrobeView'
 import { drawPicture, fitText } from './libraryTileDraw'
 import { scrubFraction, TABLET_MUSIC_ART, TABLET_MUSIC_TIMELINE, TABLET_TIMELINE, timeLabel } from './mediaTransport'
+import { accountAt, cornerAt, cornerSpots, drawAccount, drawCorner } from './tabletCorner'
+import type { AccountControls } from './tabletCorner'
+import type { TabletPage } from './toolkitState'
 import { DESKTOP_TABLET_BUTTONS, DESKTOP_TABLET_ENTRY, desktopKeyAt, desktopKeyboard, isDesktopTabletAction, monitorLabel, softKeyCommands } from './desktopLayout'
 import type { DesktopTabletAction, SoftLayer, SoftModifier } from './desktopLayout'
 import { STEAM_TABLET_BUTTONS, STEAM_TABLET_ENTRY, GAME_KEY_HELP, isSteamTabletAction, steamSlotRect } from './steamLayout'
@@ -52,6 +56,7 @@ import { drawPlaces, placesAt, placesPages, placesSpots } from './placesTablet'
 import type { PlacesControls, PlacesPage } from './placesTablet'
 import { PlacePictures } from './placePictures'
 import { MessagesTablet, messagesAt, messagesSpots, messagesTabLabel } from './messagesTablet'
+import { FRONT, tabletBackdrop, tabletSurface } from './tabletFront.ts'
 import type { Messages } from './messages'
 import type { MessageFaces } from './messageFaces'
 import { ControlsPages, controlsSpots, drawControls } from './controlsMap'
@@ -71,6 +76,9 @@ import type { Point, Rect, Side, Spot, Tip, Way } from './tabletInput'
 
 // The same state and comfort control are available in desktop and XR.
 // Private tool visuals are never serialized into the room snapshot.
+/** Pages with the whole face to themselves, corner and all. */
+const COVERED: ReadonlySet<string> = new Set<TabletPage>(['guestbook', 'library', 'gallery-tablet', 'desktop-keys'])
+
 export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: string) => void,
     applyLook: (id: LookId) => void) {
   const state = new Toolkit()
@@ -182,6 +190,11 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
   // Controls: what every button does, a picture for each way to play (Conductor holodeck/t-159).
   const controlsPages = new ControlsPages()
   let playing: (() => Omit<ControlsNow, 'walk' | 'tablet'>) | undefined, drawnControls = '', controlsCheck = 0
+  let account: AccountControls | undefined, drawnAccount = '', accountCheck = 0
+  /** Who is signed in, as far as the face shows it: the corner always, the rest on its own page. */
+  const accountNow = () => { const view = account?.view(); return !view ? '' : immersed() + (state.page === 'account' ? JSON.stringify(view) : view.state) }
+  /** The page that a sheet of the page's lies on, for when it goes. */
+  let underneath: TabletPage | 'controls' | undefined, sheet: 'account' | 'more' = 'more'
   const controlsNow = (): ControlsNow => ({ ...(playing?.() ?? { place: 'walk', used: 'mouse', pad: null, stranger: false, bare: false }), walk: fit.walk, tablet: state.hand })
   // Assets: the third tab, the items that do something first (owner direction 2026-12-24).
   let toys: ToyControls | undefined
@@ -278,6 +291,8 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
   let drawnSorter = false
   let lastLibraryState = ''
   let lastReturn = false
+  /** The page's corner always stands; in a headset the way back takes its place. */
+  const corner = () => !!account && !immersed()
   let drawnWall = 'none'
   let lastSkyState = ''
   let libraryCheck = 0
@@ -416,8 +431,9 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     drawnGallery = gallery?.inside() === true
     const button = (label: string, x: number, y: number, width: number, height: number, active = false, disabled = false, size = 31) => {
       const margin = size < 31 ? 8 : 20
-      context.fillStyle = disabled ? '#293843' : active ? '#23796f' : '#28566a'
-      context.fillRect(x, y, width, height)
+      tabletSurface(context as unknown as CanvasRenderingContext2D, x, y, width, height,
+        disabled ? FRONT.quiet : active ? '#4a392c' : FRONT.panel,
+        active ? FRONT.accent : FRONT.border)
       if (!disabled) spot(x, y, width, height)
       context.fillStyle = '#ffffff'
       context.font = `bold ${size}px sans-serif`
@@ -444,8 +460,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       }
     }
     if (state.page === 'desktop-keys') { drawDesktopKeys(); return }
-    context.fillStyle = '#102438'
-    context.fillRect(0, 0, 768, 512)
+    tabletBackdrop(context as unknown as CanvasRenderingContext2D)
     if (state.page === 'guestbook') {
       button('← Menu', 32, 18, 188, 54)
       context.fillStyle = '#65e6cf'; context.font = 'bold 35px sans-serif'
@@ -480,22 +495,32 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       shown()
       return
     }
-    context.fillStyle = '#65e6cf'
-    context.font = 'bold 40px sans-serif'
-    context.fillText('HOLODECK', 32, 58, 245)
+    context.fillStyle = FRONT.accent
+    context.font = '600 13px system-ui'
+    context.fillText('KIND ROBOTS  /  FIELD GUIDE', 32, 25)
+    context.fillStyle = FRONT.ink
+    context.font = 'bold 33px system-ui'
+    context.fillText(tabs.find(([tab]) => tab === tabOf(state.page))?.[1] ?? 'Holodeck', 32, 59, 245)
     lastReturn = canReturn()
-    if (lastReturn) button('← Back to Holodeck', ...TABLET_RETURN, true)
+    // Beside the page's corner there is room for a shorter one.
+    if (lastReturn) { if (corner()) button('← Back', TABLET_RETURN[0], TABLET_RETURN[1], 144, TABLET_RETURN[3], true); else button('← Back to Holodeck', ...TABLET_RETURN, true) }
     button('Desktop', DESKTOP_TABLET_ENTRY.x, DESKTOP_TABLET_ENTRY.y, DESKTOP_TABLET_ENTRY.width, DESKTOP_TABLET_ENTRY.height, state.page === 'desktop' || state.page === 'steam' || state.page === 'steam-search')
     drawMic(79)
+    drawnAccount = accountNow()
+    if (account && (!lastReturn || corner())) {
+      drawCorner(context as unknown as CanvasRenderingContext2D, !immersed(), account.view().state, state.page === 'account' ? 'account' : state.page === 'sheet' ? sheet : null)
+      for (const { action, rect } of cornerSpots(!immersed())) spot(rect.x, rect.y, rect.width, rect.height, 'corner-' + action)
+    }
     const wide = tabWidth(tabs.length)
+    const surface = context as unknown as CanvasRenderingContext2D
+    tabletSurface(surface, 28, 85, 708, 64, FRONT.quiet, FRONT.border, 18)
     const tabButton = (label: string, x: number, active: boolean) => {
-      context.fillStyle = label.startsWith('●') ? '#a63a3a' : active ? '#23796f' : '#28566a'
-      context.fillRect(x, 85, wide, 64)
+      if (active) tabletSurface(surface, x + 2, 91, wide - 4, 52, '#4a392c', FRONT.accent, 12)
       spot(x, 85, wide, 64)
-      context.fillStyle = '#ffffff'
-      context.font = 'bold 24px sans-serif'
+      context.fillStyle = active ? FRONT.accent : FRONT.ink
+      context.font = '600 15px system-ui'
       const width = Math.min(wide - 10, context.measureText(label).width)
-      context.fillText(label, x + (wide - width) / 2, 127, wide - 10)
+      context.fillText(label, x + (wide - width) / 2, 122, wide - 10)
     }
     tabs.forEach(([tab, label], index) => tabButton(tab === 'messages' ? messagesTabLabel(messages!) : label, TAB_X(index, tabs.length), tab === tabOf(state.page)))
     if (messages?.admin && messages.unread && !messages.recording) talk.unread(context as unknown as CanvasRenderingContext2D, messages.unread, TAB_X(tabs.findIndex(([tab]) => tab === 'messages'), tabs.length) + wide - 13, 98)
@@ -515,6 +540,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       drawPlaces(context as unknown as CanvasRenderingContext2D, page, placesOpen, placesPage.length, places.here(), placePictures.get)
       spots.push(...placesSpots(page))
     }
+    if (state.page === 'account' && account) drawAccount(context as unknown as CanvasRenderingContext2D, account.view(), button)
     if (state.page === 'messages' && messages && faces) {
       if (inUse()) faces.want(messages.view === 'list' ? messages.onPage.map(row => row.partner) : messages.view === 'people' ? messages.peopleOnPage : messages.open ? [messages.open.partner] : [])
       talk.draw(context as unknown as CanvasRenderingContext2D, messages, faces.get, Date.now())
@@ -735,6 +761,8 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       context.fillText(view?.subject && view.subject !== 'me' ? 'Dressing ' + view.name + ' · remembered on your account'
         : view?.mode === 'account' ? 'Your Kind Robots look' : view?.mode === 'browser' ? 'Your look · this browser only' : 'Connecting…', 32, 189, 704)
       if (view?.appearance) drawAvatarWardrobe(context as unknown as CanvasRenderingContext2D, view.appearance, 74, 202, 180)
+      const version = wardrobe?.previewState()
+      if (version) button(version.active ? 'Use original model' : version.available ? 'Use Meshy preview' : 'Import GLB in browser', 32, 348, 272, 38, version.active, !version.available)
       button('Next preset', 32, 393, 272, 52, false, !view?.ready)
       ;(['skin', 'hair', 'outfit', 'gloves'] as const).forEach((channel, i) => {
         const x = i % 2 === 0 ? 322 : 536, y = i < 2 ? 212 : 279
@@ -747,7 +775,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       })
       context.fillStyle = '#a6c5d8'
       context.font = '20px sans-serif'
-      context.fillText(view?.status || '', 322, 333, 410)
+      context.fillText(view?.status || (version?.active ? 'Edits affect the original; preview has no lip-sync.' : ''), 322, 333, 410)
       button('Reload', 322, 348, 196, 48, false, !view || view.busy)
       button('Undo edits', 536, 348, 196, 48, false, !view?.canCancel)
       button(view?.subject && view.subject !== 'me' ? 'Save her look' : view?.mode === 'account' ? 'Save to account' : 'Save in this browser', 322, 409, 410, 48, false, !view?.canSave)
@@ -867,6 +895,10 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     if (state.page === 'places' && performance.now() - placesCheck > 250) {
       placesCheck = performance.now()
       if (drawnPlaces !== placesNow()) draw()
+    }
+    if (account && performance.now() - accountCheck > 250) {
+      accountCheck = performance.now()
+      if (drawnAccount !== accountNow() && !COVERED.has(state.page)) draw()
     }
     if (messages && performance.now() - messagesCheck > (state.page === 'messages' ? 100 : 500)) {
       messagesCheck = performance.now()
@@ -994,7 +1026,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       sync()
       return
     }
-    if (isTabletReturn(x, y) && canReturn()) {
+    if (isTabletReturn(x, y) && canReturn() && !(corner() && x >= TABLET_RETURN[0] + 144)) {
       returnToHolodeck()
       state.page = 'library-player'
       sync()
@@ -1041,6 +1073,14 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         felt()
         return
       }
+    }
+    if (account && (!canReturn() || corner()) && !COVERED.has(state.page)) {
+      const pressed = cornerAt(!immersed(), x, y), out = state.page === 'account' ? accountAt(account.view(), x, y) : null
+      if (pressed && !immersed()) { account.sheet(pressed); felt(); return }
+      if (pressed) state.page = 'account'
+      else if (out === 'leave') account.leave()
+      else if (out) account.signOut()
+      if (pressed || out) { sync(); felt(); return }
     }
     if (state.page === 'messages' && messages?.admin) {
       const pressed = messagesAt(messages, x, y)
@@ -1128,7 +1168,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     } else if (isLibraryTabletAction(action)) {
       library?.tabletActivate(action)
       if (action === 'lib-queue') state.page = 'library'
-    } else if (action === 'powers' || action === 'places' || action === 'items' || action === 'messages' || action === 'guestbook' || action === 'desktop' || action === 'desktop-keys' || action === 'comfort' || action === 'library' || action === 'library-player' || action === 'looks' || action === 'fit' || action === 'media-3d') state.page = action
+    } else if (action === 'powers' || action === 'account' || action === 'sheet' || action === 'places' || action === 'items' || action === 'messages' || action === 'guestbook' || action === 'desktop' || action === 'desktop-keys' || action === 'comfort' || action === 'library' || action === 'library-player' || action === 'looks' || action === 'fit' || action === 'media-3d') state.page = action
     else if (action === 'sky') state.page = sky && effects && !effects.inRooms ? 'effects' : 'sky'
     else if (isEffectsPage(action)) { if (effects) state.page = action }
     else if (isLookId(action)) look = action
@@ -1228,19 +1268,12 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
   function attach(scene: Scene, xr: WebXRDefaultExperience) {
     const root = new TransformNode('private-tool-tablet', scene)
     root.setEnabled(false)
-    const shell = MeshBuilder.CreateBox('tablet-shell', {
-      width: 0.24, height: 0.17, depth: 0.014,
-    }, scene)
-    shell.parent = root
-    shell.isPickable = false
-    const body = new StandardMaterial('tablet-body', scene)
-    body.diffuseColor = Color3.FromHexString('#263c58')
-    shell.material = body
+    const body = createTabletShell(scene, root)
     const screen = MeshBuilder.CreatePlane('tablet-display', {
       width: 0.226, height: 0.156,
     }, scene)
     screen.parent = root
-    screen.position.z = -0.008
+    screen.position.z = TABLET_SCREEN_Z
     const picture = texture = new DynamicTexture('tablet-interface', face, scene, false)
     immersed = () => xr.baseExperience.state !== WebXRState.NOT_IN_XR
     const display = new StandardMaterial('tablet-display-material', scene)
@@ -1250,6 +1283,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     screen.material = display
     let holder: WebXRInputSource | undefined
     let heldHand: Hand | undefined
+    let holdingTurn = false
     const gripRotation = Quaternion.Identity()
     const desiredRotation = Quaternion.Identity()
     const parentInverse = Quaternion.Identity()
@@ -1412,7 +1446,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       Vector3.TransformCoordinatesToRef(controller.grip.getAbsolutePosition(), tabletInverse, gripPoint)
       // Near the face/edge of the physical shell, not a ray across the room.
       // Local coordinates keep this aligned with the large comfort preset.
-      return Math.abs(gripPoint.x) <= 0.19 && Math.abs(gripPoint.y) <= 0.16 && Math.abs(gripPoint.z) <= 0.09
+      return nearTablet(gripPoint.x, gripPoint.y, gripPoint.z)
     }
     function hide() {
       root.setEnabled(false)
@@ -1423,6 +1457,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       delete canvas.dataset.xrTabletHolder
       delete canvas.dataset.xrTabletFacing
       facingChecked = false
+      holdingTurn = false
     }
     function stow() {
       state.stow()
@@ -1439,7 +1474,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       canvas.dataset.xrEquipmentShell = body.diffuseColor.toHexString().toLowerCase()
       root.scaling.setAll(TABLET_SCALE[state.tabletSize])
       Quaternion.FromArrayToRef(fitQuaternion(fit.tablet), 0, tabletFit)
-      root.position.set(...GRIP_PLACEMENTS[state.gripPlacement])
+      if (!holdingTurn) root.position.set(...GRIP_PLACEMENTS[state.gripPlacement])
       canvas.dataset.xrGripOffset = root.position.asArray().join(',')
       if (xr.teleportation) xr.teleportation.rotationAngle = state.snapAngle * Math.PI / 180
       if (!state.equipped) { heldHand = undefined; hide() }
@@ -1482,7 +1517,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       // to the viewer, not the controller's often edge-on grip axis.
       controller.grip.computeWorldMatrix(true).decompose(undefined, gripRotation)
       // A bare hand is turned every way and grips nothing: over it, a little toward the eyes, the tablet stays in reach of the other's finger.
-      if (controller.inputSource.hand) {
+      if (controller.inputSource.hand && !holdingTurn) {
         xr.baseExperience.camera.globalPosition.subtractToRef(controller.grip.getAbsolutePosition(), gripPoint).normalize().scaleInPlace(0.05)
         gripPoint.y += GRIP_PLACEMENTS[state.gripPlacement][1]
         controller.grip.getWorldMatrix().invertToRef(tabletInverse)
@@ -1490,7 +1525,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       }
       root.computeWorldMatrix(true)
       xr.baseExperience.camera.globalPosition.subtractToRef(root.getAbsolutePosition(), forward)
-      if (forward.lengthSquared() > 0.001 && Math.abs(forward.normalize().y) < 0.98) {
+      if (!holdingTurn && forward.lengthSquared() > 0.001 && Math.abs(forward.normalize().y) < 0.98) {
         Vector3.CrossToRef(Vector3.UpReadOnly, forward, right)
         right.normalize()
         Vector3.CrossToRef(forward, right, up)
@@ -1539,8 +1574,11 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
             (hand !== 'left' && hand !== 'right') ||
             source.targetRayMode !== 'tracked-pointer' || !source.gripSpace) return
         const closing = xr.input.controllers.find(input => input.inputSource === source)
-        // The hand that has the tablet is full; its grip does nothing.
-        if (!closing || (state.equipped && hand === (heldHand ?? state.hand))) return
+        if (!closing) return
+        if (state.equipped && hand === (heldHand ?? state.hand)) {
+          holdingTurn = holder === closing && root.isEnabled()
+          return
+        }
         if (!state.equipped || !closing.grip || !holder || !root.isEnabled()) { takesHold(closing); return }
         try {
           if (!event.frame.getPose(source.gripSpace, manager.referenceSpace)) return
@@ -1549,11 +1587,22 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         heldHand = hand
         facingChecked = false
         holder = closing
-        root.parent = closing.grip
+        // Keep the device where it was caught, then let the hand turn it.
+        closing.grip.computeWorldMatrix(true)
+        root.computeWorldMatrix(true)
+        root.setParent(closing.grip)
+        holdingTurn = true
         sync()
         void pulseToolkitFeedback(state.haptics, source.gamepad)
       }
+      const releaseGrip = (event: XRInputSourceEvent) => {
+        if (event.inputSource !== holder?.inputSource || !holdingTurn) return
+        holdingTurn = false
+        facingChecked = false
+        sync()
+      }
       session.addEventListener('squeezestart', squeeze)
+      session.addEventListener('squeezeend', releaseGrip)
       // The trigger going down takes hold of the pictures; its release is the select below.
       const take = (event: XRInputSourceEvent) => {
         if (state.page !== 'library' || state.equipped !== 'tablet' || pulling || event.inputSource.targetRayMode !== 'tracked-pointer') return
@@ -1569,6 +1618,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       session.addEventListener('selectend', drop)
       session.addEventListener('end', () => {
         session.removeEventListener('squeezestart', squeeze)
+        session.removeEventListener('squeezeend', releaseGrip)
         session.removeEventListener('selectstart', take)
         session.removeEventListener('selectend', drop)
         stow()
@@ -1807,6 +1857,15 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     byKeys: { face, page: () => state.page, spots: () => state.page === 'library' ? shelf.spots(canReturn(), wall?.state() ?? 'none') : spots, press: (x: number, y: number) => pressAt(x, y, () => {}), tab: flipTab, list: turnList,
       reveal: (at: Spot) => shelf.reveal(at), scroll: (tilt: number, seconds: number) => { if (state.page === 'library') shelf.stick(tilt, seconds) } },
     connectPowers(controls: PowersControls) { powers = controls; sync() },
+    connectAccount(controls: AccountControls) { account = controls; sync() },
+    /** A sheet of the page's lies on the face, under the tabs, or none does any more. A tab pressed meanwhile stays. */
+    cover(which: 'account' | 'more' | null) {
+      if (which) { sheet = which; if (state.page !== 'sheet') { underneath = state.page; state.page = 'sheet' } }
+      // The account's own page is the headset's; back on the page there is the sheet.
+      else if (state.page === 'sheet' || (state.page === 'account' && !immersed())) state.page = underneath ?? 'powers'
+      else return
+      sync()
+    },
     connectSorter(controls: { available(): boolean; launch(): void }) { sorter = controls; sync() },
     connectGallery(controls: { inside(): boolean; go(): void; controls: GalleryTablet }) {
       gallery = controls

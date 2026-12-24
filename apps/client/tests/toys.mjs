@@ -1,7 +1,7 @@
 // The items of the tablet's Assets tab (Conductor holodeck/t-158): called up, fired, let go of and
 // taken up again, and a horde to try one on, with a mouse and in an emulated headset.
 import assert from 'node:assert/strict'
-import { pageOf, press, tablet, tabsOf } from './page-tools.mjs'
+import { pageOf, press, tablet, tabsOf, tap } from './page-tools.mjs'
 import { until } from './city-town.mjs'
 import { tabWidth, TAB_X } from '../src/toolkitState.ts'
 import { toySpots } from '../src/toyTablet.ts'
@@ -56,7 +56,7 @@ export async function playWithToys(page, shot = async () => {}) {
   await has(page, 'nothing out', "toys => toys.right === 'none' && toys.loose === 0")
   await press(page, await tab(page, 'powers')); await tablet(page, false)
   // Holding fire and dragging looks round as well: back to the view they came with.
-  await page.locator('#reset').click()
+  await tap(page, '#reset')
   await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(done)))))
   console.log('PASS the Assets tab puts a superball launcher in the hand: it fires, hits a horde that was asked for, is put down and taken up again; the laser gun and the cat bazooka after it')
 }

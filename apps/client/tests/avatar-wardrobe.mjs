@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { show, tap } from './page-tools.mjs'
 
 // Use the real browser UI, storage, room connection and account route.
 // The room service identity and account store are synthetic and disposable.
@@ -11,7 +12,7 @@ export async function verifyAvatarWardrobe(browser, origin, joinRoom, ownerAvata
     await a.goto(origin)
     const open = async (page, scope) => {
       await page.waitForFunction(() => document.querySelector('#wardrobe-open')?.disabled === false, undefined, { timeout: 60000 })
-      await page.locator('#more-menu > summary').click({ timeout: 60000 })
+      await show(page, '#more-panel')
       await page.getByRole('button', { name: 'My avatar', exact: true }).click({ timeout: 60000 })
       await page.getByRole('dialog', { name: 'Make it yours' }).waitFor()
       await page.getByText(scope, { exact: true }).waitFor()
@@ -67,6 +68,13 @@ export async function verifyAvatarWardrobe(browser, origin, joinRoom, ownerAvata
     await a.waitForFunction(() => document.querySelector('#makeup')?.disabled === false)
     assert.equal(await a.locator('#wardrobe-pieces').isVisible(), false)
     assert.equal(await a.locator('#head-eyes').isVisible(), false)
+    // Only the exact, private delivery may enter the companion loader.
+    const importModel = a.getByLabel('Import private Meshy preview GLB')
+    assert.equal(await a.getByRole('button', { name: 'Use Meshy preview' }).isDisabled(), true)
+    await importModel.setInputFiles({ name: 'serendipity.glb', mimeType: 'model/gltf-binary', buffer: Buffer.from('not the authorized GLB') })
+    await a.getByText(/Choose the matching GLB/).waitFor()
+    assert.equal(await a.getByRole('button', { name: 'Use Meshy preview' }).isDisabled(), true)
+
     // All in one go: each press would wait for a slow runner to draw the room again.
     await a.evaluate(() => {
       for (const [id, value] of [['shape-hips', '6'], ['head-hairstyle', 'victoryrolls'], ['makeup', 'neon'], ['extra-freckles', true]]) {
@@ -87,8 +95,7 @@ export async function verifyAvatarWardrobe(browser, origin, joinRoom, ownerAvata
     assert.equal(await b.locator('#shape-hips').inputValue(), '6')
     await b.locator('#wardrobe-subjects [data-subject=me]').click()
     await close(b)
-    await a.locator('#more-menu > summary').click()
-    await a.locator('#leave-room').click()
+    await tap(a, '#leave-room')
     await a.waitForFunction(() => document.querySelector('#world')?.dataset.roomRevision === undefined)
     await open(a, 'This browser only')
     assert.equal(await a.getByLabel('Outfit', { exact: true }).inputValue(), '#454b89')

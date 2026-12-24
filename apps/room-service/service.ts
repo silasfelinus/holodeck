@@ -93,6 +93,9 @@ import type { VaultShelf } from './vault.ts'
 import { parseVaultQueueRequest } from '../../packages/scene-protocol/vault.ts'
 import { parseSteamCoverRequest, parseSteamLaunchRequest, parseSteamQuitRequest } from '../../packages/scene-protocol/steam.ts'
 
+import { CabinetUnavailable, parseCabinetPart } from './arcade-cabinet.ts'
+import type { arcadeCabinetHost } from './arcade-cabinet.ts'
+
 const LIMIT = 1024 * 1024
 type Options = {
   root: string
@@ -102,6 +105,7 @@ type Options = {
   // sign-in and library grant; rooms, account and desktop stay closed to them.
   mediaOrigins?: readonly string[]
   identity: IdentityAdapter
+  cabinet?: ReturnType<typeof arcadeCabinetHost>
   tls?: { key: Buffer; cert: Buffer }
   ticketMs?: number
   sessionMs?: number
@@ -804,6 +808,29 @@ export function createRoomService(options: Options) {
       // Asked once in ten minutes, not before every picture and page.
       res.setHeader('Access-Control-Max-Age', '600')
       res.writeHead(204); res.end(); return
+    }
+    if (url === '/games/arcade-cabinet' && !closing) {
+      res.setHeader('Cache-Control', 'private, no-store')
+      if (req.method !== 'POST') { respond(res, 405, { error: 'invalid' }); return }
+      if (!options.cabinet) { respond(res, 404, { error: 'unavailable' }); return }
+      if (avatarAccountRequests >= 4) { respond(res, 503, { error: 'busy' }); return }
+      avatarAccountRequests++
+      try {
+        const bearer = bearerOf(req)
+        await authenticate(bearer)
+        const body = exact(await readBody(req), ['part'])
+        const part = parseCabinetPart(body.part)
+        if (!part) fail('invalid', 'Invalid cabinet part')
+        const { bytes, contentType } = await options.cabinet(bearer, part!)
+        res.writeHead(200, { 'Content-Type': contentType, 'Content-Length': bytes.byteLength, 'X-Content-Type-Options': 'nosniff' })
+        res.end(bytes)
+      } catch (error) {
+        if (!res.destroyed && !res.headersSent) {
+          if (error instanceof CabinetUnavailable) respond(res, error.status, { error: 'unavailable' })
+          else respond(res, httpStatus(error), { error: publicCode(error) })
+        } else if (!res.destroyed) res.destroy()
+      } finally { avatarAccountRequests-- }
+      return
     }
     // Account-only operations; no room ownership, peer ID or avatar revision
     // from presence can select another account. Kind Robots retains CAS authority.

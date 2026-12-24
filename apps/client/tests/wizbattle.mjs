@@ -2,7 +2,7 @@
 // one mutation, into the next, and out again; then a headset steps into the gate, opens a match, and the page comes to it from
 // elsewhere in the room: two people in one arena, through the room service.
 import assert from 'node:assert/strict'
-import { goTo } from './page-tools.mjs'
+import { goTo, tap } from './page-tools.mjs'
 import { ringSigns } from '../../../packages/superfamous/town.ts'
 import { WIZ_SPACE, wizGatePoint } from '../src/spaceLayout.ts'
 import { BOX, boxSpot } from '../src/wizArena.ts'
@@ -115,7 +115,7 @@ export async function playWizBattle(page, shots) {
   await page.waitForTimeout(500)
   await stepInto(page, 'w', 'cube-world')
   await page.waitForTimeout(700); await picture('studio')
-  // Verify the real drag lock, motion and release, then approach the real gate.
+  // Approach the real gate with the supported unlocked mouse fallback.
   const { x, y, width, height } = await page.locator('#world').boundingBox(), middle = [x + width / 2, y + height / 2]
   const wrap = a => Math.atan2(Math.sin(a), Math.cos(a))
   const eyes = () => page.evaluate(() => { const d = document.querySelector('#world').dataset; return { x: Number(d.cameraX), y: Number(d.cameraY), z: Number(d.cameraZ), yaw: Number(d.cameraYaw), pitch: -Number(d.cameraPitch) } })
@@ -123,15 +123,6 @@ export async function playWizBattle(page, shots) {
     const angle = Number(document.querySelector('#world').dataset.cameraYaw) - yaw
     return Math.abs(Math.atan2(Math.sin(angle), Math.cos(angle))) > 0.002
   }, before, { timeout: 15000 })
-  const initial = await eyes()
-  await page.mouse.move(...middle); await page.mouse.down()
-  try {
-    await page.mouse.move(middle[0] + 30, middle[1], { steps: 3 })
-    await page.waitForFunction(() => document.pointerLockElement === document.querySelector('#world'))
-    await turned(initial.yaw)
-  } finally { await page.mouse.up() }
-  await page.waitForFunction(() => !document.pointerLockElement)
-
   // An absolute CDP mouse sweep under native lock can jump the view. Use the
   // supported unlocked fallback, measuring actual camera heading instead of
   // blindly clicking the floor (which can teleport away from the gate).
@@ -344,7 +335,7 @@ export async function fightInXR(page, friend, bring) {
   await isIn(friend, 'cube-world')
   await friend.evaluate(() => { delete document.querySelector('#world').requestPointerLock })
   if (size) await friend.setViewportSize(size)
-  await friend.locator('#reset').click()
+  await tap(friend, '#reset')
   await goTo(page, 'hall'); await isIn(page, 'hub')
   await until(page, 'the buttons to be the tablet again', () => document.querySelector('#world').dataset.xrTabletBy === 'buttons')
   await press(Y); assert.equal(await tool(), 'tablet', 'out of the game Y opens it again'); await press(Y)

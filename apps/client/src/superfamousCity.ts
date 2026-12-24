@@ -625,6 +625,7 @@ export class SuperfamousCity {
       this.root.setEnabled(true); this.town.house('round'); this.sparks.length = 0
       this.sparkMesh?.mesh.setEnabled(false)
       if (this.town.surface) { this.town.surface.active = false; this.town.surface.root.setEnabled(false) }
+      this.town.leaveArcade()
       this.far ??= this.farLand()
       this.far.setEnabled(true)
     }

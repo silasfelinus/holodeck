@@ -1,6 +1,7 @@
 // The Space Couch in the page and in an emulated headset: in through the
 // hall's doorway, onto the couch, up through the ceiling, and home again.
 import assert from 'node:assert/strict'
+import { tap } from './page-tools.mjs'
 import { HUB, HUB_SPAWN } from '../src/launchHubLayout.ts'
 import { COUCH_SPACE, couchLocal, couchPoint } from '../src/spaceLayout.ts'
 import { CONSOLE, COUCH, RIDER } from '../../../packages/space-couch/room.ts'
@@ -111,7 +112,7 @@ export async function rideTheCouchFlat(page) {
   await page.waitForTimeout(800)
   await page.keyboard.press('s')
   await until(page, 'couchSeated', 'false')
-  await page.locator('#reset').click()
+  await tap(page, '#reset')
   await until(page, 'zone', 'hub')
   await page.waitForFunction(z => Math.abs(Number(document.querySelector('#world')?.dataset.cameraZ) - z) < 0.08, HUB_SPAWN.position[2])
   await canvas.focus()

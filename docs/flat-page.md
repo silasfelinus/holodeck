@@ -3,20 +3,31 @@
 For anybody without a headset on. Owner direction, 2026-12-23: panels belong outside the picture, the lesser ones
 in one dropdown; "Non-vr users should be given a flat interaction camera where they can teleport to different
 locations"; and "We should have access to the real in vr tablet outside", next to the picture in landscape, with
-"consistent tabs between vr and non".
+"consistent tabs between vr and non". Later the same day he cut it down further: "efficient, minimal interface".
 
 ## What is where
 
-- **Top row:** media, **Places**, **Music**, **Chat & voice**, **More**, **Hide tablet** and, where the browser has
-  VR, **Enter VR**. More holds Watch together, PC desktop, Gallery fine tuning, Cube World practice, My avatar, Saved
-  layouts, Settings, Guestbooks, the Art Sorter, Leave room and Sign out.
-- **Sign-in** stands open on one line under it until somebody is in a room, and then goes.
+- **The bar** at the top has what is outside the two screens and nothing else: show or hide the **tablet**, show or
+  hide the **main screen** (one of the two always stays), how they stand, **Enter VR** where the browser has VR, and
+  **full screen**.
+- **How they stand:** Auto puts the tablet beside the picture or under it, whichever leaves the more useful picture
+  (`pageShape.ts`); the button goes on to Side by side and Stacked, and is remembered on the device.
+- **Full screen** hides the bar and fills the window, and asks the browser for the whole display too. An iPhone has no
+  such thing for a page, and an iPad ends it on a swipe down; the page goes on filling its window there until the small
+  button in its corner is pressed. On a computer Escape ends both. (`pageLayout.ts`)
 - **The picture**, with nothing on it.
-- **Beside it, the tablet**, and under the tablet whichever panel is open. On a narrow or upright screen they stand
-  below the picture. `sidePanels.ts` opens one panel at a time; a panel's heading closes it.
-- **The dock:** walking and turning, in the city two buttons for powers without a keyboard (`powerButtons.ts`: hold to
-  fly, swing, jump or leap, whichever was chosen on the tablet, and the big power), **Tap to go**, a way out of the hunt and the gallery, **Start again**, Cube World,
-  and the status line.
+- **The tablet** has all the rest. Its corner, over the Settings tab, has the **account** and **More** (`tabletCorner.ts`).
+  What needs a page (typing, lists, players) is a sheet that lies on the tablet's face under its tabs, one at a time
+  (`sidePanels.ts`): its heading, a tab, the same corner button or Escape puts it away.
+- **Signing in and joining a room** is the tablet's first screen for anybody who is not signed in, with a way past it;
+  after that it is the account button in the corner. In a headset, where nobody can type, that button has a page with
+  the room, Leave room and Sign out.
+- **More** has media, Music, Chat & voice, Watch together, My avatar, Moving about (walk, turn, Tap to go, page
+  walking speed, Start again), Controls, Find a place, Gallery fine tuning, Cube World practice, PC desktop, Saved
+  layouts, All settings, Guestbooks and the Art Sorter.
+- **Under the tablet**, only while there is a use for it: what is playing, a way out of the hunt or the gallery, and on
+  a touch screen in the city the two buttons for powers (`powerButtons.ts`: hold to fly, swing, jump or leap, whichever
+  was chosen on the tablet, and the big power).
 
 Arranging a room is no longer offered here (same day: "I never use those options"). `#flat-arrange` stays in the
 document, hidden, because the browser smoke moves shared objects with it.
@@ -30,14 +41,17 @@ is the only list of tabs: Powers, Places, Assets, Menu, Library, Gallery, Looks,
 administrator has Messages too ([messages.md](messages.md)). The library scrolls by pulling it or with the
 wheel. The face is sent to the graphics card only while a headset is on.
 
-**Hide tablet** puts away the tablet and nothing else, and is remembered on the device. With the tablet away, a click on
-a screen in the gallery opens Gallery fine tuning instead, and the gallery's lectern board is away too.
+Putting the tablet away is remembered on the device. It hides the entire tablet, including any open sheet, and
+the world takes all its space. Reopening restores the sheet that was open. A click on a gallery screen while
+the tablet is away brings the tablet out to Gallery fine tuning; it never creates a separate side panel.
+Contextual world controls (such as holding a power or leaving a hunt) can remain as a compact HUD over the
+world, not a separate display.
 
 ## Getting about
 
 `flatCamera.ts` and, in `main.ts`, `goPlace` and `tapGround`:
 
-- Drag with one finger or the mouse to look. On desktop the cursor stays put during the drag and is available again on release or Escape. Two fingers up or down, W A S D or the dock's arrows walk.
+- Drag with one finger or the mouse to look. On desktop the cursor stays put during the drag and is available again on release or Escape. Two fingers up or down, W A S D or the arrows under More, Moving about walk.
 - A tap on the ground goes to that spot, up to 40 m, never through a wall. Doors, signs and buttons keep their own
   answer to a tap. **Tap to go: off** leaves every tap to those.
 - **Places** lists every room and every place in the city, by street (`placesList.ts`, from the city's own list, so a
@@ -54,6 +68,6 @@ The arrow keys look round, and a gamepad does all of it: every control, place by
 
 ## Checked by
 
-`test/flat-page.test.ts`, `test/powers-tablet.test.ts` and `tests/toolkit-state.test.mjs`; in the browser smoke,
-`page-tools.mjs` looks at the page at iPad, phone and computer size, presses every tab and taps the floor. Not tried on
+`test/flat-page.test.ts`, `test/page-shape.test.ts`, `test/powers-tablet.test.ts` and `tests/toolkit-state.test.mjs`; in the browser smoke,
+`page-tools.mjs` looks at the page at iPad, phone and computer size, signs nobody in, opens the sheets, tries every way to stand and full screen, presses every tab and taps the floor. Not tried on
 a real iPad, phone or headset.
