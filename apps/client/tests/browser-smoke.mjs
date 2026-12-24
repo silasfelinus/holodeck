@@ -9,6 +9,7 @@ import { playWithToys } from './toys.mjs'
 import { downThePlughole, visitTheHouseInXR, walkTheTown } from './city-town.mjs'
 import { useBareHands } from './bare-hands.mjs'
 import { fightInXR, playWizBattle } from './wizbattle.mjs'
+import { wearTheGloves, workAShift } from './alien-midwife.mjs'
 import { huntTogether } from './finders-keepers.mjs'
 import { crossTheTearInXR, walkTheWasteland } from './wasteland.mjs'
 import { packTheCouch, rideTheCouchFlat, rideTheCouchInXR } from './space-couch-room.mjs'
@@ -566,7 +567,7 @@ try {
   await page.waitForFunction(z => Math.abs(Number(document.querySelector('#world')?.dataset.cameraZ) - z) < 0.08, HUB_SPAWN.position[2])
   assert.equal(await canvas.getAttribute('data-zone'), 'hub')
   // The Media Room's, Cube World's, the Band Stage's and Slime City's doorways stand open, so the hall has four membranes fewer than it has rooms.
-  assert.equal(await canvas.getAttribute('data-hub-portals'), '6')
+  assert.equal(await canvas.getAttribute('data-hub-portals'), '7')
   // The Band Stage stands open behind the spawn: walking backwards through the doorway enters it.
   assert.equal(await canvas.getAttribute('data-band-stage'), 'ready')
   await page.keyboard.down('s')
@@ -612,6 +613,7 @@ try {
   await downThePlughole(page, shots)
   await goTo(page, 'hall')
   await page.waitForFunction(() => document.querySelector('#world')?.dataset.zone === 'hub', undefined, { timeout: 10000 })
+  await workAShift(page, shots)
   await page.locator('#reset').click()
   // The Infinite Gallery (t-032): its own destination, built on the first visit, with the
   // default 36-screen Wall of Wonders and a lectern board that a click works.
@@ -1010,7 +1012,7 @@ try {
   // One continuous space: the joined room stands inside the Media Room wing
   // and the hall is still there beside it.
   await page.waitForFunction(() => document.querySelector('#world')?.dataset.zone === 'media-room')
-  assert.equal(await canvas.getAttribute('data-hub-portals'), '6')
+  assert.equal(await canvas.getAttribute('data-hub-portals'), '7')
   console.log('PASS shared touch movement and authored spawn reset')
 
   // The emulator is injected into an isolated test page before the app loads.
@@ -2724,6 +2726,10 @@ try {
   console.log('PASS the gallery speed test runs in the headset from one press, stops with one, restores the visitor\'s wall and keeps its result')
   await quest3Click('#go-back')
   await quest3Page.waitForFunction(() => document.querySelector('#world')?.dataset.zone === 'hub', undefined, { timeout: 10000 })
+  await quest3Height(eyes)
+  // The ward is left by its gate, turned to the core. The list of places turns them back to the front of the hall, which is how the walking starts.
+  await wearTheGloves(quest3Page, quest3Click)
+  await goTo(quest3Page, 'hall')
   await quest3Height(eyes)
   // A headset that tells no boundary is asked for its floor before the first hunt, and set down in the middle of it.
   await goTo(quest3Page, 'finders-keepers')

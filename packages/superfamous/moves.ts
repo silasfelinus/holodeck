@@ -24,7 +24,7 @@ export const JET = { thrust: 9.5, drag: 0.3, most: 30 }
  * back; `tension` is the most it may add to somebody's speed each second, so that a line takes hold like a line and not
  * like a wall; `gives` is how long a sudden pull takes. `carries`: how much of a fall it turns into going forward.
  */
-export const SWING = { reach: 75, drag: 0.05, most: 36, reel: 3.2, lifts: 10, yanks: 15, yank: 0.5, tug: 7, tension: 55, carries: 0.6, gives: 0.07, hop: 4.5, taut: 0.94, shortest: 5, clear: 2.6, pump: 8, leap: 3, boost: 1.08, steer: 1.5, aside: 0.7, bounce: 0.3 }
+export const SWING = { reach: 75, drag: 0.05, most: 36, reel: 3.2, lifts: 10, yanks: 15, yank: 0.5, tug: 7, tension: 55, carries: 0.6, gives: 0.07, hop: 4.5, taut: 0.94, shortest: 5, clear: 2.6, pump: 8, leap: 3, boost: 1.08, steer: 1.5, aside: 0.7, bounce: 1, catchSeconds: 0.12, catchSpeed: 2.4 }
 export const RUN = { most: 23, gain: 9, jump: 7.4 }
 const length = (v: Vec3) => Math.hypot(v[0], v[1], v[2])
 
@@ -33,7 +33,7 @@ const length = (v: Vec3) => Math.hypot(v[0], v[1], v[2])
  * that it takes you down the street and not into the wall. `pace` is how fast it is getting shorter, and `yank` how
  * much longer an arm pulls on it.
  */
-export type Rope = { anchor: Vec3; hold: Vec3; long: number; pace: number; yank: number }
+export type Rope = { anchor: Vec3; hold: Vec3; long: number; pace: number; yank: number; catchLeft?: number }
 /** Where to look for something to hang from, aside and up, a glance first and then all round the front of them. */
 const CASTS = [[0, 0], [0, 0.1], [0.08, 0.05], [-0.08, 0.05], [0, 0.22], [0.17, 0.1], [-0.17, 0.1], [0.12, 0.3], [-0.12, 0.3], [0.3, 0.2], [-0.3, 0.2], [0.3, 0.45], [-0.3, 0.45], [0.6, 0.35], [-0.6, 0.35], [1, 0.5], [-1, 0.5]] as const
 /** Where a line shot this way catches: straight ahead first, then to every side and up, so that a glance is aim enough. */
@@ -46,7 +46,7 @@ export function shoot(solids: Solids, from: Vec3, way: Vec3, look: Vec3 = way): 
     const d: Vec3 = [hit.point[0] - from[0], hit.point[1] - from[1], hit.point[2] - from[2]]
     if (length(d) < 2.5) continue
     const flat = Math.hypot(look[0], look[2]) || 1, x = look[0] / flat, z = look[2] / flat, aside = (d[0] * z - d[2] * x) * SWING.aside, hold: Vec3 = [hit.point[0] - z * aside, hit.point[1], hit.point[2] + x * aside]
-    return { anchor: hit.point, hold, long: Math.hypot(hold[0] - from[0], hold[1] - from[1], hold[2] - from[2]) * SWING.taut, pace: 0, yank: 0 }
+    return { anchor: hit.point, hold, long: Math.hypot(hold[0] - from[0], hold[1] - from[1], hold[2] - from[2]) * SWING.taut, pace: 0, yank: 0, catchLeft: SWING.catchSeconds }
   }
   return null
 }
@@ -107,9 +107,13 @@ export class Body {
     if (push.ropes.length && this.grounded) v[1] = Math.max(v[1], SWING.hop)
     if (push.force[1] > WEIGHT || push.ropes.length) this.grounded = false
     if (this.grounded) {
-      // Feet take hold quickly, but a run that lands fast slides on a moment.
-      const hold = 1 - Math.exp(-dt / (Math.hypot(push.walk[0], push.walk[2]) < Math.hypot(v[0], v[2]) - 3 ? 0.35 : 0.1))
-      v[0] += (push.walk[0] - v[0]) * hold; v[2] += (push.walk[2] - v[2]) * hold; v[1] = 0
+      // Releasing the controls stops feet on the street, not momentum in the air.
+      if (Math.hypot(push.walk[0], push.walk[2]) < 1e-6) { v[0] = v[2] = 0 }
+      else {
+        const hold = 1 - Math.exp(-dt / 0.1)
+        v[0] += (push.walk[0] - v[0]) * hold; v[2] += (push.walk[2] - v[2]) * hold
+      }
+      v[1] = 0
       let at = solids.slide(eyes, [v[0] * dt, 0, v[2] * dt], tall)
       const want = Math.hypot(v[0], v[2]) * dt
       if (want > 1e-6 && Math.hypot(at[0] - eyes[0], at[2] - eyes[2]) < want * 0.5) {
@@ -143,6 +147,12 @@ export class Body {
     const slow = Math.exp(-push.drag * dt), fast = length(v), cap = fast > push.most ? push.most / fast : 1
     for (let i = 0; i < 3; i++) v[i]! *= slow * cap
     for (const rope of push.ropes) {
+      // A short, once-per-catch pull, spread over several frames instead of a jerk.
+      if (rope.catchLeft) {
+        const step = Math.min(dt, rope.catchLeft), d = rope.hold.map((x, i) => x - eyes[i]!) as Vec3, far = length(d) || 1
+        for (let i = 0; i < 3; i++) v[i]! += d[i]! / far * SWING.catchSpeed * step / SWING.catchSeconds
+        rope.catchLeft -= step
+      }
       // Short enough to clear the street at the bottom of the swing, and shorter all the time.
       const clears = rope.hold[1] - tall - SWING.clear, wanted = rope.yank > 0 ? SWING.yanks : rope.long > clears ? SWING.lifts : SWING.reel
       rope.yank = Math.max(0, rope.yank - dt)
@@ -161,7 +171,7 @@ export class Body {
     const to: Vec3 = [eyes[0] + v[0] * dt, eyes[1] + v[1] * dt, eyes[2] + v[2] * dt]
     const step: Vec3 = [to[0] - eyes[0], to[1] - eyes[1], to[2] - eyes[2]], at = solids.slide(eyes, step, tall)
     // A wall takes the speed that went into it, and leaves what went along it. Feet on it, somebody on a line comes off it again.
-    for (let i = 0; i < 3; i++) if (Math.abs(at[i]! - eyes[i]! - step[i]!) > Math.abs(step[i]!) * 0.5 + 1e-3) { const back = i !== 1 && Math.abs(v[i]!) > 3 ? push.bounce ?? 0 : 0; if (back) v[1] += Math.min(3, Math.abs(v[i]!) * 0.25); v[i]! *= -back }
+    for (let i = 0; i < 3; i++) if (Math.abs(at[i]! - eyes[i]! - step[i]!) > Math.abs(step[i]!) * 0.5 + 1e-3) { const back = i !== 1 && Math.abs(v[i]!) > 3 ? push.bounce ?? 0 : 0; v[i]! *= -back }
     const under = solids.under(at[0], at[2], at[1] - tall)
     if (v[1] <= 0.5 && at[1] - tall <= under + 0.03 && push.force[1] <= WEIGHT && !push.ropes.length) { this.landed = Math.max(0.01, -(step[1] / Math.max(dt, 1e-3))); this.grounded = true; v[1] = 0; at[1] = under + tall }
     return at

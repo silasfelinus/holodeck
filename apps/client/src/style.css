@@ -355,3 +355,25 @@ button.media-browser__crumb { cursor: pointer; text-decoration: underline dotted
 #gallery-performance select { max-width: 100%; }
 .gallery-panel .gallery-report { max-height: 14rem; overflow: auto; margin: .3rem 0 0; font-size: .72rem; line-height: 1.35; user-select: text; }
 .gallery-panel .gallery-folders li { display: flex; gap: .5rem; align-items: center; justify-content: space-between; }
+/* Alien Midwife without a headset: what an empty hand does, and a few words. */
+.midwife-hud { position: absolute; inset: 0; z-index: 2; pointer-events: none; color: #1b0e25; font: 700 .95rem/1.25 ui-rounded, "Trebuchet MS", system-ui, sans-serif; }
+.midwife-hud[hidden] { display: none; }
+.midwife-hud button { pointer-events: auto; display: grid; justify-items: center; align-content: center; gap: .1rem; min-width: 2.9rem; min-height: 2.9rem; padding: .35rem .5rem; border: 3px solid #1b0e25; border-radius: 1rem; background: #fff8e6; color: inherit; font: inherit; cursor: pointer; }
+.midwife-hud button[aria-pressed="true"] { background: #ffd02e; }
+.midwife-hud button:disabled { opacity: .45; cursor: default; }
+.midwife-hud button:focus-visible { outline: 3px solid #58dbc6; outline-offset: 2px; }
+.midwife-hud svg { width: 1.7rem; height: 1.7rem; }
+.midwife-hud path { fill: none; stroke: currentColor; stroke-width: .17; stroke-linecap: round; stroke-linejoin: round; }
+.midwife-hud kbd { font: 600 .7rem/1 ui-monospace, monospace; opacity: .6; }
+.midwife-verbs { position: absolute; left: 50%; bottom: .8rem; translate: -50% 0; display: flex; gap: .5rem; max-width: 96%; }
+.midwife-verbs button { min-width: 5.4rem; }
+.midwife-verbs[hidden] { display: none; }
+.midwife-verbs .midwife-note { min-width: 2.6rem; padding-inline: .2rem; }
+.midwife-side button.sure { background: #ff7a7a; }
+.midwife-side { position: absolute; right: .8rem; top: .8rem; display: grid; gap: .5rem; }
+.midwife-side button[aria-pressed="false"] { opacity: .55; text-decoration: line-through; }
+.midwife-name, .midwife-tips { position: absolute; left: 50%; translate: -50% 0; margin: 0; padding: .3rem .9rem; border-radius: 1rem; text-align: center; }
+.midwife-name { bottom: 8.6rem; font-size: 1.25rem; background: #ffd02e; border: 3px solid #1b0e25; }
+.midwife-name:empty { display: none; }
+.midwife-tips { bottom: 6.2rem; width: max-content; max-width: min(40rem, 88%); background: #fff8e6e6; font-weight: 600; font-size: .9rem; }
+@media (max-width: 640px) { .midwife-verbs button { min-width: 4.4rem; font-size: .8rem; } .midwife-verbs .midwife-note { min-width: 1.9rem; } .midwife-verbs kbd { display: none; } }

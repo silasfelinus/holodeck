@@ -4,6 +4,7 @@ import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { localComicArchiver } from '../../packages/media-catalog/comics.ts'
 import { createRoomService } from './service.ts'
+import { wizRewardSender } from './wiz-rewards.ts'
 import { kindRobotsAdapter } from '../../packages/kr-adapter/index.ts'
 import { briefIdentity } from '../../packages/kr-adapter/brief-identity.ts'
 import { loadMediaCatalog, plexSetting } from './media-config.ts'
@@ -93,7 +94,14 @@ const photoPreviews = media?.photoCacheDirectory
         console.warn('Photo preview cache unavailable'); return undefined
       })
   : undefined
+function wizRewardHost() {
+  const token = process.env.WIZBATTLE_REWARD_TOKEN
+  if (!token) return undefined
+  try { return wizRewardSender(process.env.HOLODECK_KR_ORIGIN || 'https://kindrobots.org', token) }
+  catch { console.warn('WizBattle rewards disabled: invalid service configuration'); return undefined }
+}
 const service = createRoomService({
+  wizRewards: wizRewardHost(),
   root: HOLODECK_ROOT,
   origins: HOLODECK_ORIGINS.split(',').map(x => x.trim()),
   // Kind Robots pages that may read private media here (Serendipity's Media tab).
