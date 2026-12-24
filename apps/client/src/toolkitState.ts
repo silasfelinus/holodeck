@@ -41,7 +41,7 @@ export async function pulseToolkitFeedback(enabled: boolean, gamepad: unknown): 
     return await actuator.pulse(0.2, 25) === true
   } catch { return false }
 }
-export type TabletPage = 'powers' | 'guestbook' | 'desktop' | 'desktop-keys' | 'steam' | 'steam-search' | 'comfort' | 'library' | 'looks' | 'media-3d' | 'artwork' | 'library-player' | 'avatar-wardrobe' | 'avatar-pieces' | 'avatar-head' | 'sky' | 'sky-pulse' | 'assets' | 'asset-transform' | 'fit' | 'vault' | 'vault-search' | 'gallery-tablet'
+export type TabletPage = 'powers' | 'places' | 'guestbook' | 'desktop' | 'desktop-keys' | 'steam' | 'steam-search' | 'comfort' | 'library' | 'looks' | 'media-3d' | 'artwork' | 'library-player' | 'avatar-wardrobe' | 'avatar-pieces' | 'avatar-head' | 'sky' | 'sky-pulse' | 'assets' | 'asset-transform' | 'fit' | 'vault' | 'vault-search' | 'gallery-tablet'
 // The Holodeck Media library on the tablet: the same libraries as the desktop
 // browser, as pictures (libraryTablet.ts). These are the presses beside them.
 export type LibraryTabletAction = 'lib-up' | TransportAction | 'lib-mature' | 'lib-pin' | `lib-pin-key-${MaturePinKey}` |
@@ -101,10 +101,21 @@ export function fitTurn(action: unknown): { axis: FitAxis; degrees: FitStep } | 
 export function isFitTabletAction(action: unknown): action is FitTabletAction {
   return action === 'fit-hands' || action === 'fit-tablet' || action === 'fit-reset' || action === 'walk-stick' || action === 'walk-speed' || action === 'hand-size' || !!fitTurn(action)
 }
-/** Tab bar: five tabs across the 768 px texture. Powers is the first, and what the tablet opens on (owner direction 2026-12-23: "Primary tab"). */
-export const TABLET_TABS = [['powers', 'Powers'], ['library-player', 'Menu'], ['library', 'Library'], ['comfort', 'Comfort'], ['looks', 'Looks']] as const
-export const TAB_X = (index: number) => 32 + index * 142
-export const TAB_WIDTH = 136
+/**
+ * The tablet's tabs, the one list of them: the tablet in the hand and the one beside the picture on the page are the
+ * same canvas (creatorTablet.ts). Powers is first, and what it opens on (owner direction 2026-12-23: "Primary tab").
+ */
+export const TABLET_TABS = [['powers', 'Powers'], ['places', 'Places'], ['library-player', 'Menu'], ['library', 'Library'], ['gallery-tablet', 'Gallery'], ['looks', 'Looks'], ['comfort', 'Comfort']] as const
+export type TabletTab = typeof TABLET_TABS[number][0]
+/** The tab a page belongs under, or undefined for the desktop's pages and the wardrobe. */
+export function tabOf(page: TabletPage): TabletTab | undefined {
+  if (page === 'media-3d' || page === 'assets' || page === 'asset-transform' || page === 'vault' || page === 'vault-search') return 'library-player'
+  if (page === 'fit') return 'comfort'
+  if (page === 'sky' || page === 'sky-pulse') return 'looks'
+  return TABLET_TABS.find(([tab]) => tab === page)?.[0]
+}
+export const TAB_X = (index: number) => 32 + index * 101
+export const TAB_WIDTH = 98
 /**
  * The Menu page (owner direction 2026-12-22): the mature switch, what is playing now, and the way to the room's
  * 3D models. Shared media, personal music and room objects are run from the flat page.
@@ -173,7 +184,7 @@ export type VaultTabletControls = {
   editSearch(key: MediaSearchKey): void
   searchDraft(): string
 }
-export type TabletAction = MeshTransformAction | DesktopTabletAction | SteamTabletAction | VaultTabletAction | AvatarAction | MediaSearchAction | Exclude<TabletPage, 'gallery-tablet'> | 'snap' | 'tablet-size' | 'haptics' | 'tablet-hand' | 'grip-placement' | MediaTabletAction | LibraryTabletAction | 'art-sorter' | 'gallery' | 'equipment-style' | 'station-style' | SkyTabletAction | FitTabletAction | 'art-refresh' | 'art-previous' | 'art-next' | 'art-select' | 'art-clear' | 'asset-refresh' | 'asset-prev' | 'asset-next' | 'asset-place' | LookId
+export type TabletAction = MeshTransformAction | DesktopTabletAction | SteamTabletAction | VaultTabletAction | AvatarAction | MediaSearchAction | TabletPage | 'snap' | 'tablet-size' | 'haptics' | 'tablet-hand' | 'grip-placement' | MediaTabletAction | LibraryTabletAction | 'art-sorter' | 'gallery' | 'equipment-style' | 'station-style' | SkyTabletAction | FitTabletAction | 'art-refresh' | 'art-previous' | 'art-next' | 'art-select' | 'art-clear' | 'asset-refresh' | 'asset-prev' | 'asset-next' | 'asset-place' | LookId
 
 // Coordinates match the 768 x 512 texture. No actions in blank margins.
 export function tabletActionAt(page: TabletPage, x: number, y: number, video = false, sorterAvailable = false, artworkAvailable = false, assetsAvailable = false, selectedMesh = false): TabletAction | null {
@@ -186,8 +197,8 @@ export function tabletActionAt(page: TabletPage, x: number, y: number, video = f
   if (page === 'desktop') return inside(STEAM_TABLET_ENTRY.x, STEAM_TABLET_ENTRY.y, STEAM_TABLET_ENTRY.width, STEAM_TABLET_ENTRY.height) ? 'steam' : desktopTabletActionAt(x, y)
   if (page === 'steam') return steamTabletActionAt(x, y)
   if (page === 'vault') return vaultTabletActionAt(x, y)
-  // The powers find their own presses (powersTablet.ts).
-  if (page === 'desktop-keys' || page === 'powers') return null
+  // The powers and the places find their own presses (powersTablet.ts, placesTablet.ts).
+  if (page === 'desktop-keys' || page === 'powers' || page === 'places') return null
   const on = (rect: { x: number; y: number; width: number; height: number }) => inside(rect.x, rect.y, rect.width, rect.height)
   if (page === 'library-player') {
     if (on(MENU.mature)) return 'lib-mature'

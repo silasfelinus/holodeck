@@ -25,7 +25,7 @@ export class GuestbookPanel {
       this.dialog.showModal()
       this.open(this.inCity() ? 'superfamous' : 'holodeck')
     })
-    document.querySelector('.header-actions')?.prepend(launch)
+    document.querySelector('.more__list')?.prepend(launch)
     this.dialog.setAttribute('aria-label', 'Hub guestbooks')
     this.dialog.style.cssText = 'max-width:min(32rem, calc(100vw - 2rem));color:inherit;background:#101828'
     this.log.setAttribute('aria-label', 'Guestbook entries')

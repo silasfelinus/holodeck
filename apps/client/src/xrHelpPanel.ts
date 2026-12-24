@@ -10,7 +10,7 @@ import { teleportHand } from './xrFit'
 import { CARD_SECONDS, TimedCard, cardClick } from './timedCard'
 import type { PlaceCard } from './timedCard'
 
-const W = 1024, H = 600
+const W = 1024, H = 640
 export function attachXRHelp(scene: Scene, xr: WebXRDefaultExperience, canvas: HTMLCanvasElement,
     /** The left stick was clicked by itself in the frame just gone. */ clicked: () => boolean,
     status: () => Omit<HelpStatus, 'controllers' | 'teleport'>, place: PlaceCard) {
