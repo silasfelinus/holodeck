@@ -735,6 +735,8 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       context.fillText(view?.subject && view.subject !== 'me' ? 'Dressing ' + view.name + ' · remembered on your account'
         : view?.mode === 'account' ? 'Your Kind Robots look' : view?.mode === 'browser' ? 'Your look · this browser only' : 'Connecting…', 32, 189, 704)
       if (view?.appearance) drawAvatarWardrobe(context as unknown as CanvasRenderingContext2D, view.appearance, 74, 202, 180)
+      const version = wardrobe?.previewState()
+      if (version) button(version.active ? 'Use original model' : version.available ? 'Use Meshy preview' : 'Import GLB in browser', 32, 348, 272, 38, version.active, !version.available)
       button('Next preset', 32, 393, 272, 52, false, !view?.ready)
       ;(['skin', 'hair', 'outfit', 'gloves'] as const).forEach((channel, i) => {
         const x = i % 2 === 0 ? 322 : 536, y = i < 2 ? 212 : 279

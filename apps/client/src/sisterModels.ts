@@ -163,6 +163,7 @@ export class SisterModel {
   private worn = ''
   private built = ''
   private dressing = 0
+  private previewContainer: AssetContainer | null = null
   private clip: Clip = 'idle'
   private awake = true
   /** How much of her attention the nearest person has, 0 to 1. */
@@ -215,8 +216,8 @@ export class SisterModel {
     clips.idle.goToFrame(clips.idle.from + Math.random() * (clips.idle.to - clips.idle.from))
   }
 
-  static async load(scene: Scene, slug: CompanionSlug): Promise<SisterModel | null> {
-    const glb = await sisterFile(slug + '.glb')
+  static async load(scene: Scene, slug: CompanionSlug, preview?: ArrayBuffer): Promise<SisterModel | null> {
+    const glb = preview ?? await sisterFile(slug + '.glb')
     if (!glb) return null
     let container: AssetContainer | null = null
     try {
@@ -229,11 +230,21 @@ export class SisterModel {
       found.addAllToScene()
       const root = new TransformNode('companion-' + slug + '-model', scene)
       top.parent = root
-      return new SisterModel(slug, scene, found, root, { idle, speak, listen }, top, head, materials)
+      const model = new SisterModel(slug, scene, found, root, { idle, speak, listen }, top, head, materials)
+      if (preview) model.previewContainer = found
+      return model
     } catch {
       container?.dispose()
       return null
     }
+  }
+
+  disposePreview() {
+    if (!this.previewContainer) return
+    for (const material of this.materials.values()) material.dispose(false, true)
+    this.previewContainer.dispose()
+    this.previewContainer = null
+    this.root.dispose()
   }
 
   /**

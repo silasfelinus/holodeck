@@ -17,7 +17,9 @@ const ROOM_TO_DANCE: Record<CompanionSlug, number> = { serendipity: -.35, sabrin
 /** Somewhere else to be than the hall: a booth in a music world. `awake` is how far off she still moves. */
 export type Station = { x: number; y: number; z: number; yaw: number; pose: Pose; held: readonly Held[]; much: number; awake: number; /** What her costume has to stay behind: a desk. */ wall?: Wall | null }
 type Stand = { dispose(): void }
-type Figure = { root: TransformNode; look: PlayerAppearance; key: string; plate: Mesh; settled: boolean; model: SisterModel | null; stand: Stand | null; /** The costume she has on; undefined while she changes. */ dressed?: Outfit | null }
+type Figure = { root: TransformNode; look: PlayerAppearance; key: string; plate: Mesh; settled: boolean; model: SisterModel | null; preview?: SisterModel; showPreview?: boolean; stand: Stand | null; /** The costume she has on; undefined while she changes. */ dressed?: Outfit | null }
+
+const shown = (figure: Figure): SisterModel | null => figure.showPreview ? figure.preview ?? figure.model : figure.model
 
 export class CompanionFigures {
   private readonly scene: Scene
@@ -40,23 +42,24 @@ export class CompanionFigures {
       const elapsed = scene.getEngine().getDeltaTime()
       const { troupe } = this
       for (const [slug, figure] of this.figures) {
-        const station = this.stations.get(slug)
+        const model = shown(figure), station = this.stations.get(slug)
         if (station) {
           if (station === 'away') continue
           figure.root.position.set(station.x, station.y, station.z); figure.root.rotation.y = station.yaw
-          figure.model?.dance(station.pose, station.much, station.held)
-          figure.model?.step(elapsed, station.awake)
+          model?.dance(station.pose, station.much, station.held)
+          model?.step(elapsed, station.awake)
           continue
         }
-        if (!figure.model) continue
-        figure.model.dance(troupe?.pose(slug) ?? null, troupe?.dancing ?? 0)
+        if (!model) continue
+        model.dance(troupe?.pose(slug) ?? null, troupe?.dancing ?? 0)
         const x = COMPANION_SPOTS[slug][0] + ROOM_TO_DANCE[slug] * (troupe?.dancing ?? 0)
         if (figure.root.position.x !== x) figure.root.position.x = x
-        figure.model.step(elapsed)
+        model.step(elapsed)
       }
     })
     scene.onAfterAnimationsObservable.add(() => {
-      for (const [slug, { model }] of this.figures) {
+      for (const [slug, figure] of this.figures) {
+        const model = shown(figure)
         if (!model) continue
         model.look()
         const station = this.stations.get(slug)
@@ -105,7 +108,15 @@ export class CompanionFigures {
   /** How high her hips are and how large she is drawn, which a walk has to know. */
   build(slug: CompanionSlug): { leg: number; size: number } { return this.figures.get(slug)?.model?.build() ?? { leg: 1, size: 1 } }
   present(): CompanionSlug[] { return [...this.figures.keys()] }
-  update(list: readonly CompanionAccount[] | null) { this.list = list; this.show() }
+  update(list: readonly CompanionAccount[] | null) {
+    this.list = list
+    for (const [slug, figure] of this.figures) if (figure.preview && !list?.some(sister => sister.slug === slug)) {
+      figure.preview.disposePreview(); delete figure.preview; figure.showPreview = false
+      figure.model?.root.setEnabled(true)
+      this.changed(slug)
+    }
+    this.show()
+  }
   /** Unsaved looks from the wardrobe go on her at once; without one she wears what is saved. */
   tryOn(looks: ReadonlyMap<CompanionSlug, PlayerAppearance>) { this.trying = looks; this.show() }
   private show() {
@@ -140,10 +151,32 @@ export class CompanionFigures {
     }
     this.settled(slug, figure.model ? 'model' : 'procedural')
   }
+  previewing(slug: CompanionSlug) { return this.figures.get(slug)?.showPreview === true }
+  async selectPreview(slug: CompanionSlug, enabled: boolean, data?: ArrayBuffer): Promise<boolean> {
+    const figure = this.figures.get(slug)
+    if (!figure?.model || !this.list?.some(sister => sister.slug === slug)) return false
+    if (data) {
+      const model = await SisterModel.load(this.scene, slug, data)
+      if (!model) return false
+      if (!this.list?.some(sister => sister.slug === slug)) { model.disposePreview(); return false }
+      figure.preview?.disposePreview()
+      figure.preview = model
+      model.root.parent = figure.root
+    }
+    if (enabled && !figure.preview) return false
+    figure.showPreview = enabled
+    figure.model.root.setEnabled(!enabled)
+    figure.preview?.root.setEnabled(enabled)
+    this.direct()
+    this.changed(slug)
+    return true
+  }
+  hasPreview(slug: CompanionSlug) { return !!this.figures.get(slug)?.preview }
+
   private async dress(slug: CompanionSlug, figure: Figure) {
     const outfit = this.costumes.get(slug) ?? null
     if (!await figure.model!.wear(figure.look, outfit)) return
-    figure.dressed = outfit; figure.model!.root.setEnabled(true)
+    figure.dressed = outfit; figure.model!.root.setEnabled(!figure.showPreview)
     this.fitted(slug, figure)
   }
   private fitted(slug: CompanionSlug, figure: Figure) {
@@ -153,7 +186,7 @@ export class CompanionFigures {
   }
   /** Her own model as she stands now, for the wardrobe dialog; null when the fallback figure is standing in. */
   async portrait(slug: CompanionSlug, yaw: number, close: boolean, side: number): Promise<ImageData | null> {
-    const figure = this.figures.get(slug), model = figure?.model
+    const figure = this.figures.get(slug), model = figure && shown(figure)
     if (!figure?.settled || !model) return null
     const scene = this.scene, at = figure.root.getAbsolutePosition(), tall = model.tall()
     const middle = at.add(new Vector3(0, close ? tall - .33 : tall / 2, 0)), span = close ? .8 : tall * 1.08
@@ -185,7 +218,7 @@ export class CompanionFigures {
     } finally { picture.dispose(); camera.dispose() }
   }
   private direct() {
-    for (const [slug, figure] of this.figures) figure.model?.act(this.talking === slug ? 'speak' : this.hearing === slug ? 'listen' : 'idle')
+    for (const [slug, figure] of this.figures) shown(figure)?.act(this.talking === slug ? 'speak' : this.hearing === slug ? 'listen' : 'idle')
   }
   private place(slug: CompanionSlug, look: PlayerAppearance, key: string): Figure {
     const scene = this.scene

@@ -1596,6 +1596,11 @@ export async function start(onFirstFrame: () => void) {
     if (messages.recording && !seen.tablet) messages.putAway()
     messages.tick(seen.messages, seen.tablet)
   }, 500)
+  wardrobe.preview = {
+    has: slug => companionFigures.hasPreview(slug),
+    active: slug => companionFigures.previewing(slug),
+    set: (slug, enabled, bytes) => companionFigures.selectPreview(slug, enabled, bytes),
+  }
   wireAvatarWardrobe(wardrobe, {
     portrait: (...sitting) => companionFigures.portrait(...sitting),
     listen: listener => { figureListeners.push(listener as (slug: string) => void) },

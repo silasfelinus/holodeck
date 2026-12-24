@@ -67,6 +67,13 @@ export async function verifyAvatarWardrobe(browser, origin, joinRoom, ownerAvata
     await a.waitForFunction(() => document.querySelector('#makeup')?.disabled === false)
     assert.equal(await a.locator('#wardrobe-pieces').isVisible(), false)
     assert.equal(await a.locator('#head-eyes').isVisible(), false)
+    // Only the exact, private delivery may enter the companion loader.
+    const importModel = a.getByLabel('Import private Meshy preview GLB')
+    assert.equal(await a.getByRole('button', { name: 'Use Meshy preview' }).isDisabled(), true)
+    await importModel.setInputFiles({ name: 'serendipity.glb', mimeType: 'model/gltf-binary', buffer: Buffer.from('not the authorized GLB') })
+    await a.getByText(/Choose the matching GLB/).waitFor()
+    assert.equal(await a.getByRole('button', { name: 'Use Meshy preview' }).isDisabled(), true)
+
     // All in one go: each press would wait for a slow runner to draw the room again.
     await a.evaluate(() => {
       for (const [id, value] of [['shape-hips', '6'], ['head-hairstyle', 'victoryrolls'], ['makeup', 'neon'], ['extra-freckles', true]]) {

@@ -54,6 +54,36 @@ export function wireAvatarWardrobe(wardrobe: AvatarWardrobe, sitters?: Sitters) 
     load: button<HTMLButtonElement>('load'), save: button<HTMLButtonElement>('save'), cancel: button<HTMLButtonElement>('cancel'),
   }
   const subjects = button('subjects')
+  const versions = document.createElement('div')
+  const switchVersion = document.createElement('button')
+  switchVersion.type = 'button'
+  switchVersion.onclick = () => wardrobe.activate('avatar-preview')
+  const picker = document.createElement('input')
+  picker.type = 'file'; picker.accept = '.glb,model/gltf-binary'
+  picker.setAttribute('aria-label', 'Import private Meshy preview GLB')
+  const notice = document.createElement('p')
+  notice.setAttribute('role', 'status')
+  const help = 'Local Meshy preview: fixed hair and outfit, no lip-sync.'
+  notice.textContent = help
+  versions.append(picker, switchVersion, notice)
+  subjects.after(versions)
+  picker.onchange = async () => {
+    const version = wardrobe.previewState(), file = picker.files?.[0]
+    picker.value = ''
+    if (!version || !file) return
+    const asset = version.slug === 'sabrina'
+      ? [7090940, 'c665be72517d11f2f0cbaf7ed3a1c6abdbe892eb6677da42d3ccf3af011a42bd'] as const
+      : [6639460, 'cbb81d97390746859418ebd64955fe4fa6cc663dd5dc444455bab5c6c78c90fe'] as const
+    try {
+      if (file.size !== asset[0]) throw Error()
+      const bytes = await file.arrayBuffer()
+      const hash = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)),
+        byte => byte.toString(16).padStart(2, '0')).join('')
+      if (wardrobe.previewState()?.slug !== version.slug) return
+      if (hash !== asset[1] || !await wardrobe.selectPreview(true, bytes)) throw Error()
+      notice.textContent = help
+    } catch { notice.textContent = 'Choose the matching GLB from the private sister preview ZIP. The current model is unchanged.' }
+  }
   const pieces = button('pieces')
   const pieceButtons = (Object.keys(STARTER_COSTUME) as StarterSlot[]).map(slot => {
     const tile = document.createElement('button'); tile.type = 'button'
@@ -158,6 +188,11 @@ export function wireAvatarWardrobe(wardrobe: AvatarWardrobe, sitters?: Sitters) 
     buildSubjects()
     buildPresets()
     const view = wardrobe.current()
+    const version = wardrobe.previewState()
+    versions.hidden = !version
+    switchVersion.disabled = !version?.available
+    switchVersion.textContent = version?.active ? 'Use original model' : 'Use Meshy preview'
+    switchVersion.setAttribute('aria-pressed', String(!!version?.active))
     // A sister's own model has her own clothes, face and skin; hair, body and makeup change.
     const sister = view.subject !== 'me', now = wardrobe.makeover()
     pieces.hidden = skinLabel.hidden = sister
