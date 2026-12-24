@@ -20,13 +20,17 @@ import type { Palette } from '../../../packages/resonance/color.ts'
 import type { EffectRack } from '../../../packages/resonance/effects.ts'
 import { paceOf, paletteFor } from '../../../packages/resonance/profiles.ts'
 import type { EffectSettings } from '../../../packages/resonance/profiles.ts'
+import { SHELL } from './abyssConsole'
 import { AbyssGate } from './abyssGate'
 import { RECIPES, fetchPieces } from './abyssModels'
 import type { Standing } from './abyssModels'
 import { AbyssPaint } from './abyssShaders'
 import { AbyssSound } from './abyssSound'
 import { ABYSS_SPACE } from './spaceLayout'
+import type { DeskKnob, MusicDesk } from './musicDesk'
 import { nearFirst } from './superfamousCity'
+import { WorldPlayer } from './worldPlayer'
+import type { Pictures } from './worldPlayer'
 
 /** How high the page's eyes are, standing and sat down. */
 const STANDS = 1.65, SITS = 1.12
@@ -51,7 +55,7 @@ export class AbyssalSymphony {
   readonly gate: AbyssGate
   private readonly scene: Scene
   private readonly canvas: HTMLCanvasElement
-  private readonly host: { haptic(side: Side, strength: number): void; /** The music player's own page. */ player(): void; /** Puts them down here, eyes and what they look at; `floor` is what they stand or sit on. */ put(eyes: Vec3, look: Vec3, floor: number): void }
+  private readonly host: { haptic(side: Side, strength: number): void; /** The one music player, which the seashell console works. */ music: { desk: MusicDesk; pictures: Pictures }; /** Puts them down here, eyes and what they look at; `floor` is what they stand or sit on. */ put(eyes: Vec3, look: Vec3, floor: number): void }
   private readonly home = new Vector3(...ABYSS_SPACE.origin)
   private paint!: AbyssPaint
   private work: Generator<void> | null = null
@@ -72,6 +76,9 @@ export class AbyssalSymphony {
   private school: Mesh | null = null
   private big: { mesh: Mesh; rounds: typeof MANTAS; matrices: Float32Array }[] = []
   private aimed: Target | null = null
+  /** The music player in the seashell console: its crystals, the cover and the sheet of light over it. */
+  readonly player: WorldPlayer
+  private readonly knobs = { running: false, down: undefined as DeskKnob | undefined }
   private clam = 0; private clamOpen = false
   private swing = { angle: 0, speed: 0 }
   private lantern: { at: Vector3; taken: boolean } | null = null
@@ -93,6 +100,7 @@ export class AbyssalSymphony {
     data.positions = positions; data.indices = indices
     this.floor = new Mesh('walkable-floor-abyssal', scene); data.applyToMesh(this.floor); this.floor.parent = this.root; this.floor.visibility = 0
     this.gate = new AbyssGate(scene, 1, GATE, this.root)
+    this.player = new WorldPlayer(scene, host.music.desk, host.music.pictures, SHELL, 'shell', () => ({ beat: (_now, running, down) => { this.knobs.running = running; this.knobs.down = down }, dispose() {} }))
     this.root.setEnabled(false)
     canvas.dataset.abyssal = 'ready'
   }
@@ -287,9 +295,10 @@ export class AbyssalSymphony {
   /** Each tube of the singing coral: its foot, and how tall it is. */
   private tubes(): [number, number, number, number, number][] { const { at, yaw } = PIECES.find(p => p.id === 'chimes')!, s = Math.sin(yaw), c = Math.cos(yaw); return chimes().map(t => [at[0] + t.at[0] * c + t.at[2] * s, at[1] + t.at[1], at[2] - t.at[0] * s + t.at[2] * c, t.tall, t.note]) }
   /** Lights up what is pointed at; null when nothing points. */
-  aim(ray: Ray | null) { this.aimed = ray ? this.find(ray) : null; return !!this.aimed }
+  aim(ray: Ray | null) { const atPlayer = this.player.aim(ray); this.aimed = ray && !atPlayer ? this.find(ray) : null; return atPlayer || !!this.aimed }
   /** A click, or a trigger. True when something answered. */
   press(ray: Ray, side: Side | null = null): boolean {
+    if (this.player.press(ray)) { if (side) this.host.haptic(side, 0.35); return true }
     const target = this.find(ray)
     if (!target) return false
     if (target.what === 'seat') this.settle(target.id); else this.answer(target.id, target.tube)
@@ -303,12 +312,13 @@ export class AbyssalSymphony {
     const { at, look } = seat, eyes: Vec3 = [at[0], at[1] + (this.worn ? STANDS : SITS), at[2]]
     this.arrived(); if (!this.worn) { this.seated = at; this.tall = SITS }
     this.host.put(this.point(eyes), this.point(look), this.home.y + at[1])
+    if (id === 'steps') this.player.raise()
     this.canvas.dataset.abyssalSeat = id
   }
   private answer(id: PieceId, tube?: number) {
     const piece = this.pieces.get(id)!, spot = PIECES.find(p => p.id === id)!.at, over: Vec3 = [spot[0], spot[1] + 1, spot[2]]
     piece.lit = 1; this.canvas.dataset.abyssalPiece = id + ':' + (Number(this.canvas.dataset.abyssalPiece?.split(':')[1] ?? 0) + 1)
-    if (id === 'console') this.host.player()
+    if (id === 'console') this.player.raise()
     else if (id === 'chimes') { const [x, y, z, , note] = this.tubes()[tube ?? 0]!; this.struck[note] = 1; this.sound.chime(note, [x, y + 1, z]) }
     else if (id === 'bell') { this.swing.speed += 1.5 * (this.swing.speed < 0 ? -1 : 1); this.struck[2] = 1; this.sound.bell(over) }
     else if (id === 'conch') { this.struck[9] = 1; this.sound.conch(over) }
@@ -316,8 +326,9 @@ export class AbyssalSymphony {
     else { const l = this.lantern!; l.taken = !l.taken; this.sound.lantern([l.at.x, l.at.y, l.at.z], l.taken) }
   }
   /** Hands in the water: whatever a fingertip comes to answers once, until it has gone again. */
-  touch(tips: readonly { side: Side; at: Vector3 }[]) {
+  touch(tips: readonly { side: Side; at: Vector3; closed?: boolean }[]) {
     if (!this.built || !this.inside) return
+    for (const side of this.player.touch(tips)) this.host.haptic(side, 0.35)
     for (const { side, at } of tips) {
       const [x, y, z] = this.local(at); let on = '', tube = 0
       this.tubes().forEach(([a, b, c, tall], i) => { if (Math.hypot(x - a, z - c) < 0.15 && y > b && y < b + tall + 0.08) { on = 'chimes' + i; tube = i } })
@@ -346,6 +357,8 @@ export class AbyssalSymphony {
       this.inside = inside; this.root.setEnabled(inside); this.scene.setRenderingOrder(0, inside ? nearFirst : null)
       this.canvas.dataset.abyssalInside = String(inside)
       if (inside) this.arrived(); else if (this.lantern) this.lantern.taken = false
+      const { at, yaw } = PIECES.find(p => p.id === 'console')!
+      if (inside) this.player.stand(new Vector3(...this.point(at)), Quaternion.RotationAxis(Vector3.Up(), yaw + Math.PI)); else this.player.away()
     }
     const here: Vec3 = eyes ? this.local(eyes) : [0, 0, 0]
     this.sound.update(inside ? 1 : 0, this.heard.music, here, look ? [look.x, look.y, look.z] : undefined)
@@ -365,10 +378,19 @@ export class AbyssalSymphony {
     const pillars: number[] = [], corals: number[] = []
     for (let n = 0; n < 12; n++) { this.struck[n]! *= Math.exp(-dt / 1.1); pillars.push(Math.min(1.4, heard.chroma[n]! ** 2 * heard.pillars + this.struck[n]!)); corals.push(Math.min(1.2, heard.harmony[n]! ** 2 * heard.corals + this.struck[n]! * 0.5)) }
     paint.stone.setFloats('notes', pillars); paint.mote.setFloats('notes', pillars); paint.living.setFloats('notes', corals)
+    this.player.update(eyes, performance.now()); this.saying(performance.now(), immersive)
     this.swim(now, dt); this.work_(here, look, dt, pillars)
     this.gate.update(now, here)
     this.canvas.dataset.abyssalAt = here.map(v => v.toFixed(1)).join(','); this.canvas.dataset.abyssalStanding = String(this.swimmer.standing)
     if (this.level >= 0 && Math.floor(now) % 3 === 0) this.canvas.dataset.abyssalBroken = paint.broken()
+  }
+  private said = 0
+  /** For the browser smoke and support: whether the console's sheet of light is open, what runs, and where its keys fall on the page. */
+  private saying(now: number, immersive: boolean) {
+    if (now - this.said < 250) return
+    this.said = now
+    const keys = immersive ? {} : this.player.points(this.canvas), { available, running } = this.host.music.desk.now()
+    this.canvas.dataset.abyssalPlayer = JSON.stringify({ open: Object.keys(immersive ? this.player.places() : keys).length > 0, available, running, view: this.host.music.desk.view?.shelf ?? null, keys })
   }
   private swim(now: number, dt: number) {
     const { heard } = this, m = new Matrix(), q = new Quaternion(), size = new Vector3(), at = new Vector3()
@@ -408,6 +430,8 @@ export class AbyssalSymphony {
     const lamp = { x: node.position.x, y: node.position.y, z: node.position.z, w: 0.95 + 0.08 * Math.sin(now * 2.3) + this.pieces.get('lantern')!.lit * 0.6 } as never
     for (const m of [paint.stone, paint.living, ...this.lone()]) m.setVector4('lamp', lamp)
   }
+  /** The console's crystals: brighter while one is pressed, the middle one while music runs, and the ring round the cover with the beat. */
+  private lit(slot: number) { const { running, down } = this.knobs, does = (['previous', 'toggle', 'next'] as const)[slot]; return does ? (down === does ? 0.8 : 0) + (does === 'toggle' && running ? 0.25 : 0) : slot === 3 && running ? 0.15 + this.heard.beat * 0.4 : 0 }
   /** The model or the plain shape, by how near somebody is; and what of the model glows. */
   private model(p: Stood, here: Vec3, notes: readonly number[]) {
     if (!p.model) return
@@ -415,7 +439,7 @@ export class AbyssalSymphony {
     if (still.isEnabled(false) !== near) { still.setEnabled(near); for (const mesh of p.plain) mesh.setEnabled(!near) }
     if (!near) return
     paint.setFloat('open', p.glow)
-    paint.setFloats('lits', rest.map((r, i) => r * (0.88 + 0.12 * Math.sin(this.seconds * 0.7 + i * 1.7)) + (own[i]! >= 0 ? (notes[own[i]!] ?? 0) * 0.55 : 0) + (r > 0 && p.id !== 'chimes' ? p.lit * 0.35 : 0) + (p.id === 'clam' ? this.clam * 0.3 : 0)))
+    paint.setFloats('lits', rest.map((r, i) => r * (0.88 + 0.12 * Math.sin(this.seconds * 0.7 + i * 1.7)) + (own[i]! >= 0 ? (notes[own[i]!] ?? 0) * 0.55 : 0) + (r > 0 && p.id !== 'chimes' ? p.lit * 0.35 : 0) + (p.id === 'clam' ? this.clam * 0.3 : 0) + (p.id === 'console' ? this.lit(i) : 0)))
   }
-  dispose() { this.gone = true; for (const p of this.pieces.values()) p.model?.picture.dispose(); this.sound.dispose(); this.gate.dispose(); if (this.paint) this.paint.dispose(); this.root.dispose() }
+  dispose() { this.gone = true; this.player.dispose(); for (const p of this.pieces.values()) p.model?.picture.dispose(); this.sound.dispose(); this.gate.dispose(); if (this.paint) this.paint.dispose(); this.root.dispose() }
 }
