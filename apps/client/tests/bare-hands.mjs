@@ -32,6 +32,18 @@ export async function useBareHands(page) {
   }
   assert.ok(await pulled('left', 0, 0) < 0.01, 'a pinch that stays where it is goes nowhere')
   assert.ok(await pulled('left', 0, 0.15) > 0.2, 'a pinch pushed ahead walks')
+  // The other hand, tilted at the floor: pushed ahead it aims, and letting go jumps there.
+  const jumped = await standing()
+  await page.evaluate(async () => {
+    const { right } = window.__holodeckTestDevice.hands, tilt = [-0.3, 0, 0, 0.954]
+    window.__hand('right', 0.2, -0.3, 0.35, tilt); await window.__frames(4)
+    right.updatePinchValue(1); await window.__frames(4)
+    window.__hand('right', 0.2, -0.3, 0.5, tilt); await window.__frames(12)
+    right.updatePinchValue(0); await window.__frames(8)
+    window.__hand('right', 0.2, -0.3, 0.35)
+  })
+  const landed = await standing()
+  assert.ok(Math.hypot(landed[0] - jumped[0], landed[1] - jumped[1]) > 0.3, 'a pinch of the other hand pushed ahead and let go teleports')
   // A closed hand is a grip, told once as it closes and once as it opens.
   await page.evaluate(async () => { const hand = window.__holodeckTestDevice.hands.right; hand.poseId = 'fist'; await window.__frames(4); hand.poseId = 'default'; await window.__frames(4) })
   assert.deepEqual(await page.evaluate(() => window.__fists), ['squeezestart right', 'squeezeend right'])
@@ -55,5 +67,5 @@ export async function useBareHands(page) {
   await page.evaluate(() => { window.__holodeckTestDevice.hands.left.setPin(null); window.__holodeckTestDevice.primaryInputMode = 'controller' })
   await becomes('xrHands', '2')
   await becomes('bareHands', 'none')
-  console.log('PASS emulated Quest 3 puts its controllers down: bare hands walk by a pull, close as a grip, and open and put away the tablet by the wrist')
+  console.log('PASS emulated Quest 3 puts its controllers down: bare hands walk by a pull, teleport, close as a grip, and open and put away the tablet by the wrist')
 }
