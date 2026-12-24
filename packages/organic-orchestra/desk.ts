@@ -36,7 +36,7 @@ export class WebDesk implements Desk {
     this.ctx = ctx; this.rate = options.rate ?? 32000; this.head = !!options.head; this.seats = new Seats(options.voices ?? 32)
     this.bus = ctx.createGain(); this.music = ctx.createGain(); this.sounds = ctx.createGain(); this.comp = ctx.createDynamicsCompressor(); this.stopper = ctx.createDynamicsCompressor(); this.trim = ctx.createGain()
     // A browser's compressor turns everything up again by itself, and more than anybody asked.
-    this.trim.gain.value = 0.6
+    this.trim.gain.value = 0.48
     const set = (n: DynamicsCompressorNode, t: number, r: number, k: number, a: number, e: number) => { n.threshold.value = t; n.ratio.value = r; n.knee.value = k; n.attack.value = a; n.release.value = e }; set(this.comp, -20, 2.5, 12, 0.012, 0.18); set(this.stopper, -4, 20, 0, 0.001, 0.08)
     this.music.connect(this.bus); this.sounds.connect(this.bus); this.bus.connect(this.comp).connect(this.stopper).connect(this.trim).connect(options.to ?? ctx.destination)
     for (const b of BUSES) { this.buses[b] = ctx.createGain(); this.buses[b].connect(b === 'score' ? this.music : this.sounds) }

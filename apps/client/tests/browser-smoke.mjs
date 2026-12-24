@@ -2726,8 +2726,9 @@ try {
   await quest3Click('#go-back')
   await quest3Page.waitForFunction(() => document.querySelector('#world')?.dataset.zone === 'hub', undefined, { timeout: 10000 })
   await quest3Height(eyes)
-  // The ward is left by its gate, facing the core. The hunt after it comes out at the spawn, facing ahead, which is where the walking starts.
+  // The ward is left by its gate, turned to the core. The list of places turns them back to the front of the hall, which is how the walking starts.
   await wearTheGloves(quest3Page, quest3Click)
+  await goTo(quest3Page, 'hall')
   await quest3Height(eyes)
   // A headset that tells no boundary is asked for its floor before the first hunt, and set down in the middle of it.
   await goTo(quest3Page, 'finders-keepers')
