@@ -1548,6 +1548,8 @@ try {
   console.log('PASS a comic opens from its cover, stands in front of the reader and turns page by page')
   // Its last page was reached, so it is marked as read, by the room service and not this browser alone.
   await xrPage.locator('#media-browser-open').click()
+  // Its series has no other issue, so it is off Reading now; the shelf shows the mark.
+  await xrPage.locator('.media-browser__tab', { hasText: 'Comics' }).click()
   await xrPage.locator('.media-tile--comic .media-tile__read').waitFor()
   // The mark shows as soon as the page is turned; the room service writes it down a moment later.
   let comicPlaces, keepsRead = false
