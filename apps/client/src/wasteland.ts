@@ -440,6 +440,14 @@ export class Wasteland {
   }
   /** A click on the page: a shot where there are guns, and a board where there is one. */
   press(ray: Ray) { return this.click(ray) || this.pickRay(ray) }
+  /** The ground a tap on the page's picture is at, in the world's metres: near enough, first on the way, and with room to stand. */
+  groundAt(ray: Ray): Vec3 | null {
+    if (!this.built || this.armed) return null
+    const walls = this.walls ??= new Solids(this.plan.solids), from = this.local(ray.origin), { x, y, z } = ray.direction, hit = walls.trace(from, [from[0] + x * 40, from[1] + y * 40, from[2] + z * 40])
+    if (!hit || hit.solid || !walls.free([hit.point[0], 1, hit.point[2]], 0.45)) return null
+    return this.point([hit.point[0], 0, hit.point[2]])
+  }
+  private walls?: Solids
   /** Goes where the board under the ray points. */
   pickRay(ray: Ray): boolean {
     const hit = this.aimsAt(ray), board = hit && postBoards()[Math.floor(hit.faceId / 2)]

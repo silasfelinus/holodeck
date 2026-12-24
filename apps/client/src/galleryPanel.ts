@@ -522,8 +522,8 @@ export function createGalleryPanel(root: HTMLElement, room: GalleryRoom, media: 
       if (!drawer.open) drawer.open = true
       fill()
       say(screenLabel(id))
-      // Inside the drawer only: the page itself must not scroll away from the gallery.
-      drawer.scrollTop = Math.max(0, one.offsetTop - 8)
+      // Once the panel has taken its place beside the picture; the page itself never scrolls.
+      setTimeout(() => one.scrollIntoView({ block: 'start' }))
     },
     /** The private room was joined or left: catalog access changed. */
     accessChanged() { if ((root as HTMLDetailsElement).open) { void loadLibraries(); void room.refreshSaved(); fill() } },

@@ -1,4 +1,7 @@
 import { WalkingCamera } from './walkingCamera'
+import { blink, floorUnder, lookByTouch } from './flatCamera'
+import { createPlacesPanel } from './placesPanel'
+import { createSidePanels } from './sidePanels'
 import { GuestbookTablet } from './guestbookTablet'
 import { GuestbookPanel } from './guestbookPanel'
 import { LoadAssetContainerAsync } from '@babylonjs/core/Loading/sceneLoader'
@@ -105,6 +108,7 @@ import { HuntDoor } from './huntDoor'
 import type { HuntHand } from './huntRoom'
 import { ManholeRide } from './manholeRide'
 import { HOUSE, cityRound, comesIn, houseLocal, housePoint } from '../../../packages/superfamous/townHouse.ts'
+import { placeOf } from '../../../packages/superfamous/town.ts'
 import type { TownPlace } from '../../../packages/superfamous/town.ts'
 import { CityPictures } from './cityPictures'
 import { CitySet } from './citySet'
@@ -118,7 +122,7 @@ import type { BandTip } from './bandRoom'
 import { TrackedHands } from './trackedHands'
 import { HUB_CLICK_REACH, HUB_PREVIEW_ROUTES, hubDoorNotice } from './launchHubLayout'
 import { HUB_SPAWN, HUB_WALK_IN, hubGateReturn } from './launchHubLayout'
-import { CITY_SPACE, COUCH_DOOR, cityPoint, couchPoint, HUB_LAMP_SPOT, HUB_THRONE_SPOT, HUNT_SPACE, MEDIA_ENTRY_POSE, MEDIA_MODEL_SPOT, ROOM_ENTRY, SLIME_STAGE, WIZ_RETURN, WIZ_SPACE, couchEntry, couchExit, spaceZone } from './spaceLayout'
+import { CITY_SPACE, COUCH_DOOR, cityPoint, couchPoint, HUB_LAMP_SPOT, HUB_THRONE_SPOT, HUNT_SPACE, MEDIA_ENTRY_POSE, MEDIA_MODEL_SPOT, ROOM_ENTRY, SLIME_STAGE, WIZ_RETURN, WIZ_SPACE, couchEntry, couchExit, slimeCityPoint, spaceZone } from './spaceLayout'
 import { COUCH_ENTRY_DEPTH, SpaceCouchRoom } from './spaceCouchRoom'
 import { paintCouchTv } from './spaceCouchScreens'
 import { TV } from '../../../packages/space-couch/room.ts'
@@ -180,6 +184,7 @@ export async function start(onFirstFrame: () => void) {
   camera.keysLeft.push(65)
   camera.keysRight.push(68)
   camera.attachControl(canvas, true)
+  lookByTouch(camera, canvas, speed => { heldMove = speed })
   scene.activeCamera = camera
 
   const ambient = new HemisphericLight('ambient', new Vector3(0, 1, 0), scene)
@@ -735,8 +740,7 @@ export async function start(onFirstFrame: () => void) {
   const theatrePictures = new TheatrePictures(() => sharedMedia.catalogAccess())
   bandRoom.picture = name => theatrePictures.get(name)
   const guestMedia = new GuestMedia(() => {
-    const drawer = document.querySelector<HTMLDetailsElement>('details.connection')
-    if (drawer) { drawer.open = true; drawer.querySelector('summary')?.focus() }
+    element<HTMLInputElement>('kr-username').focus()
   })
   // Private 3D playback opens inside the Media Room, right of its entrance.
   mediaBrowser.setModelViewer(new ModelViewer(scene, new Vector3(...MEDIA_MODEL_SPOT)))
@@ -860,8 +864,6 @@ export async function start(onFirstFrame: () => void) {
   }
   const galleryPanel = createGalleryPanel(element('gallery-panel'), galleryRoom, galleryMedia, () => goGallery(), leaveGallery)
   const galleryTablet = new GalleryTablet(galleryRoom, galleryMedia, { go: () => goGallery(), leave: leaveGallery })
-  const galleryEnter = element<HTMLButtonElement>('gallery-enter')
-  galleryEnter.addEventListener('click', () => { if (zone === 'infinite-gallery') leaveGallery(); else goGallery(); canvas.focus() })
   // The city (t-053), Slime City since 2026-12-23: its own space, through its gate in the hall or from the dock.
   let cityHaptic: (side: 'left' | 'right', strength: number) => void = () => {}
   const citySet = new CitySet()
@@ -922,8 +924,6 @@ export async function start(onFirstFrame: () => void) {
   // Down there the match says where the eyes are: whatever the camera's own keys and mouse did is put back.
   camera.onAfterCheckInputsObservable.add(() => { if (zone === 'wizbattle' && !immersive && scene.activeCamera === camera && camera.position.z > WIZ_SPACE.south) { stopWalking(); wiz.holdEyes(camera) } })
   function leaveCity() { standAt(CITY_GATE.position, CITY_GATE.target) }
-  const cityEnter = element<HTMLButtonElement>('city-enter')
-  cityEnter.addEventListener('click', () => { if (zone === 'superfamous') leaveCity(); else goCity(); canvas.focus() })
   // Finders Keepers: a field of its own, through the haystack at Slime City Farm or from the dock.
   let huntHaptic: (side: 'left' | 'right', strength: number) => void = () => {}
   const hunt = new FindersKeepers(scene, canvas, HUNT_SPACE.origin, { leave: () => leaveHunt(), haptic: (side, strength) => huntHaptic(side, strength), store: storage() ?? null })
@@ -949,8 +949,6 @@ export async function start(onFirstFrame: () => void) {
   const throughHay = (quick = false) => goHunt({ position: cityPoint([farm.feet[0], 1.65, farm.feet[2]]), target: cityPoint(farm.look) }, quick)
   /** True when a ray from here means the way in, and not the city's own business. */
   const pressHay = (ray: Ray) => { const what = zone === 'superfamous' && !city.away ? huntDoor.aim(ray) : null; if (what) throughHay(what === 'start'); return !!what }
-  const huntEnter = element<HTMLButtonElement>('hunt-enter')
-  huntEnter.addEventListener('click', () => { if (zone === 'finders-keepers') leaveHunt(); else goHunt(); canvas.focus() })
   camera.onAfterCheckInputsObservable.add(() => { if (!immersive && scene.activeCamera === camera && !cubeArena.active && zone === 'finders-keepers' && camera.position.z < HUNT_SPACE.north) hunt.keepIn(camera.position) })
   // On the page the camera's own small step becomes flight: the arrow and letter keys, plus these.
   const cityKeys = new Set<string>(), cityBefore = Vector3.Zero(), AHEAD_ON_PAGE = Vector3.Forward()
@@ -984,6 +982,52 @@ export async function start(onFirstFrame: () => void) {
       city.desktop(camera.position, cityBefore, camera.getDirection(AHEAD_ON_PAGE), { up: cityKeys.has('Space') || cityKeys.has('KeyE'), down: cityKeys.has('KeyC') || cityKeys.has('KeyQ'), fast: cityKeys.has('ShiftLeft') || cityKeys.has('ShiftRight'), line: cityKeys.has('KeyF') || cityLine }, engine.getDeltaTime() / 1000)
     cityBefore.copyFrom(camera.position)
   })
+  // The page's Places list and its tap on the ground: for a screen without a headset (owner direction 2026-12-23).
+  const sidePanels = createSidePanels()
+  /** The city's own place to go on to, once it stands. */
+  let wanted: string | null = null
+  function goPlace(id: string) {
+    if (cubeArena.active || ladder.riding) return
+    const place = placeOf(id), from = zone, byStreet = !!cityDoor
+    wanted = null; cityDoor = null
+    if (!immersive) blink(canvas)
+    if (id === 'city') goCity()
+    else if (id === 'hall') { if (from === 'superfamous') leaveCity(); else if (from === 'infinite-gallery' && !galleryFromCity && !byStreet) leaveGallery(); else standAt(HUB_SPAWN.position, HUB_SPAWN.target) }
+    else if (id === 'finders-keepers') goHunt()
+    else if (id === 'slime-city') { slimeRoom.prepare(); standAt(slimeCityPoint([0, 1.65, 1.2]), slimeCityPoint([0, 1.5, 6])) }
+    else if (id === 'space-couch') standAt(couchPoint([0, 1.65, COUCH_ENTRY_DEPTH]), couchPoint([0, 1.4, COUCH_ENTRY_DEPTH + 4]))
+    else if (id === 'zuzu-wasteland') goWasteland()
+    else if (place?.door.kind === 'room') enterRoom(place)
+    else if (place) { if (from !== 'superfamous') goCity(); wanted = id }
+    canvas.dataset.wentTo = id
+    sidePanels.makeWay()
+    canvas.focus({ preventScroll: true })
+  }
+  const placesPanel = createPlacesPanel(goPlace)
+  const goBack = element<HTMLButtonElement>('go-back')
+  goBack.addEventListener('click', () => { if (zone === 'finders-keepers') leaveHunt(); else if (zone === 'infinite-gallery') leaveGallery(); if (!immersive) blink(canvas); canvas.focus() })
+  const TAP_KEY = 'holodeck-tap-to-go', tapButton = element<HTMLButtonElement>('tap-to-go')
+  let tapToGo = storage()?.getItem(TAP_KEY) !== 'off'
+  const showTap = () => { tapButton.setAttribute('aria-pressed', String(tapToGo)); tapButton.textContent = 'Tap to go: ' + (tapToGo ? 'on' : 'off') }
+  showTap()
+  tapButton.addEventListener('click', () => {
+    tapToGo = !tapToGo; showTap()
+    try { storage()?.setItem(TAP_KEY, tapToGo ? 'on' : 'off') } catch { /* a private window keeps it for the visit */ }
+  })
+  /** A tap that nothing else answered: if it is at the ground, they go there, still looking the same way. */
+  function tapGround(): boolean {
+    if (immersive || !tapToGo || cubeArena.active || selectedId || scene.activeCamera !== camera) return false
+    const ray = scene.createPickingRay(scene.pointerX, scene.pointerY, null, camera)
+    if (zone === 'space-couch' ? spaceCouch.seated : zone === 'infinite-gallery' ? galleryRoom.movement !== 'walk' : zone === 'wizbattle' || zone === 'finders-keepers' || zone === 'superfamous') return false
+    const to = zone === 'wasteland' ? wasteland.groundAt(ray) : floorUnder(scene, ray, floors)
+    if (!to) return false
+    stopWalking()
+    camera.position.set(to[0], zone === 'wasteland' ? to[1] + 1.65 : camera.position.y, to[2])
+    cityBefore.copyFrom(camera.position)
+    wentByTap()
+    return true
+  }
+  function wentByTap() { blink(canvas); canvas.dataset.tapsGone = String(Number(canvas.dataset.tapsGone ?? 0) + 1) }
   const posterWall = new PosterWall(scene, canvas, mediaBrowser)
   const comicStand = new ComicStand(scene, canvas, action => mediaBrowser.comicActivate(action))
   const comicEyes = () => {
@@ -1200,6 +1244,8 @@ export async function start(onFirstFrame: () => void) {
       disconnected: sharedMode ? 'Disconnected · join again' : 'Local scene · not connected',
     }
     status.textContent = labels[state]
+    // Signing in takes a line of the page only until somebody is in.
+    element('connection').hidden = state === 'connected'
     leave.disabled = !sharedMode
     if (state !== 'connected') {
       cubeAuthorized = false
@@ -1243,12 +1289,12 @@ export async function start(onFirstFrame: () => void) {
   toolkit.connectWardrobe(wardrobe)
   const dressingMirror = createHubWardrobeMirror(scene, wardrobe)
   const flatTablet = element<HTMLButtonElement>('flat-tablet-toggle')
-  const consoleRoot = flatTablet.closest('.console')!
+  const consoleRoot = flatTablet.closest<HTMLElement>('.console')!
   flatTablet.disabled = false
   flatTablet.addEventListener('click', () => {
     const hidden = consoleRoot.classList.toggle('flat-tablet-hidden')
     flatTablet.setAttribute('aria-expanded', String(!hidden))
-    flatTablet.textContent = hidden ? 'Show tablet' : 'Hide tablet'
+    flatTablet.textContent = hidden ? 'Show controls' : 'Full view'
     galleryRoom.tuckBoard(hidden)
   })
   wardrobe.open() // Load the saved palette, without opening a dialog or writing it back.
@@ -1372,6 +1418,8 @@ export async function start(onFirstFrame: () => void) {
     heading.textContent = active ? 'Cube World · Cubic Broadcasting Network' : current?.name ?? (sharedMode ? 'Private room' : 'Slime City')
   }, connection.sprintTransport())
   let xrAvailable = false
+  // The flat practice game: from the More menu in, and by its own button in the dock out.
+  element<HTMLButtonElement>('cube-practice').addEventListener('click', () => element<HTMLButtonElement>('cube-enter').click())
   // Stone and ice work for as long as the page's button is held.
   scene.onPointerObservable.add(info => {
     const second = (info.event as PointerEvent).button === 2
@@ -1384,12 +1432,12 @@ export async function start(onFirstFrame: () => void) {
     if (immersive || cubeArena.active || zone !== 'superfamous' || (info.event as PointerEvent).button !== 0) return
     const hit = scene.pick(scene.pointerX, scene.pointerY)
     if (pressHay(scene.createPickingRay(scene.pointerX, scene.pointerY, null, scene.activeCamera))) return
-    if (!games.owns(hit?.pickedMesh)) city.pick(hit, scene.createPickingRay(scene.pointerX, scene.pointerY, null, scene.activeCamera))
+    if (!games.owns(hit?.pickedMesh) && city.pick(hit, scene.createPickingRay(scene.pointerX, scene.pointerY, null, scene.activeCamera), tapToGo) === 'gone') wentByTap()
   }, PointerEventTypes.POINTERTAP)
   scene.onPointerObservable.add(info => {
     if (!immersive && !cubeArena.active && zone === 'finders-keepers' && (info.event as PointerEvent).button === 0) hunt.tap(scene.createPickingRay(scene.pointerX, scene.pointerY, null, scene.activeCamera))
     if (immersive || cubeArena.active || zone !== 'wasteland' || (info.event as PointerEvent).button !== 0) return
-    if (!games.owns(scene.pick(scene.pointerX, scene.pointerY)?.pickedMesh)) wasteland.press(scene.createPickingRay(scene.pointerX, scene.pointerY, null, scene.activeCamera))
+    if (!games.owns(scene.pick(scene.pointerX, scene.pointerY)?.pickedMesh) && !wasteland.press(scene.createPickingRay(scene.pointerX, scene.pointerY, null, scene.activeCamera))) tapGround()
   }, PointerEventTypes.POINTERTAP)
   // The wheel scrolls the poster wall under the mouse.
   scene.onPointerObservable.add(info => {
@@ -1413,7 +1461,7 @@ export async function start(onFirstFrame: () => void) {
     if (zone === 'superfamous' || zone === 'finders-keepers') return
     // In the headset the trigger press already played it; the click that follows is swallowed.
     if (zone === 'band-stage' && (immersive ? bandRoom.claims(info.pickInfo) : bandRoom.pick(info.pickInfo))) return
-    if (!immersive) handlePlacementPick(info.pickInfo)
+    if (!immersive && zone !== 'wasteland' && !tapGround()) handlePlacementPick(info.pickInfo)
   }, PointerEventTypes.POINTERPICK)
   function joinRoom(service: string, roomId: string, bearer: string) {
     if (cubeArena.active) return
@@ -1473,7 +1521,6 @@ export async function start(onFirstFrame: () => void) {
   function showSignedIn(signedIn: boolean) {
     username.hidden = password.hidden = loginSubmit.hidden = signedIn
     element<HTMLButtonElement>('kr-google').hidden = signedIn
-    for (const label of loginForm.querySelectorAll('label')) label.hidden = signedIn
     signOut.hidden = !signedIn
   }
   // One path for every way in: list this account's rooms, join the remembered
@@ -1577,6 +1624,7 @@ export async function start(onFirstFrame: () => void) {
     sharedMode = false
     connection.disconnect()
     cubeArena.updateAvailability()
+    signInStatus.textContent = 'You left the room.'
   })
   comfort.addEventListener('change', () => {
     camera.speed = comfort.value === 'gentle' ? 0.12 : 0.22
@@ -1781,12 +1829,11 @@ export async function start(onFirstFrame: () => void) {
     hunt.wear(immersive)
     hunt.update(zone === 'finders-keepers' && !cubeArena.active, here, scene.activeCamera?.getForwardRay(1).direction, engine.getDeltaTime() / 1000, !document.hidden && (!immersive || headsetAwake()))
     if (!immersive && zone === 'finders-keepers') hunt.pointer(scene.createPickingRay(scene.pointerX, scene.pointerY, null, scene.activeCamera), cityKeys.has('KeyE'), engine.getDeltaTime() / 1000)
-    const huntLabel = zone === 'finders-keepers' ? 'Leave Finders Keepers' : 'Finders Keepers'
-    if (huntEnter.textContent !== huntLabel) huntEnter.textContent = huntLabel
-    const cityLabel = zone === 'superfamous' ? 'The old hall' : 'Slime City streets'
-    if (cityEnter.textContent !== cityLabel) cityEnter.textContent = cityLabel
-    const galleryLabel = zone === 'infinite-gallery' ? 'Back to the hub' : 'Infinite Gallery'
-    if (galleryEnter.textContent !== galleryLabel) galleryEnter.textContent = galleryLabel
+    // A place in the city that somebody asked for while they were elsewhere: once they stand in it.
+    if (wanted !== null && zone === 'superfamous' && !ladder.riding && here && city.within(here)) { const id = wanted; wanted = null; city.goTo(id) }
+    placesPanel.here(zone)
+    const way = zone === 'finders-keepers' ? '← Leave the hunt' : zone === 'infinite-gallery' ? '← Leave the gallery' : ''
+    if (goBack.textContent !== way) { goBack.textContent = way; goBack.hidden = !way }
     skyPulse.update(engine.getDeltaTime())
     roomSky.update(engine.getDeltaTime(), engine.getFps(), immersive)
     scene.render()
@@ -1862,7 +1909,7 @@ export async function start(onFirstFrame: () => void) {
   }, { once: true })
 
   if (!window.isSecureContext) {
-    xrStatus.textContent = 'VR requires a trusted HTTPS origin; desktop is available.'
+    xrStatus.textContent = 'VR needs a trusted HTTPS address; desktop is available.'; enter.hidden = true
     return
   }
   try {
@@ -1870,7 +1917,7 @@ export async function start(onFirstFrame: () => void) {
       'immersive-vr',
     )
     if (!supported) {
-      xrStatus.textContent = 'Immersive VR unavailable; desktop is available.'
+      xrStatus.textContent = 'No VR on this device; desktop is available.'; enter.hidden = true
       return
     }
     // Thumbstick walking (owner direction 2026-12-20): the chosen stick walks
