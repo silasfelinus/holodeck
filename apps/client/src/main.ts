@@ -453,7 +453,7 @@ export async function start(onFirstFrame: () => void) {
       // Their rig's arms reach for their tracked hands instead of hanging at its sides.
       if (avatar.rig) reachArms(avatar.rig, { left: peerWrist(avatar.left, true), right: peerWrist(avatar.right, false) })
       // A hunt has one floor for everybody: whoever hunts along is drawn by the hunt, and nobody else belongs in it.
-      if (avatar.target.head.position[2] < HUNT_SPACE.north && spaceZone(avatar.target.head.position) === 'finders-keepers') { for (const mesh of [avatar.head, avatar.torso, avatar.left, avatar.right]) mesh.setEnabled(false); avatar.rig?.root.setEnabled(false); continue }
+      if (avatar.head.position.z < HUNT_SPACE.north && spaceZone([avatar.head.position.x, avatar.head.position.y, avatar.head.position.z]) === 'finders-keepers') { for (const mesh of [avatar.head, avatar.torso, avatar.left, avatar.right]) mesh.setEnabled(false); avatar.rig?.root.setEnabled(false); continue }
       avatar.torso.setEnabled(true); avatar.rig?.root.setEnabled(true)
     }
   }
@@ -733,7 +733,8 @@ export async function start(onFirstFrame: () => void) {
     if (priorMeshSelection) selectObject(priorMeshSelection)
     // Joining from the flat page starts at the room's entrance, inside the
     // Media Room. In the headset nobody is moved: the room fills in around them.
-    if (first && !immersive) spawn(data.spawn)
+    // Nor is anybody taken out of a hunt or a match, least of all when a line that dropped is back.
+    if (first && !immersive && !['finders-keepers', 'wizbattle'].includes(spaceZone([camera.position.x, camera.position.y, camera.position.z]))) spawn(data.spawn)
     canvas.dataset.roomRevision = String(snapshot.revision)
     canvas.dataset.roomObjects = String(meshes.length)
     legend.textContent += ' / ' + meshes.length + ' objects'
@@ -953,9 +954,9 @@ export async function start(onFirstFrame: () => void) {
   function leaveCity() { standAt(CITY_GATE.position, CITY_GATE.target) }
   // Finders Keepers: rooms of its own, through the haystack at Slime City Farm, down the plughole behind the circus, or from the dock.
   let huntHaptic: (side: 'left' | 'right', strength: number) => void = () => {}
-  const hunt = new FindersKeepers(scene, canvas, HUNT_SPACE.origin, { leave: () => leaveHunt(), haptic: (side, strength) => huntHaptic(side, strength), store: storage() ?? null, step: right => { camera.position.x += right } })
+  const hunt = new FindersKeepers(scene, canvas, HUNT_SPACE.origin, { leave: () => leaveHunt(), haptic: (side, strength) => huntHaptic(side, strength), store: storage() ?? null, step: (x, z) => { camera.position.x += x; camera.position.z += z } })
   const huntInvite = new GameInvite<HuntCard>(scene, element<HTMLButtonElement>('hunt-invite'), {
-    name: 'hunt-invite', words: open => open.host + ' could use a hand in ' + jobOf(open)!.room.name + '. Join', card: HUNT_CARD, paint: (ctx, open) => paintAsk(ctx, open.host, jobOf(open)!.room.name),
+    name: 'hunt-invite', words: open => open.host + ' could use a hand in ' + jobOf(open)!.room.name.replace(/\W*$/, '') + '. Join', card: HUNT_CARD, paint: (ctx, open) => paintAsk(ctx, open.host, jobOf(open)!.room.name),
     material: (scene, picture) => new HuntPaint(scene).picture('invite', picture), lower: 0.3,
   }, open => { if (cubeArena.active) return; goHunt(open.room as HuntId); hunt.join(open.id); canvas.focus() })
   /** Where somebody was when they left for it: leaving sets them down there again. */

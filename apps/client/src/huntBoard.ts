@@ -233,7 +233,7 @@ export function paintBoard(ctx: Ctx, view: BoardView, hot: string | null): Butto
         open.forEach((t, i) => button('join:' + t.id, t.full ? t.host + ' has help already' : 'Join ' + t.host + ': ' + t.job, M, 226 + i * 112, W - M * 2, 96, t.full ? '#c9a27a' : TEAL, t.full ? INK : PAPER))
         button('together', 'Ask for a colleague: ' + view.name, M, 700, W - M * 2, 110, RED)
       }
-      button('job', 'Back', M, 892, W - M * 2, 84, '#c9a27a', INK)
+      button('job', 'To the memo', M, 892, W - M * 2, 84, '#c9a27a', INK)
     }
   } else if (view.page === 'records') {
     title(DEPARTMENT.records, view.name)
@@ -247,10 +247,11 @@ export function paintBoard(ctx: Ctx, view: BoardView, hot: string | null): Butto
       ctx.fillStyle = on ? '#ffe27a' : row.mine ? '#cfe0b0' : i % 2 ? '#ffe9bd' : '#ffe3a8'; rounded(ctx, M - 16, y, W - M * 2 + 32, 68, 14); ctx.fill(); if (on || row.mine) { ctx.strokeStyle = INK; ctx.lineWidth = 4; ctx.stroke() }
       ctx.fillStyle = row.rank === 1 ? RED : INK; fit(ctx, String(row.rank), FAT, [M - 4, y + 12, 64, 46], 40, 'center')
       ctx.fillStyle = INK; fit(ctx, row.names.join(' & '), FAT, [M + 74, y + 8, 440, 34], 32, 'left', 15); ctx.fillStyle = FADED; fit(ctx, row.found + ' found in ' + minutes(row.seconds) + (row.wrong ? ', ' + row.wrong + ' sent back' : ', none sent back') + (row.stance === 'walk' ? '' : row.stance === 'sit' ? ', sitting' : ', standing'), TYPE, [M + 74, y + 41, 440, 24], 20, 'left', 13)
-      drawMedal(ctx, row.medal, M + 566, y + 26, 18); ctx.fillStyle = INK; fit(ctx, row.points.toLocaleString('en-US'), FAT, [M + 610, y + 14, 176, 42], 38); ctx.fillStyle = FADED; if (view.plays) fit(ctx, 'same room', TYPE, [M + 796, y + 24, 118, 24], 20)
+      drawMedal(ctx, row.medal, M + 566, y + 26, 18); ctx.fillStyle = INK; fit(ctx, row.points.toLocaleString('en-US'), FAT, [M + 610, y + 14, 176, 42], 38); ctx.fillStyle = FADED; if (view.plays) fit(ctx, 'play it', TYPE, [M + 796, y + 24, 118, 24], 20)
     })
-    if (view.rows?.length) { ctx.fillStyle = FADED; fit(ctx, '200 a find, 10 a second left, 50 off for each sent back.' + (view.of > view.rows.length ? ' ' + view.of + ' on file.' : ''), TYPE, [M, 848, W - M * 2, 34], 23, 'center') }
-    button('job', 'Back', M, 892, 250, 84, RED); button('turn', 'Next job', M + 270, 892, 260, 84, TEAL); if (!view.hitch) button('listed:' + (view.listed ? 'off' : 'on'), view.listed ? 'Take my name off' : 'Put my name on', M + 550, 892, W - M * 2 - 550, 84, '#c9a27a', INK)
+    if (view.rows && !view.listed) { ctx.fillStyle = RED; fit(ctx, 'Your name is on no board, and new jobs are not filed.', TYPE, [M, 848, W - M * 2, 34], 25, 'center') }
+    else if (view.rows?.length) { ctx.fillStyle = FADED; fit(ctx, '200 a find, 10 a second left, 50 off for each sent back.' + (view.of > view.rows.length ? ' ' + view.of + ' on file.' : ''), TYPE, [M, 848, W - M * 2, 34], 23, 'center') }
+    button('job', 'To the job', M, 892, 250, 84, RED); button('turn', 'Next job', M + 270, 892, 260, 84, TEAL); if (!view.hitch) button('listed:' + (view.listed ? 'off' : 'on'), view.listed ? 'Take my name off' : 'Put my name on', M + 550, 892, W - M * 2 - 550, 84, '#c9a27a', INK)
   } else {
     title(DEPARTMENT.report, view.incident + '. ' + view.row.name)
     ctx.fillStyle = INK; const good = view.outcome === 'complete'

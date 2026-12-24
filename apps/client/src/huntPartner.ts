@@ -71,7 +71,8 @@ export class Partner {
   /** Where their head is now, for whoever wants to look at it. */
   get at(): Vector3 | null { return this.shown ? this.parts!.head.position : null }
   private hide() { for (const mesh of Object.values(this.parts ?? {})) mesh.setEnabled(false); this.tag.mesh.setEnabled(false) }
-  update(dt: number, eyes: Vector3) {
+  /** `past`: which way somebody on a page points at something further off than their colleague, who then steps out of the picture. */
+  update(dt: number, eyes: Vector3, past: Vector3 | null) {
     const { pose, parts } = this
     if (!pose || !parts) return
     const k = this.snap ? 1 : 1 - Math.exp(-16 * dt), go = (mesh: Mesh, [at, turn]: Spot) => { mesh.position.addInPlace(new Vector3(...at).subtractInPlace(mesh.position).scaleInPlace(k)); Quaternion.SlerpToRef(mesh.rotationQuaternion!, new Quaternion(...turn), k, mesh.rotationQuaternion!) }
@@ -86,9 +87,9 @@ export class Partner {
       const spot = pose[side]
       go(parts[side], spot ?? [new Vector3(...HANGS[side]).applyRotationQuaternionInPlace(turned).addInPlace(parts.head.position).asArray() as Vec3, [turned.x, turned.y, turned.z, turned.w]]); parts[side].setEnabled(true)
     }
-    const near = Vector3.Distance(eyes, parts.head.position) < TOO_NEAR
+    const way = parts.head.position.subtract(eyes), near = way.length() < TOO_NEAR || (!!past && Math.hypot(past.x, past.z) > 0.1 && Math.abs(Math.atan2(past.x * way.z - past.z * way.x, past.x * way.x + past.z * way.z)) < Math.atan2(0.42, Math.hypot(way.x, way.z)))
     parts.head.setEnabled(!near); parts.coat.setEnabled(!near); this.tag.mesh.setEnabled(!near)
-    if (!near) { const tag = this.tag.mesh, from = eyes.subtract(parts.head.position); tag.position.copyFrom(parts.head.position); tag.position.y += 0.31; tag.rotation.set(0, Math.atan2(-from.x, -from.z), 0) }
+    if (!near) { const tag = this.tag.mesh; tag.position.copyFrom(parts.head.position); tag.position.y += 0.31; tag.rotation.set(0, Math.atan2(way.x, way.z), 0) }
   }
   private scrap() { if (this.parts) for (const mesh of Object.values(this.parts)) mesh.dispose(); this.parts = null; this.kit = -1 }
   dispose() { this.scrap(); this.tag.mesh.dispose() }

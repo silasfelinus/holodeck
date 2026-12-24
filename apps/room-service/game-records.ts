@@ -37,6 +37,8 @@ export class GameRecords<D> {
       return book
     } catch { throw new SceneError('corrupt', 'Invalid game records') }
   }
+  /** As it is once everything asked for before now has been written. */
+  private async settled(room: string) { await this.queues.get(room)?.catch(() => {}); return this.read(room) }
   private async write(room: string, book: Book<D>) {
     const file = this.file(room), pending = file + '.pending-' + randomUUID()
     await mkdir(join(this.root, room), { recursive: true, mode: 0o700 })
@@ -74,11 +76,11 @@ export class GameRecords<D> {
   }
   /** A board as somebody may see it: only rows of people for whom `may` is true. Those who are level share a rank. */
   async board(room: string, board: string, may: (account: number) => boolean): Promise<Placed<D>[]> {
-    const book = await this.read(room), rows = (Object.hasOwn(book.boards, board) ? book.boards[board]! : []).filter(row => row.who.every(may)).sort(order)
+    const book = await this.settled(room), rows = (Object.hasOwn(book.boards, board) ? book.boards[board]! : []).filter(row => row.who.every(may)).sort(order)
     let rank = 0
     return rows.map((row, i) => { if (!i || row.points !== rows[i - 1]!.points) rank = i + 1; return { ...row, rank } })
   }
-  async listed(room: string, account: number) { return !(await this.read(room)).unlisted.includes(account) }
+  async listed(room: string, account: number) { return !(await this.settled(room)).unlisted.includes(account) }
   /** Off every board of this game, with everything that was there, or free to be on them again. */
   list(room: string, account: number, on: boolean): Promise<void> {
     return this.change(room, book => {

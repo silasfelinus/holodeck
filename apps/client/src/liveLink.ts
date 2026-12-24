@@ -77,21 +77,26 @@ export abstract class LiveLink<Say extends { type: string }, Tell> {
     }
     socket.onclose = event => {
       if (this.socket !== socket) return
-      this.socket = null
-      // Asking again would not help.
-      if (event.code === 4403 || event.code === 4409) { this.state = event.code === 4403 ? 'refused' : 'old'; this.gone(); return }
-      this.state = 'calling'
-      // A place is not kept for ever, and neither is the hope of getting back to it.
-      if (++this.tries > 12) this.gone()
-      this.timer = setTimeout(() => this.call(), Math.min(8000, 300 * 2 ** Math.min(5, this.tries - 1)))
+      this.dropped(event.code)
     }
+  }
+  private dropped(code = 0) {
+    this.socket = null
+    // Asking again would not help.
+    if (code === 4403 || code === 4409) { this.state = code === 4403 ? 'refused' : 'old'; this.gone(); return }
+    this.state = 'calling'
+    // A place is not kept for ever, and neither is the hope of getting back to it.
+    if (++this.tries > 12) this.gone()
+    this.timer = setTimeout(() => this.call(), Math.min(8000, 300 * 2 ** Math.min(5, this.tries - 1)))
   }
   /** Let in. True when it had not been known yet. */
   protected up(): boolean { if (this.state === 'on') return false; this.state = 'on'; this.tries = 0; return true }
   /** False when it could not be said just now. */
   say(message: Say): boolean {
     const { socket } = this
-    if (this.state !== 'on' || socket?.readyState !== WebSocket.OPEN || socket.bufferedAmount > 64 * 1024) return false
+    if (this.state !== 'on' || socket?.readyState !== WebSocket.OPEN) return false
+    // Nothing has got through for a good while: a line that died without a word. A browser may take minutes to say so.
+    if (socket.bufferedAmount > 64 * 1024) { socket.close(); this.dropped(); return false }
     socket.send(JSON.stringify(message))
     return true
   }
