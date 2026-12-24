@@ -18,6 +18,7 @@ music worlds on it is the [Abyssal Symphony](abyssal-symphony.md).
 | Rare events: moments in the music, lots and cooldowns ([how](abyssal-wonders.md)) | `packages/resonance/rare.ts` |
 | Effects any room can use | `packages/resonance/roomEffects.ts` |
 | Those effects at work in the rooms | `apps/client/src/roomResonance.ts` |
+| What hands and bodies do, and the light they make | `packages/resonance/motion.ts`, [hands and bodies](motion-magic.md) |
 | The sisters' dancing, one effect on the same rack ([how](sisters-dance.md)) | `packages/choreography`, `apps/client/src/sistersDance.ts` |
 | Presets and a person's own settings for each world | `packages/resonance/profiles.ts`, [effect profiles](effect-profiles.md) |
 
@@ -112,7 +113,7 @@ the function that takes the effect away.
   it refuses to load.
 - A colour that fills the view travels at most 150 degrees of the colour circle a second.
 - Reduced flashing takes beats, strikes and drops out of `frame.sound` and lets the bands only swell,
-  so read the sound from the frame. Things that dance can still follow `beatPhase` and `bpm`.
+  so read the sound from the frame, and movement from `frame.motion`. Things that dance can still follow `beatPhase` and `bpm`.
 - Reduced effects, or sky effects off, bring every effect to rest.
 
 ## What it listens to, and what it never does
@@ -120,6 +121,8 @@ the function that takes the effect away.
 The [music player](music-player.md), film and shared video sound, and the Band Stage. Each keeps its
 one route to the speakers. A browser without `captureStream()` shows the calm world, and the Sky
 and music page says why. Nothing heard is sent or kept.
+
+Movement is no sound: [hands and bodies](motion-magic.md) come to the same effects beside it, as `frame.motion`.
 
 Microphones are never a source. The Band Stage's microphone (`bandMic.ts`), the city's shout meter
 (`cityActs.ts`) and the hero games' pitch listener (`packages/hero/nam/listen.ts`) measure a person,

@@ -46,7 +46,10 @@ jobs:
     # Later that day the smoke took 35 to 53 minutes, and two runners slower
     # still, by their build and ffmpeg steps too, were cut off at 55, six
     # checks from the end and with nothing failing.
-    timeout-minutes: 80
+    # Later still, with the sea, gamepads and makeovers in it, a usual runner
+    # took 45 and four slow ones were cut off at 80, the build and ffmpeg steps
+    # 1.5 times as long there and nothing failing.
+    timeout-minutes: 110
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
