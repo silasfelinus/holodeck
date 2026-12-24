@@ -5,6 +5,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { AWAY_MS, MOST_TABLES, WIZ_BACKLOG, WizHall } from '../apps/room-service/wiz-hall.ts'
 import type { WizLine } from '../apps/room-service/wiz-hall.ts'
+import type { WizRoundReward } from '../apps/room-service/wiz-rewards.ts'
 import { newBrain, think } from '../packages/wizbattle/bots.ts'
 import type { Brain } from '../packages/wizbattle/bots.ts'
 import { DT, HZ, Match, REWIND, still } from '../packages/wizbattle/match.ts'
@@ -106,6 +107,8 @@ function together(names: [string, Road?][], more: Partial<TableSetup> = {}) {
 
 test('people on bad lines and bots play a whole match, every page sees it end the same, and everybody but the survivor grows each round', () => {
   const { world, pages, table } = together([['Ada', FAR], ['Bobby', NEAR], ['Cy', FAR]], { bots: 2, target: 5 })
+  const rewards: WizRoundReward[] = []
+  world.hall.onRoundReward = reward => { rewards.push(reward) }
   for (const p of pages) p.play = cunning('hard')
   assert.deepEqual(pages[0]!.table!.people.map(p => p.coat), [0, 1, 2], 'nobody looks like anybody else')
   pages[1]!.send({ type: 'start' })
@@ -124,6 +127,13 @@ test('people on bad lines and bots play a whole match, every page sees it end th
   world.run(1500)
   const [first] = match.standings()
   assert.equal(first!.score, 5)
+  assert.ok(rewards.some(reward => reward.round < rounds && !reward.final), 'earlier rounds were awarded')
+  assert.ok(rewards.some(reward => reward.round === rounds && reward.final), 'only a natural final qualifies for the bonus')
+  assert.ok(rewards.every(reward => reward.final === (reward.round === rounds)))
+  assert.ok(rewards.every(reward => !reward.champion || (reward.final && reward.wonRound && reward.roundWins === 5)))
+  assert.ok(rewards.every(reward => reward.opponents >= 2 && reward.opponents <= 4), 'counted opponents are real bots or active humans')
+  assert.equal(new Set(rewards.map(r => [r.userId, r.matchId, r.round].join('/'))).size, rewards.length)
+  assert.ok(rewards.every(reward => pages.some(p => p.line?.actorId === reward.userId)), 'only participating humans earn packs')
   for (const p of pages) {
     assert.equal(p.table!.phase, 'over')
     assert.deepEqual(p.mirror!.match.standings().map(f => [f.name, f.score, f.splats, f.taken]), match.standings().map(f => [f.name, f.score, f.splats, f.taken]))
@@ -429,4 +439,18 @@ test('somebody in a headset, somebody at a desk, somebody with thumbs and bots f
   assert.ok(furthest < 6, `a shot began ${furthest} m from its owner`)
   world.run(500)
   for (const p of [ada, bobby, cy]) assert.equal(p.mirror!.match.state.winner, match.state.winner, p.name + ' saw the same end')
+})
+
+test('only active signed-in seats get a round receipt, and host End Match grants no final bonus', () => {
+  const { world, pages, table } = together([['Ada', NEAR], ['Idle', NEAR]], { bots: 0, target: 5 })
+  const rewards: WizRoundReward[] = []
+  world.hall.onRoundReward = row => { rewards.push(row) }
+  pages[0]!.play = cunning('hard')
+  pages[0]!.send({ type: 'start' })
+  assert.ok(world.run(60_000, () => rewards.length > 0), 'active fighter completed a round')
+  assert.ok(rewards.every(row => row.userId === pages[0]!.line!.actorId && !row.final))
+  const counted = rewards.length
+  pages[0]!.send({ type: 'end' })
+  assert.ok(world.run(1500, () => table().phase === 'over'))
+  assert.equal(rewards.length, counted)
 })
