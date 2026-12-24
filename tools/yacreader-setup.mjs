@@ -60,7 +60,7 @@ export async function knock(url, request = fetch) {
 
 async function main() {
   const options = parseYacreader(process.argv.slice(2)), file = join(options.media, 'yacreader.json')
-  if (options.off) { await rm(file, { force: true }); console.log('YACReader is switched off for Holodeck, which keeps your place in comics itself.\nRestart Holodeck to use it: run tools/holodeck-up.mjs, or  pm2 restart holodeck-room'); return }
+  if (options.off) { await rm(file, { force: true }); console.log('YACReader is switched off for Holodeck, which keeps your place in comics itself.\nRestart Holodeck to use it: run your usual  node tools/holodeck-up.mjs  line again'); return }
   const config = JSON.parse(await readFile(join(options.media, 'media-config.json'), 'utf8').catch(() => { throw new Error('No media-config.json in ' + options.media) }))
   const userId = readerOf(config, options.user)
   const found = (await Promise.all((options.url ? [options.url] : likelyAddresses(config)).map(async url => ({ url, libraries: await knock(url) })))).find(row => row.libraries)
@@ -71,7 +71,7 @@ async function main() {
   const temp = file + '.tmp-' + randomBytes(4).toString('hex')
   await writeFile(temp, JSON.stringify({ url: found.url, userId }) + '\n', { flag: 'wx', mode: 0o600 })
   await rename(temp, file)
-  console.log('Saved. Account ' + userId + '\'s place in comics is kept in YACReader from now on.\nRestart Holodeck to use it: run tools/holodeck-up.mjs, or  pm2 restart holodeck-room')
+  console.log('Saved. Account ' + userId + '\'s place in comics is kept in YACReader from now on.\nRestart Holodeck to use it: run your usual  node tools/holodeck-up.mjs  line again')
 }
 
 if (process.argv[1]?.endsWith('yacreader-setup.mjs')) main().catch(error => { console.error('yacreader-setup: ' + (error instanceof Error ? error.message : 'failed')); process.exitCode = 1 })

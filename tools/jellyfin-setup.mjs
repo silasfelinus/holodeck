@@ -75,7 +75,7 @@ async function main() {
   await writeFile(temp, JSON.stringify({ url, key }) + '\n', { flag: 'wx', mode: 0o600 })
   await rename(temp, file)
   console.log('Saved. The key stays in ' + file + ' on this PC.')
-  console.log('Restart the room service to use it:  pm2 restart holodeck-room')
+  console.log('Restart Holodeck to use it: run your usual  node tools/holodeck-up.mjs  line again')
 }
 
 if (process.argv[1]?.endsWith('jellyfin-setup.mjs')) main().catch(error => { console.error('jellyfin-setup: ' + (error instanceof Error ? error.message : 'failed')); process.exitCode = 1 })

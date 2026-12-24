@@ -214,7 +214,7 @@ While one shows, the visitor's own sky is hidden and stops drawing.
 Owner roadmap Phase 3: "reusable modular asset kits rather than ... a unique model for every screen". The
 owner's list proposed 62 pieces in ten families. Every piece here is a function that adds triangles to a
 mesh (`packages/gallery-core/kit.ts`, `frames.ts`, `stage.ts`, `museumBuild.ts`, `environments.ts`), with its light
-worked into the vertex colours. There are no model files, so there is nothing to download, license or commit, and a
+worked into the vertex colours. No model file is committed, and a
 whole set (all the frames, all the furniture, all the lanterns) is one mesh and one draw call.
 
 | Family | Proposed | Here |
@@ -231,6 +231,22 @@ whole set (all the frames, all the furniture, all the lanterns) is one mesh and 
 | Decorations | 15 | 15 and more: potted tree, three kinds of sculpture, murals, and what is in the six environments above |
 
 Left out: two more kinds of stairs or bridges, because no layout has a place for them yet.
+
+**Generated models.** The owner asked for the trees, the sculptures and the whale as real models, made on the owner's own GPU
+(2026-12-23). Conductor's `projects/holodeck/art/GALLERY-MODELS-ROUND-1.yaml` asks for them, the owner approves
+each one in Kind Robots Admin, and the page reads the approved ones from the same catalog as the hub's throne
+(`/kr-mesh`, checked by digest, only copies of 10,000 triangles or fewer). `galleryModels.ts` keeps the bare
+triangles; `packages/gallery-core/models.ts` stands each piece up, tells its pot, trunk and leaves or its stand
+and figure apart by shape, finds the whale's nose, and the kits merge it in with their own colours. In the museum
+they are one more draw call for each place in sight. Until a piece is approved, or if it cannot be read, the shape
+made in code stands there. `data-gallery-models` on the canvas names the ones in use.
+
+| Piece | Where |
+| --- | --- |
+| `gallery-hall-tree` | the tree in every museum hall |
+| `gallery-potted-tree` | the two trees on the Wall of Wonders' deck |
+| `gallery-sculpture-embrace`, `-bear`, `-reading-robot` | plinths in the museum's halls and rooms, with a hoop among them now and then |
+| `gallery-whale` | Oceanic Dream |
 
 - **Frames.** *To suit the place* gives each surroundings its own, and the museum a mixed hang, the same picture always
   in the same frame. **Frames** in the desktop panel puts one style on every screen, saved with the setup (`frames`).
@@ -337,7 +353,7 @@ they come from the speed test, on the device in question.
 ### The speed test
 
 One press: **Speed test** on the gallery tablet's *Home* page, or **Run the speed test** in the desktop
-panel. It takes about three minutes and needs nobody to touch or type anything:
+panel. It takes three to four minutes and needs nobody to touch or type anything:
 
 1. **Five sizes** on the Wall of Wonders in Cosmic Void: 16 screens and 1 video, 36 and 4,
    64 and 8, 100 and 16, 200 and 16.
@@ -349,15 +365,15 @@ panel. It takes about three minutes and needs nobody to touch or type anything:
 4. **More scenery** beside the same 36: 10, 20, 40, then 80 separate pieces of 5,000
    triangles each, about one asset of a modular kit. This is the number the asset kits are planned from.
 
-Each step settles for 2.5 seconds and is measured for 6. A step that falls under 40% of the
+Each step settles for 2.5 seconds, or until every screen has its picture or video (6 at most), and is then measured for 6. A step that falls under 40% of the
 display's rate for a second and a half ends at once, and bigger ones of its kind are left out;
 scenery is tried unless the 36 screens had to be stopped. Taking the headset off starts the step again; after a
 minute and a half away the test ends. **Stop**, any button on the lectern or any change of a
 setting ends it. The visitor's own wall is never touched and is back afterwards; in the
 museum and the Dreamscape that is at their arrival spot.
 
-The test makes its own pictures and a nine-second 1280 x 720 video in the browser (longer than a step, so that it does not
-start over while it is measured), so every
+The test makes its own pictures and a nine-second 1280 x 720 video in the browser (long enough
+that it seldom starts over while it is measured), so every
 device meets the same ones, nobody's folders are opened, and the room service's limit
 of 8 playback grants a viewer does not come into it. Your own films can be heavier
 than that video.
@@ -446,9 +462,8 @@ A live video adds one draw call. The hub's own first view went from 125 to 89 dr
   two lines on the floor. Six sides now.
 - **Every screen** was a mesh, a material and a texture. Screens of one size are now layers of one texture array and
   instances of one mesh (`galleryScreenSheets.ts`): one draw call a size, however many. A new picture is uploaded once and
-  faded in by the graphics chip, where it took four uploads, and painting stops for a frame after 3 ms. Each
-  size has one flat texture that takes the picture and makes its smaller copies, which are then copied into the array: writing
-  a canvas into an array makes the browser read it back first. The array's storage has a fixed size.
+  faded in by the graphics chip, where it took four uploads. It is made in a worker and handed over a piece a frame. Each
+  size has one flat texture that takes the pieces and is then copied into the array, which is drawn from all the time. The array's storage has a fixed size.
 - What each screen shows is worked out ten times a second instead of every frame, and the lectern's board is no longer redrawn
   whenever the frame rate changes.
 
@@ -504,5 +519,25 @@ stumbled over is inferred, and the next run there tells:
   of all frames. That is the share that came late with 8 videos. Each frame now takes its part, at most 3 of 8, and a video
   that is paused or has nothing new is left alone. This holds in the gallery at any time, not only in the test.
 
-In a headset at most one new picture is hung a frame. The late column above was counted before short frames were allowed to make
-up for long ones; the frame rates say that 3 to 5% were truly missed in the steps with up to 4 videos, so none of them was smooth.
+The late column above was counted before short frames were allowed to make up for long ones; the frame rates say that 3 to 5%
+were truly missed in the steps with up to 4 videos, so none of them was smooth.
+
+Later that day, build 5895faa, with both of these changed and the usual wall taken apart:
+
+| What was shown | Frames a second | Late |
+| --- | --- | --- |
+| 36 screens, nothing changing | 71.8 | 0% |
+| 36 screens, pictures changing, no video | 67.7 | 4.2% |
+| 36 screens, 4 videos | 66.5 | 5.3% |
+| 36 screens, 8 videos | 64.1 | 6.5% |
+| 16 screens, 1 video | 68.1 | 3.7% |
+| 64 screens, 8 videos | 21, stopped | 72% |
+| 36 screens and 10, 20, 40, 80 pieces of scenery | 68, 68, 62, 55 | 5-17% |
+
+So the wall itself, the room and the headset are fine, the tablet was not the main cause, and what costs the frames is **hanging a
+new picture**: one frame in five right after one was late, against one in fifty otherwise. Until then the page painted each picture on a canvas from a copy
+larger than its screen, handed the canvas over and had its smaller copies made, all in one frame: up to 3 MB. Now a worker decodes it,
+sizes it and makes the smaller copies (`pictureMaker.ts`, `pictureLevels.ts`), and the page only hands over bytes, at most
+192 KB a frame in a headset. In an emulated Quest 2 with 64 screens that took the slowest tenth of those frames from 15 ms of hanging to
+1. The 64 screens had been measured while the wall was still going up, several pictures a frame; a step now waits for its
+wall. How this does on the headset is not measured yet.

@@ -328,7 +328,7 @@ export function createGalleryPanel(root: HTMLElement, room: GalleryRoom, media: 
     speedStart.textContent = going ? 'Stop the speed test' : 'Run the speed test'
     speedStart.disabled = !going && !room.inside
     speedStatus.textContent = state === 'preparing' ? 'Making test pictures and videos…' : step ? at + ' of ' + of + ': ' + step.label + (before === null ? '' : ' · the last one made ' + Math.round(before) + ' of ' + target + ' frames a second') + '. Leave this page in front.'
-      : room.inside ? 'About three minutes: five sizes from 16 to 200 screens, what pictures and videos each cost, every place, then more and more scenery. Your own wall comes back afterwards. In the headset it is on the gallery tablet’s Home page.' : 'Go to the Infinite Gallery first.'
+      : room.inside ? 'Three to four minutes: five sizes from 16 to 200 screens, what pictures and videos each cost, every place, then more and more scenery. Your own wall comes back afterwards. In the headset it is on the gallery tablet’s Home page.' : 'Go to the Infinite Gallery first.'
     // A test still going would read as one cut short.
     speedKept.hidden = going || !results.length
     const key = JSON.stringify([results.map(r => r.id + r.steps.length + r.end), speedResults.value])

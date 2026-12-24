@@ -17,6 +17,7 @@ import type { Perch } from '../../../packages/gallery-core/dreamscape.ts'
 import { BODY, WAY_IN } from '../../../packages/gallery-core/museum.ts'
 import type { Spot } from '../../../packages/gallery-core/museum.ts'
 import { museumSizes } from '../../../packages/gallery-core/museumHang.ts'
+import { containRect } from '../../../packages/gallery-core/pictureLevels.ts'
 import { planDecoders, videosDue } from '../../../packages/gallery-core/budget.ts'
 import type { DecoderCandidate } from '../../../packages/gallery-core/budget.ts'
 import { GalleryProgramRunner } from '../../../packages/gallery-core/programs.ts'
@@ -34,6 +35,8 @@ import type { SpeedResult } from '../../../packages/gallery-core/speedTest.ts'
 import { BOARD, BOARD_BUTTONS, FLEET_PRESETS, boardActionAt, fleetPreset, nextSoundFocus } from './galleryBoardLayout'
 import type { BoardAction } from './galleryBoardLayout'
 import { GalleryEnvironmentView } from './galleryEnvironment'
+import { loadGalleryModels } from './galleryModels'
+import { PIECES, model, modelsVersion } from '../../../packages/gallery-core/models.ts'
 import { GalleryDressing } from './galleryDressing'
 import type { FrameSetting } from '../../../packages/gallery-core/frames.ts'
 import { dreamStage, wallReach, wallStage } from '../../../packages/gallery-core/stage.ts'
@@ -119,10 +122,6 @@ export type GalleryTravel = {
 }
 
 function now() { return Math.floor(performance.timeOrigin + performance.now()) }
-function containRect(w: number, h: number, W: number, H: number) {
-  const s = Math.min(W / w, H / h)
-  return { x: (W - w * s) / 2, y: (H - h * s) / 2, width: w * s, height: h * s }
-}
 
 function setPose(mesh: Mesh, pose: SurfacePose) {
   mesh.position.copyFromFloats(...pose.position)
@@ -164,6 +163,7 @@ export class GalleryRoom {
   #dressing: GalleryDressing
   #staged = ''
   #museum?: MuseumView
+  #fetchingModels = false
   /** Museum: the visitor's feet, gallery-local. On the flat page this is where they stand; in a headset, where the head last was. */
   #at = { x: MUSEUM_ARRIVAL[0], z: MUSEUM_ARRIVAL[2], feet: 0 }
   /** Museum: the hall the lectern and the way home stand in. */
@@ -425,6 +425,7 @@ export class GalleryRoom {
         room.#keeper.reset()
       },
       showTest(config, videos) { room.#test!.videos = videos; room.#apply(config); room.#changed() },
+      hung: () => [...room.#views.values()].every(v => v.live || room.#sheets.hung(v.screen.id)),
       endTest() {
         const before = room.#test?.before
         for (const d of [...room.#decoders.values()]) room.#dropDecoder(d)
@@ -552,7 +553,7 @@ export class GalleryRoom {
   #furnish() {
     if (!this.#built) return
     const c = this.#config, { furnishing } = c.performance, wall = !this.dreaming && !this.inMuseum, floor = wall && floorShown(c), wanted = this.dreaming || floor
-    const key = wanted ? JSON.stringify([c.layout, c.environment, furnishing, this.dreaming ? [this.#placed.farthest, this.#perches.map(p => p.position)] : [c.wall, this.#placed.radius, wallReach(this.#wallStage())]]) : ''
+    const key = wanted ? JSON.stringify([c.layout, c.environment, furnishing, modelsVersion(), this.dreaming ? [this.#placed.farthest, this.#perches.map(p => p.position)] : [c.wall, this.#placed.radius, wallReach(this.#wallStage())]]) : ''
     if (key === this.#staged) return
     this.#staged = key
     const mirrored = floor && furnishing === 'full'
@@ -653,6 +654,15 @@ export class GalleryRoom {
     return museum
   }
 
+  /** The trees, sculptures and whale approved in Kind Robots take the places of the ones made in code. */
+  async #loadModels() {
+    if (this.#fetchingModels) return
+    this.#fetchingModels = true
+    try {
+      if (await loadGalleryModels(this.#scene) && this.#built) { this.#furnish(); this.#museum?.refresh(); this.#environment.refresh() }
+      this.#canvas.dataset.galleryModels = PIECES.filter(p => model(p)).join(' ')
+    } finally { this.#fetchingModels = false }
+  }
   /** The environment, and everything that takes its colours. */
   #dress() {
     this.#environment.show(this.#config.environment)
@@ -811,7 +821,7 @@ export class GalleryRoom {
       if (inside && camera) this.#at = { x: camera.x - GALLERY_SPACE.origin[0], z: camera.z - GALLERY_SPACE.origin[2], feet: camera.y - (immersive ? this.#travel.eyes() : BODY.eye) }
       this.meter.clear(); this.#keeper.reset(); this.#showEdges()
       if (!inside) { this.speed.stop('left'); this.#releaseAll() }
-      else { if (!this.#built) this.#build(); this.#plannedAt = -Infinity; void this.#loadSaved() }
+      else { if (!this.#built) this.#build(); this.#plannedAt = -Infinity; void this.#loadSaved(); void this.#loadModels() }
       this.#changed()
       this.#immersive = immersive
       this.#greet()
@@ -915,16 +925,12 @@ export class GalleryRoom {
     if (this.#loads >= MAX_IMAGE_LOADS) { view.wanted = ''; return }
     this.#loads++
     const large = view.screen.tier === 'giant' || view.screen.tier === 'midsize'
-    void this.#source.image(item, large).then(bitmap => {
+    void this.#source.picture(item, large, view.width, view.height).then(picture => {
       if (view.wanted !== key || this.#views.get(view.screen.id) !== view) return
-      if (!bitmap) { this.#card(view, 'Picture unavailable', '', key); return }
+      if (!picture) { this.#card(view, 'Picture unavailable', '', key); return }
       view.drawn = key
       // Faded in, never cropped.
-      this.#sheets.paint(view.screen.id, (ctx, W, H) => {
-        const r = containRect(bitmap.width, bitmap.height, W, H)
-        ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H)
-        try { ctx.drawImage(bitmap, r.x, r.y, r.width, r.height) } catch { view.drawn = view.wanted = '' /* closed by the cache: ask again */ }
-      }, true)
+      this.#sheets.hang(view.screen.id, picture)
     }).finally(() => { this.#loads-- })
   }
   #card(view: View, title: string, detail: string, key: string, background = '#0c0e1d') {

@@ -197,7 +197,8 @@ export async function startWindowsPm2(options) {
   for (const { app, pids, port, name } of before) {
     if (pids.some(pid => app?.pid !== pid || app.pm2_env?.status !== 'online'))
       throw new Error(name + ' port ' + port + ' is held outside its online PM2 registration (PID ' +
-        pids.join(', ') + '); nothing was stopped. Reconcile the Holodeck listener before retrying.')
+        pids.join(', ') + '); nothing was stopped. After a pm2 restart that is usually a Holodeck copy pm2 has lost. To stop it, run  pm2 delete ' + name +
+        pids.map(pid => '; taskkill /F /FI "PID eq ' + pid + '" /FI "IMAGENAME eq node.exe"').join('') + '  and then this again.')
   }
   await prepare()
   const names = before.filter(row => row.app).map(row => row.name)
