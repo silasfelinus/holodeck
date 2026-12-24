@@ -1285,20 +1285,24 @@ export async function start(onFirstFrame: () => void) {
   const wardrobe = new AvatarWardrobe(connection.avatarDraft, () => {
     try { return window.localStorage } catch { return undefined }
   }, connection.companions)
-  // Serendipity (and Sabrina, for mature-allowed accounts) in their saved
-  // looks; the owner dresses them in the avatar maker.
-  const companionFigures = new CompanionFigures(scene)
+  // Both sisters stand in the hall for everyone. Who can be talked to or
+  // dressed is Kind Robots' list: Sabrina only for mature-allowed accounts.
+  const companionFigures = new CompanionFigures(scene, (slug, kind) => { canvas.dataset[slug + 'Figure'] = kind })
   // Talking with the sisters from inside the room: the card beside them, or
   // a trigger pull on either sister. Speech becomes words on this headset.
   const talkCard = createCompanionTalkCard(scene, action => void companionTalk.press(action))
   const speech = new WhisperWords()
   const companionEars = new CompanionEars(view => companionTalk.earsChanged(view), speech)
-  const sisterVoice = new CompanionVoice(slug => companionFigures.speaking(slug))
+  const sisterVoice = new CompanionVoice(slug => companionFigures.speaking(slug), (slug, text, char) => companionFigures.line(slug, text, char))
   const companionTalk = new CompanionTalk({
     chat: connection.companionChat,
     ears: companionEars,
     voice: sisterVoice,
-  }, view => { talkCard.draw(view); canvas.dataset.companionTalk = view.phase })
+  }, view => {
+    talkCard.draw(view)
+    canvas.dataset.companionTalk = view.phase
+    companionFigures.listening(view.phase === 'listening' || view.phase === 'hearing' ? view.slug : null)
+  })
   talkCard.draw(companionTalk.snapshot)
   const showCompanions = () => {
     const list = connection.companions.companions()
