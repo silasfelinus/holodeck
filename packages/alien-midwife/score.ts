@@ -104,7 +104,7 @@ const breath = layer('breathing', at({ orientation: 1, examination: 1, ladder: 0
 export function lungs(w: Ward, bars: number): Breath {
   const bar = Math.floor(bars), p = bars - bar, hers = bar % 2 === 0, third = p * 3, i = Math.floor(third), q = third - i, up = (x: number) => Math.sin(Math.min(1, Math.max(0, x)) * Math.PI / 2)
   if (w.act === 'bloat') return { bars, mum: 1, dad: 0.6, mumPuff: 0, dadPuff: 0 }
-  let full = 0, puff = 0
+  let full: number, puff: number
   if (w.act === 'outbreak') { full = q < 0.5 ? 1 - 1.4 * up(q * 2) : -0.4 + 1.4 * up(q * 2 - 1); puff = q < 0.5 ? 1 - q : 0.2; return { bars, mum: full, dad: 0.9 * full, mumPuff: puff, dadPuff: puff } }
   if (LABOUR.has(w.act) || w.act === 'incubation' && w.ripe > 0.45) { full = i < 2 ? 1 - 0.55 * up(q * 3) + 0.55 * up(q * 2 - 1) : 1 - 1.5 * up(q); puff = i < 2 ? Math.max(0, 0.7 - q * 1.4) : 1 - q * 0.6 }
   else { full = p < 1 / 3 ? up(third) : 1 - 1.35 * up((p - 1 / 3) * 1.5); puff = p < 1 / 3 ? 0.15 : 0.55 * (1 - (p - 1 / 3) * 1.5) }
