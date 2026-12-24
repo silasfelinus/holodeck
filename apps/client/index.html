@@ -19,7 +19,7 @@
           <p id="xr-status" role="status">Checking immersive VR availability</p>
         </div>
         <div class="header-actions">
-          <button id="flat-tablet-toggle" disabled type="button" aria-expanded="true" aria-controls="flat-chat flat-music flat-shared-media desktop-panel flat-arrange flat-settings">Hide tablet</button>
+          <button id="flat-tablet-toggle" disabled type="button" aria-expanded="true" aria-controls="flat-powers flat-chat flat-music flat-shared-media desktop-panel flat-arrange flat-settings">Hide tablet</button>
           <button id="wardrobe-open" disabled class="wardrobe-launch" type="button" aria-haspopup="dialog">My avatar</button>
           <button id="guest-media-open" class="media-launch" type="button" disabled aria-controls="guest-media">Browse Media</button>
           <button id="media-browser-open" class="media-launch" hidden type="button" aria-controls="media-browser" aria-expanded="false" disabled>Holodeck Media</button>
@@ -28,6 +28,7 @@
         </div>
       </header>
       <div class="drawers" inert>
+      <details id="flat-powers"><summary>Superpowers</summary></details>
       <details class="connection"><summary>Join a room</summary>
         <form id="kr-login">
           <label>Kind Robots username <input id="kr-username" autocomplete="username" autocapitalize="off" spellcheck="false" /></label>

@@ -99,7 +99,9 @@ import { GalleryMedia } from './galleryMedia'
 import { createGalleryPanel } from './galleryPanel'
 import { GalleryTablet } from './galleryTablet'
 import { SuperfamousCity } from './superfamousCity'
+import { PowersPanel } from './powersPanel'
 import type { CityHand } from './superfamousCity'
+import type { PowerId } from './powersTablet'
 import { FindersKeepers } from './huntRoom'
 import { HuntDoor } from './huntDoor'
 import type { HuntHand } from './huntRoom'
@@ -872,6 +874,10 @@ export async function start(onFirstFrame: () => void) {
   floors.push(city.floor)
   const CITY_GATE = hubGateReturn('superfamous')
   function goCity() { const spot = city.arrival(); standAt(spot.position, spot.target) }
+  // Superpowers: the tablet's first tab, and the same on the page (owner direction 2026-12-23).
+  const powers = { view: () => city.powers(immersive), choose: (id: PowerId) => city.choosePower(id), go: () => { if (zone !== 'superfamous') goCity() } }
+  toolkit.connectPowers(powers)
+  const powersPanel = new PowersPanel(element('flat-powers'), powers)
   // Zuzu's wasteland, on the far side of the accident in the city's laboratory (owner direction 2026-12-23).
   const wasteSet = new WasteSet(), wasteland = new Wasteland(scene, canvas, wasteSet, { go: place => { const spot = wasteland.spot(place); standAt(spot.position, spot.target); if (immersive) faceTo(Math.atan2(spot.target[0] - spot.position[0], spot.target[2] - spot.position[2])) }, haptic: (side, strength) => cityHaptic(side, strength) }, storage())
   floors.push(wasteland.floor)
@@ -1783,6 +1789,7 @@ export async function start(onFirstFrame: () => void) {
     if (!immersive && zone === 'finders-keepers') hunt.pointer(scene.createPickingRay(scene.pointerX, scene.pointerY, null, scene.activeCamera), cityKeys.has('KeyE'), engine.getDeltaTime() / 1000)
     const huntLabel = zone === 'finders-keepers' ? 'Leave Finders Keepers' : 'Finders Keepers'
     if (huntEnter.textContent !== huntLabel) huntEnter.textContent = huntLabel
+    powersPanel.update()
     const cityLabel = zone === 'superfamous' ? 'The old hall' : 'Slime City streets'
     if (cityEnter.textContent !== cityLabel) cityEnter.textContent = cityLabel
     const galleryLabel = zone === 'infinite-gallery' ? 'Back to the hub' : 'Infinite Gallery'

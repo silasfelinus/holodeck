@@ -7,7 +7,7 @@ h1, p { margin: 0; }
 /* The flat tablet is the real HTML controls, not a tracked 3D prop. Stowing it
    leaves the scene, locomotion, wardrobe and explicit media playback accessible. */
 .flat-tablet-hidden .stage > details,
-.flat-tablet-hidden :is(#flat-arrange, #flat-settings) { display: none; }
+.flat-tablet-hidden :is(#flat-powers, #flat-arrange, #flat-settings) { display: none; }
 
 .console { min-height: 100dvh; display: flex; flex-direction: column; padding: clamp(.6rem, 1.6vw, 1.1rem); gap: .7rem; }
 header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .7rem; }
@@ -40,6 +40,18 @@ details[open] > summary::before { content: '－'; }
 .connection #join-other { flex-basis: 100%; }
 .connection #join-other[open] { display: flex; flex-wrap: wrap; align-items: end; gap: .7rem; }
 .connection #join-other > summary { flex-basis: 100%; cursor: pointer; }
+/* The tablet's first tab as buttons: a picture for each power, by what uses it. */
+#flat-powers[open] { max-height: min(60dvh, 40rem); overflow: auto; }
+#flat-powers > :not(summary) { margin: .4rem 1.2rem 0; }
+.powers { display: flex; flex-wrap: wrap; gap: .5rem 1.4rem; }
+.powers h3 { margin: 0 0 .35rem; font-size: .85rem; color: var(--soft); }
+.powers__row { display: flex; flex-wrap: wrap; gap: .5rem; }
+.power { position: relative; width: clamp(6.2rem, 17vw, 8rem); aspect-ratio: 6 / 7; padding: 0; overflow: hidden; background: linear-gradient(var(--power), #170f24); border-width: 2px; }
+.power:hover:not(:disabled) { background: linear-gradient(var(--power), #170f24); }
+.power img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.power span { position: absolute; inset: auto 0 0; padding: .3rem .2rem; background: #0c0812d9; font-size: .78rem; line-height: 1.1; }
+.power[aria-pressed="true"] { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
+.power[aria-pressed="true"] span { color: var(--accent); }
 #manifestation-panel[open] { max-height: min(45dvh, 30rem); overflow: auto; }
 #manifestation-panel > :not(summary) { margin-inline: 1.2rem; }
 #manifestation-panel .movement { margin-top: .4rem; }
