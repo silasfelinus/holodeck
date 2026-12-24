@@ -1687,6 +1687,7 @@ export async function start(onFirstFrame: () => void) {
   /** Signing in is the tablet's first screen for anybody who is not in. One that is away stays away, and asks when it comes out. */
   function askWho() { toAsk = !tabletOut() || immersive; if (!toAsk) sidePanels.show('account-panel') }
   element<HTMLButtonElement>('look-round').addEventListener('click', () => { sidePanels.close(); canvas.focus({ preventScroll: true }) })
+  const signOut = element<HTMLButtonElement>('kr-sign-out')
   toolkit.connectAccount({
     view: () => ({
       state: accountState === 'out' && !signOut.hidden ? 'busy' : accountState,
@@ -1714,7 +1715,6 @@ export async function start(onFirstFrame: () => void) {
   const username = element<HTMLInputElement>('kr-username')
   const password = element<HTMLInputElement>('kr-password')
   const loginSubmit = element<HTMLButtonElement>('kr-login-submit')
-  const signOut = element<HTMLButtonElement>('kr-sign-out')
   function showSignedIn(signedIn: boolean) {
     username.hidden = password.hidden = loginSubmit.hidden = signedIn
     element<HTMLButtonElement>('kr-google').hidden = signedIn
