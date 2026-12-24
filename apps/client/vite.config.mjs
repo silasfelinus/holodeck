@@ -102,7 +102,7 @@ export default defineConfig({
         '^/(rooms|media|socket|desktop|health|band|games|wizbattle|finders-keepers)([/?].*)?$': roomProxy(HOLODECK_ROOM_PROXY),
         // Every /account route the page calls belongs here (test/room-proxy-paths.test.mjs checks):
         // one left out works on the tailnet name and silently fails under the public one.
-        '^/account/(avatar|companions|companion-chat|walkthrough|effect-profiles)$': roomProxy(HOLODECK_ROOM_PROXY),
+        '^/account/(avatar|companions|companion-chat|messages|walkthrough|effect-profiles)$': roomProxy(HOLODECK_ROOM_PROXY),
       } : {}),
       // Holodeck's own sign-in box: forwarded to Kind Robots' login, which
       // returns the account's session. Cookies go neither way, and the page's
@@ -181,6 +181,24 @@ export default defineConfig({
           proxy.on('proxyReq', (request) => {
             request.removeHeader('cookie')
             request.removeHeader('authorization')
+          })
+          proxy.on('proxyRes', (response) => {
+            delete response.headers['set-cookie']
+          })
+        },
+      },
+      // Who you write to on the tablet's Messages tab: the public picture Kind Robots names for them, wherever it keeps it.
+      '^/kr-face/(api/art/images/[0-9]+/file|([A-Za-z0-9_-]+/){1,6}[A-Za-z0-9_.-]+\\.(webp|png|jpe?g))$': {
+        target: KR_ORIGIN,
+        changeOrigin: true,
+        secure: true,
+        // An artwork's own address answers with where its file is.
+        followRedirects: true,
+        rewrite: (path) => path.replace('/kr-face/', '/'),
+        configure: (proxy) => {
+          // On the incoming request: one that follows redirects has sent its own headers before proxyReq fires.
+          proxy.on('start', (incoming) => {
+            for (const name of ['cookie', 'authorization', 'origin', 'referer']) delete incoming.headers[name]
           })
           proxy.on('proxyRes', (response) => {
             delete response.headers['set-cookie']
