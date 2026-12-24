@@ -4,7 +4,7 @@ import { parseScene, parseSnapshot, SceneError } from '../packages/scene-protoco
 import { SKY_PRESETS, defaultSky, isSkyPreset, parseSky, skySeed } from '../packages/scene-protocol/sky.ts'
 import {
   DEFAULT_SKY_SETTINGS, HUB_SKY, SKY_FADE_MS, SKY_LABELS, SKY_SECTION_SECONDS, SKY_TIERS, SKY_TIME_WRAP, SILENT_DRIVE,
-  SkyFade, SkyQuality, bestTier, glideSkyHue, isPsychedelic, nextSkyPreset, parseSkySettings, resolveSky, roomSkyFrom, skyFrame, startTier,
+  SkyFade, SkyQuality, bestTier, glideSkyHue, isPsychedelic, nextSkyPreset, parseSkySettings, resolveSky, roomSkyFrom, skyFrame, startTier, stepOffset,
 } from '../apps/client/src/skyModel.ts'
 import { HUE_SPEED } from '../packages/resonance/color.ts'
 import { SKY_FRAGMENT } from '../apps/client/src/skyShader.ts'
@@ -256,21 +256,10 @@ test('the tablet reaches the Sky page from Looks', () => {
   assert.equal(isSkyTabletAction('sky'), false)
 })
 
-test('the tablet Pulse with sound page and its steps', async () => {
-  const { stepStrength, stepOffset, strengthLabel } = await import('../apps/client/src/skyModel.ts')
-  assert.equal(tabletActionAt('sky', 500, 340), 'sky-pulse')
-  assert.equal(tabletActionAt('sky-pulse', 384, 200), 'sky-pulse-mode')
-  assert.equal(tabletActionAt('sky-pulse', 100, 270), 'sky-strength-down')
-  assert.equal(tabletActionAt('sky-pulse', 384, 270), null, 'the strength reading is not a button')
-  assert.equal(tabletActionAt('sky-pulse', 600, 270), 'sky-strength-up')
-  assert.equal(tabletActionAt('sky-pulse', 100, 340), 'sky-follow-music')
-  assert.equal(tabletActionAt('sky-pulse', 500, 340), 'sky-follow-video')
-  assert.equal(tabletActionAt('sky-pulse', 100, 410), 'sky-offset-down')
-  assert.equal(tabletActionAt('sky-pulse', 600, 410), 'sky-offset-up')
-  assert.equal(tabletActionAt('sky-pulse', 100, 470), 'sky')
-  for (const action of ['sky-pulse-mode', 'sky-strength-up', 'sky-follow-video', 'sky-offset-down']) assert.equal(isSkyTabletAction(action), true)
-  assert.equal(isSkyTabletAction('sky-pulse'), false, 'a page, not an action')
-  assert.deepEqual([stepStrength(0.6, 1), stepStrength(0.6, -1), stepStrength(1, 1), stepStrength(0, -1), stepStrength(0.25, -1)], [0.75, 0.5, 1, 0, 0])
+test('the Sky page leads to Music effects, and the beat offset has its limits', () => {
+  assert.equal(tabletActionAt('sky', 500, 340), 'effects')
+  assert.equal(tabletActionAt('effects', 384, 200), null, 'the effects pages find their own presses')
+  for (const action of ['sky-follow-music', 'sky-follow-video', 'sky-offset-down', 'sky-offset-up']) assert.equal(isSkyTabletAction(action), true)
+  assert.equal(isSkyTabletAction('effects'), false, 'a page, not an action')
   assert.deepEqual([stepOffset(0, 1), stepOffset(-243, -1), stepOffset(250, 1)], [10, -250, 250])
-  assert.deepEqual([0, 0.2, 0.5, 0.6, 1].map(strengthLabel), ['off', 'low', 'medium', 'strong', 'full'])
 })

@@ -1,0 +1,204 @@
+// How one person likes a music world (Conductor resonance-worlds t-004): four
+// presets, the settings behind them, and which of them each world answers to.
+// Data and pure functions only: the page keeps and shows them
+// (effectProfiles.ts), the room service stores them (profile-store.ts), and the
+// effect rack hands them to every effect. Nothing here can lift the flash limit.
+import { RAINBOW } from './color.ts'
+import type { Palette } from './color.ts'
+
+export const LOCOMOTIONS = ['world', 'still', 'walk', 'drift'] as const
+export type Locomotion = typeof LOCOMOTIONS[number]
+export const DJ_CHOICES = ['both', 'serendipity', 'sabrina', 'none'] as const
+export type DjChoice = typeof DJ_CHOICES[number]
+export const PALETTE_CHOICES = ['world', 'rainbow', 'ember', 'forest', 'ocean', 'violet'] as const
+export type PaletteChoice = typeof PALETTE_CHOICES[number]
+
+/** Amounts are 0 to 1. */
+export type EffectSettings = {
+  /** Whether sound moves anything, and how strongly everything shows; null leaves either to the place. */
+  music: boolean | null
+  intensity: number | null
+  bass: number
+  /** How readily hands and bodies set things off. */
+  motion: number
+  particles: number
+  creatures: number
+  /** How lively the place is by itself: 0 still, 0.5 its own pace, 1 twice that. */
+  movement: number
+  /** Patterns under the feet and round a dancer. */
+  dance: number
+  palette: PaletteChoice
+  locomotion: Locomotion
+  djs: DjChoice
+  screen: boolean
+  /** Reduced flashing: no beats or strikes in the light, everything swells slowly. */
+  soft: boolean
+}
+/** The settings with nothing left open, as an effect meets them. */
+export type ResolvedSettings = EffectSettings & { music: boolean; intensity: number }
+
+const AMOUNTS = ['bass', 'motion', 'particles', 'creatures', 'movement', 'dance'] as const
+const unit = (value: number) => Math.max(0, Math.min(1, value))
+const hundredth = (value: number) => Math.round(unit(value) * 100) / 100
+
+/** The parts a preset sets. How somebody moves about, a screen and reduced flashing are theirs, and stay as they are. */
+export type PresetLook = Omit<ResolvedSettings, 'locomotion' | 'screen' | 'soft'>
+export const PRESET_IDS = ['ambient', 'immersive', 'rave', 'sandbox'] as const
+export type PresetId = typeof PRESET_IDS[number]
+export const PRESETS: Readonly<Record<PresetId, { label: string; short: string; look: PresetLook }>> = {
+  ambient: { label: 'Ambient relaxation', short: 'Ambient', look: {
+    music: true, intensity: 0.35, bass: 0.3, motion: 0.4, particles: 0.4, creatures: 0.5, movement: 0.3, dance: 0, palette: 'world', djs: 'none' } },
+  // Intensity, motion and bass as in the owner's design.
+  immersive: { label: 'Immersive listening', short: 'Immersive', look: {
+    music: true, intensity: 0.75, bass: 0.8, motion: 0.6, particles: 0.65, creatures: 0.7, movement: 0.5, dance: 0.7, palette: 'world', djs: 'both' } },
+  rave: { label: 'Full psychedelic rave', short: 'Rave', look: {
+    music: true, intensity: 1, bass: 1, motion: 0.9, particles: 1, creatures: 1, movement: 0.9, dance: 1, palette: 'rainbow', djs: 'both' } },
+  sandbox: { label: 'Motion sandbox', short: 'Sandbox', look: {
+    music: false, intensity: 0.8, bass: 0.8, motion: 1, particles: 0.8, creatures: 0.4, movement: 0.3, dance: 1, palette: 'rainbow', djs: 'none' } },
+}
+/** Where everybody begins: immersive listening, as strong as the place is set to. */
+export const DEFAULT_SETTINGS: EffectSettings = { ...PRESETS.immersive.look, music: null, intensity: null, locomotion: 'world', screen: false, soft: false }
+
+export function withPreset(settings: EffectSettings, id: PresetId): EffectSettings { return { ...settings, ...PRESETS[id].look } }
+export function sameSettings(a: EffectSettings, b: EffectSettings) {
+  return (Object.keys(DEFAULT_SETTINGS) as (keyof EffectSettings)[]).every(key => a[key] === b[key])
+}
+/** The preset these settings are, untouched since. */
+export function presetOf(settings: EffectSettings): PresetId | null {
+  return PRESET_IDS.find(id => sameSettings(settings, withPreset(settings, id))) ?? null
+}
+
+export type Control = 'intensity' | 'bass' | 'motion' | 'particles' | 'creatures' | 'movement' | 'dance' | 'palette' | 'locomotion' | 'djs' | 'screen' | 'music' | 'soft'
+/** In the order they are shown. */
+export const CONTROL_LABELS: Readonly<Record<Control, string>> = {
+  intensity: 'Visual intensity', bass: 'Bass response', motion: 'Motion sensitivity', particles: 'Particles', creatures: 'Creatures', movement: 'Movement',
+  dance: 'Dance floor', palette: 'Colors', music: 'Reacts to sound', soft: 'Reduced flashing', djs: 'Resident DJ', screen: 'Theatre screen', locomotion: 'Getting about',
+}
+export const CONTROLS = Object.keys(CONTROL_LABELS) as Control[]
+export const AMOUNT_CONTROLS = ['intensity', ...AMOUNTS] as const
+export type AmountControl = typeof AMOUNT_CONTROLS[number]
+export const isAmount = (control: Control): control is AmountControl => (AMOUNT_CONTROLS as readonly string[]).includes(control)
+export const PALETTE_LABELS: Readonly<Record<PaletteChoice, string>> = { world: 'Its own', rainbow: 'Rainbow', ember: 'Ember', forest: 'Forest', ocean: 'Ocean', violet: 'Violet' }
+export const DJ_LABELS: Readonly<Record<DjChoice, string>> = { both: 'Serendipity & Sabrina', serendipity: 'Serendipity', sabrina: 'Sabrina', none: 'Nobody' }
+export const LOCOMOTION_LABELS: Readonly<Record<Locomotion, string>> = { world: 'Its own way', still: 'Stay put', walk: 'Walk', drift: 'Swim or float' }
+
+/**
+ * A place with music effects. `controls` lists only what does something there
+ * now: nothing else is shown, apart from the three that the effect rack answers
+ * to everywhere. `zones` are the zones of the page that belong to it.
+ */
+export type EffectWorld = {
+  id: string
+  label: string
+  zones: readonly string[]
+  /** What it does for somebody who has chosen nothing. */
+  own: { music: boolean; intensity: number }
+  controls: readonly Control[]
+  locomotions?: readonly Locomotion[]
+}
+export const ROOMS: EffectWorld = {
+  // Every place without a world of its own. Its own strength is the room's, or the hub's (skyModel.ts).
+  id: 'rooms', label: 'Skies and rooms', zones: [], own: { music: true, intensity: 0.6 },
+  controls: ['bass', 'movement', 'dance', 'palette'],
+}
+export const EFFECT_WORLDS: readonly EffectWorld[] = [ROOMS]
+export function worldAt(zone: string, worlds: readonly EffectWorld[] = EFFECT_WORLDS): EffectWorld { return worlds.find(w => w.zones.includes(zone)) ?? ROOMS }
+const EVERYWHERE: readonly Control[] = ['intensity', 'music', 'soft']
+/** What to show for a world, in order. */
+export function controlsOf(world: EffectWorld): Control[] { return CONTROLS.filter(c => EVERYWHERE.includes(c) || world.controls.includes(c)) }
+/** Motion alone moves nothing in a place that does not follow hands. */
+export function offersPreset(world: EffectWorld, id: PresetId) { return id !== 'sandbox' || world.controls.includes('motion') }
+
+export function resolveSettings(settings: EffectSettings, own: { music: boolean; intensity: number }): ResolvedSettings {
+  return { ...settings, music: settings.music ?? own.music, intensity: unit(settings.intensity ?? own.intensity) }
+}
+/** The world's palette, or the one somebody chose over it. Hues are only ever gathered, never reordered, so notes keep their relationships. */
+export function paletteFor(settings: Pick<EffectSettings, 'palette'>, own: Palette): Palette {
+  const gathered = (center: number) => ({ ...own, center, pull: 0.7 })
+  switch (settings.palette) {
+    case 'rainbow': return { ...own, center: RAINBOW.center, pull: 0 }
+    case 'ember': return gathered(20)
+    case 'forest': return gathered(120)
+    case 'ocean': return gathered(205)
+    case 'violet': return gathered(285)
+    default: return own
+  }
+}
+/** How fast a place moves by itself: 1 is its own pace. Never faster than that for somebody with reduced effects. */
+export function paceOf(settings: Pick<EffectSettings, 'movement'>, reduced = false) { const pace = 2 * unit(settings.movement); return reduced ? Math.min(1, pace) : pace }
+/** Who stands at the desk: Sabrina only for an account that allows mature content, Serendipity alone for others. */
+export function djsFor(settings: Pick<EffectSettings, 'djs'>, mature: boolean): ('serendipity' | 'sabrina')[] {
+  if (settings.djs === 'none') return []
+  if (!mature) return ['serendipity']
+  return settings.djs === 'both' ? ['serendipity', 'sabrina'] : [settings.djs]
+}
+
+// ----- what is kept -----
+export type SavedProfile = { id: string; name: string; settings: EffectSettings }
+/** One account's profiles: what each world is set to now, and the ones saved under a name. */
+export type ProfileShelf = { version: 1; revision: number; current: Record<string, EffectSettings>; saved: SavedProfile[] }
+export type ProfileUpdate = Omit<ProfileShelf, 'version' | 'revision'> & { baseRevision: number }
+export const MAX_SAVED_PROFILES = 24
+export const MAX_PROFILE_WORLDS = 24
+export const MAX_PROFILE_NAME = 48
+const WORLD_ID = /^[a-z][a-z0-9-]{1,31}$/
+const PROFILE_ID = /^[a-z0-9-]{8,40}$/
+
+const record = (value: unknown, what: string) => {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw Error('Invalid ' + what)
+  return value as Record<string, unknown>
+}
+/** Checks settings from a file, a request or a browser. A setting it lacks takes its default, so older profiles open in newer worlds. */
+export function parseSettings(value: unknown): EffectSettings {
+  const row = record(value, 'effect settings'), result: EffectSettings = { ...DEFAULT_SETTINGS }
+  const has = (key: keyof EffectSettings) => Object.hasOwn(row, key) && row[key] !== undefined
+  const amount = (key: string) => {
+    const n = row[key]
+    if (typeof n !== 'number' || !Number.isFinite(n) || n < 0 || n > 1) throw Error('Invalid ' + key)
+    return hundredth(n)
+  }
+  const flag = (key: string) => { if (typeof row[key] !== 'boolean') throw Error('Invalid ' + key); return row[key] as boolean }
+  const pick = <T extends string>(key: string, list: readonly T[]) => { if (!list.includes(row[key] as T)) throw Error('Invalid ' + key); return row[key] as T }
+  if (has('music')) result.music = row.music === null ? null : flag('music')
+  if (has('intensity')) result.intensity = row.intensity === null ? null : amount('intensity')
+  for (const key of AMOUNTS) if (has(key)) result[key] = amount(key)
+  if (has('palette')) result.palette = pick('palette', PALETTE_CHOICES)
+  if (has('locomotion')) result.locomotion = pick('locomotion', LOCOMOTIONS)
+  if (has('djs')) result.djs = pick('djs', DJ_CHOICES)
+  if (has('screen')) result.screen = flag('screen')
+  if (has('soft')) result.soft = flag('soft')
+  return result
+}
+export function profileName(value: unknown): string {
+  if (typeof value !== 'string') throw Error('Invalid profile name')
+  const name = value.normalize('NFC').replace(/\s+/g, ' ').trim()
+  if (!name || name.length > MAX_PROFILE_NAME || /[\u0000-\u001f\u007f<>]/.test(name)) throw Error('Invalid profile name')
+  return name
+}
+function parts(row: Record<string, unknown>) {
+  const current: Record<string, EffectSettings> = {}, worlds = Object.entries(record(row.current, 'current profiles'))
+  if (worlds.length > MAX_PROFILE_WORLDS) throw Error('Too many worlds')
+  for (const [id, settings] of worlds) { if (!WORLD_ID.test(id)) throw Error('Invalid world'); current[id] = parseSettings(settings) }
+  if (!Array.isArray(row.saved) || row.saved.length > MAX_SAVED_PROFILES) throw Error('Too many saved profiles')
+  const ids = new Set<string>()
+  const saved = row.saved.map((value): SavedProfile => {
+    const one = record(value, 'saved profile')
+    if (typeof one.id !== 'string' || !PROFILE_ID.test(one.id) || ids.has(one.id)) throw Error('Invalid profile id')
+    ids.add(one.id)
+    return { id: one.id, name: profileName(one.name), settings: parseSettings(one.settings) }
+  })
+  return { current, saved }
+}
+function revisionOf(value: unknown) {
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0 || value >= Number.MAX_SAFE_INTEGER) throw Error('Invalid profile revision')
+  return value
+}
+export function parseShelf(value: unknown): ProfileShelf {
+  const row = record(value, 'profiles')
+  if (row.version !== 1) throw Error('Unsupported profile version')
+  return { version: 1, revision: revisionOf(row.revision), ...parts(row) }
+}
+export function parseProfileUpdate(value: unknown): ProfileUpdate {
+  const row = record(value, 'profile update')
+  return { baseRevision: revisionOf(row.baseRevision), ...parts(row) }
+}

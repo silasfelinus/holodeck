@@ -6,13 +6,14 @@
 import { Color3, Mesh, StandardMaterial, VertexBuffer, VertexData } from '@babylonjs/core'
 import type { HemisphericLight, Scene } from '@babylonjs/core'
 import {
-  EffectRack, FLOOR_RIPPLES, GLOWING_TRIM, HueEase, LIVING_SKY, PITCH_NAMES, ROOM_LIGHT, ResonanceEngine, SILENCE, WorldColor, drawFlower, flowerMesh, hueOf,
+  EffectRack, FLOOR_RIPPLES, GLOWING_TRIM, HueEase, LIVING_SKY, PITCH_NAMES, RAINBOW, ROOM_LIGHT, ResonanceEngine, SILENCE, WorldColor, drawFlower, flowerMesh, hueOf, paceOf, paletteFor,
 } from '../../../packages/resonance/index.ts'
 import type { EffectProfile, FlowerMesh, Resonance } from '../../../packages/resonance/index.ts'
 import type { RoomSky } from './roomSky'
 import { createRoomEars } from './roomEars'
 import type { Source } from './roomEars'
 import { SILENT_DRIVE } from './skyModel'
+import type { EffectProfiles } from './effectProfiles'
 
 /** Floor ripples: a small pool of thin rings, each in the shape of the song's flower, that spread out from the listener on strong beats. */
 class FloorRipples {
@@ -59,7 +60,7 @@ class FloorRipples {
       if (t >= 1) { ring.age = Infinity; ring.mesh.setEnabled(false); continue }
       const scale = 0.5 + 5.5 * (1 - (1 - t) * (1 - t))
       ring.mesh.scaling.set(scale, 1, scale)
-      ring.material.alpha = 0.6 * ring.strength * (1 - t)
+      ring.material.alpha = 0.85 * ring.strength * (1 - t)
     }
   }
   clear() { for (const ring of this.rings) { ring.age = Infinity; ring.mesh.setEnabled(false) } }
@@ -70,14 +71,14 @@ class FloorRipples {
 export type PulseTrim = { setPulse(level: number): void }
 
 export function createRoomResonance(options: Parameters<typeof createRoomEars>[0] & {
-  scene: Scene; canvas: HTMLCanvasElement; sky: RoomSky; ambient: HemisphericLight; trims: PulseTrim[]
+  scene: Scene; canvas: HTMLCanvasElement; sky: RoomSky; ambient: HemisphericLight; trims: PulseTrim[]; profiles: EffectProfiles
 }) {
-  const { scene, canvas, sky, ambient, trims } = options
+  const { scene, canvas, sky, ambient, trims, profiles } = options
   const engine = new ResonanceEngine()
   const ears = createRoomEars(options)
   const rack = new EffectRack()
   const ripples = new FloorRipples(scene)
-  /** The chord and the song in colour. The rooms use the plain rainbow; a world has a palette of its own. */
+  /** The chord and the song in colour. The rooms use the plain rainbow, unless somebody chose other colours; a world has a palette of its own. */
   const colors = new WorldColor()
   const tone = new HueEase()
   let sound: Resonance = SILENCE
@@ -85,10 +86,13 @@ export function createRoomResonance(options: Parameters<typeof createRoomEars>[0
   /** Something followed is playing, but this browser gives no way to listen to it. */
   let deaf = false
   let shared = false
+  /** Whether anything heard would move something. */
+  let following = false
   let words = ''
   let wordsAt = -Infinity
 
-  rack.mount(LIVING_SKY, ({ values, profile, deltaMs }) => {
+  rack.mount(LIVING_SKY, ({ values, profile, sound, deltaMs }) => {
+    sky.setPace(paceOf(profile.settings, sky.resolved().reduced))
     tone.update(colors.amount > 0.05 ? hueOf(colors.mix) : null, sound.noteSure, profile.reacting ? deltaMs : 0)
     if (!profile.reacting) { sky.setDrive({ ...SILENT_DRIVE, position: sound.position }, 1); return }
     sky.setDrive({
@@ -111,9 +115,9 @@ export function createRoomResonance(options: Parameters<typeof createRoomEars>[0
   rack.mount(GLOWING_TRIM, ({ values }) => {
     if (Math.abs(values.glow - trimLevel) > 0.01) { trimLevel = values.glow; for (const trim of trims) trim.setPulse(trimLevel) }
   })
-  rack.mount(FLOOR_RIPPLES, ({ fired, profile, deltaMs }) => {
+  rack.mount(FLOOR_RIPPLES, ({ fired, profile, sound, deltaMs }) => {
     const at = fired ? scene.activeCamera?.globalPosition : undefined
-    if (at) ripples.trigger(at.x, at.z, profile.strength, colors)
+    if (at && profile.settings.dance > 0) ripples.trigger(at.x, at.z, profile.strength * profile.settings.dance, colors)
     if (!profile.reacting) ripples.clear()
     ripples.update(deltaMs)
   })
@@ -132,7 +136,8 @@ export function createRoomResonance(options: Parameters<typeof createRoomEars>[0
     status(): string {
       const resolved = sky.resolved()
       if (!resolved.visible) return ''
-      if (!resolved.reactive) return resolved.reduced ? 'Not reacting to sound: reduced effects' : 'Not reacting to sound'
+      if (resolved.reduced) return 'Not reacting to sound: reduced effects'
+      if (!following) return 'Not reacting to sound'
       if (deaf) return 'This browser cannot listen to what is playing, so the sky moves by itself'
       return listening ? words : 'Reacting to sound when something plays'
     },
@@ -145,8 +150,12 @@ export function createRoomResonance(options: Parameters<typeof createRoomEars>[0
     update(deltaMs: number) {
       const now = performance.now()
       const resolved = sky.resolved()
-      const profile: EffectProfile = { reacting: resolved.visible && resolved.reactive && resolved.intensity > 0, strength: resolved.intensity, bass: 1 }
-      const heard = profile.reacting ? ears.hear(resolved.follow, now) : null
+      const settings = profiles.resolved()
+      // Effects off and reduced effects are this device's own switches, and stop everything in every world.
+      const profile: EffectProfile = { reacting: resolved.visible && !resolved.reduced && settings.intensity > 0, strength: settings.intensity, bass: settings.bass, settings }
+      // With sound off, only hands and bodies move things.
+      following = profile.reacting && settings.music
+      const heard = following ? ears.hear(resolved.follow, now) : null
       if (heard) shared = heard.shared
       sound = engine.update({ quick: heard?.quick ?? null, careful: heard?.careful ?? null, sampleRate: heard?.sampleRate ?? 48000, nowMs: now,
         position: heard?.position ?? 0, offsetMs: sky.settings().beatOffsetMs, piece: heard?.piece })
@@ -157,6 +166,7 @@ export function createRoomResonance(options: Parameters<typeof createRoomEars>[0
         listening = next; wordsAt = now; words = describe()
         canvas.dataset.skyNote = sound.home === null ? 'none' : PITCH_NAMES[sound.home]!
       }
+      colors.setPalette(paletteFor(settings, RAINBOW))
       colors.update(sound, deltaMs, profile.reacting)
       rack.update(sound, profile, deltaMs)
     },

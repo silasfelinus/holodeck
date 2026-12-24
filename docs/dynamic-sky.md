@@ -93,18 +93,18 @@ the ones heard in the music.
 
 ### Controls
 
-Settings > Sky and music effects on desktop, and Tablet > Looks > Sky and music
-> Pulse with sound in VR:
+How strongly the room follows sound, its bass response, pace, floor rings and colors, and whether it
+follows sound at all, are a person's [effect profile](effect-profiles.md): **Looks > Sky and music >
+Music effects** on the tablet, **Settings > Music effects** on the page. The sky's own settings
+(Settings > Sky and what it listens to; on the tablet, the second page of Music effects) keep:
 
-- **Pulse with sound**: room setting, on or off.
-- **Strength**: room setting, none, low, medium, strong or full.
-- **Follows**: music, films, both or nothing.
+- **Follows / Listens to**: music, films, both or nothing.
 - **Beat offset**: from -250 to +250 ms in 10 ms steps; positive makes pulses
   land later. Once the tempo is steady, negative values make them land earlier.
 
 The room owner's "Make this the room's sky" also saves pulse on or off,
 strength and what it follows as the room's defaults; a new room follows music
-but not film sound.
+but not film sound. Whoever has chosen nothing gets the room's.
 
 ### Comfort and safety
 
