@@ -1722,8 +1722,6 @@ try {
   // The jukebox stands to the left of the entrance: turn to it, open music on
   // the wall from its display, play a track from the wall, stop it at the jukebox.
   const resetJukeView = async () => {
-    // The library's button puts the tablet's sheets away, and the turning is on one.
-    await show(xrPage, '#move-panel')
     const before = Number(await xrPage.locator('#world').getAttribute('data-reset-count') ?? 0)
     await tap(xrPage, '#reset')
     await xrPage.waitForFunction(before => Number(document.querySelector('#world').dataset.resetCount) > before, before)
@@ -1732,8 +1730,7 @@ try {
     // Start from the authored pose each time. The reset is queued on the render
     // loop; do not turn before the frame that consumes it.
     await resetJukeView()
-    const control = xrPage.locator('[data-turn="-1"]')
-    await control.scrollIntoViewIfNeeded()
+    // The turning is on a page of the tablet, which stays away here: beside it the picture is too narrow for all of the jukebox.
     // Sample projections after the button's actual click. A changed pixel
     // is not proof of yaw when a resize also shifts the old projection.
     await xrPage.evaluate(spot => {
@@ -1753,7 +1750,7 @@ try {
       turn.addEventListener('click', begin, { capture: true, once: true })
       probe.listeners.push([turn, 'click', begin])
     }, spot)
-    await control.click()
+    await tap(xrPage, '[data-turn="-1"]')
     await xrPage.waitForFunction(() => {
       const { recent } = window.__jukeProbe
       const current = recent.at(-1)
@@ -1893,7 +1890,6 @@ try {
       [...document.querySelectorAll('#flat-music audio')].some(audio => audio.currentTime > 0.1)
   }))
   await jukeClick('stop', 'Stop shuffled songs', jukeboxStopped)
-  await show(xrPage, '#move-panel', false)
   await tap(xrPage, '#media-browser-open')
   assert.equal(await xrPage.locator('.media-browser__tab', { hasText: 'Mature audio' }).count(), 0)
   assert.equal(await xrPage.locator('#media-browser-shuffle-source').isVisible(), false)
@@ -2199,6 +2195,7 @@ try {
   assert.equal(await page.locator('#character-walk').isChecked(), false)
   assert.equal(await page.locator('#character-walk').isDisabled(), true)
   assert.equal(await page.locator('#follow-character').isDisabled(), true)
+  for (const client of [page, xrPage]) await show(client, '#flat-arrange', false)
   console.log('PASS viewer cannot follow or walk characters; authorized owner step updates both clients and clears walk mode')
   // Keep the desktop owner connected; reconnect the emulated headset as an
   // authorized owner before exercising real WebXR input.
@@ -2266,6 +2263,7 @@ try {
   assert.equal(await xrPage.locator('#world').getAttribute('data-equipment-style'), 'storybook-cottage')
   assert.equal(await page.locator('#world').getAttribute('data-equipment-style'), 'kind-robots-nexus')
   assert.equal(await xrPage.locator('#tool-clipboard, #tool-choice, #walkthrough-panel').count(), 0)
+  await tablet(xrPage, false)
   const xrEnter = xrPage.locator('#enter')
   console.log('PASS isolated Quest 2 emulator installed')
   await xrPage.waitForFunction(() => !document.querySelector('#enter')?.disabled)
@@ -2278,9 +2276,11 @@ try {
     await xrPage.waitForFunction(() => document.querySelector('#world')?.dataset.xrHelp === 'shown')
     assert.match(await xrPage.locator('#world').getAttribute('data-build') ?? '', /^([0-9a-f]{7,40}|unknown)$/)
     assert.equal(await xrPage.locator('#world').getAttribute('data-xr-equipment-gloves'), '#79563e/#6c9a68')
+    await tablet(xrPage, true)
     await xrPage.locator('#tool-equipment').selectOption('cyberpunk-operations')
     assert.equal(await xrPage.locator('#world').getAttribute('data-xr-equipment-gloves'), '#21273e/#70caff')
     await xrPage.locator('#tool-equipment').selectOption('storybook-cottage')
+    await tablet(xrPage, false)
     assert.equal(await xrPage.locator('#world').getAttribute('data-xr-tool'), 'none')
     await xrPage.evaluate(async () => {
       const controller = window.__holodeckTestDevice.controllers.left
