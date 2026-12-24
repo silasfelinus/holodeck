@@ -21,7 +21,7 @@ const isIn = (page, zone) => until(page, 'zone ' + zone, zone => document.queryS
 const says = (page, want, timeout) => until(page, JSON.stringify(want), want => { const now = JSON.parse(document.querySelector('#world').dataset.wizbattle ?? 'null'); return !!now && Object.entries(want).every(([key, value]) => JSON.stringify(now[key]) === JSON.stringify(value)) }, want, timeout)
 /** The console hangs this far ahead of whoever has just come in; a button's middle, in metres right of and over the console's own. */
 const CONSOLE_AHEAD = 3.3, CONSOLE_UP = 1.68, button = (x, y) => [(x / 1280 - 0.5) * 2.75, (0.5 - y / 860) * 2.75 * 860 / 1280]
-const PEOPLE = button(631, 764), LAB = button(921, 764), OPEN = button(340, 764), NO_BOTS = button(463, 270), ONE = button(470, 326), EASY = button(545, 418), EVERYBODY_IN = button(315, 772), INVITE = button(748, 772), SEVEN = button(420 + 6 * 114 + 50, 326), HARD = button(420 + 2 * 268 + 125, 418), THIRD = button(1014, 602)
+const PEOPLE = button(631, 764), LAB = button(921, 764), OPEN = button(340, 764), NO_BOTS = button(463, 270), ONE = button(470, 326), EASY = button(545, 418), EVERYBODY_IN = button(315, 772), INVITE = button(748, 772), SEVEN = button(420 + 6 * 114 + 50, 326), HARD = button(420 + 2 * 268 + 125, 418), FIRST = button(612, 602), THIRD = button(1014, 602)
 /** The same for what the Laboratory says about itself, while somebody is in it. */
 const lab = (page, want, timeout) => until(page, 'the Laboratory: ' + JSON.stringify(want), want => { const now = JSON.parse(document.querySelector('#world').dataset.wizbattle ?? 'null')?.lab; return !!now && Object.entries(want).every(([key, value]) => JSON.stringify(now[key]) === JSON.stringify(value)) }, want, timeout)
 
@@ -205,9 +205,16 @@ export async function fightInXR(page, friend, bring) {
     const { taken, lab: { page: hung, place } } = (await told(page)).wizbattle, b = rackButtons({ page: hung, sheet: 0, taken, kept: [], offer: [] }).find(b => b.id === id), scale = place.wide / RACK.width
     await reach([(b.x + b.w / 2 - RACK.width / 2) * scale * place.size, (place.tall / 2 - (b.y + b.h / 2) * scale) * place.size - 0.08 * place.far, place.far], () => lab(page, { pointed: id }), () => says(page, want))
   }
-  await pull('lab', LAB, { mode: 'fight', box: false, taken: [] }); await lab(page, { open: true }); await frames(6)
+  // In third person that is a table: whoever stands at it is not moved by anything, and their mutant walks on it.
+  await pull('view-third', THIRD, { sees: 'third' }); eyes = await pose()
+  await pull('lab', LAB, { mode: 'fight', box: false, taken: [], table: true }); await lab(page, { open: true }); await frames(6)
   await mix('grow:multiball', { taken: ['multiball'] })
-  await mix('leave', { mode: 'setup', box: true, lab: null }); await frames(6)
+  const stood = (await told(page)).wizbattle.at, walk = (x, y) => page.evaluate(([x, y]) => window.__holodeckTestDevice.controllers.left.updateAxes('thumbstick', x, y), [x, y])
+  await walk(0, -1)
+  try { await until(page, 'a walk on the table', from => { const { at } = JSON.parse(document.querySelector('#world').dataset.wizbattle); return Math.hypot(at[0] - from[0], at[2] - from[2]) > 2 }, stood) } finally { await walk(0, 0) }
+  const still = await pose(); assert.ok(Math.hypot(...still.map((v, i) => v - eyes[i])) < 0.02, 'the wearer stands where they stood: ' + JSON.stringify([eyes, still]))
+  await mix('leave', { mode: 'setup', box: true, lab: null, table: false }); await frames(6)
+  await pull('view-first', FIRST, { sees: 'first' })
   eyes = await pose()
   await pull('people', PEOPLE, { page: 'hall', line: 'on', tables: 0 })
   await pull('open', OPEN, { page: 'lobby', tables: 1, people: 1 })
@@ -301,6 +308,6 @@ export async function fightInXR(page, friend, bring) {
   await goTo(page, 'hall'); await isIn(page, 'hub')
   await until(page, 'the buttons to be the tablet again', () => document.querySelector('#world').dataset.xrTabletBy === 'buttons')
   await press(Y); assert.equal(await tool(), 'tablet', 'out of the game Y opens it again'); await press(Y)
-  console.log('PASS emulated Quest walks into WizBattle, grows something in the Laboratory, opens a match with the trigger, runs, shoots, has the tablet by both sticks and not by Y, and leaves, without leaving VR')
+  console.log('PASS emulated Quest walks into WizBattle, grows something and walks at the table of the Laboratory without being moved, opens a match with the trigger, runs, shoots, has the tablet by both sticks and not by Y, and leaves, without leaving VR')
   console.log('PASS WizBattle among people: an emulated Quest opens a match with the trigger, a page elsewhere in the room joins it, both are in one arena and see each other, and one leaves without leaving VR')
 }

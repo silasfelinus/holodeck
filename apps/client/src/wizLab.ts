@@ -33,6 +33,8 @@ type Body = { readonly root: TransformNode; stride: number; light: Rgb; grow(key
 export type LabHost = {
   board(name: string, size: { width: number; height: number }, wide: number, front: boolean): Board
   figure(name: string): Body
+  /** What the room is part of; the rack hangs in front of whoever called it. */
+  arena: Node
   /** The rack is up or away: the mouse is free or taken, and thumbs have their buttons or not. */
   rack(open: boolean): void
   say(text: string, line: string, color: string, seconds: number): void
@@ -81,7 +83,7 @@ export class WizLab {
     this.rack = host.board('rack', RACK, 2.2, true); this.note = host.board('rack-note', NOTE, 2.2, true); this.sign = host.board('lab-sign', { width: 1536, height: 384 }, 9, false)
     const { rack, note } = this, low = -(rack.tall + note.tall) / 2
     rack.mesh.parent = note.mesh.parent = this.stand; rack.mesh.position.set(0, low + note.tall + rack.tall / 2, 0); note.mesh.position.set(0, low + note.tall / 2 - 0.012, 0)
-    this.sign.mesh.parent = parent
+    this.sign.mesh.parent = host.arena
     // What lights up on them is painted over them, wherever on them that is.
     rack.mesh.alphaIndex = note.mesh.alphaIndex = 30
     const lit = (name: string, size: { width: number; height: number }, wide: number, paint: (c: CanvasRenderingContext2D) => void) => { const b = host.board(name, size, wide, true); b.paint('once', c => { c.clearRect(0, 0, size.width, size.height); paint(c) }); b.mesh.alphaIndex = 40; b.mesh.parent = this.stand; return b }
@@ -232,6 +234,8 @@ export class WizLab {
   draw(f: LabFrame, line: { from: Vec3; way: Vec3 } | null, focus: string | null, paint: (figure: Body, gait: number, rim: Rgb) => void) {
     const { rules, stand, rack, note, glow, dot, self } = this, { arena } = rules.match
     this.now = f.now
+    // Too high up for a table.
+    this.sign.mesh.setEnabled(!(f.immersive && f.free))
     stand.setEnabled(this.open)
     if (!this.open) { self.show(false); this.news = null; return }
     if (this.news && f.now > this.news.until) this.news = null
