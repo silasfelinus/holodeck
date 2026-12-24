@@ -440,6 +440,8 @@ export class SpaceCouchRoom {
   // ----- State others read -----
   get seated() { return this.#seated }
   get mode() { return this.#mode }
+  /** Off the ground with somebody on it. */
+  get inPlay() { return this.#seated && this.#mode !== 'room' }
   /** Sticks belong to the couch, and teleport waits, while someone sits. */
   get holdsSticks() { return this.#seated }
   get trip() { return this.#trip }

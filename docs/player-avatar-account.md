@@ -55,11 +55,12 @@ for every Family/Admin account, Sabrina only when the account's own mature
 setting allows it (she is left out of the list, not hidden client-side). Only
 an administrator may save; the maker then shows "You / Serendipity / Sabrina"
 tabs (flat dialog) and a "Who" button (VR tablet), each sister with her own
-presets. The room shows both sisters' saved looks on a placeholder procedural
-standing body with a name card, never unsaved previews; signed out it shows
-Serendipity in her default look and no Sabrina. These are placeholders until
-the rigged sisters (t-010/t-082) land; the same saved colors are meant to
-carry over. Synthetic tests cover receipts, visibility, owner-only saves,
+presets. Everyone sees both sisters in the hall, signed in or not; that list
+decides only who can be dressed and who the talk card offers, so Sabrina is an
+assistant only where mature content is allowed. They stand there as their own
+models ([sisters-set](../tools/sisters-set/README.md)), which keep their own
+outfits: saved looks show in the dressing mirror, and on the procedural figure
+that stands in when a model cannot be had. Synthetic tests cover receipts, visibility, owner-only saves,
 sign-out and tablet hit regions; real headset rendering is unverified.
 
 ## Your body on the costume rig, and the reflecting dressing mirror
