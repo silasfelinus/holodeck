@@ -665,7 +665,8 @@ export class MusicPlayer {
       gain.cancelScheduledValues(now)
       deck.faded = to
       if (seconds <= 0) { gain.setValueAtTime(to, now); done(); return }
-      gain.setValueCurveAtTime(curve(from, to), now, seconds)
+      // A browser that still counts an earlier curve as running refuses a second one: then in one step.
+      try { gain.setValueCurveAtTime(curve(from, to), now, seconds) } catch { gain.value = to }
       deck.fader = setTimeout(done, seconds * 1000 + 60) as unknown as number
       return
     }
