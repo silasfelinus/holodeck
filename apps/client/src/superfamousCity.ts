@@ -34,6 +34,7 @@ import { GIANT, SPURTS, Stride, grow, handsOf, heightOf, paceOf } from '../../..
 import { EPITAPHS, placeAt, places } from '../../../packages/superfamous/places.ts'
 import { WHEEL, WISPS, outskirts } from '../../../packages/superfamous/outskirts.ts'
 import { pond } from '../../../packages/superfamous/pond.ts'
+import { sluice } from '../../../packages/superfamous/sluice.ts'
 import type { Place } from '../../../packages/superfamous/places.ts'
 import { LAB_RIFT, TOWN_RIFT } from '../../../packages/wasteland/rift.ts'
 import { WasteRift } from './wasteRift'
@@ -114,9 +115,11 @@ export class SuperfamousCity {
   readonly places = places()
   /** The farm and the wood, where nobody fights. */
   readonly outskirts = [...outskirts(), pond()]
+  /** Those, and the sluice where the drains end, which leads to no hunt. */
+  private readonly edges = [...this.outskirts, sluice()]
   /** Every game and room of the Holodeck, each at its own address. */
   readonly town: CityTown
-  readonly solids = new Solids([...this.plan.solids, ...this.places.flatMap(place => place.solids), ...this.outskirts.flatMap(place => place.solids)])
+  readonly solids = new Solids([...this.plan.solids, ...this.places.flatMap(place => place.solids), ...this.edges.flatMap(place => place.solids)])
   /** Where they are, once its fight has begun, and since when they have been away from it. */
   private visited: Place | null = null
   private strayed = -1
@@ -412,8 +415,8 @@ export class SuperfamousCity {
     yield
     this.still.push(...yield* this.town.build())
     yield
-    for (const place of this.outskirts) for (const [parts, seenFrom] of [[place.parts, 200], [place.small, 60]] as const) for (const cast of castCity({ ...plan, parts, lamps: place.lamps, screens: [] })) { const mesh = this.meshOf(cast, `city-${place.id}-${seenFrom}-${cast.name}`); mesh.material = this.wall; mesh.metadata = { seenFrom }; this.still.push(mesh); yield }
-    const hoardings = this.quads('city-outskirts', this.outskirts.flatMap(place => place.signs.map(panel => ({ panel, cell: outskirtCell(panel.says) }))), OUTSKIRTS_SHEET.width, OUTSKIRTS_SHEET.height)
+    for (const place of this.edges) for (const [parts, seenFrom] of [[place.parts, 200], [place.small, 60]] as const) for (const cast of castCity({ ...plan, parts, lamps: place.lamps, screens: [] })) { const mesh = this.meshOf(cast, `city-${place.id}-${seenFrom}-${cast.name}`); mesh.material = this.wall; mesh.metadata = { seenFrom }; this.still.push(mesh); yield }
+    const hoardings = this.quads('city-outskirts', this.edges.flatMap(place => place.signs.map(panel => ({ panel, cell: outskirtCell(panel.says) }))), OUTSKIRTS_SHEET.width, OUTSKIRTS_SHEET.height)
     hoardings.material = this.paper('outskirts', this.sheet('outskirts', OUTSKIRTS_SHEET.width, OUTSKIRTS_SHEET.height, paintOutskirts), 1.05); hoardings.metadata = { seenFrom: 120 }; this.still.push(hoardings)
     yield
     const strip = this.sheet('ticker', TICKER_SIZE.width, TICKER_SIZE.height, paintTicker, true)
