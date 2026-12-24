@@ -137,8 +137,8 @@ function ringFrame(b: Builder, ring: readonly RingSign[], avenues: Town['avenues
     b.part('box', [x - ox * 0.05, y - height / 2 - 0.05, z - oz * 0.05], [width + 0.1, height + 0.1, 0.05], AVENUES[avenue].color, 'glow', { yaw })
     b.part('box', [x - ox * 0.1, y - height / 2 - 0.03, z - oz * 0.1], [width + 0.06, height + 0.06, 0.06], NIGHT, 'plain', { yaw })
     // An arrow on the paving, from the middle out.
-    b.part('box', [-ox * 1.75, 0, -oz * 1.75], [0.5, 0.04, 1.1], AVENUES[avenue].color, 'glow', { yaw })
-    b.part('box', [-ox * 2.55, 0, -oz * 2.55], [0.95, 0.04, 0.95], AVENUES[avenue].color, 'glow', { yaw: yaw + Math.PI / 4 })
+    b.part('box', [-ox * 1.75, 0, -oz * 1.75], [0.5, 0.04, 0.8], AVENUES[avenue].color, 'glow', { yaw })
+    b.part('box', [-ox * 2.9, 0, -oz * 2.9], [0.95, 0.04, 0.95], AVENUES[avenue].color, 'glow', { yaw: yaw + Math.PI / 4 })
   }
   b.part('tube', [0, 0, 0], [2.2, 0.03, 2.2], GOLD); b.part('tube', [0, 0, 0], [1.7, 0.05, 1.7], NIGHT)
 }
