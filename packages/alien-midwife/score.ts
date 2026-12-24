@@ -66,8 +66,9 @@ const shy = (want: (w: Ward) => number) => (w: Ward) => w.tune ? 0 : want(w)
 const layer = (id: string, want: (w: Ward) => number, step: L['step'], fade: { in?: number; out?: number; rests?: number } = {}): L => ({ id, want, step, ...fade })
 const PIPES: readonly Vec3[] = [ring(-150, 2.1, 0.2), ring(60, 2.2, 0.2), ring(150, 0.4, 0.1), ring(-60, 0.5, 0.1), [0.2, 2.5, 0.1]]
 const bass = (ch: Chord, k = 0) => { let n = ch.root + k; while (n > -17) n -= 12; return n }
-/** One bar in eight, everybody stops but the soloists: a crash is funnier with nothing round it. */
-const breaks = (m: Moment, w: Ward) => w.act === 'outbreak' && m.bar % 8 === 6 && m.k > 0
+/** One bar in four of the riot, everybody stops but whoever has the solo: a crash is funnier with nothing round it. */
+export const BREAK = [4, 2] as const
+const breaks = (m: Moment, w: Ward) => w.act === 'outbreak' && m.bar % BREAK[0] === BREAK[1] && m.k > 0
 /** So many hits spread as evenly as they will go over sixteen. */
 const even = (hits: number, k: number, turn = 0) => ((k + turn) * hits) % 16 < hits
 /** Three, five and eight; five, eight, six and three. Everybody will need these later. */
@@ -87,9 +88,8 @@ const squeeze = layer('contractions', at({ examination: w => 0.35 + 0.5 * w.far,
   else if (w.act === 'hatching' && m.k % 4 === 2 && m.dice.chance(w.far)) play('skin-drum', { note: -12 + (m.k >> 2), at: w.mother, much: 0.7 })
   else if (m.k === 6 && m.dice.chance(0.5)) play('squeeze', { note: bass(m.chord), at: w.mother, much: 0.5 })
 }, { rests: 0.2 })
-const gut = layer('gut bass', at({ orientation: 0.35, examination: 0.65, incubation: 0.5, thief: 0.5, outbreak: w => 0.5 + 0.4 * Math.min(1, w.awake.length / 6), plumbing: 0.5, loading: 0.6, blending: 0.75, blessing: 0.35 }), (m, play, w) => {
+const gut = layer('gut bass', at({ orientation: 0.35, examination: 0.65, incubation: 0.5, thief: 0.5, outbreak: w => 0.26 + 0.14 * Math.min(1, w.awake.length / 6), plumbing: 0.5, loading: 0.6, blending: 0.75, blessing: 0.35 }), (m, play, w) => {
   const root = bass(m.chord), go = (n: number, much = 1) => play('grumble', { note: root + n, at: w.mother, much })
-  if (breaks(m, w)) return
   if (w.act === 'outbreak') { if (m.k % 4 === 0) go(m.k % 8 ? 7 : 0, 0.9); else if (m.k % 4 === 2 && m.bar % 2) go(m.k === 14 ? -1 : 12, 0.55); return }
   if (w.act === 'thief') { if (m.k === 0 || m.k === 6 || m.k === 8) go(m.k === 6 ? 7 : 0, 0.8); return }
   if (w.act === 'blending') { if (m.k % 4 === 2) go(0, 0.9); else if (m.k === 15) go(3, 0.6); return }
@@ -112,7 +112,7 @@ const drips = layer('drips', at({ orientation: 0.6, examination: 0.65, ladder: 0
   else if (m.k % 2 === 0 && m.heat > 0.35 && m.dice.chance(m.heat * 0.8)) play('tick-wet', { at: where, much: m.k % 4 === 2 ? 0.7 : 0.35 })
   if (m.k === 8 && m.bar % 4 === 2 && m.heat < 0.45 && !w.tune) play('drop-far', { note: rung(m.chord, 0, 1), at: where, much: 0.6 })
 }, { rests: 0.15 })
-const squelches = layer('squelches', at({ orientation: 0.15, examination: w => 0.35 + 0.3 * w.far, hatching: 0.7, thief: 0.25, outbreak: 0.75, loading: 0.5, blending: 0.75, discharge: 0.35, incubation: w => 0.4 * w.ripe }), (m, play, w) => { if (breaks(m, w)) return; if (m.k === 4 || m.k === 12) play('squelch', { at: w.mother, much: 0.9 }); else if (m.heat > 0.6 && m.k === 15 && m.dice.chance(0.4)) play('squelch', { at: w.mother, much: 0.45 }) }, { rests: 0.2 })
+const squelches = layer('squelches', at({ orientation: 0.15, examination: w => 0.35 + 0.3 * w.far, hatching: 0.7, thief: 0.25, outbreak: 0.75, loading: 0.5, blending: 0.75, discharge: 0.35, incubation: w => 0.4 * w.ripe }), (m, play, w) => { if (m.k === 4 || m.k === 12) play('squelch', { at: w.mother, much: 0.9 }); else if (m.heat > 0.6 && m.k === 15 && m.dice.chance(0.4)) play('squelch', { at: w.mother, much: 0.45 }) }, { rests: 0.2 })
 const slides = layer('suction slides', at({ examination: 0.45, incubation: w => 0.2 + 0.3 * w.ripe, hatching: w => 0.4 + 0.5 * w.far, thief: 0.2, loading: 0.35, blending: 0.4, orientation: 0.12 }), (m, play, w) => {
   if (m.k === 12 && m.bar % 2 && m.dice.chance(0.6)) play(m.dice.chance(0.6) ? 'suck' : 'ooze', { note: bass(m.next) + 12, at: w.mother, much: 0.7 })
   if (w.act === 'hatching' && m.k === 8) play('creak', { note: -12 + Math.round(w.far * 10), at: [0.62, 1.1, 0.5], much: 0.5 + 0.5 * w.far })
@@ -139,15 +139,13 @@ const parents = layer('call and response', shy(at({ examination: 0.45, incubatio
 }, { rests: 0.15 })
 // ---- Trouble
 const sneak = layer('tiptoe', at({ thief: 0.8 }), (m, play, w) => { const line = [0, 3, 7, 3, 8, 7, 3, 2], where = w.awake[0]?.at ?? w.dennis; if (m.k % 2 === 0) play('tiptoe', { note: 9 - 12 + line[(m.k >> 1) % 8]! + (m.chord.root === 4 ? -1 : 0) * (m.k % 4 ? 1 : 0), at: where, much: m.k % 4 ? 0.5 : 0.8 }); if (m.k === 14 && m.bar % 2) play('scamper', { at: where, much: 0.5 }) })
-const chase = layer('chase', at({ outbreak: w => Math.min(1, w.awake.length / 7), hatching: w => 0.3 * w.far }), (m, play, w) => {
-  if (breaks(m, w)) return
+const chase = layer('chase', at({ outbreak: w => 0.75 * Math.min(1, w.awake.length / 7), hatching: w => 0.3 * w.far }), (m, play, w) => {
   if (m.k % 4 === 0) play('tuba', { note: bass(m.chord, m.k % 8 ? 7 : 0) + 0, much: 0.55 }); if (m.k % 4 === 2) for (const i of [0, 1, 2]) play('stab', { note: rung(m.chord, -3, i), much: 0.24, stop: 0.12, at: [i - 1, 1.8, -1.2] })
   if (m.bar % 8 === 7 && m.k >= 8) play('stab', { note: [4, 5, 6, 7, 8, 9, 10, 11][m.k - 8]! - 5, much: 0.42, stop: 0.1 })
   if (m.k === 0 && m.bar % 8 === 0) play('crash', { much: 0.45 }); if (m.k === 0 && m.bar % 4 === 0) play('timpani', { note: bass(m.chord), much: 0.7 })
 })
 /** The crockery has rhythm. It always did. */
 const kitchen = layer('kitchen percussion', at({ outbreak: w => Math.min(1, 0.15 + w.awake.length / 10) }), (m, play, w) => {
-  if (breaks(m, w)) return
   const where = w.awake.length ? w.awake[(m.k + m.bar) % w.awake.length]!.at : null, wild = w.awake.length / 12
   if (even(5 + Math.round(wild * 6), m.k, m.bar % 4)) play(m.dice.pick(['clink', 'tile', 'hollow', 'jar-tonk']), { note: rung(m.chord, 0, m.dice.below(5)), at: where, much: m.dice.between(0.35, 0.7) })
   if (m.k === 12 && m.dice.chance(0.3 + wild * 0.4)) play(m.dice.pick(['plate', 'glass', 'plate']), { at: PIPES[m.bar % 4]!, much: 0.45, off: true })
@@ -167,7 +165,7 @@ const parts: L[] = BABY_KINDS.map((kind, i) => layer('baby ' + kind, w => {
   const n = w.awake.filter(b => b.id % 6 === i).length; return n && w.act !== 'cradle' ? w.act === 'outbreak' ? 0.55 + 0.25 * n : w.tune ? 0 : 0.35 : 0
 }, (m, play, w) => w.awake.filter(b => b.id % 6 === i).forEach((b, j) => {
   // Two bars each in front of the others.
-  if (w.act !== 'outbreak' && m.bar % 2 !== j) return; const kinds = [...new Set(w.awake.map(q => q.id % 6))].sort(), solo = w.act !== 'outbreak' || kinds.length < 3 ? 1 : kinds[(m.bar >> 1) % kinds.length] === i ? 1.25 : 0.62; OWN[kind](m, (note, much = 1, long = false) => play(`${kind}-${long ? 'held' : 'note'}`, { note, at: b.at, much: much * solo }), b.id >= 6) }), { in: 0.4, out: 0.15 }))
+  if (w.act !== 'outbreak' && m.bar % 2 !== j) return; const kinds = [...new Set(w.awake.map(q => q.id % 6))].sort(), solo = w.act !== 'outbreak' || kinds.length < 3 ? 1 : kinds[(m.bar >> 1) % kinds.length] === i ? 1.35 : 0.5; if (solo < 1 && breaks(m, w)) return; OWN[kind](m, (note, much = 1, long = false) => play(`${kind}-${long ? 'held' : 'note'}`, { note, at: b.at, much: much * solo }), b.id >= 6) }), { in: 0.4, out: 0.15 }))
 const build = layer('the build', at({ hatching: w => 0.5 + 0.5 * w.far, incubation: w => Math.max(0, w.ripe - 0.7) * 2 }), (m, play, w) => {
   if (m.k % (w.far > 0.6 ? 2 : 4) === 0) play('timpani', { note: -17, much: 0.4 + 0.5 * w.far * (m.k / 16) }); if (m.k === 0 && w.act === 'hatching') { play('drumroll', { much: 0.5 + 0.3 * w.far }); if (m.bar % 2) play('swell', { much: 0.6 * w.far }) }
   if (m.k % 4 === 0) play('stab', { note: rung(m.chord, -5, (m.k >> 2) + (m.bar % 2) * 2), much: 0.22 + 0.3 * w.far, stop: 0.3 })
@@ -202,6 +200,7 @@ const band = layer('the band', at({ discharge: 1.25 }), (m, play) => {
   if (i % 32 === 31) play('raspberry', { at: [0, 1, 1.2], much: 0.7 }); if (again && i % 16 === 12) play(m.dice.pick(['squeaker-chirp', 'whistler-chirp', 'burbler-laugh']), { at: [0, 0.9, 1.2], inside: 0.6, much: 0.9 }); if (i === 0) play('crash', { much: 0.6 })
 }, { in: 0.1, out: 0.6 })
 
-export const LAYERS: readonly L[] = [heart, squeeze, gut, bubbles, gloops, drips, squelches, slides, breaths, airs, choir, digest, monitor, lounge, relays, parents, sneak, chase, kitchen, ...parts, build, snores, musicBox, grinder, chorus, band]
+const stops = (l: L): L => ({ ...l, step: (m, play, w) => { if (!breaks(m, w)) l.step(m, play, w) } })
+export const LAYERS: readonly L[] = [...[heart, squeeze, gut, bubbles, gloops, drips, squelches, slides, breaths, airs, choir, digest, monitor, lounge, relays, parents, sneak, chase, kitchen].map(stops), ...parts, build, snores, musicBox, grinder, chorus, band]
 export const SCORE: Score<Ward> = { layers: LAYERS, direct: w => SCENES[w.act](w) }
 void MAJOR

@@ -19,7 +19,7 @@ import type { Game, Heard } from './game.ts'
 import type { Vec3 } from './math.ts'
 import type { State } from './shift.ts'
 import { MISHAPS } from './mishaps.ts'
-import { SCORE, wardOf } from './score.ts'
+import { BREAK, SCORE, wardOf } from './score.ts'
 import type { Ward } from './score.ts'
 import { VOICES } from './voices.ts'
 
@@ -42,7 +42,7 @@ export type SoundOptions = ShelfOptions & { /** Sounds made elsewhere. Without o
 export class Sound {
   readonly shelf: Shelf; readonly desk: Desk; readonly orchestra: Orchestra<Ward>; readonly offstage: Offstage; readonly answer: Answer; private turn = 0
   /** What was asked for that nobody has written a sound for. */ readonly unheard = new Map<string, number>(); readonly told = new Map<string, number>()
-  private readonly rows = new Map<string, { n: number; at: number }>(); private bustle = 0; private quiet = 99; private riot = 1; private corridor = 14; private clue = 0; private readonly stop: () => void; private music = 1; private loud = 1; ward: Ward | null = null
+  private readonly rows = new Map<string, { n: number; at: number }>(); private bustle = 0; private quiet = 99; private riot = 1; private riotAt = 0; private corridor = 14; private clue = 0; private readonly stop: () => void; private music = 1; private loud = 1; ward: Ward | null = null
   constructor(ctx: AudioContext | null, options: SoundOptions = {}) {
     this.shelf = options.shelf ?? new Shelf(BOOKS, options); this.desk = options.desk ?? new WebDesk(ctx!, { rate: this.shelf.rate, ...(options.voices ? { voices: options.voices } : {}), ...(options.head ? { head: true } : {}), ...(options.to ? { to: options.to } : {}) })
     this.orchestra = new Orchestra<Ward>(this.shelf, this.desk, SCORE); this.offstage = new Offstage(this.orchestra as unknown as Orchestra<never>, MISHAPS, this.orchestra.dice); this.answer = new Answer(this.orchestra.dice)
@@ -86,7 +86,12 @@ export class Sound {
   /** What nobody did, and everybody hears. */
   mischief(w: Ward, dt: number) {
     const o = this.orchestra, d = o.dice, wall = (): Vec3 => { const a = d.between(1.7, 4.6); return [Math.sin(a) * 2.6, d.between(0.4, 2.4), Math.cos(a) * 2.6] }
-    if (w.act === 'outbreak' && w.awake.length > 1) { this.riot -= dt; if (this.riot <= 0 && !this.offstage.busy && !o.hushed) { const many = w.awake.length / 12; this.offstage.tell('riot', wall(), { most: 0.15 + many * 0.85, much: 0.75 + 0.25 * many, when: 'beat' }); this.riot = d.between(0.7, 2.2) / Math.max(0.3, many) } }
+    if (w.act === 'outbreak' && w.awake.length > 1) {
+      this.riot -= dt; const many = w.awake.length / 12, much = 0.95 + 0.35 * many, stop = o.turn(...BREAK) + o.sixteenth * 2, soon = stop - this.desk.now
+      // The big ones are kept for when the band stops; the small ones go wherever there is room.
+      if (soon < 0.6 && stop > this.riotAt + 1 && !o.hushed) { this.riotAt = stop; this.offstage.tell('riot', wall(), { least: many > 0.35 ? 0.4 : 0, most: 0.3 + many, much, from: stop, over: true }) }
+      else if (this.riot <= 0 && soon > 1.6 && !this.offstage.busy && !o.hushed) { this.offstage.tell('riot', wall(), { most: 0.35, much, when: 'beat' }); this.riot = d.between(0.9, 2.4) / Math.max(0.35, many) }
+    }
     else if (w.act === 'orientation' || w.act === 'examination' || w.act === 'incubation' || w.act === 'plumbing' || w.act === 'lullaby') { this.corridor -= dt; if (this.corridor <= 0 && !w.tune && !this.offstage.busy) { this.offstage.tell('corridor', wall(), { much: w.act === 'lullaby' ? 0.5 : 0.8, when: 'beat' }); this.corridor = d.between(22, 46) } }
   }
 }
