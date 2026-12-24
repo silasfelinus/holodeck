@@ -240,7 +240,7 @@ export class AvatarWardrobe {
     const saved = await result
     if (generation !== this.generation) return
     this.status = subject !== 'me'
-      ? (saved ? 'Saved ' + subjectName(subject) + "'s look. Her figure in the hall keeps its own outfit for now." : 'Could not confirm the save.')
+      ? (saved ? 'Saved ' + subjectName(subject) + "'s look. Her hair and outfit in the hall take these colors." : 'Could not confirm the save.')
       : saved ? (this.mode === 'account' ? 'Saved to your Kind Robots account.' : 'Saved in this browser.') :
         this.mode === 'browser' ? 'Browser storage did not save this look.' : 'Could not confirm the account save.'
     this.changed()

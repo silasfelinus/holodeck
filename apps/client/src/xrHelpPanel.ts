@@ -13,7 +13,7 @@ import type { PlaceCard } from './timedCard'
 const W = 1024, H = 640
 export function attachXRHelp(scene: Scene, xr: WebXRDefaultExperience, canvas: HTMLCanvasElement,
     /** The left stick was clicked by itself in the frame just gone. */ clicked: () => boolean,
-    status: () => Omit<HelpStatus, 'controllers' | 'teleport'>, place: PlaceCard) {
+    status: () => Omit<HelpStatus, 'controllers' | 'teleport' | 'bare'>, place: PlaceCard) {
   const plane = MeshBuilder.CreatePlane('xr-help', { width: 1.1, height: 1.1 * H / W }, scene)
   plane.isPickable = false
   plane.setEnabled(false)
@@ -26,7 +26,10 @@ export function attachXRHelp(scene: Scene, xr: WebXRDefaultExperience, canvas: H
   plane.material = material
   const card = new TimedCard()
   let last = ''
+  // The first time a visit goes over to bare hands, the card says how they work: they have no button to ask with.
+  let metHands = false
 
+  const bare = () => xr.input.controllers.length > 0 && xr.input.controllers.every(c => !!c.inputSource.hand)
   function current(): HelpStatus {
     const side = (hand: 'left' | 'right') => xr.input.controllers.find(c => c.inputSource.handedness === hand)
     const stick = (hand: 'left' | 'right') => !!side(hand)?.motionController?.getComponentOfType('thumbstick')
@@ -34,7 +37,7 @@ export function attachXRHelp(scene: Scene, xr: WebXRDefaultExperience, canvas: H
     const base = status()
     // With a walking stick chosen, only the other hand teleports.
     const only = teleportHand(base.walk ?? 'off')
-    return { ...base, controllers: { left: !!side('left'), right: !!side('right') },
+    return { ...base, bare: bare(), controllers: { left: !!side('left'), right: !!side('right') },
       teleport: { left: teleportOn && stick('left') && only !== 'right', right: teleportOn && stick('right') && only !== 'left' } }
   }
   function draw() {
@@ -104,11 +107,13 @@ export function attachXRHelp(scene: Scene, xr: WebXRDefaultExperience, canvas: H
   }
 
   const stateObserver = xr.baseExperience.onStateChangedObservable.add(value => {
+    metHands = false
     if (value === WebXRState.IN_XR) window.setTimeout(() => { if (xr.baseExperience.state === WebXRState.IN_XR) show() }, 600)
     else { hide(); note.setEnabled(false) }
   })
   const frame = xr.baseExperience.sessionManager.onXRFrameObservable.add(() => {
-    const left = xr.input.controllers.find(c => c.inputSource.handedness === 'left')?.inputSource.gamepad
+    // A bare hand has no stick to click.
+    const source = xr.input.controllers.find(c => c.inputSource.handedness === 'left')?.inputSource, left = source?.hand ? undefined : source?.gamepad
     if (clicked()) {
       const head = xr.baseExperience.camera.position, here = place.here()
       const todo = cardClick(card.shown, { here, near: here && place.near(head) })
@@ -118,6 +123,7 @@ export function attachXRHelp(scene: Scene, xr: WebXRDefaultExperience, canvas: H
     }
     if (left?.mapping !== 'xr-standard' || !left.buttons[3]) place.stay()
     follow()
+    if (!metHands && bare()) { metHands = true; show() }
     if (card.expire()) hide()
     if (!card.shown) return
     draw()
