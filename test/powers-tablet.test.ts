@@ -19,7 +19,7 @@ test('the Powers tab shows every power once, on the face, below the tabs and tou
     assert.ok(a.width > 85 && a.x >= 32 && a.x + a.width <= 736.01 && a.y >= 149 && a.y + a.height < POWERS_GO.y, JSON.stringify(a))
     for (const { rect: b } of placed.slice(i + 1)) assert.ok(a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y)
   })
-  assert.ok(TAB_X(TABLET_TABS.length - 1) + TAB_WIDTH <= 736, 'five tabs fit')
+  assert.ok(TAB_X(TABLET_TABS.length - 1) + TAB_WIDTH <= 736, 'every tab fits')
 })
 
 test('a press chooses the power under it; one still hidden and the gaps answer nothing', () => {
