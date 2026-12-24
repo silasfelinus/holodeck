@@ -155,6 +155,7 @@ import { Wasteland } from './wasteland'
 import { AbyssalSymphony } from './abyssal'
 import { AbyssGate } from './abyssGate'
 import { SLUICE } from '../../../packages/superfamous/sluice.ts'
+import { SEA_COSTUME } from '../../../packages/abyssal/costumes.ts'
 import { BOOTH as SEA_BOOTH, GATE as SEA_GATE } from '../../../packages/abyssal/plan.ts'
 import type { WasteHand } from './wasteGuns'
 import { WasteSet } from './wasteSet'
@@ -1517,7 +1518,7 @@ export async function start(onFirstFrame: () => void) {
   const companionFigures = new CompanionFigures(scene, (slug, kind) => { canvas.dataset[slug + 'Figure'] = kind }, slug => { for (const listener of figureListeners) listener(slug) })
   const { troupe } = mountSistersDance(resonance.rack, companionFigures, canvas)
   // They also have a booth at the bottom of the sea (resonance-worlds t-014).
-  const djs = new ResidentDjs({ at: new Vector3(...abyss.point(SEA_BOOTH.at)), yaw: SEA_BOOTH.yaw, desk: () => abyss.desk }, companionFigures, troupe, canvas)
+  const djs = new ResidentDjs({ at: new Vector3(...abyss.point(SEA_BOOTH.at)), yaw: SEA_BOOTH.yaw, desk: () => abyss.desk, costume: SEA_COSTUME }, companionFigures, troupe, canvas)
   const mature = () => !!connection.companions.companions()?.some(c => c.slug === 'sabrina')
   // Talking with the sisters from inside the room: the card beside them, or
   // a trigger pull on either sister. Speech becomes words on this headset.

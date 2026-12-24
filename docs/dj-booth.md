@@ -47,13 +47,12 @@ The measures are the same everywhere, because arms are; the look is the world's.
 2. Draw what stands still in any shape that keeps clear of the desk top and the way down its ramps.
 3. Draw what hands move as one mesh in booth space with a `ControlPart` for each platter, channel fader, knob and the
    crossfader. `setControls` puts them where the hands have them.
-4. `new ResidentDjs({ at, yaw, desk }, figures, troupe, canvas)`, then `listen`, `update` and `press` beside the world's own, as in `main.ts`.
+4. `new ResidentDjs({ at, yaw, desk, costume }, figures, troupe, canvas)`, then `listen`, `update` and `press` beside the world's own, as in `main.ts`.
 5. List `djs` in the world's `controls`.
+6. Dress them: [costumes](costumes.md) has the steps. Without a `costume` they come in their own clothes.
 
 To add something to do at the desk, add it to `DESK_MOVES`: eight counts, a hand on `h.deck`, `h.fader`, `h.turnKnob`, `h.across` or
 `h.edge`, or free, and how fond each is of it. `test/dj-booth.test.ts` then holds it to both rigs.
-
-Costumes are t-015.
 
 ## Evidence
 

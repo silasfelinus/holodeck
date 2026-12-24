@@ -9,7 +9,7 @@ import type { PlayerAppearance } from '../../../packages/scene-protocol/player-a
 type Channel = 'hair' | 'outfit' | 'gloves'
 /** What to dye in one picture: cloth of one hue, or whatever is nearly black (her dark hair, not its silver). */
 type Rule = { channel: Channel; hue: number | 'dark'; light: number }
-export type Dye = { hue: number | 'dark'; light: number; color: [number, number, number] }
+export type Dye = { hue: number | 'dark'; light: number; color: [number, number, number]; /** It is the cloth itself, which a costume's pattern may take over. */ cloth?: true }
 
 /** By material name in tools/sisters-set. `light` is the painted colour's own brightness, 0 to 255. */
 const RULES: Record<CompanionSlug, Record<string, Rule[]>> = {
@@ -33,11 +33,24 @@ export function dyesFor(slug: CompanionSlug, look: PlayerAppearance): Map<string
   for (const [material, rules] of Object.entries(RULES[slug])) {
     const dyes = rules.filter(rule => look[rule.channel].toLowerCase() !== own[rule.channel].toLowerCase()).map(rule => {
       const hex = parseInt(look[rule.channel].slice(1), 16)
-      return { hue: rule.hue, light: rule.light, color: [hex >> 16, hex >> 8 & 255, hex & 255] as [number, number, number] }
+      return { hue: rule.hue, light: rule.light, color: [hex >> 16, hex >> 8 & 255, hex & 255] as [number, number, number], ...rule.channel === 'outfit' ? { cloth: true as const } : {} }
     })
     if (dyes.length) out.set(material, dyes)
   }
   return out
+}
+
+/** For a costume's pattern: how much of a pixel is her cloth, 0 to 1, and how light the fold painted there is, 1 where it lies flat. The answer is one list, filled again each time. */
+export function clothOf(slug: CompanionSlug, material: string): (r: number, g: number, b: number) => readonly [share: number, light: number] {
+  const rule = RULES[slug][material]?.find(rule => rule.channel === 'outfit'), out: [number, number] = [0, 1]
+  return (r, g, b) => {
+    const most = Math.max(r, g, b), spread = most - Math.min(r, g, b)
+    if (!rule || rule.hue === 'dark' || !spread) { out[0] = 0; return out }
+    const hue = 60 * (most === r ? ((g - b) / spread + 6) % 6 : most === g ? (b - r) / spread + 2 : (r - g) / spread + 4)
+    out[0] = (1 - ramp(Math.abs((hue - rule.hue + 540) % 360 - 180), 22, 40)) * ramp(spread / most, .2, .38)
+    out[1] = Math.min(1.8, (r * .3 + g * .59 + b * .11) / rule.light)
+    return out
+  }
 }
 
 const ramp = (value: number, from: number, to: number) => Math.max(0, Math.min(1, (value - from) / (to - from)))
