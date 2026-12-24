@@ -1301,6 +1301,55 @@ test('companion chat relays one turn at a time to Kind Robots and reads only the
   } finally { await service.close(); await rm(root, { recursive: true, force: true }) }
 })
 
+test('the tablet\'s messages are for administrators, and Kind Robots gets only what the tab may ask', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'holodeck-messages-'))
+  const asked: [string, string, unknown][] = []
+  const partner = { kind: 'BOT', id: 7, key: 'bot:7', name: 'Serendipity', label: '', imagePath: null, isPreset: false, isMature: false, companion: 'serendipity' }
+  const identityAdapter = kindRobotsAdapter('https://kr.example.test', async (input, init) => {
+    const url = new URL(String(input))
+    if (!url.pathname.startsWith('/api/chat-threads') && url.pathname !== '/api/holodeck/voice-notes') return mockFetch(input, init)
+    asked.push([init?.method ?? 'GET', url.pathname + url.search, init?.body ? JSON.parse(String(init.body)) : null])
+    const data = (value: unknown, status = 200) => Response.json({ success: true, data: value }, { status })
+    if (url.pathname === '/api/holodeck/voice-notes') return data({ threadId: 31, title: 'Fog', created: true, issue: null }, 201)
+    if (url.pathname === '/api/chat-threads/responders') return data({ responders: [{ model: 'qwen3:8b', label: 'Qwen3 8B', isMature: false, ready: true }] })
+    if (url.pathname === '/api/chat-threads/partners') return data({ presets: [], bots: [], characters: [{ ...partner, kind: 'CHARACTER', companion: undefined }], narrators: [], page: 2, hasNext: false })
+    if (url.pathname === '/api/chat-threads') return data({ enabled: true, threads: [{ id: 31, title: 'Fog', createdAt: '2026-12-24T01:00:00.000Z', partner, origin: 'VOICE_NOTE', unreadCount: 1, lastMessageAt: null, lastMessage: null, activity: 'idle' }] })
+    if (url.pathname === '/api/chat-threads/31') return data({ enabled: true, thread: { id: 31, title: 'Fog', origin: 'VOICE_NOTE', responder: null }, partner, guest: null, messages: [{ id: 1, createdAt: '2026-12-24T01:00:00.000Z', sender: 'USER', content: 'Fog?', status: 'DELIVERED', speaker: null }], activity: 'delivered', previewText: '' })
+    if (url.pathname === '/api/chat-threads/31/messages' || url.pathname === '/api/chat-threads/31/responder') return data({ id: 31 })
+    if (url.pathname === '/api/chat-threads/32') return new Response('<html>', { status: 404, headers: { 'Content-Type': 'text/html' } })
+    return Response.json({ success: false }, { status: 404 })
+  })
+  const service = createRoomService({ root, origins: [origin], identity: identityAdapter })
+  try {
+    const address = await service.listen(0)
+    assert.ok(address && typeof address === 'object')
+    const post = (actor: number, body: unknown) => fetch('http://127.0.0.1:' + address.port + '/account/messages', {
+      method: 'POST', headers: { Origin: origin, Authorization: 'Bearer ' + identity(actor), 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+    const requestId = '0b1c2d3e-4f50-4617-8899-aabbccddeeff'
+    assert.deepEqual(await (await post(1, { action: 'status' })).json(), { admin: true })
+    for (const actor of [2, 4]) for (const body of [{ action: 'status' }, { action: 'list' }, { action: 'note', companion: 'serendipity', text: 'Hi', requestId }]) assert.equal((await post(actor, body)).status, 403)
+    assert.equal(asked.length, 0, 'nobody else\'s request goes any further')
+    const [row] = await (await post(1, { action: 'list' })).json()
+    assert.deepEqual([row.id, row.note, row.unread, row.partner.companion], [31, true, 1, 'serendipity'])
+    const open = await (await post(1, { action: 'open', threadId: 31 })).json()
+    assert.deepEqual([open.activity, open.lines[0].from, open.lines[0].text], ['delivered', 'me', 'Fog?'])
+    assert.deepEqual(await (await post(1, { action: 'note', companion: 'serendipity', text: '  Fog by the river ', requestId })).json(), { threadId: 31 })
+    assert.deepEqual(asked.at(-1), ['POST', '/api/holodeck/voice-notes', { companion: 'serendipity', content: 'Fog by the river', requestId }])
+    assert.equal((await post(1, { action: 'send', threadId: 31, text: 'And lamps', requestId })).status, 200)
+    assert.deepEqual(asked.at(-1), ['POST', '/api/chat-threads/31/messages', { content: 'And lamps', requestId }])
+    assert.equal((await post(1, { action: 'respond', threadId: 31, model: 'qwen3:8b' })).status, 200)
+    assert.deepEqual(asked.at(-1), ['PATCH', '/api/chat-threads/31/responder', { responder: 'qwen3:8b' }])
+    assert.deepEqual(await (await post(1, { action: 'responders' })).json(), [{ model: 'qwen3:8b', label: 'Qwen3 8B', ready: true }])
+    assert.equal((await (await post(1, { action: 'people', source: 'character', query: 'Ada', page: 2 })).json()).people[0].kind, 'CHARACTER')
+    assert.equal(asked.at(-1)![1], '/api/chat-threads/partners?source=character&page=2&q=Ada')
+    assert.equal((await post(1, { action: 'open', threadId: 99 })).status, 400, 'a conversation that is not there')
+    assert.equal((await post(1, { action: 'open', threadId: 32 })).status, 503, 'a Kind Robots without Messages')
+    const before = asked.length
+    assert.equal((await post(1, { action: 'open', threadId: 31, url: 'https://foreign.test' })).status, 400)
+    assert.equal(asked.length, before)
+  } finally { await service.close(); await rm(root, { recursive: true, force: true }) }
+})
+
 test('art collection metadata is private to authorized room requests and revision scoped', async () => {
   const root = await mkdtemp(join(tmpdir(), 'holodeck-art-collections-'))
   const run = await launch(root)

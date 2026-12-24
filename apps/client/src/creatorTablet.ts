@@ -29,7 +29,7 @@ import {
 } from '@babylonjs/core'
 import { Ray } from '@babylonjs/core'
 import type { Scene, WebXRDefaultExperience, WebXRInputSource } from '@babylonjs/core'
-import { MENU, Toolkit, tabletActionAt, TABLET_SCALE, GRIP_PLACEMENTS, pulseToolkitFeedback, TABLET_RETURN, isTabletReturn, MEDIA_SEARCH_ROWS, isMediaSearchAction, isLibraryTabletAction, TABLET_TABS, TAB_X, TAB_WIDTH } from './toolkitState'
+import { MENU, Toolkit, tabletActionAt, TABLET_SCALE, GRIP_PLACEMENTS, pulseToolkitFeedback, TABLET_RETURN, isTabletReturn, MEDIA_SEARCH_ROWS, isMediaSearchAction, isLibraryTabletAction, tabletTabs, tabWidth, TAB_X } from './toolkitState'
 import { LibraryTablet } from './libraryTablet'
 import type { Hand, DesktopTabletControls, MediaTabletControls, MediaSearchKey, LibraryTabletControls, SkyTabletControls } from './toolkitState'
 import { isSkyTabletAction, isFitTabletAction, fitTurn, FIT_ROW_Y, FIT_STEP_X, FIT_STEP_WIDTH } from './toolkitState'
@@ -44,6 +44,9 @@ import { PowerPictures } from './powerPictures'
 import { drawPlaces, placesAt, placesPages } from './placesTablet'
 import type { PlacesControls, PlacesPage } from './placesTablet'
 import { PlacePictures } from './placePictures'
+import { MessagesTablet, messagesAt, messagesTabLabel } from './messagesTablet'
+import type { Messages } from './messages'
+import type { MessageFaces } from './messageFaces'
 import { EquipmentPaletteChoice } from './equipmentPalette'
 import type { EquipmentPalette } from './equipmentPalette'
 import { XrArtCollectionPicker } from './xrArtCollectionPicker'
@@ -151,6 +154,12 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
   const placePictures = new PlacePictures()
   let drawnPlaces = '', placesCheck = 0
   const placesNow = () => [placesOpen, places?.here(), placePictures.revision].join('|')
+  // Messages: an administrator's own conversations and voice notes, third in the row.
+  let messages: Messages | undefined, faces: MessageFaces | undefined
+  const talk = new MessagesTablet()
+  let drawnMessages = '', messagesCheck = 0
+  /** On its own page everything that changes; elsewhere only what its tab says. */
+  const messagesNow = () => !messages?.admin ? '' : state.page === 'messages' ? [messages.revision, faces?.revision, Math.round(messages.recorder.loud * 4)].join('|') : messagesTabLabel(messages) + messages.unread
   let sorter: { available(): boolean; launch(): void } | undefined
   // The Infinite Gallery (t-032): there and back, and its own pages of controls.
   let gallery: { inside(): boolean; go(): void; controls: GalleryTablet } | undefined
@@ -359,7 +368,12 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
   }
 
   function draw() {
+    // An administrator who left takes the page along.
+    if (state.page === 'messages' && !messages?.admin) state.page = 'powers'
     canvas.dataset.xrTabletPage = state.page
+    const tabs = tabletTabs(messages?.admin === true)
+    canvas.dataset.tabletTabs = tabs.map(([tab]) => tab).join(',')
+    drawnMessages = messagesNow()
     // Before any page that covers the header, or the frame loop would ask for this again every frame.
     drawnGallery = gallery?.inside() === true
     const button = (label: string, x: number, y: number, width: number, height: number, active = false, disabled = false) => {
@@ -432,15 +446,17 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     if (lastReturn) button('← Back to Holodeck', ...TABLET_RETURN, true)
     button('Desktop', DESKTOP_TABLET_ENTRY.x, DESKTOP_TABLET_ENTRY.y, DESKTOP_TABLET_ENTRY.width, DESKTOP_TABLET_ENTRY.height, state.page === 'desktop' || state.page === 'steam' || state.page === 'steam-search')
     drawMic(79)
+    const wide = tabWidth(tabs.length)
     const tabButton = (label: string, x: number, active: boolean) => {
-      context.fillStyle = active ? '#23796f' : '#28566a'
-      context.fillRect(x, 85, TAB_WIDTH, 64)
+      context.fillStyle = label.startsWith('●') ? '#a63a3a' : active ? '#23796f' : '#28566a'
+      context.fillRect(x, 85, wide, 64)
       context.fillStyle = '#ffffff'
       context.font = 'bold 24px sans-serif'
-      const width = Math.min(TAB_WIDTH - 10, context.measureText(label).width)
-      context.fillText(label, x + (TAB_WIDTH - width) / 2, 127, TAB_WIDTH - 10)
+      const width = Math.min(wide - 10, context.measureText(label).width)
+      context.fillText(label, x + (wide - width) / 2, 127, wide - 10)
     }
-    TABLET_TABS.forEach(([tab, label], index) => tabButton(label, TAB_X(index), tab === 'library-player' ? state.page === tab || state.page === 'media-3d' || state.page === 'assets' || state.page === 'asset-transform' || state.page === 'vault' || state.page === 'vault-search' : state.page === tab || (tab === 'comfort' && state.page === 'fit') || (tab === 'looks' && (state.page === 'sky' || state.page === 'sky-pulse'))))
+    tabs.forEach(([tab, label], index) => tabButton(tab === 'messages' ? messagesTabLabel(messages!) : label, TAB_X(index, tabs.length), tab === 'library-player' ? state.page === tab || state.page === 'media-3d' || state.page === 'assets' || state.page === 'asset-transform' || state.page === 'vault' || state.page === 'vault-search' : state.page === tab || (tab === 'comfort' && state.page === 'fit') || (tab === 'looks' && (state.page === 'sky' || state.page === 'sky-pulse'))))
+    if (messages?.admin && messages.unread && !messages.recording) talk.unread(context as unknown as CanvasRenderingContext2D, messages.unread, TAB_X(tabs.findIndex(([tab]) => tab === 'messages'), tabs.length) + wide - 13, 98)
     if (state.page === 'powers') {
       const view = powers?.view()
       drawnPowers = powersNow()
@@ -454,6 +470,11 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       if (inUse()) placePictures.want(page.places)
       drawnPlaces = placesNow()
       drawPlaces(context as unknown as CanvasRenderingContext2D, page, placesOpen, placesPage.length, places.here(), placePictures.get)
+    }
+    if (state.page === 'messages' && messages && faces) {
+      if (inUse()) faces.want(messages.view === 'list' ? messages.onPage.map(row => row.partner) : messages.view === 'people' ? messages.peopleOnPage : messages.open ? [messages.open.partner] : [])
+      talk.draw(context as unknown as CanvasRenderingContext2D, messages, faces.get, Date.now())
+      canvas.dataset.messages = JSON.stringify({ view: messages.view, threads: messages.threads?.length ?? null, open: messages.open?.id ?? null, lines: messages.open?.lines.length ?? 0, recorder: messages.recorder.state })
     }
     if (state.page === 'desktop') {
       const controls = desktop?.snapshot()
@@ -755,6 +776,10 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       placesCheck = performance.now()
       if (drawnPlaces !== placesNow()) draw()
     }
+    if (messages && performance.now() - messagesCheck > (state.page === 'messages' ? 100 : 500)) {
+      messagesCheck = performance.now()
+      if (drawnMessages !== messagesNow()) draw()
+    }
     if (state.page === 'comfort' && drawnSorter !== (sorter?.available() === true)) draw()
     if (drawnGallery !== (gallery?.inside() === true) && state.page !== 'desktop-keys') draw()
     if (state.page === 'gallery-tablet' && performance.now() - galleryCheck > 250) {
@@ -872,7 +897,15 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         return
       }
     }
-    const action = tabletActionAt(state.page, x, y, drawnVideo, drawnSorter, artwork.available, meshAuthorized, hasSelectedMesh())
+    if (state.page === 'messages' && messages?.admin) {
+      const pressed = messagesAt(messages, x, y)
+      if (pressed) {
+        if (pressed !== 'off') { void messages.press(pressed); felt() }
+        sync()
+        return
+      }
+    }
+    const action = tabletActionAt(state.page, x, y, drawnVideo, drawnSorter, artwork.available, meshAuthorized, hasSelectedMesh(), messages?.admin)
     if (action === 'gallery-tablet') {
       if (gallery) { gallery.controls.open('home'); state.page = action }
     } else if (action === 'asset-transform') {
@@ -929,7 +962,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       }
     } else if (isLibraryTabletAction(action)) {
       library?.tabletActivate(action)
-    } else if (action === 'powers' || action === 'places' || action === 'guestbook' || action === 'desktop' || action === 'desktop-keys' || action === 'comfort' || action === 'library' || action === 'library-player' || action === 'looks' || action === 'fit' || action === 'sky' || action === 'sky-pulse' || action === 'media-3d') state.page = action
+    } else if (action === 'powers' || action === 'places' || action === 'messages' || action === 'guestbook' || action === 'desktop' || action === 'desktop-keys' || action === 'comfort' || action === 'library' || action === 'library-player' || action === 'looks' || action === 'fit' || action === 'sky' || action === 'sky-pulse' || action === 'media-3d') state.page = action
     else if (isLookId(action)) look = action
     else if (action === 'equipment-style') equipment.cycle()
     else if (action === 'station-style') chooseStation(nextStationStyle(station))
@@ -1350,6 +1383,19 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       draw()
     } else if (from?.id === event.pointerId && Math.hypot(at.x - from.x, at.y - from.y) < 40) pressAt(from.x, from.y, () => {})
   })
+  // On the page a real keyboard writes too, from a press on the tablet until a press elsewhere.
+  let keysHere = false
+  window.addEventListener('pointerdown', event => { keysHere = event.target === face }, true)
+  window.addEventListener('keydown', event => {
+    if (!keysHere || !onPage || immersed() || state.page !== 'messages' || messages?.view !== 'type' || event.ctrlKey || event.metaKey || event.altKey) return
+    if (event.key === 'Enter') void messages.press('send')
+    else if (event.key === 'Backspace') void messages.press('delete')
+    else if (event.key === 'Escape') void messages.press('back')
+    else if (event.key.length === 1) { if (messages.busy) return; messages.shift = false; messages.write(event.key) }
+    else return
+    event.preventDefault(); event.stopImmediatePropagation()
+    draw()
+  }, true)
   const letGo = () => { pressed = undefined; if (pagePull !== undefined) { pagePull = undefined; shelf.cancel() } }
   face.addEventListener('pointercancel', letGo)
   face.addEventListener('pointerleave', () => { if (pagePull === undefined) shelf.point() })
@@ -1405,6 +1451,9 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     /** Whether the Steam shelf is open on the tablet now. */
     steamOpen() { return inUse() && (state.page === 'steam' || state.page === 'steam-search') },
     connectPlaces(controls: PlacesControls) { places = controls; placesPage = placesPages(controls.groups); sync() },
+    connectMessages(value: Messages, pictures: MessageFaces) { messages = value; faces = pictures; sync() },
+    /** What somebody can see now: the tablet at all, and its Messages. */
+    seen: () => ({ tablet: inUse() && !document.hidden, messages: inUse() && !document.hidden && state.page === 'messages' }),
     connectPowers(controls: PowersControls) { powers = controls; sync() },
     connectSorter(controls: { available(): boolean; launch(): void }) { sorter = controls; sync() },
     connectGallery(controls: { inside(): boolean; go(): void; controls: GalleryTablet }) {

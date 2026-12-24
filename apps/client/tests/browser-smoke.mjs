@@ -3,6 +3,7 @@ import { verifyAvatarWardrobe } from './avatar-wardrobe.mjs'
 import { AvatarAccountError } from '../../../packages/kr-adapter/index.ts'
 import { verifySpaceCouch } from './space-couch-preview.mjs'
 import { hangTheArt } from './city-billboards.mjs'
+import { messagesOnTheTablet, messagesStandIn } from './messages.mjs'
 import { goByTabletInXR, goTo, layoutOfThePage, press, show, tablet, tabletAway } from './page-tools.mjs'
 import { visitTheHouseInXR, walkTheTown } from './city-town.mjs'
 import { fightInXR, playWizBattle } from './wizbattle.mjs'
@@ -152,7 +153,9 @@ try {
   let viewerPieces
   const initialAvatar = { body: 'default', skin: '#123456', hair: '#654321', outfit: '#347b81', gloves: '#263746' }
   let ownerAvatar = { version: 1, revision: 0, appearance: initialAvatar }
+  const messages = messagesStandIn()
   const identity = {
+    messages: messages.messages,
     async identify(bearer) {
       if (bearer === 'mock.jwt.owner') return { id: 1, admin: true }
       if (bearer === 'mock.jwt.viewer' || bearer === 'mockmock.session1.viewer01') return { id: 2, admin: false }
@@ -1627,6 +1630,8 @@ try {
   assert.deepEqual((await desk(page)).state, { available: true, canHost: true, running: false, sharing: false, control: false })
   await page.evaluate(names => { for (const panel of document.querySelectorAll('#side > details')) if (names.includes(panel.className)) panel.open = true }, openPanels)
   console.log('PASS virtual PC desktop: admin starts it, pictures decode onto the screen, click and keys reach the PC, viewer sees it only while shared')
+  // TEMPORARY: pictures for the pull request, taken out before merging.
+  await messagesOnTheTablet(page, xrPage, messages, async name => { console.log('SHOT', name, (await page.screenshot({ type: 'jpeg', quality: 70 })).toString('base64')) })
   // The jukebox stands to the left of the entrance: turn to it, open music on
   // the wall from its display, play a track from the wall, stop it at the jukebox.
   const resetJukeView = async () => {

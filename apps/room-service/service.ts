@@ -26,6 +26,7 @@ import type { IdentityAdapter, Principal } from '../../packages/kr-adapter/index
 import { AvatarAccountError, noAnswer } from '../../packages/kr-adapter/index.ts'
 import { parseCompanionAccount, parseCompanionList, parseCompanionSave } from '../../packages/scene-protocol/companion-appearance.ts'
 import { parseWalkAnswer, parseWalkAnswerInput, parseWalkReport, parseWalkStage, parseWalkStageInput, parseWalkState, parseWalkTotal } from '../../packages/scene-protocol/walkthrough.ts'
+import { parseMessagesCommand, parseMessagesReply } from '../../packages/scene-protocol/messages.ts'
 import { parseCompanionChatCommand, parseCompanionChatStatus, parseCompanionTurn } from '../../packages/scene-protocol/companion-chat.ts'
 import type { PrivateMediaCatalog } from '../../packages/media-catalog/index.ts'
 import { handleMediaRequest, isPictureRequest, isSheetRequest } from './media.ts'
@@ -203,7 +204,7 @@ export function createRoomService(options: Options) {
   let warmingRequests = 0
   let playbackControls = 0
   const appearanceRequests = new Set<Peer>()
-  let avatarAccountRequests = 0
+  let avatarAccountRequests = 0, messageRequests = 0
   const playback = options.media ? new PlaybackSessions(options.media, options.mediaIdentity ?? options.identity, Date.now, sharedPlaybackScope, options.audioConverter, options.videoStreamer, options.photoPreviews) : undefined
   const playlists = options.media ? new PlaylistStore(options.root) : undefined
   const musicPreferences = options.media ? new MusicPreferenceStore(options.root) : undefined
@@ -775,6 +776,29 @@ export function createRoomService(options: Options) {
           else respond(res, httpStatus(error), { error: publicCode(error) })
         } else if (!res.destroyed) res.destroy()
       } finally { avatarAccountRequests-- }
+      return
+    }
+    // The tablet's Messages tab, for administrators: their own text conversations
+    // and voice notes on Kind Robots. Words only; a recording never comes here.
+    if (url === '/account/messages' && !closing) {
+      if (req.method !== 'POST') { respond(res, 405, { error: 'invalid' }); return }
+      if (messageRequests >= 6) { respond(res, 503, { error: 'busy' }); return }
+      messageRequests++
+      try {
+        const bearer = bearerOf(req), actor = await authenticate(bearer)
+        if (!actor.admin) return fail('forbidden', 'Admin required')
+        if (req.headers['content-type']?.split(';')[0]?.trim().toLowerCase() !== 'application/json') fail('invalid', 'Expected JSON')
+        let command: ReturnType<typeof parseMessagesCommand>
+        try { command = parseMessagesCommand(await readBody(req)) }
+        catch { return fail('invalid', 'Invalid message') }
+        if (!options.identity.messages) throw new AvatarAccountError('unavailable')
+        respond(res, 200, parseMessagesReply(command.action, await options.identity.messages(bearer, command)))
+      } catch (error) {
+        if (!res.destroyed && !res.headersSent) {
+          if (error instanceof AvatarAccountError) respond(res, ({ forbidden: 403, conflict: 409, invalid: 400, unavailable: 503 })[error.code], { error: error.code })
+          else respond(res, httpStatus(error), { error: publicCode(error) })
+        } else if (!res.destroyed) res.destroy()
+      } finally { messageRequests-- }
       return
     }
     if (playback && !closing && (url.startsWith('/media/playback/') || url.startsWith('/media/shared/') ||

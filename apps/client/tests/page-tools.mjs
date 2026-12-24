@@ -8,7 +8,7 @@ import { GALLERY_EXIT } from '../src/galleryTabletView.ts'
 import { libraryBar } from '../src/libraryTabletLayout.ts'
 import { placeGroups } from '../src/placesList.ts'
 import { placesLayout, placesPages } from '../src/placesTablet.ts'
-import { TABLET_TABS, TAB_WIDTH, TAB_X } from '../src/toolkitState.ts'
+import { TAB_X, tabWidth } from '../src/toolkitState.ts'
 
 export const settle = (page, frames = 3) => page.evaluate(frames => new Promise(resolve => { const tick = () => --frames > 0 ? requestAnimationFrame(tick) : resolve(); requestAnimationFrame(tick) }), frames)
 /** Opens or closes one of the page's side panels, and waits for the picture beside it to have its new shape. */
@@ -32,29 +32,31 @@ export async function press(page, { x, y, width = 0, height = 0 }) {
   await face.click({ position: { x: (x + width / 2) / 768 * box.width, y: (y + height / 2) / 512 * box.height } })
 }
 export const pageOf = page => page.locator('#world').getAttribute('data-xr-tablet-page')
+/** The tabs there are now: an administrator has Messages too. */
+const tabsOf = async page => (await page.locator('#world').getAttribute('data-tablet-tabs')).split(',')
+const openTab = async (page, id) => { const tabs = await tabsOf(page); return { x: TAB_X(tabs.indexOf(id), tabs.length), y: 85, width: tabWidth(tabs.length), height: 64 } }
 /** Through every tab, and out of the two pages that cover the tabs. */
 export async function everyTab(page) {
-  for (const [index, [id]] of TABLET_TABS.entries()) {
-    await press(page, { x: TAB_X(index), y: 85, width: TAB_WIDTH, height: 64 })
+  for (const id of await tabsOf(page)) {
+    await press(page, await openTab(page, id))
     assert.equal(await pageOf(page), id, 'a press on the tablet beside the picture opens its tab')
     if (id === 'library') await press(page, libraryBar(false, false).find(row => row.action === 'menu').rect)
     if (id === 'gallery-tablet') await press(page, GALLERY_EXIT)
   }
-  await press(page, { x: TAB_X(0), y: 85, width: TAB_WIDTH, height: 64 })
+  await press(page, await openTab(page, 'powers'))
   assert.equal(await pageOf(page), 'powers')
 }
 const POWERS = powerLayout([...MOVE_ORDER.map(id => ({ id, slot: 'mobility' })), ...ACT_ORDER.map(id => ({ id, slot: SLOT_OF[id] }))]).cards
 export const pressPower = (page, id) => press(page, POWERS.find(({ card }) => card.id === id).rect)
 
-const openTab = id => ({ x: TAB_X(TABLET_TABS.findIndex(([tab]) => tab === id)), y: 85, width: TAB_WIDTH, height: 64 })
 const placeSpot = id => placesLayout(placesPages(placeGroups())[0].places).find(({ place }) => place.id === id).rect
 const stands = (page, zone) => page.waitForFunction(zone => document.querySelector('#world').dataset.zone === zone, zone, { timeout: 30000 })
 /** To main places and back by the tablet's Places tab. */
 export async function goByTablet(page) {
-  await press(page, openTab('places'))
+  await press(page, await openTab(page, 'places'))
   assert.equal(await pageOf(page), 'places')
   for (const [id, zone] of [['media-room', 'media-room'], ['zuzu-wasteland', 'wasteland'], ['hall', 'hub']]) { await press(page, placeSpot(id)); await stands(page, zone) }
-  await press(page, openTab('powers'))
+  await press(page, await openTab(page, 'powers'))
 }
 /** The same with a headset on. The emulator lies over the page, so the presses are made on the face itself. */
 export async function goByTabletInXR(page) {
@@ -63,7 +65,7 @@ export async function goByTabletInXR(page) {
     const box = face.getBoundingClientRect(), at = { button: 0, isPrimary: true, pointerId: 1, pointerType: 'mouse', clientX: box.left + x / 768 * box.width, clientY: box.top + y / 512 * box.height }
     for (const type of ['pointerdown', 'pointerup']) face.dispatchEvent(new PointerEvent(type, at))
   }, [x + width / 2, y + height / 2])
-  await tap(openTab('places'))
+  await tap(await openTab(page, 'places'))
   for (const [id, zone] of [['space-couch', 'space-couch'], ['infinite-gallery', 'infinite-gallery'], ['cube-world', 'cube-world'], ['city', 'superfamous'], ['hall', 'hub']]) { await tap(placeSpot(id)); await stands(page, zone) }
   assert.equal(await page.locator('#enter').textContent(), 'Exit VR', 'going from place to place never ends the session')
   await tablet(page, false)

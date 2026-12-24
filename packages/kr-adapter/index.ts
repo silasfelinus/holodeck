@@ -12,6 +12,8 @@ import { parseWalkAnswer, parseWalkAnswerInput, parseWalkReport, parseWalkStage,
 import type { WalkAnswer, WalkAnswerInput, WalkReport, WalkStage, WalkStageInput, WalkState } from '../scene-protocol/walkthrough.ts'
 import { companionTurnFromJob, parseCompanionAsk, parseCompanionChatStatus } from '../scene-protocol/companion-chat.ts'
 import type { CompanionAsk, CompanionChatStatus, CompanionTurn } from '../scene-protocol/companion-chat.ts'
+import { openThreadFrom, parseMessagesCommand, peopleFrom, respondersFrom, threadsFrom } from '../scene-protocol/messages.ts'
+import type { MessagesCommand, MessagesReplies } from '../scene-protocol/messages.ts'
 
 export type Principal = { id: number; admin: boolean }
 export class AvatarAccountError extends Error {
@@ -72,6 +74,8 @@ export interface IdentityAdapter {
   askCompanion?(bearer: string, ask: CompanionAsk): Promise<CompanionTurn>
   /** The reply to one of this account's own turns. */
   companionReply?(bearer: string, jobId: number): Promise<CompanionTurn>
+  /** One request of the tablet's Messages tab: this account's own conversations, voice notes and who answers them. */
+  messages?(bearer: string, command: MessagesCommand): Promise<MessagesReplies[keyof MessagesReplies]>
   /** First active, non-mature Kind Robots location a new room may be anchored to. */
   defaultLocation?(bearer: string): Promise<number | null>
 }
@@ -242,6 +246,44 @@ export function kindRobotsAdapter(base: string, request: typeof fetch = fetch): 
       throw new AvatarAccountError('unavailable')
     }
   }
+  // The tablet's Messages tab: Kind Robots' own text conversations. Fixed paths, words only, never retried.
+  async function texts(bearer: string, method: 'GET' | 'POST' | 'PATCH', path: string, body?: object): Promise<any> {
+    if (!bearer || bearer.length > 8192 || bearer.split('.').length !== 3) throw new AvatarAccountError('forbidden')
+    try {
+      const response = await request(new URL(path, origin), {
+        method, headers: { Authorization: 'Bearer ' + bearer, Accept: 'application/json', ...(body ? { 'Content-Type': 'application/json' } : {}) },
+        ...(body ? { body: JSON.stringify(body) } : {}), redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(20_000),
+      })
+      if (response.status === 401 || response.status === 403) throw new AvatarAccountError('forbidden')
+      if (response.status === 409 || response.status === 429) throw new AvatarAccountError('conflict')
+      // A chat that is not there; but a page not found means that Kind Robots has no Messages yet.
+      if (response.status === 400 || (response.status === 404 && /\bjson\b/.test(response.headers.get('content-type') ?? ''))) throw new AvatarAccountError('invalid')
+      if (!response.ok) throw new AvatarAccountError('unavailable')
+      const answer = await response.json()
+      if (answer?.success !== true || !answer.data || typeof answer.data !== 'object') throw new AvatarAccountError('unavailable')
+      return answer.data
+    } catch (error) { throw error instanceof AvatarAccountError ? error : new AvatarAccountError('unavailable') }
+  }
+  const read = <T>(parse: () => T): T => { try { return parse() } catch { throw new AvatarAccountError('unavailable') } }
+  const threadId = (value: unknown) => typeof value === 'number' && Number.isSafeInteger(value) && value > 0 ? { threadId: value } : read<never>(() => { throw Error('No thread') })
+  async function messages(bearer: string, input: MessagesCommand): Promise<MessagesReplies[keyof MessagesReplies]> {
+    const command = checked(() => parseMessagesCommand(input)), threads = '/api/chat-threads'
+    switch (command.action) {
+      case 'status': return { admin: true }
+      case 'list': { const data = await texts(bearer, 'GET', threads); return read(() => threadsFrom(data)) }
+      case 'responders': { const data = await texts(bearer, 'GET', threads + '/responders'); return read(() => respondersFrom(data)) }
+      case 'open': { const data = await texts(bearer, 'GET', `${threads}/${command.threadId}`); return read(() => openThreadFrom(data)) }
+      case 'retry': await texts(bearer, 'POST', `${threads}/${command.threadId}/retry`, {}); return { threadId: command.threadId }
+      case 'send': await texts(bearer, 'POST', `${threads}/${command.threadId}/messages`, { content: command.text, requestId: command.requestId }); return { threadId: command.threadId }
+      case 'respond': await texts(bearer, 'PATCH', `${threads}/${command.threadId}/responder`, { responder: command.model }); return { threadId: command.threadId }
+      case 'note': return threadId((await texts(bearer, 'POST', '/api/holodeck/voice-notes', { companion: command.companion, content: command.text, requestId: command.requestId })).threadId)
+      case 'start': return threadId((await texts(bearer, 'POST', threads, { partnerKind: command.kind, partnerId: command.id })).threadId)
+      case 'people': {
+        const data = await texts(bearer, 'GET', `${threads}/partners?${new URLSearchParams({ source: command.source, page: String(command.page), ...(command.query ? { q: command.query } : {}) })}`)
+        return read(() => peopleFrom(data, command.source))
+      }
+    }
+  }
   const checked = <T>(parse: () => T): T => {
     try { return parse() } catch { throw new AvatarAccountError('invalid') }
   }
@@ -306,6 +348,7 @@ export function kindRobotsAdapter(base: string, request: typeof fetch = fetch): 
       if (turn.jobId !== jobId) throw new AvatarAccountError('unavailable')
       return turn
     },
+    messages,
     companionAvatars: bearer => companions(bearer) as Promise<CompanionAccount[]>,
     // Kind Robots applies its one mature rule (viewerShowsMature) when it
     // lists the sisters: Sabrina is in the list exactly when the account may
