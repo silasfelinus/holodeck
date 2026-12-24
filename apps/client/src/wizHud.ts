@@ -90,6 +90,7 @@ export function consoleButtons(page: ConsolePage, rows = 0): Button[] {
 }
 function pageButtons(page: Exclude<ConsolePage, 'fit'>, rows: number): Button[] {
   if (page === 'hall') return [...Array.from({ length: rows }, (_, i) => ({ id: 'table-' + i, x: 60, y: 206 + i * 116, w: 1160, h: 100 })), { id: 'open', x: 60, y: 706, w: 560, h: 116 }, { id: 'back', x: 646, y: 706, w: 300, h: 116 }, { id: 'leave', x: 972, y: 706, w: 248, h: 116 }]
+  // In somebody's own room there is a button to ask friends over, between the other two; `rows` says so.
   if (page === 'lobby') return [
     ...TARGETS.map((t, i) => ({ id: 'target-' + t, x: 420 + i * 202, y: 184, w: 186, h: 52 })),
     ...[0, 1, 2, 3, 4, 5, 6, 7].map((n, i) => ({ id: 'bots-' + n, x: 420 + i * 100, y: 244, w: 86, h: 52 })),
@@ -98,7 +99,7 @@ function pageButtons(page: Exclude<ConsolePage, 'fit'>, rows: number): Button[] 
     ...OPEN_TO.map((o, i) => ({ id: 'open-' + o, x: 420 + i * 268, y: 424, w: 250, h: 52 })),
     ...Array.from({ length: 8 }, (_, i) => ({ id: 'coat-' + i, x: 420 + i * 100, y: 484, w: 84, h: 52 })),
     ...SIGHTS.map((v, i) => ({ id: 'view-' + v, x: 420 + i * 402, y: 544, w: 384, h: 52 })),
-    { id: 'start', x: 60, y: 720, w: 830, h: 104 }, { id: 'out', x: 916, y: 720, w: 304, h: 104 },
+    { id: 'start', x: 60, y: 720, w: rows ? 510 : 830, h: 104 }, ...rows ? [{ id: 'invite', x: 596, y: 720, w: 304, h: 104 }] : [], { id: 'out', x: 916 + (rows ? 10 : 0), y: 720, w: rows ? 294 : 304, h: 104 },
   ]
   if (page === 'result') return [{ id: 'again', x: 60, y: 724, w: 470, h: 96 }, { id: 'setup', x: 556, y: 724, w: 370, h: 96 }, { id: 'leave', x: 952, y: 724, w: 268, h: 96 }]
   return [
@@ -151,13 +152,16 @@ export function paintHall(c: Ctx, tables: readonly TableCard[], line: 'out' | 'o
     c.textAlign = 'right'; c.font = `900 36px ${LOUD}`; c.fillStyle = t.full ? '#cdbfe0' : LIME; c.fillText(t.full ? 'FULL' : 'JOIN', b.x + b.w - 36, b.y + 52)
   }
 }
+/** For whoever may ask friends to this room: what the button says, and what to tell them. */
+export type FriendsLine = { label: string; line: string }
 /** Round one match before it begins, or between two: what whoever opened it has set, and who is in. */
-export function paintLobby(c: Ctx, table: TableView, refusal: WizRefusal | null, view: View, pointed: string | null, keys: boolean, enter = keys) {
+export function paintLobby(c: Ctx, table: TableView, refusal: WizRefusal | null, view: View, pointed: string | null, keys: boolean, enter = keys, friends: FriendsLine | null = null) {
   const host = table.host === table.you, me = table.people.find(p => p.id === table.you), boss = table.people.find(p => p.id === table.host)?.name ?? 'Nobody', setup = { ...table.setup, coat: me?.coat ?? 0 }
-  frame(c, host ? 'YOUR MATCH' : boss.toUpperCase(), host ? 'Everybody in the room can see it and join.' : 'This one is theirs. You choose who you are.', pointed, keys ? 'SETTINGS' : 'COMFORT')
+  frame(c, host ? 'YOUR MATCH' : boss.toUpperCase(), friends?.line ? friends.line : host ? 'Everybody in the room can see it and join.' : 'This one is theirs. You choose who you are.', pointed, keys ? 'SETTINGS' : 'COMFORT')
   c.textAlign = 'left'; c.fillStyle = PAPER; c.font = `800 33px ${PLAIN}`
   for (const [label, y] of [['Rounds to win', 211], ['Bots', 271], ['They are', 331], ['Slowest choice', 391], ['Open to', 451], ['You are', 511], ['You see it in', 571]] as const) c.fillText(label, 66, y)
-  for (const b of pageButtons('lobby', 0)) {
+  for (const b of pageButtons('lobby', friends ? 1 : 0)) {
+    if (b.id === 'invite') { button(c, b, friends!.label, false, pointed === b.id, '#1f7f96'); continue }
     const [kind, value] = b.id.split('-'), hot = pointed === b.id && (host || kind === 'coat' || kind === 'out' || kind === 'view'), on = chosen(b.id, setup)
     if (kind === 'view') { button(c, b, SEEN[value as View], value === view, hot); continue }
     if (kind === 'coat') { paintCoat(c, b, Number(value), hot, on); if (table.people.some(p => p.coat === Number(value) && p !== me)) { c.fillStyle = '#120a1cb0'; c.fillRect(b.x + 6, b.y + 6, b.w - 14, b.h - 14) } continue }

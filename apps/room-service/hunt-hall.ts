@@ -15,6 +15,7 @@ import { together } from '../../packages/finders-keepers/space.ts'
 import type { PlaySpace, Stance } from '../../packages/finders-keepers/space.ts'
 import { MOST_HUNTERS, parseHuntSend } from '../../packages/finders-keepers/wire.ts'
 import type { HuntRefusal, HuntSend, HuntTell, Lists, TableCard } from '../../packages/finders-keepers/wire.ts'
+import { isGuest } from '../../packages/scene-protocol/guests.ts'
 import type { GameRecords } from './game-records.ts'
 import type { LiveHall, LiveLine } from './live-games.ts'
 
@@ -247,7 +248,8 @@ export class HuntHall implements LiveHall {
   }
   private async file(roomId: string, job: Job, kind: BoardKind, who: readonly { actorId: number; name: string }[], result: Ended & { medal: RecordRow['medal'] }, room: { seed: Seed; stance: Stance }) {
     const { room: site, job: id } = job, points = pointsFor(result), { found, wrong, seconds, medal } = result, ids = who.map(p => p.actorId).sort((a, b) => a - b)
-    const kept = counts(result) ? await this.records.add(roomId, boardOf(job, kind), { who: who.map(p => p.actorId), names: who.map(p => p.name), points, at: Date.now(), detail: { found, wrong, seconds, medal, ...room } }) : null
+    // The boards are the household's: a hunt with somebody who came by a link is played for its own sake.
+    const kept = counts(result) && !ids.some(isGuest) ? await this.records.add(roomId, boardOf(job, kind), { who: who.map(p => p.actorId), names: who.map(p => p.name), points, at: Date.now(), detail: { found, wrong, seconds, medal, ...room } }) : null
     const rows = kept ? await this.records.board(roomId, boardOf(job, kind), () => true) : []
     return (line: LiveLine): Filed | null => {
       const seen = rows.filter(row => row.who.every(line.may)), at = seen.find(row => String(row.who) === String(ids))

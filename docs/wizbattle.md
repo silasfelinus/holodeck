@@ -161,6 +161,11 @@ also in the list on their own console. Whoever opens it sets rounds, bots (0 to
 at most, people and bots together. If they go, the next person has those buttons.
 One account on two devices is two contestants.
 
+*Invite* in the lobby, for whoever's room it is, copies a link for somebody who has
+no account. It leads straight to this match, and the console shows the address and
+the code to say aloud: see [inviting friends](invites.md). Friends who are in
+already can open and join matches like anybody else.
+
 - **Slow to choose:** the round's survivor gets nothing, everybody else must take
   one of three, and the next round waits for them: 20 seconds after the round
   ended, then the first is taken. 10, 40 or no limit can be set.
