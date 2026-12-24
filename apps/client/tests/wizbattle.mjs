@@ -117,14 +117,8 @@ export async function playWizBattle(page, shots) {
 
 /** Last in a session: a match turns the wearer's world to face where they were put. `friend` is a page in the same room. */
 export async function fightInXR(page, friend) {
-  // What the line to the match carries, for whoever has to find out why it stopped.
-  const lines = [], logged = []
-  page.on('websocket', socket => {
-    if (!socket.url().endsWith('/wizbattle/live')) return
-    const line = { heard: 0, last: '', said: 0, closed: false }
-    lines.push(line)
-    socket.on('framereceived', ({ payload }) => { line.heard++; line.last = String(payload).slice(0, 160) }); socket.on('framesent', () => { line.said++ }); socket.on('close', () => { line.closed = true })
-  })
+  // The emulator catches what goes wrong in a headset's frame and only writes it down.
+  const logged = []
   page.on('console', message => { if (message.type() === 'error') logged.push(message.text().slice(0, 300)) })
   const frames = count => page.evaluate(count => new Promise(resolve => { const session = window.__holodeckTestSession, tick = () => --count > 0 ? session.requestAnimationFrame(tick) : resolve(); session.requestAnimationFrame(tick) }), count)
   const pose = async () => (await told(page)).xr
@@ -141,13 +135,14 @@ export async function fightInXR(page, friend) {
   // The wearer faces the console: point the right hand at one of its buttons and pull.
   const eyes = await pose(), spot = boxSpot(arenaOf('undergloop')), at = spot.map((v, i) => v + WIZ_SPACE.origin[i])
   assert.ok(Math.hypot(eyes[0] - at[0], eyes[2] - at[2]) < 0.4 && eyes[1] > at[1] + 1.2 && eyes[1] < at[1] + 2.1, 'on the floor of the box: ' + JSON.stringify([eyes, at]))
+  // A little ahead of the eyes and under them: a hand exactly in the eyes has no place on the picture, and Babylon's pointer stops the headset on that.
+  const HAND = [-0.15, 0.3]
   const pull = async (id, [x, y], want) => {
-    await page.evaluate(([right, up, ahead]) => {
+    await page.evaluate(([right, up, ahead, below, before]) => {
       const { position, controllers } = window.__holodeckTestDevice, hand = controllers.right, yaw = -Math.atan2(right, ahead) / 2, pitch = Math.atan2(up, Math.hypot(right, ahead)) / 2
-      // Held out, as a hand is: right between the eyes it has no place on the screen, and Babylon's pointer throws on some of the nowheres that gives.
-      hand.position.set(position.x, position.y, position.z - 0.3)
+      hand.position.set(position.x, position.y + below, position.z - before)
       hand.quaternion.set(Math.cos(yaw) * Math.sin(pitch), Math.sin(yaw) * Math.cos(pitch), -Math.sin(yaw) * Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch))
-    }, [at[0] + x - eyes[0], at[1] + BOX.floor - spot[1] + CONSOLE_UP + y - eyes[1], at[2] + CONSOLE_AHEAD - eyes[2] - 0.3])
+    }, [at[0] + x - eyes[0], at[1] + BOX.floor - spot[1] + CONSOLE_UP + y - eyes[1] - HAND[0], at[2] + CONSOLE_AHEAD - eyes[2] - HAND[1], ...HAND])
     await says(page, { pointed: id })
     await page.evaluate(() => window.__holodeckTestDevice.controllers.right.updateButtonValue('trigger', 1)); await frames(3)
     try { await says(page, want) } finally { await page.evaluate(() => window.__holodeckTestDevice.controllers.right.updateButtonValue('trigger', 0)); await frames(4) }
@@ -167,7 +162,7 @@ export async function fightInXR(page, friend) {
     requestAnimationFrame(count); await new Promise(resolve => setTimeout(resolve, 3000)); on = false
     return { drawn, seen: document.visibilityState, focus: document.hasFocus(), xr: window.__holodeckTestSession?.visibilityState }
   }) }))))
-  const together = async act => { try { return await act() } catch (error) { console.error('WizBattle among people:', await both(), JSON.stringify(lines.slice(-3)), errors, logged.slice(-6)); throw error } }
+  const together = async act => { try { return await act() } catch (error) { console.error('WizBattle among people:', await both(), errors, logged.slice(-6)); throw error } }
   // Elsewhere in the room somebody hears of it, and one press takes them there.
   const invite = friend.locator('#wiz-invite')
   await invite.waitFor({ state: 'visible' })
