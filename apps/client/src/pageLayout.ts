@@ -28,13 +28,10 @@ export class PageLayout {
       const out = !this.tabletOut
       this.keep('holodeck-tablet', out ? 'out' : 'away')
       this.showTablet(out)
-      // One of the two is always there.
-      if (!out) this.showScreen(true)
     })
     this.screenButton.addEventListener('click', () => {
       const out = !this.screenOut
       this.showScreen(out)
-      if (!out) this.showTablet(true)
     })
     this.choiceButton.addEventListener('click', () => {
       this.choice = ARRANGE[(ARRANGE.indexOf(this.choice) + 1) % ARRANGE.length]!
@@ -60,12 +57,15 @@ export class PageLayout {
   get filled() { return this.console.classList.contains('is-filled') }
 
   showTablet(out: boolean) {
+    // Keep one display even when invoked by a room action rather than a header button.
+    if (!out && !this.screenOut) this.showScreen(true)
     this.console.classList.toggle('flat-tablet-hidden', !out)
     this.tabletButton.setAttribute('aria-expanded', String(out))
     this.hooks.tablet(out)
     this.arrange()
   }
   showScreen(out: boolean) {
+    if (!out && !this.tabletOut) this.showTablet(true)
     this.console.classList.toggle('flat-screen-hidden', !out)
     this.screenButton.setAttribute('aria-expanded', String(out))
     this.arrange()

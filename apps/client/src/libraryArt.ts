@@ -5,13 +5,16 @@ import type { GalleryArt } from '../../../packages/media-catalog/gallery'
 import type { CategoryId } from '../../../packages/media-catalog/category'
 
 export type ArtAccess = { origin: string; bearer: string }
-export type ArtRef = { key: string; library: string; art: GalleryArt } | { key: string; category: CategoryId } | { key: string; plex: string }
+export type ArtRef = { key: string; library: string; art: GalleryArt; track?: true } | { key: string; category: CategoryId } | { key: string; plex: string }
 /** A category's own full-page picture. */
 export const categoryRef = (category: CategoryId): ArtRef => ({ key: 'category:' + category, category })
 /** A poster from the viewer's own Plex, by the room service's name for it. */
 export const plexRef = (picture: string): ArtRef => ({ key: 'plex:' + picture, plex: picture })
 export const artRef = (library: string, art: GalleryArt | undefined): ArtRef | undefined =>
   art && { key: library + ':' + art.source + ':' + (art.source === 'poster' ? art.of + ':' : '') + art.id, library, art }
+
+/** The cover of a music file: the picture beside it, or the one inside it. */
+export const trackArt = (track: { library: string; id: string }): ArtRef => ({ key: track.library + ':track:' + track.id, library: track.library, art: { source: 'card', id: track.id }, track: true })
 
 type Job = { ref: ArtRef; wanted: () => boolean; done: (url: string | undefined) => void }
 const KEEP = 600
@@ -106,7 +109,7 @@ export class LibraryArt {
     return art.source === 'model' ? await this.#draw(access, ref)
       : art.source === 'poster' ? await this.#get(access, library + '/' + art.of + '/' + art.id + '/poster')
       // Without a picture converter on the room service, a small original still shows.
-      : await this.#get(access, library + '/items/' + art.id + '/card') ?? await this.#get(access, library + '/items/' + art.id + '/content')
+      : await this.#get(access, library + '/items/' + art.id + '/card') ?? (ref.track ? undefined : await this.#get(access, library + '/items/' + art.id + '/content'))
   }
 
   clear() {

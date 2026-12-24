@@ -4,13 +4,18 @@ import { randomUUID } from 'node:crypto'
 import { join, resolve } from 'node:path'
 import { MediaAccessError } from './delivery.ts'
 
-export type AccountMusicPreferences = { volume: number; muted: boolean; shuffle: boolean; repeat: 'off' | 'track' | 'queue' }
+export type AccountMusicPreferences = { volume: number; muted: boolean; shuffle: boolean; repeat: 'off' | 'track' | 'queue'
+  /** Seconds one track is laid over the next, 0 for none. */
+  crossfade: number
+  /** Bring every track to the same loudness. */
+  even: boolean }
 export type PreferenceSnapshot = { version: 1; revision: number; preferences: AccountMusicPreferences }
 export type PreferenceUpdate = { baseRevision: number; preferences: AccountMusicPreferences }
 const MAX_BYTES = 1024
 const MAX_REVISION = Number.MAX_SAFE_INTEGER
 const code = (error: unknown) => (error as NodeJS.ErrnoException)?.code
-const defaults: AccountMusicPreferences = { volume: 0.5, muted: false, shuffle: false, repeat: 'off' }
+export const MAX_CROSSFADE = 12
+const defaults: AccountMusicPreferences = { volume: 0.5, muted: false, shuffle: false, repeat: 'off', crossfade: 4, even: true }
 function exact(value: unknown, keys: string[]): Record<string, unknown> {
   if (!value || typeof value !== 'object' || Array.isArray(value) ||
       Object.keys(value).length !== keys.length || keys.some(key => !Object.hasOwn(value, key)))
@@ -23,11 +28,15 @@ function revision(value: unknown) {
   return value
 }
 export function parseMusicPreferences(value: unknown): AccountMusicPreferences {
-  const row = exact(value, ['volume', 'muted', 'shuffle', 'repeat'])
+  // Settings saved before there was a crossfade have the first four only.
+  const given = value && typeof value === 'object' && !Array.isArray(value) ? { crossfade: defaults.crossfade, even: defaults.even, ...value } : value
+  const row = exact(given, ['volume', 'muted', 'shuffle', 'repeat', 'crossfade', 'even'])
   if (typeof row.volume !== 'number' || !Number.isFinite(row.volume) || row.volume < 0 || row.volume > 1 ||
       typeof row.muted !== 'boolean' || typeof row.shuffle !== 'boolean' ||
       (row.repeat !== 'off' && row.repeat !== 'track' && row.repeat !== 'queue')) throw Error('Invalid music preferences')
-  return { volume: row.volume, muted: row.muted, shuffle: row.shuffle, repeat: row.repeat }
+  if (typeof row.crossfade !== 'number' || !Number.isInteger(row.crossfade) || row.crossfade < 0 || row.crossfade > MAX_CROSSFADE ||
+      typeof row.even !== 'boolean') throw Error('Invalid music preferences')
+  return { volume: row.volume, muted: row.muted, shuffle: row.shuffle, repeat: row.repeat, crossfade: row.crossfade, even: row.even }
 }
 export function parsePreferenceUpdate(value: unknown): PreferenceUpdate {
   const row = exact(value, ['baseRevision', 'preferences'])

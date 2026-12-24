@@ -71,6 +71,7 @@ import { isDesktopInput, parseDesktopCommand } from '../../packages/scene-protoc
 import type { DesktopShareNotice } from '../../packages/scene-protocol/desktop.ts'
 import { GameHub } from './games.ts'
 import { WizHall } from './wiz-hall.ts'
+import { WizRewardOutbox, type WizRoundReward } from './wiz-rewards.ts'
 import { RULES } from '../../packages/wizbattle/wire.ts'
 import { HuntHall } from './hunt-hall.ts'
 import type { HuntDetail } from './hunt-hall.ts'
@@ -112,6 +113,7 @@ type Options = {
   videoStreamer?: StreamConverter
   cubeWorldRoomIds?: readonly string[]
   sprintNow?: () => number
+  wizRewards?: (reward: WizRoundReward) => Promise<boolean>
   // Who may watch the room an admin gets on first sign-in (from the media config).
   defaultRoomViewers?: readonly number[]
   // Virtual PC desktop (t-096): capture and input on this machine, and the
@@ -262,6 +264,18 @@ export function createRoomService(options: Options) {
   let gameRequests = 0
   // Games among people, each run here on sockets of its own (live-games.ts) and open only to members of the room it was opened in.
   const wizHall = new WizHall(), huntHall = new HuntHall(new GameRecords<HuntDetail>(options.root, 'finders-keepers'))
+  const wizRewards = options.wizRewards ? new WizRewardOutbox(options.root, options.wizRewards) : undefined
+  const wizRewardWrites = new Set<Promise<void>>()
+  const flushWizRewards = () => { if (!closing) void wizRewards?.flush().catch(() => console.warn('WizBattle reward outbox unavailable')) }
+  const wizRewardTimer = wizRewards ? setInterval(flushWizRewards, 30_000).unref() : undefined
+  if (wizRewards) {
+    wizHall.onRoundReward = reward => {
+      const writing = wizRewards.queue(reward).then(flushWizRewards).catch(() => console.warn('WizBattle reward could not be queued'))
+      wizRewardWrites.add(writing)
+      void writing.finally(() => { wizRewardWrites.delete(writing) })
+    }
+    flushWizRewards()
+  }
   const liveDoor: LiveDoor = {
     welcome: req => !closing && !!req.headers.origin && origins.has(req.headers.origin), silent: noAnswer,
     async admit(bearer, room) {
@@ -2124,12 +2138,14 @@ export function createRoomService(options: Options) {
     },
     async close() {
       closing = true
+      if (wizRewardTimer) clearInterval(wizRewardTimer)
       desktop?.shutdown()
       desktopTickets.clear()
       games?.shutdown()
       gameTickets.clear()
       for (const record of gameSockets) record.socket.terminate()
       for (const game of liveGames) game.shutdown()
+      await Promise.allSettled([...wizRewardWrites])
       for (const record of desktopSockets) record.socket.terminate()
       playback?.close(); bookPlaces?.close(); comicPlaces?.close()
       options.plex?.close()

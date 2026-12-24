@@ -1,6 +1,7 @@
 // Everything Finders Keepers can be heard doing: made on the spot, no recordings.
 // CHOMP's voice is a mumble that goes along with its bubble, and the music is
 // the Department's hold music in the arrangement for this location.
+import { ownMusic } from './ownMusic.ts'
 import type { SoundTag } from '../../../packages/finders-keepers/contract.ts'
 
 type Voice = { wave?: OscillatorType; from: number; to?: number; long: number; loud?: number; late?: number; wobble?: [number, number] }
@@ -47,7 +48,7 @@ export class HuntSound {
     if (!context || !out || !band) return
     if (inside && context.state === 'suspended') void context.resume().catch(() => {})
     out.gain.setTargetAtTime(inside ? 1 : 0, context.currentTime, 0.12)
-    band.gain.setTargetAtTime(this.music * (playing ? 0.8 : 0.42), context.currentTime, 0.3)
+    band.gain.setTargetAtTime((ownMusic.playing ? 0 : this.music) * (playing ? 0.8 : 0.42), context.currentTime, 0.3)
     if (!inside && context.state === 'running' && out.gain.value < 0.004) void context.suspend().catch(() => {})
     if (inside && context.state === 'running' && this.music > 0) this.play(context)
   }

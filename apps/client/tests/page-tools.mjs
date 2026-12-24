@@ -126,6 +126,26 @@ export async function layoutOfThePage(page, shots) {
   await settle(page); await shoot('more')
   await page.locator('[data-panel="move-panel"]').click()
   for (const id of ['[data-move="forward"]', '#tap-to-go', '#reset']) assert.equal(await seen(id), true, 'moving about is on the tablet: ' + id)
+  // The real regression: putting away the tablet with a sheet open must hide
+  // every sheet and return its space to the picture, then restore that same page.
+  for (const [selector, sheet] of [['move-panel', '#move-panel'], ['flat-chat', '#flat-chat'], ['flat-music', '#flat-music'], ['places-panel', '#places-panel']]) {
+    if (selector !== 'move-panel') {
+      await press(page, corner('more'))
+      await page.locator(`[data-panel="${selector}"]`).click()
+    }
+    const split = await world.boundingBox()
+    assert.equal(await seen(sheet), true)
+    await page.locator('#flat-tablet-toggle').click(); await settle(page, 6)
+    assert.equal(await seen('#tablet'), false)
+    assert.equal(await seen(sheet), false)
+    const only = await world.boundingBox()
+    assert.ok(only.width * only.height > split.width * split.height * 1.2, 'the world reclaims the entire tablet area')
+    await page.locator('#flat-tablet-toggle').click(); await settle(page, 6)
+    assert.equal(await seen(sheet), true, 'the same tablet page returns')
+    assert.equal(await page.locator('#sheets > details[open]').count(), 1)
+  }
+  await press(page, corner('more'))
+  await page.locator('[data-panel="move-panel"]').click()
   await press(page, openTab('places')); await settle(page)
   assert.equal(await seen('#move-panel'), false); assert.equal(await pageOf(page), 'places')
   await press(page, openTab('powers'))

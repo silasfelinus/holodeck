@@ -78,9 +78,19 @@ export async function huntTogether(page, friend, shots) {
   const needle = (await peek(friend)).wanted[0]
   await click(friend, needle.at)
   assert.equal((await peek(friend)).held[0]?.id, needle.id)
-  await friend.waitForTimeout(700)
-  const { wanted, mouth } = await peek(page)
-  await inside.put(wanted[0].at, mouth); await inside.hold('squeeze', 1)
+  // Wait for the receiver's interpolated copy to reach the sender's hand.
+  // A fixed sleep is not enough when two browsers share a slow runner.
+  let target
+  const deadline = Date.now() + +(process.env.HOLODECK_WAIT ?? 60000)
+  while (Date.now() < deadline) {
+    const held = (await peek(friend)).held.find(item => item.id === needle.id)
+    const remote = await peek(page), wanted = remote.wanted.find(item => item.id === needle.id)
+    if (held && wanted && Math.hypot(...wanted.at.map((v, i) => v - held.at[i])) < 0.08) { target = { at: wanted.at, mouth: remote.mouth }; break }
+    await friend.waitForTimeout(100)
+  }
+  assert.ok(target, 'the needle reaches the colleague’s hand before the transfer')
+  const { mouth } = target
+  await inside.put(target.at, mouth); await inside.hold('squeeze', 1)
   await until(page, 'the needle in the other hand', id => { const detail = []; document.querySelector('#world').dispatchEvent(new CustomEvent('holodeck:hunt-peek', { detail })); return detail[0].held[0]?.id === id }, needle.id)
   assert.deepEqual((await peek(friend)).held, [], 'a thing is in one hand at a time')
   if (shots) await page.screenshot({ path: shots + '/holodeck-finders-keepers-two.png' })

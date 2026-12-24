@@ -2,7 +2,8 @@
 // how its detail steps down, and each person's own settings. No Babylon and no
 // DOM here, so node can test it; skyDome.ts draws what this decides.
 import { SKY_PRESETS, defaultSky, isSkyPreset } from '../../../packages/scene-protocol/sky.ts'
-import { glideHue, hsv } from '../../../packages/resonance/color.ts'
+import { glideHue, hsv, hueOf } from '../../../packages/resonance/color.ts'
+import type { Rgb } from '../../../packages/resonance/color.ts'
 import type { SkyFollow, SkyPreset, SkySpec } from '../../../packages/scene-protocol/sky.ts'
 
 export const SKY_LABELS: Record<SkyPreset, string> = {
@@ -133,9 +134,11 @@ export type SkyDrive = {
   active: number
   /** 1 on a drop (the music suddenly much louder than the last few seconds), easing to 0. */
   surge: number
-  /** Hue of the note the harmony leans on, 0..1 round the circle, and how surely it is known, 0..1. */
+  /** Hue of the chord, 0..1 round the circle, and how surely it is known, 0..1. */
   hue: number
   tone: number
+  /** The song's own three colours with how settled they are, 0..1, and those of the up to three notes of the chord. */
+  song?: { colors: readonly Readonly<Rgb>[]; voices: readonly Readonly<Rgb>[]; sure: number }
   /** Which part of the piece this is, and for how many seconds; without it, the playback clock decides. */
   section?: { index: number; age: number }
 }
@@ -149,12 +152,21 @@ export const SKY_SECTION_EASE = 2.5
 /** How far a psychedelic sky's colours turn towards the note, and how far a calm sky is tinted by it. */
 const TONE_TURN = 0.75
 const TONE_TINT = 0.6
+/** How far a psychedelic sky starts out from the song's main colour instead of its own. */
+const SONG_TURN = 0.7
 
 function unit(seed: number, salt: number) {
   let x = (seed ^ Math.imul(salt + 1, 0x9e3779b1)) >>> 0
   x = Math.imul(x ^ (x >>> 16), 0x85ebca6b) >>> 0
   x = Math.imul(x ^ (x >>> 13), 0xc2b2ae35) >>> 0
   return ((x ^ (x >>> 16)) >>> 0) / 0x100000000
+}
+
+/** From one place on the colour circle (0..1) towards another, blended as arrows: the stronger the lean, the nearer it gets. */
+function leanTo(from: number, to: number, lean: number) {
+  if (!(lean > 0)) return from
+  const a = 2 * Math.PI * from, b = 2 * Math.PI * to
+  return Math.atan2((1 - lean) * Math.sin(a) + lean * Math.sin(b), (1 - lean) * Math.cos(a) + lean * Math.cos(b)) / (2 * Math.PI)
 }
 
 export type SkyFrame = {
@@ -170,8 +182,12 @@ export type SkyFrame = {
   /** Colour strength of the psychedelic skies, 0..1. */
   vivid: number
   pulse: [number, number, number, number]
-  /** The colour of the harmony, linear 0..1, and how much of it to show. */
+  /** The colour of the chord, 0..1, and how much of it to show. */
   tone: [number, number, number, number]
+  /** The song's own second colour, for whatever is not lit by the chord, and how much of it to show. */
+  song: [number, number, number, number]
+  /** The chord's notes one by one, for a sky with three of something. */
+  voices: [Rgb, Rgb, Rgb]
 }
 
 /**
@@ -192,12 +208,14 @@ export function skyFrame(sky: ResolvedSky, clockSeconds: number, drive: SkyDrive
   const look = (salt: number) => { const now = unit(sky.seed, salt + section); return settled >= 1 ? now : unit(sky.seed, salt + section - 1) * (1 - settled) + now * settled }
   const level = (value: number) => clamp(Number.isFinite(value) ? value : 0, 0, 1) * strength
   const tone = level(drive.tone)
-  const base = (unit(sky.seed, 1) + strength * (look(100) * 0.35 + clamp(drive.treble, 0, 1) * 0.04)) % 1
+  const start = (unit(sky.seed, 1) + strength * (look(100) * 0.35 + clamp(drive.treble, 0, 1) * 0.04)) % 1
   // The rainbow in the shader runs from red to blue to green, so a hue is found the other way round it.
-  const wanted = (1 - (Number.isFinite(drive.hue) ? drive.hue : 0) % 1) % 1
-  // Blended as arrows on the colour circle: the stronger the note, the nearer its own colour.
-  const lean = TONE_TURN * Math.min(1, tone * 1.6), turnTo = 2 * Math.PI * wanted, turnFrom = 2 * Math.PI * base
-  const hue = lean > 0 ? Math.atan2((1 - lean) * Math.sin(turnFrom) + lean * Math.sin(turnTo), (1 - lean) * Math.cos(turnFrom) + lean * Math.cos(turnTo)) / (2 * Math.PI) : base
+  const across = (hue: number) => (1 - (Number.isFinite(hue) ? hue : 0) % 1) % 1
+  const sure = level(drive.song?.sure ?? 0)
+  // The sky's own colour first, then the song's, then the chord's.
+  const base = leanTo(start, across(hueOf(drive.song?.colors[0] ?? [0, 0, 0]) / 360), SONG_TURN * Math.min(1, sure * 1.6))
+  const hue = leanTo(base, across(drive.hue), TONE_TURN * Math.min(1, tone * 1.6))
+  const chord = hsv((Number.isFinite(drive.hue) ? drive.hue : 0) * 360, 0.65, 1)
   return {
     time, seed: sky.seed % 1000,
     flow: level(drive.energy) * 1.2 + level(drive.surge) * 0.6,
@@ -206,7 +224,9 @@ export function skyFrame(sky: ResolvedSky, clockSeconds: number, drive: SkyDrive
     morph: clamp(strength * look(500) + level(drive.surge) * 0.35, 0, 1),
     vivid: sky.reduced ? 0.55 : 0.8 + 0.2 * sky.intensity,
     pulse: [level(drive.bass), level(drive.mid), level(drive.treble), level(drive.beat)],
-    tone: [...hsv((Number.isFinite(drive.hue) ? drive.hue : 0) * 360, 0.65, 1), tone * TONE_TINT],
+    tone: [...chord, tone * TONE_TINT],
+    song: [...(drive.song?.colors[1] ?? chord), Math.min(sure, tone * 2) * TONE_TINT] as [number, number, number, number],
+    voices: [0, 1, 2].map(i => [...(drive.song?.voices[i] ?? chord)]) as [Rgb, Rgb, Rgb],
   }
 }
 

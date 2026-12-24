@@ -3,6 +3,7 @@
 // Data and pure functions only: the page keeps and shows them
 // (effectProfiles.ts), the room service stores them (profile-store.ts), and the
 // effect rack hands them to every effect. Nothing here can lift the flash limit.
+import { RAINBOW } from './color.ts'
 import type { Palette } from './color.ts'
 
 export const LOCOMOTIONS = ['world', 'still', 'walk', 'drift'] as const
@@ -115,7 +116,7 @@ export function resolveSettings(settings: EffectSettings, own: { music: boolean;
 export function paletteFor(settings: Pick<EffectSettings, 'palette'>, own: Palette): Palette {
   const gathered = (center: number) => ({ ...own, center, pull: 0.7 })
   switch (settings.palette) {
-    case 'rainbow': return { ...own, center: 0, pull: 0 }
+    case 'rainbow': return { ...own, center: RAINBOW.center, pull: 0 }
     case 'ember': return gathered(20)
     case 'forest': return gathered(120)
     case 'ocean': return gathered(205)

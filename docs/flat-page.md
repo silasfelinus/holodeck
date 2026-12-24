@@ -40,8 +40,11 @@ controller's ray, a finger or a mouse, so a new page or button needs building on
 is the only list of tabs: Powers, Places, Assets, Menu, Library, Gallery, Looks, Settings. The library scrolls by pulling it or with the
 wheel. The face is sent to the graphics card only while a headset is on.
 
-Putting the tablet away is remembered on the device. With the tablet away, a click on
-a screen in the gallery opens Gallery fine tuning instead, and the gallery's lectern board is away too.
+Putting the tablet away is remembered on the device. It hides the entire tablet, including any open sheet, and
+the world takes all its space. Reopening restores the sheet that was open. A click on a gallery screen while
+the tablet is away brings the tablet out to Gallery fine tuning; it never creates a separate side panel.
+Contextual world controls (such as holding a power or leaving a hunt) can remain as a compact HUD over the
+world, not a separate display.
 
 ## Getting about
 
