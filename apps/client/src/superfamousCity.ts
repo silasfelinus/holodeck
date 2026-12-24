@@ -52,6 +52,7 @@ import type { CityArt } from './cityBillboards'
 import { CityDeck } from './cityDeck'
 import type { DeckPage, Tile } from './cityDeck'
 import { CityTown } from './cityTown'
+import type { PowerId, PowersView } from './powersTablet'
 import { RushHour } from './rushHour'
 import { ComfortVignette } from './comfortVignette'
 import type { CityPictures } from './cityPictures'
@@ -85,6 +86,8 @@ type Spark = { at: Vec3; way: Vec3; tone: Vec3; size: number; born: number; life
 type Show = { ad: number; until: number; changed: number; hit: number; own: number }
 type Tab = 'places' | 'powers' | 'games' | 'art'
 const HOVER_KEY = 'holodeck-superfamous-hover'
+/** While the powers are being tried out every one is switched on for everybody (owner direction 2026-12-23: "on by default for testing"), until an admin's All powers is turned off on this device. */
+const ALL_POWERS_KEY = 'holodeck-superfamous-all-powers'
 const TONES: readonly Vec3[] = [[1, 0.22, 0.62], [0.72, 1, 0.14], [0.24, 0.78, 1], [1, 0.52, 0.16], [0.7, 0.3, 1]]
 
 /** How far off a tap on the page's picture still means the ground there, in metres. */
@@ -233,6 +236,7 @@ export class SuperfamousCity {
     this.vignette = new ComfortVignette(scene)
     this.deck = new CityDeck(scene)
     this.hovers = storage?.getItem(HOVER_KEY) === 'on'
+    this.kit.all = storage?.getItem(ALL_POWERS_KEY) !== 'off'
     this.art = art ? new CityBillboards(scene, this.root, this.plan, art, storage) : null
     if (this.art) this.art.onChange = () => { if (this.deck.open && this.tab === 'art' && !this.ended) this.redeck(this.powerPage()) }
     this.rush = new RushHour(scene, (name, parts, count) => this.thing(name, parts, count), (name, list, sheet) => {
@@ -253,6 +257,7 @@ export class SuperfamousCity {
       // A shout in the air is also a way to go backwards.
       recoil: (way, power) => { if (!this.body.grounded) for (let i = 0; i < 3; i++) this.body.speed[i]! -= way[i]! * power * 7 },
     }, this.loadout, () => this.wall)
+    this.acts.fame.endless = this.kit.all
     const panel = (name: string, place: Panel, width: number, height: number) => {
       const texture = new DynamicTexture(name, { width: 1024, height: height > 256 ? 1024 : 256 }, scene, true), mesh = this.quads(name, [{ panel: place, cell: [0, 0, width, height] }, ...(name === 'city-board' ? [{ panel: { ...place, yaw: place.yaw + Math.PI }, cell: [1, 1, 3, 3] as Cell }] : [])], 1024, height > 256 ? 1024 : 256)
       const material = paperMaterial(scene, name)
@@ -927,12 +932,31 @@ export class SuperfamousCity {
   // --- the deck and Rush Hour ---------------------------------------------
   setMove(move: Move) {
     if (move === 'soar' && !this.kit.has('soar')) { this.say('One way to move is still hidden.'); return }
-    this.picked = move; this.letGo(); this.springing = this.next = null; this.clinging = -9; this.course.stop(); this.pace = 0
+    this.picked = move; if (move !== 'blink') this.latest = move; this.letGo(); this.springing = this.next = null; this.clinging = -9; this.course.stop(); this.pace = 0
     this.canvas.dataset.superfamousMove = move
     this.say(`${MOVES[move].name}. ${this.immersive ? MOVES[move].how : MOVES[move].keys}`, 6)
   }
+  /** The power chosen last, whose use the tablet explains. */
+  private latest: PowerId | null = null
+  /** Every power there is, for the tablet's Powers tab and the page's: the same choice as on the deck. */
+  powers(hand = this.immersive): PowersView {
+    const { picks } = this.loadout, latest = this.latest ?? this.picked, m = MOVES[latest as Move] ?? ACTS[latest as Act]
+    return {
+      cards: [
+        ...MOVE_ORDER.map(id => ({ id, name: MOVES[id].name, color: MOVES[id].color, slot: 'mobility' as const, picked: this.picked === id, hidden: id === 'soar' && !this.kit.has('soar') })),
+        ...ACT_ORDER.map(id => ({ id, name: ACTS[id].name, color: ACTS[id].color, slot: SLOT_OF[id], picked: picks[SLOT_OF[id]] === id, hidden: false })),
+      ],
+      slots: { mobility: { name: SLOTS.mobility.name, by: hand ? SLOTS.mobility.hands : SLOTS.mobility.page }, attack: { name: SLOTS.attack.name, by: hand ? SLOTS.attack.hands : SLOTS.attack.page }, utility: { name: SLOTS.utility.name, by: hand ? SLOTS.utility.hands : SLOTS.utility.page }, big: { name: SLOTS.big.name, by: hand ? 'Hold X' : SLOTS.big.page } },
+      how: `${m.name}: ${hand ? m.how : m.keys}`, works: this.inside,
+    }
+  }
+  /** From the tablet or the page's panel, wherever the visitor is. */
+  choosePower(id: PowerId) {
+    if ((ACT_ORDER as readonly string[]).includes(id)) this.setAct(id as Act); else this.setMove(id as Move)
+  }
   private allPowers() {
     this.kit.all = this.acts.fame.endless = !this.kit.all
+    try { this.storage?.setItem(ALL_POWERS_KEY, this.kit.all ? 'on' : 'off') } catch { /* for this visit only */ }
     if (!this.kit.all && !this.kit.has('soar') && this.picked === 'soar') this.picked = 'jet'
     this.say(this.kit.all ? 'Every power is yours.' : 'The hidden ones are hidden again.')
   }
@@ -1153,6 +1177,7 @@ export class SuperfamousCity {
   spell(spell: Spell) { this.loadout.choose('magic'); this.chosen = spell; this.say(`${POWERS[spell].name}. ${POWERS[spell].keys}`) }
   setAct(act: Act) {
     if (this.acts.fights.run) this.acts.rest(); else this.acts.quiet()
+    this.latest = act
     const slot = this.loadout.choose(act), { fame } = this.acts, { name, how, keys } = ACTS[act]
     this.canvas.dataset.superfamousAct = act
     if (slot !== 'big') { this.say(`${name}. ${this.immersive ? `${SLOTS[slot].hands}: ${how[0]!.toLowerCase()}${how.slice(1)}` : keys}`, 6); return }
@@ -1587,6 +1612,8 @@ export class SuperfamousCity {
   // --- words -------------------------------------------------------------
   /** A line of news in front of the visitor for a few seconds. */
   say(text: string, seconds = 4) {
+    // A power can be chosen from anywhere; the news only hangs in the city.
+    if (!this.inside) return
     const c = this.toastTexture.getContext() as Ctx
     c.fillStyle = '#1a0a34'; c.fillRect(0, 0, 1024, 256)
     c.strokeStyle = '#ffd23f'; c.lineWidth = 12; c.strokeRect(6, 6, 1012, 244)
@@ -1614,7 +1641,7 @@ export class SuperfamousCity {
     const line = (y: number, name: string, color: string, text: string) => { c.textAlign = 'left'; c.fillStyle = color; c.font = `900 30px ${DISPLAY}`; c.fillText(name, 34, y, 132); c.fillStyle = '#ffffff'; c.font = '600 23px "Trebuchet MS", Arial, sans-serif'; c.fillText(text, 176, y, 562) }
     const hand = this.immersive, { picks } = this.loadout
     ;([['mobility', MOVES[this.picked].name, '#5fe0e6'], ['attack', ACTS[picks.attack].name, ACTS[picks.attack].color], ['utility', ACTS[picks.utility].name, ACTS[picks.utility].color], ['big', ACTS[picks.big].name, ACTS[picks.big].color]] as const).forEach(([slot, name, color], i) => line(112 + i * 44, name, color, `${SLOTS[slot][hand ? 'hands' : 'page']}: ${['how you move', 'your attack', 'your utility power', 'your big power, charged by fame'][i]}`))
-    line(312, hand ? 'X' : 'P', '#ffd23f', 'Change any of them, or play a game.' + (this.kit.found.size ? '' : ' One more is hidden.'))
+    line(312, hand ? 'X' : 'P', '#ffd23f', 'Change any of them, or play a game.' + (this.kit.has('soar') ? '' : ' One more is hidden.'))
     c.fillStyle = '#2c2338'; c.fillRect(28, 356, w - 56, 74)
     for (let i = 0; i < this.hunt.total; i++) { c.beginPath(); c.arc(78 + i * 55.6, 393, 20, 0, Math.PI * 2); c.fillStyle = i < count ? '#ffe27a' : '#0c0812'; c.fill(); c.strokeStyle = '#ffd23f'; c.lineWidth = 4; c.stroke() }
     for (const [x, wide, id] of BOARD.buttons) {

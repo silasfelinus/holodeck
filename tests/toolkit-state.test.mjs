@@ -47,9 +47,9 @@ test('the tablet keeps only the current room objects and drops the selection wit
 })
 
 test('tablet hit areas route tabs and actions without treating whitespace as a control', () => {
-  assert.deepEqual(TABLET_TABS.map(([page]) => page), ['library-player', 'library', 'comfort', 'looks'])
+  assert.deepEqual(TABLET_TABS.map(([page]) => page), ['powers', 'library-player', 'library', 'comfort', 'looks'])
   for (const [index, [page]] of TABLET_TABS.entries()) assert.equal(tabletActionAt('comfort', TAB_X(index) + 80, 100), page)
-  assert.equal(tabletActionAt('comfort', TAB_X(1) - 8, 100), null, 'the gap between tabs')
+  assert.equal(tabletActionAt('comfort', TAB_X(1) - 3, 100), null, 'the gap between tabs')
   assert.equal(tabletActionAt('comfort', 755, 100), null, 'the right margin stays blank')
   assert.equal(tabletActionAt('comfort', 300, 230), 'snap')
   assert.equal(tabletActionAt('comfort', 100, 400), null)
@@ -114,9 +114,9 @@ test('haptic feedback never pulses without opt-in and tolerates missing or faile
 })
 
 
-test('the tablet opens on the Menu, stows, and clears its holder on hand change', () => {
+test('the tablet opens on the Powers, stows, and clears its holder on hand change', () => {
   const state = new Toolkit()
-  assert.equal(state.page, 'library-player')
+  assert.equal(state.page, 'powers')
   assert.equal(isToolId('clipboard'), false)
   assert.equal(isToolId('__proto__'), false)
   state.equip(state.preferredTool)

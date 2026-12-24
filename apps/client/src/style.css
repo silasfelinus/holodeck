@@ -3,11 +3,23 @@
 body { margin: 0; background: radial-gradient(120% 80% at 50% 0%, #1d2350 0%, #0f1226 60%); }
 h1, p { margin: 0; }
 
+<<<<<<< HEAD
 /* One screen that never scrolls: a slim bar on top, the picture with nothing on it,
    whatever panel is open beside it, and a slim dock below. */
 .console { height: 100dvh; display: flex; flex-direction: column; gap: .4rem; padding: .4rem max(.5rem, env(safe-area-inset-right)) max(.4rem, env(safe-area-inset-bottom)) max(.5rem, env(safe-area-inset-left)); }
 .console [hidden] { display: none; }
 h1 { font-size: 1.15rem; font-weight: 800; }
+=======
+/* One screen: a slim top bar, the room filling everything, a dock of big buttons. */
+/* The flat tablet is the real HTML controls, not a tracked 3D prop. Stowing it
+   leaves the scene, locomotion, wardrobe and explicit media playback accessible. */
+.flat-tablet-hidden .stage > details,
+.flat-tablet-hidden :is(#flat-powers, #flat-arrange, #flat-settings) { display: none; }
+
+.console { min-height: 100dvh; display: flex; flex-direction: column; padding: clamp(.6rem, 1.6vw, 1.1rem); gap: .7rem; }
+header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .7rem; }
+h1 { font-size: clamp(1.3rem, 3vw, 1.9rem); font-weight: 800; }
+>>>>>>> 74db88d8fd5a140d3ba1ea08e8cb13997c2b777b
 .eyebrow { letter-spacing: .2em; font-size: .7rem; color: var(--accent); }
 .hint { color: var(--soft); font-size: .8rem; margin-top: .25rem; }
 
@@ -93,6 +105,39 @@ summary { cursor: pointer; font-weight: 700; list-style: none; }
 summary::-webkit-details-marker { display: none; }
 a { color: var(--accent); }
 
+<<<<<<< HEAD
+=======
+/* Drawers: closed they are one friendly pill, open they are a card. */
+.drawers { display: flex; flex-wrap: wrap; gap: .6rem; }
+.drawers > details { background: var(--card); border: 1px solid var(--card-edge); border-radius: 1.4rem; }
+.drawers > details[open] { flex: 1 1 100%; padding-bottom: .9rem; }
+.drawers summary, .settings > summary { display: inline-flex; align-items: center; min-height: 2.9rem; padding: .5rem 1.2rem; }
+.drawers summary::before, .settings > summary::before, .stage > details > summary::before { content: '＋'; margin-right: .5rem; color: var(--accent); }
+details[open] > summary::before { content: '－'; }
+.connection form, .connection #kr-login { display: flex; align-items: end; flex-wrap: wrap; gap: .7rem; padding: 0 1.2rem; }
+.connection label { display: grid; flex: 1 1 12rem; gap: .3rem; }
+.connection .hint { flex-basis: 100%; }
+.connection #join-other { flex-basis: 100%; }
+.connection #join-other[open] { display: flex; flex-wrap: wrap; align-items: end; gap: .7rem; }
+.connection #join-other > summary { flex-basis: 100%; cursor: pointer; }
+/* The tablet's first tab as buttons: a picture for each power, by what uses it. */
+#flat-powers[open] { max-height: min(60dvh, 40rem); overflow: auto; }
+#flat-powers > :not(summary) { margin: .4rem 1.2rem 0; }
+.powers { display: flex; flex-wrap: wrap; gap: .5rem 1.4rem; }
+.powers h3 { margin: 0 0 .35rem; font-size: .85rem; color: var(--soft); }
+.powers__row { display: flex; flex-wrap: wrap; gap: .5rem; }
+.power { position: relative; width: clamp(6.2rem, 17vw, 8rem); aspect-ratio: 6 / 7; padding: 0; overflow: hidden; background: linear-gradient(var(--power), #170f24); border-width: 2px; }
+.power:hover:not(:disabled) { background: linear-gradient(var(--power), #170f24); }
+.power img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.power span { position: absolute; inset: auto 0 0; padding: .3rem .2rem; background: #0c0812d9; font-size: .78rem; line-height: 1.1; }
+.power[aria-pressed="true"] { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
+.power[aria-pressed="true"] span { color: var(--accent); }
+#manifestation-panel[open] { max-height: min(45dvh, 30rem); overflow: auto; }
+#manifestation-panel > :not(summary) { margin-inline: 1.2rem; }
+#manifestation-panel .movement { margin-top: .4rem; }
+
+.stage { position: relative; flex: 1 1 auto; min-height: min(62dvh, 46rem); overflow: hidden; border: 1px solid #4a5fa8; border-radius: 1.4rem; background: #18203f; box-shadow: 0 20px 50px #0008; }
+>>>>>>> 74db88d8fd5a140d3ba1ea08e8cb13997c2b777b
 canvas { display: block; touch-action: none; outline-offset: -3px; }
 #world { position: absolute; inset: 0; width: 100%; height: 100%; }
 .hunt-caption { position: absolute; z-index: 1; left: 50%; bottom: 3.2rem; translate: -50% 0; max-width: min(42rem, 80%); padding: .55rem 1.1rem; border: 3px solid #1c1026; border-radius: 1rem; background: #fff8e6; color: #1c1026; font: 700 1.05rem/1.35 Georgia, serif; text-align: center; pointer-events: none; }
