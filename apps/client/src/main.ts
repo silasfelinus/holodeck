@@ -143,6 +143,10 @@ import type { TownPlace } from '../../../packages/superfamous/town.ts'
 import { CityPictures } from './cityPictures'
 import { CitySet } from './citySet'
 import { Wasteland } from './wasteland'
+import { AbyssalSymphony } from './abyssal'
+import { AbyssGate } from './abyssGate'
+import { SLUICE } from '../../../packages/superfamous/sluice.ts'
+import { GATE as SEA_GATE } from '../../../packages/abyssal/plan.ts'
 import type { WasteHand } from './wasteGuns'
 import { WasteSet } from './wasteSet'
 import { LAB_RIFT, TOWN_RIFT, farFrom, through } from '../../../packages/wasteland/rift.ts'
@@ -162,6 +166,10 @@ import { paintCouchTv } from './spaceCouchScreens'
 import { TV } from '../../../packages/space-couch/room.ts'
 import { rideInXR, sitInXR } from './spaceCouchXR'
 import { SlimeRoom } from './slimeRoom'
+import { actOf, holds, keysOf } from './controls'
+import type { PlaceId } from './controls'
+import { PadPlay } from './padPlay'
+import { TabletKeys } from './tabletKeys'
 import { DrawList } from './drawList'
 import type { SpaceZone } from './spaceLayout'
 import type { HubDestination } from './launchHubLayout'
@@ -215,10 +223,11 @@ export async function start(onFirstFrame: () => void) {
   camera.minZ = 0.05
   camera.checkCollisions = true
   camera.ellipsoid = new Vector3(0.32, 0.8, 0.32)
-  camera.keysUp.push(87)
-  camera.keysDown.push(83)
-  camera.keysLeft.push(65)
-  camera.keysRight.push(68)
+  // W A S D walk; the arrows look round, so that a keyboard is enough by itself (padPlay.ts).
+  camera.keysUp = [87]
+  camera.keysDown = [83]
+  camera.keysLeft = [65]
+  camera.keysRight = [68]
   camera.attachControl(canvas, true)
   const reserveWebButton = lookByTouch(camera, canvas, speed => { heldMove = speed })
   scene.activeCamera = camera
@@ -504,7 +513,7 @@ export async function start(onFirstFrame: () => void) {
   let xrPose: (() => PlayerPose | null) | undefined
   let immersive = false
   let heldMove = 0
-  /** The city, Slime City, is where everybody starts (owner direction 2026-12-22: "This will become the new hub"); `?start=hall` begins in the hall that was, and `?start=wasteland` on the far side of the accident. */
+  /** The city, Slime City, is where everybody starts (owner direction 2026-12-22: "This will become the new hub"); `?start=hall` begins in the hall that was, `?start=wasteland` on the far side of the accident, and `?start=abyssal` at the bottom of the sea. */
   const startAt = new URLSearchParams(location.search).get('start'), startInCity = startAt !== 'hall'
   let resetPending = false
   let resetCount = 0
@@ -521,6 +530,7 @@ export async function start(onFirstFrame: () => void) {
     camera.movement.resetZoomVelocity()
     camera.rotationQuaternion = null
     if (!pose && startAt === 'wasteland') goWasteland()
+    else if (!pose && startAt === 'abyssal') goAbyss()
     else if (!pose && startInCity) goCity()
     else if (!pose) {
       camera.position.set(...HUB_SPAWN.position)
@@ -576,7 +586,7 @@ export async function start(onFirstFrame: () => void) {
     roomSky.setRoom(zone === 'media-room' ? current : null)
     const environment = zone === 'media-room' ? current?.scene.environment : undefined
     // A gallery environment brings its own panorama and tints this light; everywhere else it is plain.
-    roomSky.cover(zone === 'space-couch' || zone === 'superfamous' || zone === 'wizbattle' || zone === 'wasteland' || zone === 'finders-keepers' || zone === 'alien-midwife' || (zone === 'infinite-gallery' && galleryRoom.config.environment !== 'void'))
+    roomSky.cover(zone === 'space-couch' || zone === 'superfamous' || zone === 'wizbattle' || zone === 'wasteland' || zone === 'abyssal' || zone === 'finders-keepers' || zone === 'alien-midwife' || (zone === 'infinite-gallery' && galleryRoom.config.environment !== 'void'))
     ambient.diffuse = Color3.White(); ambient.groundColor = Color3.Black()
     if (environment) {
       const bg = Color3.FromHexString(environment.background)
@@ -609,6 +619,10 @@ export async function start(onFirstFrame: () => void) {
     } else if (zone === 'wasteland') {
       // And the desert its own dusk.
       scene.clearColor = new Color4(0.5, 0.17, 0.11, 1)
+      ambient.intensity = 0.9
+    } else if (zone === 'abyssal') {
+      // The sea, as far as anybody can see.
+      scene.clearColor = new Color4(0.012, 0.085, 0.17, 1)
       ambient.intensity = 0.9
     } else if (zone === 'infinite-gallery' && applyGalleryLighting(galleryRoom.config.environment, scene, ambient)) {
       // One of the gallery's environments: its light is set.
@@ -957,6 +971,27 @@ export async function start(onFirstFrame: () => void) {
     tornAt = null
     canvas.dataset.torn = String(Number(canvas.dataset.torn ?? 0) + 1)
   }
+  // The Abyssal Symphony, behind the sluice where the drains end (resonance-worlds t-009).
+  const abyss = new AbyssalSymphony(scene, canvas, { haptic: (side, strength) => cityHaptic(side, strength), player: () => { if (immersive) toolkit.showLibrary(); else element<HTMLDetailsElement>('flat-music').open = true }, put: (eyes, look, floor) => { standAt(eyes, look, floor); if (immersive) faceTo(Math.atan2(look[0] - eyes[0], look[2] - eyes[2])) } })
+  const sluiceGate = new AbyssGate(scene, 0, SLUICE, city.root)
+  floors.push(abyss.floor)
+  function goAbyss() { const { position, target, floor } = abyss.arrival(); abyss.arrived(); standAt(position, target, floor); if (immersive) faceTo(Math.atan2(target[0] - position[0], target[2] - position[2])) }
+  /** The same for the sluice as for the tear: into the ring of water, and out of the other one. */
+  let wetAt: { zone: SpaceZone; at: Vec3 } | null = null
+  function crossTheSluice(here: Vector3) {
+    const inCity = zone === 'superfamous' && !ladder.riding ? city.within(here) : null, at = inCity ?? (zone === 'abyssal' ? abyss.local(here) : null), was = wetAt
+    wetAt = at && { zone, at: [...at] }
+    if (!at || !was || was.zone !== zone) return
+    const step = inCity ? through(SLUICE, SEA_GATE, was.at, at) : through(SEA_GATE, SLUICE, was.at, at)
+    if (!step) return
+    const high = immersive ? eyeHeight() : 1.65, to = inCity ? abyss.point([step.to[0], high, step.to[2]]) : cityPoint([step.to[0], high, step.to[2]])
+    if (inCity) { stopRiding(); abyss.arrived() } else city.calm()
+    carryTurned(to, step.turn)
+    if (immersive) scene.activeCamera!.position.y = to[1]
+    abyss.sound.through()
+    wetAt = null
+    canvas.dataset.dived = String(Number(canvas.dataset.dived ?? 0) + 1)
+  }
   /** Somebody who flies in at speed walks out. */
   function stopRiding() { city.carriedOff(); if (!immersive) stopWalking() }
   /** The room somebody walked into from the city's street: its own doorway leads them back out there. */
@@ -1042,8 +1077,8 @@ export async function start(onFirstFrame: () => void) {
   camera.onAfterCheckInputsObservable.add(() => { if (!immersive && scene.activeCamera === camera && !cubeArena.active && zone === 'alien-midwife' && camera.position.z > MIDWIFE_SPACE.south) { stopWalking(); ward.holdEyes(camera) } })
   // On the page the camera's own small step becomes flight: the arrow and letter keys, plus these.
   const cityKeys = new Set<string>(), cityBefore = Vector3.Zero(), AHEAD_ON_PAGE = Vector3.Forward()
-  const walkKeys = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowLeft', 'ArrowDown', 'ArrowRight']
-  const CITY_KEYS = ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6', 'Digit7', 'Digit8', 'Digit9', 'Digit0', 'Minus', 'Equal', 'Backslash']
+  const SPELLS = ['fire', 'stone', 'ice'] as const
+  let spellsOn = 0
   const cityWebHeld = cityWebInput(canvas, () =>
     zone === 'superfamous' && !immersive && !cubeArena.active &&
     scene.activeCamera === camera && camera.inputs.attachedToElement && !games.inPlay,
@@ -1053,18 +1088,27 @@ export async function start(onFirstFrame: () => void) {
     if (!event.repeat && !immersive && toys.key(event.code)) return
     cityKeys.add(event.code)
     if (zone === 'wasteland' && (event.code === 'KeyC' || event.code === 'KeyR')) wasteland.key(event.code === 'KeyC' ? 'duck' : 'load', true)
+    if (zone === 'abyssal' && event.code === 'Space') event.preventDefault()
     if (zone !== 'superfamous') return
     if (event.code === 'Space') event.preventDefault()
-    if (event.repeat) return
-    const nth = CITY_KEYS.indexOf(event.code)
-    if (nth >= 0) city.choose(nth + 1)
-    if (event.code === 'KeyP') city.toggleDeck()
-    if (event.code === 'KeyB') city.bigPower()
-    if (event.code === 'KeyH') city.toggleHover()
-    const spell = ({ KeyZ: 'fire', KeyX: 'stone', KeyV: 'ice' } as const)[event.code as 'KeyZ']
-    if (spell) city.spell(spell)
-    if (event.code === 'KeyR') city.startRace()
+    if (event.repeat || event.ctrlKey || event.metaKey || event.altKey) return
+    // What each key is for is written once, in the table that the maps on the tablet are drawn from too (controls.ts).
+    const act = actOf('city', event.code)
+    if (act === 'pick') city.choose(keysOf('city', act).indexOf(event.code) + 1)
+    else if (act === 'deck') city.toggleDeck()
+    else if (act === 'big') city.bigPower()
+    else if (act === 'hover') city.toggleHover()
+    else if (act === 'fire') city.spell(SPELLS[keysOf('city', act).indexOf(event.code)]!)
+    else if (act === 'next-spell') city.spell(SPELLS[spellsOn = (spellsOn + 1) % SPELLS.length]!)
+    else if (act === 'race') city.startRace()
+    else if (act === 'next-move' || act === 'next-power') nextPower(act === 'next-move')
   })
+  /** The way to move, or the power, after the one that is chosen now. */
+  function nextPower(moves: boolean) {
+    const cards = city.powers(false).cards.filter(card => (card.slot === 'mobility') === moves && !card.hidden), at = cards.findIndex(card => moves || !canvas.dataset.superfamousAct ? card.picked : card.id === canvas.dataset.superfamousAct)
+    const next = cards[(at + 1) % cards.length]
+    if (next) city.choosePower(next.id)
+  }
   window.addEventListener('keyup', event => { cityKeys.delete(event.code); if (event.code === 'KeyC') wasteland.key('duck', false); if (event.code === 'KeyR') wasteland.key('load', false) })
   window.addEventListener('blur', () => { cityKeys.clear(); wasteland.key('duck', false); wasteland.key('load', false) })
   /** The Space Couch's house in the city: where its door is, how the city lies round the room, and whether the door is open. */
@@ -1075,14 +1119,16 @@ export async function start(onFirstFrame: () => void) {
   camera.onAfterCheckInputsObservable.add(() => {
     const cityLine = cityWebHeld()
     if (!ladder.riding && !immersive && scene.activeCamera === camera && !cubeArena.active && city.isInside && camera.position.x > CITY_SPACE.west) {
-      if (!heldMove && !walkKeys.some(key => cityKeys.has(key))) {
+      if (!heldMove && !play.walking && !holds(cityKeys, 'city', 'walk')) {
         camera.position.x = cityBefore.x
         camera.position.z = cityBefore.z
         camera.cameraDirection.set(0, 0, 0)
         camera.movement.resetPanVelocity()
       }
-      city.desktop(camera.position, cityBefore, camera.getDirection(AHEAD_ON_PAGE), { up: cityKeys.has('Space') || cityKeys.has('KeyE'), down: cityKeys.has('KeyC') || cityKeys.has('KeyQ'), fast: cityKeys.has('ShiftLeft') || cityKeys.has('ShiftRight'), line: cityKeys.has('KeyF') || cityLine }, engine.getDeltaTime() / 1000)
+      city.desktop(camera.position, cityBefore, camera.getDirection(AHEAD_ON_PAGE), { up: holds(cityKeys, 'city', 'up'), down: holds(cityKeys, 'city', 'down'), fast: holds(cityKeys, 'city', 'fast'), line: holds(cityKeys, 'city', 'line') || cityLine }, engine.getDeltaTime() / 1000)
     }
+    if (!immersive && scene.activeCamera === camera && !cubeArena.active && abyss.isInside && spaceZone([camera.position.x, camera.position.y, camera.position.z]) === 'abyssal')
+      abyss.desktop(camera.position, cityBefore, camera.getDirection(AHEAD_ON_PAGE), { up: cityKeys.has('Space') || cityKeys.has('KeyE'), down: cityKeys.has('KeyC') || cityKeys.has('KeyQ'), fast: cityKeys.has('ShiftLeft') || cityKeys.has('ShiftRight') }, engine.getDeltaTime() / 1000, comfort.value === 'gentle')
     cityBefore.copyFrom(camera.position)
   })
   // Going to a place from the page's Places list or the tablet's Places tab, and the page's tap on the ground (owner direction 2026-12-23).
@@ -1106,6 +1152,7 @@ export async function start(onFirstFrame: () => void) {
     else if (id === 'slime-city') { slimeRoom.prepare(); land(slimeCityPoint([0, 1.65, 1.2]), slimeCityPoint([0, 1.5, 6])) }
     else if (id === 'space-couch') land(couchPoint([0, 1.65, COUCH_ENTRY_DEPTH]), couchPoint([0, 1.4, COUCH_ENTRY_DEPTH + 4]))
     else if (id === 'zuzu-wasteland') goWasteland()
+    else if (id === 'abyssal') goAbyss()
     // Leaving the gallery leads back to the city or the hall, whichever they came from.
     else if (id === 'infinite-gallery') goGallery()
     else if (place?.door.kind === 'room') enterRoom(place)
@@ -1132,15 +1179,68 @@ export async function start(onFirstFrame: () => void) {
     if (immersive || !tapToGo || cubeArena.active || selectedId || scene.activeCamera !== camera) return false
     const ray = scene.createPickingRay(scene.pointerX, scene.pointerY, null, camera)
     if (zone === 'space-couch' ? spaceCouch.seated : zone === 'infinite-gallery' ? galleryRoom.movement !== 'walk' : zone === 'wizbattle' || zone === 'finders-keepers' || zone === 'alien-midwife' || zone === 'superfamous') return false
-    const to = zone === 'wasteland' ? wasteland.groundAt(ray) : floorUnder(scene, ray, floors)
+    const to = zone === 'wasteland' ? wasteland.groundAt(ray) : zone === 'abyssal' ? abyss.groundAt(ray) : floorUnder(scene, ray, floors)
     if (!to) return false
     stopWalking()
-    camera.position.set(to[0], zone === 'wasteland' ? to[1] + 1.65 : camera.position.y, to[2])
+    camera.position.set(to[0], zone === 'wasteland' || zone === 'abyssal' ? to[1] + 1.65 : camera.position.y, to[2])
+    if (zone === 'abyssal') abyss.arrived()
     cityBefore.copyFrom(camera.position)
     wentByTap()
     return true
   }
   function wentByTap() { blink(canvas); canvas.dataset.tapsGone = String(Number(canvas.dataset.tapsGone ?? 0) + 1) }
+  // ----- keys and gamepads (Conductor holodeck/t-159) -----
+  /** Which of the maps in controls.ts holds where they are now. */
+  function stands(): PlaceId {
+    if (cubeArena.active) return 'cube'
+    if (games.hasKeys || (immersive && games.inPlay)) return 'screen'
+    if (zone === 'superfamous') return 'city'
+    if (zone === 'wizbattle') return 'wizbattle'
+    if (zone === 'space-couch' && spaceCouch.seated) return 'couch'
+    if (zone === 'finders-keepers') return 'hunt'
+    if (zone === 'alien-midwife') return 'ward'
+    if (zone === 'wasteland' && wasteland.armed) return 'guns'
+    if (zone === 'band-stage' && bandRoom.nightOn) return 'stage'
+    return 'walk'
+  }
+  /** Whether there is an item from the Assets tab in a hand; its map opens first then. */
+  let toyInHand = () => false
+  const toolkitKeys = new TabletKeys(toolkit.byKeys, element('tablet-mark'), () => canvas.focus({ preventScroll: true }))
+  /** The tablet beside the picture, out and holding the keys. */
+  function takeTablet() { if (!tabletOut()) element<HTMLButtonElement>('flat-tablet-toggle').click(); toolkitKeys.take() }
+  function showControls() { toolkit.showControls(); takeTablet() }
+  // A press on the tablet by mouse or finger leaves the keys with the picture.
+  toolkit.byKeys.face.addEventListener('mousedown', event => event.preventDefault())
+  const padWay = Vector3.Zero(), padEyes = {
+    turn: (yaw: number, tilt: number) => {
+      if (camera.rotationQuaternion) { camera.rotation.copyFrom(camera.rotationQuaternion.toEulerAngles()); camera.rotationQuaternion = null as unknown as Quaternion }
+      camera.rotation.y += yaw
+      camera.rotation.x = Math.max(-1.45, Math.min(1.45, camera.rotation.x + tilt))
+    },
+    // The same step that the camera's own keys take.
+    walk: (side: number, ahead: number) => {
+      const speed = camera._computeLocalCameraSpeed()
+      for (const [axis, much] of [[Vector3.RightReadOnly, side], [AHEAD_ON_PAGE, ahead]] as const) { camera.getDirectionToRef(axis as Vector3, padWay); camera.cameraDirection.addInPlace(padWay.scaleInPlace(much * speed)) }
+    },
+  }
+  const wardEyes = { turn: (yaw: number, tilt: number) => ward.look(yaw, tilt), walk: () => {} }
+  const play = new PadPlay(canvas, toolkit.byKeys.face, element('aim-ring'), {
+    place: () => toolkitKeys.on ? 'tablet' : stands(),
+    // The ward has eyes of its own, and holds the camera to them.
+    eyes: () => zone === 'alien-midwife' ? wardEyes : scene.activeCamera === camera && !cubeArena.active && !ladder.riding ? padEyes : null,
+    act: name => {
+      if (name === 'tablet') takeTablet()
+      else if (name === 'controls') showControls()
+      else if (name === 'leave') { if (games.hasKeys) games.blur(); else if (!goBack.hidden) goBack.click(); else return false }
+      else if (name === 'play' || name === 'next') return mediaBrowser.quickAction(name === 'play' ? 'toggle' : 'next')
+      else if (name === 'page-on' || name === 'page-back') { if (!mediaBrowser.comicView()) return false; mediaBrowser.comicActivate(name === 'page-on' ? 'next' : 'previous') }
+      else return false
+      return true
+    },
+    tablet: toolkitKeys,
+  })
+  for (const button of document.querySelectorAll<HTMLButtonElement>('[data-controls]')) button.addEventListener('click', showControls)
+  toolkit.connectControls(() => ({ place: toyInHand() ? 'toys' : stands(), used: immersive ? 'motion' : play.used, pad: play.pad?.kind ?? null, stranger: play.stranger, bare: (canvas.dataset.bareHands ?? 'none') !== 'none' }))
   const posterWall = new PosterWall(scene, canvas, mediaBrowser)
   const comicStand = new ComicStand(scene, canvas, action => mediaBrowser.comicActivate(action))
   const comicEyes = () => {
@@ -1619,6 +1719,7 @@ export async function start(onFirstFrame: () => void) {
   // The items of the tablet's Assets tab (toyBox.ts): on the page the pointer shoots while there is one in the hand.
   const toys = new ToyBox(scene, canvas, storage(), matchMedia('(prefers-reduced-motion: reduce)').matches), toyRooms = new MeshWorld(scene, mesh => floors.includes(mesh as (typeof floors)[number])), cityToys = boxWorld(city.solids, CITY_SPACE.origin)
   toolkit.connectToys(toys)
+  toyInHand = () => toys.holds('left') || toys.holds('right')
   /** From an armed press until the next one: that click is the item's, and nothing behind it answers. */
   let toyClick = false
   /** What an item can bounce off here, or null where a place has toys of its own. */
@@ -1670,11 +1771,12 @@ export async function start(onFirstFrame: () => void) {
     if (toyClick || immersive || cubeArena.active || zone !== 'superfamous' || (info.event as PointerEvent).button !== 0) return
     const hit = scene.pick(scene.pointerX, scene.pointerY)
     if (pressHunt(scene.createPickingRay(scene.pointerX, scene.pointerY, null, scene.activeCamera))) return
-    if (!games.owns(hit?.pickedMesh) && city.pick(hit, scene.createPickingRay(scene.pointerX, scene.pointerY, null, scene.activeCamera), tapToGo) === 'gone') wentByTap()
+    if (!games.owns(hit?.pickedMesh) && city.pick(hit, scene.createPickingRay(scene.pointerX, scene.pointerY, null, scene.activeCamera), tapToGo && !play.middle) === 'gone') wentByTap()
   }, PointerEventTypes.POINTERTAP)
   scene.onPointerObservable.add(info => {
     if (!immersive && !cubeArena.active && zone === 'finders-keepers' && (info.event as PointerEvent).button === 0) hunt.tap(scene.createPickingRay(scene.pointerX, scene.pointerY, null, scene.activeCamera))
-    if (toyClick || immersive || cubeArena.active || zone !== 'wasteland' || (info.event as PointerEvent).button !== 0) return
+    if (toyClick || immersive || cubeArena.active || (zone !== 'wasteland' && zone !== 'abyssal') || (info.event as PointerEvent).button !== 0) return
+    if (zone === 'abyssal') { if (!abyss.press(scene.createPickingRay(scene.pointerX, scene.pointerY, null, scene.activeCamera))) tapGround(); return }
     if (!games.owns(scene.pick(scene.pointerX, scene.pointerY)?.pickedMesh) && !wasteland.press(scene.createPickingRay(scene.pointerX, scene.pointerY, null, scene.activeCamera))) tapGround()
   }, PointerEventTypes.POINTERTAP)
   // The wheel scrolls the poster wall under the mouse.
@@ -1700,7 +1802,7 @@ export async function start(onFirstFrame: () => void) {
     if (zone === 'space-couch' && spaceCouch.pick(info.pickInfo)) return
     if (zone === 'superfamous' || zone === 'finders-keepers') return
     if (zone === 'band-stage' && bandRoom.pick(info.pickInfo)) return
-    if (zone !== 'wasteland' && !tapGround()) handlePlacementPick(info.pickInfo)
+    if (zone !== 'wasteland' && zone !== 'abyssal' && !tapGround()) handlePlacementPick(info.pickInfo)
   }, PointerEventTypes.POINTERPICK)
   function joinRoom(service: string, roomId: string, bearer: string) {
     if (cubeArena.active) return
@@ -1982,7 +2084,7 @@ export async function start(onFirstFrame: () => void) {
     showDoorNotice(destination)
   }
   // A private room that connects moves nobody; without one, the start is the middle of the city.
-  if (startInCity && !sharedMode) goCity()
+  if (startInCity && !sharedMode) spawn()
   // A link straight to a hunt, as from a card on Kind Robots; leaving it comes out at its door in the city.
   const visit = ({ 'finders-keepers': 'haystack', 'what-the-duck': 'ducks' } as Record<string, HuntId | undefined>)[new URLSearchParams(location.search).get('visit') ?? '']
   if (!sharedMode && visit) throughDoor(visit)
@@ -1993,6 +2095,8 @@ export async function start(onFirstFrame: () => void) {
     const frameStarted = performance.now()
     galleryRoom.meter.begin()
     steam.tick()
+    play.step(engine.getDeltaTime() / 1000, immersive || document.hidden)
+    toolkitKeys.update(!immersive && (play.used === 'keys' || play.used === 'pad'))
     if (cubeArena.active) { voice.updateListener(null); cubeArena.render(engine.getDeltaTime()); return }
     if (resetPending) {
       resetPending = false
@@ -2058,7 +2162,7 @@ export async function start(onFirstFrame: () => void) {
       const out = spaceCouch.outToStreet(here)
       if (out) { const at = cityPoint(housePoint(out)); carryTurned([at[0], here.y, at[2]], -COUCH_ROUND.turn) }
     }
-    if (here && !cubeArena.active) crossTheTear(here)
+    if (here && !cubeArena.active) { crossTheTear(here); crossTheSluice(here) }
     let nextZone = here ? spaceZone([here.x, here.y, here.z]) : zone
     // The doorway of a room entered from the city's street is that street's, not the hall's.
     if (nextZone === 'hub' && cityDoor && cityDoor.door.kind === 'room' && cityDoor.door.room === zone) { toStreet(cityDoor); if (here) nextZone = spaceZone([here.x, here.y, here.z]) }
@@ -2070,7 +2174,7 @@ export async function start(onFirstFrame: () => void) {
     if (zone === 'cube-world') wiz.prepare()
     for (const mouth of [wizGate, labDoor]) mouth.update(zone === 'cube-world', here, engine.getDeltaTime())
     // Every pixel of the arena is painted by sums, so in a headset the corners of the eye get fewer of them.
-    const spare = immersive && zone === 'wizbattle' && !!headset?.isFixedFoveationSupported
+    const spare = immersive && (zone === 'wizbattle' || zone === 'abyssal') && !!headset?.isFixedFoveationSupported
     if (spare !== (wizEdges !== undefined) && headset) { if (spare) { wizEdges = headset.fixedFoveation ?? 0; headset.fixedFoveation = 1 } else { if (immersive) headset.fixedFoveation = wizEdges!; wizEdges = undefined } }
     if (zone === 'wizbattle' && !immersive) wiz.desktop(Math.min(engine.getDeltaTime(), 100) / 1000)
     wiz.update(zone === 'wizbattle', scene.activeCamera, engine.getDeltaTime(), immersive, eyeHeight())
@@ -2103,13 +2207,21 @@ export async function start(onFirstFrame: () => void) {
     if (toTear < 90) city.seeDesert(wasteland.views.waste)
     if (zone === 'wasteland' && here && farFrom(TOWN_RIFT, wasteland.local(here)) < 16) city.prepare()
     wasteland.update(zone === 'wasteland', here, scene.activeCamera?.getForwardRay(1).direction, engine.getDeltaTime(), immersive, !opened)
+    // And the sea, while somebody is on their way to the sluice.
+    const toSea = lab ? farFrom(SLUICE, lab) : Infinity
+    if (toSea < 45) abyss.approach(engine.getDeltaTime())
+    if (toSea < 200) sluiceGate.update(performance.now() / 1000, lab)
+    if (zone === 'abyssal' && here && farFrom(SEA_GATE, abyss.local(here)) < 16) city.prepare()
+    abyss.listen(resonance.rack, zone === 'abyssal')
+    if (!immersive && zone === 'abyssal') abyss.aim(fingers.matches ? null : scene.createPickingRay(scene.pointerX, scene.pointerY, null, scene.activeCamera))
+    abyss.update(zone === 'abyssal', here, scene.activeCamera?.getForwardRay(1).direction, engine.getDeltaTime(), immersive, !opened)
     if (couchBelow !== null) city.backdrop({ ...COUCH_ROUND, below: couchBelow }, engine.getDeltaTime())
     const local = here && zone === 'superfamous' && !ladder.riding ? city.within(here) : null
     const steps: Vec3 | null = local && [local[0], local[1] - (immersive ? eyeHeight() : 1.65), local[2]], through = huntDoors.find(({ id, door }) => door.update(steps, () => { hunt.prepare(); return hunt.won(id) }))
     if (through) throughDoor(through.id)
     hunt.wear(immersive)
     hunt.update(zone === 'finders-keepers' && !cubeArena.active, here, scene.activeCamera?.getForwardRay(1).direction, engine.getDeltaTime() / 1000, !document.hidden && (!immersive || headsetAwake()))
-    if (!immersive && zone === 'finders-keepers') hunt.pointer(scene.createPickingRay(scene.pointerX, scene.pointerY, null, scene.activeCamera), cityKeys.has('KeyE'), engine.getDeltaTime() / 1000)
+    if (!immersive && zone === 'finders-keepers') hunt.pointer(scene.createPickingRay(scene.pointerX, scene.pointerY, null, scene.activeCamera), holds(cityKeys, 'hunt', 'turn-it'), engine.getDeltaTime() / 1000)
     if (zone === 'hub' && here && Math.hypot(here.x - WARD_GATE.position[0], here.z - WARD_GATE.position[2]) < 3.4) void ward.prepare()
     ward.update(zone === 'alien-midwife' && !cubeArena.active, scene.activeCamera, Math.min(engine.getDeltaTime(), 100) / 1000, immersive, !document.hidden && (!immersive || headsetAwake()))
     // A place in the city that somebody asked for while they were elsewhere: once they stand in it.
@@ -2144,7 +2256,7 @@ export async function start(onFirstFrame: () => void) {
     canvas.dataset.cameraX = camera.position.x.toFixed(3)
     canvas.dataset.cameraZ = camera.position.z.toFixed(3)
     // The card over the page goes once there is something behind it: the hall at once, the city when it stands (or it has had long enough).
-    if (!opened && ((zone !== 'superfamous' || city.isBuilt) && (zone !== 'wasteland' || wasteland.isBuilt) || performance.now() > 25000)) { opened = true; onFirstFrame() }
+    if (!opened && ((zone !== 'superfamous' || city.isBuilt) && (zone !== 'wasteland' || wasteland.isBuilt) && (zone !== 'abyssal' || abyss.isBuilt) || performance.now() > 25000)) { opened = true; onFirstFrame() }
     if (renderedFrames < 10) {
       canvas.dataset.renderedFrames = String(++renderedFrames)
     }
@@ -2153,8 +2265,9 @@ export async function start(onFirstFrame: () => void) {
   window.addEventListener('resize', resize)
   // The fitted console can resize its canvas when a drawer opens or the
   // tablet stows, without any browser resize event. Keep picking in sync.
-  let canvasWidth = canvas.clientWidth
-  let canvasHeight = canvas.clientHeight
+  // Nothing yet: with the tablet put away the page has already given the picture another shape than the engine began with.
+  let canvasWidth = 0
+  let canvasHeight = 0
   const canvasResize = new ResizeObserver(() => {
     const width = canvas.clientWidth
     const height = canvas.clientHeight
@@ -2186,6 +2299,8 @@ export async function start(onFirstFrame: () => void) {
     galleryRoom.dispose()
     slimeRoom.dispose()
     city.dispose()
+    abyss.dispose()
+    sluiceGate.dispose()
     hunt.dispose()
     ward.dispose()
     for (const { door } of huntDoors) door.dispose()
@@ -2482,6 +2597,8 @@ export async function start(onFirstFrame: () => void) {
         // The Floating Dreamscape has no floor to walk on: the stick flies if that is switched on, and otherwise does nothing.
         const movement = zone === 'infinite-gallery' ? galleryRoom.movement : 'walk'
         if (movement === 'still') return
+        // Just sent somewhere else, before the zone is worked out again: the sea would hold them at its edge.
+        if (zone === 'abyssal') { if (floorPending === undefined && spaceZone([head.position.x, head.position.y, head.position.z]) === 'abyssal') abyss.headset(head.position, heading, head.realWorldHeight || 1.65, stick, tablet.yours('right').face ? 1 : 0, WALK_SPEEDS[walking.speed], engine.getDeltaTime() / 1000, comfort.value === 'gentle'); return }
         if (movement === 'fly') { galleryRoom.fly(head.position, stick, heading, WALK_SPEEDS[walking.speed], engine.getDeltaTime() / 1000); return }
         const step = walkStep(stick, [heading.x, heading.z],
           WALK_SPEEDS[walking.speed], engine.getDeltaTime() / 1000)
@@ -2492,6 +2609,14 @@ export async function start(onFirstFrame: () => void) {
         const move = slideStep(step, (dx, dz) => walkBlocked(head.position, dx, dz))
         head.position.x += move.x
         head.position.z += move.z
+      })
+      // In the sea a hand touches what it comes to, and a ray lights up what it could press.
+      const seaRay = new Ray(Vector3.Zero(), Vector3.Forward(), 20)
+      const seaFrame = manager.onXRFrameObservable.add(() => {
+        if (!immersive || cubeArena.active || session.visibilityState !== 'visible' || zone !== 'abyssal') return
+        abyss.touch(playerHands.fingertips())
+        const aims = xr.input.controllers.some(controller => { if (controller.inputSource.targetRayMode !== 'tracked-pointer' || tablet.holding(controller)) return false; controller.getWorldPointerRayToRef(seaRay); return !tablet.owns(seaRay) && abyss.aim(seaRay) })
+        if (!aims) abyss.aim(null)
       })
       // Left X: play/pause, and twice for the next photo, track or +15 s, for private media only.
       const quick = new QuickMedia()
@@ -2681,6 +2806,7 @@ export async function start(onFirstFrame: () => void) {
         if (zone === 'superfamous') { if (!pressHunt(ray)) city.pickRay(ray); return }
         if (zone === 'finders-keepers') return
         if (zone === 'wasteland') { wasteland.pickRay(ray); return }
+        if (zone === 'abyssal') { const side = event.inputSource.handedness; abyss.press(ray, side === 'left' || side === 'right' ? side : null); return }
         // Played on the trigger press (selectstart), not on its release.
         if (zone === 'band-stage' && bandRoom.hitsRay(ray)) return
         if (!current) return
@@ -2884,6 +3010,7 @@ export async function start(onFirstFrame: () => void) {
         floorPending = undefined
         manager.onXRFrameObservable.remove(walkFrame)
         manager.onXRFrameObservable.remove(wasteFrame); wasteland.holdHands([])
+        manager.onXRFrameObservable.remove(seaFrame)
         manager.onXRFrameObservable.remove(cityFrame)
         manager.onXRFrameObservable.remove(wizFrame)
         cityHaptic = toys.buzz = () => {}

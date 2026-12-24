@@ -28,7 +28,7 @@ starts every match equal.
 | Shoot | click or F | RT | *Shoot*, which also looks as the thumb slides | trigger, from whichever hand pulled it |
 | Jump, dash | Space, Shift | A; B or LT | their own buttons | A, either grip |
 | Plant turrets, cubes, traps and mines | E, Q or right button | X or RB | its own button, once there is something to plant | X |
-| First or third person | V | click the right stick | *3rd* and *1st*, beside the pause | not yet |
+| First or third person | V | click the right stick | *3rd* and *1st*, beside the pause | on the console, or *Comfort* between rounds |
 | Another weapon | wheel, R, 1 to 7 | Y or LB | its own button, once there is another | click the turning stick |
 | Watch somebody else, once out | click, Space or R; the mouse turns the picture | A | tap | through the glass |
 | Choose a mutation | 1, 2, 3, click, or arrows and Enter | X, Y, B, or the cross and A | tap | point and pull |
@@ -279,6 +279,16 @@ buttons above at any time; it is kept with the other settings, and so is how far
 - *It sees no more than its mutant does.* Those eyes are higher and further back, so
   opponents, and what they have planted, are shown only when the body could see some of them
   (`Sight`). The rules are as always: the same inputs, and the same gun in the same place.
+- *In a headset it is a table* (`wizTable.ts`). A picture that follows somebody through a maze
+  moves the whole world past a wearer who stands still, however smoothly. So the wearer stays
+  in the box, where they stand between rounds anyway, and the arena is a model in front of
+  them at a ninth of its size: their mutant is a hand high, walls are drawn low enough to look
+  over, and the maze slides under the rim only when the mutant nears it. The walking stick
+  walks the mutant the way the wearer looks, a hand points at what to shoot, and the turning
+  stick turns the table. The headset's own position is never touched. Everything under `root`
+  is the arena and gets small with it, `stand` is the room and does not; code that has to know
+  where a hand is in the arena asks `Table.in`. Leaving fragments out is slow on a Quest 2, but
+  a model covers far less of the view than a maze round somebody does.
 - *Ranked play*, when there is any, asks `VIEWS` which views it allows, and gets first person
   only.
 

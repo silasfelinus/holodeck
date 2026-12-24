@@ -11,7 +11,7 @@ it is shared with a room: each visitor has a city of their own.
 The hall that was the start before it is through the arch by the Sewer Sommelier, on the
 corner behind and to the right, or **The old hall** in the page's Places and on the
 deck; its SLIME CITY gate leads back. `?start=hall` in the page's address
-starts there, and `?start=wasteland` in Zuzu's wasteland.
+starts there, `?start=wasteland` in Zuzu's wasteland, and `?start=abyssal` in the Abyssal Symphony.
 
 ## The town
 
@@ -26,7 +26,7 @@ address (`packages/superfamous/town.ts`), on four streets:
 | Splice Avenue, north | The Space Couch's house, Kind Robots Arcade, Prom of Doom, Save the Plumber, Mandarin Tutor, Space Princess, Hopeful Hues, Bhop Ring, Bespoke Abode, Cube World, Hybridizer |
 | Fuse Street, east | Kind Band, the lift to Superfamous, Video Studio, Art Studio, Media Room, Infinite Gallery, Sliding Tile Gallery, through the accident in the laboratory [Zuzu's wasteland](zuzu-wasteland.md), and at the end of the side street behind the circus What the Duck?! |
 | The Long Drain, south | Slime City's manhole, Checkmate Chaos, Chessweeper, The Ruler Is Hooked, Downward Mobility, Cthulhuquarium, Ecotone, and past the last houses Slime City Farm and Overflow Wood |
-| Slag Causeway, west | Kind Tarot, Crystal Street, Monstrique, Deepheart, Memory Dungeon |
+| Slag Causeway, west | Kind Tarot, Crystal Street, Monstrique, Deepheart, Memory Dungeon, and past the cemetery the sluice with [the Abyssal Symphony](abyssal-symphony.md) in it |
 
 - **The ring.** Signs hang round the middle, each in the direction its place
   really lies, near ones lowest, with how far it is. Point at one and press to be
@@ -50,6 +50,8 @@ address (`packages/superfamous/town.ts`), on four streets:
 - **The farm and the wood** are open ground at the south end, with a gate each, and **the pond**
   is at the east end (`outskirts.ts`, `pond.ts`; [what is there](slime-city-streets.md#where-the-drain-comes-out)).
   [Finders Keepers](finders-keepers.md) is played from the farm and the pond.
+- **The sluice** (`sluice.ts`), at the west end south of the cemetery, has the sea standing in it: walk in
+  and you are in the [Abyssal Symphony](abyssal-symphony.md).
 
 To add a place: one entry in `PLACES`, on a shop front of the plan that nobody has
 yet, a game in `packages/scene-protocol/games.ts` if it plays one, and something

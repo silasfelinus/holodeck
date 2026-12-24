@@ -117,10 +117,11 @@ export function isFitTabletAction(action: unknown): action is FitTabletAction {
  * The tablet's tabs, the one list of them: the tablet in the hand and the one beside the picture on the page are the
  * same canvas (creatorTablet.ts). Powers is first, and what it opens on (owner direction 2026-12-23: "Primary tab").
  */
-export const TABLET_TABS = [['powers', 'Powers'], ['places', 'Places'], ['items', 'Assets'], ['library-player', 'Menu'], ['library', 'Library'], ['gallery-tablet', 'Gallery'], ['looks', 'Looks'], ['comfort', 'Comfort']] as const
+export const TABLET_TABS = [['powers', 'Powers'], ['places', 'Places'], ['items', 'Assets'], ['library-player', 'Menu'], ['library', 'Library'], ['gallery-tablet', 'Gallery'], ['looks', 'Looks'], ['comfort', 'Settings']] as const
 export type TabletTab = typeof TABLET_TABS[number][0]
 /** The tab a page belongs under, or undefined for the desktop's pages and the wardrobe. */
-export function tabOf(page: TabletPage): TabletTab | undefined {
+export function tabOf(page: TabletPage | 'controls'): TabletTab | undefined {
+  if (page === 'controls') return 'comfort'
   if (page === 'assets' || page === 'asset-transform' || page === 'vault' || page === 'vault-search') return 'items'
   if (page === 'media-3d' || page === 'friends') return 'library-player'
   if (page === 'fit') return 'comfort'
@@ -201,10 +202,10 @@ export type VaultTabletControls = {
   editSearch(key: MediaSearchKey): void
   searchDraft(): string
 }
-export type TabletAction = MeshTransformAction | DesktopTabletAction | SteamTabletAction | VaultTabletAction | AvatarAction | MediaSearchAction | TabletPage | 'snap' | 'tablet-size' | 'haptics' | 'tablet-hand' | 'grip-placement' | MediaTabletAction | LibraryTabletAction | 'art-sorter' | 'gallery' | 'equipment-style' | 'station-style' | SkyTabletAction | FitTabletAction | 'art-refresh' | 'art-previous' | 'art-next' | 'art-select' | 'art-clear' | 'asset-refresh' | 'asset-prev' | 'asset-next' | 'asset-place' | LookId
+export type TabletAction = 'controls' | MeshTransformAction | DesktopTabletAction | SteamTabletAction | VaultTabletAction | AvatarAction | MediaSearchAction | TabletPage | 'snap' | 'tablet-size' | 'haptics' | 'tablet-hand' | 'grip-placement' | MediaTabletAction | LibraryTabletAction | 'art-sorter' | 'gallery' | 'equipment-style' | 'station-style' | SkyTabletAction | FitTabletAction | 'art-refresh' | 'art-previous' | 'art-next' | 'art-select' | 'art-clear' | 'asset-refresh' | 'asset-prev' | 'asset-next' | 'asset-place' | LookId
 
 // Coordinates match the 768 x 512 texture. No actions in blank margins.
-export function tabletActionAt(page: TabletPage, x: number, y: number, video = false, sorterAvailable = false, artworkAvailable = false, assetsAvailable = false, selectedMesh = false, music = false): TabletAction | null {
+export function tabletActionAt(page: TabletPage | 'controls', x: number, y: number, video = false, sorterAvailable = false, artworkAvailable = false, assetsAvailable = false, selectedMesh = false, music = false): TabletAction | null {
   const inside = (left: number, top: number, width: number, height: number) =>
     x >= left && x < left + width && y >= top && y < top + height
   // The gallery's pages and the library have the whole face and do their own hit testing.
@@ -370,9 +371,12 @@ export function tabletActionAt(page: TabletPage, x: number, y: number, video = f
     if (inside(558, 384, 178, 50)) return 'hand-look'
     return null
   }
+  // The maps of the controls find their own presses (controlsMap.ts).
+  if (page === 'controls') return null
   if (page === 'comfort') {
-    if (inside(32, 180, 344, 76)) return 'snap'
-    if (inside(392, 180, 344, 76)) return 'fit'
+    if (inside(32, 158, 704, 46)) return 'controls'
+    if (inside(32, 212, 344, 50)) return 'snap'
+    if (inside(392, 212, 344, 50)) return 'fit'
     if (inside(32, 270, 344, 50)) return 'tablet-size'
     if (inside(392, 270, 344, 50)) return 'haptics'
     if (inside(32, 330, 344, 50)) return 'tablet-hand'
@@ -402,7 +406,8 @@ export class Toolkit {
   tabletSize: TabletSize = 'regular'
   gripPlacement: GripPlacement = 'standard'
   haptics = false
-  page: TabletPage = 'powers'
+  /** `controls`: the maps of what every button does. */
+  page: TabletPage | 'controls' = 'powers'
   private objects: string[] = []
   selectedObject = ''
 
