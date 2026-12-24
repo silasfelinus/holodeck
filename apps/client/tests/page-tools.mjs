@@ -75,7 +75,10 @@ export async function musicEffects(page) {
 /** Hands on the page (resonance-worlds t-006): both together, thrown apart, and a sweep, drawn by shaders that this browser takes; and the sandbox preset. */
 export async function motionLight(page) {
   const world = page.locator('#world'), box = await world.boundingBox(), said = [], hear = message => { if (/motion-|Unable to compile|shader/i.test(message.text())) said.push(message.text()) }
-  const done = (at, least) => page.waitForFunction(([at, least]) => Number((document.querySelector('#world').dataset.motionDone ?? '').split(',')[at]) >= least, [at, least], { timeout: 30000 })
+  const done = async (at, least) => {
+    try { await page.waitForFunction(([at, least]) => Number((document.querySelector('#world').dataset.motionDone ?? '').split(',')[at]) >= least, [at, least], { timeout: 30000 }) }
+    catch (cause) { throw new Error('hands did ' + at + ': ' + await page.evaluate(() => { const { zone, motionDone, sky, effectPreset } = document.querySelector('#world').dataset; return JSON.stringify({ zone, motionDone, sky, effectPreset, focus: document.activeElement?.id, fps: document.querySelector('#fps')?.textContent }) }) + ' ' + said.join(' | '), { cause }) }
+  }
   page.on('console', hear)
   await world.focus()
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)

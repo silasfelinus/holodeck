@@ -267,6 +267,14 @@ test('a desk can do all of it with the pointer and three keys', () => {
   run(12); assert.ok(field.now.still > 0.95)
   assert.deepEqual([...new Set(kinds)].sort(), [...MARKS].sort(), 'everything there is')
 })
+test('the keys work on a slow computer too', () => {
+  for (const dt of [8, 16, 60, 110, 140, 200, 250, 400, 900]) {
+    const desk = new DeskBody(), field = new MotionField(), keys = new Set<string>(), kinds: string[] = []
+    const run = (ms: number) => { for (let t = 0; t < ms; t += dt) kinds.push(...field.update({ me: desk.step(keys, { from: EYES, way: [0, 0, 1] }, { eyes: EYES, yaw: 0, floor: 0 }, dt) }, 0.6, dt).marks.map(m => m.kind)) }
+    run(1000); keys.add('KeyB'); run(4000); keys.clear(); run(4000)
+    assert.deepEqual(kinds, ['together', 'apart'], dt + ' ms a frame')
+  }
+})
 test('a bare hand points with one finger and not with five, or none', () => {
   const hand = (out: Record<string, number>) => { const m = new Float32Array(HAND_JOINTS.length * 16); HAND_JOINTS.forEach((name, i) => { const finger = name.split('-')[0]!; m[i * 16 + 14] = name === 'wrist' ? 0 : name.endsWith('-tip') ? 0.095 * (out[finger] ?? 1.9) : 0.095 }); return m }
   assert.equal(isPointing(hand({ index: 1.9, middle: 0.8, ring: 0.8, pinky: 0.8 })), true)
