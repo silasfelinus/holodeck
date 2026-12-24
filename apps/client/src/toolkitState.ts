@@ -283,6 +283,7 @@ export function tabletActionAt(page: TabletPage | 'controls', x: number, y: numb
     return null
   }
   if (page === 'avatar-wardrobe') {
+    if (inside(32, 348, 272, 38)) return 'avatar-preview'
     if (inside(32, 393, 272, 52)) return 'avatar-preset'
     if (inside(322, 212, 196, 55)) return 'avatar-color-skin'
     if (inside(536, 212, 196, 55)) return 'avatar-color-hair'
