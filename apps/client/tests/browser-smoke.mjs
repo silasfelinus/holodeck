@@ -3,7 +3,7 @@ import { verifyAvatarWardrobe } from './avatar-wardrobe.mjs'
 import { AvatarAccountError } from '../../../packages/kr-adapter/index.ts'
 import { verifySpaceCouch } from './space-couch-preview.mjs'
 import { hangTheArt } from './city-billboards.mjs'
-import { goByTabletInXR, goTo, layoutOfThePage, press, show, tablet, tabletAway } from './page-tools.mjs'
+import { goByTabletInXR, goTo, layoutOfThePage, musicEffects, press, show, tablet, tabletAway } from './page-tools.mjs'
 import { workTheTabletInXR } from './tablet-hands.mjs'
 import { downThePlughole, visitTheHouseInXR, walkTheTown } from './city-town.mjs'
 import { useBareHands } from './bare-hands.mjs'
@@ -521,6 +521,7 @@ try {
     URL.revokeObjectURL(window.testTone.url); delete window.testTone
   })
   await page.waitForFunction(() => document.querySelector('#world')?.dataset.skyListening === 'none')
+  await tablet(page, true); await musicEffects(page); await tablet(page, false)
   const canvas = page.locator('#world')
   const shots = process.env.HOLODECK_SCREENSHOT_DIR
   await layoutOfThePage(page, shots)

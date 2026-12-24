@@ -93,7 +93,7 @@ test('the stick reaches every button of a page and every tab, and gets back', ()
 })
 
 test('every page knows its tab', () => {
-  assert.equal(tabOf('vault-search'), 'library-player'); assert.equal(tabOf('fit'), 'comfort'); assert.equal(tabOf('sky-pulse'), 'looks')
+  assert.equal(tabOf('vault-search'), 'library-player'); assert.equal(tabOf('fit'), 'comfort'); assert.equal(tabOf('effects-saved'), 'looks')
   assert.equal(tabOf('powers'), 'powers'); assert.equal(tabOf('desktop'), undefined)
 })
 

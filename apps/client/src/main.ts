@@ -86,6 +86,10 @@ import type { XrFit } from './xrFit'
 import { createLocalLooks } from './localLooks'
 import { createRoomSky } from './roomSky'
 import { createSkyPanel } from './skyPanel'
+import { EffectProfiles, skyProfiles } from './effectProfiles'
+import { EffectsTablet } from './effectsTablet'
+import { createEffectsPanel } from './effectsPanel'
+import { worldAt } from '../../../packages/resonance/profiles'
 import { createRoomResonance } from './roomResonance'
 import type { PresenceFrame, PlayerPose } from '../../../packages/scene-protocol/presence'
 import type { PlayerAppearance } from '../../../packages/scene-protocol/player-appearance'
@@ -183,6 +187,8 @@ export async function start(onFirstFrame: () => void) {
   scene.collisionsEnabled = true
   // Living sky (t-105). The clear colour above stays as the fallback behind it.
   const roomSky = createRoomSky(scene, canvas)
+  // Presets, controls and saved profiles for the music effects of whichever world this is (resonance-worlds t-004).
+  const effects = skyProfiles(storage(), roomSky, canvas)
 
   const camera = new WalkingCamera(
     'desktop',
@@ -542,6 +548,7 @@ export async function start(onFirstFrame: () => void) {
   let zone: SpaceZone = 'hub'
   canvas.dataset.zone = zone
   function applyEnvironment() {
+    effects.enter(worldAt(zone))
     // The joined room's sky shows inside the Media Room and eases to the hub's
     // sky at the doorway (t-105); the flat colours below show when the sky is off.
     roomSky.setRoom(zone === 'media-room' ? current : null)
@@ -1127,13 +1134,15 @@ export async function start(onFirstFrame: () => void) {
       else if (eyes) posterWall.call(eyes.globalPosition, eyes.getDirection(Vector3.Forward()), eyes.globalPosition.y - eyeHeight())
     } })
   // The Resonance Engine (t-105, resonance-worlds t-002): hears the music player, the shared media element and the band, on this client only.
-  const resonance = createRoomResonance({ scene, canvas, sky: roomSky, ambient,
+  const resonance = createRoomResonance({ scene, canvas, sky: roomSky, ambient, profiles: effects,
     music: document.querySelector<HTMLMediaElement>('#music-audio'),
     video: document.querySelector<HTMLVideoElement>('#shared-media-video'),
     roomAnalyser: () => sharedMedia.roomAnalyser(), trims: [hub, cinema.station],
     band: () => bandRoom.isPlaying ? bandRoom.pulseSource() : null })
-  const skyPanel = createSkyPanel(roomSky, spec => connection.requestSky(spec), () => resonance.status())
+  const skyPanel = createSkyPanel(roomSky, spec => connection.requestSky(spec), () => resonance.status(), () => effects.followRoom())
   toolkit.connectSky(skyPanel)
+  toolkit.connectEffects(new EffectsTablet(effects, skyPanel))
+  createEffectsPanel(element('effects-panel'), effects)
   // Virtual PC desktop (t-096): private to the signed-in admin unless they show it to the room.
   const desktop = new DesktopClient()
   const desktopScreen = new DesktopScreen(scene, canvas, desktop, focused => {
@@ -1278,7 +1287,7 @@ export async function start(onFirstFrame: () => void) {
     if (state === 'connected') { void refreshSorter(); connection.watchDesktop(); connection.watchGames(); void connection.companions.refresh().catch(() => {}) }
     else { sorterCheck++; sorter.hidden = true; sorter.disabled = true }
     if (state !== 'connected') { wizInvite.heard(null); huntInvite.heard(null) }
-    if (state === 'denied' || state === 'disconnected') { wiz.link.signOut(); hunt.link.signOut(); music.disconnect(); sharedMedia.disconnect(); desktop.clear(); steam.clear(); vault.clear(); bandRoom.disconnectSongs(); games.client.disconnect() }
+    if (state === 'denied' || state === 'disconnected') { wiz.link.signOut(); hunt.link.signOut(); music.disconnect(); sharedMedia.disconnect(); desktop.clear(); steam.clear(); vault.clear(); bandRoom.disconnectSongs(); effects.disconnect(); games.client.disconnect() }
     else music.setAvailable(state === 'connected')
     const labels = {
       connecting: 'Connecting to private room',
@@ -1532,6 +1541,7 @@ export async function start(onFirstFrame: () => void) {
       connection.connect(service, roomId, bearer)
       music.connect(service, bearer)
       bandRoom.connectSongs(serviceOrigin(service), bearer)
+      effects.connect(serviceOrigin(service), bearer)
       games.client.connect(serviceOrigin(service), bearer)
       wiz.link.signIn(serviceOrigin(service), roomId, bearer)
       hunt.link.signIn(serviceOrigin(service), roomId, bearer)

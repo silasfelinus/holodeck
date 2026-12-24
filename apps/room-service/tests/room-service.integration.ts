@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import { mock, test } from 'node:test'
 import { defaultSong } from '../../../packages/band/song.ts'
 import { DEFAULT_RIG } from '../../../packages/band/rig.ts'
+import { DEFAULT_SETTINGS, withPreset } from '../../../packages/resonance/profiles.ts'
 import assert from 'node:assert/strict'
 import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises'
 import { PrivateMediaCatalog } from '../../../packages/media-catalog/index.ts'
@@ -1082,6 +1083,28 @@ test('Kind Robots\' page may read private media with a sign-in, and nothing else
     for (const path of ['/rooms/list', '/account/avatar', '/media/playlists', '/media/preferences', '/media/gallery-configs', '/media/gallery-speed-tests', '/media/shared/x', '/media/librariesx'])
       assert.equal((await ask('OPTIONS', path, page, false)).status, 403, path + ' stays closed to it')
     assert.equal((await ask('OPTIONS', '/rooms/list', origin, false)).status, 204)
+  } finally { await service.close(); await rm(root, { recursive: true, force: true }) }
+})
+
+test('effect profiles are kept for each account, with revisions (resonance-worlds t-004)', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'holodeck-effects-route-'))
+  const service = createRoomService({ root, origins: [origin], identity: kindRobotsAdapter('https://kr.example.test', mockFetch) })
+  try {
+    const address = await service.listen(0)
+    assert.ok(address && typeof address === 'object')
+    const post = (actor: number, body: unknown, from = origin) => fetch('http://127.0.0.1:' + address.port + '/account/effect-profiles', {
+      method: 'POST', headers: { Origin: from, Authorization: 'Bearer ' + identity(actor), 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+    assert.ok([401, 403].includes((await post(9, { action: 'load' })).status), 'an unknown account')
+    assert.equal((await post(1, { action: 'load' }, 'https://foreign.test')).status, 403)
+    assert.equal((await post(1, { action: 'load', actorId: 2 })).status, 400)
+    assert.deepEqual(await (await post(1, { action: 'load' })).json(), { actorId: 1, version: 1, revision: 0, current: {}, saved: [] })
+    const save = { action: 'save', baseRevision: 0, current: { rooms: withPreset(DEFAULT_SETTINGS, 'rave') }, saved: [{ id: 'aaaaaaaa', name: 'Late', settings: DEFAULT_SETTINGS }] }
+    const kept = await post(1, save)
+    assert.equal(kept.status, 200); assert.equal((await kept.json()).revision, 1)
+    assert.equal((await post(1, save)).status, 409, 'stale revision')
+    assert.equal((await post(1, { ...save, baseRevision: 1, current: { rooms: { bass: 4 } } })).status, 400)
+    assert.deepEqual((await (await post(1, { action: 'load' })).json()).saved, save.saved)
+    assert.equal((await (await post(2, { action: 'load' })).json()).saved.length, 0, 'another account sees none')
   } finally { await service.close(); await rm(root, { recursive: true, force: true }) }
 })
 
