@@ -10,6 +10,7 @@
 // that nobody has yet, and a topper in `townFronts.ts` if it should have one.
 import type { Vec3 } from './plan.ts'
 import { LAB_RIFT, LAB_SPOT } from '../wasteland/rift.ts'
+import { SLUICE, SLUICE_SPOT } from './sluice.ts'
 
 export type Avenue = 'north' | 'east' | 'south' | 'west'
 /** What each arm of the crossing is known for. */
@@ -27,11 +28,12 @@ export const AVENUES: Readonly<Record<Avenue, { name: string; line: string; colo
  * and so is `rift`: the accident in the laboratory, with Zuzu's wasteland and all of his games
  * on its far side (packages/wasteland).
  * `edge`: a gate at the edge of the city, with open ground behind it (`outskirts.ts`, `pond.ts`).
+ * `sea`: the sluice where the drains end (`sluice.ts`), with the Abyssal Symphony behind it.
  */
 export type Door =
   | { kind: 'game'; game: string }
   | { kind: 'room'; room: 'media-room' | 'cube-world' | 'band-stage' | 'infinite-gallery' }
-  | { kind: 'lift' } | { kind: 'manhole' } | { kind: 'house' } | { kind: 'rift' } | { kind: 'edge' }
+  | { kind: 'lift' } | { kind: 'manhole' } | { kind: 'house' } | { kind: 'rift' } | { kind: 'edge' } | { kind: 'sea' }
 export type TownPlace = {
   id: string; name: string; line: string; avenue: Avenue; color: string; door: Door
   /** The middle of the wall it stands against at street level, and which way that wall faces (0 north, a quarter turn east). */
@@ -85,6 +87,7 @@ export const PLACES: readonly TownPlace[] = [
   { id: 'monstrique', name: 'Monstrique', line: 'The last call was for you', avenue: 'west', color: '#ff6fae', door: { kind: 'game', game: 'monstrique' }, at: [-51.3, -11.3], yaw: N, width: 6.9, art: 'monstrique/front/hero', title: title('monstrique') },
   { id: 'deepheart', name: 'Deepheart', line: 'Down the stairs, deck in hand', avenue: 'west', color: '#ff6a2b', door: { kind: 'game', game: 'deepheart' }, at: [-59, -11.3], yaw: N, width: 6.9, title: 'deepheart/title/deepheart-title' },
   { id: 'memory-dungeon', name: 'Memory Dungeon', line: 'You have seen this card before', avenue: 'west', color: '#b8a2ff', door: { kind: 'game', game: 'memory-dungeon' }, at: [-66.7, -11.3], yaw: N, width: 6.9, art: channel('experiments'), title: title('experiments') },
+  { id: 'abyssal', name: 'The Abyssal Symphony', line: 'The sea is standing in the sluice. Walk in', avenue: 'west', color: '#4fe6e0', door: { kind: 'sea' }, at: [SLUICE.at[0], SLUICE.at[2]], yaw: N, width: 6 },
 ]
 export const placeOf = (id: string) => PLACES.find(place => place.id === id)
 
@@ -98,6 +101,7 @@ export function spotOf(place: TownPlace): Spot {
   if (door.kind === 'manhole') return { feet: [x - 4.4, 0, z], look: [x, 0.4, z] }
   if (door.kind === 'lift') return { feet: [x, 0, z + 3], look: [x, 1.7, z] }
   if (door.kind === 'rift') return LAB_SPOT
+  if (door.kind === 'sea') return SLUICE_SPOT
   const off = PORCH.deep + (door.kind === 'house' ? 4.5 : PORCH.stand)
   return { feet: [x + Math.sin(yaw) * off, 0, z + Math.cos(yaw) * off], look: [x, 1.7, z] }
 }
