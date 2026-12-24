@@ -19,7 +19,7 @@ export const COATS = [
   { name: 'Gum', skin: '#ff5fa8', trunks: '#7be02c' }, { name: 'Mustard', skin: '#f2c22e', trunks: '#7a4be0' }, { name: 'Ham', skin: '#f59a92', trunks: '#d93a4a' }, { name: 'Bone', skin: '#e6dcc2', trunks: '#4a7be8' },
 ] as const
 export const coatOf = (n: number) => COATS[((n % COATS.length) + COATS.length) % COATS.length]!
-const INKY = rgb('#2c2140'), WHITE = rgb('#fbf6e8'), PINK = rgb('#ff4fa3'), EMBER = rgb('#ff8a1f'), LIME = rgb('#c4ff2e'), CYAN = rgb('#48ecf2'), GOLD = rgb('#ffcf3a'), RED = rgb('#e8283c'), STEEL = rgb('#8d88a6'), ICE = rgb('#a9ecff')
+const INKY = rgb('#2c2140'), WHITE = rgb('#fbf6e8'), PINK = rgb('#ff4fa3'), EMBER = rgb('#ff8a1f'), LIME = rgb('#c4ff2e'), CYAN = rgb('#48ecf2'), GOLD = rgb('#ffcf3a'), RED = rgb('#e8283c'), STEEL = rgb('#8d88a6'), ICE = rgb('#a9ecff'), VIOLET = rgb('#c06cff')
 const mix = (a: Rgb, b: Rgb, k: number): Rgb => [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k]
 
 export class Sculptor {
@@ -58,7 +58,7 @@ export class Sculptor {
 
 /** The business end of an arm: along +z from the wrist, about half a metre of it. */
 export function growGun(s: Sculptor, weapon: WeaponId, skin: Rgb, taken: readonly string[], limb: Limb) {
-  const ranks = ranksOf(taken), fat = 1 + 0.16 * (ranks.get('big-glob') ?? 0), dark = mix(skin, INKY, 0.55), hot = ranks.has('cinder-gland'), goo = hot ? EMBER : ranks.has('rubber-riot') ? PINK : ranks.has('cold-snot') ? ICE : LIME
+  const ranks = ranksOf(taken), fat = 1 + 0.3 * (ranks.get('big-glob') ?? 0), dark = mix(skin, INKY, 0.55), hot = ranks.has('cinder-gland'), goo = hot ? EMBER : ranks.has('rubber-riot') ? PINK : ranks.has('cold-snot') ? ICE : LIME
   const lip = (z: number, r: number, y = 0, x = 0) => { s.tube([x, y, z - 0.05], [x, y, z + 0.03], r, r * 1.22, dark, limb); s.ball([x, y, z + 0.02], [r * 0.82, r * 0.82, 0.035], goo, limb, 0.9, 7) }
   s.tube([0, 0, -0.22], [0, 0, 0.06], 0.095, 0.12 * fat, skin, limb)
   if (weapon === 'gel') { s.ball([0, 0.02, 0.12], [0.13 * fat, 0.125 * fat, 0.17], skin, limb); s.tube([0, 0, 0.16], [0, 0, 0.42], 0.085 * fat, 0.06 * fat, mix(skin, dark, 0.35), limb); lip(0.43, 0.066 * fat); s.ball([0, 0.115 * fat, 0.1], [0.055, 0.062, 0.085], goo, limb, 0.75) }
@@ -66,9 +66,15 @@ export function growGun(s: Sculptor, weapon: WeaponId, skin: Rgb, taken: readonl
   if (weapon === 'glob') { s.ball([0, 0, 0.1], [0.17 * fat, 0.17 * fat, 0.18], skin, limb); s.tube([0, 0, 0.12], [0, 0.02, 0.42], 0.13 * fat, 0.155 * fat, dark, limb); lip(0.42, 0.14 * fat, 0.02) }
   if (weapon === 'rail') { s.ball([0, 0, 0.1], [0.12 * fat, 0.12 * fat, 0.16], skin, limb); s.tube([0, 0, 0.12], [0, 0, 0.78], 0.045, 0.022, STEEL, limb); for (let i = 0; i < 4; i++) s.ball([0, 0, 0.26 + i * 0.13], [0.085 - i * 0.012, 0.085 - i * 0.012, 0.022], CYAN, limb, 0.95, 8); s.ball([0, 0, 0.8], 0.045, CYAN, limb, 1, 6) }
   if (weapon === 'boomer') { s.ball([0, 0, 0.06], [0.11, 0.1, 0.12], skin, limb); s.tube([-0.05, 0.02, 0.12], [0.1, 0.06, 0.34], 0.055 * fat, 0.05 * fat, WHITE, limb); s.tube([0.1, 0.06, 0.34], [-0.06, 0.1, 0.56], 0.05 * fat, 0.035 * fat, WHITE, limb); s.ball([-0.06, 0.1, 0.57], 0.06 * fat, WHITE, limb, 0, 6) }
+  if (weapon === 'bowl') { s.ball([0, 0, 0.12], [0.2 * fat, 0.19 * fat, 0.2], mix(skin, CYAN, 0.35), limb, 0, 10); s.tube([0, 0, 0.16], [0, 0, 0.4], 0.17 * fat, 0.2 * fat, dark, limb); s.ball([0, 0, 0.42], 0.165 * fat, PINK, limb, 0.25, 11); for (const [x, y] of [[-0.05, 0.05], [0.05, 0.05], [0, -0.03]] as const) s.ball([x * fat, y * fat, 0.42 + 0.155 * fat], [0.026, 0.026, 0.02], INKY, limb, 0, 6) }
   if (weapon === 'needle') { s.ball([0, 0, 0.13], [0.14 * fat, 0.14 * fat, 0.17], mix(skin, PINK, 0.55), limb); for (let i = 0; i < 9; i++) { const t = i * 2.4, r = i ? 0.075 : 0; s.tube([Math.cos(t) * r, Math.sin(t) * r, 0.2], [Math.cos(t) * r * 1.5, Math.sin(t) * r * 1.5, 0.48 - (i % 3) * 0.05], 0.022, 0, WHITE, limb, 0.2, PINK, 5) } }
   for (let i = 0; i < (ranks.get('twitch-gland') ?? 0) * 2; i++) s.ball([(i % 2 ? 0.1 : -0.1) * fat, 0.05, -0.12 + i * 0.05], 0.036, GOLD, limb, 0.7, 6)
   for (let i = 0; i < (ranks.get('multiball') ?? 0); i++) s.ball([(i - 1) * 0.09, -0.12 * fat, 0.16], 0.055, PINK, limb, 0.4, 7)
+  // Frost on what swells, a paper fringe on what bursts, a dropper for what shrinks, a drain for what drinks.
+  for (let i = 0; i < (ranks.get('snowballer') ?? 0) * 3; i++) { const t = i * 2.1; s.ball([Math.cos(t) * 0.13 * fat, Math.sin(t) * 0.13 * fat, 0.04 + (i % 3) * 0.07], 0.05, WHITE, limb, 0.5, 6) }
+  for (let i = 0; i < (ranks.get('pinata') ?? 0) * 5; i++) { const t = i * 1.257, c = [PINK, GOLD, CYAN, LIME, EMBER][i % 5]!; s.tube([Math.cos(t) * 0.11 * fat, Math.sin(t) * 0.11 * fat, -0.04 - Math.floor(i / 5) * 0.09], [Math.cos(t) * 0.21 * fat, Math.sin(t) * 0.21 * fat, -0.12 - Math.floor(i / 5) * 0.09], 0.035, 0, c, limb, 0.4, c, 5) }
+  for (let i = 0; i < (ranks.get('shrink-spit') ?? 0); i++) { const x = i ? -0.13 : 0.13; s.tube([x * fat, 0.04, 0.02], [x * fat, 0.04, 0.2], 0.045, 0.045, VIOLET, limb, 0.6); s.tube([x * fat, 0.04, 0.2], [x * fat, 0.04, 0.3], 0.03, 0.004, WHITE, limb, 0.2, VIOLET, 6) }
+  if (ranks.has('plughole')) { s.ball([0, 0.15 * fat, -0.02], [0.075, 0.03, 0.075], STEEL, limb, 0, 8); s.ball([0, 0.165 * fat, -0.02], [0.05, 0.022, 0.05], CYAN, limb, 1, 7) }
   if (ranks.has('static-sac')) for (const x of [-1, 1]) { s.tube([x * 0.08, 0.06, 0.05], [x * 0.17, 0.19, 0.12], 0.014, 0.008, STEEL, limb, 0, STEEL, 5); s.ball([x * 0.17, 0.2, 0.12], 0.032, GOLD, limb, 1, 6) }
 }
 
@@ -104,11 +110,12 @@ export function growBody(taken: readonly string[], coat: number, weapon: WeaponI
     if (has('nosy-goo')) s.ball([0.01, 0.15, 0.31 + 0.03 * has('nosy-goo')], [0.05 + 0.014 * has('nosy-goo'), 0.05, 0.08 + 0.03 * has('nosy-goo')], mix(skin, RED, 0.4), HEAD, 0, 7)
     for (let i = 0; i < has('cold-snot') * 2; i++) s.tube([-0.05 + i * 0.045, 0.13, 0.3], [-0.05 + i * 0.045, -0.02 - (i % 2) * 0.07, 0.31], 0.026, 0.004, ICE, HEAD, 0.6, WHITE, 5)
     if (has('long-tongue') || has('leech-gland')) { const long = 0.16 + 0.12 * (has('long-tongue') + has('leech-gland')); s.tube([0.03, 0.06, 0.26], [0.07, -0.05, 0.26 + long], 0.04, 0.03, RED, LOOSE_HEAD, 0.2, PINK); s.ball([0.07, -0.05, 0.27 + long], 0.045, PINK, LOOSE_HEAD, 0.3, 6) }
-    // Fire for hair, a hard hat for the unpaid, antennae for the live ones, a fuse for the ones who will not last.
+    // Fire for hair, a hard hat for the unpaid, antennae for the live ones, weather for the ones who bring it.
     const fire = has('cinder-gland'); if (fire) for (let i = 0; i < 4 + fire * 3; i++) { const t = i * 2.4, r = 0.05 + (i % 3) * 0.05; s.tube([Math.cos(t) * r, 0.33, Math.sin(t) * r], [Math.cos(t) * r * 1.9, 0.5 + 0.05 * fire + (i % 2) * 0.08, Math.sin(t) * r * 1.9 - 0.08], 0.05, 0, EMBER, LOOSE_HEAD, 1, GOLD, 5) }
     if (has('overtime')) { s.ball([0, 0.29, 0.03], [0.235, 0.16, 0.24], GOLD, HEAD, 0.1, 10); s.ball([0, 0.27, 0.12], [0.27, 0.025, 0.3], GOLD, HEAD, 0.1, 10) }
     for (let i = 0; i < has('static-sac') * 2; i++) { const x = (i % 2 ? 1 : -1) * (0.1 + 0.05 * (i >> 1)); s.tube([x, 0.33, 0], [x * 1.9, 0.6 - 0.06 * (i >> 1), -0.04], 0.018, 0.012, STEEL, LOOSE_HEAD, 0, STEEL, 5); s.ball([x * 1.9, 0.61 - 0.06 * (i >> 1), -0.04], 0.05, GOLD, LOOSE_HEAD, 1, 7) }
-    if (has('volatile')) { s.tube([0.02, 0.36, -0.04], [0.1, 0.6, -0.1], 0.024, 0.02, WHITE, LOOSE_HEAD, 0, WHITE, 5); s.ball([0.1, 0.62, -0.1], 0.055, EMBER, LOOSE_HEAD, 1, 6) }
+    // A cloud of one's own, with something burning in it.
+    if (has('bad-weather')) { for (const [x, y, z, q] of [[-0.17, 0.66, 0, 0.11], [0, 0.72, 0, 0.15], [0.17, 0.66, 0, 0.12], [0.05, 0.64, 0.09, 0.1]] as const) s.ball([x, y, z], q, mix(INKY, WHITE, 0.45), LOOSE_HEAD, 0.1, 8); for (let i = 0; i < has('bad-weather'); i++) s.tube([-0.12 + i * 0.12, 0.58, 0.03], [-0.1 + i * 0.12, 0.44, 0.03], 0.035, 0, EMBER, LOOSE_HEAD, 1, GOLD, 5) }
     if (has('glow-up')) for (let i = 0; i < 6; i++) { const t = i / 6 * Math.PI * 2; s.tube([Math.sin(t) * 0.17, 0.35, 0.04 + Math.cos(t) * 0.17], [Math.sin(t) * 0.2, 0.47, 0.04 + Math.cos(t) * 0.2], 0.04, 0, GOLD, HEAD, 0.8, WHITE, 5) }
     if (big) for (const x of [-1, 1]) s.tube([x * 0.12, 0.33, 0.1], [x * (0.2 + 0.05 * big), 0.45 + 0.08 * big, 0.16], 0.055, 0.005, WHITE, HEAD, 0, WHITE, 6)
   })
@@ -120,6 +127,11 @@ export function growBody(taken: readonly string[], coat: number, weapon: WeaponI
   for (let i = 0; i < has('spore-turret'); i++) { const x = -0.3 + i * 0.13, y = 1.4 + (i % 2) * 0.07; s.tube([x, y - 0.12, -0.06], [x - 0.04, y + 0.1, -0.08], 0.04, 0.035, WHITE, LOOSE); s.ball([x - 0.04, y + 0.13, -0.08], [0.125, 0.07, 0.125], LIME, LOOSE, 0.3, 9); s.ball([x - 0.08, y + 0.18, -0.02], 0.024, WHITE, LOOSE, 0.3, 5) }
   for (let i = 0; i < (has('mine-clutch') ? 3 + has('mine-clutch') + has('cluster-clutch') : 0); i++) { const t = -1.9 + i * 0.62; s.ball([Math.sin(t) * 0.33 * wide, 0.83, Math.cos(t) * 0.28 * wide], 0.07, LIME, TRUNK, i % 2 ? 0.2 : 0.7, 7) }
   if (has('buddy-bud')) { s.ball([0, 1.15, -0.3], [0.17, 0.2, 0.12], mix(skin, CYAN, 0.45), LOOSE); for (let i = 0; i < has('buddy-bud'); i++) s.ball([-0.07 + i * 0.07, 1.3, -0.3], 0.05, CYAN, LOOSE, 0.7, 7) }
+  // Crystals that fizz, a belly with a target on it, the seams of a doll, and joints that have grown too fast for their skin.
+  for (let i = 0; i < has('pop-rocks') * 3; i++) { const t = -1.2 + i * 0.52, c = i % 2 ? PINK : CYAN; s.tube([Math.sin(t) * 0.3 * wide, 1.3 - (i % 3) * 0.1, Math.cos(t) * 0.2 * wide], [Math.sin(t) * 0.45 * wide, 1.38 - (i % 3) * 0.1, Math.cos(t) * 0.33 * wide], 0.055, 0.01, c, TRUNK, 0.8, WHITE, 5) }
+  if (has('belly-flop')) { const f = 0.05 * has('belly-flop'); s.ball([0, 0.98, 0.14], [0.3 * wide + f, 0.27 + f, 0.25 * wide + f], belly, LOOSE, 0, 11); s.ball([0, 0.98, 0.31 + f + 0.1 * (wide - 1)], [0.17, 0.17, 0.09], RED, LOOSE, 0.2, 10); s.ball([0, 0.98, 0.345 + f + 0.1 * (wide - 1)], [0.11, 0.11, 0.075], WHITE, LOOSE, 0.2, 9); s.ball([0, 0.98, 0.375 + f + 0.1 * (wide - 1)], [0.055, 0.055, 0.06], RED, LOOSE, 0.3, 7) }
+  if (has('nesting-doll')) { for (const y of [1.0, 1.2]) s.ball([0, y, 0], [0.345 * wide, 0.028, 0.285 * wide], GOLD, TRUNK, 0.45, 12); for (let i = 0; i < 5; i++) { const t = -1 + i * 0.5; s.ball([Math.sin(t) * 0.33 * wide, 1.1, Math.cos(t) * 0.275 * wide], 0.05, i % 2 ? WHITE : RED, TRUNK, 0.4, 6) } }
+  for (let i = 0; i < has('growth-spurt'); i++) for (const x of [-1, 1]) { s.ball([x * 0.3 * wide, 1.2 - i * 0.14, 0.12], [0.05, 0.09, 0.05], VIOLET, LOOSE, 0.85, 7); s.tube([x * 0.2 * wide, 1.38, -0.08], [x * (0.27 + 0.05 * i) * wide, 1.62 + i * 0.05, -0.16], 0.045, 0.005, VIOLET, LOOSE, 0.7, WHITE, 5) }
   if (has('nurse-bud')) { s.ball([0, 1.16, -0.415], [0.09, 0.03, 0.02], RED, LOOSE, 0.4, 6); s.ball([0, 1.16, -0.415], [0.03, 0.09, 0.02], RED, LOOSE, 0.4, 6) }
   for (let i = 0; i < has('thick-skin'); i++) for (const x of [-1, 1]) { s.ball([x * (0.33 - i * 0.02) * wide, 1.37 - i * 0.17, i ? 0.13 : -0.02], [0.16 - i * 0.02, 0.08, 0.17 - i * 0.03], mix(STEEL, WHITE, i * 0.2), TRUNK, 0, 5) }
   for (let i = 0; i < has('phase-jelly') * 3; i++) s.tube([0, 1.35 - i * 0.13, -0.2], [0, 1.48 - i * 0.12, -0.46], 0.06, 0, CYAN, LOOSE, 0.8, WHITE, 5)
@@ -137,7 +149,7 @@ export function growTurret(coat: number): Flesh {
 }
 /** Your own arm, as you see it: the gun, and whatever has happened to it. */
 export function growOwnArm(taken: readonly string[], coat: number, weapon: WeaponId): Flesh {
-  const s = new Sculptor(), skin = rgb(coatOf(coat).skin), extra = ranksOf(taken).get('spare-arm') ?? 0, k = Math.min(1.25, 0.85 + 0.35 * (buildOf(taken).scale - 1) + 0.1)
+  const s = new Sculptor(), skin = rgb(coatOf(coat).skin), extra = ranksOf(taken).get('spare-arm') ?? 0, k = Math.max(0.7, Math.min(1.25, 0.85 + 0.35 * (buildOf(taken).scale - 1) + 0.1))
   s.from([0, 0, 0], k, () => { s.tube([0.05, -0.1, -0.6], [0, 0, -0.18], 0.13, 0.095, skin); growGun(s, weapon, skin, taken, TRUNK) })
   for (let i = 0; i < extra; i++) s.from([(i === 1 ? -0.62 : 0.24) - (i === 2 ? 0.02 : 0), i === 2 ? 0.22 : 0.05, 0.05], 0.62, () => { s.tube([0.1, -0.25, -0.6], [0, 0, -0.18], 0.13, 0.095, skin); growGun(s, weapon, skin, taken, TRUNK) })
   return s.flesh
