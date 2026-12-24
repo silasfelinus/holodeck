@@ -24,9 +24,7 @@ export async function hangTheArt(page, shots) {
   await page.route('**/media/libraries/photos/folders?*', route => route.fulfill({ status: 200, headers: { 'Access-Control-Allow-Origin': '*', 'Content-Type': 'application/json' }, body: JSON.stringify({ folders: [{ id: FOLDER, name: 'Paintings', parentId: null }], nextOffset: null }) }))
   await page.route('**/media/libraries/photos/items?*', route => { const url = new URL(route.request().url()); url.searchParams.delete('folderId'); url.searchParams.delete('recursive'); return route.continue({ url: url.toString() }) })
   // The share of the crossing's view that is billboards is measured below, and a low wide picture has more of the
-  // empty sides in it: a taller window gives the picture back the shape the measure was made for.
-  const { width } = page.viewportSize()
-  await page.setViewportSize({ width, height: 960 })
+  // empty sides in it. Nothing lies on the picture any more, so the ordinary window gives it the shape the measure was made for.
   await page.waitForFunction(() => { const canvas = document.querySelector('#world'); return canvas.clientHeight > 440 && Math.abs(canvas.width / canvas.height - canvas.clientWidth / canvas.clientHeight) < 0.02 }, undefined, { timeout: 10000 })
   await goTo(page, 'city')
   await until(page, 'the city', () => document.querySelector('#world').dataset.superfamous === 'built' && document.querySelector('#world').dataset.superfamousAt)
@@ -40,7 +38,8 @@ export async function hangTheArt(page, shots) {
   if (shots) await page.screenshot({ path: shots + '/holodeck-billboards-folders.png' })
   await tile(page, 443, 250, LEVEL)
   await page.waitForFunction(folder => localStorage.getItem('holodeck-superfamous-billboards')?.includes(folder), FOLDER, { timeout: 10000 })
-  await until(page, 'the art', () => Number(document.querySelector('#world').dataset.superfamousArt) > 60)
+  // A few pictures a frame: a slow runner draws about one frame a second.
+  await until(page, 'the art', () => Number(document.querySelector('#world').dataset.superfamousArt) > 60, undefined, 150000)
   await page.keyboard.press('p'); await page.waitForTimeout(1500)
   if (shots) await page.screenshot({ path: shots + '/holodeck-billboards.png' })
   const after = await photoShare(page)
