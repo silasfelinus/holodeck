@@ -115,25 +115,50 @@ export async function playWizBattle(page, shots) {
   await page.waitForTimeout(500)
   await stepInto(page, 'w', 'cube-world')
   await page.waitForTimeout(700); await picture('studio')
-  // The gate is on the right: turn that way a little at a time, as with a mouse, and click what is straight ahead until it is the gate or a doorman.
+  // Verify the real drag lock, motion and release, then approach the real gate.
   const { x, y, width, height } = await page.locator('#world').boundingBox(), middle = [x + width / 2, y + height / 2]
-  // Verify native drag lock and release separately. CDP's absolute mouse
-  // positions are not reliable for sweeping a view under pointer lock.
+  const wrap = a => Math.atan2(Math.sin(a), Math.cos(a))
+  const eyes = () => page.evaluate(() => { const d = document.querySelector('#world').dataset; return { x: Number(d.cameraX), y: Number(d.cameraY), z: Number(d.cameraZ), yaw: Number(d.cameraYaw), pitch: -Number(d.cameraPitch) } })
+  const turned = before => page.waitForFunction(yaw => {
+    const angle = Number(document.querySelector('#world').dataset.cameraYaw) - yaw
+    return Math.abs(Math.atan2(Math.sin(angle), Math.cos(angle))) > 0.002
+  }, before, { timeout: 15000 })
+  const initial = await eyes()
   await page.mouse.move(...middle); await page.mouse.down()
   try {
-    await page.mouse.move(middle[0] + 20, middle[1], { steps: 2 })
+    await page.mouse.move(middle[0] + 30, middle[1], { steps: 3 })
     await page.waitForFunction(() => document.pointerLockElement === document.querySelector('#world'))
+    await turned(initial.yaw)
   } finally { await page.mouse.up() }
   await page.waitForFunction(() => !document.pointerLockElement)
-  // Exercise the supported unlocked fallback for the gate-navigation sweep,
-  // restoring native lock before a battle starts.
+
+  // An absolute CDP mouse sweep under native lock can jump the view. Use the
+  // supported unlocked fallback, measuring actual camera heading instead of
+  // blindly clicking the floor (which can teleport away from the gate).
   await page.evaluate(() => { document.querySelector('#world').requestPointerLock = () => Promise.reject(Error('Not here')) })
+  const target = wizGatePoint([0, 1.4, 0.3]), focal = height / (2 * Math.tan(0.4))
+  const drag = async (pixels) => {
+    const before = (await eyes()).yaw
+    await page.mouse.move(...middle); await page.mouse.down()
+    try { await page.mouse.move(middle[0] + pixels, middle[1], { steps: 4 }) } finally { await page.mouse.up() }
+    await turned(before); await page.waitForTimeout(700)
+    return wrap((await eyes()).yaw - before)
+  }
   try {
-    for (let turn = 0; turn < 24 && await page.locator('#world').getAttribute('data-zone') === 'cube-world'; turn++) {
-      await page.mouse.move(...middle); await page.mouse.down()
-      await page.mouse.move(middle[0] + (turn ? 50 : 100), middle[1], { steps: 4 }); await page.mouse.up()
-      await page.waitForTimeout(700)
-      await page.mouse.click(...middle); await page.waitForTimeout(400)
+    // The first drag establishes that normal mouse looking still works after
+    // release, including the sign of the actual camera turn.
+    const sense = Math.sign(await drag(50))
+    for (let turn = 0; turn < 40 && await page.locator('#world').getAttribute('data-zone') === 'cube-world'; turn++) {
+      const { x, y, z, yaw, pitch } = await eyes(), dx = target[0] - x, dy = target[1] - y, dz = target[2] - z
+      const right = dx * Math.cos(yaw) - dz * Math.sin(yaw), ahead = dx * Math.sin(yaw) + dz * Math.cos(yaw)
+      const vertical = dy * Math.cos(pitch) - ahead * Math.sin(pitch), depth = ahead * Math.cos(pitch) + dy * Math.sin(pitch)
+      if (depth > 0 && Math.abs(right / depth * focal) < width / 2 - 12 && Math.abs(vertical / depth * focal) < height / 2 - 12) {
+        await click(page, [right, dy, ahead], pitch); await page.waitForTimeout(700)
+        if (await page.locator('#world').getAttribute('data-zone') !== 'cube-world') break
+      } else {
+        const error = wrap(Math.atan2(dx, dz) - yaw)
+        await drag(sense * Math.sign(error || 1) * Math.max(16, Math.min(100, Math.abs(error) * 75)))
+      }
     }
   } finally { await page.evaluate(() => { delete document.querySelector('#world').requestPointerLock }) }
   await isIn(page, 'wizbattle'); await says(page, { mode: 'setup', box: true })

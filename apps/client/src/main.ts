@@ -2273,6 +2273,8 @@ export async function start(onFirstFrame: () => void) {
     abyss.listen(resonance.rack, zone === 'abyssal'); djs.listen(resonance.rack, zone === 'abyssal', mature); djs.update(here, engine.getDeltaTime())
     if (!immersive && zone === 'abyssal') abyss.aim(fingers.matches ? null : scene.createPickingRay(scene.pointerX, scene.pointerY, null, scene.activeCamera))
     abyss.update(zone === 'abyssal', here, scene.activeCamera?.getForwardRay(1).direction, engine.getDeltaTime(), immersive, !opened)
+    // The sisters stand in this light, and under the coral moon there is less of it.
+    if (zone === 'abyssal') { const night = abyss.wonders?.sea.now.night ?? 0; ambient.diffuse.set(1 - 0.62 * night, 1 - 0.52 * night, 1 - 0.25 * night) }
     if (couchBelow !== null) city.backdrop({ ...COUCH_ROUND, below: couchBelow }, engine.getDeltaTime())
     const local = here && zone === 'superfamous' && !ladder.riding ? city.within(here) : null
     const steps: Vec3 | null = local && [local[0], local[1] - (immersive ? eyeHeight() : 1.65), local[2]], through = huntDoors.find(({ id, door }) => door.update(steps, () => { hunt.prepare(); return hunt.won(id) }))
@@ -2313,6 +2315,9 @@ export async function start(onFirstFrame: () => void) {
     } else { voice.updateListener(null); sharedMedia.updateSpatial(null, null); sharedMedia.updateMix(false) }
     canvas.dataset.cameraX = camera.position.x.toFixed(3)
     canvas.dataset.cameraZ = camera.position.z.toFixed(3)
+    canvas.dataset.cameraY = camera.position.y.toFixed(3)
+    canvas.dataset.cameraYaw = camera.rotation.y.toFixed(4)
+    canvas.dataset.cameraPitch = camera.rotation.x.toFixed(4)
     // The card over the page goes once there is something behind it: the hall at once, the city when it stands (or it has had long enough).
     if (!opened && ((zone !== 'superfamous' || city.isBuilt) && (zone !== 'wasteland' || wasteland.isBuilt) && (zone !== 'abyssal' || abyss.isBuilt) || performance.now() > 25000)) { opened = true; onFirstFrame() }
     if (renderedFrames < 10) {

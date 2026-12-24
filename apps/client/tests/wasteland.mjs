@@ -46,8 +46,15 @@ async function toTheTear(page) {
 async function byThePost(page, id) {
   await until(page, 'where they are', () => document.querySelector('#world').dataset.wastelandAt)
   await page.waitForTimeout(400)
-  const [x, y, z] = await at(page), board = postBoards().find(b => b.place.id === id).at
-  assert.ok(z < board[2] - 1.5, 'short of the signpost: ' + z)
+  const board = postBoards().find(b => b.place.id === id).at, { width, height } = await page.locator('#world').boundingBox(), focal = height / (2 * Math.tan(0.4))
+  let [x, y, z] = await at(page)
+  // One long frame on a slow runner ends so near the signpost that the board is above or beside the picture: out, and in once more.
+  const seen = () => { const near = (board[2] - z) / focal; return board[2] - z > 1.5 && Math.abs(board[0] + 0.3 - x) < width / 2 * near - 0.1 && Math.abs(board[1] - y) < height / 2 * near - 0.1 }
+  for (let tries = 0; tries < 5 && !seen(); tries++) {
+    await into(page, 's', 'superfamous'); await into(page, 'w', 'wasteland'); await page.waitForTimeout(400);
+    [x, y, z] = await at(page)
+  }
+  assert.ok(seen(), 'the board is in the picture from ' + [x, y, z])
   await click(page, [board[0] + 0.3 - x, board[1] - y, board[2] - z])
 }
 export async function walkTheWasteland(page, shots) {
