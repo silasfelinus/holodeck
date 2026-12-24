@@ -31,4 +31,4 @@ schools change figure together, two ruins stay awake at once and the rings are b
 of light, and everything else only swells. With effects off, or none allowed by the device, the sea is at rest.
 
 The sounds of the sea and of the pieces are made in the page (`abyssSound.ts`), and the sea all but stops when music plays.
-What hands do to the sea is t-011. Now and then something larger comes: [the Leviathan and two more](abyssal-wonders.md).
+[Motion magic](abyssal-symphony.md#motion-magic) adds local hand effects alongside these music effects. Now and then something larger comes: [the Leviathan and two more](abyssal-wonders.md).

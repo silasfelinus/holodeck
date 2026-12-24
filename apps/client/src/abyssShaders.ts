@@ -171,6 +171,7 @@ attribute vec3 position; attribute vec3 normal; attribute vec4 color; attribute 
 #include<instancesDeclaration>
 uniform mat4 viewProjection; uniform vec3 home; uniform vec3 eye; uniform float time;
 uniform vec4 middles[${schools}]; uniform vec4 rounds[${schools}]; uniform vec4 looks[${schools}];
+uniform vec4 handCurrent[${schools}];
 uniform vec4 figures[${schools}]; uniform vec4 wears[${schools}]; uniform vec4 spreads[${schools}]; uniform vec4 stages[${schools}]; uniform float tune[${TUNE}]; uniform float startle; uniform float spiral;
 varying vec3 vP; varying vec3 vN; varying vec4 vC;
 vec3 along(int s, float now) { vec4 m = middles[s], r = rounds[s]; float t = (now / r.w + m.w) * 6.2831853; return vec3(m.x + sin(t) * r.x + sin(t * 2.0 + 1.0) * r.x * 0.12, m.y + sin(t * 3.0 + m.w * 9.0) * r.z, m.z + cos(t) * r.y + cos(t * 3.0) * r.y * 0.07); }
@@ -202,7 +203,7 @@ vec3 swum(int s, float now, float lag, vec2 off) {
   }
   // A drop sends them off in all directions.
   if (startle > 0.001) { vec3 away = p - c; p += (away / (length(away) + 0.6) + 0.5 * sin(place.w * vec3(40.0, 71.0, 97.0))) * startle * (1.6 + 2.4 * fract(place.w * 5.3)); }
-  return p;
+  return p + handCurrent[s].xyz * (1.0 - max(startle, spiral));
 }
 void main() {
   // Only so that Babylon counts the copies; each one's matrix says its size and nothing else.
@@ -443,7 +444,7 @@ export class AbyssPaint {
     const solid = ['position', 'normal', 'color', 'own'], twelve = ['noteTones', 'notes']
     this.stone = this.make('stone', STONE_VERTEX, STONE, { attributes: solid, uniforms: [...twelve, 'open', ...RUIN] })
     this.living = this.make('living', LIVING_VERTEX, LIVING, { attributes: [...solid, 'tint'], uniforms: [...twelve, 'swell', 'dance', 'pearls'], both: true })
-    this.fish = this.make('fish', FISH_VERTEX(schools), SWIMMER, { attributes: [...solid, 'place'], uniforms: ['middles', 'rounds', 'looks', 'figures', 'wears', 'spreads', 'stages', 'tune', 'startle', 'spiral'], both: true })
+    this.fish = this.make('fish', FISH_VERTEX(schools), SWIMMER, { attributes: [...solid, 'place'], uniforms: ['middles', 'rounds', 'looks', 'handCurrent', 'figures', 'wears', 'spreads', 'stages', 'tune', 'startle', 'spiral'], both: true })
     this.swimmer = this.make('swimmer', SWIMMER_VERTEX, SWIMMER, { attributes: [...solid, 'tint'] })
     this.jelly = this.make('jelly', JELLY_VERTEX, JELLY, { attributes: [...solid, 'tint', 'lit'], uniforms: ['swell'], blend: Constants.ALPHA_PREMULTIPLIED, both: true })
     this.mote = this.make('mote', MOTE_VERTEX, MOTE, { attributes: ['position', 'color', 'own', 'kind', 'bed'], uniforms: [...twelve, 'across', 'above', 'spark', 'swell', 'share', 'rising', 'puffs', 'wonder', 'pearls', 'trail'], blend: Constants.ALPHA_ONEONE, both: true })
