@@ -460,6 +460,8 @@ export class BandRoom {
   // ---- What other parts of the page read ----
   get leadActive() { return this.lead !== null }
   get isPlaying() { return this.playing || this.hero.playing }
+  /** A song played for points, and not the band's own playing. */
+  get inPlay() { return this.hero.playing }
   /** The band's sound for the sky's music pulse, while anything plays. */
   pulseSource(): { node: AnalyserNode; position: number } | null {
     const node = this.hero.analyser() ?? this.audio.analyser()

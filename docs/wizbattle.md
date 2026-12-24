@@ -32,6 +32,7 @@ starts every match equal.
 | Watch somebody else, once out | click, Space or R; the mouse turns the picture | through the glass |
 | Choose a mutation | 1, 2, 3 or click | point and pull |
 | End the match | G, or the board under the cards | the board under the cards |
+| The tablet | beside the picture | [both sticks clicked together](toolkit-comfort.md#in-a-game); Y and B open nothing in a match |
 
 Drains wrap: down one is out of the one across, and shots go too.
 
