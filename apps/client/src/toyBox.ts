@@ -368,12 +368,20 @@ export class ToyBox implements Stage {
       kit.plate.show(view, place, camera, this.inHeadset ? 1.6 : over ? 1.3 * down / 0.42 : down / 0.42)
     }
   }
+  /** Where in the picture the one of the horde nearest its middle is, from its top left corner. */
+  private spotted(): [number, number] | null {
+    const camera = this.scenery?.camera, foes = this.kit!.horde.rules.targets()
+    if (this.inHeadset || !camera || !foes.length) return null
+    const all = foes.map(foe => { const at = Vector3.TransformCoordinates(new Vector3(...foe.at), camera.getViewMatrix()); return { ahead: at.z * (this.scene.useRightHandedSystem ? -1 : 1), on: Vector3.TransformCoordinates(at, camera.getProjectionMatrix()) } })
+    const best = all.filter(one => one.ahead > 0.3).sort((a, b) => Math.abs(a.on.x) - Math.abs(b.on.x))[0]
+    return best ? [Math.round(50 + best.on.x * 50) / 100, Math.round(50 - best.on.y * 50) / 100] : null
+  }
   /** For whoever looks from outside, as the browser check does. */
   private tell() {
     if (this.now - this.toldAt < 0.2) return
     this.toldAt = this.now
     const rules = this.kit!.horde.rules, name = (side: Side) => this.hands[side] ? this.hands[side]!.id + (this.hands[side]!.shown ? '' : ' waits') : 'none'
-    const now = JSON.stringify({ left: name('left'), right: name('right'), loose: this.loose.length, balls: this.kit!.balls.balls.list.length, horde: rules.on ? rules.wave : -1, foes: rules.foes.length, score: rules.score })
+    const now = JSON.stringify({ left: name('left'), right: name('right'), loose: this.loose.length, balls: this.kit!.balls.balls.list.length, horde: rules.on ? rules.wave : -1, foes: rules.foes.length, score: rules.score, seen: this.spotted() })
     if (now !== this.told) this.canvas.dataset.toys = this.told = now
   }
   dispose() {
