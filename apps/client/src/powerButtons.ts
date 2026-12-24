@@ -1,4 +1,4 @@
-// The dock's two buttons for whoever has powers and no keyboard: held, the first is
+// Two buttons under the tablet for whoever has powers and fingers: held, the first is
 // the key that the chosen way to move uses; the second is the big power. The
 // other powers are a press on the picture itself.
 import type { Move } from '../../../packages/superfamous/moves.ts'

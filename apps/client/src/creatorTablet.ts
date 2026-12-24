@@ -258,6 +258,8 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
   let drawnSorter = false
   let lastLibraryState = ''
   let lastReturn = false
+  /** The page's corner always stands; in a headset the way back takes its place. */
+  const corner = () => !!account && !immersed()
   let drawnWall = 'none'
   let lastSkyState = ''
   let libraryCheck = 0
@@ -458,11 +460,12 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     context.font = 'bold 40px sans-serif'
     context.fillText('HOLODECK', 32, 58, 245)
     lastReturn = canReturn()
-    if (lastReturn) button('← Back to Holodeck', ...TABLET_RETURN, true)
+    // Beside the page's corner there is room for a shorter one.
+    if (lastReturn) { if (corner()) button('← Back', TABLET_RETURN[0], TABLET_RETURN[1], 144, TABLET_RETURN[3], true); else button('← Back to Holodeck', ...TABLET_RETURN, true) }
     button('Desktop', DESKTOP_TABLET_ENTRY.x, DESKTOP_TABLET_ENTRY.y, DESKTOP_TABLET_ENTRY.width, DESKTOP_TABLET_ENTRY.height, state.page === 'desktop' || state.page === 'steam' || state.page === 'steam-search')
     drawMic(79)
     drawnAccount = accountNow()
-    if (account && !lastReturn) {
+    if (account && (!lastReturn || corner())) {
       drawCorner(context as unknown as CanvasRenderingContext2D, !immersed(), account.view().state, state.page === 'account' ? 'account' : state.page === 'sheet' ? sheet : null)
       for (const { action, rect } of cornerSpots(!immersed())) spot(rect.x, rect.y, rect.width, rect.height, 'corner-' + action)
     }
@@ -919,7 +922,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       sync()
       return
     }
-    if (isTabletReturn(x, y) && canReturn()) {
+    if (isTabletReturn(x, y) && canReturn() && !(corner() && x >= TABLET_RETURN[0] + 144)) {
       returnToHolodeck()
       state.page = 'library-player'
       sync()
@@ -952,13 +955,13 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         return
       }
     }
-    if (account && !canReturn() && !COVERED.has(state.page)) {
-      const corner = cornerAt(!immersed(), x, y), out = state.page === 'account' ? accountAt(account.view(), x, y) : null
-      if (corner && !immersed()) { account.sheet(corner); felt(); return }
-      if (corner) state.page = 'account'
+    if (account && (!canReturn() || corner()) && !COVERED.has(state.page)) {
+      const pressed = cornerAt(!immersed(), x, y), out = state.page === 'account' ? accountAt(account.view(), x, y) : null
+      if (pressed && !immersed()) { account.sheet(pressed); felt(); return }
+      if (pressed) state.page = 'account'
       else if (out === 'leave') account.leave()
       else if (out) account.signOut()
-      if (corner || out) { sync(); felt(); return }
+      if (pressed || out) { sync(); felt(); return }
     }
     if (state.page === 'controls') {
       const pressed = controlsPages.press(controlsNow(), x, y)
@@ -1678,7 +1681,8 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     /** A sheet of the page's lies on the face, under the tabs, or none does any more. A tab pressed meanwhile stays. */
     cover(which: 'account' | 'more' | null) {
       if (which) { sheet = which; if (state.page !== 'sheet') { underneath = state.page; state.page = 'sheet' } }
-      else if (state.page === 'sheet') state.page = underneath ?? 'powers'
+      // The account's own page is the headset's; back on the page there is the sheet.
+      else if (state.page === 'sheet' || (state.page === 'account' && !immersed())) state.page = underneath ?? 'powers'
       else return
       sync()
     },

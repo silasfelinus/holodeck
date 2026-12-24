@@ -3,7 +3,7 @@ import { verifyAvatarWardrobe } from './avatar-wardrobe.mjs'
 import { AvatarAccountError } from '../../../packages/kr-adapter/index.ts'
 import { verifySpaceCouch } from './space-couch-preview.mjs'
 import { hangTheArt } from './city-billboards.mjs'
-import { goByTabletInXR, goTo, layoutOfThePage, press, show, tablet, tabletAway } from './page-tools.mjs'
+import { goByTabletInXR, goTo, layoutOfThePage, press, show, tablet, tabletAway, tap } from './page-tools.mjs'
 import { workTheTabletInXR } from './tablet-hands.mjs'
 import { flyByGamepad, playByGamepad } from './gamepad.mjs'
 import { downThePlughole, visitTheHouseInXR, walkTheTown } from './city-town.mjs'
@@ -311,6 +311,7 @@ try {
   const savedLayout = buildNexusPortLayouts(ROOM)[0].manifestation
   await post('/rooms/' + ROOM + '/manifestation-publish', { baseRoomRevision: 1, manifestation: savedLayout })
   const joinRoom = async (page, bearer = 'mock.jwt.viewer', revision = 1) => {
+    await show(page, '#account-panel')
     await page.evaluate(() => { document.querySelector('#join-other').open = true })
     await page.locator('#room-endpoint').fill(roomOrigin)
     await page.locator('#room-id').fill(ROOM)
@@ -323,7 +324,7 @@ try {
     assert.equal(await page.locator('#world').getAttribute('data-character-previews'), '1')
     if (bearer === 'mock.jwt.owner') await page.locator('#art-sorter:not([hidden])').waitFor({ state: 'attached' })
     else assert.equal(await page.locator('#art-sorter').evaluate(button => button.hidden), true)
-    assert.equal(await page.locator('#connection').isVisible(), false, 'the sign-in line makes way once somebody is in')
+    assert.equal(await page.locator('#connection').isVisible(), false, 'the sign-in screen makes way once somebody is in')
   }
 
   browser = await chromium.launch({
@@ -336,7 +337,7 @@ try {
   const guest = await context.newPage()
   await guest.setViewportSize({ width: 390, height: 844 })
   await guest.goto(origin + '/?start=hall', { waitUntil: 'load' })
-  await guest.locator('#guest-media-open').click()
+  await tap(guest, '#guest-media-open')
   const guestDialog = guest.locator('#guest-media')
   const listing = guestDialog.locator('li', { hasText: 'Listing only' })
   await listing.waitFor()
@@ -535,7 +536,7 @@ try {
   }
   const moved = await canvas.screenshot()
   assert.notDeepEqual(moved, initial, 'Movement should change the rendered scene')
-  await page.locator('#reset').click()
+  await tap(page, '#reset')
   await page.waitForFunction(z => Math.abs(Number(document.querySelector('#world')?.dataset.cameraZ) - z) < 0.08, HUB_SPAWN.position[2])
   assert.equal(await canvas.getAttribute('data-zone'), 'hub')
   await playByGamepad(page)
@@ -549,7 +550,7 @@ try {
   } finally {
     await page.keyboard.up('s')
   }
-  await page.locator('#reset').click()
+  await tap(page, '#reset')
   await page.waitForFunction(() => document.querySelector('#world')?.dataset.zone === 'hub')
   // Superfamous (t-053): from the dock to its middle, one fireball, up on the jetpack, into Rush Hour and out of it, and back.
   assert.equal(await canvas.getAttribute('data-superfamous'), 'ready', 'the city is not built before the first visit')
@@ -587,7 +588,7 @@ try {
   await downThePlughole(page, shots)
   await goTo(page, 'hall')
   await page.waitForFunction(() => document.querySelector('#world')?.dataset.zone === 'hub', undefined, { timeout: 10000 })
-  await page.locator('#reset').click()
+  await tap(page, '#reset')
   // The Infinite Gallery (t-032): its own destination, built on the first visit, with the
   // default 36-screen Wall of Wonders and a lectern board that a click works.
   assert.equal(await canvas.getAttribute('data-infinite-gallery'), 'ready')
@@ -634,7 +635,7 @@ try {
   // Slime City (t-052), west of the hall: its curtain opens for whoever comes near. None of the room's
   // files can be fetched here, so the plain room stands, with the game's table in it.
   assert.equal(JSON.parse(await canvas.getAttribute('data-slime-city')).open, 0)
-  await page.locator('#reset').click()
+  await tap(page, '#reset')
   await page.waitForFunction(z => Math.abs(Number(document.querySelector('#world')?.dataset.cameraZ) - z) < 0.08, HUB_SPAWN.position[2])
   await canvas.focus()
   // Clear of the planter beside the start, then of the dressing mirror. The long stretches are walked without letting go.
@@ -968,13 +969,15 @@ try {
   await page.locator('#music-clear').click()
   assert.equal(await page.locator('#music-audio').getAttribute('src'), null)
   await show(page, '#flat-music', false)
+  await show(page, '#move-panel')
   await page.locator('[data-move="forward"]').hover()
   await page.mouse.down()
   try {
     await page.waitForFunction(() => Number(document.querySelector('#world')?.dataset.cameraZ) > -3.8)
   } finally { await page.mouse.up() }
+  await show(page, '#move-panel', false)
   const resetCountBefore = Number(await canvas.getAttribute('data-reset-count') ?? 0)
-  await page.locator('#reset').click()
+  await tap(page, '#reset')
   try {
     await page.waitForFunction(before => Number(document.querySelector('#world')?.dataset.resetCount ?? 0) > before, resetCountBefore)
     await page.waitForFunction(() => Math.abs(Number(document.querySelector('#world')?.dataset.cameraZ) + 4) < 0.08)
@@ -1182,6 +1185,7 @@ try {
   await page.locator('#tool-station').selectOption('kind-robots-nexus')
   assert.equal(await page.evaluate(() => localStorage.getItem('holodeck.media-station')), 'kind-robots-nexus')
   assert.equal(await xrPage.locator('#shared-media-cinema').isChecked(), false)
+  await show(page, '#flat-shared-media')
   await page.locator('#shared-media-cinema-fit').click()
   await page.waitForFunction(() => document.querySelector('#world')?.dataset.cinemaFit === 'cover')
   await page.locator('#shared-media-cinema-zoom').click()
@@ -1277,7 +1281,7 @@ try {
   // Holodeck Media browser: visual library, poster tiles, photo thumbnails,
   // one-click play onto the in-room screen, slideshow and Recent.
   await xrPage.waitForFunction(() => !document.querySelector('#media-browser-open')?.disabled)
-  await xrPage.locator('#media-browser-open').click()
+  await tap(xrPage, '#media-browser-open')
   await xrPage.waitForFunction(() => [...document.querySelectorAll('.media-browser__tab')].map(t => t.textContent).join('|') === 'Library|Plex|Favorites|Recent|Comics|Audiobooks|Music|Photos|Video')
   // It opens on the categories, each one a large picture tile; mature is off, so nothing mentions it.
   assert.deepEqual(await xrPage.locator('.media-tile--category .media-tile__title').allTextContents(), ['Comics', 'Audiobooks', 'Music', 'Photos', 'Video'])
@@ -1328,7 +1332,7 @@ try {
   await xrPage.locator('#shared-media-video').evaluate(video => { video.currentTime = video.duration - .5 })
   await xrPage.waitForFunction(() => document.querySelector('#shared-media-video')?.ended)
   await xrPage.locator('#media-browser-stop').click()
-  await xrPage.locator('#media-browser-open').click()
+  await tap(xrPage, '#media-browser-open')
   await xrPage.locator('#media-browser-grid .media-tile--video .media-tile__watched').waitFor()
   assert.equal(housePlex.state.views.get('11'), 1)
   assert.equal(housePlex.state.reports.at(-1).state, 'stopped')
@@ -1417,7 +1421,7 @@ try {
     await route.continue({ url: url.toString() })
   })
   try {
-    await xrPage.locator('#media-browser-open').click()
+    await tap(xrPage, '#media-browser-open')
     await xrPage.locator('.media-browser__tab', { hasText: 'Photos' }).click()
     await xrPage.waitForFunction(() => document.querySelectorAll('.media-tile--photo').length === 1 && document.querySelectorAll('.media-gallery .media-tile.is-loading').length === 1)
   } finally { releasePhotoPage() }
@@ -1463,7 +1467,7 @@ try {
   await xrPage.locator('#media-browser-stop').click()
   await xrPage.waitForFunction(() => document.querySelector('#world')?.dataset.cinemaVisible === 'false')
   // Audio plays privately with the browser left open and the screen off.
-  await xrPage.locator('#media-browser-open').click()
+  await tap(xrPage, '#media-browser-open')
   await xrPage.locator('.media-browser__tab', { hasText: 'Music' }).click()
   await xrPage.waitForFunction(() => document.querySelector('.media-track .media-track__title')?.textContent === 'silence')
   await xrPage.locator('.media-track').first().click()
@@ -1506,7 +1510,7 @@ try {
   await xrPage.waitForFunction(() => document.querySelector('#world')?.dataset.cinemaVisible === 'false' &&
     JSON.parse(document.querySelector('#world')?.dataset.posterWall ?? 'null')?.docked === false)
   console.log('PASS poster wall in the room browses libraries with posters, plays a photo, docks beside the screen and returns')
-  await xrPage.locator('#media-browser-open').click()
+  await tap(xrPage, '#media-browser-open')
   await xrPage.locator('.media-browser__tab', { hasText: 'Recent' }).click()
   const recentTiles = xrPage.locator('#media-browser-grid .media-recent')
   await recentTiles.first().waitFor()
@@ -1530,7 +1534,7 @@ try {
   if (shots) { await xrPage.waitForTimeout(400); await xrPage.screenshot({ path: join(shots, 'comic-page.png') }) }
   await xrPage.waitForFunction(() => document.querySelector('#world')?.dataset.comicReady === 'after')
   // Reading now: the series is on it, comes off it, and goes back.
-  await xrPage.locator('#media-browser-open').click()
+  await tap(xrPage, '#media-browser-open')
   await xrPage.locator('.media-browser__tab', { hasText: 'Reading' }).click()
   const readingTile = xrPage.locator('.media-recent', { hasText: 'Kind Tales #1' })
   await readingTile.waitFor()
@@ -1558,7 +1562,7 @@ try {
   await xrPage.waitForFunction(() => document.querySelector('#world')?.dataset.comicPage === undefined)
   console.log('PASS a comic opens from its cover, stands in front of the reader and turns page by page')
   // Its last page was reached, so it is marked as read, by the room service and not this browser alone.
-  await xrPage.locator('#media-browser-open').click()
+  await tap(xrPage, '#media-browser-open')
   // Its series has no other issue, so it is off Reading now; the shelf shows the mark.
   await xrPage.locator('.media-browser__tab', { hasText: 'Comics' }).click()
   await xrPage.locator('.media-tile--comic .media-tile__read').waitFor()
@@ -1581,7 +1585,7 @@ try {
   const sent = async (test, what) => { for (let i = 0; i < 100; i++) { if (placed() && test(placed())) return; await xrPage.waitForTimeout(100) } assert.fail(what + ': ' + JSON.stringify([placed(), await audio(), shelf.state.calls.slice(-5)])) }
   // The phone was 65 seconds in, five into the second file.
   shelf.state.listen(listener, book, { currentTime: 65, progress: 65 / 120 })
-  await xrPage.locator('#media-browser-open').click()
+  await tap(xrPage, '#media-browser-open')
   await xrPage.locator('.media-browser__tab', { hasText: 'Audiobooks' }).click()
   await heard(() => document.querySelectorAll('#media-browser-grid .media-tile--book').length === 1 && /left$/.test(document.querySelector('.media-tile--book .media-tile__detail')?.textContent ?? ''), 'No book under way on the shelf')
   assert.equal(await xrPage.locator('.media-tile--book .media-tile__title').textContent(), 'The Long Walk')
@@ -1625,8 +1629,8 @@ try {
   await xrPage.waitForFunction(() => { const s = JSON.parse(document.querySelector('#world')?.dataset.desktopState ?? 'null'); return s?.available && !s.canHost })
   assert.equal(await xrPage.locator('#desktop-panel').evaluate(panel => panel.hidden), true, 'a viewer sees no desktop controls while nothing is shared')
   assert.equal((await desk(page)).picture, null, 'nothing is shown before the admin starts it')
-  const openPanels = await page.evaluate(() => [...document.querySelectorAll('#side > details')].filter(panel => panel.open).map(panel => { panel.open = false; return panel.className }))
-  await page.locator('#reset').click()
+  const openPanels = await page.evaluate(() => [...document.querySelectorAll('#sheets > details')].filter(panel => panel.open).map(panel => { panel.open = false; return panel.id }))
+  await tap(page, '#reset')
   await page.locator('#desktop-toggle').evaluate(button => button.click())
   await page.waitForFunction(() => { const d = JSON.parse(document.querySelector('#world')?.dataset.desktop ?? 'null'); return d?.pictures >= 3 && d.width === 640 && d.height === 360 && d.control && d.centre })
   assert.equal((await desk(xrPage)).picture, null, 'private until shown to the room')
@@ -1650,13 +1654,14 @@ try {
   for (const client of [page, xrPage]) await client.waitForFunction(() => !document.querySelector('#world')?.dataset.desktop &&
     JSON.parse(document.querySelector('#world')?.dataset.posterWall ?? 'null')?.docked === false)
   assert.deepEqual((await desk(page)).state, { available: true, canHost: true, running: false, sharing: false, control: false })
-  await page.evaluate(names => { for (const panel of document.querySelectorAll('#side > details')) if (names.includes(panel.className)) panel.open = true }, openPanels)
+  await page.evaluate(names => { for (const panel of document.querySelectorAll('#sheets > details')) if (names.includes(panel.id)) panel.open = true }, openPanels)
   console.log('PASS virtual PC desktop: admin starts it, pictures decode onto the screen, click and keys reach the PC, viewer sees it only while shared')
   // The jukebox stands to the left of the entrance: turn to it, open music on
   // the wall from its display, play a track from the wall, stop it at the jukebox.
+  await show(xrPage, '#move-panel')
   const resetJukeView = async () => {
     const before = Number(await xrPage.locator('#world').getAttribute('data-reset-count') ?? 0)
-    await xrPage.locator('#reset').click()
+    await tap(xrPage, '#reset')
     await xrPage.waitForFunction(before => Number(document.querySelector('#world').dataset.resetCount) > before, before)
   }
   const jukePoint = async spot => {
@@ -1808,11 +1813,12 @@ try {
       document.querySelector('#shared-media-video')?.currentTime > 0.1
   }))
   await jukeClick('stop', 'Stop shuffled songs', jukeboxStopped)
-  await xrPage.locator('#media-browser-open').click()
+  await show(xrPage, '#move-panel', false)
+  await tap(xrPage, '#media-browser-open')
   assert.equal(await xrPage.locator('.media-browser__tab', { hasText: 'Mature audio' }).count(), 0)
   assert.equal(await xrPage.locator('#media-browser-shuffle-source').isVisible(), false)
   await xrPage.locator('#media-browser-close').click()
-  await page.locator('#media-browser-open').click()
+  await tap(page, '#media-browser-open')
   const mature = page.locator('#media-mature-toggle')
   const pinDialog = page.locator('#media-pin-dialog')
   const matureTab = page.locator('.media-browser__tab', { hasText: 'Mature audio' })
@@ -1887,7 +1893,7 @@ try {
   console.log('PASS jukebox opens music on the wall, shows the playing track and stops it')
   // A film the browser cannot decode plays converted, and seeking restarts the
   // stream at the film position.
-  await xrPage.locator('#media-browser-open').click()
+  await tap(xrPage, '#media-browser-open')
   await xrPage.locator('.media-browser__tab', { hasText: 'Video' }).click()
   await xrPage.waitForFunction(() => [...document.querySelectorAll('.media-tile--video .media-tile__title')].some(t => /legacy/.test(t.textContent)))
   const streamLog = []
@@ -2113,8 +2119,7 @@ try {
   console.log('PASS viewer cannot follow or walk characters; authorized owner step updates both clients and clears walk mode')
   // Keep the desktop owner connected; reconnect the emulated headset as an
   // authorized owner before exercising real WebXR input.
-  await xrPage.locator('#more-menu > summary').click()
-  await xrPage.locator('#leave-room').click()
+  await tap(xrPage, '#leave-room')
   await joinRoom(xrPage, 'mock.jwt.owner', 2)
   assert.equal(await xrPage.locator('#chat-log li').count(), 0)
   const triggerAt = async (x, z) => {
@@ -2420,7 +2425,7 @@ try {
     )
     assert.equal(await xrPage.locator('#world').getAttribute('data-xr-hands'), '0')
     assert.equal(await xrPage.locator('#world').getAttribute('data-xr-tool'), 'none')
-    await xrPage.locator('#reset').click()
+    await tap(xrPage, '#reset')
     await xrPage.waitForFunction(() => Math.abs(Number(document.querySelector('#world')?.dataset.cameraZ) + 4) < 0.08)
   }
   assert.deepEqual(xrErrors, [])
@@ -2469,6 +2474,7 @@ try {
   await quest3Page.goto(origin + '/?start=hall', { waitUntil: 'load' })
   // The third page of the run: on a slow runner its scene is still being built long after 'load', and a click cannot land until it is.
   await quest3Page.waitForFunction(() => document.querySelector('#world')?.dataset.infiniteGallery === 'ready', undefined, { timeout: 90000 })
+  await show(quest3Page, '#account-panel')
   await quest3Page.locator('#join-other > summary').click()
   await quest3Page.locator('#room-endpoint').fill(roomOrigin)
   await quest3Page.locator('#room-id').fill(ROOM)

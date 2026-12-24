@@ -2,7 +2,7 @@
 // maps of the controls on the tablet. The gamepad is a stand-in that the page's own reader asks.
 import assert from 'node:assert/strict'
 import { until } from './city-town.mjs'
-import { goTo, tablet } from './page-tools.mjs'
+import { goTo, show, tablet, tap } from './page-tools.mjs'
 import { PAD_BUTTONS } from '../src/controls.ts'
 
 const world = (page, key) => page.evaluate(key => document.querySelector('#world').dataset[key] ?? '', key)
@@ -48,7 +48,7 @@ export async function playByGamepad(page) {
   await press(page, 'rb'); assert.equal(await world(page, 'xrTabletPage'), 'powers')
   await press(page, 'b')
   assert.equal(await page.evaluate(() => document.activeElement.id), 'world'); assert.equal(await page.locator('#tablet-mark').isVisible(), false)
-  await page.locator('#reset').click()
+  await tap(page, '#reset')
   await until(page, 'the start again', z => Math.abs(Number(document.querySelector('#world').dataset.cameraZ) - z) < 0.1, start.z)
   // The keyboard alone: an arrow looks and walks nobody, T is the tablet, and the arrows then move its highlight.
   await canvas.focus()
@@ -61,9 +61,9 @@ export async function playByGamepad(page) {
   // Its way in from the page's own menu, and a mouse again: no ring, and the mouse's map.
   await page.mouse.move(300, 300); await page.mouse.move(340, 320); await frames(page)
   assert.equal(await page.locator('#aim-ring').isVisible(), false)
-  await page.locator('#more-menu > summary').click(); await page.locator('#more-menu [data-controls]').click()
+  await show(page, '#more-panel'); await page.locator('#more-panel [data-controls]').click()
   assert.equal(await world(page, 'controlsMap'), 'mouse walk')
-  await page.locator('#reset').click()
+  await tap(page, '#reset')
   await tablet(page, false)
   console.log('PASS a gamepad and the keyboard alone: walking, looking, the tablet and its maps of the controls')
 }

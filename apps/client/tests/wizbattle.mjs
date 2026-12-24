@@ -2,7 +2,7 @@
 // one mutation, into the next, and out again; then a headset steps into the gate, opens a match, and the page comes to it from
 // elsewhere in the room: two people in one arena, through the room service.
 import assert from 'node:assert/strict'
-import { goTo } from './page-tools.mjs'
+import { goTo, tap } from './page-tools.mjs'
 import { ringSigns } from '../../../packages/superfamous/town.ts'
 import { WIZ_SPACE, wizGatePoint } from '../src/spaceLayout.ts'
 import { BOX, boxSpot } from '../src/wizArena.ts'
@@ -157,7 +157,7 @@ export async function fightInXR(page, friend) {
   await isIn(friend, 'cube-world')
   await friend.evaluate(() => { delete document.querySelector('#world').requestPointerLock })
   if (size) await friend.setViewportSize(size)
-  await friend.locator('#reset').click()
+  await tap(friend, '#reset')
   await goTo(page, 'hall'); await isIn(page, 'hub')
   await until(page, 'the buttons to be the tablet again', () => document.querySelector('#world').dataset.xrTabletBy === 'buttons')
   await press(Y); assert.equal(await tool(), 'tablet', 'out of the game Y opens it again'); await press(Y)

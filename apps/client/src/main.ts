@@ -977,7 +977,7 @@ export async function start(onFirstFrame: () => void) {
   const SPELLS = ['fire', 'stone', 'ice'] as const
   let spellsOn = 0
   let cityLine = false
-  const powerButtons = new PowerButtons(element('power-move'), element('power-big'), cityKeys, () => !immersive && zone === 'superfamous' && city.isBuilt ? city.buttons : null, () => { city.bigPower(); canvas.focus() })
+  const powerButtons = new PowerButtons(element('power-move'), element('power-big'), cityKeys, () => fingers.matches && !immersive && zone === 'superfamous' && city.isBuilt ? city.buttons : null, () => { city.bigPower(); canvas.focus() })
   canvas.addEventListener('contextmenu', event => { if (zone === 'superfamous') event.preventDefault() })
   canvas.addEventListener('keydown', event => {
     cityKeys.add(event.code)
@@ -1016,7 +1016,9 @@ export async function start(onFirstFrame: () => void) {
     cityBefore.copyFrom(camera.position)
   })
   // Going to a place from the page's Places list or the tablet's Places tab, and the page's tap on the ground (owner direction 2026-12-23).
-  const sidePanels = createSidePanels({ covered: by => { if (!by) toolkit.cover(null); else if (tabletOut() && !immersive) toolkit.cover(by === 'account-panel' ? 'account' : 'more') } })
+  const sidePanels = createSidePanels({ covered: () => coverTablet() })
+  /** The tablet's face makes way for the page that lies on it. In a headset there is no page, so there it never does. */
+  function coverTablet() { const by = sidePanels.covered; toolkit.cover(!by || immersive || !tabletOut() ? null : by === 'account-panel' ? 'account' : 'more') }
   /** The city's own place to go on to, once it stands. */
   let wanted: string | null = null
   /** There, and in a headset turned to what they came for. */
@@ -1087,7 +1089,7 @@ export async function start(onFirstFrame: () => void) {
   const toolkitKeys = new TabletKeys(toolkit.byKeys, element('tablet-mark'), () => canvas.focus({ preventScroll: true }))
   /** The tablet beside the picture, out and holding the keys. */
   function takeTablet() { if (!tabletOut()) element<HTMLButtonElement>('flat-tablet-toggle').click(); toolkitKeys.take() }
-  function showControls() { toolkit.showControls(); takeTablet() }
+  function showControls() { sidePanels.close(); toolkit.showControls(); takeTablet() }
   // A press on the tablet by mouse or finger leaves the keys with the picture.
   toolkit.byKeys.face.addEventListener('mousedown', event => event.preventDefault())
   const padWay = Vector3.Zero(), padEyes = {
@@ -1339,7 +1341,7 @@ export async function start(onFirstFrame: () => void) {
     accountState = state === 'connected' ? 'in' : state === 'denied' ? 'trouble' : state === 'disconnected' ? 'out' : 'busy'
     element('connection').hidden = state === 'connected'
     // In: the tablet is its own again. Turned away: its first screen is signing in, as for anybody who is not.
-    if (state === 'connected') { if (sidePanels.covered === 'account-panel') sidePanels.close() }
+    if (state === 'connected') { toAsk = false; if (sidePanels.covered === 'account-panel') sidePanels.close() }
     else if (state === 'denied') askWho()
     leave.disabled = !sharedMode
     if (state !== 'connected') {
@@ -1387,11 +1389,10 @@ export async function start(onFirstFrame: () => void) {
   wireAvatarWardrobe(wardrobe)
   toolkit.connectWardrobe(wardrobe)
   const dressingMirror = createHubWardrobeMirror(scene, wardrobe)
+  /** Somebody who is not in has yet to be asked who they are: the tablet was away. */
+  let toAsk = false
   // The tablet beside the picture is the one the headset holds. The bar at the top has what is outside the two and nothing else.
-  const pageLayout = new PageLayout({
-    storage,
-    tablet: out => { toolkit.showOnPage(out); galleryRoom.tuckBoard(!out); if (out && sidePanels.covered) toolkit.cover(sidePanels.covered === 'account-panel' ? 'account' : 'more') },
-  })
+  const pageLayout = new PageLayout({ storage, tablet: out => { toolkit.showOnPage(out); galleryRoom.tuckBoard(!out); coverTablet(); if (out && toAsk) askWho() } })
   function tabletOut() { return pageLayout.tabletOut }
   pageLayout.showTablet(storage()?.getItem('holodeck-tablet') !== 'away')
   wardrobe.open() // Load the saved palette, without opening a dialog or writing it back.
@@ -1516,7 +1517,7 @@ export async function start(onFirstFrame: () => void) {
     heading.textContent = active ? 'Cube World · Cubic Broadcasting Network' : current?.name ?? (sharedMode ? 'Private room' : 'Slime City')
   }, connection.sprintTransport())
   let xrAvailable = false
-  // The flat practice game: from the More menu in, and by its own button in the dock out.
+  // The flat practice game: from the tablet's list in, and by its own button on its panel out.
   element<HTMLButtonElement>('cube-practice').addEventListener('click', () => element<HTMLButtonElement>('cube-enter').click())
   // Stone and ice work for as long as the page's button is held.
   scene.onPointerObservable.add(info => {
@@ -1600,8 +1601,8 @@ export async function start(onFirstFrame: () => void) {
   endpoint.value ||= defaultEndpoint(storage(), __HOLODECK_ROOM_SERVICE__, location, __HOLODECK_PUBLIC_HOSTS__)
   room.value ||= rememberedRoom(storage()) ?? ''
   let chooserBearer = '', roomName = ''
-  /** Signing in is the tablet's first screen for anybody who is not in; a tablet that is away stays away. */
-  function askWho() { if (tabletOut() && !immersive) sidePanels.show('account-panel') }
+  /** Signing in is the tablet's first screen for anybody who is not in. One that is away stays away, and asks when it comes out. */
+  function askWho() { toAsk = !tabletOut() || immersive; if (!toAsk) sidePanels.show('account-panel') }
   element<HTMLButtonElement>('look-round').addEventListener('click', () => { sidePanels.close(); canvas.focus({ preventScroll: true }) })
   toolkit.connectAccount({
     view: () => ({
@@ -2730,7 +2731,8 @@ export async function start(onFirstFrame: () => void) {
     })
     xr.baseExperience.onStateChangedObservable.add((state) => {
       immersive = state === WebXRState.IN_XR
-      if (immersive) sidePanels.close()
+      coverTablet()
+      if (!immersive && toAsk) askWho()
       // Every session has corners and a rate of its own: ask again for the gallery's.
       headsetEdges = headsetPace = undefined
       if (immersive) galleryRoom.edgesAgain()

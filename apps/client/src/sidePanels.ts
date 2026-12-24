@@ -25,6 +25,7 @@ export function createSidePanels(hooks: SheetHooks) {
     // The list has only what there is just now.
     if (more.open) for (const button of buttons) button.hidden = find(button.dataset.panel!).hidden
   })
+  sheets.addEventListener('keydown', event => { if (event.key === 'Escape' && covered) { event.stopPropagation(); show(null) } })
   // Whatever else is on the list has a window of its own.
   more.addEventListener('click', event => { const button = (event.target as HTMLElement).closest('button'); if (button && !button.dataset.panel) show(null) })
   return {
