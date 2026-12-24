@@ -26,7 +26,7 @@ export const AVENUES: Readonly<Record<Avenue, { name: string; line: string; colo
  * the terrace where the board game is laid. `manhole` and `house` are ways in of their own,
  * and so is `rift`: the accident in the laboratory, with Zuzu's wasteland and all of his games
  * on its far side (packages/wasteland).
- * `edge`: a gate at the edge of the city, with open ground behind it (`outskirts.ts`).
+ * `edge`: a gate at the edge of the city, with open ground behind it (`outskirts.ts`, `pond.ts`).
  */
 export type Door =
   | { kind: 'game'; game: string }
@@ -66,6 +66,7 @@ export const PLACES: readonly TownPlace[] = [
   { id: 'infinite-gallery', name: 'Infinite Gallery', line: 'Screens all around, step in', avenue: 'east', color: '#ffdca3', door: { kind: 'room', room: 'infinite-gallery' }, at: [65.5, 12.1], yaw: S, width: 7.8 },
   { id: 'sliding-tile-gallery', name: 'Sliding Tile Gallery', line: 'Postcards that will not sit still', avenue: 'east', color: '#6fc3ff', door: { kind: 'game', game: 'sliding-tile-gallery' }, at: [87.8, 12.1], yaw: S, width: 6.4, art: channel('sliding-tile-gallery'), title: title('sliding-tile-gallery') },
   { id: 'zuzu-wasteland', name: 'Zuzu\'s Wasteland', line: 'There has been an accident at the lab', avenue: 'east', color: '#ff7a2b', door: { kind: 'rift' }, at: [LAB_RIFT.at[0], LAB_RIFT.at[2]], yaw: W, width: 3.4, art: 'zuzu-showdown-art/hall-card' },
+  { id: 'pond', name: 'What the Duck?!', line: 'Something has been left in the bath', avenue: 'east', color: '#ffd42e', door: { kind: 'edge' }, at: [113, -45], yaw: W, width: 9 },
 
   // South, down to the water.
   { id: 'slime-city', name: 'Slime City', line: 'Down the manhole. Mind the drip', avenue: 'south', color: '#d5ff22', door: { kind: 'manhole' }, at: [17.6, -58.4], yaw: W, width: 2.6, art: 'images/slime-city/slime-city-01-radioactive-gutter-desktop', title: 'slime-city/title/slime-city-title' },
