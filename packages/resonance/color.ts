@@ -38,7 +38,7 @@ export const WORLD_PALETTES = {
   theatre: { center: 33, pull: 0.58, saturation: 0.72, value: 1, shade: 0.28 },
 } as const satisfies Record<string, Palette>
 export type PaletteId = keyof typeof WORLD_PALETTES
-export const PALETTE_LABELS: Record<PaletteId, string> = {
+export const WORLD_PALETTE_LABELS: Record<PaletteId, string> = {
   rainbow: 'Rainbow', abyssal: 'Deep water', faerie: 'Enchanted wood', neon: 'Neon', theatre: 'Footlights',
 }
 

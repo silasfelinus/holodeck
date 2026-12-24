@@ -5,7 +5,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  FLOWER_TRIANGLES, PALETTE_LABELS, PITCHES, ResonanceEngine, SILENCE, SteadyColor, WORLD_PALETTES, WorldColor, colorGap, drawFlower, flowerMesh, hueOf, luminance,
+  FLOWER_TRIANGLES, WORLD_PALETTE_LABELS, PITCHES, ResonanceEngine, SILENCE, SteadyColor, WORLD_PALETTES, WorldColor, colorGap, drawFlower, flowerMesh, hueOf, luminance,
   mixColors, noteColor, noteShape, noteSize, restColor, songNotes, songOutline, strongest, worldHue, PITCH_HUES,
 } from '../packages/resonance/index.ts'
 import type { PaletteId, Resonance, Rgb } from '../packages/resonance/index.ts'
@@ -15,7 +15,7 @@ const palettes = Object.keys(WORLD_PALETTES) as PaletteId[]
 const twelve = Array.from({ length: PITCHES }, (_, pitch) => pitch)
 
 test('in every world the twelve notes look different, low or high, and stay in the chart\'s order', () => {
-  assert.deepEqual(Object.keys(PALETTE_LABELS), palettes)
+  assert.deepEqual(Object.keys(WORLD_PALETTE_LABELS), palettes)
   for (const id of palettes) {
     const palette = WORLD_PALETTES[id]
     for (const octave of [0.1, 0.5, 0.9]) for (const a of twelve) for (const b of twelve) if (a < b) {
