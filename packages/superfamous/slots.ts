@@ -3,7 +3,7 @@
 // Which power sits in which slot, and which hand uses a slot, are the two tables
 // here, so that a slot can be added or split without touching the city.
 
-export type Act = 'magic' | 'shout' | 'grip' | 'slow' | 'size' | 'claws' | 'cats'
+export type Act = 'magic' | 'shout' | 'grip' | 'slow' | 'size' | 'arms' | 'hole'
 export type Trigger = 'attack' | 'utility'
 export type Slot = 'mobility' | Trigger | 'big'
 export const SLOTS: Record<Slot, { name: string; hands: string; page: string }> = {
@@ -12,17 +12,17 @@ export const SLOTS: Record<Slot, { name: string; hands: string; page: string }> 
   utility: { name: 'Utility', hands: 'Left trigger', page: 'Keys 9 and 0' },
   big: { name: 'Big power', hands: 'Left wrist, or hold X', page: 'Keys -, = and \\, then B' },
 }
-export const SLOT_OF: Record<Act, Exclude<Slot, 'mobility'>> = { magic: 'attack', shout: 'attack', grip: 'utility', slow: 'utility', size: 'big', claws: 'big', cats: 'big' }
+export const SLOT_OF: Record<Act, Exclude<Slot, 'mobility'>> = { magic: 'attack', shout: 'attack', grip: 'utility', slow: 'utility', size: 'big', arms: 'big', hole: 'big' }
 /** Which trigger uses which slot. */
 export const TRIGGERS: Record<'left' | 'right', Trigger> = { left: 'utility', right: 'attack' }
-export const ACT_ORDER: readonly Act[] = ['magic', 'shout', 'grip', 'slow', 'size', 'claws', 'cats']
+export const ACT_ORDER: readonly Act[] = ['magic', 'shout', 'grip', 'slow', 'size', 'arms', 'hole']
 export const inSlot = (slot: Slot) => ACT_ORDER.filter(act => SLOT_OF[act] === slot)
 
 type Store = Pick<Storage, 'getItem' | 'setItem'>
 const KEY = 'holodeck.superfamous.loadout.v1'
 /** One power for each slot, remembered on the device. */
 export class Loadout {
-  readonly picks: Record<Exclude<Slot, 'mobility'>, Act> = { attack: 'magic', utility: 'grip', big: 'claws' }
+  readonly picks: Record<Exclude<Slot, 'mobility'>, Act> = { attack: 'magic', utility: 'grip', big: 'arms' }
   /** A page has one button: it uses whichever of the two was chosen last. */
   click: Trigger = 'attack'
   private readonly store: Store | undefined

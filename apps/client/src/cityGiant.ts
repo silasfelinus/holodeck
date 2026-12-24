@@ -113,7 +113,7 @@ export class GiantBody {
   }
   dispose() { this.texture.dispose() }
 }
-function stretchLimb(mesh: AbstractMesh, [x, y, z]: Vec3, to: Vec3, wide: number) {
+export function stretchLimb(mesh: AbstractMesh, [x, y, z]: Vec3, to: Vec3, wide: number) {
   const dx = to[0] - x, dy = to[1] - y, dz = to[2] - z, long = Math.hypot(dx, dy, dz) || 1e-3
   if (!mesh.isEnabled(false)) mesh.setEnabled(true)
   mesh.position.set(x, y, z); mesh.scaling.set(wide, long * 1.04, wide)

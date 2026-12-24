@@ -5,7 +5,7 @@ import type { Vec3 } from '../packages/superfamous/plan.ts'
 import { Solids } from '../packages/superfamous/solids.ts'
 import { Body } from '../packages/superfamous/moves.ts'
 import { paceOf } from '../packages/superfamous/giant.ts'
-import { BLINK, CATS, Clowder, GNAT, Herd, Press, Prowl, SIZE, Stretch, blinkBeside, blinkTo, dash, dashOf } from '../packages/superfamous/wild.ts'
+import { BLINK, GNAT, Press, Prowl, SIZE, Stretch, blinkBeside, blinkTo, dash, dashOf } from '../packages/superfamous/wild.ts'
 
 const plan = cityPlan(), solids = new Solids(plan.solids), dt = 1 / 72, still = { walk: [0, 0, 0] as Vec3, force: [0, 0, 0] as Vec3, ropes: [], look: [0, 0, 1] as Vec3, jump: false, drag: 0, most: 40 }
 
@@ -90,26 +90,3 @@ test('nine lives: whoever turns up can be reached in time, and whoever is left s
   assert.ok(idle.over && !idle.score)
 })
 
-test('cats: three at most, they come along, leap at drones, and hold off the rats when thrown in time', () => {
-  const cats = new Clowder(), eyes: Vec3 = [0, 1.65, 0]
-  for (let i = 0; i < 5; i++) cats.summon([i * 2 - 4, 0, 6], 0)
-  assert.equal(cats.cats.length, CATS.most)
-  for (let i = 0; i < 72 * 4; i++) cats.step(i * dt, dt, eyes, [], solids)
-  for (const cat of cats.cats) assert.ok(Math.hypot(cat.at[0], cat.at[2]) < 6.5 && cat.mood === 'sit')
-  let got = 0, high = 0
-  for (let i = 0; i < 72 * 4 && !got; i++) { got += cats.step(5 + i * dt, dt, eyes, [[6, 5.2, 4]], solids).length; high = Math.max(high, ...cats.cats.map(c => c.at[1])) }
-  assert.ok(got && high > 3)
-  const play = (throws: boolean) => {
-    const herd = new Herd([0, 0, -4], solids, 4), pack = new Clowder()
-    let last = -9
-    for (let i = 0; i < 72 * 120 && !herd.over && herd.score < 60; i++) {
-      const now = i * dt, near = [...herd.rats].sort((a, b) => Math.hypot(a.at[0], a.at[2] + 4) - Math.hypot(b.at[0], b.at[2] + 4))[0]
-      if (throws && near && now - last > 1.2 && pack.cats.length < 3) { pack.summon(near.at, now, CATS.herd); last = now }
-      for (const { prey } of pack.step(now, dt, [0, 1.65, -4], herd.rats.map(r => r.at), solids)) herd.catch(prey)
-      herd.step(dt)
-    }
-    return herd
-  }
-  const good = play(true), idle = play(false)
-  assert.ok(good.score >= 40, 'caught ' + good.score); assert.ok(idle.over && idle.score === 0)
-})

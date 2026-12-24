@@ -1,13 +1,11 @@
-// The last three powers (owner direction 2026-12-22): changing size, a beast's
-// blink and claws, and summoned cats, with the game that goes with each. Pure
-// numbers in metres and seconds.
+// Changing size and zipping about, with the game that goes with each, and the rats of
+// Cheese Heist (owner direction 2026-12-22). Pure numbers in metres and seconds.
 import { dice } from './plan.ts'
 import type { Vec3 } from './plan.ts'
 import type { Solids } from './solids.ts'
 import { overheadOf } from './moves.ts'
 
 const LIVES = 3
-const flat = (a: Vec3, b: Vec3) => Math.hypot(a[0] - b[0], a[2] - b[2])
 const gap = (a: Vec3, b: Vec3) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2])
 
 // --- size ------------------------------------------------------------------
@@ -92,7 +90,6 @@ export function blinkBeside(solids: Solids, from: Vec3, way: Vec3, lures: readon
 }
 export type Mark = { id: number; at: Vec3; fuse: number; long: number }
 export type ProwlEvent = { kind: 'appears'; mark: Mark } | { kind: 'caught'; at: Vec3 } | { kind: 'hit'; at: Vec3 } | { kind: 'over'; score: number }
-export const CLAW = { reach: 2.5, swipe: 1.5 }
 /** Nine Lives, of which you get three: they turn up all round, and you have to be there before they have aimed. */
 export class Prowl {
   score = 0
@@ -135,50 +132,10 @@ export class Prowl {
   }
 }
 
-// --- summoned cats -------------------------------------------------------------
-export type Cat = { id: number; at: Vec3; yaw: number; born: number; mood: 'follow' | 'chase' | 'leap' | 'sit'; hop: number; goal: Vec3 | null; until: number; coat: number }
+// --- rats, by clockwork ------------------------------------------------------
 export type Rat = { id: number; at: Vec3; way: number; caught: boolean }
-export const CATS = { most: 3, pace: 11, near: 0.9, herd: 7, ball: 0.55 }
-/** Up to three, each with a mind of its own: they chase what moves and otherwise come along. */
-export class Clowder {
-  readonly cats: Cat[] = []
-  private nextId = 1
-  /** One comes out of the yarn where it landed. `lasts` in seconds, for a game; none for a friend. */
-  summon(at: Vec3, now: number, lasts = Infinity): Cat {
-    const cat: Cat = { id: this.nextId++, at: [...at], yaw: 0, born: now, mood: 'sit', hop: 0, goal: null, until: now + lasts, coat: this.nextId % 3 }
-    this.cats.push(cat)
-    if (this.cats.length > CATS.most) this.cats.shift()
-    return cat
-  }
-  /** `prey` are things to chase; the answer says which were caught, by index. */
-  step(now: number, seconds: number, eyes: Vec3, prey: readonly Vec3[], solids: Solids): { cat: Cat; prey: number }[] {
-    const dt = Math.min(0.05, seconds), caught: { cat: Cat; prey: number }[] = [], taken = new Set<number>()
-    for (let i = this.cats.length - 1; i >= 0; i--) if (now > this.cats[i]!.until) this.cats.splice(i, 1)
-    this.cats.forEach((cat, n) => {
-      let best = -1, most = 16
-      prey.forEach((p, i) => { if (taken.has(i)) return; const far = flat(p, cat.at) + Math.max(0, p[1] - cat.at[1] - 5); if (far < most) { most = far; best = i } })
-      const target = best < 0 ? null : prey[best]!, side = [0, 1.2, -1.2][n % 3]!, goal: Vec3 = target ?? [eyes[0] + Math.sin(side + 0.6) * 2.6, 0, eyes[2] + Math.cos(side + 0.6) * 2.6], far = flat(goal, cat.at)
-      if (best >= 0) taken.add(best)
-      cat.goal = target
-      const run = target ? CATS.pace : far > 3 ? Math.min(CATS.pace, far * 1.2) : 0
-      cat.mood = target ? 'chase' : run ? 'follow' : 'sit'
-      const step = Math.min(far, run * dt)
-      if (step > 1e-4) {
-        const x = (goal[0] - cat.at[0]) / far, z = (goal[2] - cat.at[2]) / far, turn = Math.atan2(x, z) - cat.yaw
-        cat.yaw += Math.atan2(Math.sin(turn), Math.cos(turn)) * Math.min(1, dt * 12)
-        const to = solids.slide([cat.at[0], cat.at[1] + 1, cat.at[2]], [x * step, 0, z * step], 1, 0.5)
-        cat.at[0] = to[0]; cat.at[2] = to[2]
-      }
-      // Up at something that flies, and down again.
-      const ground = solids.under(cat.at[0], cat.at[2], cat.at[1] + 0.3), leap = target && flat(target, cat.at) < 2.5 ? Math.min(6.5, target[1] - 0.6) : ground
-      if (leap > cat.at[1] + 0.2) { cat.mood = 'leap'; cat.at[1] = Math.min(leap, cat.at[1] + 13 * dt); cat.hop = 0 } else { cat.hop += 9 * dt; cat.at[1] = Math.max(ground, cat.at[1] - cat.hop * dt) }
-      if (target && flat(target, cat.at) < CATS.near + 0.5 && Math.abs(target[1] - cat.at[1] - 0.6) < 1.6) caught.push({ cat, prey: best })
-    })
-    return caught
-  }
-}
 export type HerdEvent = { kind: 'stolen' } | { kind: 'over'; score: number }
-/** Cheese Heist: rats make for your feet from every side, and a cat lasts seven seconds. */
+/** Cheese Heist: somebody's clockwork rats make for your feet from every side, and a black hole lasts four seconds. */
 export class Herd {
   score = 0
   lives = LIVES

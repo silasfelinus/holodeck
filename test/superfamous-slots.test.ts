@@ -86,13 +86,13 @@ test('lily pads can be reached from one another, and standing still loses', () =
 })
 
 test('every power sits in one slot, a hand uses its own, and the choice is remembered', () => {
-  assert.deepEqual(inSlot('attack'), ['magic', 'shout']); assert.deepEqual(inSlot('utility'), ['grip', 'slow']); assert.deepEqual(inSlot('big'), ['size', 'claws', 'cats'])
+  assert.deepEqual(inSlot('attack'), ['magic', 'shout']); assert.deepEqual(inSlot('utility'), ['grip', 'slow']); assert.deepEqual(inSlot('big'), ['size', 'arms', 'hole'])
   assert.equal(new Set(ACT_ORDER).size, Object.keys(SLOT_OF).length)
   const kept = new Map<string, string>(), store = { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => { kept.set(k, v) } }
   const load = new Loadout(store)
   assert.deepEqual([load.of('right'), load.of('left'), load.of('page')], ['magic', 'grip', 'magic'])
-  load.choose('slow'); load.choose('cats'); load.choose('shout')
-  assert.deepEqual([load.of('right'), load.of('left'), load.of('page'), load.picks.big], ['shout', 'slow', 'shout', 'cats'])
+  load.choose('slow'); load.choose('hole'); load.choose('shout')
+  assert.deepEqual([load.of('right'), load.of('left'), load.of('page'), load.picks.big], ['shout', 'slow', 'shout', 'hole'])
   assert.deepEqual(new Loadout(store).picks, load.picks)
   kept.set([...kept.keys()][0]!, '{"broken')
   assert.equal(new Loadout(store).picks.attack, 'magic')

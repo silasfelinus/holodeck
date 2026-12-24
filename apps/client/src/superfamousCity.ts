@@ -23,6 +23,8 @@ import type { Block } from '../../../packages/superfamous/powers.ts'
 import type { Spell } from '../../../packages/superfamous/runes.ts'
 import { Body, Course, GAMES, units, JET, MOVES, MOVE_ORDER, RING, RUN, SWING, Scores, Streak, flyOn, shoot, thrust, yank } from '../../../packages/superfamous/moves.ts'
 import type { Game, Move, Push, Rope } from '../../../packages/superfamous/moves.ts'
+import { ARMS, Carry, Spares } from '../../../packages/superfamous/arms.ts'
+import { CitySpares } from './citySpares'
 import { bow, clear, perch, spring, LEAP, Steady } from '../../../packages/superfamous/leap.ts'
 import type { Perch } from '../../../packages/superfamous/leap.ts'
 import { FAME, Loadout, SLOTS, SLOT_OF, ACT_ORDER, inSlot } from '../../../packages/superfamous/slots.ts'
@@ -129,8 +131,14 @@ export class SuperfamousCity {
   /** One power for each slot. */
   readonly loadout: Loadout
   private picked: Move = 'jet'
-  /** What the grip does: a beast blinks, and everybody else moves the way they chose. */
-  private get move(): Move { return this.acts?.big === 'claws' ? 'blink' : this.picked }
+  /** What the grip does: spare arms leap, and everybody else moves the way they chose. */
+  private get move(): Move { return this.borne ? 'leap' : this.picked }
+  /** Whether four more arms are doing the walking. */
+  private get borne() { return this.acts?.big === 'arms' && this.size === 1 && !this.race }
+  private readonly carry = new Carry()
+  private readonly spares = new Spares()
+  private limbs?: CitySpares
+  private wasBorne = false
   private readonly ropes: Record<Holder, Rope | null> = { left: null, right: null, page: null }
   private readonly gripped = { left: false, right: false, page: false }
   private readonly from: Record<Holder, Vec3> = { left: [0, 0, 0], right: [0, 0, 0], page: [0, 0, 0] }
@@ -280,6 +288,7 @@ export class SuperfamousCity {
       thing: (name, parts, count) => this.thing(name, parts, count), spark: (at, way, tone, size, life, drag) => this.spark(at, way, tone, size, life, drag),
       say: (text, seconds) => this.say(text, seconds), haptic: (side, strength) => travel.haptic(side, strength),
       crash: (at, normal) => this.struck({ kind: 'wall', at, normal, size: 1.5 }, this.lastEyes ?? at),
+      quake: (at, much) => this.quake(at, much),
       tear: at => { for (const gate of this.plan.gates) if (gate.kind === 'paper' && !this.kit.opened.has(gate.id) && gate.solid.min.every((low, i) => at[i]! > low - 1.6 && at[i]! < gate.solid.max[i]! + 1.6)) this.openGate(gate) },
       places: this.places, famous: much => this.famous(much),
       shove: from => { const at = this.lastEyes, x = at ? at[0] - from[0] : 0, z = at ? at[2] - from[2] : 1, long = Math.hypot(x, z) || 1; if (this.size < 1.5) this.shove = { until: this.seconds + 0.25, x: x / long * 5, z: z / long * 5 } },
@@ -519,6 +528,7 @@ export class SuperfamousCity {
     const spots = this.thing('spot', [p('ring', [0, 0.02, 0], [1.1, 0.07, 0], '#b06cff', 'glow'), p('ring', [0, 0.05, 0], [0.6, 0.05, 0], '#ffffff', 'glow'), ...[-1, 1].map(s => p('cone', [s * 0.36, 0, 0.5], [0.26, 0.34, 0.12], '#b06cff', 'glow', { top: 0 }))], 3)
     // On the left wrist: how famous you are, and the big power that buys. And a body, for whoever outgrows theirs.
     this.meter = new FameMeter(this.scene, this.root, (name, parts, count) => this.thing(name, parts, count), inSlot('big') as PowerId[])
+    this.limbs = new CitySpares((name, parts, count) => this.thing(name, parts, count))
     this.giant = new GiantBody(this.scene, this.root, (name, parts, count) => this.thing(name, parts, count))
     for (const mesh of [...lines, ...hooks, ...hoops, ...spots]) mesh.setEnabled(false)
     this.moving = { train, taxis, ship, drones, balls, orbs, beams, lines, hooks, hoops, spots, iris, heart, wheel, wisps }
@@ -768,7 +778,8 @@ export class SuperfamousCity {
     if (gone) { /* on the way, and quicker than any legs */ } else if (free && this.move === 'soar' && (pulls.length || buttons.a || !this.body.grounded)) {
       const fists = fistWish(pulls, gentle), sticks = stickWish(stick, facing, stickSpeed * 4, buttons.a ? 1 : 0)
       this.soar(here, [fists[0] + sticks[0], fists[1] + sticks[1], fists[2] + sticks[2]], tall, seconds)
-    } else {
+    } else if (this.borne && !this.springing) this.bear(here, high, seconds, stickWish(stick, [look.x, 0, look.z], ARMS.pace * (gentle ? 0.6 : 1)), facing, jump)
+    else {
       const walk = stickWish(stick, [look.x, 0, look.z], run ? top : stickSpeed * 1.6), calm = gentle ? 0.55 : 1
       const jet = free && this.move === 'jet'
       this.travelTo(here, high, seconds, { walk, force: jet ? thrust(points) : [0, 0, 0], hover: this.moor(here, high, buttons.tablet, points.length > 0, jump) ?? this.hover(jet, points.length > 0, jump, 0), ...this.flying(), look: facing, jump, drag: this.move === 'jet' ? JET.drag : this.springing ? 0 : SWING.drag, most: this.springing ? 90 : (this.move === 'jet' ? JET.most : SWING.most) * calm })
@@ -779,6 +790,7 @@ export class SuperfamousCity {
     this.fists.length = 0; this.handsFull = !!buttons.tablet; this.wrist = this.finger = null
     for (const hand of hands) this.palm(hand, this.reached(hand.at, whence, here), hand.tip ? this.reached(hand.tip, whence, here) : null, here, look, here[1] - high)
     this.march(here, seconds, facing)
+    this.runSpares(here, seconds, facing)
   }
   private moored = false
   private unmoored = false
@@ -883,7 +895,7 @@ export class SuperfamousCity {
   private springs(here: Vec3, tall: number) {
     if (this.move !== 'leap' || this.size !== 1) { this.springing = this.next = null; if (this.move !== 'blink') this.clinging = -9; return }
     const hanging = this.seconds < this.clinging
-    if (!this.next || (!this.body.grounded && !hanging)) return
+    if (!this.next || (!this.body.grounded && !hanging && !this.borne)) return
     const { at, wall, over } = this.next, { speed, seconds } = spring(here, at, over)
     this.next = null; this.clinging = -9
     this.body.speed = speed; this.body.grounded = false; this.springing = { wall, at, until: this.seconds + seconds * 1.4 }
@@ -918,7 +930,6 @@ export class SuperfamousCity {
     this.bigTurned(now === 'on')
     if (now === 'off') { this.say('Yourself again.', 2); return }
     this.audio.fanfare()
-    if (big === 'claws') this.audio.growl()
     // It shows what it does at once: up they go, and their hands take it from there.
     if (big === 'size') this.spurt = { from: this.seconds, next: 0 }
     if (this.meter) this.meter.known = true
@@ -972,6 +983,28 @@ export class SuperfamousCity {
   private reelIn(here: Vec3) { for (const side of ['left', 'right', 'page'] as const) { const rope = this.ropes[side]; if (rope) this.reel(side, rope, here) } }
   private exhaust(at: Vec3, way: Vec3) {
     for (let i = 0; i < 2; i++) this.spark([at[0] + way[0] * 0.35, at[1] + way[1] * 0.35, at[2] + way[2] * 0.35], [way[0] * 16 + (Math.random() - 0.5) * 2.4, way[1] * 16 + (Math.random() - 0.5) * 2.4, way[2] * 16 + (Math.random() - 0.5) * 2.4], [1, 0.45 + Math.random() * 0.35, 0.16], 0.2, 0.34)
+  }
+  /** One step of a body carried by its spare arms: over things, up walls and out of a fall. */
+  private bear(here: Vec3, tall: number, seconds: number, walk: Vec3, look: Vec3, push: boolean) {
+    const shoved = this.seconds < this.shove.until
+    this.clinging = -9
+    if (push) { this.audio.boing(); this.travel.haptic('left', 0.7); this.travel.haptic('right', 0.7) }
+    const to = this.carry.step(this.solids, here, tall, seconds, shoved ? [this.shove.x, 0, this.shove.z] : walk, look, push)
+    this.body.speed = [...this.carry.speed]; this.body.grounded = false
+    here[0] = to[0]; here[1] = to[1]; here[2] = to[2]
+  }
+  /** Where the four hands are. They come and go with the power. */
+  private runSpares(here: Vec3, seconds: number, look: Vec3) {
+    const { borne } = this
+    if (borne !== this.wasBorne) { this.wasBorne = borne; if (borne) { this.carry.begin(this.body.speed); this.spares.begin(); this.audio.stick() } else { this.limbs?.hide(); this.clinging = -9 } }
+    if (this.limbs) this.acts.prize(this.limbs)
+    if (!borne) return
+    // After a leap they take over from where it left off.
+    if (this.springing) this.carry.begin(this.body.speed)
+    const yaw = Math.atan2(look[0], look[2]), hard = Math.min(1, Math.hypot(...this.carry.speed) / 6), took = this.spares.step(this.solids, seconds, here, yaw, this.carry.speed, this.carry.wall)
+    for (const at of took) { this.audio.slap(hard); if (hard > 0.3) { this.travel.haptic('left', 0.12); this.travel.haptic('right', 0.12) } for (let i = 0; i < 5; i++) this.spark([...at], [(Math.random() - 0.5) * 2.4, Math.random() * 1.6, (Math.random() - 0.5) * 2.4], [0.6, 0.5, 0.45], 0.09, 0.5, 2) }
+    this.canvas.dataset.superfamousHolds = String(Number(this.canvas.dataset.superfamousHolds ?? 0) + took.length)
+    this.limbs?.show(this.spares, here, yaw, this.acts.grabs())
   }
   /** One step of a body with weight. Writes the new place into `here`. */
   private travelTo(here: Vec3, tall: number, seconds: number, push: Push) {
@@ -1055,12 +1088,14 @@ export class SuperfamousCity {
       if (free) this.aim('page', keys.line, here, [here[0] + look.z * 0.2, here[1] - 0.4, here[2] - look.x * 0.2], facing, 1.65)
       if (burn) this.exhaust([here[0], here[1] - 1.2, here[2]], [0, -1, 0])
       this.audio.jet(burn ? 2 : 0)
-      if (!this.dashed(here)) this.travelTo(here, high, dt, { walk: [flat[0] * pace, 0, flat[2] * pace], force: burn ? [flat[0] * 11, 16, flat[2] * 11] : [0, 0, 0], hover: this.hover(jet, burn, false, keys.down ? -1 : 0), ...this.flying(), look: facing, jump: jump && !jet, drag: jet ? JET.drag : this.springing ? 0 : SWING.drag, most: this.springing ? 90 : jet ? JET.most : SWING.most })
+      if (this.borne && !this.springing) { this.dashing = null; this.bear(here, high, dt, [flat[0] * ARMS.pace, 0, flat[2] * ARMS.pace], facing, jump) }
+      else if (!this.dashed(here)) this.travelTo(here, high, dt, { walk: [flat[0] * pace, 0, flat[2] * pace], force: burn ? [flat[0] * 11, 16, flat[2] * 11] : [0, 0, 0], hover: this.hover(jet, burn, false, keys.down ? -1 : 0), ...this.flying(), look: facing, jump: jump && !jet, drag: jet ? JET.drag : this.springing ? 0 : SWING.drag, most: this.springing ? 90 : jet ? JET.most : SWING.most })
     }
     this.stood = [...here]
     position.set(...this.out(here))
     this.pageFists(here, facing, going)
     this.march(here, dt, facing)
+    this.runSpares(here, dt, facing)
     const reach = this.size, aim = this.acts.on('page') === 'magic' ? null : this.pageAim()
     if (aim) this.acts.hand('page', this.pageDown, [here[0] + aim.way[0] * 0.6 * reach, here[1] - 0.12 * reach + aim.way[1] * 0.6 * reach, here[2] + aim.way[2] * 0.6 * reach], aim.way, here, facing, this.world, dt)
   }
@@ -1640,7 +1675,7 @@ export class SuperfamousCity {
       const loose = this.acts.grip.away('taxi', i), { at, yaw } = taxiAt(i, t)
       const there = (loose?.gone ?? null) === null
       if (taxi.isEnabled(false) !== there) taxi.setEnabled(there)
-      if (loose) { taxi.position.set(loose.at[0], loose.at[1] - 0.7, loose.at[2]); taxi.rotation.set(loose.spin * 0.7, yaw + loose.spin, 0) } else { const up = this.quakes.length ? this.hop(at[0], at[2]) : 0; taxi.position.set(at[0], at[1] + up, at[2]); taxi.rotation.set(up * 0.12, yaw, up * (i % 2 ? 0.09 : -0.09)) }
+      if (loose) { taxi.position.set(loose.at[0], loose.at[1] - 0.7, loose.at[2]); taxi.rotation.set(loose.spin * 0.7, yaw + loose.spin, 0); taxi.scaling.setAll(loose.shrink ?? 1) } else { if (taxi.scaling.x !== 1) taxi.scaling.setAll(1); const up = this.quakes.length ? this.hop(at[0], at[2]) : 0; taxi.position.set(at[0], at[1] + up, at[2]); taxi.rotation.set(up * 0.12, yaw, up * (i % 2 ? 0.09 : -0.09)) }
     })
     // The Eye never blinks, and looks at whoever is here; the heart goes twice and waits.
     const watched = this.lastEyes ?? [0, 2, 0], ex = watched[0] - EYE.at[0], ey = watched[1] - EYE.at[1], ez = watched[2] - EYE.at[2]
@@ -1656,7 +1691,8 @@ export class SuperfamousCity {
       const drone = this.field.drones[i]!, loose = this.acts.grip.away('drone', i), up = loose ? loose.gone === null : t >= drone.downUntil
       if (mesh.isEnabled(false) !== up) mesh.setEnabled(up)
       if (!up) return
-      if (loose) { mesh.position.set(...loose.at); mesh.rotation.x = loose.spin * 2; return }
+      if (loose) { mesh.position.set(...loose.at); mesh.rotation.x = loose.spin * 2; mesh.scaling.setAll(loose.shrink ?? 1); return }
+      if (mesh.scaling.x !== 1) mesh.scaling.setAll(1)
       mesh.position.set(...drone.at); mesh.rotation.x = 0
       const dx = here[0] - drone.at[0], dz = here[2] - drone.at[2]
       mesh.rotation.y = Math.atan2(dx, dz)
@@ -1849,7 +1885,7 @@ export class SuperfamousCity {
 }
 
 /** The games on the deck, in the order they are shown. */
-const PLAYED: readonly (readonly [Game, string])[] = [['rush', '#ffd23f'], ['rings', '#ff9a3b'], ['swing', '#5fe0e6'], ['duel', '#ff7a2b'], ['returns', '#b8ff6a'], ['pluck', '#7ab8ff'], ['glass', '#ff4f9a'], ['press', '#ffd23f'], ['prowl', '#b06cff'], ['herd', '#ff9fd0'], ['pads', '#7dff9a'], ['graves', '#8fc47c'], ['lab', '#a4ff4a'], ['zoo', '#4fd0c0']]
+const PLAYED: readonly (readonly [Game, string])[] = [['rush', '#ffd23f'], ['rings', '#ff9a3b'], ['swing', '#5fe0e6'], ['duel', '#ff7a2b'], ['returns', '#b8ff6a'], ['pluck', '#7ab8ff'], ['glass', '#ff4f9a'], ['press', '#ffd23f'], ['prowl', '#b06cff'], ['herd', '#ff9fd0'], ['pads', '#7dff9a'], ['climb', '#8fe04a'], ['graves', '#8fc47c'], ['lab', '#a4ff4a'], ['zoo', '#4fd0c0']]
 /** The board on the terrace: its picture, and its buttons as left edge, width and what they do. The last is for admins. */
 const BOARD = { width: 768, height: 540, buttons: [[28, 226, 'corners'], [271, 226, 'again'], [514, 226, 'powers']] as const }
 const tint = (color: string): Vec3 => { const n = parseInt(color.slice(1), 16); return [(n >> 16 & 255) / 255, (n >> 8 & 255) / 255, (n & 255) / 255] }

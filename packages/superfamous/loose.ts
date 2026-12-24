@@ -6,7 +6,7 @@ import type { Solids } from './solids.ts'
 
 export const GRIP = { reach: 60, spread: 0.985, near: 5, pull: 7, push: 9, throw: 24, weight: 7, away: 7, big: 1.1 }
 /** `kind` and `index` say what it is; the client knows where the rest of them are. */
-export type Loose = { kind: string; index: number; at: Vec3; way: Vec3; held: boolean; gone: number | null; spin: number }
+export type Loose = { kind: string; index: number; at: Vec3; way: Vec3; held: boolean; gone: number | null; spin: number; /** Drawn this much of its size, on its way down a hole. */ shrink?: number }
 export type Candidate = { kind: string; index: number; at: Vec3; size: number }
 export type LooseEvent = { kind: 'broke'; what: Loose; at: Vec3; normal: Vec3 } | { kind: 'hit'; what: Loose; other: Candidate; at: Vec3 }
 

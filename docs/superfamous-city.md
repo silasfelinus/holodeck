@@ -131,12 +131,18 @@ controller (keys minus, equals and backslash choose, B uses it), for 35 seconds,
 | | In the headset | On the page | Its game |
 | --- | --- | --- | --- |
 | Change size | You shoot up to seven metres at once. Hold both triggers, pull the hands apart or push them together: from 29 cm to 12 m | Hold the button, with Shift to shrink | **Bad Press**: swat camera drones from round a giant's head |
-| Beast mode | Hold a trigger and slash; the grip zips | Click to slash, F to zip | |
-| Call the cats | Hold a trigger, throw the yarn; up to three come, chase drones and like to be stroked | Click | **Cheese Heist**: send cats after rats |
+| Spare arms | Four more arms carry you over cabs. Walk into a wall to go up it, pull the stick back to come down, A pushes off, the grip leaps. The trigger grabs a cab, a drone or a foe and throws it, and punches when there is nothing to grab | W and S into a wall, Space pushes off, F leaps, hold the button on a cab and let go to throw it, click to punch | **Social Climber**: gold on the walls, higher all the time |
+| Black hole | Hold the trigger and it grows in the hand; throw it. It drags in cabs, drones, foes and litter, and after five seconds brings them all up again. Two that come near each other are one | Hold the button, let go to throw | **Cheese Heist**: keep clockwork rats off your cheese |
 
 A big power is charged by **fame**: drones popped, foes beaten, ads hit, rings, long swings,
 leaps, glowing balls and finished games, and slowly by itself. It has to be full to start.
 A game lends the powers it needs and leaves the charge alone.
+
+**Spare arms and the black hole** came in the place of beast mode and the cats (owner direction 2026-12-24: "beast mode
+is boring and needs to be replaced", "The cat summoning power is silly but we need something else"). The arms are `arms.ts`: `Carry` moves the body,
+`Spares` keeps the four hands on whatever they can reach, two at a time, and whoever falls from high up is caught. The view never tilts on a
+wall. A hole is `hole.ts`, and what may go into it is chosen in `cityActs.ts`: never an animal, never a passer-by. Nine Lives went to the zip and Cheese Heist to the
+hole, with the scores they had.
 
 **The button on the left wrist** shows it (owner direction 2026-12-24: "I still have no idea why my left
 arm pulses but it looks like it should be interactive but isn't"): the big power's own picture, a ring that
@@ -165,7 +171,7 @@ Which power is in which slot, and which hand uses a slot, are the two tables in
 `packages/superfamous/slots.ts`: a slot is added or split there.
 
 **A tap of X on the left controller** (P on the page) opens the deck: every slot, the
-fourteen games with their best scores, the tablet, and for a signed-in Kind Robots
+fifteen games with their best scores, the tablet, and for a signed-in Kind Robots
 admin **All powers**, which switches the hidden one on without marking it found and
 keeps the big power charged (on to begin with, while powers are being tested). X also calls off a game, except in a fight, which waits while
 you choose another power. B or Y brings the
@@ -189,7 +195,7 @@ starts one too, and puts you at its gate.
 
 Three lives, waves that grow, and one life back after each. Every power works on
 them: fire, a stone raised under them, ice (frozen ones break easily), a shout,
-telekinesis on them or a taxi into them, claws, a giant's fists and feet, cats, and
+telekinesis on them or a taxi into them, spare arms, a giant's fists and feet, a black hole, a zip, and
 running through or leaping onto them. They bite, throw bones, slime and small stars,
 and shoot at whoever sits on a roof.
 
@@ -230,12 +236,12 @@ switches that off, and its **Start over** hides everything again (it asks twice)
   `places.ts` and `fight.ts` (the three places, apart from `plan.ts` so that the
   Blender set still fits it, and the rules of their fights), `outskirts.ts` and `pond.ts` (the farm,
   the wood and the duck's bath, apart from it too),
-  `loose.ts` and `shout.ts` (the acts and their games), `giant.ts` and `touch.ts` (a giant's eyes and feet, the wrist button), `wild.ts` (size, blink, claws
-  and cats), `leap.ts` (frogs), `slots.ts` (what a hero carries), `billboards.ts`, `hunt.ts`, `set.ts` (reads the Blender
+  `loose.ts` and `shout.ts` (the acts and their games), `giant.ts` and `touch.ts` (a giant's eyes and feet, the wrist button), `arms.ts` (spare arms and Social Climber), `hole.ts` (black holes), `wild.ts` (size, the zip and the
+  rats), `leap.ts` (frogs), `slots.ts` (what a hero carries), `billboards.ts`, `hunt.ts`, `set.ts` (reads the Blender
   set), `turf.ts`, `lots.ts`, `civic.ts` and `brands.ts` (whose street it is, and what is
   written on it).
 - `apps/client/src/superfamousCity.ts` draws it, `cityActs.ts` the acts and their
-  games, `cityGiant.ts` a giant's body, `cityMeter.ts` the wrist button, `rushHour.ts` the running street
+  games, `cityGiant.ts` a giant's body, `cityMeter.ts` the wrist button, `citySpares.ts` the spare arms, `cityHoles.ts` the black holes, `rushHour.ts` the running street
   and `cityDeck.ts` the panels; `streetArt.ts` paints signs, ads
   and shop windows on canvases, `cityArt.ts` ground and sky; `streetShaders.ts` and
   `cityShaders.ts` have its unlit materials, `cityMovers.ts` its train, cabs and eyes.
@@ -256,7 +262,7 @@ terrace. `test/superfamous-moves.test.ts` flies the jetpack, swings the length o
 avenue without touching the street or entering a wall, checks that every ring
 hangs free, and has a simple runner finish 1,500 m of six different Rush Hours
 that a visitor standing still cannot. `test/superfamous-acts.test.ts`,
-`test/superfamous-wild.test.ts` and `test/superfamous-slots.test.ts` play the rules of the other games.
+`test/superfamous-wild.test.ts`, `test/superfamous-spares.test.ts`, `test/superfamous-giant.test.ts` and `test/superfamous-slots.test.ts` play the rules of the other games.
 `test/superfamous-fights.test.ts` checks that nothing of the three places stands in the city's blocks, that
 everybody who comes can reach the visitor, and that one who fights clears waves.
 `test/superfamous-outskirts.test.ts` walks in by all three gates and checks that the wall kept for each way in is
