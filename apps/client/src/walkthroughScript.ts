@@ -61,15 +61,15 @@ export const WALK_STEPS: readonly WalkStep[] = [
   },
   {
     id: 'dress-serendipity', part: 'room', title: 'Dress Serendipity',
-    text: 'On the tablet open Looks, then My avatar, and press Who until it reads Serendipity. Press Next preset, then Save her look. The dressing mirror shows it; her figure in the hall keeps its own outfit for now.',
-    ask: 'Does the mirror show the look you saved?',
-    problems: ['No Who button', 'Save her look failed', 'The mirror did not change'],
+    text: 'On the tablet open Looks, then My avatar, and press Who until it reads Serendipity. Press Next preset, then Save her look. Her hair and outfit in the hall should take the new colors.',
+    ask: 'Did her colors change to the look you saved?',
+    problems: ['No Who button', 'Save her look failed', 'Her colors did not change'],
     go: { label: 'Open her wardrobe', open: 'avatar-wardrobe', subject: 'serendipity' },
     built: 'Kind Robots #7706; Holodeck #230',
   },
   {
     id: 'dress-sabrina', part: 'room', title: 'Dress Sabrina',
-    text: 'In My avatar press Who until it reads Sabrina. Press Next preset or change a color, then Save her look. The dressing mirror should change, and Serendipity should keep her own look.',
+    text: 'In My avatar press Who until it reads Sabrina. Press Next preset or change a color, then Save her look. Her hair and outfit should change color, and Serendipity should keep her own look.',
     ask: 'Did Sabrina change and Serendipity stay as she was?',
     problems: ['Sabrina is not offered', 'Save her look failed', 'The wrong sister changed'],
     go: { label: 'Open her wardrobe', open: 'avatar-wardrobe', subject: 'sabrina' },
@@ -77,7 +77,7 @@ export const WALK_STEPS: readonly WalkStep[] = [
   },
   {
     id: 'looks-persist', part: 'room', title: 'Saved looks survive a reload',
-    text: 'Leave VR, reload the Holodeck page and come back in. In My avatar both sisters should still have the looks you saved. This walkthrough reopens at the first step you have not answered.',
+    text: 'Leave VR, reload the Holodeck page and come back in. Both sisters should still wear the colors you saved. This walkthrough reopens at the first step you have not answered.',
     ask: 'Were both saved looks still there?',
     problems: ['Back to the default looks', 'Only one sister kept hers', 'Could not get back in'],
     go: { label: 'Go to the sisters', spot: 'sisters' },

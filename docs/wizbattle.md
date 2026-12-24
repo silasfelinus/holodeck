@@ -27,7 +27,7 @@ starts every match equal.
 | Move, look | WASD, mouse (or arrow keys, or drag) | walking stick, your head; other stick turns 45° |
 | Shoot | click or F | trigger, from whichever hand pulled it |
 | Jump, dash | Space, Shift | A, either grip |
-| Plant mines and turrets | E, Q or right button | X |
+| Plant whatever you have grown | E, Q or right button | X, on the left controller |
 | Another weapon | wheel, R, 1 to 7 | click the turning stick |
 | Watch somebody else, once out | click, Space or R; the mouse turns the picture | through the glass |
 | Choose a mutation | 1, 2, 3 or click | point and pull |
@@ -72,6 +72,33 @@ headset (2026-12-24): sizes that change, bigger shots, bouncing, more effects.
 - Worth trying together: Rubber Riot and Snowballer (Wrecking Ball), Big Glob and
   Multiball (Ball Pit), Gigantigoo and Belly Flop (Kaiju Landing), Gigantigoo and
   Shrink Spit (Fee Fi Fo), Plughole and Cinder Gland (Volcano).
+
+## Planting
+
+One button plants everything (`Match.deploy`): cubes, turrets, traps and mines.
+Somebody with several plants whichever has been ready longest, `Match.plants` says
+which that is, and holding the button puts them all down one after another.
+
+Silas had mines in his headset and could not find the button (2026-12-24), so it is
+now said three times. Whoever grows their first of a kind is told PRESS X, or E on
+the page, and again as the next round begins. A label with the button and what it
+plants hangs over the left hand until they have planted one. And the panel over the
+hand names the button beside everything that has one. The first dash, double jump
+and second weapon are explained the same way, and the button with nothing behind it
+says so.
+
+- **Gelatinous Cube:** slides after the nearest opponent at 2.5 m/s (they run 8.6),
+  about a metre high, and goes off when touched or shot, or after 24 seconds. Two
+  out at once, one more for each rank. It never hurts its owner, whose own shots go
+  through it until somebody is close enough to it. With Rubber Riot it goes off into
+  ten superballs (Bouncy Castle).
+- **Mouth Trap:** pointed at a wall within 3 m it goes on that wall and bites
+  whoever crosses the thread it stretches over the lane; otherwise it lies on the
+  floor ahead and throws people into the air. A ring shows where it will go. It
+  bites again after 3 seconds, can be jumped over, and dies to three shots. Two out
+  at once, up to four. With a Cinder Gland it breathes fire (Dragon Breath).
+- Bots keep away from cubes and shoot them; the worse they are, the later they see
+  them. They do not see traps.
 
 ## Among people
 
@@ -123,7 +150,7 @@ up. Four matches fit in a room, eight on the machine.
 
 - `packages/wizbattle` is the game and knows nothing of pictures: a seeded match
   of 60 steps a second whose whole state is plain JSON (`match.ts`), the maze from
-  a page of grid paper (`arena.ts`), 43 mutations, seven weapons and 18 combos as
+  a page of grid paper (`arena.ts`), 45 mutations, seven weapons and 20 combos as
   data (`mutations.ts`), and bots that only act on what they could have seen or
   heard (`bots.ts`). The same seed and inputs give the same match, a saved one
   carries on where it stopped, and people's input is checked before it is used.
