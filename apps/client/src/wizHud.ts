@@ -82,8 +82,9 @@ const FIT: Button = { id: 'fit', x: 1020, y: 44, w: 190, h: 84 }
 /** The console's buttons, for whoever draws them and whoever points at them. `rows` is how many open matches the hall shows. */
 export function consoleButtons(page: ConsolePage, rows = 0): Button[] {
   if (page === 'fit') return [
-    ...TURNS.map((_, i) => ({ id: 'turn-' + i, x: 420 + i * 161, y: 200, w: 148, h: 78 })), ...EDGES.map((_, i) => ({ id: 'edges-' + i, x: 420 + i * 268, y: 300, w: 250, h: 78 })),
-    ...['calm', 'seated'].flatMap((id, n) => [0, 1].map(i => ({ id: id + '-' + i, x: 420 + i * 402, y: 400 + n * 100, w: 384, h: 78 }))), ...[0, 1].map(i => ({ id: 'wrist-' + i, x: 420 + i * 402, y: 600, w: 384, h: 78 })), { id: 'done', x: 60, y: 722, w: 1160, h: 100 },
+    ...SIGHTS.map((_, i) => ({ id: 'sight-' + i, x: 420 + i * 402, y: 186, w: 384, h: 72 })),
+    ...TURNS.map((_, i) => ({ id: 'turn-' + i, x: 420 + i * 161, y: 274, w: 148, h: 72 })), ...EDGES.map((_, i) => ({ id: 'edges-' + i, x: 420 + i * 268, y: 362, w: 250, h: 72 })),
+    ...['calm', 'seated', 'wrist'].flatMap((id, n) => [0, 1].map(i => ({ id: id + '-' + i, x: 420 + i * 402, y: 450 + n * 88, w: 384, h: 72 }))), { id: 'done', x: 60, y: 724, w: 1160, h: 98 },
   ]
   return [...pageButtons(page, rows), FIT]
 }
@@ -155,7 +156,7 @@ export function paintLobby(c: Ctx, table: TableView, refusal: WizRefusal | null,
   const host = table.host === table.you, me = table.people.find(p => p.id === table.you), boss = table.people.find(p => p.id === table.host)?.name ?? 'Nobody', setup = { ...table.setup, coat: me?.coat ?? 0 }
   frame(c, host ? 'YOUR MATCH' : boss.toUpperCase(), host ? 'Everybody in the room can see it and join.' : 'This one is theirs. You choose who you are.', pointed, keys ? 'SETTINGS' : 'COMFORT')
   c.textAlign = 'left'; c.fillStyle = PAPER; c.font = `800 33px ${PLAIN}`
-  for (const [label, y] of [['Rounds to win', 211], ['Bots', 271], ['They are', 331], ['Slowest choice', 391], ['Open to', 451], ['You are', 511], [keys ? 'You see it in' : 'On a screen', 571]] as const) c.fillText(label, 66, y)
+  for (const [label, y] of [['Rounds to win', 211], ['Bots', 271], ['They are', 331], ['Slowest choice', 391], ['Open to', 451], ['You are', 511], ['You see it in', 571]] as const) c.fillText(label, 66, y)
   for (const b of pageButtons('lobby', 0)) {
     const [kind, value] = b.id.split('-'), hot = pointed === b.id && (host || kind === 'coat' || kind === 'out' || kind === 'view'), on = chosen(b.id, setup)
     if (kind === 'view') { button(c, b, SEEN[value as View], value === view, hot); continue }
@@ -173,7 +174,7 @@ export function paintLobby(c: Ctx, table: TableView, refusal: WizRefusal | null,
 export function paintSetup(c: Ctx, setup: Setup, view: View, pointed: string | null, keys: boolean, enter = keys) {
   frame(c, 'WIZBATTLE', 'Death is just your next mutation.', pointed, keys ? 'SETTINGS' : 'COMFORT')
   c.textAlign = 'left'; c.fillStyle = PAPER; c.font = `800 36px ${PLAIN}`
-  for (const [label, y] of [['Rounds to win', 235], ['Opponents', 327], ['They are', 419], ['You are', 511], [keys ? 'You see it in' : 'On a screen', 603]] as const) c.fillText(label, 66, y)
+  for (const [label, y] of [['Rounds to win', 235], ['Opponents', 327], ['They are', 419], ['You are', 511], ['You see it in', 603]] as const) c.fillText(label, 66, y)
   for (const b of pageButtons('setup', 0)) {
     const [kind, value] = b.id.split('-')
     if (kind === 'coat') { paintCoat(c, b, Number(value), pointed === b.id, chosen(b.id, setup)); continue }
@@ -299,10 +300,10 @@ export function paintWrist(c: Ctx, s: Status, open: boolean) {
 export function paintFit(c: Ctx, o: WizOptions, pointed: string | null) {
   frame(c, 'COMFORT', 'Kept on this device. The rules stay the same.', pointed, '')
   c.textAlign = 'left'; c.fillStyle = PAPER; c.font = `800 33px ${PLAIN}`
-  for (const [label, y] of [['Turning', 239], ['Dark edges', 339], ['Motion', 439], ['You are', 539], ['Wrist display', 639]] as const) c.fillText(label, 66, y)
+  for (const [label, y] of [['You see it in', 223], ['Turning', 311], ['Dark edges', 399], ['Motion', 487], ['You are', 575], ['Wrist display', 663]] as const) c.fillText(label, 66, y)
   for (const b of consoleButtons('fit')) {
     const [kind, n] = b.id.split('-'), i = Number(n), turn = TURNS[i]!
-    const [label, on] = kind === 'turn' ? [typeof turn === 'number' ? turn + '\u00b0' : turn === 'slow' ? 'SMOOTH' : 'FASTER', o.turn === turn] : kind === 'edges' ? [['OFF', 'A LITTLE', 'A LOT'][i]!, o.edges === EDGES[i]] : kind === 'calm' ? [['ALL OF IT', 'LESS'][i]!, o.calm === (i === 1)] : kind === 'seated' ? [['STANDING', 'SITTING'][i]!, o.seated === (i === 1)] : kind === 'wrist' ? [['REGULAR', 'LARGE'][i]!, (o.wrist === 'large') === (i === 1)] : ['DONE', false]
+    const [label, on] = kind === 'sight' ? [['FIRST PERSON', 'THIRD, ON A TABLE'][i]!, o.view === SIGHTS[i]] : kind === 'turn' ? [typeof turn === 'number' ? turn + '\u00b0' : turn === 'slow' ? 'SMOOTH' : 'FASTER', o.turn === turn] : kind === 'edges' ? [['OFF', 'A LITTLE', 'A LOT'][i]!, o.edges === EDGES[i]] : kind === 'calm' ? [['ALL OF IT', 'LESS'][i]!, o.calm === (i === 1)] : kind === 'seated' ? [['STANDING', 'SITTING'][i]!, o.seated === (i === 1)] : kind === 'wrist' ? [['REGULAR', 'LARGE'][i]!, (o.wrist === 'large') === (i === 1)] : ['DONE', false]
     button(c, b, label, on, pointed === b.id, kind === 'done' ? HOT : undefined)
   }
 }
