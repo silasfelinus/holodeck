@@ -45,7 +45,8 @@ export type TabletPage = 'powers' | 'places' | 'items' | 'messages' | 'guestbook
 // The Holodeck Media library on the tablet: the same libraries as the desktop
 // browser, as pictures (libraryTablet.ts). These are the presses beside them.
 export type LibraryTabletAction = 'lib-up' | TransportAction | 'lib-mature' | 'lib-pin' | `lib-pin-key-${MaturePinKey}` |
-  'lib-stop' | 'lib-model-place' | 'lib-model-remove' | 'lib-model-clip' | 'lib-model-back' | LibraryBookAction
+  'lib-stop' | LibraryMusicAction | 'lib-model-place' | 'lib-model-remove' | 'lib-model-clip' | 'lib-model-back' | LibraryBookAction
+export type LibraryMusicAction = 'lib-shuffle' | 'lib-repeat' | 'lib-favorite' | 'lib-queue' | 'lib-quieter' | 'lib-louder'
 export type LibraryBookAction = 'lib-book-back' | 'lib-book-chapters' | 'lib-book-chapter-previous' | 'lib-book-chapter-next' | 'lib-book-speed'
 export type LibraryRow = { label: string; detail: string; kind: 'folder' | 'image' | 'video' | 'audio' | 'model' | 'comic' | 'book'; picture?: string }
 /** A 3D model chosen on the tablet: its picture, facts, and whether it stands in front of you now. */
@@ -65,7 +66,7 @@ export type LibraryTabletControls = { tabletSnapshot(): LibraryTabletState; tabl
   /** The tiles of the view that is open, and their pictures. */
   tiles(): TileSource; readonly pictures: TileArt }
 export function isLibraryTabletAction(action: unknown): action is LibraryTabletAction {
-  return typeof action === 'string' && /^lib-(up|stop|previous|toggle|next|mature|pin|pin-key-(cancel|submit|clear|[0-9])|model-(?:place|remove|clip|back)|book-(?:back|chapters|chapter-previous|chapter-next|speed))$/.test(action)
+  return typeof action === 'string' && /^lib-(up|stop|shuffle|repeat|favorite|queue|quieter|louder|previous|toggle|next|mature|pin|pin-key-(cancel|submit|clear|[0-9])|model-(?:place|remove|clip|back)|book-(?:back|chapters|chapter-previous|chapter-next|speed))$/.test(action)
 }
 // The tablet's Sky page (t-105): this person's own sky choices, plus the owner's room default.
 // How strongly it follows music is on the Music effects pages (effectsTablet.ts).
@@ -130,7 +131,10 @@ export const MENU = {
   previous: { x: 32, y: 324, width: 164, height: 52 }, toggle: { x: 212, y: 324, width: 164, height: 52 },
   next: { x: 392, y: 324, width: 164, height: 52 }, stop: { x: 572, y: 324, width: 164, height: 52 },
   stereo: { x: 32, y: 386, width: 344, height: 42 }, subtitles: { x: 392, y: 386, width: 344, height: 42 },
-  /** Only while someone in the room offers something to watch: in the place of the film's own two buttons. */
+  /** With music on, in the same place. */
+  shuffle: { x: 32, y: 386, width: 130, height: 42 }, repeat: { x: 170, y: 386, width: 130, height: 42 }, favorite: { x: 308, y: 386, width: 90, height: 42 },
+  queue: { x: 406, y: 386, width: 130, height: 42 }, quieter: { x: 544, y: 386, width: 92, height: 42 }, louder: { x: 644, y: 386, width: 92, height: 42 },
+  /** Only while someone in the room offers something to watch: in the place of the film's or the music's own buttons. */
   join: { x: 32, y: 386, width: 704, height: 42 },
   models: { x: 32, y: 438, width: 704, height: 42 },
 } as const
@@ -192,7 +196,7 @@ export type VaultTabletControls = {
 export type TabletAction = MeshTransformAction | DesktopTabletAction | SteamTabletAction | VaultTabletAction | AvatarAction | MediaSearchAction | TabletPage | 'snap' | 'tablet-size' | 'haptics' | 'tablet-hand' | 'grip-placement' | MediaTabletAction | LibraryTabletAction | 'art-sorter' | 'gallery' | 'equipment-style' | 'station-style' | SkyTabletAction | FitTabletAction | 'art-refresh' | 'art-previous' | 'art-next' | 'art-select' | 'art-clear' | 'asset-refresh' | 'asset-prev' | 'asset-next' | 'asset-place' | LookId
 
 // Coordinates match the 768 x 512 texture. No actions in blank margins.
-export function tabletActionAt(page: TabletPage, x: number, y: number, video = false, sorterAvailable = false, artworkAvailable = false, assetsAvailable = false, selectedMesh = false, admin = false): TabletAction | null {
+export function tabletActionAt(page: TabletPage, x: number, y: number, video = false, sorterAvailable = false, artworkAvailable = false, assetsAvailable = false, selectedMesh = false, music = false, admin = false): TabletAction | null {
   const inside = (left: number, top: number, width: number, height: number) =>
     x >= left && x < left + width && y >= top && y < top + height
   // The gallery's pages and the library have the whole face and do their own hit testing.
@@ -216,7 +220,15 @@ export function tabletActionAt(page: TabletPage, x: number, y: number, video = f
     if (on(MENU.stop)) return 'lib-stop'
     if (video && on(MENU.stereo)) return 'media-3d'
     if (video && on(MENU.subtitles)) return 'subtitles'
-    if (!video && on(MENU.join)) return 'join'
+    if (music) {
+      if (on(MENU.shuffle)) return 'lib-shuffle'
+      if (on(MENU.repeat)) return 'lib-repeat'
+      if (on(MENU.favorite)) return 'lib-favorite'
+      if (on(MENU.queue)) return 'lib-queue'
+      if (on(MENU.quieter)) return 'lib-quieter'
+      if (on(MENU.louder)) return 'lib-louder'
+    }
+    if (!video && !music && on(MENU.join)) return 'join'
     if (assetsAvailable && on(MENU.models)) return 'assets'
     return null
   }

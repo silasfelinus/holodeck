@@ -152,3 +152,33 @@ test('hovering hangs still in the air, drifts with the stick, sinks when asked a
   fly(still, 1)
   assert.ok(at[1] < 29)
 })
+
+
+test('a web catch adds a short pull once, without a one-frame jerk', () => {
+  const ride = (fresh: boolean) => {
+    const body = new Body(), at: Vec3 = [0, 1.65, -60]
+    const rope = shoot(solids, at, [0.35, 0.6, 0.72], [0, 0, 1])!
+    if (!fresh) rope.catchLeft = 0
+    body.move(solids, at, 1.65, dt, { ...idle, ropes: [rope], drag: SWING.drag })
+    return body.speed
+  }
+  const normal = ride(false), tugged = ride(true)
+  assert.ok(tugged[1] > normal[1] && tugged[2] > normal[2])
+  assert.ok(Math.hypot(...tugged.map((value, axis) => value - normal[axis]!)) < 0.5)
+})
+
+test('a swing off a building preserves horizontal speed; releasing walk stops only grounded feet', () => {
+  const wall = new Solids([{ min: [1, 0, -10], max: [4, 20, 10] }])
+  const body = new Body()
+  body.grounded = false
+  body.speed = [12, 0, 5]
+  const hit = body.move(wall, [0.4, 5, 0], 1.65, 0.05, { ...idle, weight: 0, drag: 0, bounce: SWING.bounce })
+  assert.ok(hit[0] < 1)
+  assert.deepEqual(body.speed, [-12, 0, 5])
+  body.grounded = true
+  body.speed = [0, 0, 5]
+  assert.deepEqual(body.move(wall, [0, 1.65, 0], 1.65, dt, idle), [0, 1.65, 0])
+  body.grounded = false
+  body.speed = [0, 0, 5]
+  assert.ok(body.move(wall, [0, 5, 0], 1.65, dt, idle)[2] > 0)
+})

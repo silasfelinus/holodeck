@@ -1,6 +1,7 @@
 // What WizBattle sounds like, made on the spot and played from where it happens:
 // wet shots, rubber, things going off, a bell for every elimination and a beat
 // that gets busier as a match nears its end. Nothing plays before a touch.
+import { ownMusic } from './ownMusic.ts'
 import type { Vec3 } from '../../../packages/wizbattle/arena.ts'
 
 type Where = Vec3 | null
@@ -106,7 +107,7 @@ export class WizAudio {
   play(seconds: number, heat: number, on: boolean) {
     const c = on ? this.ready() : this.context ?? null
     if (!c || !this.music) return
-    this.music.gain.setTargetAtTime(on ? 0.32 : 0, c.currentTime, 0.3)
+    this.music.gain.setTargetAtTime(on && !ownMusic.playing ? 0.32 : 0, c.currentTime, 0.3)
     if (!on) return
     this.beat -= seconds
     if (this.beat > 0) return

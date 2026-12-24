@@ -1,5 +1,10 @@
 # Personal music player (t-027, first slice)
 
+> The player described in the first sections was replaced by [one player for all of
+> Holodeck](music-player.md) (resonance-worlds t-003): the queue, the sound and the controls are
+> described there. What is said here of tags, groups, playlists, preferences and compatible audio
+> still holds.
+
 The desktop/touch room console has a collapsible Personal music panel. The
 authorized Music library is preferred, with other permitted audio libraries
 available. Browse the first 100 folders (or search across all folders), search
