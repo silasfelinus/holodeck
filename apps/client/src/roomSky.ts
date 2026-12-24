@@ -10,7 +10,7 @@ import type { Snapshot } from '../../../packages/scene-protocol/index'
 import { SkyDome } from './skyDome'
 import {
   HUB_SKY, SILENT_DRIVE, SKY_LABELS, SKY_TIERS, SkyFade, SkyQuality, bestTier, loadSkySettings, resolveSky, roomSkyFrom,
-  saveSkySettings, skyFrame, startTier,
+  glideSkyHue, saveSkySettings, skyFrame, startTier,
 } from './skyModel'
 import type { ResolvedSky, SkyDrive, SkySettings } from './skyModel'
 
@@ -29,8 +29,12 @@ export function createRoomSky(scene: Scene, canvas: HTMLCanvasElement) {
   let resolved = resolveSky(room, settings, motion?.matches ?? false)
   let drive: SkyDrive = SILENT_DRIVE
   let glow = 1
+  let hue: number | null = null
   let headset = false
   let covered = false
+  /** How fast the sky moves by itself against its own pace, and how far that has carried it from the shared clock, in seconds. */
+  let pace = 1
+  let carried = 0
   const dome = new SkyDome(scene)
   const fade = new SkyFade(resolved)
   const quality = new SkyQuality(startTier(coarse), bestTier(coarse))
@@ -84,6 +88,8 @@ export function createRoomSky(scene: Scene, canvas: HTMLCanvasElement) {
     proposal(): SkySpec { return roomSkyFrom(resolved, settings, room ? room.sky ?? defaultSky(room.background, room.key) : HUB_SKY) },
     /** Sound for the sky to follow, and the dome's brightness this frame (1 at rest). */
     setDrive(next: SkyDrive, brightness = 1) { drive = next; glow = brightness },
+    /** 1 is the sky's own pace, 0 holds it still. A change of pace never makes it jump. */
+    setPace(next: number) { pace = Math.max(0, Math.min(2, next)) },
     subscribe(listener: () => void) { listeners.add(listener); return () => { listeners.delete(listener) } },
     update(deltaMs: number, fps: number, immersive: boolean) {
       if (immersive !== headset) {
@@ -99,9 +105,11 @@ export function createRoomSky(scene: Scene, canvas: HTMLCanvasElement) {
       fade.advance(deltaMs)
       const ease = 1 - Math.exp(-Math.min(Math.max(deltaMs, 0), 250) / 600)
       for (let i = 0; i < 3; i++) tint[i] = tint[i]! + (fade.to.tint[i]! - tint[i]!) * ease
-      const clock = Date.now() / 1000
-      dome.draw({ preset: fade.from.preset, frame: skyFrame(fade.from, clock, drive) },
-        { preset: fade.to.preset, frame: skyFrame(fade.to, clock, drive) }, fade.fading ? fade.blend : 0, tint, glow)
+      carried += (pace - 1) * Math.min(Math.max(deltaMs, 0), 250) / 1000
+      const clock = Date.now() / 1000 + carried
+      const from = skyFrame(fade.from, clock, drive), to = skyFrame(fade.to, clock, drive), blend = fade.fading ? fade.blend : 0
+      hue = glideSkyHue(hue, from.hue, to.hue, blend, deltaMs)
+      dome.draw({ preset: fade.from.preset, frame: from }, { preset: fade.to.preset, frame: to }, blend, tint, hue, glow)
       if (dome.ready && canvas.dataset.skyReady !== 'true') canvas.dataset.skyReady = 'true'
       else if (!dome.ready && canvas.dataset.skyReady === 'true') canvas.dataset.skyReady = 'false'
     },

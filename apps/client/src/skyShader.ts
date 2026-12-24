@@ -28,6 +28,8 @@ uniform float skyMorph;
 uniform float skyVivid;
 uniform vec3 skyTint;
 uniform vec4 skyPulse;
+// The colour of the harmony, and how much of it the calm skies take on; the psychedelic ones turn by skyHue.
+uniform vec4 skyTone;
 
 const float PI = 3.14159265;
 const float TAU = 6.2831853;
@@ -104,7 +106,7 @@ vec3 skyDay(vec3 d) {
   vec3 sun = normalize(vec3(0.45, 0.62, 0.64));
   float glow = max(dot(d, sun), 0.0);
   col += vec3(1.0, 0.9, 0.7) * (pow(glow, 220.0) * 1.4 + pow(glow, 9.0) * (0.22 + 0.2 * skyPulse.w));
-  col = clouds(d, col, vec3(1.0, 0.99, 0.96), vec3(0.62, 0.69, 0.8), 0.42, 0.012);
+  col = clouds(d, col, mix(vec3(1.0, 0.99, 0.96), skyTone.rgb, 0.4 * skyTone.a), mix(vec3(0.62, 0.69, 0.8), skyTone.rgb, 0.3 * skyTone.a), 0.42, 0.012);
   return col;
 }
 vec3 skySunset(vec3 d) {
@@ -114,7 +116,7 @@ vec3 skySunset(vec3 d) {
   vec3 sun = normalize(vec3(-0.7, 0.07, 0.71));
   float glow = max(dot(d, sun), 0.0);
   col += vec3(1.0, 0.55, 0.22) * (pow(glow, 90.0) * 1.3 + pow(glow, 5.0) * (0.35 + 0.25 * skyPulse.w));
-  col = clouds(d, col, vec3(1.0, 0.62, 0.5), vec3(0.34, 0.2, 0.36), 0.46, 0.007);
+  col = clouds(d, col, mix(vec3(1.0, 0.62, 0.5), skyTone.rgb, 0.6 * skyTone.a), vec3(0.34, 0.2, 0.36), 0.46, 0.007);
   return col;
 }
 vec3 skyStars(vec3 d) {
@@ -125,7 +127,7 @@ vec3 skyStars(vec3 d) {
   float lane = 1.0 - abs(dot(d, axis));
   float dust = fbm(vec2(dot(d, vec3(0.92, -0.3, 0.18)), dot(d, vec3(0.0, 0.52, 0.86))) * 3.4 + dot(d, axis) * 6.0 + 3.0);
   float river = pow(lane, 7.0) * (0.35 + 0.9 * dust);
-  col += mix(vec3(0.25, 0.3, 0.75), vec3(0.75, 0.4, 0.8), dust) * river * (0.32 + 0.2 * skyPulse.y);
+  col += mix(mix(vec3(0.25, 0.3, 0.75), vec3(0.75, 0.4, 0.8), dust), skyTone.rgb, skyTone.a) * river * (0.32 + 0.2 * skyPulse.y);
   float stars = starLayer(d, 22.0, 0.2) * 1.3 + 0.7 * starLayer(d, 41.0, 0.14) + river * starLayer(d, 63.0, 0.3);
   col += vec3(0.9, 0.95, 1.0) * stars * (0.9 + 0.9 * skyPulse.z + 0.5 * skyPulse.w) * smoothstep(-0.02, 0.1, d.y);
   // Two moons, lit from the same side.
@@ -161,6 +163,7 @@ vec3 skyAurora(vec3 d) {
     float amount = hem * rays * (0.6 + 0.8 * skyPulse.x + 0.35 * skyPulse.w);
     glow += mix(vec3(0.12, 1.0, 0.5), vec3(0.6, 0.28, 1.0), clamp(c * 0.9 + 0.15 * fi + 0.25 * skyPulse.z, 0.0, 1.0)) * amount;
   }
+  glow = mix(glow, skyTone.rgb * dot(glow, vec3(0.45, 0.45, 0.45)), skyTone.a);
   col += glow * smoothstep(0.02, 0.3, d.y) * 0.9;
   col += vec3(0.08, 0.4, 0.3) * smoothstep(0.3, 0.0, d.y) * 0.3 * (1.0 + skyPulse.y);
   return col;

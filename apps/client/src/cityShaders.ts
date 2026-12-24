@@ -10,11 +10,11 @@ import type { Scene } from '@babylonjs/core'
 import { GROUND_FRAGMENT, GROUND_VERTEX, HAZE_GLSL, SKY_FRAGMENT, SKY_VERTEX, SMOG_FRAGMENT, WALL_FRAGMENT, WALL_VERTEX } from './streetShaders'
 
 const PAPER_VERTEX = /* glsl */ `
-precision highp float; uniform float grown;
+precision highp float;
 attribute vec3 position; attribute vec2 uv;
 uniform mat4 world; uniform mat4 viewProjection; uniform vec2 shift;
 varying vec2 vUV; varying float vDeep; varying float vUp;
-void main() { vUV = uv + shift; vUp = position.y; gl_Position = viewProjection * world * vec4(position, 1.0); vDeep = gl_Position.w * grown; }`
+void main() { vUV = uv + shift; vUp = position.y; gl_Position = viewProjection * world * vec4(position, 1.0); vDeep = gl_Position.w; }`
 const PAPER_FRAGMENT = /* glsl */ `
 precision highp float;
 varying vec2 vUV; varying float vDeep; varying float vUp;
@@ -23,11 +23,11 @@ ${HAZE_GLSL}
 void main() { vec3 c = texture2D(picture, vUV).rgb * bright; gl_FragColor = vec4(mix(c, distant(c, vDeep, vUp), 0.6), 1.0); }`
 
 const SCREEN_VERTEX = /* glsl */ `
-precision highp float; uniform float grown;
+precision highp float;
 attribute vec3 position; attribute vec2 uv; attribute vec4 show;
 uniform mat4 world; uniform mat4 viewProjection;
 varying vec2 vUV; varying vec4 vShow; varying float vDeep; varying float vUp;
-void main() { vUV = uv; vShow = show; vUp = position.y; gl_Position = viewProjection * world * vec4(position, 1.0); vDeep = gl_Position.w * grown; }`
+void main() { vUV = uv; vShow = show; vUp = position.y; gl_Position = viewProjection * world * vec4(position, 1.0); vDeep = gl_Position.w; }`
 const SCREEN_FRAGMENT = /* glsl */ `
 precision highp float;
 varying vec2 vUV; varying vec4 vShow; varying float vDeep; varying float vUp;
@@ -62,11 +62,11 @@ varying vec4 vTone; varying vec2 vUV;
 void main() { float r = clamp(1.0 - length(vUV), 0.0, 1.0); gl_FragColor = vec4(vTone.rgb * vTone.a * r * r * (1.0 + 2.0 * r * r), 1.0); }`
 
 const SMOG_VERTEX = /* glsl */ `
-precision highp float; uniform float grown;
+precision highp float;
 attribute vec3 position;
 uniform mat4 world; uniform mat4 viewProjection;
 varying vec2 vUV; varying float vDeep;
-void main() { vUV = position.xz; gl_Position = viewProjection * world * vec4(position, 1.0); vDeep = gl_Position.w * grown; }`
+void main() { vUV = position.xz; gl_Position = viewProjection * world * vec4(position, 1.0); vDeep = gl_Position.w; }`
 
 const EDGE_VERTEX = /* glsl */ `
 precision highp float;
@@ -81,17 +81,20 @@ uniform float close;
 void main() { float from = mix(1.9, 0.78, close); gl_FragColor = vec4(0.05, 0.02, 0.1, smoothstep(from, from + 0.55, vOut)); }`
 
 function made(scene: Scene, name: string, vertexSource: string, fragmentSource: string, attributes: string[], uniforms: string[] = [], samplers: string[] = [], blend = false) {
-  const material = new ShaderMaterial('city-' + name, scene, { vertexSource, fragmentSource }, { attributes, uniforms: ['world', 'viewProjection', 'grown', ...uniforms], samplers, needAlphaBlending: blend })
-  material.setFloat('grown', 1)
+  const material = new ShaderMaterial('city-' + name, scene, { vertexSource, fragmentSource }, { attributes, uniforms: ['world', 'viewProjection', ...uniforms], samplers, needAlphaBlending: blend })
   return material
 }
-/** Haze is measured in the city's own metres, for giants too. */
-export function setGrown(scene: Scene, size: number) { for (const material of scene.materials) if (material instanceof ShaderMaterial && material.name.startsWith('city-')) material.setFloat('grown', size) }
 export const wallMaterial = (scene: Scene) => { const m = made(scene, 'wall', WALL_VERTEX, WALL_FRAGMENT, ['position', 'color', 'lights', 'face', 'rim'], ['warmth', 'broken', 'eye', 'now', 'drawn'], ['tiles']); m.setFloat('warmth', 1); m.setFloat('drawn', 0); m.setFloat('now', 0); m.setArray4('broken', new Array<number>(24).fill(0)); return m }
 export const groundMaterial = (scene: Scene, span: number) => { const m = made(scene, 'ground', GROUND_VERTEX, GROUND_FRAGMENT, ['position', 'lights'], ['span', 'lit', 'now', 'drawn'], ['streets', 'light', 'tiles']); m.setFloat('span', span); m.setFloat('drawn', 0); m.setFloat('now', 0); return m }
 /** The top of the smog, for eyes above it. */
 export const smogMaterial = (scene: Scene) => { const m = made(scene, 'smog', SMOG_VERTEX, SMOG_FRAGMENT, ['position'], ['now']); m.setFloat('now', 0); return m }
 export const paperMaterial = (scene: Scene, name: string, bright = 1) => { const m = made(scene, name, PAPER_VERTEX, PAPER_FRAGMENT, ['position', 'uv'], ['shift', 'bright'], ['picture']); m.setFloat('bright', bright); return m }
+/** Darkness in the shape of a picture: a shadow on the street. */
+const SHADE_FRAGMENT = /* glsl */ `
+precision highp float;
+varying vec2 vUV; varying float vDeep; varying float vUp; uniform sampler2D picture;
+void main() { gl_FragColor = vec4(0.05, 0.02, 0.1, texture2D(picture, vUV).r * 0.62 * exp(-vDeep * 0.012)); }`
+export const shadeMaterial = (scene: Scene, name: string) => { const m = made(scene, name, PAPER_VERTEX, SHADE_FRAGMENT, ['position', 'uv'], ['shift'], ['picture'], true); m.setVector2('shift', { x: 0, y: 0 } as never); m.backFaceCulling = false; m.disableDepthWrite = true; m.zOffset = -2; return m }
 export const screenMaterial = (scene: Scene) => made(scene, 'screens', SCREEN_VERTEX, SCREEN_FRAGMENT, ['position', 'uv', 'show'], ['now'], ['first', 'second'])
 /** Tongues of fire climbing a panel: uv is metres across and share of its height; the third number is the panel's own height. */
 const FLAME_FRAGMENT = /* glsl */ `

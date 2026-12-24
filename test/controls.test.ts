@@ -48,7 +48,7 @@ test('each button holds down the key of what the map says it does, or clicks at 
 test('the game asks the same table', () => {
   assert.equal(actOf('city', 'KeyP'), 'deck'); assert.equal(actOf('walk', 'KeyP'), null)
   assert.ok(holds(new Set(['KeyQ']), 'city', 'down')); assert.ok(!holds(new Set(['KeyQ']), 'city', 'up'))
-  assert.equal(keysOf('city', 'pick').length, 12); assert.equal(keysOf('city', 'fire').length, 3)
+  assert.equal(keysOf('city', 'pick').length, 13); assert.equal(keysOf('city', 'fire').length, 3)
   assert.deepEqual(keyNames(keysOf('couch', 'answer')), ['1–8'])
 })
 
@@ -192,10 +192,10 @@ test('the keyboard alone looks, presses what is in the middle, and works the tab
   const { at, told, acts, tablet, eyes, take, frame, world, face, windowed, type } = stage(t)
   type(world, 'ArrowRight'); frame(); assert.ok(eyes.yaw > 0); type(windowed, 'ArrowRight', true); const yaw = eyes.yaw; frame(); assert.equal(eyes.yaw, yaw)
   type(world, 'KeyE'); assert.deepEqual(take(told), ['down 0']); type(windowed, 'KeyE', true); assert.deepEqual(take(told), ['up 0'])
-  type(world, 'KeyT'); type(world, 'Slash'); type(world, 'Period'); assert.deepEqual(take(acts), ['tablet', 'controls', 'page-on'])
+  type(world, 'KeyM'); type(world, 'Slash'); type(world, 'Period'); assert.deepEqual(take(acts), ['tablet', 'controls', 'page-on'])
   world.dataset.zone = 'space-couch'; type(world, 'Enter'); assert.deepEqual(take(told), [], 'by the couch Enter sits down'); delete world.dataset.zone
   assert.equal(type(world, 'KeyW').defaultPrevented, false, 'the camera has its own keys')
-  at.place = 'wizbattle'; type(world, 'KeyE'); type(world, 'KeyT'); assert.deepEqual([take(told), take(acts)], [[], []], 'WizBattle has the keys to itself')
+  at.place = 'wizbattle'; type(world, 'KeyE'); type(world, 'KeyM'); assert.deepEqual([take(told), take(acts)], [[], []], 'WizBattle has the keys to itself')
   for (const code of ['ArrowDown', 'Enter', 'KeyE', 'KeyQ', 'PageDown', 'Escape']) type(face, code)
   assert.deepEqual(tablet, ['step down', 'press', 'tab 1', 'tab -1', 'list 1', 'leave'])
 })

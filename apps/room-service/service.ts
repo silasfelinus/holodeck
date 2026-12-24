@@ -1,4 +1,5 @@
 import { Guestbooks, guestbookPlace } from './guestbook.ts'
+import { ToyBoards } from './toyScores.ts'
 import type { PhotoPreviewCache } from '../../packages/media-catalog/photo-previews.ts'
 import { meshReference, parseMeshReference, editMeshTransform, isMeshTransformAction } from '../../packages/scene-protocol/mesh-catalog.ts'
 import { MediaAccessError } from '../../packages/media-catalog/delivery.ts'
@@ -51,6 +52,9 @@ import { BandRigStore, parseSavedRig } from '../../packages/band/rig-store.ts'
 import { GearRelay } from '../../packages/band/gear-relay.ts'
 import type { RelayMember } from '../../packages/band/gear-relay.ts'
 import type { SavedRigFile } from '../../packages/band/rig-store.ts'
+import { EffectProfileStore, ProfileConflict } from '../../packages/resonance/profile-store.ts'
+import { parseProfileUpdate } from '../../packages/resonance/profiles.ts'
+import type { ProfileUpdate } from '../../packages/resonance/profiles.ts'
 import { PlaybackSessions } from './playback.ts'
 import type { SharedPlaybackScope } from './playback.ts'
 import type { AudioConverter } from './audio-fallback.ts'
@@ -67,8 +71,13 @@ import { isDesktopInput, parseDesktopCommand } from '../../packages/scene-protoc
 import type { DesktopShareNotice } from '../../packages/scene-protocol/desktop.ts'
 import { GameHub } from './games.ts'
 import { WizHall } from './wiz-hall.ts'
-import type { WizLine } from './wiz-hall.ts'
 import { RULES } from '../../packages/wizbattle/wire.ts'
+import { HuntHall } from './hunt-hall.ts'
+import type { HuntDetail } from './hunt-hall.ts'
+import { HUNT_RULES } from '../../packages/finders-keepers/wire.ts'
+import { GameRecords } from './game-records.ts'
+import { LiveSockets } from './live-games.ts'
+import type { LiveDoor } from './live-games.ts'
 import type { GameConnection } from './games.ts'
 import type { GameHost } from './game-browser.ts'
 import { parseGameCommand, parseGameRequest } from '../../packages/scene-protocol/games.ts'
@@ -119,9 +128,11 @@ type Options = {
   // Unreal vault (tablet list of packs not in Holodeck yet): admin-only host metadata.
   vault?: VaultShelf
 }
+/** A game people play together that the rest of the room can hear of. */
+type LiveWatch = 'wiz' | 'hunt'
 type PrivatePreview = { baseRoomRevision: number; id: string; revision: number; instanceId: string }
 type Session = { preview?: PrivatePreview; actor: Principal; bearer: string; roomId: string; until: number; appearance?: PlayerAppearance; appearanceCheckedAt?: number }
-type Peer = { origin: string; desktopWatch?: boolean; wizWatch?: boolean; mediaBehind?: boolean; id: string; lastPose?: { sequence: number; revision: number; at: number; pose: PlayerPose }; subscribed: boolean; lastPoseAt: number; lastChatAt: number; socket: WebSocket; session?: Session; alive: boolean; revision: number; busy: boolean; checking: boolean; closed: boolean }
+type Peer = { origin: string; desktopWatch?: boolean; /** Games whose open matches this page wants to hear of. */ gameWatch?: Set<LiveWatch>; mediaBehind?: boolean; id: string; lastPose?: { sequence: number; revision: number; at: number; pose: PlayerPose }; subscribed: boolean; lastPoseAt: number; lastChatAt: number; socket: WebSocket; session?: Session; alive: boolean; revision: number; busy: boolean; checking: boolean; closed: boolean }
 const fail = (code: SceneError['code'], message: string): never => { throw new SceneError(code, message) }
 
 function exact(value: unknown, keys: string[]): Record<string, any> {
@@ -216,9 +227,10 @@ export function createRoomService(options: Options) {
   const comicPlaces = options.media ? new ComicPlaces(options.root, options.media) : undefined
   let comicRequests = 0
   // Band Stage songs (t-111), per account, whether or not private media is set up.
-  const guestbooks = new Guestbooks(options.root)
+  const guestbooks = new Guestbooks(options.root), toyBoards = new ToyBoards(options.root)
   const bandSongs = new BandSongStore(options.root)
   const bandRigs = new BandRigStore(options.root)
+  const effectProfiles = new EffectProfileStore(options.root)
   // Real drums and keys playing the Band Stage: notes pass between one account's own pages and are not kept.
   const gearRelay = new GearRelay()
   const gearSockets = new Map<WebSocket, { bearer: string; actorId: number; alive: boolean }>()
@@ -248,23 +260,24 @@ export function createRoomService(options: Options) {
   const gameTickets = new Map<string, GameSeat>()
   const gameSockets = new Set<GameSocket>()
   let gameRequests = 0
-  // WizBattle among people (wizbattle/t-008): matches run here, on sockets of their own, each open only to members of the room it was opened in.
-  type WizSocket = { socket: WebSocket; session?: Session; line?: WizLine; heardAt: number; checking: boolean }
-  const wizHall = new WizHall(), wizSockets = new Set<WizSocket>()
-  let wizClock: NodeJS.Timeout | undefined, wizAt = 0
-  /** The matches' clock runs only while there are any. */
-  function wizTick() {
-    if (closing || wizClock || !wizHall.busy) return
-    wizAt = performance.now()
-    wizClock = setInterval(() => {
-      const now = performance.now(), ms = now - wizAt
-      wizAt = now
-      wizHall.advance(ms)
-      if (!wizHall.busy) { clearInterval(wizClock); wizClock = undefined }
-    }, 8)
-    wizClock.unref()
+  // Games among people, each run here on sockets of its own (live-games.ts) and open only to members of the room it was opened in.
+  const wizHall = new WizHall(), huntHall = new HuntHall(new GameRecords<HuntDetail>(options.root, 'finders-keepers'))
+  const liveDoor: LiveDoor = {
+    welcome: req => !closing && !!req.headers.origin && origins.has(req.headers.origin), silent: noAnswer,
+    async admit(bearer, room) {
+      const roomId = roomIdentifier(room), actor = await authenticate(bearer), session: Session = { actor, bearer, roomId, until: Date.now() + sessionMs }
+      let { access } = await store(session).read(roomId, actor.id)
+      const name = await options.identity.playerName?.(bearer).catch(() => null) ?? null
+      return { roomId, actorId: actor.id, name, may: account => !!roomRole(access, account), async check() { const checkedAt = Date.now(), db = await refresh(session); access = (await db.read(roomId, session.actor.id)).access; session.until = checkedAt + sessionMs } }
+    },
   }
-  wizHall.onChange = (roomId, tables) => { for (const peer of roomPeers(roomId)) if (peer.wizWatch) send(peer, { type: 'wiz-open', roomId, tables }) }
+  const liveGames = [
+    new LiveSockets({ path: '/wizbattle/live', hall: wizHall, rules: RULES, newcomer: 'Contestant', every: 8, most: 32 }, liveDoor),
+    new LiveSockets({ path: '/finders-keepers/live', hall: huntHall, rules: HUNT_RULES, newcomer: 'Colleague', every: 16, most: 32 }, liveDoor),
+  ]
+  const liveOpen = { wiz: roomId => wizHall.cards(roomId), hunt: roomId => huntHall.cards(roomId) } satisfies Record<LiveWatch, (roomId: string) => unknown[]>
+  const spreadWord = (game: LiveWatch) => (roomId: string, tables: unknown[]) => { for (const peer of roomPeers(roomId)) if (peer.gameWatch?.has(game)) send(peer, { type: game + '-open', roomId, tables }) }
+  wizHall.onChange = spreadWord('wiz'); huntHall.onChange = spreadWord('hunt')
   function desktopNotice(peer: Peer): DesktopShareNotice {
     const roomId = peer.session!.roomId
     const available = !!desktop && desktopOrigins.has(peer.origin)
@@ -908,6 +921,34 @@ export function createRoomService(options: Options) {
       } finally { playbackControls-- }
       return
     }
+    if (url === '/account/effect-profiles' && !closing) {
+      // The account's music-effect settings: { action: 'load' } or { action: 'save', baseRevision, current, saved }.
+      if (req.method !== 'POST') { respond(res, 405, { error: 'invalid' }); return }
+      if (playbackControls >= 4) { respond(res, 503, { error: 'busy' }); return }
+      playbackControls++
+      try {
+        const actor = await authenticate(bearerOf(req))
+        if (req.headers['content-type']?.split(';')[0]?.trim().toLowerCase() !== 'application/json') fail('invalid', 'Expected JSON')
+        const body = await readBody(req)
+        if (body?.action === 'load') {
+          exact(body, ['action'])
+          respond(res, 200, { actorId: actor.id, ...await effectProfiles.load(actor.id) })
+        } else {
+          exact(body, ['action', 'baseRevision', 'current', 'saved'])
+          if (body.action !== 'save') fail('invalid', 'Invalid action')
+          let update: ProfileUpdate
+          try { update = parseProfileUpdate(body) } catch { fail('invalid', 'Invalid effect profiles') }
+          respond(res, 200, { actorId: actor.id, ...await effectProfiles.save(actor.id, update!) })
+        }
+      } catch (error) {
+        if (!res.destroyed && !res.headersSent) {
+          if (error instanceof ProfileConflict) respond(res, 409, { error: 'conflict' })
+          else if (error instanceof MediaAccessError) respond(res, 403, { error: 'forbidden' })
+          else respond(res, httpStatus(error), { error: publicCode(error) })
+        } else if (!res.destroyed) res.destroy()
+      } finally { playbackControls-- }
+      return
+    }
     if (url === '/band/rig' && !closing) {
       // The layout of the account's own instruments on the Band Stage: { action: 'load' } or { action: 'save', saved }.
       if (req.method !== 'POST') { respond(res, 405, { error: 'invalid' }); return }
@@ -1212,7 +1253,7 @@ export function createRoomService(options: Options) {
       } finally { requests-- }
       return
     }
-    const match = /^\/rooms\/([0-9a-f-]+)\/(ticket|art-sorter|cube-world|sprint-start|sprint-submit|sprint-best|sprint-cancel|sprint-leaderboard|sprint-withdraw|manifestation-read|manifestation-publish|manifestation-list|manifestation-preview|manifestation-ticket|art-collections|mesh-catalog|mesh-place|mesh-transform|mesh-model|character-identity|desktop-ticket|steam-library|steam-status|steam-cover|steam-launch|steam-quit|vault-list|vault-queue|guestbook)$/.exec(url)
+    const match = /^\/rooms\/([0-9a-f-]+)\/(ticket|art-sorter|cube-world|sprint-start|sprint-submit|sprint-best|sprint-cancel|sprint-leaderboard|sprint-withdraw|manifestation-read|manifestation-publish|manifestation-list|manifestation-preview|manifestation-ticket|art-collections|mesh-catalog|mesh-place|mesh-transform|mesh-model|character-identity|desktop-ticket|steam-library|steam-status|steam-cover|steam-launch|steam-quit|vault-list|vault-queue|guestbook|toy-scores)$/.exec(url)
     if (url !== '/rooms' && !match) { respond(res, 404, { error: 'not-found' }); return }
     if (requests >= 32) { respond(res, 503, { error: 'busy' }); return }
     requests++
@@ -1255,6 +1296,20 @@ export function createRoomService(options: Options) {
             return { removed: true }
           }
           return fail('invalid', 'Unknown guestbook action')
+        })
+        respond(res, 200, result)
+        return
+      }
+      if (match![2] === 'toy-scores') {
+        if (!options.tls || req.headers['content-type']?.split(';')[0]?.trim().toLowerCase() !== 'application/json')
+          fail('forbidden', 'Secure JSON required')
+        const result = await serialize(roomId, async () => {
+          const fresh = await authenticate(bearer)
+          if (fresh.id !== actor.id) fail('forbidden', 'Identity changed')
+          await store(session).read(roomId, actor.id)
+          if (body?.action === 'read') { exact(body, ['action']); return { boards: await toyBoards.read(roomId) } }
+          if (body?.action === 'add') { exact(body, ['action', 'item', 'run', 'row']); return { boards: await toyBoards.add(roomId, actor.id, body.item, body.run, body.row) } }
+          return fail('invalid', 'Unknown scores action')
         })
         respond(res, 200, result)
         return
@@ -1591,19 +1646,13 @@ export function createRoomService(options: Options) {
   const dwss = new WebSocketServer({ noServer: true, maxPayload: 16 * 1024, perMessageDeflate: false })
   const gwss = new WebSocketServer({ noServer: true, maxPayload: 16 * 1024, perMessageDeflate: false })
   const pwss = new WebSocketServer({ noServer: true, maxPayload: 4096, perMessageDeflate: false })
-  const bwss = new WebSocketServer({ noServer: true, maxPayload: 16 * 1024, perMessageDeflate: false })
   server.on('upgrade', (req, socket, head) => {
     if (!closing && games && req.url === '/games/play' && req.headers.origin && origins.has(req.headers.origin) && gameSockets.size < 16) {
       req.socket.setNoDelay(true)
       pwss.handleUpgrade(req, socket, head, ws => pwss.emit('connection', ws, req))
       return
     }
-    if (!closing && req.url === '/wizbattle/live' && req.headers.origin && origins.has(req.headers.origin) && wizSockets.size < 32) {
-      // Sixty small messages a second, and none may wait for the next.
-      req.socket.setNoDelay(true)
-      bwss.handleUpgrade(req, socket, head, ws => bwss.emit('connection', ws, req))
-      return
-    }
+    if (liveGames.some(game => game.upgrade(req, socket, head))) return
     if (!closing && req.url === '/band/live' && req.headers.origin && origins.has(req.headers.origin) && gwss.clients.size < 32) {
       // Notes are small and must not wait to be sent together.
       req.socket.setNoDelay(true)
@@ -1711,44 +1760,6 @@ export function createRoomService(options: Options) {
       if (!games!.command(record.conn, command)) socket.close(1008, 'Not playing')
     })
   })
-  // The first message signs in: { type: 'enter', rules, room, key, bearer }. 4403 says that the sign-in is no good or the room is closed to it,
-  // 4409 that the page plays by other rules than this service and has to be loaded again. After that, only WizBattle's own messages.
-  bwss.on('connection', (socket: WebSocket) => {
-    const record: WizSocket = { socket, heardAt: Date.now(), checking: false }
-    wizSockets.add(record)
-    let joining = false
-    const joinTimeout = setTimeout(() => { if (!record.line) socket.close(1008, 'Join required') }, 12_000)
-    socket.on('pong', () => { record.heardAt = Date.now() })
-    socket.on('error', () => socket.terminate())
-    socket.on('close', () => { clearTimeout(joinTimeout); wizSockets.delete(record); if (record.line) wizHall.leave(record.line) })
-    socket.on('message', async (raw, binary) => {
-      if (binary) { socket.close(1008, 'Invalid'); return }
-      record.heardAt = Date.now()
-      try {
-        if (record.line) { wizHall.receive(record.line, raw.toString()); wizTick(); return }
-        if (joining) throw Error('Not joined')
-        joining = true
-        const join = exact(JSON.parse(raw.toString()), ['type', 'rules', 'room', 'key', 'bearer'])
-        if (join.type !== 'enter' || typeof join.key !== 'string' || !/^[a-zA-Z0-9-]{16,64}$/.test(join.key) || typeof join.bearer !== 'string' || !join.bearer || join.bearer.length > 8192) throw Error('Invalid join')
-        if (join.rules !== RULES) { socket.close(4409, 'Load the page again'); return }
-        const roomId = roomIdentifier(join.room)
-        let session: Session, name: string | null | undefined
-        try {
-          const actor = await authenticate(join.bearer)
-          session = { actor, bearer: join.bearer, roomId, until: Date.now() + sessionMs }
-          await store(session).read(roomId, actor.id)
-          name = await options.identity.playerName?.(join.bearer).catch(() => null)
-        } catch (error) { socket.close(noAnswer(error) ? 1013 : 4403, 'Sign in again'); return }
-        if (closing || socket.readyState !== WebSocket.OPEN) return
-        clearTimeout(joinTimeout)
-        record.session = session
-        const line: WizLine = record.line = { roomId, actorId: session.actor.id, key: join.key, name: name || 'Contestant',
-          send: text => { if (socket.readyState === WebSocket.OPEN) socket.send(text) }, buffered: () => socket.bufferedAmount, close: () => socket.close(1000, 'Gone') }
-        wizHall.enter(line)
-        wizTick()
-      } catch { socket.close(1008, 'Invalid') }
-    })
-  })
   // The first message signs in: { type: 'join', role: 'gear' | 'stage', bearer }. 4403 says the sign-in is no good.
   gwss.on('connection', (socket: WebSocket) => {
     let member: RelayMember | undefined, joining = false
@@ -1813,9 +1824,11 @@ export function createRoomService(options: Options) {
           } catch { /* malformed tracking is never broadcast */ }
           return
         }
-        // Opt in to word of WizBattle matches opened in this room. It changes nothing, so it need not wait for a command under way.
-        if (tracking && typeof tracking === 'object' && (tracking as { type?: string }).type === 'wiz-watch' && !peer.session.preview) {
-          if (!peer.wizWatch) { peer.wizWatch = true; send(peer, { type: 'wiz-open', roomId: peer.session.roomId, tables: wizHall.cards(peer.session.roomId) }) }
+        // Opt in to word of the matches and hunts opened in this room. It changes nothing, so it need not wait for a command under way.
+        const watch = tracking && typeof tracking === 'object' ? (tracking as { type?: string }).type : undefined
+        if ((watch === 'wiz-watch' || watch === 'hunt-watch') && !peer.session.preview) {
+          const game = watch === 'wiz-watch' ? 'wiz' : 'hunt', { roomId } = peer.session
+          if (!peer.gameWatch?.has(game)) { (peer.gameWatch ??= new Set()).add(game); send(peer, { type: game + '-open', roomId, tables: liveOpen[game](roomId) }) }
           return
         }
       }
@@ -2089,20 +2102,7 @@ export function createRoomService(options: Options) {
         if (!noAnswer(error) || Date.now() - (record.refused ??= Date.now()) > sessionMs) games!.deny(seat.actorId)
       }).finally(() => { record.checking = false })
     }
-    // Contestants are checked like anybody in the room: a refusal ends it at once, silence from Kind Robots only after a while.
-    for (const record of wizSockets) {
-      if (record.socket.readyState !== WebSocket.OPEN) continue
-      // A headset that draws a new arena for the first time may say nothing for some seconds: that is not a line that dropped.
-      if (Date.now() - record.heardAt > Math.max(10_000, heartbeatMs * 1.5)) { record.socket.terminate(); continue }
-      record.socket.ping()
-      const { session, line } = record
-      if (!session || !line || record.checking) continue
-      record.checking = true
-      const checkedAt = Date.now()
-      void refresh(session).then(db => db.read(session.roomId, session.actor.id)).then(() => { session.until = checkedAt + sessionMs }, error => {
-        if (!noAnswer(error)) { wizHall.deny(line); record.socket.close(4403, 'Sign in again') }
-      }).finally(() => { record.checking = false })
-    }
+    for (const game of liveGames) game.beat(Math.max(10_000, heartbeatMs * 1.5))
     // The owner's desktop does not outlive their visit to the room.
     const owner = desktop?.ownerSession()
     if (!owner || roomPeers(owner.roomId).some(peer => peer.session!.actor.id === owner.actorId)) desktopOwnerMissing = 0
@@ -2129,9 +2129,7 @@ export function createRoomService(options: Options) {
       games?.shutdown()
       gameTickets.clear()
       for (const record of gameSockets) record.socket.terminate()
-      clearInterval(wizClock)
-      wizHall.shutdown()
-      for (const record of wizSockets) record.socket.terminate()
+      for (const game of liveGames) game.shutdown()
       for (const record of desktopSockets) record.socket.terminate()
       playback?.close(); bookPlaces?.close(); comicPlaces?.close()
       options.plex?.close()
@@ -2149,7 +2147,7 @@ export function createRoomService(options: Options) {
       await new Promise<void>(resolve => wss.close(() => resolve()))
       await new Promise<void>(resolve => dwss.close(() => resolve()))
       await new Promise<void>(resolve => pwss.close(() => resolve()))
-      await new Promise<void>(resolve => bwss.close(() => resolve()))
+      for (const game of liveGames) await game.closed()
       await new Promise<void>(resolve => server.close(() => resolve()))
     },
   }

@@ -1,3 +1,7 @@
+import { boxWorld } from '../../../packages/toys/world.ts'
+import { ToyBox } from './toyBox'
+import type { ToyHand } from './toyBox'
+import { MeshWorld } from './toyWorlds'
 import { WalkingCamera } from './walkingCamera'
 import { blink, floorUnder, lookByTouch } from './flatCamera'
 import { HERE, placeGroups } from './placesList'
@@ -88,7 +92,11 @@ import type { XrFit } from './xrFit'
 import { createLocalLooks } from './localLooks'
 import { createRoomSky } from './roomSky'
 import { createSkyPanel } from './skyPanel'
-import { createSkyPulse } from './skyPulse'
+import { EffectProfiles, skyProfiles } from './effectProfiles'
+import { EffectsTablet } from './effectsTablet'
+import { createEffectsPanel } from './effectsPanel'
+import { worldAt } from '../../../packages/resonance/profiles'
+import { createRoomResonance } from './roomResonance'
 import type { PresenceFrame, PlayerPose } from '../../../packages/scene-protocol/presence'
 import type { PlayerAppearance } from '../../../packages/scene-protocol/player-appearance'
 import { boundedCharacterStep } from './characterStepTarget'
@@ -97,8 +105,15 @@ import { LaunchHub } from './launchHub'
 import { CubeRoom } from './cubeRoom'
 import { WizBattle } from './wizBattle'
 import type { WizHand } from './wizBattle'
-import { WizGate } from './wizGate'
-import { WizInvite } from './wizInvite'
+import { LAB_MOUTH, WizGate } from './wizGate'
+import { GameInvite } from './gameInvite'
+import { INVITE as WIZ_CARD, paintInvite as paintWizCard } from './wizHud'
+import { paperMaterial } from './wizShaders'
+import { INVITE as HUNT_CARD, paintAsk } from './huntBoard'
+import { HuntPaint } from './huntShaders'
+import { jobOf } from '../../../packages/finders-keepers/records'
+import type { TableCard as WizCard } from '../../../packages/wizbattle/wire'
+import type { TableCard as HuntCard } from '../../../packages/finders-keepers/wire'
 import { BandRoom } from './bandRoom'
 import { GalleryRoom } from './galleryRoom'
 import { GameTables } from './gameSurface'
@@ -182,6 +197,8 @@ export async function start(onFirstFrame: () => void) {
   scene.collisionsEnabled = true
   // Living sky (t-105). The clear colour above stays as the fallback behind it.
   const roomSky = createRoomSky(scene, canvas)
+  // Presets, controls and saved profiles for the music effects of whichever world this is (resonance-worlds t-004).
+  const effects = skyProfiles(storage(), roomSky, canvas)
 
   const camera = new WalkingCamera(
     'desktop',
@@ -452,6 +469,9 @@ export async function start(onFirstFrame: () => void) {
       apply(avatar.right, avatar.target.right)
       // Their rig's arms reach for their tracked hands instead of hanging at its sides.
       if (avatar.rig) reachArms(avatar.rig, { left: peerWrist(avatar.left, true), right: peerWrist(avatar.right, false) })
+      // A hunt has one floor for everybody: whoever hunts along is drawn by the hunt, and nobody else belongs in it.
+      if (avatar.head.position.z < HUNT_SPACE.north && spaceZone([avatar.head.position.x, avatar.head.position.y, avatar.head.position.z]) === 'finders-keepers') { for (const mesh of [avatar.head, avatar.torso, avatar.left, avatar.right]) mesh.setEnabled(false); avatar.rig?.root.setEnabled(false); continue }
+      avatar.torso.setEnabled(true); avatar.rig?.root.setEnabled(true)
     }
   }
   // Where a remote player's glove wrist is: their controller pose, back along
@@ -539,6 +559,7 @@ export async function start(onFirstFrame: () => void) {
   let zone: SpaceZone = 'hub'
   canvas.dataset.zone = zone
   function applyEnvironment() {
+    effects.enter(worldAt(zone))
     // The joined room's sky shows inside the Media Room and eases to the hub's
     // sky at the doorway (t-105); the flat colours below show when the sky is off.
     roomSky.setRoom(zone === 'media-room' ? current : null)
@@ -730,7 +751,8 @@ export async function start(onFirstFrame: () => void) {
     if (priorMeshSelection) selectObject(priorMeshSelection)
     // Joining from the flat page starts at the room's entrance, inside the
     // Media Room. In the headset nobody is moved: the room fills in around them.
-    if (first && !immersive) spawn(data.spawn)
+    // Nor is anybody taken out of a hunt or a match, least of all when a line that dropped is back.
+    if (first && !immersive && !['finders-keepers', 'wizbattle'].includes(spaceZone([camera.position.x, camera.position.y, camera.position.z]))) spawn(data.spawn)
     canvas.dataset.roomRevision = String(snapshot.revision)
     canvas.dataset.roomObjects = String(meshes.length)
     legend.textContent += ' / ' + meshes.length + ' objects'
@@ -932,12 +954,15 @@ export async function start(onFirstFrame: () => void) {
   }
   // WizBattle's arena, under Cube World: its own space, through the sewer mouth in the studio.
   let wizEdges: number | undefined
-  let wizHaptic: (side: 'left' | 'right', strength: number) => void = () => {}
-  const wiz = new WizBattle(scene, canvas, { leave: () => leaveWiz(), haptic: (side, strength) => wizHaptic(side, strength), gentle: () => comfort.value === 'gentle' })
+  let wizHaptic: (side: 'left' | 'right', strength: number) => void = () => {}, wizStow = () => {}
+  const wiz = new WizBattle(scene, canvas, { leave: () => leaveWiz(), haptic: (side, strength) => wizHaptic(side, strength), gentle: () => comfort.value === 'gentle', stow: () => wizStow() })
   wiz.onTurn = yaw => { if (immersive) faceTo(yaw) }
   const downToWiz = () => { const spot = wiz.arrival(); standAt(spot.position, spot.target, spot.floor) }
-  const wizGate = new WizGate(scene, downToWiz)
-  const wizInvite = new WizInvite(scene, element<HTMLButtonElement>('wiz-invite'), table => { if (cubeArena.active) return; wiz.seek(table); downToWiz(); canvas.focus() })
+  const wizGate = new WizGate(scene, downToWiz), labDoor = new WizGate(scene, () => { wiz.intoLab(); downToWiz() }, LAB_MOUTH)
+  const wizInvite = new GameInvite<WizCard>(scene, element<HTMLButtonElement>('wiz-invite'), {
+    name: 'wiz-invite', words: open => open.host + ' opened a WizBattle match. Join', card: WIZ_CARD, paint: (ctx, open) => paintWizCard(ctx, open.host),
+    material: (scene, picture) => { const paint = paperMaterial(scene, 'invite'); paint.setTexture('picture', picture); return paint },
+  }, open => { if (cubeArena.active) return; wiz.seek(open.id); downToWiz(); canvas.focus() })
   function leaveWiz() {
     standAt(WIZ_RETURN.position, WIZ_RETURN.target)
     if (immersive) faceTo(Math.atan2(WIZ_RETURN.target[0] - WIZ_RETURN.position[0], WIZ_RETURN.target[2] - WIZ_RETURN.position[2]))
@@ -947,7 +972,11 @@ export async function start(onFirstFrame: () => void) {
   function leaveCity() { standAt(CITY_GATE.position, CITY_GATE.target) }
   // Finders Keepers: rooms of its own, through the haystack at Slime City Farm, down the plughole behind the circus, or from the dock.
   let huntHaptic: (side: 'left' | 'right', strength: number) => void = () => {}
-  const hunt = new FindersKeepers(scene, canvas, HUNT_SPACE.origin, { leave: () => leaveHunt(), haptic: (side, strength) => huntHaptic(side, strength), store: storage() ?? null })
+  const hunt = new FindersKeepers(scene, canvas, HUNT_SPACE.origin, { leave: () => leaveHunt(), haptic: (side, strength) => huntHaptic(side, strength), store: storage() ?? null, step: (x, z) => { camera.position.x += x; camera.position.z += z } })
+  const huntInvite = new GameInvite<HuntCard>(scene, element<HTMLButtonElement>('hunt-invite'), {
+    name: 'hunt-invite', words: open => open.host + ' could use a hand in ' + jobOf(open)!.room.name.replace(/\W*$/, '') + '. Join', card: HUNT_CARD, paint: (ctx, open) => paintAsk(ctx, open.host, jobOf(open)!.room.name),
+    material: (scene, picture) => new HuntPaint(scene).picture('invite', picture), lower: 0.3,
+  }, open => { if (cubeArena.active) return; goHunt(open.room as HuntId); hunt.join(open.id); canvas.focus() })
   /** Where somebody was when they left for it: leaving sets them down there again. */
   let huntFrom: { position: Vec3; target: Vec3 } | null = null
   /** Without a room it is the one they were in last. `back` is where they come out again, when that is not where they stand. */
@@ -980,6 +1009,7 @@ export async function start(onFirstFrame: () => void) {
   const powerButtons = new PowerButtons(element('power-move'), element('power-big'), cityKeys, () => fingers.matches && !immersive && zone === 'superfamous' && city.isBuilt ? city.buttons : null, () => { city.bigPower(); canvas.focus() })
   canvas.addEventListener('contextmenu', event => { if (zone === 'superfamous') event.preventDefault() })
   canvas.addEventListener('keydown', event => {
+    if (!event.repeat && !immersive && toys.key(event.code)) return
     cityKeys.add(event.code)
     if (zone === 'wasteland') wasteKeys()
     if (zone !== 'superfamous') return
@@ -1086,6 +1116,8 @@ export async function start(onFirstFrame: () => void) {
     if (zone === 'band-stage' && bandRoom.nightOn) return 'stage'
     return 'walk'
   }
+  /** Whether there is an item from the Assets tab in a hand; its map opens first then. */
+  let toyInHand = () => false
   const toolkitKeys = new TabletKeys(toolkit.byKeys, element('tablet-mark'), () => canvas.focus({ preventScroll: true }))
   /** The tablet beside the picture, out and holding the keys. */
   function takeTablet() { if (!tabletOut()) element<HTMLButtonElement>('flat-tablet-toggle').click(); toolkitKeys.take() }
@@ -1119,7 +1151,7 @@ export async function start(onFirstFrame: () => void) {
     tablet: toolkitKeys,
   })
   for (const button of document.querySelectorAll<HTMLButtonElement>('[data-controls]')) button.addEventListener('click', showControls)
-  toolkit.connectControls(() => ({ place: stands(), used: immersive ? 'motion' : play.used, pad: play.pad?.kind ?? null, stranger: play.stranger, bare: (canvas.dataset.bareHands ?? 'none') !== 'none' }))
+  toolkit.connectControls(() => ({ place: toyInHand() ? 'toys' : stands(), used: immersive ? 'motion' : play.used, pad: play.pad?.kind ?? null, stranger: play.stranger, bare: (canvas.dataset.bareHands ?? 'none') !== 'none' }))
   const posterWall = new PosterWall(scene, canvas, mediaBrowser)
   const comicStand = new ComicStand(scene, canvas, action => mediaBrowser.comicActivate(action))
   const comicEyes = () => {
@@ -1175,14 +1207,16 @@ export async function start(onFirstFrame: () => void) {
       if (posterWall.reach === 'away') posterWall.putAway()
       else if (eyes) posterWall.call(eyes.globalPosition, eyes.getDirection(Vector3.Forward()), eyes.globalPosition.y - eyeHeight())
     } })
-  // Music pulse (t-105): follows the music player and the shared media element, on this client only.
-  const skyPulse = createSkyPulse({ scene, canvas, sky: roomSky, ambient,
+  // The Resonance Engine (t-105, resonance-worlds t-002): hears the music player, the shared media element and the band, on this client only.
+  const resonance = createRoomResonance({ scene, canvas, sky: roomSky, ambient, profiles: effects,
     music: document.querySelector<HTMLMediaElement>('#music-audio'),
     video: document.querySelector<HTMLVideoElement>('#shared-media-video'),
     roomAnalyser: () => sharedMedia.roomAnalyser(), trims: [hub, cinema.station],
     band: () => bandRoom.isPlaying ? bandRoom.pulseSource() : null })
-  const skyPanel = createSkyPanel(roomSky, spec => connection.requestSky(spec), () => skyPulse.status())
+  const skyPanel = createSkyPanel(roomSky, spec => connection.requestSky(spec), () => resonance.status(), () => effects.followRoom())
   toolkit.connectSky(skyPanel)
+  toolkit.connectEffects(new EffectsTablet(effects, skyPanel))
+  createEffectsPanel(element('effects-panel'), effects)
   // Virtual PC desktop (t-096): private to the signed-in admin unless they show it to the room.
   const desktop = new DesktopClient()
   const desktopScreen = new DesktopScreen(scene, canvas, desktop, focused => {
@@ -1321,14 +1355,15 @@ export async function start(onFirstFrame: () => void) {
   let accountState: AccountState = 'out'
   const connection = new RoomConnection(renderShared, state => {
     guestbookTablet.setAvailable(state === 'connected')
+    toys.joined(state === 'connected' ? body => connection.toyScores(body) : null)
     guestbook.setAvailable(state === 'connected')
     wardrobe.setMode(state === 'connected' ? 'account' : state === 'connecting' || state === 'reconnecting' ? 'connecting' : 'browser')
     voice.setAvailable(state === 'connected')
     if (state !== 'connected' && mediaBrowserAvailable) { mediaBrowserAvailable = false; mediaBrowser.setAvailable(false); guestMedia.setPrivateRoom(false) }
-    if (state === 'connected') { void refreshSorter(); connection.watchDesktop(); connection.watchWizBattle(); void connection.companions.refresh().catch(() => {}) }
+    if (state === 'connected') { void refreshSorter(); connection.watchDesktop(); connection.watchGames(); void connection.companions.refresh().catch(() => {}) }
     else { sorterCheck++; sorter.hidden = true; sorter.disabled = true }
-    if (state !== 'connected') wizInvite.heard(null)
-    if (state === 'denied' || state === 'disconnected') { wiz.link.signOut(); music.disconnect(); sharedMedia.disconnect(); desktop.clear(); steam.clear(); vault.clear(); bandRoom.disconnectSongs(); games.client.disconnect() }
+    if (state !== 'connected') { wizInvite.heard(null); huntInvite.heard(null) }
+    if (state === 'denied' || state === 'disconnected') { wiz.link.signOut(); hunt.link.signOut(); music.disconnect(); sharedMedia.disconnect(); desktop.clear(); steam.clear(); vault.clear(); bandRoom.disconnectSongs(); effects.disconnect(); games.client.disconnect() }
     else music.setAvailable(state === 'connected')
     const labels = {
       connecting: 'Connecting to private room',
@@ -1399,6 +1434,7 @@ export async function start(onFirstFrame: () => void) {
   connection.skyStatus = message => skyPanel.status(message)
   connection.onDesktopShare = notice => desktop.setNotice(notice)
   connection.onWizOpen = tables => wizInvite.heard(tables)
+  connection.onHuntOpen = tables => huntInvite.heard(tables)
   manifestationPanel = new ManifestationPanel(connection)
   artCollections = new ArtCollectionPanel(connection)
   toolkit.connectArtCollections(signal => connection.listArtCollections(signal))
@@ -1519,8 +1555,53 @@ export async function start(onFirstFrame: () => void) {
   let xrAvailable = false
   // The flat practice game: from the tablet's list in, and by its own button on its panel out.
   element<HTMLButtonElement>('cube-practice').addEventListener('click', () => element<HTMLButtonElement>('cube-enter').click())
+  // The items of the tablet's Assets tab (toyBox.ts): on the page the pointer shoots while there is one in the hand.
+  const toys = new ToyBox(scene, canvas, storage(), matchMedia('(prefers-reduced-motion: reduce)').matches), toyRooms = new MeshWorld(scene, mesh => floors.includes(mesh as (typeof floors)[number])), cityToys = boxWorld(city.solids, CITY_SPACE.origin)
+  toolkit.connectToys(toys)
+  toyInHand = () => toys.holds('left') || toys.holds('right')
+  /** From an armed press until the next one: that click is the item's, and nothing behind it answers. */
+  let toyClick = false
+  /** What an item can bounce off here, or null where a place has toys of its own. */
+  function toyWorld(here: Vector3, floor: number) {
+    if (cubeArena.active || ladder.riding || zone === 'wizbattle' || zone === 'finders-keepers' || (zone === 'wasteland' && wasteland.armed) || (zone === 'space-couch' && spaceCouch.inPlay)) return null
+    if (zone === 'superfamous') return city.within(here) ? cityToys : null
+    toyRooms.look(here, floor, performance.now() / 1000)
+    return toyRooms
+  }
+  /** Off a trampoline in a room, where nobody has any weight otherwise: how high they are, and how fast they still go up. */
+  const hop = { up: 0, high: 0, zone: zone as SpaceZone }
+  function hopOn(eyes: { position: Vector3 }, seconds: number) {
+    // Sent somewhere else in the middle of one: they stand where they were put.
+    if (hop.zone !== zone) { hop.zone = zone; hop.high = hop.up = 0 }
+    if (!hop.high && hop.up <= 0) return
+    const dt = Math.min(0.05, seconds), over: Vec3 = [eyes.position.x, eyes.position.y, eyes.position.z]
+    hop.up -= 9 * dt
+    let step = Math.max(-hop.high, hop.up * dt)
+    if (step > 0 && toyRooms.trace(over, [over[0], over[1] + step + 0.2, over[2]], 0.1)) step = hop.up = 0
+    hop.high += step; eyes.position.y += step
+    if (hop.high <= 1e-4) hop.high = hop.up = 0
+  }
+  const toyWay = Vector3.Forward(), toyRight = Vector3.Right(), TO_RIGHT = Vector3.Right()
+  function updateToys(here: Vector3 | undefined, seconds: number) {
+    const eyes = scene.activeCamera
+    if (!here || !eyes) return
+    eyes.getDirectionToRef(AHEAD_ON_PAGE, toyWay); eyes.getDirectionToRef(TO_RIGHT, toyRight)
+    if (zone === 'superfamous') { hop.high = hop.up = 0; hop.zone = zone } else hopOn(eyes, seconds)
+    const inCity = zone === 'superfamous', tall = immersive ? eyeHeight() : 1.65, floor = inCity ? 0 : Math.round((here.y - hop.high - tall) * 10) / 10
+    if (!immersive) { const ray = scene.createPickingRay(scene.pointerX, scene.pointerY, null, eyes); toys.pointer = { from: ray.origin, way: ray.direction } }
+    toys.update(seconds, { eyes: here, way: toyWay, right: toyRight, tall, floor, world: toyWorld(here, floor), camera: eyes, immersive,
+      rising: inCity ? city.rising : hop.up, grounded: inCity ? city.onFeet : !hop.high && hop.up <= 0,
+      // The roofs are in the city; a room is for a hop.
+      jump: (up, x, z) => { if (inCity) city.launch(up, x, z); else hop.up = Math.min(8.4, up) } })
+  }
+  scene.onPointerObservable.add(info => {
+    if (info.type === PointerEventTypes.POINTERDOWN) toyClick = !immersive && !cubeArena.active && toys.armed && (info.event as PointerEvent).button === 0
+    toys.firing = toyClick && info.type === PointerEventTypes.POINTERDOWN
+  }, PointerEventTypes.POINTERDOWN | PointerEventTypes.POINTERUP)
+  for (const over of ['pointerup', 'pointercancel', 'blur'] as const) window.addEventListener(over, () => { toys.firing = false })
   // Stone and ice work for as long as the page's button is held.
   scene.onPointerObservable.add(info => {
+    if (toyClick) return
     const second = (info.event as PointerEvent).button === 2
     if (second) cityLine = info.type === PointerEventTypes.POINTERDOWN && zone === 'superfamous'
     else if (info.type === PointerEventTypes.POINTERUP) city.release()
@@ -1528,14 +1609,14 @@ export async function start(onFirstFrame: () => void) {
   }, PointerEventTypes.POINTERDOWN | PointerEventTypes.POINTERUP)
   // A click there may be at nothing at all: the sky is where most fire goes.
   scene.onPointerObservable.add(info => {
-    if (immersive || cubeArena.active || zone !== 'superfamous' || (info.event as PointerEvent).button !== 0) return
+    if (toyClick || immersive || cubeArena.active || zone !== 'superfamous' || (info.event as PointerEvent).button !== 0) return
     const hit = scene.pick(scene.pointerX, scene.pointerY)
     if (pressHunt(scene.createPickingRay(scene.pointerX, scene.pointerY, null, scene.activeCamera))) return
     if (!games.owns(hit?.pickedMesh) && city.pick(hit, scene.createPickingRay(scene.pointerX, scene.pointerY, null, scene.activeCamera), tapToGo && !play.middle) === 'gone') wentByTap()
   }, PointerEventTypes.POINTERTAP)
   scene.onPointerObservable.add(info => {
     if (!immersive && !cubeArena.active && zone === 'finders-keepers' && (info.event as PointerEvent).button === 0) hunt.tap(scene.createPickingRay(scene.pointerX, scene.pointerY, null, scene.activeCamera))
-    if (immersive || cubeArena.active || zone !== 'wasteland' || (info.event as PointerEvent).button !== 0) return
+    if (toyClick || immersive || cubeArena.active || zone !== 'wasteland' || (info.event as PointerEvent).button !== 0) return
     if (!games.owns(scene.pick(scene.pointerX, scene.pointerY)?.pickedMesh) && !wasteland.press(scene.createPickingRay(scene.pointerX, scene.pointerY, null, scene.activeCamera))) tapGround()
   }, PointerEventTypes.POINTERTAP)
   // The wheel scrolls the poster wall under the mouse.
@@ -1548,7 +1629,7 @@ export async function start(onFirstFrame: () => void) {
     // In the headset the trigger's own ray has already pressed it (select, below). Babylon's click comes as well when a pinch
     // turns into a pull, and when a hand or controller that ever pressed anything is put away: neither is a press.
     if (immersive || (info.event as PointerEvent).pointerType === 'xr') return
-    if (cubeArena.active || zone === 'wizbattle' || games.owns(info.pickInfo?.pickedMesh) || comicStand.pick(info.pickInfo) || desktopScreen.pick(info.pickInfo) || posterWall.pick(info.pickInfo) || jukebox.pick(info.pickInfo)) return
+    if (toyClick || cubeArena.active || zone === 'wizbattle' || games.owns(info.pickInfo?.pickedMesh) || comicStand.pick(info.pickInfo) || desktopScreen.pick(info.pickInfo) || posterWall.pick(info.pickInfo) || jukebox.pick(info.pickInfo)) return
     // A desktop click that only focuses the canvas from across the hall must not open a door.
     if (zone === 'hub' && dressingMirror.pick(info.pickInfo, camera.position, HUB_CLICK_REACH)) {
       element<HTMLButtonElement>('wardrobe-open').click()
@@ -1556,7 +1637,7 @@ export async function start(onFirstFrame: () => void) {
     }
     if (zone === 'hub' && talkCard.pick(info.pickInfo, camera.position, HUB_CLICK_REACH)) return
     if (zone === 'hub' && hub.pick(info.pickInfo, HUB_CLICK_REACH)) return
-    if (zone === 'cube-world' && (cubeRoom.pick(info.pickInfo) || wizGate.pick(info.pickInfo, scene.activeCamera?.position ?? camera.position))) return
+    if (zone === 'cube-world' && (cubeRoom.pick(info.pickInfo) || wizGate.pick(info.pickInfo, scene.activeCamera?.position ?? camera.position) || labDoor.pick(info.pickInfo, scene.activeCamera?.position ?? camera.position))) return
     if (zone === 'infinite-gallery' && galleryRoom.pick(info.pickInfo)) return
     if (zone === 'space-couch' && spaceCouch.pick(info.pickInfo)) return
     if (zone === 'superfamous' || zone === 'finders-keepers') return
@@ -1571,8 +1652,10 @@ export async function start(onFirstFrame: () => void) {
       connection.connect(service, roomId, bearer)
       music.connect(service, bearer)
       bandRoom.connectSongs(serviceOrigin(service), bearer)
+      effects.connect(serviceOrigin(service), bearer)
       games.client.connect(serviceOrigin(service), bearer)
       wiz.link.signIn(serviceOrigin(service), roomId, bearer)
+      hunt.link.signIn(serviceOrigin(service), roomId, bearer)
       sharedMedia.configure(service, bearer)
       desktop.configure(serviceOrigin(service), roomId, bearer)
       steam.configure(serviceOrigin(service), roomId, bearer)
@@ -1910,13 +1993,14 @@ export async function start(onFirstFrame: () => void) {
     cubeRoom.update(zone === 'cube-world', engine.getDeltaTime())
     // The arena is built while somebody is still in the studio.
     if (zone === 'cube-world') wiz.prepare()
-    wizGate.update(zone === 'cube-world', here, engine.getDeltaTime())
+    for (const mouth of [wizGate, labDoor]) mouth.update(zone === 'cube-world', here, engine.getDeltaTime())
     // Every pixel of the arena is painted by sums, so in a headset the corners of the eye get fewer of them.
     const spare = immersive && zone === 'wizbattle' && !!headset?.isFixedFoveationSupported
     if (spare !== (wizEdges !== undefined) && headset) { if (spare) { wizEdges = headset.fixedFoveation ?? 0; headset.fixedFoveation = 1 } else { if (immersive) headset.fixedFoveation = wizEdges!; wizEdges = undefined } }
     if (zone === 'wizbattle' && !immersive) wiz.desktop(Math.min(engine.getDeltaTime(), 100) / 1000)
     wiz.update(zone === 'wizbattle', scene.activeCamera, engine.getDeltaTime(), immersive, eyeHeight())
-    wizInvite.update(here, scene.activeCamera?.getForwardRay(1).direction, immersive, zone === 'wizbattle' || cubeArena.active)
+    wizInvite.update(here, scene.activeCamera?.getForwardRay(1).direction, immersive, zone === 'wizbattle' || cubeArena.active || hunt.takesPart)
+    huntInvite.update(here, scene.activeCamera?.getForwardRay(1).direction, immersive, zone === 'wizbattle' || cubeArena.active || hunt.takesPart)
     bandRoom.update(zone === 'band-stage', zone === 'hub')
     if (zone === 'space-couch' && city.isBuilt) spaceCouch.inCity(spaceCouch.byStreet)
     spaceCouch.update(zone === 'space-couch', here, engine.getDeltaTime())
@@ -1958,7 +2042,8 @@ export async function start(onFirstFrame: () => void) {
     const way = zone === 'finders-keepers' ? '← Leave the hunt' : zone === 'infinite-gallery' ? '← Leave the gallery' : ''
     powerButtons.update()
     if (goBack.textContent !== way) { goBack.textContent = way; goBack.hidden = !way }
-    skyPulse.update(engine.getDeltaTime())
+    updateToys(here, engine.getDeltaTime() / 1000)
+    resonance.update(engine.getDeltaTime())
     roomSky.update(engine.getDeltaTime(), engine.getFps(), immersive)
     scene.render()
     galleryRoom.rendered(frameStarted, immersive ? headset?.currentTimestamp : undefined)
@@ -2011,8 +2096,9 @@ export async function start(onFirstFrame: () => void) {
     connection.disconnect()
     cubeArena.dispose()
     cubeRoom.dispose()
-    wizGate.dispose()
+    wizGate.dispose(); labDoor.dispose()
     wizInvite.dispose()
+    huntInvite.dispose()
     wiz.dispose()
     bandRoom.dispose()
     spaceCouch.dispose()
@@ -2030,7 +2116,8 @@ export async function start(onFirstFrame: () => void) {
     desktopScreen.dispose()
     posterWall.dispose()
     jukebox.dispose()
-    skyPulse.dispose()
+    toys.dispose()
+    resonance.dispose()
     roomSky.dispose()
     engine.dispose()
   }, { once: true })
@@ -2110,13 +2197,30 @@ export async function start(onFirstFrame: () => void) {
         if (side && inside) features.attachFeature(WebXRFeatureName.TELEPORTATION)
       } catch { /* the choice still applies the next time Holodeck opens */ }
     }
-    const tablet = toolkit.attach(scene, xr)
+    // Heard before anybody else's: the trigger and the grip of a hand with an item in it are the item's, unless it is at the tablet.
+    xr.baseExperience.sessionManager.onXRSessionInit.add(session => {
+      const toyPress = (event: XRInputSourceEvent) => {
+        const controller = xr.input.controllers.find(input => input.inputSource === event.inputSource), side = event.inputSource.handedness
+        if (!controller || !(toys.holds(side) || (event.type === 'squeezestart' && toys.reaches(side)))) return
+        const ray = new Ray(Vector3.Zero(), Vector3.Forward(), 20)
+        controller.getWorldPointerRayToRef(ray)
+        if (event.type === 'squeezestart' ? !toolTablet.within(controller) : !toolTablet.owns(ray)) event.stopImmediatePropagation()
+      }
+      for (const kind of ['selectstart', 'select', 'selectend', 'squeezestart'] as const) session.addEventListener(kind, toyPress)
+    })
+    const toolTablet = toolkit.attach(scene, xr)
+    // For everybody else a hand with an item in it is as full as the one with the tablet.
+    const tablet: typeof toolTablet = { ...toolTablet,
+      holding: controller => toys.holds(controller.inputSource.handedness) || toolTablet.holding(controller),
+      yours: side => toys.holds(side) ? { ...toolTablet.yours(side), trigger: false, face: false } : toolTablet.yours(side),
+    }
+    wizStow = () => { if (immersive) tablet.putAway() }
     // Where a game is on, both sticks clicked together are the tablet, and B and Y only put it away. A new game says
     // `inPlay` and is added here. Steam's game keys are not: there the clicks belong to the game on the PC.
     const gamesHere: Partial<Record<SpaceZone, { readonly inPlay: boolean }>> = {
       wizbattle: wiz, superfamous: city, 'finders-keepers': hunt, 'space-couch': spaceCouch, 'band-stage': bandRoom, wasteland: { get inPlay() { return wasteland.armed } },
     }
-    const inGame = () => !!gamesHere[zone]?.inPlay || games.inPlay
+    const inGame = () => !!gamesHere[zone]?.inPlay || games.inPlay || toys.inPlay
     /** What the thumbsticks did this frame, and whether both of them are the tablet now. */
     let sticks = { left: false, right: false, both: false }, sticksOpen = false
     const help = attachXRHelp(scene, xr, canvas, () => sticks.left, () => ({ game: sticksOpen, build: build.note + (build.date ? ' · ' + build.date.slice(0, 16).replace('T', ' ') : ''),
@@ -2149,6 +2253,22 @@ export async function start(onFirstFrame: () => void) {
       // Whose sticks move you: as chosen, or the free hand's alone while the other has the tablet (tabletInput.ts).
       let moves: Movement = movement(walking.walk, null)
       const movesFrame = manager.onXRFrameObservable.add(() => { moves = movement(walking.walk, tablet.hand()) })
+      // The hands, for the items in them: they lie where the controllers are, as the wasteland's guns do.
+      const toyRay = new Ray(Vector3.Zero(), Vector3.Forward(), 20), toyPads = new Set<AbstractMesh>()
+      const toyFrame = manager.onXRFrameObservable.add(() => {
+        const hands: ToyHand[] = []
+        if (immersive && !cubeArena.active && session.visibilityState === 'visible') for (const controller of xr.input.controllers) {
+          const side = controller.inputSource.handedness, pad = padOf(controller.inputSource), shown = controller.motionController?.rootMesh
+          if ((side !== 'left' && side !== 'right') || controller.inputSource.targetRayMode !== 'tracked-pointer') continue
+          controller.getWorldPointerRayToRef(toyRay)
+          toyRay.length = 20
+          const { trigger, face } = toolTablet.yours(side), holds = toys.holds(side)
+          controller.pointer.computeWorldMatrix(true)
+          hands.push({ side, at: (controller.grip ?? controller.pointer).absolutePosition, turn: controller.pointer.absoluteRotationQuaternion, way: toyRay.direction.clone(), closed: pad?.buttons[1]?.pressed === true, trigger: trigger && !toolTablet.owns(toyRay), face, tablet: toolTablet.holding(controller) })
+          if (shown && holds && !toyPads.has(shown)) { shown.setEnabled(false); toyPads.add(shown) } else if (shown && !holds && toyPads.delete(shown)) shown.setEnabled(true)
+        }
+        toys.headset(hands)
+      })
       /** The walking stick now. The one that also turns goes only forward and back. */
       const walkStick = () => { const { x, y } = moves.walk ? tablet.yours(moves.walk) : { x: 0, y: 0 }; return { x: moves.turns ? 0 : x, y } }
       const snap = new SnapTurn()
@@ -2204,7 +2324,7 @@ export async function start(onFirstFrame: () => void) {
         const head = xr.baseExperience.camera, hands: CityHand[] = []
         // Just sent home, before the zone is worked out again: the city would hold them at its edge.
         if (spaceZone([head.position.x, head.position.y, head.position.z]) !== 'superfamous') return
-        const buttons = { a: false, deck: false, big: false, tablet: tablet.hand() }
+        const buttons = { a: false, deck: false, big: false, tablet: tablet.hand() }, tips = playerHands.fingertips()
         let leftX: boolean | null = null
         for (const controller of xr.input.controllers) {
           const side = controller.inputSource.handedness, pad = padOf(controller.inputSource)
@@ -2214,7 +2334,7 @@ export async function start(onFirstFrame: () => void) {
           const holds = tablet.holding(controller), aims = !!gameHands[side] || !!city.aimsAt(cityRay) || !!huntAim(cityRay)
           // What a grip took hold of it keeps, whatever comes in front of that hand since: opening the tablet lets nobody fall.
           const squeeze = cityGrips[side].step(pad?.buttons[1]?.pressed === true, holds || tablet.within(controller), aims)
-          hands.push({ side, at: (controller.grip ?? controller.pointer).absolutePosition, point: cityRay.direction.clone(), trigger: tablet.yours(side).trigger, squeeze, busy: holds || aims || !!tablet.owns(cityRay) })
+          hands.push({ side, at: (controller.grip ?? controller.pointer).absolutePosition, point: cityRay.direction.clone(), trigger: tablet.yours(side).trigger, squeeze, busy: holds || aims || !!tablet.owns(cityRay), up: controller.pointer.getDirection(Vector3.UpReadOnly), tip: tips.find(tip => tip.side === side)?.at ?? null })
           if (side === 'right') buttons.a = tablet.yours(side).face
           else leftX = pad?.buttons[4] ? tablet.yours(side).face : null
         }
@@ -2251,7 +2371,7 @@ export async function start(onFirstFrame: () => void) {
           if (sticks[side] && side !== runs) pad.swap = true
         }
         head.getDirectionToRef(AHEAD, heading)
-        wiz.headset(head.position, heading, hands, pad, turn => faceTo(Math.atan2(heading.x, heading.z) + turn))
+        wiz.headset(head.position, heading, hands, pad, turn => faceTo(Math.atan2(heading.x, heading.z) + turn), Math.min(engine.getDeltaTime(), 100) / 1000)
       })
       // The wasteland's guns: they lie where the controllers are, and fire as the trigger goes down.
       const wasteRay = new Ray(Vector3.Zero(), Vector3.Forward(), 20), hiddenPads = new Set<AbstractMesh>()
@@ -2456,7 +2576,7 @@ export async function start(onFirstFrame: () => void) {
         const ray = new Ray(Vector3.Zero(), Vector3.Forward(), 20)
         controller.getWorldPointerRayToRef(ray)
         ray.length = 20
-        if (tablet.select(controller, ray) || wizInvite.pickRay(ray) || zone === 'wizbattle') return
+        if (tablet.select(controller, ray) || wizInvite.pickRay(ray) || huntInvite.pickRay(ray) || zone === 'wizbattle') return
         const worldHit = scene.pickWithRay(ray)
         // Pressed as it went down, by the frame above.
         if (games.owns(worldHit?.pickedMesh)) return
@@ -2473,7 +2593,7 @@ export async function start(onFirstFrame: () => void) {
         }
         // Doorways answer from inside the hall only: a ray from another room never reaches through its walls.
         if (zone === 'hub' && hub.pickRay(ray)) return
-        if (zone === 'cube-world' && (cubeRoom.pickRay(ray) || wizGate.pick(worldHit, ray.origin))) return
+        if (zone === 'cube-world' && (cubeRoom.pickRay(ray) || wizGate.pick(worldHit, ray.origin) || labDoor.pick(worldHit, ray.origin))) return
         if (zone === 'infinite-gallery' && galleryRoom.pickRay(ray)) return
         if (zone === 'space-couch' && spaceCouch.pickRay(ray)) return
         if (zone === 'superfamous') { if (!pressHunt(ray)) city.pickRay(ray); return }
@@ -2500,7 +2620,7 @@ export async function start(onFirstFrame: () => void) {
         const side = event.inputSource.handedness
         if (side === 'left' || side === 'right') bandRoom.release(side)
       }
-      cityHaptic = wizHaptic = (side, strength) => bandHaptic(side, strength)
+      cityHaptic = wizHaptic = toys.buzz = (side, strength) => bandHaptic(side, strength)
       session.addEventListener('selectstart', bandPress)
       session.addEventListener('selectend', bandRelease)
       bandHaptic = (side, strength) => {
@@ -2585,7 +2705,7 @@ export async function start(onFirstFrame: () => void) {
           if (!controller || (side !== 'left' && side !== 'right')) return { press: true, pull: false }
           controller.getWorldPointerRayToRef(pinchRay)
           pinchRay.length = 20
-          if (tablet.owns(pinchRay) || zone === 'finders-keepers' || (zone === 'wasteland' && wasteland.armed)) return { press: true, pull: false }
+          if (tablet.owns(pinchRay) || toys.holds(side) || zone === 'finders-keepers' || (zone === 'wasteland' && wasteland.armed)) return { press: true, pull: false }
           if (zone === 'superfamous' || zone === 'wizbattle') return { press: side !== moves.walk, pull: side === moves.walk }
           const pulls = !!gameHands[side] || comicStand.holding(side) || comicStand.under(pinchRay) || (zone === 'band-stage' && bandRoom.hitsRay(pinchRay))
           const hit = pulls ? null : scene.pickWithRay(pinchRay)
@@ -2606,6 +2726,7 @@ export async function start(onFirstFrame: () => void) {
           }
           bandRoom.touch(tips, trackedHands.fingers)
         }
+        playerHands.away = zone === 'superfamous' && city.ownHands
         playerHands.update(session, xr, inStage, handsHost)
         if (tracking !== manager.baseReferenceSpace) {
           tracking?.removeEventListener?.('reset', bandRecentred); tracking?.removeEventListener?.('reset', huntRecentred)
@@ -2639,7 +2760,7 @@ export async function start(onFirstFrame: () => void) {
         manager.onXRFrameObservable.remove(wasteFrame); wasteland.holdHands([])
         manager.onXRFrameObservable.remove(cityFrame)
         manager.onXRFrameObservable.remove(wizFrame)
-        cityHaptic = () => {}
+        cityHaptic = toys.buzz = () => {}
         manager.onXRFrameObservable.remove(libraryFrame)
         session.removeEventListener('selectstart', wallTake)
         session.removeEventListener('selectend', wallDrop)
@@ -2651,6 +2772,7 @@ export async function start(onFirstFrame: () => void) {
         comicStand.drop()
         libraryStick = undefined
         manager.onXRFrameObservable.remove(movesFrame)
+        manager.onXRFrameObservable.remove(toyFrame); toys.leave()
         tablet.connectFingers(() => [])
         teleportNow = () => movement(walking.walk, null).teleport
         setTeleport(teleportNow(), false)

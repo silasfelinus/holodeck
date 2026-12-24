@@ -27,8 +27,8 @@ The controllers are drawn from plain shapes. No maker's logo or trade dress.
 ## Keyboard
 
 W A S D walk and the arrow keys look round (until this they walked too). A ring in the middle of the picture shows
-what `Enter` or `E` presses; it goes when the mouse moves. `T` gives the arrow keys to the tablet, where `Enter`
-presses and `Q` and `E` change tabs, and `T` or `Escape` gives them back.
+what `Enter` or `E` presses; it goes when the mouse moves. `M` gives the arrow keys to the tablet, where `Enter`
+presses and `Q` and `E` change tabs, and `M` or `Escape` gives them back.
 
 ## Gamepads
 
@@ -39,9 +39,9 @@ mapping the status line says so, and nothing is guessed.
 The sticks walk and look as far as they are pushed. Every other button holds down the key that does the same thing at
 that place, or presses at the ring, so a gamepad can do nothing that a keyboard cannot. **Menu** gives the gamepad to
 the tablet and B gives it back. It is asleep in a headset, while the page is hidden, and in WizBattle, which reads its
-own controls and has no gamepad play yet.
+own gamepad, thumbs and keys (`wizPad.ts`, `wizTouch.ts`, `wizOptions.ts`): change its rows with those.
 
-Buttons cannot be given other jobs yet.
+Buttons cannot be given other jobs yet, but for the keys in WizBattle, which has settings of its own.
 
 ## Checked by
 

@@ -58,11 +58,11 @@ test('a zombie gets up again unless it is finished on the ground or by fire', ()
   const fight = new Fight(at('graves'), solids, 3), eyes: Vec3 = [-95, tall, 0]
   run(fight, 4, eyes)
   const knock = (how: How) => { const foe = fight.standing()[0]!; fight.hit(foe.id, 2, [1, 0, 0], how); return foe }
-  const first = knock('claw')
+  const first = knock('punch')
   assert.equal(first.mood, 'lie'); assert.equal(fight.score, 0)
   assert.ok(run(fight, FIGHT.lies + 0.5, eyes).some(e => e.kind === 'again' && e.foe === first))
-  fight.hit(first.id, 2, [1, 0, 0], 'claw'); assert.equal(first.mood, 'lie')
-  fight.hit(first.id, 1, [1, 0, 0], 'claw'); assert.equal(fight.score, 1)
+  fight.hit(first.id, 2, [1, 0, 0], 'punch'); assert.equal(first.mood, 'lie')
+  fight.hit(first.id, 1, [1, 0, 0], 'punch'); assert.equal(fight.score, 1)
   const burnt = knock('fire')
   assert.ok(!fight.foes.includes(burnt)); assert.equal(fight.score, 2)
 })
@@ -71,8 +71,8 @@ test('a mutant comes apart into two', () => {
   const fight = new Fight(at('lab'), solids, 3)
   run(fight, 3, [100, tall, 0])
   const foe = fight.standing()[0]!, before = fight.foes.length
-  fight.hit(foe.id, 1, [1, 0, 0], 'claw'); assert.ok(fight.foes.includes(foe))
-  fight.hit(foe.id, 3, [1, 0, 0], 'claw')
+  fight.hit(foe.id, 1, [1, 0, 0], 'punch'); assert.ok(fight.foes.includes(foe))
+  fight.hit(foe.id, 3, [1, 0, 0], 'punch')
   assert.equal(fight.foes.length, before + 1); assert.equal(fight.foes.filter(f => f.kind === 'mite').length, 2)
 })
 
@@ -82,7 +82,7 @@ test('aliens take animals unless they are stopped, and hurting an animal costs a
   assert.ok(seen.some(e => e.kind === 'beams') && seen.some(e => e.kind === 'taken'))
   const fight = new Fight(at('zoo'), solids, 8)
   let saved = false
-  run(fight, 60, eyes, events => { for (const e of events) if (e.kind === 'beams' && !saved) { const foe = fight.foes.find(f => f.prey === e.animal.id)!; fight.hit(foe.id, 2, [1, 0, 0], 'cat') } else if (e.kind === 'saved') { saved = true; fight.over = true } })
+  run(fight, 60, eyes, events => { for (const e of events) if (e.kind === 'beams' && !saved) { const foe = fight.foes.find(f => f.prey === e.animal.id)!; fight.hit(foe.id, 2, [1, 0, 0], 'punch') } else if (e.kind === 'saved') { saved = true; fight.over = true } })
   assert.ok(saved)
   const kind = new Fight(at('zoo'), solids, 1)
   kind.step(1 / 72, eyes, tall); kind.hurtAnimal(0); kind.hurtAnimal(0)

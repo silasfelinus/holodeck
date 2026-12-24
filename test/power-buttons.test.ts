@@ -18,13 +18,13 @@ test('the page\'s button holds the key of the chosen way to move, and lets go of
     both.update(); press(go, 'pointerdown')
     assert.ok(go.hidden && !keys.size, 'nothing to hold away from the city')
     for (const move of Object.keys(MOVE_BUTTON) as (keyof typeof MOVE_BUTTON)[]) {
-      state = { move, big: 'BEAST MODE', on: false }; both.update()
+      state = { move, big: 'SPARE ARMS', on: false, charge: 1 }; both.update()
       press(go, 'pointerdown'); assert.deepEqual([...keys], [MOVE_BUTTON[move].key])
       // Another choice while it is held does not leave the first key down.
-      state = { move: 'swing', big: 'BEAST MODE', on: true }; press(go, 'pointerup'); assert.equal(keys.size, 0)
+      state = { move: 'swing', big: 'SPARE ARMS', on: true, charge: 1 }; press(go, 'pointerup'); assert.equal(keys.size, 0)
     }
     both.update()
-    assert.equal(go.textContent, 'Hold: swing'); assert.equal(big.textContent, 'Beast mode'); assert.equal(big.attributes['aria-pressed'], 'true')
+    assert.equal(go.textContent, 'Hold: swing'); assert.equal(big.textContent, 'Spare arms'); assert.equal(big.attributes['aria-pressed'], 'true')
     press(big, 'click'); assert.equal(used, 1)
     press(go, 'pointerdown'); state = null; both.update()
     assert.ok(go.hidden && big.hidden && !keys.size, 'out of the city, and nothing stays held')

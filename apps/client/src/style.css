@@ -109,9 +109,12 @@ a { color: var(--accent); }
 
 canvas { display: block; touch-action: none; outline-offset: -3px; }
 #world { position: absolute; inset: 0; width: 100%; height: 100%; }
-.wiz-invite { position: absolute; z-index: 2; left: 50%; top: .9rem; translate: -50% 0; max-width: calc(100% - 1.6rem); border: 3px solid #120a1c; background: #c8ff3a; color: #120a1c; font-weight: 800; }
+.invites { position: absolute; z-index: 2; left: 50%; top: .9rem; translate: -50% 0; width: max-content; max-width: calc(100% - 1.6rem); display: grid; gap: .5rem; justify-items: center; }
+.wiz-invite { border: 3px solid #120a1c; background: #c8ff3a; color: #120a1c; font-weight: 800; }
 .wiz-invite:hover:not(:disabled) { background: #ff3fa0; color: #fff; }
 .wiz-invite[hidden] { display: none; }
+.hunt-invite { border-color: #1c1026; background: #d8402f; color: #fff1cf; }
+.hunt-invite:hover:not(:disabled) { background: #ffe27a; color: #1c1026; }
 .hunt-caption { position: absolute; z-index: 1; left: 50%; bottom: 3.2rem; translate: -50% 0; max-width: min(42rem, 80%); padding: .55rem 1.1rem; border: 3px solid #1c1026; border-radius: 1rem; background: #fff8e6; color: #1c1026; font: 700 1.05rem/1.35 Georgia, serif; text-align: center; pointer-events: none; }
 .hunt-caption[hidden] { display: none; }
 /* Where a gamepad or the keyboard alone presses (padPlay.ts). It is never in a mouse's way. */
@@ -163,6 +166,8 @@ canvas { display: block; touch-action: none; outline-offset: -3px; }
 .cube-mode select { max-width: 100%; }
 .sky-panel { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem 1rem; margin: .8rem 0 0; padding: .7rem 1rem; border: 1px solid var(--card-edge); border-radius: 1rem; }
 .sky-panel legend { padding: 0 .4rem; color: var(--accent); font-weight: 600; }
+.sky-panel__controls { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem 1rem; flex: 1 1 100%; }
+.sky-panel button[aria-pressed="true"] { border-color: var(--accent); }
 .sky-panel p { flex: 1 1 100%; margin: 0; color: var(--soft); font-size: .9rem; }
 #tool-art-collections[open] { flex-basis: 100%; }
 #tool-art-collections summary { color: var(--accent); padding: .5rem 0; }

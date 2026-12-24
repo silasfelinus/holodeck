@@ -337,7 +337,7 @@ const line = (y: number, x: number, codes: string): Key[] => codes.split(' ').ma
 /** In key widths, on five rows. */
 const BOARD: readonly Key[] = [
   ['Escape', 0, 0, 1], ...line(0, 1, '1 2 3 4 5 6 7 8 9 0 Minus Equal'), ['Backspace', 13, 0, 2],
-  ['Tab', 0, 1, 1.5, ''], ...line(1, 1.5, 'Q W E R T Y U I O P BracketLeft BracketRight'), ['Backslash', 13.5, 1, 1.5, ''],
+  ['Tab', 0, 1, 1.5, ''], ...line(1, 1.5, 'Q W E R T Y U I O P BracketLeft BracketRight'), ['Backslash', 13.5, 1, 1.5, '\\'],
   ['CapsLock', 0, 2, 1.8, ''], ...line(2, 1.8, 'A S D F G H J K L'), ['Semicolon', 10.8, 2, 1, ''], ['Quote', 11.8, 2, 1, ''], ['Enter', 12.8, 2, 2.2],
   ['ShiftLeft', 0, 3, 2.3], ...line(3, 2.3, 'Z X C V B N M Comma Period Slash'), ['ShiftRight', 12.3, 3, 2.7],
   ['ControlLeft', 0, 4, 1.4, ''], ['AltLeft', 1.4, 4, 1.4, ''], ['Space', 2.8, 4, 6.6], ['AltRight', 9.4, 4, 1.4, ''], ['ControlRight', 10.8, 4, 1.4, ''],
@@ -386,7 +386,7 @@ function arrows(c: C, x: number, y: number, far: number, head: number) {
 
 // --- fingers -----------------------------------------------------------------------------------
 function drawTouch(c: C, rows: readonly Row[]) {
-  const WORDS = { drag: 'One finger, pulled', two: 'Two fingers, up or down', tap: 'A tap', hold: 'A finger kept down', held: 'Under the picture, held', button: 'Under the picture' }
+  const WORDS = { drag: 'One finger, pulled', two: 'Two fingers, up or down', tap: 'A tap', hold: 'A finger kept down', held: 'Under the picture, held', button: 'Under the picture', left: 'Left thumb, on its side', right: 'Right thumb, on its side', shown: 'The buttons shown' }
   const columns = 2, wide = (RIGHT - LEFT - 12) / columns, lines = Math.ceil(rows.length / columns), high = Math.min(132, (MAP.foot - MAP.top - (lines - 1) * 12) / lines), start = MAP.top + (MAP.foot - MAP.top - lines * high - (lines - 1) * 12) / 2
   rows.forEach((row, i) => {
     const x = LEFT + i % columns * (wide + 12), y = start + Math.floor(i / columns) * (high + 12), what = row.touch!, middle = y + high / 2
@@ -398,6 +398,8 @@ function drawTouch(c: C, rows: readonly Row[]) {
     const at = x + 71
     c.fillStyle = c.strokeStyle = INK.lit
     if (what === 'held' || what === 'button') { c.fillStyle = INK.dark; c.fillRect(x + 18, middle + 9, 106, 26); c.fillStyle = INK.lit; round(c, at - (what === 'held' ? 48 : -2), middle + 13, 46, 18, 5); c.fill(); finger(c, at + (what === 'held' ? -25 : 25), middle + 22) }
+    else if (what === 'left' || what === 'right') { const to = at + (what === 'left' ? -26 : 26); c.save(); c.setLineDash([4, 4]); c.lineWidth = 2; c.beginPath(); c.moveTo(at, middle - 33); c.lineTo(at, middle + 33); c.stroke(); c.restore(); arrows(c, to, middle, 23, 7); finger(c, to, middle) }
+    else if (what === 'shown') { for (const [dx, dy, r] of [[22, 14, 11], [42, -4, 7], [40, 24, 7], [4, 24, 7], [22, -14, 7], [-44, -26, 5]] as const) { disc(c, at + dx, middle + dy, r); c.fill() } }
     else if (what === 'drag') { arrows(c, at, middle, 30, 9); finger(c, at, middle) }
     else if (what === 'two') { for (const dx of [-13, 13]) finger(c, at + dx, middle); c.fillStyle = c.strokeStyle = INK.lit; c.lineWidth = 3; for (const up of [-1, 1]) { c.beginPath(); c.moveTo(at, middle + up * 14); c.lineTo(at, middle + up * 24); c.stroke(); c.beginPath(); c.moveTo(at, middle + up * 32); c.lineTo(at + 7, middle + up * 23); c.lineTo(at - 7, middle + up * 23); c.closePath(); c.fill() } }
     else { c.lineWidth = 2.5; for (const r of what === 'hold' ? [15, 20, 25] : [18]) { disc(c, at, middle, r); c.stroke() } finger(c, at, middle) }

@@ -1,0 +1,73 @@
+# Items that do something (the tablet's Assets tab)
+
+Conductor holodeck/t-158. The owner on 2026-12-24: "Our assets tab needs to start with
+actual generatable items. These are special ones that have in game abilities."
+
+The tablet's third tab, **Assets**, opens on them. A press on a picture puts that item in the
+hand chosen beside it; the same press again puts it away. The room's 3D models are behind the
+button at the foot, for whoever may place them.
+
+## Holding on and letting go
+
+| | headset | page |
+| --- | --- | --- |
+| Call up | Assets tab, a picture | the same |
+| Fire | trigger, held for more | click, held for more; dragging looks round meanwhile |
+| Special | A or X of that hand, once the bar over it is full | T |
+| Drop or throw | close the hand and open it | G |
+| Take up | close a hand at it, or point at it from up to four metres | G |
+| Put all away | Assets tab, Put away | the same |
+
+A quick tap of the grip takes an item and keeps it; a hand that stays closed lets go by opening.
+A hand with an item in it moves nobody in the city and presses nothing: the other one still does.
+While a hand has the tablet, what it holds waits. One can be held in each hand. Up to twelve
+lie about; then the oldest goes.
+
+They work in the hall and its rooms, the Infinite Gallery, the city and the wasteland's town.
+WizBattle, Finders Keepers, the wasteland's shooters and the Space Couch in flight have toys of
+their own: there an item waits until its owner comes out.
+
+## The items
+
+| | what it does | special |
+| --- | --- | --- |
+| Superball launcher | Balls that keep their speed off every wall and hit harder after each. They lean a little toward whoever is near. The most at once is the owner's setting (8 to 48, Conductor holodeck/t-042), on the tab. | The Big One: a ball the size of a table that goes through everybody and ends as twelve small ones |
+| Laser gun | Light that goes through whoever it meets and off up to three walls. What it catches is a heap of ash with two surprised eyes | Mirror ball: thrown up, it hangs there for five seconds and finds everybody it can see |
+| Cat bazooka | Nine cats, all volunteers. They land on their feet or on somebody, whom they ride and scratch, and then stroll back and climb in again. Nothing can happen to a cat: there is no rule for it. With all nine out it is empty until one is home | Nine lives: every cat that is in, at once, each hitting harder |
+| Trampoline | Thrown down by the trigger, it opens. Whoever comes down on it goes higher every time, up to about 27 metres, which is over many of the city's roofs. In a room it is a hop. The horde, cats and balls go up as well | To the moon: thrown down charged, its first bounce is 40 metres |
+
+## Horde mode
+
+Only when somebody asks for it, on the tab. What Slim City ever recalled comes back and wants a
+refund: Chatterboxes (teeth), Jacks, Gasbags and, every fourth wave, The Smile. Five hearts;
+waves come faster and tougher without end. A shot off walls is worth as many times more as it
+had walls, up to six, and kills close together build a multiplier. It counts for the weapon it was
+started with; what another weapon or a fall off a trampoline does scores nothing. Nobody is hurt: they are toys, and come apart as toys do.
+
+## Leaderboards
+
+Every weapon has a board of its ten best hordes, and the trampoline one of its highest bounces
+(what a jetpack adds does not count). They are kept on the device under three letters
+(`holodeck.toy-scores.v1`), which are the ones used in the city's games until they are changed.
+In a joined room the board that shows is the room's, shared by everybody in it
+(`apps/room-service/toyScores.ts`, `toy-scores.json` beside the room). Scores are made in the
+browser and taken at its word.
+
+While a horde is on, both sticks clicked together are the tablet, as in every game.
+
+## Adding one
+
+An entry in `packages/toys/items.ts`, a shape in `packages/toys/shapes.ts`, and what its trigger
+does as a `Play` (`apps/client/src/toyStage.ts`), named in `toyBox.ts`. Holding, throwing, the
+special's bar, the horde and its board come with it. Its picture is asked for at
+`/kr-item/<id>.webp`; until there is one its colour stands in.
+
+`packages/toys` is rules and shapes only and is tested without a browser (`test/toys.test.ts`,
+`test/toy-shapes.test.ts`). Every shape is made in code when the first item is called up: there
+are no model files.
+
+## Not there yet
+
+- Every visitor has their own: others in a room do not see an item, its shots or a horde.
+- Checked in a browser and an emulated headset only. How they lie in a real hand, and the frame
+  rate on a Quest 2 with a full wave, are untried.
