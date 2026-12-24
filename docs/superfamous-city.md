@@ -130,13 +130,28 @@ leaps, glowing balls and finished games, and slowly by itself. The bar on the le
 wrist shows it. It has to be full to start. A game lends the powers it needs and
 leaves the charge alone.
 
+**The tablet's Powers tab** (owner direction 2026-12-23: "We need superpowers, with pictures on a
+dedicated tab on the tablet. Primary tab, on by default for testing"). It is the tablet's first
+tab and what the tablet opens on: a picture of every power, by the button that uses it, with the
+chosen ones marked. A press chooses, the same choice as on the deck. Powers work in the city only;
+anywhere else the tab still chooses, says so, and has a way to the city. Without a
+headset it names the keys instead. `powersTablet.ts` lays it out and draws it, and
+`powerPictures.ts` reads the pictures from Kind Robots' media host
+(`/images/holodeck/powers/`, asked for in Conductor's `projects/art-prompts.yaml`) through the
+page's `/kr-power` proxy. A picture that does not come leaves the power's own colour.
+
+**While powers are being tested every one is on for everybody**, true flight and an always charged big
+power included, with nothing marked as found. An admin's **All powers** on the deck turns that off
+for the device, and it stays off there. To end the testing for everybody, change the default of
+`ALL_POWERS_KEY` in `superfamousCity.ts`.
+
 Which power is in which slot, and which hand uses a slot, are the two tables in
 `packages/superfamous/slots.ts`: a slot is added or split there.
 
 **A tap of X on the left controller** (P on the page) opens the deck: every slot, the
 fourteen games with their best scores, the tablet, and for a signed-in Kind Robots
 admin **All powers**, which switches the hidden one on without marking it found and
-keeps the big power charged. X also calls off a game, except in a fight, which waits while
+keeps the big power charged (on to begin with, while powers are being tested). X also calls off a game, except in a fight, which waits while
 you choose another power. B or Y brings the
 tablet here as everywhere, and so does its tile on the deck; X no longer plays or
 skips media. R on the page starts Rush Hour. The five best scores of each game are kept
