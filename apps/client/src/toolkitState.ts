@@ -106,6 +106,14 @@ export function isFitTabletAction(action: unknown): action is FitTabletAction {
  * same canvas (creatorTablet.ts). Powers is first, and what it opens on (owner direction 2026-12-23: "Primary tab").
  */
 export const TABLET_TABS = [['powers', 'Powers'], ['places', 'Places'], ['library-player', 'Menu'], ['library', 'Library'], ['gallery-tablet', 'Gallery'], ['looks', 'Looks'], ['comfort', 'Comfort']] as const
+export type TabletTab = typeof TABLET_TABS[number][0]
+/** The tab a page belongs under, or undefined for the desktop's pages and the wardrobe. */
+export function tabOf(page: TabletPage): TabletTab | undefined {
+  if (page === 'media-3d' || page === 'assets' || page === 'asset-transform' || page === 'vault' || page === 'vault-search') return 'library-player'
+  if (page === 'fit') return 'comfort'
+  if (page === 'sky' || page === 'sky-pulse') return 'looks'
+  return TABLET_TABS.find(([tab]) => tab === page)?.[0]
+}
 export const TAB_X = (index: number) => 32 + index * 101
 export const TAB_WIDTH = 98
 /**

@@ -4,6 +4,7 @@ import { AvatarAccountError } from '../../../packages/kr-adapter/index.ts'
 import { verifySpaceCouch } from './space-couch-preview.mjs'
 import { hangTheArt } from './city-billboards.mjs'
 import { goByTabletInXR, goTo, layoutOfThePage, press, show, tablet, tabletAway } from './page-tools.mjs'
+import { workTheTabletInXR } from './tablet-hands.mjs'
 import { visitTheHouseInXR, walkTheTown } from './city-town.mjs'
 import { fightInXR, playWizBattle } from './wizbattle.mjs'
 import { crossTheTearInXR, walkTheWasteland } from './wasteland.mjs'
@@ -2363,7 +2364,7 @@ try {
       console.log('PASS emulated Quest starts Cube World practice in its room, and walking out pauses it')
     }
     // Last, because sitting down turns the emulator's tracking space to face the TV.
-    if (cycle === 1) { await visitTheHouseInXR(xrPage); await crossTheTearInXR(xrPage); await rideTheCouchInXR(xrPage); await fightInXR(xrPage); await goByTabletInXR(xrPage) }
+    if (cycle === 1) { await visitTheHouseInXR(xrPage); await crossTheTearInXR(xrPage); await rideTheCouchInXR(xrPage); await fightInXR(xrPage); await goByTabletInXR(xrPage); await workTheTabletInXR(xrPage) }
     // Exercise both app-driven exit and system-driven session termination.
     if (cycle === 0) await xrEnter.evaluate(button => button.click())
     else await xrPage.evaluate(() => window.__holodeckTestSession.end())
@@ -2606,6 +2607,14 @@ try {
   await quest3Page.waitForFunction(() => document.querySelector('#world')?.dataset.galleryPerch === 'high', undefined, { timeout: 10000 })
   await quest3Height(eyes + 1.4)
   await quest3Click('#gallery-flight')
+  // The controls came up in the left hand: its stick works them, and the free hand's flies until they are put away.
+  assert.equal(await quest3World.getAttribute('data-xr-tablet-holder'), 'left')
+  assert.equal(await walked('right'), true, 'with flight on and the tablet out the free hand flies')
+  await quest3Page.evaluate(async () => {
+    const { left } = window.__holodeckTestDevice.controllers, session = window.__holodeckTestSession
+    for (const value of [0, 1, 0]) { left.updateButtonValue('y-button', value); for (let i = 0; i < 2; i++) await new Promise(resolve => session.requestAnimationFrame(resolve)) }
+  })
+  await quest3Becomes('xrTool', 'none')
   assert.equal(await walked('left'), true, 'with flight on the stick flies')
   // The Wall of Wonders in space has no floor to see, and is still walked on.
   await quest3Page.locator('#gallery-layout').evaluate(select => { select.value = 'wall-of-wonders'; select.dispatchEvent(new Event('change')) })

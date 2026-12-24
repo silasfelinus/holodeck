@@ -29,19 +29,19 @@ import {
 } from '@babylonjs/core'
 import { Ray } from '@babylonjs/core'
 import type { Scene, WebXRDefaultExperience, WebXRInputSource } from '@babylonjs/core'
-import { MENU, Toolkit, tabletActionAt, TABLET_SCALE, GRIP_PLACEMENTS, pulseToolkitFeedback, TABLET_RETURN, isTabletReturn, MEDIA_SEARCH_ROWS, isMediaSearchAction, isLibraryTabletAction, TABLET_TABS, TAB_X, TAB_WIDTH } from './toolkitState'
+import { MENU, Toolkit, tabletActionAt, TABLET_SCALE, GRIP_PLACEMENTS, tabOf, pulseToolkitFeedback, TABLET_RETURN, isTabletReturn, MEDIA_SEARCH_ROWS, isMediaSearchAction, isLibraryTabletAction, TABLET_TABS, TAB_X, TAB_WIDTH } from './toolkitState'
 import { LibraryTablet } from './libraryTablet'
-import type { Hand, DesktopTabletControls, MediaTabletControls, MediaSearchKey, LibraryTabletControls, SkyTabletControls } from './toolkitState'
+import type { TabletTab, Hand, DesktopTabletControls, MediaTabletControls, MediaSearchKey, LibraryTabletControls, SkyTabletControls } from './toolkitState'
 import { isSkyTabletAction, isFitTabletAction, fitTurn, FIT_ROW_Y, FIT_STEP_X, FIT_STEP_WIDTH } from './toolkitState'
 import { FIT_AXES, FIT_STEPS, FitStore, fitLabel, fitQuaternion, nextHandSize, nextWalkSpeed, nextWalkStick, resetFit, turnFit } from './xrFit'
 import type { FitTarget, XrFit } from './xrFit'
 import { LOOKS, isLookId } from './visualLooks'
 import type { LookId } from './visualLooks'
 import { frameJob } from './galleryPerformance'
-import { drawPowers, powerAt, powersSignature } from './powersTablet'
+import { drawPowers, powerAt, powersSignature, powersSpots } from './powersTablet'
 import type { PowersControls } from './powersTablet'
 import { PowerPictures } from './powerPictures'
-import { drawPlaces, placesAt, placesPages } from './placesTablet'
+import { drawPlaces, placesAt, placesPages, placesSpots } from './placesTablet'
 import type { PlacesControls, PlacesPage } from './placesTablet'
 import { PlacePictures } from './placePictures'
 import { EquipmentPaletteChoice } from './equipmentPalette'
@@ -51,6 +51,8 @@ import { DEFAULT_STATION, STATION_STYLES, isStationStyle, nextStationStyle, stat
 import type { StationStyle } from './mediaStationLayout'
 import type { ArtCollectionChoice } from './artCollectionState'
 import type { MicState } from './micState'
+import { HandShare, Steps, Touch, nearestSpot, nextSpot, spotAt } from './tabletInput'
+import type { Point, Rect, Side, Spot, Tip, Way } from './tabletInput'
 
 // The same state and comfort control are available in desktop and XR.
 // Private tool visuals are never serialized into the room snapshot.
@@ -228,6 +230,9 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     context.font = 'bold 21px sans-serif'
     context.fillText(labels[mic], 32, y, 500)
   }
+  // What can be pressed on the page as it is drawn now. The library's own list moves, so it is asked for when it is needed.
+  let spots: Spot[] = []
+  const spot = (x: number, y: number, width: number, height: number, key = [x, y, width].join()) => { spots.push({ x, y, width, height, key }) }
   let lastMediaState = ''
   let drawnVideo = false
   /** What the Menu page shows of the film's own controls. */
@@ -249,6 +254,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       const live = !!controls?.control || key.kind === 'back' || key.kind === 'layer'
       context.fillStyle = !live ? '#293843' : key.kind === 'modifier' && armed.has(key.code) ? '#23796f' : '#28566a'
       context.fillRect(rect.x, rect.y, rect.width, rect.height)
+      if (live) spot(rect.x, rect.y, rect.width, rect.height)
       context.fillStyle = '#ffffff'
       context.font = 'bold ' + (label.length > 2 ? 22 : 30) + 'px sans-serif'
       const width = Math.min(rect.width - 8, context.measureText(label).width)
@@ -281,6 +287,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       }
       view.rows.forEach((row, index) => {
         const rect = vaultRowRect(index)
+        spot(rect.x, rect.y, rect.width, rect.height)
         context.fillStyle = row.selected ? '#2f6f8f' : '#1d2c38'
         context.fillRect(rect.x, rect.y, rect.width, rect.height)
         context.fillStyle = '#ffffff'; context.font = 'bold 20px sans-serif'
@@ -311,6 +318,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     if (!view?.available) return
     view.slots.forEach((slot, index) => {
       const rect = steamSlotRect(index)
+      spot(rect.x, rect.y, rect.width, rect.height)
       context.fillStyle = slot.selected ? '#65e6cf' : '#28566a'
       context.fillRect(rect.x - 4, rect.y - 4, rect.width + 8, rect.height + 8)
       if (slot.cover) context.drawImage(slot.cover, rect.x, rect.y, rect.width, rect.height)
@@ -360,11 +368,13 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
 
   function draw() {
     canvas.dataset.xrTabletPage = state.page
+    spots = []
     // Before any page that covers the header, or the frame loop would ask for this again every frame.
     drawnGallery = gallery?.inside() === true
     const button = (label: string, x: number, y: number, width: number, height: number, active = false, disabled = false) => {
       context.fillStyle = disabled ? '#293843' : active ? '#23796f' : '#28566a'
       context.fillRect(x, y, width, height)
+      if (!disabled) spot(x, y, width, height)
       context.fillStyle = '#ffffff'
       context.font = 'bold 31px sans-serif'
       context.fillText(label, x + 20, y + height / 2 + 11, width - 40)
@@ -411,6 +421,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         canvas.dataset.galleryTabletPage = view.page
         canvas.dataset.galleryTabletScreen = gallery?.controls.screen ?? 'none'
         drawGalleryTablet(context as unknown as CanvasRenderingContext2D, view)
+        for (const { id, x, y, width, height, disabled } of view.buttons) if (!disabled) spot(x, y, width, height, id)
       }
       shown()
       return
@@ -435,18 +446,20 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     const tabButton = (label: string, x: number, active: boolean) => {
       context.fillStyle = active ? '#23796f' : '#28566a'
       context.fillRect(x, 85, TAB_WIDTH, 64)
+      spot(x, 85, TAB_WIDTH, 64)
       context.fillStyle = '#ffffff'
       context.font = 'bold 24px sans-serif'
       const width = Math.min(TAB_WIDTH - 10, context.measureText(label).width)
       context.fillText(label, x + (TAB_WIDTH - width) / 2, 127, TAB_WIDTH - 10)
     }
-    TABLET_TABS.forEach(([tab, label], index) => tabButton(label, TAB_X(index), tab === 'library-player' ? state.page === tab || state.page === 'media-3d' || state.page === 'assets' || state.page === 'asset-transform' || state.page === 'vault' || state.page === 'vault-search' : state.page === tab || (tab === 'comfort' && state.page === 'fit') || (tab === 'looks' && (state.page === 'sky' || state.page === 'sky-pulse'))))
+    TABLET_TABS.forEach(([tab, label], index) => tabButton(label, TAB_X(index), tab === tabOf(state.page)))
     if (state.page === 'powers') {
       const view = powers?.view()
       drawnPowers = powersNow()
       if (view) {
         if (inUse()) powerPictures.start(view.cards.map(card => card.id))
         drawPowers(context as unknown as CanvasRenderingContext2D, view, powerPictures.get)
+        spots.push(...powersSpots(view))
       }
     }
     if (state.page === 'places' && places) {
@@ -454,6 +467,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       if (inUse()) placePictures.want(page.places)
       drawnPlaces = placesNow()
       drawPlaces(context as unknown as CanvasRenderingContext2D, page, placesOpen, placesPage.length, places.here(), placePictures.get)
+      spots.push(...placesSpots(page))
     }
     if (state.page === 'desktop') {
       const controls = desktop?.snapshot()
@@ -789,6 +803,30 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     if (state.page === 'media-3d' ? lastMediaState !== JSON.stringify(media?.snapshot() ?? null) : state.page === 'library-player' && lastMediaState !== menuMedia(media?.snapshot())) draw()
   }
 
+  function openTab(tab: TabletTab) {
+    if (tab === 'gallery-tablet') { if (!gallery) return; gallery.controls.open('home') }
+    state.page = tab
+  }
+  /** The tab beside this one, from any page but those that are being typed on. */
+  function flipTab(by: 1 | -1) {
+    if (state.page === 'desktop-keys' || state.page === 'guestbook' || (state.page === 'library-player' && library?.tabletSnapshot().pin)) return false
+    const tabs = TABLET_TABS.map(([tab]) => tab).filter(tab => tab !== 'gallery-tablet' || gallery), at = tabs.indexOf(tabOf(state.page)!)
+    openTab(tabs[at < 0 ? by > 0 ? 0 : tabs.length - 1 : (at + by + tabs.length) % tabs.length]!)
+    sync()
+    return true
+  }
+  /** The page after or before in a long list, where a page has one. */
+  function turnList(by: 1 | -1) {
+    const listed = gallery?.controls.view().buttons.find(button => button.id === 'page|' + by && !button.disabled)
+    if (state.page === 'places' && placesPage.length > 1) placesOpen = (placesOpen + by + placesPage.length) % placesPage.length
+    else if (state.page === 'steam' && (steam?.snapshot().pages ?? 0) > 1) steam!.activate(by > 0 ? 'steam-next' : 'steam-prev')
+    else if (state.page === 'vault' && (vault?.snapshot().pages ?? 0) > 1) vault!.activate(by > 0 ? 'vault-next' : 'vault-prev')
+    else if (state.page === 'gallery-tablet' && listed) gallery!.controls.activate(listed.id)
+    else return false
+    sync()
+    return true
+  }
+
   /** A press at this point of the face; `felt` is the click in the hand. */
   function pressAt(x: number, y: number, felt: () => void) {
     if (state.page === 'guestbook') {
@@ -873,9 +911,8 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       }
     }
     const action = tabletActionAt(state.page, x, y, drawnVideo, drawnSorter, artwork.available, meshAuthorized, hasSelectedMesh())
-    if (action === 'gallery-tablet') {
-      if (gallery) { gallery.controls.open('home'); state.page = action }
-    } else if (action === 'asset-transform') {
+    if (action === 'gallery-tablet') openTab(action)
+    else if (action === 'asset-transform') {
       if (meshAuthorized && hasSelectedMesh()) state.page = action
     } else if (isMeshTransformAction(action)) void transformSelectedMesh(action)
     else if (action === 'assets') {
@@ -1064,12 +1101,144 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     let pulling: WebXRInputSource | undefined
     const pullRay = new Ray(Vector3.Zero(), Vector3.Forward(), 5)
     /** Where a controller points on the tablet's screen, in texture pixels. */
-    const screenPoint = (controller: WebXRInputSource) => {
-      if (controller === holder || !root.isEnabled()) return undefined
+    const screenPoint = (controller: WebXRInputSource): Point | undefined => {
+      if (controller === holder || !holder || !root.isEnabled()) return undefined
       controller.getWorldPointerRayToRef(pullRay)
       pullRay.length = 5
       const uv = pullRay.intersectsMesh(screen).getTextureCoordinates()
       return uv ? { x: uv.x * 768, y: (1 - uv.y) * 512 } : undefined
+    }
+    // ----- worked by hand while it is open (tabletInput.ts) -----
+    const shares = { left: new HandShare(), right: new HandShare() }, steps = { left: new Steps(), right: new Steps() }, touches = { left: new Touch(), right: new Touch() }
+    const SIDES = ['left', 'right'] as const
+    /** The hand that has the tablet, also while the headset has lost sight of it for a moment. */
+    const holdingHand = (): Side | null => state.equipped ? heldHand ?? state.hand : null
+    const handOf = (side: Side) => xr.input.controllers.find(input => input.inputSource.handedness === side && input.inputSource.targetRayMode === 'tracked-pointer')
+    // The highlight: four thin bars round whatever is chosen, over the picture, so that moving it never draws the page anew.
+    const bars = MeshBuilder.CreatePlane('tablet-highlight', { size: 1 }, scene), barsAt = new Float32Array(64)
+    const glow = new StandardMaterial('tablet-highlight', scene)
+    glow.emissiveColor = Color3.FromHexString('#ffd98a'); glow.disableLighting = true
+    bars.material = glow; bars.parent = root; bars.position.z = -0.0095
+    bars.isPickable = false; bars.alwaysSelectAsActiveMesh = true
+    bars.thinInstanceSetBuffer('matrix', barsAt, 16, false)
+    bars.setEnabled(false)
+    let focus: Spot & { by: 'stick' | 'point' } | undefined, framed = ''
+    const barMatrix = Matrix.Identity()
+    function frame(rect: Rect | undefined) {
+      const key = rect ? [rect.x, rect.y, rect.width, rect.height].map(Math.round).join() : ''
+      if (key === framed) return
+      framed = key
+      bars.setEnabled(!!rect)
+      if (!rect) return
+      const wide = 0.226 / 768, high = 0.156 / 512, thick = 6
+      ;[[rect.x + rect.width / 2, rect.y, rect.width + thick, thick], [rect.x + rect.width / 2, rect.y + rect.height, rect.width + thick, thick],
+        [rect.x, rect.y + rect.height / 2, thick, rect.height + thick], [rect.x + rect.width, rect.y + rect.height / 2, thick, rect.height + thick]].forEach(([x, y, width, height], i) => {
+        Matrix.ScalingToRef(width! * wide, height! * high, 1, barMatrix)
+        barMatrix.setTranslationFromFloats((x! - 384) * wide, (256 - y!) * high, 0)
+        barMatrix.copyToArray(barsAt, i * 16)
+      })
+      bars.thinInstanceBufferUpdated('matrix')
+    }
+    const spotsNow = () => state.page === 'library' ? shelf.spots(canReturn(), wall?.state() ?? 'none') : spots
+    function choose(next: Spot | undefined, by: 'stick' | 'point') {
+      focus = next && { ...next, by }
+      canvas.dataset.xrTabletFocus = focus?.key ?? 'none'
+    }
+    /** The highlight, moved one step by the stick of the hand that holds the tablet. */
+    function walkFocus(way: Way | null) {
+      const all = spotsNow(), tiles = focus?.key.startsWith('tile-') ? all.filter(spot => spot.key.startsWith('tile-')) : []
+      // It begins on the page itself, under the tabs.
+      const next = !focus || !way ? all.find(spot => spot.key.startsWith('tile-') ? spot.y >= 66 : spot.y >= 150) ?? all[0] : nextSpot(tiles, focus, way) ?? nextSpot(all, focus, way)
+      if (!next) return
+      choose(next, 'stick')
+      if (next.key.startsWith('tile-')) shelf.reveal(next)
+    }
+    /** Where the highlight belongs on the page as it is drawn now. */
+    function keepFocus() {
+      if (!focus) { frame(undefined); return }
+      const all = spotsNow(), same = all.find(spot => spot.key === focus!.key) ?? nearestSpot(all, focus)
+      if (!same) { choose(undefined, 'stick'); frame(undefined); return }
+      if (same.key !== focus.key || same.x !== focus.x || same.y !== focus.y || same.width !== focus.width) choose(same, focus.by)
+      // A tile slides under the bar and off the foot of the page.
+      const top = same.key.startsWith('tile-') ? Math.max(66, same.y) : same.y, foot = Math.min(511, same.y + same.height)
+      frame(foot - top > 8 ? { x: same.x, y: top, width: same.width, height: foot - top } : undefined)
+    }
+    let fingertips: () => readonly { side: Side; at: Vector3 }[] = () => []
+    const tips: Record<Side, Tip | null> = { left: null, right: null }, tipAt = Vector3.Zero(), shellScale = Vector3.Zero()
+    function readTips(holds: Side | null) {
+      tips.left = tips.right = null
+      if (!holder || !root.isEnabled()) return
+      let turned = false
+      for (const { side, at } of fingertips()) {
+        if (side === holds) continue
+        if (!turned) { turned = true; root.computeWorldMatrix(true).invertToRef(tabletInverse); shellScale.copyFrom(root.absoluteScaling) }
+        Vector3.TransformCoordinatesToRef(at, tabletInverse, tipAt)
+        const tip = tips[side] = { x: (tipAt.x / 0.226 + 0.5) * 768, y: (0.5 - tipAt.y / 0.156) * 512, front: (screen.position.z - tipAt.z) * shellScale.x }
+        if (Math.abs(tip.front) < 0.3) canvas.dataset.xrTabletFinger = `${side} ${Math.round(tip.x)} ${Math.round(tip.y)} ${Math.round(tip.front * 1000)}`
+      }
+    }
+    const aims: Record<Side, Point | undefined> = { left: undefined, right: undefined }
+    /** Every frame, tablet or none: whose each stick and button is now. */
+    function share() {
+      const holds = holdingHand()
+      readTips(holds)
+      for (const side of SIDES) {
+        const controller = handOf(side), pad = controller?.inputSource.gamepad?.mapping === 'xr-standard' ? controller.inputSource.gamepad : undefined
+        aims[side] = holds && side !== holds && controller ? Touch.near(tips[side]) ? tips[side]! : screenPoint(controller) : undefined
+        shares[side].step({ x: pad?.axes[2] ?? 0, y: pad?.axes[3] ?? 0, face: pad?.buttons[4]?.pressed === true, trigger: pad?.buttons[0]?.pressed === true }, side === holds ? 'holds' : aims[side] ? 'points' : 'away')
+      }
+      if (!holds) for (const side of SIDES) { steps[side].step({ x: 0, y: 0 }, 0); touches[side].step(null, false) }
+    }
+    function work(now: number, seconds: number) {
+      const holds = holdingHand()
+      let pointed: Spot | undefined
+      for (const side of SIDES) {
+        const mine = shares[side].tablet, pad = handOf(side)?.inputSource.gamepad, felt = () => void pulseToolkitFeedback(state.haptics, pad)
+        const way = steps[side].step(mine, now)
+        if (side === holds) {
+          if (way) walkFocus(way)
+          if (mine.face || mine.trigger) {
+            if (!focus) walkFocus(null)
+            else { pressAt(focus.x + focus.width / 2, focus.y + focus.height / 2, felt); keepFocus() }
+          }
+          continue
+        }
+        const scrolls = state.page === 'library' && Math.abs(mine.y) > Math.abs(mine.x)
+        if (scrolls) shelf.stick(mine.y, seconds)
+        else if (way && (way === 'left' || way === 'right' ? flipTab(way === 'right' ? 1 : -1) : turnList(way === 'down' ? 1 : -1))) { choose(undefined, 'stick'); felt() }
+        const at = aims[side]
+        if (at && mine.face) pressAt(at.x, at.y, felt)
+        touch(side, now, felt, pad?.buttons[1]?.pressed === true)
+        // The library lights its tiles itself, as it always has.
+        if (at && state.page !== 'library') pointed = spotAt(spots, at) ?? pointed
+      }
+      if (pointed ? pointed.key !== lastPointed : lastPointed !== '') {
+        lastPointed = pointed?.key ?? ''
+        if (pointed || focus?.by === 'point') choose(pointed, 'point')
+      }
+      keepFocus()
+    }
+    let lastPointed = ''
+    /** A finger on the screen, as on a phone. */
+    function touch(side: Side, now: number, felt: () => void, closed: boolean) {
+      const event = touches[side].step(tips[side], closed)
+      if (!event || pulling) return
+      if (event.kind === 'down') { felt(); if (state.page === 'library') shelf.press(event.at.x, event.at.y, now); return }
+      if (event.kind === 'move') { if (state.page === 'library') shelf.move(event.at.x, event.at.y, now); return }
+      if (shelf.surface.held) {
+        if (event.kind === 'up' && state.page === 'library') shelf.release(event.at.x, event.at.y, now, canReturn()); else shelf.cancel()
+        draw()
+      } else if (event.kind === 'up' && !touches[side].slid) pressAt(event.at.x, event.at.y, () => {})
+    }
+    /** Whether this hand is close enough to take the tablet by closing on it. */
+    function within(controller: WebXRInputSource) {
+      if (!controller.grip || !holder || !root.isEnabled()) return false
+      controller.grip.computeWorldMatrix(true)
+      root.computeWorldMatrix(true).invertToRef(tabletInverse)
+      Vector3.TransformCoordinatesToRef(controller.grip.getAbsolutePosition(), tabletInverse, gripPoint)
+      // Near the face/edge of the physical shell, not a ray across the room.
+      // Local coordinates keep this aligned with the large comfort preset.
+      return Math.abs(gripPoint.x) <= 0.19 && Math.abs(gripPoint.y) <= 0.16 && Math.abs(gripPoint.z) <= 0.09
     }
     function hide() {
       root.setEnabled(false)
@@ -1086,6 +1255,8 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       heldHand = undefined
       closeArtwork()
       hide()
+      focus = undefined; lastPointed = ''; frame(undefined)
+      delete canvas.dataset.xrTabletFocus; delete canvas.dataset.xrTabletFinger
     }
 
     updateXR = () => {
@@ -1104,6 +1275,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
 
     const manager = xr.baseExperience.sessionManager
     const frameObserver = manager.onXRFrameObservable.add(frame => {
+      share()
       if (xr.baseExperience.state !== WebXRState.IN_XR || !state.equipped) {
         hide()
         return
@@ -1169,6 +1341,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         }
       })
       if (pulling && state.page !== 'library') { pulling = undefined; shelf.cancel() }
+      work(performance.now(), scene.getEngine().getDeltaTime() / 1000)
     })
     const removed = xr.input.onControllerRemovedObservable.add(controller => {
       if (controller === pulling) { pulling = undefined; shelf.cancel() }
@@ -1191,13 +1364,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         try {
           if (!event.frame.getPose(source.gripSpace, manager.referenceSpace)) return
         } catch { return }
-        closing.grip.computeWorldMatrix(true)
-        root.computeWorldMatrix(true).invertToRef(tabletInverse)
-        Vector3.TransformCoordinatesToRef(closing.grip.getAbsolutePosition(), tabletInverse, gripPoint)
-        // Near the face/edge of the physical shell, not a ray across the room.
-        // Local coordinates keep this aligned with the large comfort preset.
-        if (Math.abs(gripPoint.x) > 0.19 || Math.abs(gripPoint.y) > 0.16 ||
-            Math.abs(gripPoint.z) > 0.09) { takesHold(closing); return }
+        if (!within(closing)) { takesHold(closing); return }
         heldHand = hand
         facingChecked = false
         holder = closing
@@ -1242,6 +1409,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       picture.dispose()
       display.dispose()
       body.dispose()
+      glow.dispose()
     })
 
     // Consume tablet hits before room-object placement. The holding
@@ -1285,10 +1453,16 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       },
       /** Whether this controller is the hand holding the tablet right now. */
       holding(controller: WebXRInputSource) { return !!holder && root.isEnabled() && controller === holder },
-      /** The library page under this controller, for its thumbstick to scroll. */
-      libraryUnder(controller: WebXRInputSource) {
-        return state.page === 'library' && state.equipped === 'tablet' && shelf.surface.scroll.limit > 0 && (pulling === controller || screenPoint(controller)) ? shelf : undefined
-      },
+      /** The hand that has the tablet, or null while it is away. */
+      hand: holdingHand,
+      /** What this hand's stick, A or X and trigger are doing for the room: at rest while they are the tablet's. */
+      yours(side: Side) { return shares[side].yours },
+      /** Whether this hand's stick is the tablet's now, and until it comes to rest. */
+      hasStick(side: Side) { return shares[side].hasStick },
+      /** Whether this hand is at the tablet, where closing it takes the tablet across. */
+      within,
+      /** Where the first fingertips are, a glove's or a bare hand's, each frame. */
+      connectFingers(read: typeof fingertips) { fingertips = read },
       /** Whether this ray points at the tablet, so that a trigger is a press on it. */
       owns(ray: Ray) { return !!holder && root.isEnabled() && !!scene.pickWithRay(ray, mesh => mesh === screen)?.hit },
       select(controller: WebXRInputSource, ray: Ray) {
@@ -1300,7 +1474,9 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
           draw()
           return true
         }
-        if (!holder || !root.isEnabled() || controller === holder) return false
+        if (!holder || !root.isEnabled()) return false
+        // The trigger of the hand that has it presses what is highlighted, as it goes down (work, above).
+        if (controller === holder) return true
         const hit = scene.pickWithRay(ray, mesh => mesh === screen)
         if (!hit?.hit) return false
         const uv = hit.getTextureCoordinates()

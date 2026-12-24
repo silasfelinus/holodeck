@@ -40,6 +40,9 @@ export function placesAt(page: PlacesPage, x: number, y: number): { go: string }
   return on ? { go: on.place.id } : null
 }
 
+/** Everything there is to press, for a highlight a thumbstick moves. */
+export const placesSpots = (page: PlacesPage) => [...placesLayout(page.places).map(({ place, rect }) => ({ ...rect, key: place.id })), { ...PLACES_BACK, key: 'back' }, { ...PLACES_NEXT, key: 'next' }]
+
 export function drawPlaces(c: CanvasRenderingContext2D, page: PlacesPage, at: number, of: number, here: string, picture: PlacePicture) {
   c.save()
   c.textBaseline = 'alphabetic'
