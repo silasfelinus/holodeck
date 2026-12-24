@@ -1459,6 +1459,10 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         sync()
         void pulseToolkitFeedback(state.haptics, controller.inputSource.gamepad)
       },
+      /** Both sticks in a game: puts it away, or brings it up in the hand chosen under Comfort. */
+      toggle() { this.press(state.equipped ? heldHand ?? state.hand : state.hand) },
+      /** In a game B and Y only ever put it away. False when there was nothing to put away. */
+      putAway() { if (!state.equipped) return false; this.press(heldHand ?? state.hand); return true },
       /** Whether this controller is the hand holding the tablet right now. */
       holding(controller: WebXRInputSource) { return !!holder && root.isEnabled() && controller === holder },
       /** The hand that has the tablet, or null while it is away. */

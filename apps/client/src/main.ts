@@ -73,7 +73,7 @@ import { CubeArena } from './cubeArena'
 import { attachControllerHands } from './controllerHands'
 import { createToolkit } from './creatorTablet'
 import { editMediaSearch, pulseToolkitFeedback } from './toolkitState'
-import { QuickMedia, TapHold } from './buttonPresses'
+import { QuickMedia, StickPair, TapHold } from './buttonPresses'
 import { GripLatch, SnapTurn, movement } from './tabletInput'
 import type { Movement } from './tabletInput'
 import { loadBuild } from './buildStamp'
@@ -2005,7 +2005,15 @@ export async function start(onFirstFrame: () => void) {
       } catch { /* the choice still applies the next time Holodeck opens */ }
     }
     const tablet = toolkit.attach(scene, xr)
-    attachXRHelp(scene, xr, canvas, () => ({ build: build.note + (build.date ? ' · ' + build.date.slice(0, 16).replace('T', ' ') : ''),
+    // Where a game is on, both sticks clicked together are the tablet, and B and Y only put it away. A new game says
+    // `inPlay` and is added here. Steam's game keys are not: there the clicks belong to the game on the PC.
+    const gamesHere: Partial<Record<SpaceZone, { readonly inPlay: boolean }>> = {
+      wizbattle: wiz, superfamous: city, 'finders-keepers': hunt, 'space-couch': spaceCouch, 'band-stage': bandRoom, wasteland: { get inPlay() { return wasteland.armed } },
+    }
+    const inGame = () => !!gamesHere[zone]?.inPlay || games.inPlay
+    /** What the thumbsticks did this frame, and whether both of them are the tablet now. */
+    let sticks = { left: false, right: false, both: false }, sticksOpen = false
+    const help = attachXRHelp(scene, xr, canvas, () => sticks.left, () => ({ game: sticksOpen, build: build.note + (build.date ? ' · ' + build.date.slice(0, 16).replace('T', ' ') : ''),
       stale: build.stale, room: current ? current.name ?? 'Private room' : null, walk: walking.walk }), {
       here: () => zone === 'infinite-gallery', near: head => galleryRoom.boardNear(head), call: (head, ahead) => galleryRoom.callBoard(head, ahead),
       hide: () => galleryRoom.putBoardAway(), stay: () => galleryRoom.keepBoard(CARD_SECONDS.arriving),
@@ -2047,16 +2055,30 @@ export async function start(onFirstFrame: () => void) {
       }
       // B and Y, the same on either hand: a tap is the tablet, and held it is the microphone.
       // With no voice joined there is nothing to hold it for, so the tablet comes as the button goes down.
-      const upper = { left: new TapHold(), right: new TapHold() }
+      // In a game a tap opens nothing (owner direction 2026-12-24): Y lies right above X, which plants, casts and fires.
+      const upper = { left: new TapHold(), right: new TapHold() }, pair = new StickPair()
       const voiceFrame = manager.onXRFrameObservable.add(() => {
         const now = performance.now(), heard = voice.microphoneState(), talks = heard === 'muted' || heard === 'live'
         let talk: boolean | null = null
+        const awake = immersive && session.visibilityState === 'visible'
+        const stick = (side: 'left' | 'right') => {
+          const source = Array.from(session.inputSources).find(input => input.handedness === side && input.targetRayMode === 'tracked-pointer')
+          return awake && !source?.hand && source?.gamepad?.mapping === 'xr-standard' ? source.gamepad.buttons[3]?.pressed ?? null : null
+        }
+        const clicks = { left: stick('left'), right: stick('right') }
+        // With one controller, bare hands or sticks that do not click, B and Y stay the way to the tablet.
+        sticksOpen = clicks.left !== null && clicks.right !== null && inGame()
+        sticks = pair.step(clicks, now, sticksOpen)
+        if (sticks.both) tablet.toggle()
+        const by = sticksOpen ? 'sticks' : 'buttons'
+        if (canvas.dataset.xrTabletBy !== by) canvas.dataset.xrTabletBy = by
         for (const side of ['left', 'right'] as const) {
           const source = Array.from(session.inputSources).find(input => input.handedness === side && input.targetRayMode === 'tracked-pointer')
           const button = source?.gamepad?.mapping === 'xr-standard' ? source.gamepad.buttons[5] : undefined
           const ready = immersive && session.visibilityState === 'visible' && !!button
           const { tap, held } = upper[side].step(ready ? button.pressed : null, now, talks)
-          if (tap) tablet.press(side)
+          if (tap && !sticksOpen) tablet.press(side)
+          else if (tap && !tablet.putAway()) help.hint()
           if (ready && source!.profiles.some(profile => profile.startsWith('oculus-touch') || profile.startsWith('meta-quest-touch'))) talk = !!talk || held
         }
         voice.updateXRVoice(immersive, talk)
@@ -2120,7 +2142,7 @@ export async function start(onFirstFrame: () => void) {
           if (holds) { if (side !== holds) { pad.walk = { x: 0, y: yours.y }; pad.turn = { x: Math.abs(yours.x) > Math.abs(yours.y) ? yours.x : 0, y: 0 } } }
           else if (side === runs) pad.walk = yours; else pad.turn = yours
           if (side === 'right') pad.jump = yours.face; else pad.deploy = yours.face
-          if (buttons.buttons[3]?.pressed === true && side !== runs) pad.swap = true
+          if (sticks[side] && side !== runs) pad.swap = true
         }
         head.getDirectionToRef(AHEAD, heading)
         wiz.headset(head.position, heading, hands, pad, turn => faceTo(Math.atan2(heading.x, heading.z) + turn))
@@ -2484,6 +2506,7 @@ export async function start(onFirstFrame: () => void) {
       })
       session.addEventListener('end', () => {
         manager.onXRFrameObservable.remove(voiceFrame)
+        sticks = { left: false, right: false, both: false }; sticksOpen = false
         manager.onXRFrameObservable.remove(floorFrame)
         floorPending = undefined
         manager.onXRFrameObservable.remove(walkFrame)
@@ -2598,7 +2621,7 @@ export async function start(onFirstFrame: () => void) {
       reset.disabled = state !== WebXRState.NOT_IN_XR
       enter.textContent = state === WebXRState.IN_XR ? 'Exit VR' : 'Enter VR'
       if (state === WebXRState.IN_XR) {
-        xrStatus.textContent = 'B or Y: open or close the tablet · grip: take the tablet across, turn or move a comic · trigger: select · X: play/pause, twice for next · hold B or Y to talk after joining voice · ' +
+        xrStatus.textContent = 'B or Y: open or close the tablet, or in a game both sticks clicked together · grip: take the tablet across, turn or move a comic · trigger: select · X: play/pause, twice for next · hold B or Y to talk after joining voice · ' +
           (walking.walk === 'off' ? 'thumbstick: teleport / turn' : walking.walk + ' stick: walk · other stick: teleport / turn')
       } else if (state === WebXRState.NOT_IN_XR) {
         xrStatus.textContent = 'Immersive VR available · controller teleport'
