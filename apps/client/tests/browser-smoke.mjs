@@ -3,6 +3,7 @@ import { verifyAvatarWardrobe } from './avatar-wardrobe.mjs'
 import { AvatarAccountError } from '../../../packages/kr-adapter/index.ts'
 import { verifySpaceCouch } from './space-couch-preview.mjs'
 import { hangTheArt } from './city-billboards.mjs'
+import { messagesOnTheTablet, messagesStandIn } from './messages.mjs'
 import { goByTabletInXR, goTo, layoutOfThePage, motionLight, musicEffects, press, show, tablet, tabletAway } from './page-tools.mjs'
 import { workTheTabletInXR } from './tablet-hands.mjs'
 import { flyByGamepad, playByGamepad } from './gamepad.mjs'
@@ -161,9 +162,11 @@ try {
   let viewerPieces
   const initialAvatar = { body: 'default', skin: '#123456', hair: '#654321', outfit: '#347b81', gloves: '#263746' }
   let ownerAvatar = { version: 1, revision: 0, appearance: initialAvatar }
+  const messages = messagesStandIn()
   // Listed only while the wardrobe is being checked.
   let sister = null
   const identity = {
+    messages: messages.messages,
     async companionAvatars(bearer) {
       if (bearer !== 'mock.jwt.owner' || !sister) throw new AvatarAccountError('unavailable')
       return [sister]
@@ -1710,6 +1713,7 @@ try {
   assert.deepEqual((await desk(page)).state, { available: true, canHost: true, running: false, sharing: false, control: false })
   await page.evaluate(names => { for (const panel of document.querySelectorAll('#side > details')) if (names.includes(panel.className)) panel.open = true }, openPanels)
   console.log('PASS virtual PC desktop: admin starts it, pictures decode onto the screen, click and keys reach the PC, viewer sees it only while shared')
+  await messagesOnTheTablet(page, xrPage, messages)
   // The jukebox stands to the left of the entrance: turn to it, open music on
   // the wall from its display, play a track from the wall, stop it at the jukebox.
   const resetJukeView = async () => {
@@ -1756,6 +1760,12 @@ try {
       if (route.includes('/media/') && /\/(items|stream|playback|private|revoke)$/.test(route))
         responses.push({ route: route.split('/').at(-1), status: response.status() })
     }
+    // A request that was given up or never answered has no response to note.
+    const noteFailure = request => {
+      const route = new URL(request.url()).pathname
+      if (route.includes('/media/')) responses.push({ route: route.split('/').at(-1), failed: request.failure()?.errorText })
+    }
+    xrPage.on('requestfailed', noteFailure)
     xrPage.on('response', noteResponse)
     await xrPage.evaluate(() => {
       const probe = window.__jukeProbe = { events: [], listeners: [] }
@@ -1806,6 +1816,7 @@ try {
       throw new Error('In-world Jukebox ' + action + ' failed: ' + JSON.stringify({ ...state, responses }), { cause })
     } finally {
       xrPage.off('response', noteResponse)
+      xrPage.off('requestfailed', noteFailure)
       await xrPage.evaluate(() => {
         const { observer, listeners } = window.__jukeProbe
         observer?.disconnect()

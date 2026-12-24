@@ -10,7 +10,7 @@ import { placeGroups } from '../src/placesList.ts'
 import { EffectProfiles } from '../src/effectProfiles.ts'
 import { EffectsTablet } from '../src/effectsTablet.ts'
 import { placesLayout, placesPages } from '../src/placesTablet.ts'
-import { TABLET_TABS, TAB_WIDTH, TAB_X } from '../src/toolkitState.ts'
+import { TAB_X, tabWidth } from '../src/toolkitState.ts'
 
 export const settle = (page, frames = 3) => page.evaluate(frames => new Promise(resolve => { const tick = () => --frames > 0 ? requestAnimationFrame(tick) : resolve(); requestAnimationFrame(tick) }), frames)
 /** Opens or closes one of the page's side panels, and waits for the picture beside it to have its new shape. */
@@ -34,21 +34,23 @@ export async function press(page, { x, y, width = 0, height = 0 }) {
   await face.click({ position: { x: (x + width / 2) / 768 * box.width, y: (y + height / 2) / 512 * box.height } })
 }
 export const pageOf = page => page.locator('#world').getAttribute('data-xr-tablet-page')
+/** The tabs there are now: an administrator has Messages too. */
+export const tabsOf = async page => (await page.locator('#world').getAttribute('data-tablet-tabs')).split(',')
+const openTab = async (page, id) => { const tabs = await tabsOf(page); return { x: TAB_X(tabs.indexOf(id), tabs.length), y: 85, width: tabWidth(tabs.length), height: 64 } }
 /** Through every tab, and out of the two pages that cover the tabs. */
 export async function everyTab(page) {
-  for (const [index, [id]] of TABLET_TABS.entries()) {
-    await press(page, { x: TAB_X(index), y: 85, width: TAB_WIDTH, height: 64 })
+  for (const id of await tabsOf(page)) {
+    await press(page, await openTab(page, id))
     assert.equal(await pageOf(page), id, 'a press on the tablet beside the picture opens its tab')
     if (id === 'library') await press(page, libraryBar(false, false).find(row => row.action === 'menu').rect)
     if (id === 'gallery-tablet') await press(page, GALLERY_EXIT)
   }
-  await press(page, { x: TAB_X(0), y: 85, width: TAB_WIDTH, height: 64 })
+  await press(page, await openTab(page, 'powers'))
   assert.equal(await pageOf(page), 'powers')
 }
 const POWERS = powerLayout([...MOVE_ORDER.map(id => ({ id, slot: 'mobility' })), ...ACT_ORDER.map(id => ({ id, slot: SLOT_OF[id] }))]).cards
 export const pressPower = (page, id) => press(page, POWERS.find(({ card }) => card.id === id).rect)
 
-const openTab = id => ({ x: TAB_X(TABLET_TABS.findIndex(([tab]) => tab === id)), y: 85, width: TAB_WIDTH, height: 64 })
 const placeSpot = id => placesLayout(placesPages(placeGroups())[0].places).find(({ place }) => place.id === id).rect
 const stands = async (page, zone) => {
   try { await page.waitForFunction(zone => document.querySelector('#world').dataset.zone === zone, zone, { timeout: 30000 }) }
@@ -59,7 +61,7 @@ export async function musicEffects(page) {
   const pages = new EffectsTablet(new EffectProfiles(undefined), { snapshot: () => ({ enabled: true, offsetMs: 0 }), activate() {} })
   const spot = id => pages.view('effects').buttons.find(b => b.id === id)
   const now = () => page.locator('#world').evaluate(({ dataset: d }) => [d.xrTabletPage, d.effectWorld, d.effectPreset, d.effectStrength].join(' '))
-  await press(page, openTab('looks')); await press(page, { x: 392, y: 452, width: 344, height: 38 }); await press(page, { x: 392, y: 318, width: 344, height: 60 })
+  await press(page, await openTab(page, 'looks')); await press(page, { x: 392, y: 452, width: 344, height: 38 }); await press(page, { x: 392, y: 318, width: 344, height: 60 })
   assert.equal(await now(), 'effects rooms none 0.6', 'as strong as the hub is set to')
   await press(page, spot('preset|rave'))
   assert.equal(await now(), 'effects rooms rave 1')
@@ -70,7 +72,7 @@ export async function musicEffects(page) {
   await press(page, spot('go|effects-hands')); assert.match(await now(), /^effects-hands /)
   await press(page, pages.view('effects-hands').buttons.find(b => b.id === 'go|effects'))
   await press(page, spot('go|effects-saved')); assert.match(await now(), /^effects-saved /)
-  await press(page, openTab('powers'))
+  await press(page, await openTab(page, 'powers'))
 }
 /** Hands on the page (resonance-worlds t-006): both together, thrown apart, and a sweep, drawn by shaders that this browser takes; and the sandbox preset. */
 export async function motionLight(page) {
@@ -98,10 +100,10 @@ export async function motionLight(page) {
 }
 /** To main places and back by the tablet's Places tab. */
 export async function goByTablet(page) {
-  await press(page, openTab('places'))
+  await press(page, await openTab(page, 'places'))
   assert.equal(await pageOf(page), 'places')
   for (const [id, zone] of [['media-room', 'media-room'], ['zuzu-wasteland', 'wasteland'], ['hall', 'hub']]) { await press(page, placeSpot(id)); await stands(page, zone) }
-  await press(page, openTab('powers'))
+  await press(page, await openTab(page, 'powers'))
 }
 /** The same with a headset on. The emulator lies over the page, so the presses are made on the face itself. */
 export async function goByTabletInXR(page) {
@@ -111,7 +113,7 @@ export async function goByTabletInXR(page) {
     for (const type of ['pointerdown', 'pointerup']) face.dispatchEvent(new PointerEvent(type, at))
   }, [x + width / 2, y + height / 2])
   for (const [id, zone] of [['space-couch', 'space-couch'], ['infinite-gallery', 'infinite-gallery'], ['cube-world', 'cube-world'], ['city', 'superfamous'], ['hall', 'hub']]) {
-    await tap(openTab('places'))
+    await tap(await openTab(page, 'places'))
     await tap(placeSpot(id)); await stands(page, zone)
     // A tablet that is not in the hand comes up on the gallery's own controls in there: back from those.
     if (id === 'infinite-gallery') await tap(GALLERY_EXIT)

@@ -23,6 +23,12 @@ import { CompanionTalk } from './companionTalk'
 import { createCompanionTalkCard } from './companionTalkCard'
 import { CompanionEars } from './companionEars'
 import { CompanionVoice } from './companionVoice'
+import { WhisperWords } from './whisperWords'
+import { VoiceRecorder } from './voiceRecorder'
+import { Messages } from './messages'
+import { tabletCamera } from './tabletCamera'
+import { MessageFaces } from './messageFaces'
+import { COMPANION_DEFAULTS } from '../../../packages/scene-protocol/companion-appearance'
 import { createHubWardrobeMirror } from './hubWardrobeMirror'
 import { previewTorso, peerRigPose } from './playerBodyPreview'
 import { buildRigBody, lookHead, RIG_EYES } from './rigBody'
@@ -1543,11 +1549,13 @@ export async function start(onFirstFrame: () => void) {
   // Talking with the sisters from inside the room: the card beside them, or
   // a trigger pull on either sister. Speech becomes words on this headset.
   const talkCard = createCompanionTalkCard(scene, action => void companionTalk.press(action))
-  const companionEars = new CompanionEars(view => companionTalk.earsChanged(view))
+  const speech = new WhisperWords()
+  const companionEars = new CompanionEars(view => companionTalk.earsChanged(view), speech)
+  const sisterVoice = new CompanionVoice(slug => companionFigures.speaking(slug), (slug, text, char) => companionFigures.line(slug, text, char))
   const companionTalk = new CompanionTalk({
     chat: connection.companionChat,
     ears: companionEars,
-    voice: new CompanionVoice(slug => companionFigures.speaking(slug), (slug, text, char) => companionFigures.line(slug, text, char)),
+    voice: sisterVoice,
   }, view => {
     talkCard.draw(view)
     canvas.dataset.companionTalk = view.phase
@@ -1562,6 +1570,27 @@ export async function start(onFirstFrame: () => void) {
   }
   connection.companions.listen(showCompanions)
   showCompanions()
+  // The tablet's Messages tab: conversations, voice notes and who answers, for administrators.
+  const otherVoice = new CompanionVoice()
+  const recorder: VoiceRecorder = new VoiceRecorder(speech, () => messages.changed())
+  const messages: Messages = new Messages({
+    client: connection.messages, recorder,
+    voice: { available: () => otherVoice.available(), stop: () => { otherVoice.stop(); sisterVoice.stop() },
+      speak: (text, companion) => companion ? sisterVoice.speak(text, companion) : otherVoice.speak(text, 'serendipity') },
+    sisters: () => connection.companions.companions()?.map(({ slug }) => slug) ?? ['serendipity'],
+    hush: () => companionEars.cancel(),
+    camera: tabletCamera(scene, { mature: () => maturity.enabled, immersed: () => immersive,
+      hidden: mesh => { for (let at: Node | null = mesh; at; at = at.parent) if (at.name === 'private-tool-tablet') return true; return false } }),
+  })
+  let mayShow = maturity.enabled
+  maturity.subscribe(() => { if (mayShow !== maturity.enabled) { mayShow = maturity.enabled; messages.recheckPictures(mayShow) } })
+  connection.messages.onGone(() => messages.reset())
+  toolkit.connectMessages(messages, new MessageFaces(slug => connection.companions.companions()?.find(sister => sister.slug === slug)?.appearance ?? COMPANION_DEFAULTS[slug]))
+  window.setInterval(() => {
+    const seen = toolkit.seen()
+    if (messages.recording && !seen.tablet) messages.putAway()
+    messages.tick(seen.messages, seen.tablet)
+  }, 500)
   wireAvatarWardrobe(wardrobe, {
     portrait: (...sitting) => companionFigures.portrait(...sitting),
     listen: listener => { figureListeners.push(listener as (slug: string) => void) },

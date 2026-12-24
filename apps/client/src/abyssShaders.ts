@@ -2,8 +2,12 @@
 // north through forty metres of water and is broken up by the waves on the way (one small
 // picture, made here, laid over everything twice); red goes first with every metre, then all
 // the rest, into the colour of the water that way. What lives there brings its own light.
-import { Constants, RawTexture, ShaderMaterial, Texture, Vector3 } from '@babylonjs/core'
+import { Constants, RawTexture, ShaderMaterial, Texture, Vector2, Vector3, Vector4 } from '@babylonjs/core'
 import type { Scene } from '@babylonjs/core'
+import { PUFFS } from '../../../packages/abyssal/effects.ts'
+import { AWAKE, HEART, PUFF_LIFE, TUNE } from '../../../packages/abyssal/hearing.ts'
+import type { SeaHearing } from '../../../packages/abyssal/hearing.ts'
+import { SCHOOLS, STAGES, figureSize } from '../../../packages/abyssal/life.ts'
 import { noise } from '../../../packages/abyssal/plan.ts'
 
 export const DAYLIGHT = new Vector3(0.14, 0.8, 0.58).normalize()
@@ -12,6 +16,8 @@ const f3 = (v: Vector3) => `vec3(${v.x.toFixed(4)}, ${v.y.toFixed(4)}, ${v.z.toF
 /** The water that way, and what is left of a colour by the time it has come through it. */
 export const SEA = `
 const vec3 DAY = ${f3(DAYLIGHT)};
+// The colour of the song, with no light of its own.
+uniform vec3 tide;
 vec3 water(vec3 d) {
   float up = d.y, day = max(0.0, dot(d, DAY));
   vec3 c = mix(vec3(0.016, 0.150, 0.262), vec3(0.030, 0.330, 0.440), smoothstep(-0.06, 0.50, up));
@@ -19,6 +25,7 @@ vec3 water(vec3 d) {
   c = mix(c, vec3(0.012, 0.024, 0.100), smoothstep(0.06, -0.62, up));
   // Violet behind, where the day does not reach.
   c += vec3(0.060, 0.000, 0.085) * smoothstep(0.35, -0.75, d.z) * smoothstep(0.9, 0.0, abs(up));
+  c = max(vec3(0.0), c + tide * dot(c, vec3(0.2126, 0.7152, 0.0722)) * 1.0);
   float d2 = day * day, d4 = d2 * d2;
   return c + vec3(0.16, 0.42, 0.38) * d4 * d2 * 0.34 + vec3(0.62, 0.80, 0.62) * d4 * d4 * d4 * d4 * d4 * 0.34;
 }
@@ -28,21 +35,30 @@ vec3 sunk(vec3 colour, vec3 p, vec3 from) {
 }`
 /** What the waves make of the light on whatever faces them. */
 const NET = `
-uniform sampler2D waves;
-float net(vec2 p, float t) { float a = texture2D(waves, p * 0.071 + vec2(t * 0.0052, t * 0.0037)).r, b = texture2D(waves, p.yx * 0.083 + vec2(-t * 0.0043, t * 0.0049)).r; float k = min(a, b); return k * k * k * 5.2; }`
-const SHARED = ['world', 'viewProjection', 'home', 'eye', 'time', 'lamp']
+uniform sampler2D waves; uniform float day_;
+float net(vec2 p, float t) { float a = texture2D(waves, p * 0.071 + vec2(t * 0.0052, t * 0.0037)).r, b = texture2D(waves, p.yx * 0.083 + vec2(-t * 0.0043, t * 0.0049)).r; float k = min(a, b); return k * k * k * 5.2 * (1.0 + day_); }`
+/** Rings of light that run out from the shell: metres run and brightness, four at once. One distance does for all of them. */
+const RINGS = `uniform vec4 ringsAt; uniform vec4 ringsLit; uniform vec3 heart; uniform vec3 songTone;
+float ringed(vec2 p, float wide) { vec4 k = max(vec4(0.0), 1.0 - abs(vec4(length(p - heart.xz)) - ringsAt) / wide); return dot(k * k, ringsLit); }`
+/** And the ball of light that a drop sets off. */
+const WAVE = `uniform vec2 wave;
+float waved(vec3 p, float wide) { float k = max(0.0, 1.0 - abs(length(p - heart) - wave.x) / wide); return k * k * wave.y; }`
+const SHARED = ['world', 'viewProjection', 'home', 'eye', 'time', 'lamp', 'tide', 'ringsAt', 'ringsLit', 'heart', 'songTone', 'wave', 'awake', 'day_']
 const TWELVE = `uniform vec3 noteTones[12]; uniform float notes[12];`
 
 const STONE_VERTEX = `precision highp float;
 attribute vec3 position; attribute vec3 normal; attribute vec4 color; attribute vec2 own;
-uniform mat4 world; uniform mat4 viewProjection; uniform vec3 home; uniform float time; uniform float open;
+uniform mat4 world; uniform mat4 viewProjection; uniform vec3 home; uniform float time; uniform float open; uniform float awake;
+uniform vec4 ruinA; uniform vec4 ruinB; uniform vec3 ruinToneA; uniform vec3 ruinToneB;
 ${TWELVE}
-varying vec3 vP; varying vec3 vN; varying vec4 vC; varying vec3 vLit;
+varying vec3 vP; varying vec3 vN; varying vec4 vC; varying vec3 vLit; varying vec3 vSeam;
 void main() {
   vec4 at = world * vec4(position, 1.0); vP = at.xyz - home; vN = normalize(mat3(world) * normal); vC = color;
   int which = int(max(0.0, own.x) + 0.5);
-  // In silence a slow light goes round the twelve by itself.
-  float rest = 0.52 + 0.55 * pow(0.5 + 0.5 * sin(time * 0.42 - own.x * 0.5236), 3.0);
+  // In silence a slow light goes round the twelve by itself; music has them to itself.
+  float rest = mix(0.52 + 0.55 * pow(0.5 + 0.5 * sin(time * 0.42 - own.x * 0.5236), 3.0), 0.34, awake);
+  // Light in the seams of the ruin that is awake, and going out in the one before it.
+  vSeam = own.y * (ruinToneA * ruinA.w * smoothstep(ruinA.z, ruinA.z * 0.82, length(vP.xz - ruinA.xy)) + ruinToneB * ruinB.w * smoothstep(ruinB.z, ruinB.z * 0.82, length(vP.xz - ruinB.xy)));
   vLit = own.x < -0.5 ? color.rgb * (0.62 + 0.16 * sin(time * 0.5 + position.x) + open) : mix(color.rgb, noteTones[which], 0.78) * (rest + notes[which] * 1.1 + open);
   // Brighter than bright keeps its colour.
   vLit /= max(1.0, max(vLit.r, max(vLit.g, vLit.b)) * 0.94);
@@ -50,18 +66,21 @@ void main() {
 }`
 const STONE = `precision highp float;
 uniform vec3 eye; uniform float time; uniform vec4 lamp;
-varying vec3 vP; varying vec3 vN; varying vec4 vC; varying vec3 vLit;
-${SEA}${NET}
+varying vec3 vP; varying vec3 vN; varying vec4 vC; varying vec3 vLit; varying vec3 vSeam;
+${SEA}${NET}${RINGS}${WAVE}
 void main() {
   vec3 n = normalize(vN); float day = max(0.0, dot(n, DAY)), up = n.y * 0.5 + 0.5;
   // Grain of the stone, read along whichever side it is.
   vec3 a = abs(n); vec2 q = a.y > 0.6 ? vP.xz : a.x > a.z ? vP.zy : vP.xy;
-  vec2 grain = texture2D(waves, q * 0.19).gb; float fine = texture2D(waves, q * 0.93 + 0.37).g;
+  vec4 weave = texture2D(waves, q * 0.19); vec2 grain = weave.gb; float fine = texture2D(waves, q * 0.93 + 0.37).g;
   vec3 own = vC.rgb * (0.46 + 0.74 * grain.x + 0.62 * fine * grain.y);
   float deep = exp(-max(0.0, 22.0 - vP.y) * 0.012);
   vec3 light = mix(vec3(0.200, 0.330, 0.400), vec3(0.330, 0.560, 0.640), up) + vec3(0.10, 0.10, 0.20) * (1.0 - a.y) + (vec3(0.42, 0.60, 0.52) * day + vec3(0.72, 0.90, 0.76) * net(vP.xz + n.xz * vP.y * 0.4, time) * smoothstep(0.02, 0.6, day)) * deep;
   vec3 to = lamp.xyz - vP; float near = dot(to, to); light += vec3(1.35, 0.98, 0.62) * lamp.w * max(0.0, dot(n, to) / sqrt(near + 0.01) * 0.7 + 0.3) / (1.0 + near * 0.32);
   vec3 colour = mix(own * light, vLit, clamp(vC.a, 0.0, 1.0)) + vLit * vC.a * 0.45;
+  float seam = smoothstep(0.30, 0.95, weave.a) * max(step(0.6, a.y), smoothstep(0.02, 0.16, abs(a.x - a.z))); colour += vSeam * (seam * (0.8 + 0.3 * sin(vP.y * 1.6 - time * 1.3)) + 0.05) * (1.0 - 0.6 * smoothstep(0.6, 0.95, n.y));
+  colour += (songTone * 0.62 + 0.10) * ringed(vP.xz, 1.5) * smoothstep(0.35, 0.95, n.y) * (0.5 + 1.3 * weave.r) + (songTone * 0.7 + 0.25) * waved(vP, 2.4) * 0.55;
+  colour /= max(1.0, max(colour.r, max(colour.g, colour.b)) * 0.96);
   gl_FragColor = vec4(sunk(colour, vP, eye), 1.0);
 }`
 
@@ -97,8 +116,8 @@ void main() {
 const LIVING_VERTEX = `precision highp float;
 attribute vec3 position; attribute vec3 normal; attribute vec4 color; attribute vec2 own; attribute vec4 tint;
 #include<instancesDeclaration>
-uniform mat4 viewProjection; uniform vec3 home; uniform vec3 eye; uniform float time; uniform float swell;
-${TWELVE}
+uniform mat4 viewProjection; uniform vec3 home; uniform vec3 eye; uniform float time; uniform float swell; uniform vec2 dance; uniform float awake;
+${TWELVE}${RINGS}
 varying vec3 vP; varying vec3 vN; varying vec4 vC; varying vec3 vLit;
 void main() {
   #include<instancesVertex>
@@ -106,13 +125,17 @@ void main() {
   // The whole sea leans one way and then the other, and everything in it a little later than its neighbour.
   float t = time * 0.62 + foot.x * 0.11 + foot.z * 0.07 + own.y * 0.35, reach = own.x * tall;
   at.x += reach * (sin(t) * (0.55 + 1.3 * swell) + 0.22 * sin(t * 2.7 + own.y)); at.z += reach * (cos(t * 0.8 + 1.0) * (0.34 + 0.9 * swell) + 0.18 * sin(t * 3.1 + own.y * 2.0));
+  // From side to side with the beat, each bed a little after the one before it; and up on every ring that comes through.
+  float step_ = sin(dance.x * 6.2831853 - foot.x * 0.09 + foot.z * 0.06), lift = ringed(foot.xz, 1.8); at.x += min(reach, 1.1) * step_ * dance.y * 0.62; at.y += min(reach, 0.9) * (0.34 * lift - 0.16 * step_ * step_ * dance.y);
   // It gives way to whoever comes through.
   vec3 off = at - eye + vec3(0.0, 0.5, 0.0); float d = length(off.xz) + 0.01; at.xz += off.xz / d * min(1.0, own.x * 6.0) * smoothstep(1.3, 0.2, d) * smoothstep(2.0, 0.6, abs(off.y)) * 0.5;
   vP = at; vN = normalize(mat3(finalWorld) * normal);
-  int which = int(tint.a + 0.5);
+  int which = int(max(0.0, tint.a) + 0.5);
   float breath = 0.74 + 0.34 * sin(time * 0.5 + foot.x * 0.35 + foot.z * 0.27);
-  vC = vec4(color.rgb * tint.rgb, color.a);
-  vLit = (tint.rgb * 0.85 + 0.20) * breath + noteTones[which] * notes[which] * 1.1; vLit /= max(1.0, max(vLit.r, max(vLit.g, vLit.b)) * 0.94);
+  vC = vec4(color.rgb * tint.rgb, min(1.0, color.a + step(-0.5, tint.a) * notes[which] * 0.65));
+  // With no music all of them breathe as one; with it they burn low, and what is played stands out.
+  breath = mix(0.62 + 0.36 * sin(time * 0.8), breath * 0.58, awake);
+  vLit = (tint.rgb * 0.85 + 0.20) * breath + noteTones[which] * notes[which] * 1.35 + (songTone * 0.6 + 0.1) * lift * 0.8; vLit /= max(1.0, max(vLit.r, max(vLit.g, vLit.b)) * 0.94);
   gl_Position = viewProjection * vec4(at + home, 1.0);
 }`
 const LIVING = `precision highp float;
@@ -135,23 +158,48 @@ attribute vec3 position; attribute vec3 normal; attribute vec4 color; attribute 
 #include<instancesDeclaration>
 uniform mat4 viewProjection; uniform vec3 home; uniform vec3 eye; uniform float time;
 uniform vec4 middles[${schools}]; uniform vec4 rounds[${schools}]; uniform vec4 looks[${schools}];
+uniform vec4 figures[${schools}]; uniform vec4 wears[${schools}]; uniform vec4 spreads[${schools}]; uniform vec4 stages[${schools}]; uniform float tune[${TUNE}]; uniform float startle;
 varying vec3 vP; varying vec3 vN; varying vec4 vC;
 vec3 along(int s, float now) { vec4 m = middles[s], r = rounds[s]; float t = (now / r.w + m.w) * 6.2831853; return vec3(m.x + sin(t) * r.x + sin(t * 2.0 + 1.0) * r.x * 0.12, m.y + sin(t * 3.0 + m.w * 9.0) * r.z, m.z + cos(t) * r.y + cos(t * 3.0) * r.y * 0.07); }
+/** The tune as it was a moment ago: newest at the head of the ribbon. */
+float tuned(float u) { float at = clamp(1.0 - u, 0.0, 0.999) * ${(TUNE - 1).toFixed(1)}, rise = 0.0; int i = int(at); for (int k = 0; k < ${TUNE - 1}; k++) if (k == i) rise = mix(tune[k], tune[k + 1], fract(at)); return rise; }
+// figureAt of packages/abyssal/life.ts.
+vec3 figure(float which, float u, float v, float now) {
+  if (which < 0.5) return vec3((u * 2.0 - 1.0) * 1.45, tuned(u) * 0.6, sin(u * 7.0 + now * 0.5) * 0.14);
+  if (which < 1.5) { float a = u * 6.2831853 + now * 0.42; return vec3(cos(a), sin(a), 0.0); }
+  if (which < 2.5) { float y = 1.0 - 2.0 * v, r = sqrt(max(0.0, 1.0 - y * y)), a = u * 6.2831853 + now * 0.9; return vec3(r * cos(a), y, r * sin(a)) * 0.72; }
+  if (which < 3.5) { float h = u * 2.0 - 1.0, a = h * 5.0 + floor(v * 2.0) * 3.1415927 + now * 0.9; return vec3(cos(a) * 0.45, h, sin(a) * 0.45); }
+  if (which < 4.5) { float a = u * 6.2831853 + now * 0.3, r = 0.68 + 0.36 * sin(a * 5.0); return vec3(cos(a) * r, sin(a) * r, 0.0); }
+  float a = u * 6.2831853 + now * 0.45; return vec3(sin(a) * 1.3, sin(a * 2.0) * 0.55, cos(a) * 0.25);
+}
+/** Where a fish of this school is at a time: in its line on the round, or in a figure on its stage, which faces the hall. */
+vec3 swum(int s, float now, float lag, vec2 off) {
+  vec4 g = figures[s]; vec3 c = along(s, now), p = vec3(0.0);
+  if (g.w < 1.0) { vec3 a = along(s, now - lag), way = normalize(along(s, now - lag + 0.4) - a); p = a + normalize(vec3(way.z, 0.0, -way.x)) * off.x + vec3(0.0, off.y, 0.0); }
+  if (g.w > 0.0) {
+    float u = place.z / spreads[s].x * 0.5 + 0.5; vec3 f = figure(g.y, u, place.w, now); if (g.z < 1.0) f = mix(figure(g.x, u, place.w, now), f, g.z); f = f * spreads[s].y + vec3(off * 0.15, off.x * off.y * 0.2);
+    c = mix(c, stages[s].xyz + vec3(sin(now * 0.21), sin(now * 0.33) * 0.5, cos(now * 0.17)) * 0.7, smoothstep(0.1, 1.0, g.w));
+    // Across is to the left of whoever looks at it from the hall, so that a head comes first.
+    p = mix(p, c + vec3(f.x, f.y, -f.z), smoothstep(0.0, 0.55, g.w));
+  }
+  // A drop sends them off in all directions.
+  if (startle > 0.001) { vec3 away = p - c; p += (away / (length(away) + 0.6) + 0.5 * sin(place.w * vec3(40.0, 71.0, 97.0))) * startle * (1.6 + 2.4 * fract(place.w * 5.3)); }
+  return p;
+}
 void main() {
   // Only so that Babylon counts the copies; each one's matrix says its size and nothing else.
   #include<instancesVertex>
   int s = int(finalWorld[3].x - home.x + 0.5); float size = looks[s].w * (0.8 + 0.4 * fract(place.w * 7.31)), fast = length(rounds[s].xy) * 4.4 / abs(rounds[s].w);
-  float now = time - place.z / fast; vec3 a = along(s, now), b = along(s, now + 0.4), way = normalize(b - a), side = normalize(vec3(way.z, 0.0, -way.x)), up = cross(way, side);
-  float w = place.w * 6.2831853;
-  vec3 at = a + side * (place.x + 0.22 * sin(time * 0.9 + w) + 0.5 * sin(time * 0.31 + place.z * 0.6)) + up * (place.y + 0.16 * sin(time * 1.13 + w * 3.0) + 0.35 * sin(time * 0.27 + place.z * 0.8 + 2.0));
+  size *= 1.0 + 0.8 * smoothstep(0.0, 0.5, figures[s].w); float w = place.w * 6.2831853, lag = place.z / fast; vec2 aside = place.xy + vec2(0.22 * sin(time * 0.9 + w) + 0.5 * sin(time * 0.31 + place.z * 0.6), 0.16 * sin(time * 1.13 + w * 3.0) + 0.35 * sin(time * 0.27 + place.z * 0.8 + 2.0));
+  vec3 at = swum(s, time, lag, aside), way = swum(s, time + 0.3, lag, aside) - at; way = normalize(way + vec3(0.4, 0.0, 0.0) * figures[s].w * (step(figures[s].x, 0.5) * (1.0 - figures[s].z) + step(figures[s].y, 0.5) * figures[s].z) + vec3(0.0, 0.0, 0.0001)); vec3 side = normalize(vec3(way.z, 0.0, -way.x) + vec3(0.0001, 0.0, 0.0)), up = cross(way, side);
   // They part round whoever is among them.
   vec3 off = at - eye; float d = length(off) + 0.01; at += off / d * smoothstep(2.2, 0.3, d) * 1.5;
   vec3 p = position * size; p.x += sin(time * (9.0 + 3.0 * fract(place.w * 3.7)) - own.x * 4.2 + w) * own.x * own.x * 0.16 * size;
   vP = at + side * p.x + up * p.y + way * p.z; vN = normalize(side * normal.x + up * normal.y + way * normal.z);
-  vC = vec4(color.rgb * looks[s].rgb, color.a);
+  vC = vec4(mix(color.rgb * looks[s].rgb, wears[s].rgb, wears[s].w * 0.75), max(color.a, wears[s].w * 1.15));
   gl_Position = viewProjection * vec4(vP + home, 1.0);
 }`
-/** The large slow ones: a manta's wings and a turtle's flippers, by \`tint.a\`: 0 the one, 1 the other. */
+/** The large slow ones: a manta's wings and a turtle's flippers, by \`tint.a\`: 0 the one, 1 the other. For a manta \`tint\` also says where in its stroke it is, how lit and how strong. */
 const SWIMMER_VERTEX = `precision highp float;
 attribute vec3 position; attribute vec3 normal; attribute vec4 color; attribute vec2 own; attribute vec4 tint;
 #include<instancesDeclaration>
@@ -159,10 +207,10 @@ uniform mat4 viewProjection; uniform vec3 home; uniform float time;
 varying vec3 vP; varying vec3 vN; varying vec4 vC;
 void main() {
   #include<instancesVertex>
-  vec3 p = position; float t = time * 1.15 + tint.r * 6.28;
-  if (tint.a < 0.5) { float a = own.x; p.y += (sin(t - a * 1.5 - p.z * 0.35) * a * a * 0.95 + 0.12 * a) ; p.x *= 1.0 - 0.10 * a * a * (0.5 + 0.5 * sin(t - a)); if (own.y > 1.0) p.x += sin(t * 0.8 - own.y * 2.0) * (own.y - 1.0) * 0.22; }
+  vec3 p = position; float t = tint.a < 0.5 ? tint.r * 6.2831853 : time * 1.15 + tint.r * 6.28;
+  if (tint.a < 0.5) { float a = own.x; p.y += sin(t - a * 1.5 - p.z * 0.35) * a * a * (0.95 + 0.5 * tint.b) + 0.12 * a; p.x *= 1.0 - 0.10 * a * a * (0.5 + 0.5 * sin(t - a)); if (own.y > 1.0) p.x += sin(t * 0.8 - own.y * 2.0) * (own.y - 1.0) * 0.22; }
   else if (own.x > 0.0) { float beat = own.y < 0.5 ? sin(t * 1.1 - own.x * 0.9) : sin(t * 1.1 + 2.0) * 0.4; p.y += beat * own.x * 0.42; p.z -= (0.5 + 0.5 * beat) * own.x * 0.22; }
-  vP = (finalWorld * vec4(p, 1.0)).xyz - home; vN = normalize(mat3(finalWorld) * normal); vC = vec4(color.rgb, color.a * (0.7 + 0.3 * sin(time * 0.7 + position.x * 3.0)));
+  vP = (finalWorld * vec4(p, 1.0)).xyz - home; vN = normalize(mat3(finalWorld) * normal); vC = vec4(color.rgb, color.a * (0.7 + 0.3 * sin(time * 0.7 + position.x * 3.0)) + (tint.a < 0.5 ? tint.g * (color.a + 0.9 * smoothstep(0.55, 1.0, own.x)) : 0.0));
   gl_Position = viewProjection * vec4(vP + home, 1.0);
 }`
 const SWIMMER = `precision highp float;
@@ -173,7 +221,7 @@ void main() {
   vec3 n = normalize(vN); float day = max(0.0, dot(n, DAY)), up = n.y * 0.5 + 0.5, rim = 1.0 - abs(dot(n, normalize(eye - vP)));
   vec3 light = mix(vec3(0.110, 0.190, 0.330), vec3(0.460, 0.720, 0.760), up) + vec3(0.50, 0.62, 0.52) * day + vec3(0.80, 0.95, 0.78) * net(vP.xz, time) * smoothstep(0.1, 0.6, day);
   vec3 colour = vC.rgb * light + vec3(0.05, 0.26, 0.32) * rim * rim; vec3 lit = mix(vC.rgb, vec3(0.45, 0.95, 1.0), 0.45);
-  gl_FragColor = vec4(sunk(mix(colour, lit, vC.a * 0.6), vP, eye), 1.0);
+  float a = min(1.0, vC.a); gl_FragColor = vec4(sunk(mix(colour, lit, a * 0.6) + lit * max(0.0, a - 0.35) * 0.95, vP, eye), 1.0);
 }`
 
 /** A bell that closes and opens. \`tint\`: its colour, and where in its stroke it is; \`lit\`: how brightly. */
@@ -205,17 +253,25 @@ void main() {
 /** Every speck, glow and bubble. \`kind\`: 0 drifts with the water round the eyes, 1 stays by its lamp, 2 climbs. */
 const MOTE_VERTEX = `precision highp float;
 attribute vec3 position; attribute vec4 color; attribute vec2 own; attribute vec4 kind;
-uniform mat4 viewProjection; uniform vec3 home; uniform vec3 eye; uniform vec3 across; uniform vec3 above; uniform float time; uniform float spark; uniform float swell; uniform float share;
-${TWELVE}
+uniform mat4 viewProjection; uniform vec3 home; uniform vec3 eye; uniform vec3 across; uniform vec3 above; uniform float time; uniform float spark; uniform float swell; uniform float share; uniform float awake; uniform vec2 rising; uniform vec4 puffs[${PUFFS}];
+${TWELVE}${RINGS}${WAVE}
 varying vec2 vUV; varying vec4 vC; varying float vKind;
 void main() {
   vec3 at = position; float size = kind.y, light = color.a, seed = kind.w;
   if (kind.x < 0.5) {
-    // A box of water twenty-six metres wide that goes along with whoever looks, and never seems to.
-    vec3 box = vec3(26.0, 18.0, 26.0); at = position * box + vec3(sin(time * 0.11 + seed * 6.0) * 1.2 + time * 0.05, sin(time * 0.17 + seed * 9.0) * 0.8 + time * 0.03, cos(time * 0.09 + seed * 4.0) * 1.2) + vec3(1.0, 0.3, 0.6) * swell * sin(time * 0.62);
-    at = mod(at - eye + box * 0.5, box) - box * 0.5; float d = length(at / box) * 2.0; light *= smoothstep(1.0, 0.55, d) * smoothstep(0.03, 0.10, d) * step(seed, share); at += eye;
-    float wink = 0.5 + 0.5 * sin(time * (0.7 + seed * 1.9) + seed * 40.0); light *= 0.22 + 0.78 * wink * wink + spark * step(0.55, fract(seed * 13.7 + floor(time * 7.0) * 0.317)) * 2.6; size *= 1.0 + spark * 0.5;
-  } else if (kind.x < 1.5) { int which = int(max(0.0, kind.z) + 0.5); float rest = 0.34 + 0.30 * pow(0.5 + 0.5 * sin(time * 0.42 - kind.z * 0.5236), 3.0); light *= kind.z < -0.5 ? 1.1 + 0.3 * sin(time * 0.6 + seed * 20.0) : 1.5 * rest + notes[which] * 1.5; }
+    // A box of water nineteen metres wide that goes along with whoever looks, and never seems to.
+    // Its bottom stays on the sand, where nobody would see what is under it.
+    vec3 box = vec3(19.0, 12.0, 19.0), mid = vec3(eye.x, max(eye.y, 5.7), eye.z); at = position * box + vec3(sin(time * 0.11 + seed * 6.0) * 1.2 + time * 0.05, sin(time * 0.17 + seed * 9.0) * 0.8 + time * 0.03, cos(time * 0.09 + seed * 4.0) * 1.2) + vec3(1.0, 0.3, 0.6) * swell * sin(time * 0.62) + vec3(0.0, rising.x, 0.0);
+    at = mod(at - mid + box * 0.5, box) - box * 0.5; vec3 q = abs(at / box) * 2.0; at += mid; light *= smoothstep(1.0, 0.6, length(q.xz)) * smoothstep(1.0, 0.86, q.y) * smoothstep(0.4, 1.2, length(at - eye)) * step(seed, share);
+    float wink = 0.5 + 0.5 * sin(time * (0.7 + seed * 1.9) + seed * 40.0); light *= 0.22 + 0.78 * wink * wink + spark * step(0.55, fract(seed * 13.7 + floor(time * 7.0) * 0.317)) * 2.6 + rising.y * 1.1; size *= 1.0 + spark * 0.5;
+    // At rest they glow and fade as one.
+    light *= mix(0.8 + 0.45 * sin(time * 0.8), 1.0, awake); float hit = waved(at, 2.6); light += hit * 2.4 * step(seed, share); size = max(size, length(at - eye) * 0.0075 * min(1.0, hit + rising.y + spark * step(0.55, fract(seed * 13.7 + floor(time * 7.0) * 0.317))));
+  } else if (kind.x < 1.5) { int which = int(max(0.0, kind.z) + 0.5); float rest = mix(0.34 + 0.30 * pow(0.5 + 0.5 * sin(time * 0.42 - kind.z * 0.5236), 3.0), 0.16, awake); light *= kind.z < -0.5 ? 1.1 + 0.3 * sin(time * 0.6 + seed * 20.0) : 1.5 * rest + notes[which] * 1.5; }
+  else if (kind.x > 2.5) {
+    // Bubbles that a drum lets go: all of a puff at once, the small ones slower.
+    vec4 puff = vec4(0.0); for (int i = 0; i < ${PUFFS}; i++) if (i == int(kind.z + 0.5)) puff = puffs[i];
+    float t = puff.w, up = t * (1.3 + 1.5 * seed); at = puff.xyz + position * (0.3 + 0.55 * t) + vec3(sin(up * 2.1 + seed * 30.0) * 0.12, up, cos(up * 1.7 + seed * 17.0) * 0.12); size *= 0.7 + 0.35 * t; light *= smoothstep(0.0, 0.05, t) * smoothstep(${PUFF_LIFE.toFixed(1)}, ${(PUFF_LIFE * 0.6).toFixed(2)}, t);
+  }
   else { float t = fract(time * (0.045 + 0.02 * seed) + seed), up = t * kind.z; at.y += up; at.x += sin(up * 1.7 + seed * 30.0) * (0.12 + 0.05 * up); at.z += cos(up * 1.3 + seed * 17.0) * (0.12 + 0.05 * up); size *= 0.6 + 0.9 * t; light *= smoothstep(0.0, 0.06, t) * smoothstep(1.0, 0.86, t); }
   vec3 tone = kind.x > 0.5 && kind.x < 1.5 && kind.z > -0.5 ? noteTones[int(kind.z + 0.5)] : color.rgb; float far = length(at - eye);
   light *= exp(-far * 0.014) * (kind.x < 0.5 ? 1.0 : smoothstep(0.4, 1.6, far));
@@ -233,13 +289,13 @@ void main() {
 /** Shafts of light: long cards that turn about their own length to face whoever looks. \`own.x\` across, \`own.y\` down. */
 const SHAFT_VERTEX = `precision highp float;
 attribute vec3 position; attribute vec2 own; attribute vec4 kind;
-uniform mat4 viewProjection; uniform vec3 home; uniform vec3 eye; uniform float time; uniform float share;
+uniform mat4 viewProjection; uniform vec3 home; uniform vec3 eye; uniform float time; uniform float share; uniform vec2 opened;
 varying vec2 vUV; varying vec3 vP; varying float vK; varying float vS;
 const vec3 DAY = ${f3(DAYLIGHT)};
 void main() {
   vec3 top = position + vec3(sin(time * 0.031 + kind.w * 7.0) * 2.4, 0.0, cos(time * 0.027 + kind.w * 5.0) * 2.0), at = top - DAY * own.y * kind.x, side = normalize(cross(DAY, at - eye));
-  at += side * own.x * kind.y * (0.7 + 0.9 * own.y); vUV = own; vP = at; vS = kind.w;
-  vK = step(kind.z, share) * (0.55 + 0.45 * sin(time * 0.23 + kind.w * 11.0)) * smoothstep(2.0, 9.0, length((at - eye) - DAY * dot(at - eye, DAY)));
+  at += side * own.x * kind.y * (0.7 + 0.9 * own.y) * (1.0 + 1.1 * opened.x); vUV = own; vP = at; vS = kind.w;
+  vK = step(kind.z, share) * (1.0 + opened.y) * (0.55 + 0.45 * sin(time * 0.23 + kind.w * 11.0)) * smoothstep(2.0, 9.0, length((at - eye) - DAY * dot(at - eye, DAY)));
   gl_Position = viewProjection * vec4(at + home, 1.0);
 }`
 const SHAFT = `precision highp float;
@@ -248,7 +304,7 @@ varying vec2 vUV; varying vec3 vP; varying float vK; varying float vS;
 void main() {
   float x = vUV.x, edge = 1.0 - x * x, streak = texture2D(waves, vec2(x * 0.21 + vS * 3.7 + time * 0.0021, vS * 5.1 + time * 0.0032)).g;
   float k = edge * edge * smoothstep(0.30, 0.78, streak) * smoothstep(0.0, 0.12, vUV.y) * (1.0 - vUV.y) * vK * exp(-length(vP - eye) * 0.010);
-  gl_FragColor = vec4(vec3(0.30, 0.62, 0.58) * k * 0.42, 1.0);
+  gl_FragColor = vec4(vec3(0.30, 0.62, 0.58) * k * 0.62, 1.0);
 }`
 
 /** All the water there is, from the inside; overhead, the underside of the waves. */
@@ -304,7 +360,7 @@ void main() {
   gl_FragColor = vec4(c, 1.0);
 }`
 
-/** Waves in red (light at the seams between them), and two sorts of grain. It repeats, and is made once. */
+/** Waves in red (light at the seams between them), two sorts of grain, and those seams alone, thin as cracks. It repeats, and is made once. */
 function wavePicture(scene: Scene): RawTexture {
   const size = 256, cells = 7, data = new Uint8Array(size * size * 4), points: [number, number][] = [], lose = (n: number) => { const s = Math.sin(n * 127.1 + 11.3) * 43758.5453; return s - Math.floor(s) }
   for (let i = 0; i < cells * cells; i++) points.push([lose(i * 2), lose(i * 2 + 1)])
@@ -314,13 +370,14 @@ function wavePicture(scene: Scene): RawTexture {
     const u = x / size * cells, v = y / size * cells, i = Math.floor(u), k = Math.floor(v); let one = 9, two = 9
     for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) { const p = points[((k + b + cells) % cells) * cells + (i + a + cells) % cells]!, d = Math.hypot(i + a + p[0] - u, k + b + p[1] - v); if (d < one) { two = one; one = d } else if (d < two) two = d }
     const at = (y * size + x) * 4, s = x / size, t = y / size
-    data[at] = 255 * Math.min(1, one * 0.95); data[at + 1] = 255 * Math.min(1, round(s, t, 5, 0) * 0.55 + round(s, t, 13, 40) * 0.3 + round(s, t, 31, 90) * 0.15); data[at + 2] = 255 * Math.min(1, round(s, t, 8, 170) * 0.5 + round(s, t, 22, 210) * 0.5); data[at + 3] = 255
+    data[at] = 255 * Math.min(1, one * 0.95); data[at + 1] = 255 * Math.min(1, round(s, t, 5, 0) * 0.55 + round(s, t, 13, 40) * 0.3 + round(s, t, 31, 90) * 0.15); data[at + 2] = 255 * Math.min(1, round(s, t, 8, 170) * 0.5 + round(s, t, 22, 210) * 0.5); data[at + 3] = 255 * Math.max(0, 1 - (two - one) / 0.13)
   }
   const texture = RawTexture.CreateRGBATexture(data, size, size, scene, true, false, Texture.TRILINEAR_SAMPLINGMODE)
   texture.wrapU = texture.wrapV = Texture.WRAP_ADDRESSMODE; texture.anisotropicFilteringLevel = 4
   return texture
 }
 
+const RUIN = ['ruinA', 'ruinB', 'ruinToneA', 'ruinToneB']
 type Extra = { uniforms?: string[]; samplers?: string[]; attributes: string[]; blend?: number; both?: boolean }
 export class AbyssPaint {
   readonly stone: ShaderMaterial
@@ -338,20 +395,21 @@ export class AbyssPaint {
   constructor(scene: Scene, home: Vector3, schools: number) {
     this.scene = scene; this.waves = gateWaves(scene)
     const solid = ['position', 'normal', 'color', 'own'], twelve = ['noteTones', 'notes']
-    this.stone = this.make('stone', STONE_VERTEX, STONE, { attributes: solid, uniforms: [...twelve, 'open'] })
-    this.living = this.make('living', LIVING_VERTEX, LIVING, { attributes: [...solid, 'tint'], uniforms: [...twelve, 'swell'], both: true })
-    this.fish = this.make('fish', FISH_VERTEX(schools), SWIMMER, { attributes: [...solid, 'place'], uniforms: ['middles', 'rounds', 'looks'], both: true })
+    this.stone = this.make('stone', STONE_VERTEX, STONE, { attributes: solid, uniforms: [...twelve, 'open', ...RUIN] })
+    this.living = this.make('living', LIVING_VERTEX, LIVING, { attributes: [...solid, 'tint'], uniforms: [...twelve, 'swell', 'dance'], both: true })
+    this.fish = this.make('fish', FISH_VERTEX(schools), SWIMMER, { attributes: [...solid, 'place'], uniforms: ['middles', 'rounds', 'looks', 'figures', 'wears', 'spreads', 'stages', 'tune', 'startle'], both: true })
     this.swimmer = this.make('swimmer', SWIMMER_VERTEX, SWIMMER, { attributes: [...solid, 'tint'] })
     this.jelly = this.make('jelly', JELLY_VERTEX, JELLY, { attributes: [...solid, 'tint', 'lit'], uniforms: ['swell'], blend: Constants.ALPHA_PREMULTIPLIED, both: true })
-    this.mote = this.make('mote', MOTE_VERTEX, MOTE, { attributes: ['position', 'color', 'own', 'kind'], uniforms: [...twelve, 'across', 'above', 'spark', 'swell', 'share'], blend: Constants.ALPHA_ONEONE, both: true })
-    this.shaft = this.make('shaft', SHAFT_VERTEX, SHAFT, { attributes: ['position', 'own', 'kind'], uniforms: ['share'], blend: Constants.ALPHA_ONEONE, both: true })
+    this.mote = this.make('mote', MOTE_VERTEX, MOTE, { attributes: ['position', 'color', 'own', 'kind'], uniforms: [...twelve, 'across', 'above', 'spark', 'swell', 'share', 'rising', 'puffs'], blend: Constants.ALPHA_ONEONE, both: true })
+    this.shaft = this.make('shaft', SHAFT_VERTEX, SHAFT, { attributes: ['position', 'own', 'kind'], uniforms: ['share', 'opened'], blend: Constants.ALPHA_ONEONE, both: true })
     this.dome = this.make('dome', DOME_VERTEX, DOME, { attributes: ['position'], both: true })
-    for (const material of this.made) { material.setVector3('home', home); material.setTexture('waves', this.waves); material.setVector4('lamp', { x: 0, y: -99, z: 0, w: 0 } as never) }
+    for (const material of this.made) { material.setVector3('home', home); material.setTexture('waves', this.waves); material.setVector3('heart', new Vector3(...HEART)); material.setVector4('lamp', { x: 0, y: -99, z: 0, w: 0 } as never) }
     for (const material of [this.stone, this.living, this.mote]) { material.setArray3('noteTones', new Array(36).fill(1)); material.setFloats('notes', new Array(12).fill(0)) }
     this.stone.setFloat('open', 0); this.all('swell', 0); this.all('spark', 0); this.all('share', 1)
+    this.fish.setArray4('spreads', SCHOOLS.flatMap(s => [s.spread[2], figureSize(s), 0, 0])); this.fish.setArray4('stages', STAGES.flatMap(at => [...at, 0]))
   }
   /** A stone of its own, so that it can light up by itself. */
-  another(name: string): ShaderMaterial { const m = this.make(name, STONE_VERTEX, STONE, { attributes: ['position', 'normal', 'color', 'own'], uniforms: ['noteTones', 'notes', 'open'] }); m.setTexture('waves', this.waves); m.setFloat('open', 0); return m }
+  another(name: string): ShaderMaterial { const m = this.make(name, STONE_VERTEX, STONE, { attributes: ['position', 'normal', 'color', 'own'], uniforms: ['noteTones', 'notes', 'open', ...RUIN] }); m.setTexture('waves', this.waves); m.setFloat('open', 0); for (const ruin of ['ruinA', 'ruinB']) m.setVector4(ruin, Vector4.Zero()); return m }
   /** One of the finished pieces, with its own picture. */
   piece(name: string, picture: Texture): ShaderMaterial { const m = this.make('piece-' + name, PIECE_VERTEX, PIECE, { attributes: ['position', 'normal', 'uv', 'slot'], uniforms: ['tones', 'lits', 'open'], samplers: ['picture'] }); m.setTexture('waves', this.waves); m.setTexture('picture', picture); m.setFloat('open', 0); m.setFloats('lits', [0, 0, 0, 0, 0, 0]); return m }
   private make(name: string, vertexSource: string, fragmentSource: string, { attributes, uniforms = [], samplers = [], blend, both }: Extra) {
@@ -362,6 +420,18 @@ export class AbyssPaint {
     return material
   }
   all(name: string, value: number) { for (const material of this.made) material.setFloat(name, value) }
+  /** What the music does to all of it, once a frame. */
+  hear(sea: SeaHearing) {
+    const { now, rings, ruins, schools, puffs } = sea, four = (v: readonly number[]) => new Vector4(v[0], v[1], v[2], v[3]), tide = new Vector3(...sea.tide()), song = new Vector3(...sea.color.mix), at = four(rings.radius), lit = four(rings.lit)
+    for (const material of this.made) { material.setVector3('tide', tide); material.setFloat('awake', now.awake); material.setVector4('ringsAt', at); material.setVector4('ringsLit', lit); material.setVector3('songTone', song); material.setFloat('day_', now.bright) }
+    const [a, b] = ruins.map(({ ruin, glow }) => { const { at: [x, z], radius } = AWAKE[ruin]!; return new Vector4(x, z, radius, glow) }) as [Vector4, Vector4]
+    this.stone.setVector4('ruinA', a); this.stone.setVector4('ruinB', b); this.stone.setVector3('ruinToneA', new Vector3(...ruins[0].tone)); this.stone.setVector3('ruinToneB', new Vector3(...ruins[1].tone))
+    this.living.setVector2('dance', new Vector2(now.danceTurn % 1, now.dance))
+    this.fish.setArray4('figures', schools.flatMap(s => [s.from, s.to, s.turn * s.turn * (3 - 2 * s.turn), s.come])); this.fish.setArray4('wears', schools.flatMap(s => [...s.tone, s.worn])); this.fish.setFloats('tune', sea.tune); this.fish.setFloat('startle', now.startle)
+    this.mote.setVector2('rising', new Vector2(now.risen, now.climb)); for (const material of [this.mote, this.stone]) material.setVector2('wave', new Vector2(now.wave.radius, now.wave.lit)); this.mote.setArray4('puffs', puffs.flatMap(p => [...p.at, p.age]))
+    this.shaft.setVector2('opened', new Vector2(now.wide, now.bright))
+    this.all('swell', now.swell); this.mote.setFloat('spark', now.spark)
+  }
   /** Whether one of them could not be made on this device, and which. */
   broken(): string { return this.made.filter(m => m.getEffect()?.getCompilationError()).map(m => m.name).join() }
   dispose() { for (const material of this.made) material.dispose() }

@@ -12,7 +12,7 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Readable, Writable } from 'node:stream'
-import { GAMES, GAME_CODECS, GAME_KEYS, GAME_PICTURE, gameOwnsPath } from '../../packages/scene-protocol/games.ts'
+import { GAMES, GAME_CODECS, GAME_KEYS, GAME_PICTURE, gameOwnsLocation } from '../../packages/scene-protocol/games.ts'
 import type { GameCodec, GameCommand, GameFrame, GameId } from '../../packages/scene-protocol/games.ts'
 
 export type GameSink = {
@@ -259,7 +259,7 @@ class Page implements GamePage {
     else if (method === 'Inspector.targetCrashed') this.sink.ended()
   }
   private belongs(url: string) {
-    try { const { origin, pathname } = new URL(url); return url === 'about:blank' || (origin === this.origin && gameOwnsPath(this.game, pathname.replace(/\/+$/, ''))) } catch { return false }
+    try { const { origin, pathname, search } = new URL(url); return url === 'about:blank' || (origin === this.origin && gameOwnsLocation(this.game, pathname.replace(/\/+$/, ''), search)) } catch { return false }
   }
 
   private async capture() {
