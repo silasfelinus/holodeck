@@ -104,7 +104,7 @@ import { GalleryTablet } from './galleryTablet'
 import { SuperfamousCity } from './superfamousCity'
 import type { CityHand } from './superfamousCity'
 import type { PowerId } from './powersTablet'
-import { PowerButtons } from './powerButtons'
+import { PowerButtons, forTouch } from './powerButtons'
 import { FindersKeepers } from './huntRoom'
 import { HuntDoor } from './huntDoor'
 import type { HuntHand } from './huntRoom'
@@ -877,7 +877,8 @@ export async function start(onFirstFrame: () => void) {
   const CITY_GATE = hubGateReturn('superfamous')
   function goCity() { const spot = city.arrival(); standAt(spot.position, spot.target) }
   // Superpowers: the tablet's first tab, and the same on the page (owner direction 2026-12-23).
-  const powers = { view: () => city.powers(immersive), choose: (id: PowerId) => city.choosePower(id), go: () => { if (zone !== 'superfamous') goCity() } }
+  const fingers = matchMedia('(pointer: coarse)')
+  const powers = { view: () => !immersive && fingers.matches ? forTouch(city.powers(false), city.lastPower) : city.powers(immersive), choose: (id: PowerId) => city.choosePower(id), go: () => { if (zone !== 'superfamous') goCity() } }
   toolkit.connectPowers(powers)
   // Zuzu's wasteland, on the far side of the accident in the city's laboratory (owner direction 2026-12-23).
   const wasteSet = new WasteSet(), wasteland = new Wasteland(scene, canvas, wasteSet, { go: place => { const spot = wasteland.spot(place); standAt(spot.position, spot.target); if (immersive) faceTo(Math.atan2(spot.target[0] - spot.position[0], spot.target[2] - spot.position[2])) }, haptic: (side, strength) => cityHaptic(side, strength) }, storage())

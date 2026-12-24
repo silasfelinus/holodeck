@@ -938,6 +938,7 @@ export class SuperfamousCity {
   }
   /** The power chosen last, whose use the tablet explains. */
   private latest: PowerId | null = null
+  get lastPower(): PowerId { return this.latest ?? this.picked as PowerId }
   /** Every power there is, for the tablet's Powers tab and the page's: the same choice as on the deck. */
   powers(hand = this.immersive): PowersView {
     const { picks } = this.loadout, latest = this.latest ?? this.picked, m = MOVES[latest as Move] ?? ACTS[latest as Act]
