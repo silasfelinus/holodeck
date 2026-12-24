@@ -103,7 +103,7 @@ import { LaunchHub } from './launchHub'
 import { CubeRoom } from './cubeRoom'
 import { WizBattle } from './wizBattle'
 import type { WizHand } from './wizBattle'
-import { WizGate } from './wizGate'
+import { LAB_MOUTH, WizGate } from './wizGate'
 import { GameInvite } from './gameInvite'
 import { INVITE as WIZ_CARD, paintInvite as paintWizCard } from './wizHud'
 import { paperMaterial } from './wizShaders'
@@ -951,7 +951,7 @@ export async function start(onFirstFrame: () => void) {
   const wiz = new WizBattle(scene, canvas, { leave: () => leaveWiz(), haptic: (side, strength) => wizHaptic(side, strength), gentle: () => comfort.value === 'gentle', stow: () => wizStow() })
   wiz.onTurn = yaw => { if (immersive) faceTo(yaw) }
   const downToWiz = () => { const spot = wiz.arrival(); standAt(spot.position, spot.target, spot.floor) }
-  const wizGate = new WizGate(scene, downToWiz)
+  const wizGate = new WizGate(scene, downToWiz), labDoor = new WizGate(scene, () => { wiz.intoLab(); downToWiz() }, LAB_MOUTH)
   const wizInvite = new GameInvite<WizCard>(scene, element<HTMLButtonElement>('wiz-invite'), {
     name: 'wiz-invite', words: open => open.host + ' opened a WizBattle match. Join', card: WIZ_CARD, paint: (ctx, open) => paintWizCard(ctx, open.host),
     material: (scene, picture) => { const paint = paperMaterial(scene, 'invite'); paint.setTexture('picture', picture); return paint },
@@ -1576,7 +1576,7 @@ export async function start(onFirstFrame: () => void) {
     }
     if (zone === 'hub' && talkCard.pick(info.pickInfo, camera.position, HUB_CLICK_REACH)) return
     if (zone === 'hub' && hub.pick(info.pickInfo, HUB_CLICK_REACH)) return
-    if (zone === 'cube-world' && (cubeRoom.pick(info.pickInfo) || wizGate.pick(info.pickInfo, scene.activeCamera?.position ?? camera.position))) return
+    if (zone === 'cube-world' && (cubeRoom.pick(info.pickInfo) || wizGate.pick(info.pickInfo, scene.activeCamera?.position ?? camera.position) || labDoor.pick(info.pickInfo, scene.activeCamera?.position ?? camera.position))) return
     if (zone === 'infinite-gallery' && galleryRoom.pick(info.pickInfo)) return
     if (zone === 'space-couch' && spaceCouch.pick(info.pickInfo)) return
     if (zone === 'superfamous' || zone === 'finders-keepers') return
@@ -1915,7 +1915,7 @@ export async function start(onFirstFrame: () => void) {
     cubeRoom.update(zone === 'cube-world', engine.getDeltaTime())
     // The arena is built while somebody is still in the studio.
     if (zone === 'cube-world') wiz.prepare()
-    wizGate.update(zone === 'cube-world', here, engine.getDeltaTime())
+    for (const mouth of [wizGate, labDoor]) mouth.update(zone === 'cube-world', here, engine.getDeltaTime())
     // Every pixel of the arena is painted by sums, so in a headset the corners of the eye get fewer of them.
     const spare = immersive && zone === 'wizbattle' && !!headset?.isFixedFoveationSupported
     if (spare !== (wizEdges !== undefined) && headset) { if (spare) { wizEdges = headset.fixedFoveation ?? 0; headset.fixedFoveation = 1 } else { if (immersive) headset.fixedFoveation = wizEdges!; wizEdges = undefined } }
@@ -2015,7 +2015,7 @@ export async function start(onFirstFrame: () => void) {
     connection.disconnect()
     cubeArena.dispose()
     cubeRoom.dispose()
-    wizGate.dispose()
+    wizGate.dispose(); labDoor.dispose()
     wizInvite.dispose()
     huntInvite.dispose()
     wiz.dispose()
@@ -2512,7 +2512,7 @@ export async function start(onFirstFrame: () => void) {
         }
         // Doorways answer from inside the hall only: a ray from another room never reaches through its walls.
         if (zone === 'hub' && hub.pickRay(ray)) return
-        if (zone === 'cube-world' && (cubeRoom.pickRay(ray) || wizGate.pick(worldHit, ray.origin))) return
+        if (zone === 'cube-world' && (cubeRoom.pickRay(ray) || wizGate.pick(worldHit, ray.origin) || labDoor.pick(worldHit, ray.origin))) return
         if (zone === 'infinite-gallery' && galleryRoom.pickRay(ray)) return
         if (zone === 'space-couch' && spaceCouch.pickRay(ray)) return
         if (zone === 'superfamous') { if (!pressHunt(ray)) city.pickRay(ray); return }
