@@ -36,7 +36,7 @@ jellyfish and where each is at any second; `shapes.ts` makes every mesh.
 
 Six pieces were modelled for it (Kind Robots, `public/holodeck/sets/abyssal-symphony`), and come the way every set
 does, checked by digest (`roomSet.ts`, `packages/abyssal/model.ts`, `abyssModels.ts`). Until they are here, and
-beyond 26 m, plain shapes of the same size stand in.
+beyond 20 m, plain shapes of the same size stand in.
 
 | Piece | Does now |
 | --- | --- |
@@ -65,7 +65,7 @@ drifting specks. No live lights, shadows, reflections or screen passes; one smal
 1,024 px picture for each piece. `DetailKeeper` takes specks, shafts, fish and outer growth away in four steps when
 frames come late and gives them back once there has been room for a while. The fixed foveation that WizBattle uses is on here too.
 
-Widest view measured in a software renderer: 65 draws, 273,000 triangles. **Not measured on a physical headset.**
+Widest view measured in a software renderer: 65 draws, 284,000 triangles. **Not measured on a physical headset.**
 
 ## Evidence
 

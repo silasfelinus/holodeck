@@ -2365,7 +2365,8 @@ export async function start(onFirstFrame: () => void) {
         // The Floating Dreamscape has no floor to walk on: the stick flies if that is switched on, and otherwise does nothing.
         const movement = zone === 'infinite-gallery' ? galleryRoom.movement : 'walk'
         if (movement === 'still') return
-        if (zone === 'abyssal') { if (floorPending === undefined) abyss.headset(head.position, heading, head.realWorldHeight || 1.65, stick, tablet.yours('right').face ? 1 : 0, WALK_SPEEDS[walking.speed], engine.getDeltaTime() / 1000, comfort.value === 'gentle'); return }
+        // Just sent somewhere else, before the zone is worked out again: the sea would hold them at its edge.
+        if (zone === 'abyssal') { if (floorPending === undefined && spaceZone([head.position.x, head.position.y, head.position.z]) === 'abyssal') abyss.headset(head.position, heading, head.realWorldHeight || 1.65, stick, tablet.yours('right').face ? 1 : 0, WALK_SPEEDS[walking.speed], engine.getDeltaTime() / 1000, comfort.value === 'gentle'); return }
         if (movement === 'fly') { galleryRoom.fly(head.position, stick, heading, WALK_SPEEDS[walking.speed], engine.getDeltaTime() / 1000); return }
         const step = walkStep(stick, [heading.x, heading.z],
           WALK_SPEEDS[walking.speed], engine.getDeltaTime() / 1000)

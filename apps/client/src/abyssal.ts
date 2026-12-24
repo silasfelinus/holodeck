@@ -40,7 +40,7 @@ type Side = 'left' | 'right'
 type Target = { what: 'piece'; id: PieceId; tube?: number } | { what: 'seat'; id: string }
 type Stood = { id: PieceId; root: TransformNode; paint: ShaderMaterial; /** In plain shapes, until the model is here, and from far off. */ plain: Mesh[]; moving: Mesh | null; model: Standing | null; lit: number; glow: number }
 /** From how near a piece is drawn as it was modelled. */
-const CLOSE = 26
+const CLOSE = 20
 
 export class AbyssalSymphony {
   readonly root: TransformNode
