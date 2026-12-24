@@ -68,6 +68,8 @@ test('the instrument boards fit, never overlap, and stay to a few buttons', () =
     for (const part of [...partsOf(station), 'all'] as (RigPart | 'all')[]) views.push(view({ station, mode: 'adjust', part }))
     if (station !== 'uke') for (const training of [true, false]) for (const running of [true, false]) for (const gear of ['Your keyboard is connected through the computer.', null]) views.push(view({ station, mode: 'play',
       play: { training, level: 'Medium', speed: 0.75, best: 123456, running, gear, canAsk: !gear, sound: true, status: 'Three stars. 100% in time. Try it faster. To play it on the real one, plug it into a computer by USB and open holodeck.example-tailnet.ts.net/gear.html there.' } }))
+    if (station === 'drums') for (const song of [true, false]) for (const running of [true, false]) for (const gear of ['Your kit is connected through the computer.', null]) for (const canAsk of [true, false]) views.push(view({ station, mode: 'play',
+      play: { training: !song, level: 'Medium', speed: 0, best: null, running, gear, canAsk, sound: true, rhythm: { name: 'Rock with a push', song }, status: 'Both sticks on the hi-hat, the right one drops to the snare. No cable needed. The kick is shown and heard, never scored. It goes round until you stop.' } }))
     for (const every of [true, false]) views.push(view({ station, mode: 'line-up', touch: { name: 'The highest key', done: 1, of: 3, every } }))
   }
   for (const v of views) {

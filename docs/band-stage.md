@@ -100,18 +100,32 @@ is drawn.
 - **Play along** on an instrument's board (`bandPlayAlong.ts`,
   `bandFall.ts`): the song's own drum pattern, or a tune in its key, falls onto
   the pads and keys themselves, or its chords come in as strums, while the rest of the band plays. Three levels,
-  three speeds, two bars counted in (four with nothing connected), and the points, timing windows and combos
+  fixed speeds, bars counted in, and the points, timing windows and combos
   of every Kind Band game (`packages/band/rig-trainer.ts`). Controllers, fingers
   on the keys and the real instruments all score. An extra tap on a drum is
   free; a wrong key breaks the combo.
   **Training** goes round until it is stopped, with no points, and says whether
   each hit was early, late or on the beat. **Score** plays it once.
+- **Drum rhythms to learn** (`packages/band/rhythms.ts`, `bandBeatChart.ts`):
+  the drum board's arrows pick the song's own part or one of twelve standard
+  beats, easiest first, from a first beat to funk, with a fill, a paradiddle and
+  sixteenths that say which stick. In Training the band plays the rhythm once
+  (*Listen*), then it is the player's, four bars to a round. *Speed: builds up*
+  starts at 60%, goes up 5% after a round that is 90% in time, down 5% after one
+  under 60%, on the bar line, and is kept for each rhythm. After a round the
+  panel says the one thing to mend. A chart over the kit shows two bars as a
+  drummer counts them, with a line that sweeps it and a mark where each hit
+  landed.
+- **The foot is shown and heard, never scored** (owner, 2026-12-23), with a
+  cable or without: a labelled bar falls across the kit, the game sounds a
+  thump on the beat, with a knock in it for speakers that have no bass, the
+  kick pad lights, and it has its own line on the chart.
 - **No cable is needed** (`packages/band/motion.ts`, `BandRoom.watch`): the
   headset's hand tracking gives each stick's end, and a stroke is the end coming
   down fast and turning. It counts for the nearest pad, and between two pads
   for the one that is asked for. Fingers on the real keys are told the same way
   against the keys that are asked for. A steady delay is learned, as for every
-  other way to play. Feet are not tracked, so the kick is shown and not counted.
+  other way to play.
   Once an instrument is connected, its own notes are used instead.
 - **The real instruments** (`packages/band/gear.ts`): a Roland TD-17's factory
   notes and an 88-key keyboard, read with the browser's Web MIDI. Plugged into
