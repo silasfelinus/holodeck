@@ -61,6 +61,16 @@ export class Shape {
     if (facing < 0 || both) { m.indices.push(base, base + 1, base + 2); if (!three) m.indices.push(base, base + 2, base + 3) }
     if (facing >= 0 || both) { m.indices.push(base, base + 2, base + 1); if (!three) m.indices.push(base, base + 3, base + 2) }
   }
+  /** Any triangles at all, already wound like the rest: where each point goes and what colour it is. */
+  soup(of: { normals: ArrayLike<number>; indices: ArrayLike<number> }, at: (v: number) => Vec3, color: (v: number) => Rgb) {
+    const m = this.mesh, base = m.positions.length / 3
+    for (let v = 0; v < of.normals.length / 3; v++) {
+      const p = this.#point(at(v)), k = this.shade(this.#way([of.normals[v * 3]!, of.normals[v * 3 + 1]!, of.normals[v * 3 + 2]!])), c = color(v)
+      m.positions.push(p[0], p[1], p[2]); m.uvs.push(0, 0)
+      m.colors.push(Math.min(1, c[0] * k), Math.min(1, c[1] * k), Math.min(1, c[2] * k), 1)
+    }
+    for (let i = 0; i < of.indices.length; i++) m.indices.push(base + of.indices[i]!)
+  }
   /** The same, shaded by the way it faces. */
   face(points: readonly Vec3[], normal: Vec3, color: Rgb, k = 1) { this.quad(points, normal, tint(color, this.shade(this.#way(normal)) * k)) }
   flat(x0: number, z0: number, x1: number, z1: number, y: number, up: boolean, color: Rgb, alpha = 1) {

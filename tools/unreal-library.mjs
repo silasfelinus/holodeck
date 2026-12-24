@@ -256,8 +256,8 @@ export async function run(options, { log = console.log } = {}) {
   if (!same) {
     const { addLibrary } = await import('./open-assets.mjs')
     await addLibrary(options.media, config, raw, entry, 'models')
-    log('Added the ' + LIBRARY_LABEL + ' library to ' + configPath + '. Restart the room service to load it:')
-    log('  pm2 restart holodeck-room')
+    log('Added the ' + LIBRARY_LABEL + ' library to ' + configPath + '. Restart Holodeck to load it, with your usual line:')
+    log('  node tools/holodeck-up.mjs --media ' + options.media)
   }
   log('On the tablet: Library > All libraries > ' + LIBRARY_LABEL + ', one folder per pack (Kind Robots admins only).')
   return { ok: result.failed.length === 0, added: !same, ...result }

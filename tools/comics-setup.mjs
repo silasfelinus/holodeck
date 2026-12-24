@@ -72,7 +72,7 @@ async function main() {
     if (!checked.ok) { await save(before); throw new Error('Holodeck cannot open ' + root + ' either (' + checked.error + '). Nothing was changed. Name the folder with  --folder  if it is somewhere else.') }
   }
   console.log(root ? 'Comics is a library now: ' + root : 'Comics is no longer a library. The files are where they were.')
-  console.log('Restart Holodeck to use it: run tools/holodeck-up.mjs, or  pm2 restart holodeck-room')
+  console.log('Restart Holodeck to use it: run your usual  node tools/holodeck-up.mjs  line again')
 }
 
 if (process.argv[1]?.endsWith('comics-setup.mjs')) main().catch(error => { console.error('comics-setup: ' + (error instanceof Error ? error.message : 'failed')); process.exitCode = 1 })

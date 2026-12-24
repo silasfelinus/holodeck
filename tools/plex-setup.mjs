@@ -149,7 +149,7 @@ export async function setup(options, { request = fetch, wait, say = console.log 
   const others = held?.url === found.url ? accounts.filter(row => row.user !== user) : []
   await save({ url: found.url, client, accounts: [...others, { user, account, server: chosen.token }] })
   say('Saved. The sign-in stays in ' + file + ' on this PC.')
-  say('Restart Holodeck to use it: run tools/holodeck-up.mjs, or  pm2 restart holodeck-room')
+  say('Restart Holodeck to use it: run your usual  node tools/holodeck-up.mjs  line again')
 }
 
 if (process.argv[1]?.endsWith('plex-setup.mjs')) {
