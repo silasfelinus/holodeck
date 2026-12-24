@@ -2,9 +2,8 @@
 // the last midwife left in there, the babies, and the gloves, which have too many fingers.
 import { KIND, Mold } from './mold.ts'
 import type { Lump } from './mold.ts'
-import { Pen } from './sheets.ts'
 import { WORDS, dots } from './glyphs.ts'
-import { EGG_SONG } from './sheets.ts'
+import { EGG_SONG, Pen } from './sheets.ts'
 import type { Vec3 } from './math.ts'
 
 export const G = {
@@ -14,7 +13,7 @@ export const G = {
 } as const
 export const JUNK = ['badge', 'keys', 'small', 'sandwich'] as const
 export type Junk = typeof JUNK[number]
-const TEAL = '#2f9d97', CREAM = '#fff0cf', BRASS = '#d9a441', RED = '#e2455a', PLUM = '#7a3f8f', NIGHT = '#2a2140', STEEL = '#b9c3d0'
+const CREAM = '#fff0cf', BRASS = '#d9a441', RED = '#e2455a', PLUM = '#7a3f8f', NIGHT = '#2a2140', STEEL = '#b9c3d0'
 /** An egg's outline, a unit high: wider below the middle. */
 const shell = (from: number, until: number, n = 9): (readonly [number, number])[] => Array.from({ length: n + 1 }, (_, i) => { const t = from + (until - from) * i / n, a = t * Math.PI; return [t <= 0 || t >= 1 ? 0.0001 : Math.sin(a) * (0.118 - 0.012 * (1 - Math.cos(a))), -Math.cos(a) * (t > 0.5 ? 0.165 : 0.135)] as const })
 /** Along the crack: up and down like teeth. */

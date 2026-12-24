@@ -34,7 +34,7 @@ export class MidwifeWard {
   private coming: Promise<void> | null = null; private built = false
   private context: AudioContext | null = null; private sound: Sound | null = null
   private inside = false; private worn = false; private saveIn = 0; private hands: WardHand[] = []; private snapped = false; private lift = 0; private measured = 0
-  private readonly hud = document.createElement('div'); private readonly verbs: HTMLButtonElement[] = []; private readonly name = document.createElement('p'); private readonly tips = document.createElement('p'); private told = ''
+  private readonly hud = document.createElement('div'); private readonly verbs: HTMLButtonElement[] = []; private readonly name = document.createElement('p'); private readonly tips = document.createElement('p'); private told = ''; private readonly bar = document.createElement('div'); private readonly held = document.createElement('div'); private unsure = 0
   private lens: { camera: Camera; fov: number } | null = null; private frame = 0
   private readonly scene: Scene; private readonly canvas: HTMLCanvasElement; private readonly origin: Vec3; private readonly acts: Actions
 
@@ -76,20 +76,31 @@ export class MidwifeWard {
   // ---- What the page has to say, when there is no headset
   private dress() {
     const { hud } = this; hud.className = 'midwife-hud'; hud.hidden = true
-    const bar = document.createElement('div'); bar.className = 'midwife-verbs'; bar.setAttribute('role', 'group'); bar.setAttribute('aria-label', 'What an empty hand does')
+    const { bar } = this; bar.className = 'midwife-verbs'; bar.setAttribute('role', 'group'); bar.setAttribute('aria-label', 'What an empty hand does')
     const icon = (word: Parameters<typeof inkPath>[0]) => `<svg viewBox="-1.15 -1.15 2.3 2.3" aria-hidden="true"><path d="${inkPath(word)}"/></svg>`
     BARE.forEach((bare, i) => { const b = document.createElement('button'); b.type = 'button'; b.innerHTML = icon(bare) + `<span>${bare[0]!.toUpperCase()}${bare.slice(1)}</span><kbd>${i + 1}</kbd>`; b.addEventListener('click', () => { this.flat?.pick(bare); this.canvas.focus() }); this.verbs.push(b); bar.append(b) })
     const side = document.createElement('div'); side.className = 'midwife-side'
     const small = (label: string, word: Parameters<typeof inkPath>[0], act: (b: HTMLButtonElement) => void) => { const b = document.createElement('button'); b.type = 'button'; b.title = label; b.setAttribute('aria-label', label); b.innerHTML = icon(word); b.addEventListener('click', () => { act(b); this.canvas.focus() }); side.append(b); return b }
-    small('Ask for a hint', 'partner', () => this.game?.hint()); const ear = small('Sound', 'sing', b => { this.kept.sound = !this.kept.sound; b.setAttribute('aria-pressed', String(this.kept.sound)); if (this.sound) this.sound.volume = this.kept.sound ? 0.8 : 0; this.save() }); ear.setAttribute('aria-pressed', String(this.kept.sound)); small('Start over with a new patient', 'again', () => this.again())
-    this.name.className = 'midwife-name'; this.tips.className = 'midwife-tips'; hud.append(this.name, this.tips, bar, side); this.canvas.parentElement?.append(hud)
+    small('Ask for a hint', 'partner', () => this.game?.hint()); const ear = small('Sound', 'sing', b => { this.kept.sound = !this.kept.sound; b.setAttribute('aria-pressed', String(this.kept.sound)); if (this.sound) this.sound.volume = this.kept.sound ? 0.8 : 0; this.save() }); ear.setAttribute('aria-pressed', String(this.kept.sound)); small('Start over with a new patient', 'again', b => {
+      // Only on a second press, once there is something to lose.
+      if (this.game?.state.hello && !this.game.state.done && !this.unsure) { const sure = () => { this.unsure = 0; b.classList.remove('sure'); b.title = 'Start over with a new patient'; b.setAttribute('aria-label', b.title) }; this.unsure = window.setTimeout(sure, 5000); b.classList.add('sure'); b.title = 'Press again to leave this patient and start over'; b.setAttribute('aria-label', b.title); return }
+      clearTimeout(this.unsure); this.unsure = 0; b.classList.remove('sure'); this.again()
+    })
+    this.held.className = 'midwife-verbs'; this.held.hidden = true; this.held.setAttribute('role', 'group'); this.held.setAttribute('aria-label', 'What to do with what you hold')
+    this.name.className = 'midwife-name'; this.tips.className = 'midwife-tips'; hud.append(this.name, this.tips, bar, this.held, side); this.canvas.parentElement?.append(hud)
   }
   private say() {
     const { flat, game } = this; if (!flat || !game) return
     const { tool, item, setting, blow } = game.inHand, told = [flat.bare, tool, item, setting, blow, game.state.hello, game.state.done].join(); if (told === this.told) return; this.told = told
-    this.verbs.forEach((b, i) => { b.setAttribute('aria-pressed', String(!tool && !item && BARE[i] === flat.bare)); b.disabled = !!tool || !!item })
+    this.verbs.forEach((b, i) => b.setAttribute('aria-pressed', String(BARE[i] === flat.bare)))
+    // With something in hand, the row is about that instead: a finger has no wheel and no Q.
+    this.bar.hidden = !!tool || !!item; this.held.hidden = !this.bar.hidden
+    if (!this.held.hidden) {
+      const act = (label: string, key: string, run: () => void) => { const b = document.createElement('button'); b.type = 'button'; const word = document.createElement('span'), k = document.createElement('kbd'); word.textContent = label; k.textContent = key; b.append(word, k); b.addEventListener('click', () => { run(); this.canvas.focus() }); return b }
+      this.held.replaceChildren(...tool === 'resonator' ? Array.from({ length: 8 }, (_, i) => { const b = act(String(i + 1), '', () => this.game?.play(i + 1)); b.className = 'midwife-note'; return b }) : tool === 'stimulator' ? [act('Change strength', 'R', () => this.game?.switch_())] : tool === 'extractoplasm' ? [act('Suck or blow', 'R', () => this.game?.switch_())] : [], act('Put it back', 'Q', () => this.game?.putBack()))
+    }
     this.name.textContent = tool ? NAMES[tool] + (tool === 'stimulator' ? ' ' + '•'.repeat(setting) : tool === 'extractoplasm' ? blow ? ' (blowing)' : ' (sucking)' : '') : ''
-    this.tips.textContent = game.state.done ? 'Shift over. The door is behind you, and there is always another patient.' : tool === 'resonator' ? 'Click its bulbs or press 1 to 8 (Shift for the notes between) · right-click hangs it up' : tool ? 'Click or hold to use it' + (tool === 'stimulator' || tool === 'extractoplasm' ? ' · scroll or R changes how it works' : '') + ' · right-click hangs it up' : item ? 'Click where it should go' : game.state.hello ? 'Point near an edge to look round · click to touch or take' : 'Somebody is waving at you. Wave back: click the hand.'
+    this.tips.textContent = game.state.done ? 'Shift over. The door is behind you, and there is always another patient.' : tool === 'resonator' ? 'Press its bulbs, or 1 to 8 (with Shift, the notes between)' : tool ? 'Click or hold to use it' : item ? 'Click where it should go' : game.state.hello ? 'Drag, or point near an edge, to look round · click to touch or take' : 'Somebody is waving at you. Wave back: click the hand.'
   }
 
   // ---- Every frame
