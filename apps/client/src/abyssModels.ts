@@ -9,14 +9,15 @@ import { BELL, CLAM, CORAL, chimes } from '../../../packages/abyssal/shapes.ts'
 import type { PieceId, Vec3 } from '../../../packages/abyssal/plan.ts'
 import type { AbyssPaint } from './abyssShaders'
 import { fetchRoomSet } from './roomSet'
+import { CONSOLE_SCALE } from './abyssConsole'
 
 /** How many parts of one piece can glow by themselves. */
 export const SLOTS = 6
 const PEARL: Vec3 = [1, 0.9, 0.78], TEAL: Vec3 = [0.36, 0.95, 0.9], VIOLET: Vec3 = [0.72, 0.52, 1]
 type Recipe = { file: string; scale: number; /** How far it is let down, or lifted. */ lift: number; /** What turns by itself. */ moving: readonly string[]; /** What glows: its own colour, how much at rest, and which note lights it. */ glows: Readonly<Record<string, { tone: Vec3; rest: number; note?: number }>> }
 export const RECIPES: Readonly<Record<PieceId, Recipe>> = {
-  // The hollow in its face waits for the album that is playing; `art` is not a part of the file, but laid into it here.
-  console: { file: 'seashell-console', scale: 1.05, lift: 0, moving: [], glows: { 'knob-left': { tone: TEAL, rest: 0.55 }, 'knob-middle': { tone: PEARL, rest: 0.6 }, 'knob-right': { tone: VIOLET, rest: 0.55 }, art: { tone: [0.5, 0.95, 1], rest: 0.5 }, console: { tone: [0.7, 0.8, 1], rest: 0.04 } } },
+  // `art` is not a part of the file, but laid into it here: the light round the cover (abyssConsole.ts).
+  console: { file: 'seashell-console', scale: CONSOLE_SCALE, lift: 0, moving: [], glows: { 'knob-left': { tone: TEAL, rest: 0.55 }, 'knob-middle': { tone: PEARL, rest: 0.6 }, 'knob-right': { tone: VIOLET, rest: 0.55 }, art: { tone: [0.5, 0.95, 1], rest: 0.5 }, console: { tone: [0.7, 0.8, 1], rest: 0.04 } } },
   clam: { file: 'giant-clam', scale: CLAM.scale, lift: 0, moving: ['shell-upper'], glows: { mantle: { tone: [0.35, 0.8, 0.95], rest: 0.4, note: 4 }, pearl: { tone: PEARL, rest: 0.75, note: 4 } } },
   conch: { file: 'conch-horn', scale: 2, lift: 1.02, moving: [], glows: { horn: { tone: [1, 0.72, 0.6], rest: 0.05, note: 9 } } },
   chimes: { file: 'singing-coral', scale: CORAL.scale, lift: 0, moving: [], glows: Object.fromEntries(chimes().map(({ note }, i) => ['tube-' + (i + 1), { tone: i % 2 ? VIOLET : TEAL, rest: 0.3, note }])) },
@@ -63,7 +64,7 @@ export async function fetchPieces(scene: Scene, paint: AbyssPaint, gone: () => b
     const colours = await picture(scene, model.picture, model.type)
     if (!colours) return
     if (gone()) { colours.dispose(); return }
-    const parts = new Map(model.parts), art = model.points.get('art'); if (id === 'console' && art) parts.set('art', plate(art, 0.112))
+    const parts = new Map(model.parts), art = model.points.get('art'); if (id === 'console' && art) parts.set('art', plate(art, 0.121))
     const names = Object.keys(glows), slot = (name: string) => names.indexOf(name), own = paint.piece(id, colours), padded = <T>(list: T[], fill: T) => [...list, ...Array<T>(SLOTS - list.length).fill(fill)]
     own.setArray3('tones', padded(names.map(n => glows[n]!.tone), [1, 1, 1] as Vec3).flat())
     const still = lay(scene, 'abyss-model-' + id, [...parts].filter(([name]) => !moving.includes(name)).map(([name, part]) => ({ part, slot: slot(name), at: part.at })), own)

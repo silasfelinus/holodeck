@@ -953,7 +953,7 @@ export async function start(onFirstFrame: () => void) {
     canvas.dataset.torn = String(Number(canvas.dataset.torn ?? 0) + 1)
   }
   // The Abyssal Symphony, behind the sluice where the drains end (resonance-worlds t-009).
-  const abyss = new AbyssalSymphony(scene, canvas, { haptic: (side, strength) => cityHaptic(side, strength), player: () => { if (immersive) toolkit.showLibrary(); else element<HTMLDetailsElement>('flat-music').open = true }, put: (eyes, look, floor) => { standAt(eyes, look, floor); if (immersive) faceTo(Math.atan2(look[0] - eyes[0], look[2] - eyes[2])) } })
+  const abyss = new AbyssalSymphony(scene, canvas, { haptic: (side, strength) => cityHaptic(side, strength), music: mediaBrowser, put: (eyes, look, floor) => { standAt(eyes, look, floor); if (immersive) faceTo(Math.atan2(look[0] - eyes[0], look[2] - eyes[2])) } })
   const sluiceGate = new AbyssGate(scene, 0, SLUICE, city.root)
   floors.push(abyss.floor)
   function goAbyss() { const { position, target, floor } = abyss.arrival(); abyss.arrived(); standAt(position, target, floor); if (immersive) faceTo(Math.atan2(target[0] - position[0], target[2] - position[2])) }
@@ -1639,7 +1639,7 @@ export async function start(onFirstFrame: () => void) {
   scene.onPointerObservable.add(info => {
     if (immersive || cubeArena.active) return
     const event = info.event as WheelEvent
-    if (posterWall.wheel(scene.pick(scene.pointerX, scene.pointerY), event.deltaY * (event.deltaMode === 1 ? 32 : 1.4)) || jukebox.wheel(scene.createPickingRay(scene.pointerX, scene.pointerY, null, scene.activeCamera), event.deltaY, performance.now())) event.preventDefault()
+    if (posterWall.wheel(scene.pick(scene.pointerX, scene.pointerY), event.deltaY * (event.deltaMode === 1 ? 32 : 1.4)) || [jukebox, abyss.player].some(player => player.wheel(scene.createPickingRay(scene.pointerX, scene.pointerY, null, scene.activeCamera), event.deltaY, performance.now()))) event.preventDefault()
   }, PointerEventTypes.POINTERWHEEL)
   scene.onPointerObservable.add(info => {
     // In the headset the trigger's own ray has already pressed it (select, below). Babylon's click comes as well when a pinch
@@ -2438,7 +2438,7 @@ export async function start(onFirstFrame: () => void) {
       const seaRay = new Ray(Vector3.Zero(), Vector3.Forward(), 20)
       const seaFrame = manager.onXRFrameObservable.add(() => {
         if (!immersive || cubeArena.active || session.visibilityState !== 'visible' || zone !== 'abyssal') return
-        abyss.touch(playerHands.fingertips())
+        abyss.touch(playerHands.fingertips().filter(tip => tip.side !== tablet.hand()).map(tip => ({ ...tip, closed: xr.input.controllers.find(controller => controller.inputSource.handedness === tip.side)?.inputSource.gamepad?.buttons[1]?.pressed === true })))
         const aims = xr.input.controllers.some(controller => { if (controller.inputSource.targetRayMode !== 'tracked-pointer' || tablet.holding(controller)) return false; controller.getWorldPointerRayToRef(seaRay); return !tablet.owns(seaRay) && abyss.aim(seaRay) })
         if (!aims) abyss.aim(null)
       })
@@ -2548,6 +2548,7 @@ export async function start(onFirstFrame: () => void) {
             return nearestIsWall[side]
           })) { stick = side; posterWall.surface.stick(tilt, seconds); continue }
           if (jukebox.aim(libraryRay)) { atPlayer = true; if (jukebox.stick(side, libraryRay, tablet.yours(side).x, now)) stick = side }
+          else if (abyss.player.stick(side, libraryRay, tablet.yours(side).x, now)) stick = side
         }
         if (immersive && !atPlayer) jukebox.aim(null)
         // Held a moment longer, so the end of a scroll is not the start of a teleport.

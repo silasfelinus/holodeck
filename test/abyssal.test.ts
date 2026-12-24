@@ -20,6 +20,8 @@ import { CITY, cityPlan } from '../packages/superfamous/plan.ts'
 import { places } from '../packages/superfamous/places.ts'
 import { through } from '../packages/wasteland/rift.ts'
 import { placeGroups, ROOMS } from '../apps/client/src/placesList.ts'
+import { CONSOLE_FILE, CONSOLE_SCALE, SHELL } from '../apps/client/src/abyssConsole.ts'
+import { faceHeight, facing, meetsBall } from '../apps/client/src/worldPlayerBody.ts'
 import { ABYSS_SPACE, spaceZone } from '../apps/client/src/spaceLayout.ts'
 
 const TALL = 1.65, CALM = { x: 0, y: 0, up: 0 }, WAY = { speed: 3, gentle: false }
@@ -142,6 +144,19 @@ test('the singing coral stands as it was modelled, and plays no wrong note', () 
   assert.deepEqual(chimes().map(t => t.note), [0, 2, 4, 7, 9])
   const reach = Math.max(...chimes().map(t => Math.hypot(t.at[0], t.at[2]))), piece = PIECES.find(p => p.id === 'chimes')!
   assert.ok(reach < 1.1 && Math.max(...chimes().map(t => t.at[1] + t.tall)) < piece.tall)
+})
+
+test('the seashell console is the music player: three crystals, a cover in the hollow, and a sheet of light within reach', () => {
+  const [back, play, on] = SHELL.knobs!, { face, cover } = SHELL, post = PIECES.find(p => p.id === 'console')!
+  assert.deepEqual([back, play, on].map(k => k!.does), ['previous', 'toggle', 'next'])
+  // Whoever faces it looks toward +z: back is on their left.
+  assert.ok(back!.at[0] < play!.at[0] && play!.at[0] < on!.at[0])
+  for (const [i, a] of SHELL.knobs!.entries()) for (const b of SHELL.knobs!.slice(i + 1)) assert.ok(Math.hypot(...a.at.map((v, k) => v - b.at[k]!)) > a.radius + b.radius, 'a finger is on one crystal at a time')
+  const from = [0, 1.55, -(post.radius + 0.36)] as const, reach = (at: readonly number[]) => Math.hypot(at[0]! - from[0], at[1]! - from[1], at[2]! - from[2])
+  for (const knob of SHELL.knobs!) { assert.ok(reach(knob.at) < 0.95, 'an arm away'); const way = knob.at.map((v, k) => (v - from[k]!) / reach(knob.at)) as [number, number, number]; assert.ok(meetsBall(from, way, knob.at, knob.radius) !== undefined) }
+  // The cover looks up and out of the hollow, and the sheet of light stands clear over the shell.
+  assert.ok(facing(cover!)[1] > 0.8 && facing(cover!)[2] < -0.4)
+  assert.ok(face.at[1] - faceHeight(face) / 2 > CONSOLE_FILE.art[1] * CONSOLE_SCALE + 0.5 && face.at[1] + faceHeight(face) / 2 < 2.4)
 })
 
 /** A .glb with one triangle on a turning part, and a named point. */
