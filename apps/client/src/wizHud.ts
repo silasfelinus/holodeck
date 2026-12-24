@@ -7,7 +7,7 @@ import { COMBOS, FAMILIES, WEAPONS, buildOf, mutationOf, ranksOf } from '../../.
 import type { WeaponId } from '../../../packages/wizbattle/mutations.ts'
 import { ARENAS } from '../../../packages/wizbattle/arena.ts'
 import { SKILLS, TARGETS } from '../../../packages/wizbattle/match.ts'
-import type { Skill, Target } from '../../../packages/wizbattle/match.ts'
+import type { Planted, Skill, Target } from '../../../packages/wizbattle/match.ts'
 import { MOST_FIGHTERS } from '../../../packages/wizbattle/match.ts'
 import { PATIENCES, TABLE_SETUP, parseTableSetup } from '../../../packages/wizbattle/wire.ts'
 import type { TableCard, TableSetup, TableView, WizRefusal } from '../../../packages/wizbattle/wire.ts'
@@ -183,7 +183,9 @@ export function paintResult(c: Ctx, won: boolean, winner: string | null, rows: r
 }
 
 export type Status = {
-  health: number; most: number; plates: number; weapon: WeaponId; weapons: readonly WeaponId[]; dash: number; mines: number | null; turret: number | null; guard: boolean
+  health: number; most: number; plates: number; weapon: WeaponId; weapons: readonly WeaponId[]; dash: number; guard: boolean
+  /** What the next press plants and how ready it is, and whether to name keys or a headset's buttons. */
+  plant: { kind: Planted; ready: number } | null; keys: boolean
   round: number; left: number; watching: string | null; waiting: string | null; score: number; place: number; of: number; leader: { name: string; score: number; coat: number } | null; coat: number; seconds: number; feed: readonly { text: string; you: boolean }[]; taken: readonly string[]
 }
 /** Two strips on one sheet: scores and news on top, yourself below. */
@@ -207,13 +209,27 @@ export function paintHud(c: Ctx, s: Status) {
   c.textAlign = 'right'; fit(c, WEAPONS[s.weapon].name, 34, 370); c.fillStyle = PAPER; c.fillText(WEAPONS[s.weapon].name, 986, y - 24)
   if (s.weapons.length > 1) { c.font = `700 22px ${PLAIN}`; c.fillStyle = '#cdbfe0'; c.fillText(s.weapons.length + ' weapons', 986, y + 8) }
   let x = 40
-  for (const [label, k] of [['DASH', s.dash], ['MINES', s.mines], ['TURRET', s.turret], ['GUARD', s.guard ? 1 : null]] as const) {
+  // Each with the button for it: what somebody has is no use to them if they cannot find it.
+  for (const [button, label, k, w] of [[s.keys ? 'SHIFT' : 'GRIP', 'DASH', s.dash, 206], [s.keys ? 'E' : 'X', s.plant ? PLANTED[s.plant.kind] : '', s.plant?.ready ?? null, 236], ['', 'GUARD', s.guard ? 1 : null, 130]] as const) {
     if (k === null) continue
-    slab(c, x, y + 38, 170, 56, INK, 4, 3); c.fillStyle = k >= 1 ? '#48ecf2' : '#5a4a76'; c.fillRect(x + 7, y + 45, 154 * Math.min(1, k), 40); c.textAlign = 'center'; c.fillStyle = k >= 1 ? INK : '#ffffff'; c.font = `900 24px ${LOUD}`; c.fillText(label, x + 84, y + 67); x += 184
+    const plants = w === 236, on = k >= 1, tag = button ? button.length > 1 ? 84 : 52 : 0
+    slab(c, x, y + 38, w, 56, INK, 4, 3); c.fillStyle = on ? plants ? LIME : '#48ecf2' : '#5a4a76'; c.fillRect(x + 7 + tag, y + 45, (w - 16 - tag) * Math.min(1, k), 40)
+    c.textAlign = 'center'
+    if (tag) { c.fillStyle = PAPER; c.fillRect(x + 7, y + 45, tag - 5, 40); c.fillStyle = INK; c.font = `900 ${button.length > 1 ? 21 : 34}px ${LOUD}`; c.fillText(button, x + 5 + tag / 2, y + 67) }
+    c.fillStyle = on ? INK : '#ffffff'; fit(c, label, plants ? 30 : 24, w - tag - 26); c.fillText(label, x + tag + (w - tag) / 2, y + 67); x += w + 12
   }
   // Everything grown so far, a dot for each, in the colour of its family.
   c.textAlign = 'left'
-  s.taken.slice(-14).forEach((id, i) => { const { family } = mutationOf(id); c.fillStyle = FAMILIES[family].color; c.beginPath(); c.arc(980 - i * 30, y + 66, 12, 0, 7); c.fill(); c.lineWidth = 3; c.strokeStyle = INK; c.stroke() })
+  s.taken.slice(-9).forEach((id, i) => { const { family } = mutationOf(id); c.fillStyle = FAMILIES[family].color; c.beginPath(); c.arc(980 - i * 30, y + 66, 12, 0, 7); c.fill(); c.lineWidth = 3; c.strokeStyle = INK; c.stroke() })
+}
+export const PLANTED: Readonly<Record<Planted, string>> = { turret: 'TURRET', cube: 'CUBE', mine: 'MINE', trap: 'TRAP' }
+/** The button that plants, and what it plants: over the hand that has it, until its owner has used it. */
+export const TIP = { width: 512, height: 128 } as const
+export function paintTip(c: Ctx, button: string, kind: Planted, ready: boolean) {
+  c.clearRect(0, 0, TIP.width, TIP.height); c.textBaseline = 'middle'; c.textAlign = 'center'
+  slab(c, 8, 10, 494, 106, ready ? LIME : '#5a4a76', 9, 7)
+  c.beginPath(); c.arc(70, 63, 42, 0, 7); c.fillStyle = INK; c.fill(); c.fillStyle = '#ffffff'; c.font = `900 56px ${LOUD}`; c.fillText(button, 70, 67)
+  const text = ready ? 'PLANT ' + PLANTED[kind] : PLANTED[kind] + '\u2026'; c.fillStyle = ready ? INK : '#ffffff'; fit(c, text, 50, 350); c.fillText(text, 306, 66)
 }
 export function paintShout(c: Ctx, text: string, line: string, color: string) {
   c.clearRect(0, 0, SHOUT.width, SHOUT.height); c.textAlign = 'center'; c.textBaseline = 'middle'; c.lineJoin = 'round'

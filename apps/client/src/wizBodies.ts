@@ -40,6 +40,15 @@ export class Sculptor {
     }
     this.weave(base, rows, fine)
   }
+  /** A box with every edge and corner rounded off. */
+  block(at: Vec3, radii: Vec3, color: Rgb, limb: Limb = TRUNK, glow = 0, fine = 16, top: Rgb = color) {
+    const base = this.flesh.positions.length / 3, rows = Math.round(fine * 0.75), square = (v: number) => Math.sign(v) * Math.abs(v) ** 0.32
+    for (let j = 0; j <= rows; j++) for (let i = 0; i <= fine; i++) {
+      const v = j / rows * Math.PI, u = i / fine * Math.PI * 2, x = Math.sin(v) * Math.sin(u), y = Math.cos(v), z = Math.sin(v) * Math.cos(u), fat = square(Math.sin(v)), nx = Math.sign(x) * Math.abs(x) ** 1.6, ny = Math.sign(y) * Math.abs(y) ** 1.6, nz = Math.sign(z) * Math.abs(z) ** 1.6, l = Math.hypot(nx, ny, nz) || 1
+      this.put([at[0] + fat * square(Math.sin(u)) * radii[0], at[1] + square(y) * radii[1], at[2] + fat * square(Math.cos(u)) * radii[2]], [nx / l, ny / l, nz / l], mix(color, top, (y + 1) / 2), glow, limb)
+    }
+    this.weave(base, rows, fine)
+  }
   /** A tapering tube with round ends hidden in whatever it joins; a radius of nought makes a spike. */
   tube(from: Vec3, to: Vec3, r0: number, r1: number, color: Rgb, limb: Limb = TRUNK, glow = 0, tip: Rgb = color, fine = 7) {
     const w: Vec3 = [to[0] - from[0], to[1] - from[1], to[2] - from[2]], long = Math.hypot(...w) || 1, d: Vec3 = [w[0] / long, w[1] / long, w[2] / long], h: Vec3 = Math.abs(d[1]) > 0.9 ? [1, 0, 0] : [0, 1, 0]
@@ -125,6 +134,9 @@ export function growBody(taken: readonly string[], coat: number, weapon: WeaponI
   if (has('cinder-gland')) s.ball([0.02, 1.33, 0.2], [0.11, 0.07 + 0.02 * has('cinder-gland'), 0.09], EMBER, LOOSE, 0.95, 8)
   for (let i = 0; i < has('heartburn') * 3; i++) s.ball([-0.14 + (i % 3) * 0.14, 1.12 - Math.floor(i / 3) * 0.1, 0.27], [0.055, 0.02, 0.03], EMBER, TRUNK, 1, 6)
   for (let i = 0; i < has('spore-turret'); i++) { const x = -0.3 + i * 0.13, y = 1.4 + (i % 2) * 0.07; s.tube([x, y - 0.12, -0.06], [x - 0.04, y + 0.1, -0.08], 0.04, 0.035, WHITE, LOOSE); s.ball([x - 0.04, y + 0.13, -0.08], [0.125, 0.07, 0.125], LIME, LOOSE, 0.3, 9); s.ball([x - 0.08, y + 0.18, -0.02], 0.024, WHITE, LOOSE, 0.3, 5) }
+  // A cube on its back that has not been let out yet, and mouths where nobody should have any.
+  for (let i = 0; i < has('gelatinous-cube'); i++) { const y = 1.12 + i * 0.25, k = 0.15 - i * 0.025; s.block([0.02 * i, y, -0.36], [k, k * 0.85, k], mix(LIME, skin, 0.3), LOOSE, 0.45, 10, WHITE); for (const x of [-0.4, 0.4]) s.ball([0.02 * i + x * k, y + 0.02, -0.36 - k], [0.035, 0.04, 0.02], INKY, LOOSE, 0, 6) }
+  for (let i = 0; i < has('mouth-trap'); i++) { const x = [0.17, -0.18, 0][i]!, y = [1.17, 1.05, 0.86][i]!; s.from([x * wide, y, 0.23 * wide], 0.42, () => jaws(s, mix(skin, RED, 0.5), 5)) }
   for (let i = 0; i < (has('mine-clutch') ? 3 + has('mine-clutch') + has('cluster-clutch') : 0); i++) { const t = -1.9 + i * 0.62; s.ball([Math.sin(t) * 0.33 * wide, 0.83, Math.cos(t) * 0.28 * wide], 0.07, LIME, TRUNK, i % 2 ? 0.2 : 0.7, 7) }
   if (has('buddy-bud')) { s.ball([0, 1.15, -0.3], [0.17, 0.2, 0.12], mix(skin, CYAN, 0.45), LOOSE); for (let i = 0; i < has('buddy-bud'); i++) s.ball([-0.07 + i * 0.07, 1.3, -0.3], 0.05, CYAN, LOOSE, 0.7, 7) }
   // Crystals that fizz, a belly with a target on it, the seams of a doll, and joints that have grown too fast for their skin.
@@ -145,6 +157,35 @@ export function growTurret(coat: number): Flesh {
   s.tube([0, -0.05, 0], [0, 0.72, 0], 0.17, 0.12, WHITE); s.ball([0, 0.04, 0], [0.3, 0.09, 0.3], mix(a, INKY, 0.4)); s.ball([0, 0.86, 0], [0.4, 0.24, 0.4], a, LOOSE, 0.12, 12); s.ball([0, 0.76, 0], [0.33, 0.06, 0.33], WHITE, LOOSE, 0.3, 10)
   for (let i = 0; i < 6; i++) { const t = i * 1.1; s.ball([Math.sin(t) * 0.27, 0.98 - (i % 2) * 0.06, Math.cos(t) * 0.27], 0.06, b, LOOSE, 0.35, 6) }
   s.ball([0, 0.56, 0.12], 0.1, WHITE, TRUNK, 0.35, 8); s.ball([0, 0.56, 0.21], 0.045, INKY, TRUNK, 0, 6); s.tube([0, 0.8, 0.2], [0, 0.82, 0.62], 0.075, 0.06, INKY, LOOSE); s.ball([0, 0.82, 0.62], [0.055, 0.055, 0.03], b, LOOSE, 1, 7)
+  return s.flesh
+}
+/** A mouth that opens toward +z, about a metre wide. */
+function jaws(s: Sculptor, lip: Rgb, teeth: number, limb: Limb = TRUNK) {
+  for (let i = 0; i < 12; i++) { const a = i / 12 * Math.PI * 2, b = (i + 1) / 12 * Math.PI * 2; s.tube([Math.cos(a) * 0.46, Math.sin(a) * 0.4, 0.05], [Math.cos(b) * 0.46, Math.sin(b) * 0.4, 0.05], 0.09, 0.09, lip, limb, 0.1, lip, 6) }
+  s.ball([0, 0, 0], [0.42, 0.36, 0.05], INKY, limb, 0, 12)
+  for (const side of [-1, 1]) for (let i = 0; i < teeth; i++) { const a = side * (Math.PI / 2 + (i - (teeth - 1) / 2) * 0.42), x = Math.cos(a), y = Math.sin(a); s.tube([x * 0.42, y * 0.36, 0.06], [x * 0.3, y * 0.24, 0.24 + (i % 2) * 0.07], 0.06, 0.004, WHITE, limb, 0.15, WHITE, 5) }
+}
+/** A trap: a mouth on whatever it was stuck to, opening along +y. */
+export function growTrap(coat: number): Flesh {
+  const { skin, trunks } = coatOf(coat), mouth = new Sculptor(), { flesh } = mouth, a = rgb(skin)
+  jaws(mouth, mix(a, RED, 0.35), 6)
+  mouth.ball([0, 0, 0.06], [0.17, 0.12, 0.07], RED, LOOSE, 0.3, 9); mouth.ball([0, 0.02, 0.15], [0.12, 0.09, 0.06], PINK, LOOSE, 0.4, 8)
+  for (const x of [-0.24, 0.24]) { mouth.ball([x, 0.5, 0.12], 0.1, WHITE, TRUNK, 0.3, 8); mouth.ball([x * 0.95, 0.5, 0.2], [0.045, 0.045, 0.03], INKY, TRUNK, 0, 6); mouth.tube([x * 1.5, 0.58, 0.14], [x * 0.5, 0.52, 0.2], 0.04, 0.035, rgb(trunks), TRUNK) }
+  // Made facing us, and laid on its back.
+  for (const list of [flesh.positions, flesh.normals]) for (let i = 0; i < list.length; i += 3) { const y = list[i + 1]!; list[i + 1] = list[i + 2]!; list[i + 2] = -y }
+  return flesh
+}
+/** A cube of jelly with somebody's lunch in it, a bit over a metre wide and knee-low to a giant. It looks where it is going. */
+export function growCube(coat: number): Flesh {
+  const s = new Sculptor(), { skin, trunks } = coatOf(coat), jelly = mix(rgb(skin), WHITE, 0.08)
+  s.block([0, 0.49, 0], [0.56, 0.47, 0.56], mix(jelly, INKY, 0.12), LOOSE, 0.32, 22, mix(jelly, WHITE, 0.45)); s.ball([0, 0.05, 0], [0.72, 0.07, 0.72], mix(jelly, INKY, 0.3), TRUNK, 0.2, 14)
+  for (const x of [-0.24, 0.2]) { const r = x < 0 ? 0.15 : 0.11; s.ball([x, 0.66, 0.5], r, WHITE, LOOSE, 0.3, 10); s.ball([x * 0.95, 0.64, 0.5 + r * 0.8], [r * 0.45, r * 0.5, r * 0.35], INKY, LOOSE, 0, 7) }
+  s.tube([-0.42, 0.86, 0.56], [-0.1, 0.77, 0.63], 0.035, 0.045, rgb(trunks), LOOSE); s.tube([0.07, 0.75, 0.63], [0.36, 0.84, 0.56], 0.045, 0.03, rgb(trunks), LOOSE)
+  s.ball([-0.02, 0.31, 0.55], [0.3, 0.1, 0.05], INKY, LOOSE, 0, 10); for (let i = 0; i < 5; i++) s.tube([-0.22 + i * 0.1, 0.39, 0.58], [-0.22 + i * 0.1, 0.29 - (i % 2) * 0.03, 0.6], 0.03, 0.004, WHITE, LOOSE, 0.1, WHITE, 5)
+  // What did not get out of the way in time: a bone, a boot, and air.
+  s.tube([0.5, 0.35, -0.25], [0.54, 0.62, 0.08], 0.035, 0.035, WHITE, LOOSE, 0.2); for (const [y, z] of [[0.33, -0.28], [0.65, 0.11]] as const) s.ball([0.53, y, z], 0.06, WHITE, LOOSE, 0.2, 6)
+  s.ball([-0.54, 0.3, -0.05], [0.05, 0.09, 0.17], INKY, LOOSE, 0, 7); s.ball([-0.54, 0.45, -0.15], [0.05, 0.13, 0.08], rgb(trunks), LOOSE, 0.1, 7)
+  for (let i = 0; i < 9; i++) { const t = i * 2.4; s.ball([Math.sin(t) * 0.42, 0.93 + (i % 3) * 0.015, Math.cos(t) * 0.4], 0.045 + (i % 3) * 0.02, mix(jelly, WHITE, 0.7), LOOSE, 0.6, 6) }
   return s.flesh
 }
 /** Your own arm, as you see it: the gun, and whatever has happened to it. */

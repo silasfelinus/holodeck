@@ -54,7 +54,7 @@ export type Build = {
   health: number; plates: number; regen: number; pace: number; scale: number; jumps: number; dash: number; phase: number
   /** How much bigger for each point of damage dealt, how hard they land, and how often a smaller one climbs out of what is left. */
   spurt: number; flop: number; dolls: number
-  mines: number; cluster: number; turrets: number; overtime: number
+  mines: number; cluster: number; turrets: number; overtime: number; cubes: number; traps: number
   buds: number; nurse: number; guard: number
   glow: number
   combos: ComboId[]
@@ -64,14 +64,14 @@ const plain = (): Build => ({
   bounces: 0, bounceDamage: 0, bounceSpeed: 0, split: 0, bank: 0, burst: 0, homing: 0,
   fireEvery: 0, blast: 1, burn: 0, puddle: 0, trail: 0, chain: 0, chill: 0, leech: 0, grudge: 0, pop: 0, shrink: 0, weather: 0, hole: 0,
   health: 100, plates: 0, regen: 0, pace: 1, scale: 1, jumps: 1, dash: 1, phase: 0, spurt: 0, flop: 0, dolls: 0,
-  mines: 0, cluster: 0, turrets: 0, overtime: 0, buds: 0, nurse: 0, guard: 0, glow: 0, combos: [],
+  mines: 0, cluster: 0, turrets: 0, overtime: 0, cubes: 0, traps: 0, buds: 0, nurse: 0, guard: 0, glow: 0, combos: [],
 })
 /** As small as anybody gets, and as tall: eyes just under the mouth of a drain. */
 export const SMALLEST = 0.35, TALLEST = 2
 /** No stack of anything gets past these. */
 const BOUNDS: Partial<Record<keyof Build, [number, number]>> = {
   damage: [0.4, 3], rate: [0.5, 2.8], speed: [0.6, 2], size: [0.7, 6], pellets: [0, 4], pierce: [0, 4], bounces: [0, 12], split: [0, 3], blast: [1, 2.4],
-  health: [60, 300], plates: [0, 100], pace: [0.8, 1.5], scale: [SMALLEST, TALLEST], jumps: [1, 3], dash: [0.3, 1], mines: [0, 7], turrets: [0, 3], buds: [0, 3], leech: [0, 0.4], homing: [0, 3],
+  health: [60, 300], plates: [0, 100], pace: [0.8, 1.5], scale: [SMALLEST, TALLEST], jumps: [1, 3], dash: [0.3, 1], mines: [0, 7], turrets: [0, 3], cubes: [0, 4], traps: [0, 4], buds: [0, 3], leech: [0, 0.4], homing: [0, 3],
 }
 
 export type Mutation = {
@@ -99,12 +99,14 @@ export const MUTATIONS: readonly Mutation[] = [
   { id: 'pinata', name: 'Piñata', family: 'rubber', line: 'A ball that is out of bounces bursts into four little ones.', most: 2, after: ['rubber-riot', 'bowling-gland'], odds: 1.3, grow: b => { b.burst += 4 } },
 
   { id: 'cinder-gland', name: 'Cinder Gland', family: 'cinder', line: 'Every third shot is a fireball. Stack it and it is every one.', most: 3, odds: 1.7, grow: (b, rank) => { b.fireEvery = 4 - rank; b.burn += 1 } },
-  { id: 'heartburn', name: 'Heartburn', family: 'cinder', line: 'Everything you blow up blows up much wider, and the floor stays lit.', most: 3, after: ['cinder-gland', 'glob-knuckle', 'mine-clutch', 'bad-weather', 'plughole'], grow: b => { b.blast += 0.42; b.puddle += 1.6 } },
+  { id: 'heartburn', name: 'Heartburn', family: 'cinder', line: 'Everything you blow up blows up much wider, and the floor stays lit.', most: 3, after: ['cinder-gland', 'glob-knuckle', 'mine-clutch', 'gelatinous-cube', 'bad-weather', 'plughole'], grow: b => { b.blast += 0.42; b.puddle += 1.6 } },
   { id: 'afterburner', name: 'Afterburner', family: 'cinder', line: 'You dash off on an explosion and leave the road burning.', most: 2, grow: b => { b.trail++; b.dash -= 0.2 } },
   { id: 'pop-rocks', name: 'Pop Rocks', family: 'cinder', line: 'Every hit pops. Whoever you splat goes off like a bomb.', most: 3, odds: 1.3, grow: b => { b.pop++ } },
   { id: 'bad-weather', name: 'Bad Weather', family: 'cinder', line: 'Hit somebody and the ceiling drops a burning glob on them.', most: 3, odds: 1.4, grow: b => { b.weather++ } },
 
   { id: 'spore-turret', name: 'Spore Turret', family: 'spore', line: 'Plant a mushroom that shoots. It fires whatever you fire.', most: 3, odds: 1.7, grow: b => { b.turrets++ } },
+  { id: 'gelatinous-cube', name: 'Gelatinous Cube', family: 'spore', line: 'Let out a cube that oozes after them. Touch it or shoot it: boom.', most: 3, odds: 1.7, grow: (b, rank) => { b.cubes += rank === 1 ? 2 : 1 } },
+  { id: 'mouth-trap', name: 'Mouth Trap', family: 'spore', line: 'Stick a mouth on a floor or a wall. It bites whoever goes past.', most: 3, odds: 1.7, grow: (b, rank) => { b.traps += rank === 1 ? 2 : 1 } },
   { id: 'mine-clutch', name: 'Mine Clutch', family: 'spore', line: 'Lay goo mines. They blink, then they do not.', most: 3, odds: 1.7, grow: (b, rank) => { b.mines += rank === 1 ? 3 : 2 } },
   { id: 'cluster-clutch', name: 'Cluster Clutch', family: 'spore', line: 'Your mines throw out little mines, all over the place.', most: 2, after: ['mine-clutch'], grow: b => { b.cluster += 4 } },
   { id: 'overtime', name: 'Unpaid Overtime', family: 'spore', line: 'Turrets and buddies work half as fast again, and turrets are tougher.', most: 2, after: ['spore-turret', 'buddy-bud'], grow: b => { b.overtime++ } },
@@ -157,6 +159,8 @@ export const COMBOS = [
   { id: 'cluster-headache', name: 'Cluster Headache', needs: ['multiball', 'cinder-gland'], line: 'What splits off a fireball is on fire too.' },
   { id: 'pinball-garden', name: 'Pinball Garden', needs: ['spore-turret', 'rubber-riot'], line: 'Your turrets fire superballs with two bounces more.' },
   { id: 'hot-feet', name: 'Hot Feet', needs: ['mine-clutch', 'cinder-gland'], line: 'Mines leave the floor on fire.' },
+  { id: 'bouncy-castle', name: 'Bouncy Castle', needs: ['gelatinous-cube', 'rubber-riot'], line: 'Your cubes go off into ten superballs.' },
+  { id: 'dragon-breath', name: 'Dragon Breath', needs: ['mouth-trap', 'cinder-gland'], line: 'Your traps breathe fire when they bite.' },
   { id: 'tesla-choir', name: 'Tesla Choir', needs: ['buddy-bud', 'static-sac'], line: 'Your buddies\' shots jump twice as far.' },
   { id: 'slush-fund', name: 'Slush Fund', needs: ['cold-snot', 'static-sac'], line: 'The jump freezes whoever it lands on.' },
   { id: 'flea-circus', name: 'Flea Circus', needs: ['tiny-terror', 'phase-jelly'], line: 'An elimination gives you your dash back.' },
@@ -210,3 +214,5 @@ export function offerFor(taken: readonly string[], d: Dice): string[] {
   if (!ids.length) ids.push(GLOW_UP.id)
   return ids
 }
+/** Which mutations give somebody something to plant with the one button for that. */
+export const PLANTABLE: Readonly<Record<string, 'turret' | 'cube' | 'mine' | 'trap'>> = { 'spore-turret': 'turret', 'gelatinous-cube': 'cube', 'mine-clutch': 'mine', 'mouth-trap': 'trap' }
