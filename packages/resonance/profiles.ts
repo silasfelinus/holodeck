@@ -109,7 +109,7 @@ export const ROOMS: EffectWorld = {
 /** The Abyssal Symphony (packages/abyssal). Hands leave trails there with resonance-worlds t-010, and not before. */
 export const ABYSSAL: EffectWorld = {
   id: 'abyssal', label: 'The Abyssal Symphony', zones: ['abyssal'], own: { music: true, intensity: 0.75 },
-  controls: ['bass', 'particles', 'creatures', 'movement', 'palette', 'screen'], screens: ABYSS_SCREENS,
+  controls: ['bass', 'particles', 'creatures', 'movement', 'palette', 'djs', 'screen'], screens: ABYSS_SCREENS,
 }
 export const EFFECT_WORLDS: readonly EffectWorld[] = [ROOMS, ABYSSAL]
 export function worldAt(zone: string, worlds: readonly EffectWorld[] = EFFECT_WORLDS): EffectWorld { return worlds.find(w => w.zones.includes(zone)) ?? ROOMS }
