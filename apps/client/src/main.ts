@@ -1980,6 +1980,7 @@ export async function start(onFirstFrame: () => void) {
     toolkit.connectEquipmentGloves(gloves.setPalette)
     // Your reflection's arms reach for your own gloves.
     dressingMirror.reachFor(() => gloves.wrists())
+    let teleportsWith: Movement['teleport'] = teleportSide ?? 'both'
     /** As the walking choice has it, until a session says otherwise (below). */
     let teleportNow: () => Movement['teleport'] = () => movement(walking.walk, null).teleport
     toolkit.connectFit(value => {
@@ -1991,12 +1992,15 @@ export async function start(onFirstFrame: () => void) {
     /**
      * Which sticks teleport and snap turn. Babylon fixes the hand when the feature is made and turns with
      * a stick whatever else it is told, so another answer means taking it off its controllers and putting it
-     * on the right ones, which also ends an aim that was under way.
+     * on the right ones, which also ends an aim that was under way. `rule` is whose stick it is while nothing
+     * has borrowed it, as a wall that is pointed at does; that is what the canvas tells.
      */
-    function setTeleport(side: Movement['teleport'], inside = immersive) {
-      const feature = xr.teleportation as unknown as { _options?: { forceHandedness?: XRHandedness }; attached?: boolean } | undefined, name = side ?? 'none'
-      if (!feature?._options || (canvas.dataset.xrTeleportHand === name && (!inside || feature.attached === !!side))) return
-      canvas.dataset.xrTeleportHand = name
+    function setTeleport(side: Movement['teleport'], inside = immersive, rule = movement(walking.walk, null).teleport) {
+      const feature = xr.teleportation as unknown as { _options?: { forceHandedness?: XRHandedness }; attached?: boolean } | undefined
+      if (!feature?._options) return
+      if (canvas.dataset.xrTeleportHand !== (rule ?? 'none')) canvas.dataset.xrTeleportHand = rule ?? 'none'
+      if (teleportsWith === side && (!inside || feature.attached === !!side)) return
+      teleportsWith = side
       try {
         const features = xr.baseExperience.featuresManager
         if (feature.attached) features.detachFeature(WebXRFeatureName.TELEPORTATION)
@@ -2292,7 +2296,7 @@ export async function start(onFirstFrame: () => void) {
         if (stick) { libraryStick = stick; stickKept = now + 350 }
         else if (now > stickKept) libraryStick = undefined
         // On the Space Couch the sticks fly it, and in WizBattle they run and turn. A hunt is walked on foot.
-        setTeleport(teleportNow())
+        setTeleport(teleportNow(), immersive, movement(walking.walk, tablet.hand()).teleport)
       })
       teleportNow = () => {
         if (libraryStick || keysOn || leadPlays || spaceCouch.holdsSticks || zone === 'wizbattle' || zone === 'finders-keepers') return null
