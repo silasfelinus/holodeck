@@ -162,7 +162,9 @@ import { LAB_RIFT, TOWN_RIFT, farFrom, through } from '../../../packages/wastela
 import { paintTableCard } from './cityArt'
 import { HEIGHTS } from '../../../packages/superfamous/plan.ts'
 import type { BandTip } from './bandRoom'
-import { padOf } from './handPads.ts'
+import { handPad, padOf } from './handPads.ts'
+import { Busy, DeskBody, MOTION_HINTS, handSample, isPointing } from './motionBody'
+import type { BodySample, MotionSamples } from '../../../packages/resonance/motion'
 import { PlayerHands, registerBareHands } from './playerHands'
 import type { HandsHost } from './playerHands'
 import { HUB_CLICK_REACH, HUB_PREVIEW_ROUTES, hubDoorNotice } from './launchHubLayout'
@@ -1319,15 +1321,44 @@ export async function start(onFirstFrame: () => void) {
       if (posterWall.reach === 'away') posterWall.putAway()
       else if (eyes) posterWall.call(eyes.globalPosition, eyes.getDirection(Vector3.Forward()), eyes.globalPosition.y - eyeHeight())
     } })
+  // Hands and bodies that make light (resonance-worlds t-006): the headset's own, filled in once a session starts, or the page's pointer and three keys.
+  const deskBody = new DeskBody(), pointerRay = { from: [0, 0, 0] as Vec3, way: [0, 0, 1] as Vec3 }
+  let headsetHands: (() => Pick<BodySample, 'left' | 'right'>) | null = null
+  /** Where hands have other work: powers, a game, instruments, a film, the PC. */
+  const handsTaken = () => ['superfamous', 'wizbattle', 'finders-keepers', 'alien-midwife', 'band-stage'].includes(zone) || cubeArena.active || ladder.riding || wasteland.armed || spaceCouch.inPlay || games.inPlay || toys.inPlay || sharedMedia.sounding || desktopScreen.showing
+  function bodySamples(deltaMs: number): MotionSamples | null {
+    const eyes = scene.activeCamera, here = eyes?.position
+    if (!eyes || !here || handsTaken()) return null
+    const ahead = eyes.getDirection(AHEAD_ON_PAGE), flies = zone === 'abyssal' || zone === 'infinite-gallery' && galleryRoom.movement !== 'walk'
+    const body = { eyes: [here.x, here.y, here.z] as Vec3, yaw: Math.atan2(ahead.x, ahead.z), floor: flies ? null : Math.round((here.y - hop.high - (immersive ? eyeHeight() : 1.65)) * 10) / 10 }
+    let me: BodySample
+    if (immersive) me = { ...body, left: null, right: null, ...headsetHands?.() }
+    else {
+      const { origin, direction } = scene.createPickingRay(scene.pointerX, scene.pointerY, null, eyes)
+      pointerRay.from = [origin.x, origin.y, origin.z]; pointerRay.way = [direction.x, direction.y, direction.z]
+      me = deskBody.step(cityKeys, pointerRay, body, deltaMs)
+    }
+    const others: { who: string; sample: BodySample; far: number }[] = []
+    for (const [who, { head, left, right }] of avatars) {
+      const far = Vector3.Distance(head.position, here), q = head.rotationQuaternion
+      if (far > 9 || !q || spaceZone([head.position.x, head.position.y, head.position.z]) !== zone) continue
+      const hand = (mesh: typeof left) => mesh.isEnabled() ? handSample(mesh.position, AHEAD_ON_PAGE, false, false) : null
+      others.push({ who, far, sample: { eyes: [head.position.x, head.position.y, head.position.z], yaw: Math.atan2(2 * (q.x * q.z + q.w * q.y), 1 - 2 * (q.x * q.x + q.y * q.y)), floor: body.floor, left: hand(left), right: hand(right) } })
+    }
+    return { me, others: others.sort((a, b) => a.far - b.far), things: immersive ? toys.carried.map(thing => ({ ...thing, beside: body.eyes })) : [] }
+  }
   // The Resonance Engine (t-105, resonance-worlds t-002): hears the music player, the shared media element and the band, on this client only.
   const resonance = createRoomResonance({ scene, canvas, sky: roomSky, ambient, profiles: effects,
     music: () => player.heard(),
     video: document.querySelector<HTMLVideoElement>('#shared-media-video'),
     roomAnalyser: () => sharedMedia.roomAnalyser(), trims: [hub, cinema.station],
-    band: () => bandRoom.isPlaying ? bandRoom.pulseSource() : null })
+    band: () => bandRoom.isPlaying ? bandRoom.pulseSource() : null, motion: bodySamples, haptic: (side, strength) => cityHaptic(side, strength) })
   const skyPanel = createSkyPanel(roomSky, spec => connection.requestSky(spec), () => resonance.status(), () => effects.followRoom())
   toolkit.connectSky(skyPanel)
-  toolkit.connectEffects(new EffectsTablet(effects, skyPanel))
+  const motionHint = () => handsTaken() ? MOTION_HINTS.away : immersive ? MOTION_HINTS.headset : MOTION_HINTS.desk
+  const effectsTablet = new EffectsTablet(effects, skyPanel)
+  effectsTablet.hint = motionHint
+  toolkit.connectEffects(effectsTablet)
   createEffectsPanel(element('effects-panel'), effects)
   // Virtual PC desktop (t-096): private to the signed-in admin unless they show it to the room.
   const desktop = new DesktopClient()
@@ -2975,6 +3006,22 @@ export async function start(onFirstFrame: () => void) {
           return { press: true, pull: !pulls && !desktopScreen.pick(hit) && !posterWall.owns(hit) }
         },
       }
+      // For motion.ts: each hand, whether it points, and whether it is at something: the tablet, an item, a comic, a table, a pull.
+      const motionRay = new Ray(Vector3.Zero(), Vector3.Forward(), 20), motionBusy = new Busy()
+      headsetHands = () => {
+        const found: Pick<BodySample, 'left' | 'right'> = { left: null, right: null }
+        if (session.visibilityState !== 'visible') return found
+        const tips = playerHands.fingertips(), slab = tablet.hand() ? scene.getTransformNodeByName('private-tool-tablet') : null, now = performance.now()
+        for (const controller of xr.input.controllers) {
+          const source = controller.inputSource, side = source.handedness, bare = side === 'none' ? undefined : trackedHands.hands.get(side)
+          if ((side !== 'left' && side !== 'right') || source.targetRayMode !== 'tracked-pointer' || (source.hand && !bare?.seen)) continue
+          controller.getWorldPointerRayToRef(motionRay); motionRay.length = 20
+          const pad = padOf(source), at = tips.find(tip => tip.side === side)?.at ?? controller.pointer.absolutePosition
+          const busy = tablet.holding(controller) || !!tablet.owns(motionRay) || (!!slab && Vector3.Distance(slab.absolutePosition, at) < 0.4) || libraryStick === side || comicStand.holding(side) || !!gameHands[side] || (!!source.hand && handPad(source).pinch > 0.8)
+          found[side] = handSample(at, motionRay.direction, source.hand ? isPointing(bare!.joints) : pad?.buttons[1]?.pressed === true && !pad.buttons[0]?.pressed, motionBusy.step(side, busy, now))
+        }
+        return found
+      }
       let bandKickHeld = false
       let bandAway = false
       let bandPutDownHeld = false
@@ -3015,7 +3062,7 @@ export async function start(onFirstFrame: () => void) {
         bandPutDownHeld = a
       })
       session.addEventListener('end', () => {
-        manager.onXRFrameObservable.remove(voiceFrame)
+        manager.onXRFrameObservable.remove(voiceFrame); headsetHands = null
         sticks = { left: false, right: false, both: false }; sticksOpen = false
         manager.onXRFrameObservable.remove(floorFrame)
         floorPending = undefined

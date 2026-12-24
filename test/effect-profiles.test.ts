@@ -5,7 +5,7 @@ import { mkdtemp, rm, symlink, mkdir, readdir } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
-  CONTROLS, DEFAULT_SETTINGS, EFFECT_WORLDS, EffectRack, FULL_PROFILE, GLOWING_TRIM, MAX_SAVED_PROFILES, PALETTE_CHOICES, PITCH_HUES, PRESETS, PRESET_IDS, RAINBOW, ROOMS, SILENCE,
+  CONTROLS, DEFAULT_SETTINGS, EFFECT_WORLDS, EffectRack, FULL_PROFILE, GLOWING_TRIM, HAND_LABELS, MAX_SAVED_PROFILES, PALETTE_CHOICES, PITCH_HUES, PRESETS, PRESET_IDS, RAINBOW, ROOMS, SILENCE,
   controlsOf, defineEffect, djsFor, offersPreset, paceOf, paletteFor, parseSettings, parseShelf, presetOf, profileName, resolveSettings, withPreset, worldAt, worldHue,
 } from '../packages/resonance/index.ts'
 import type { EffectSettings, EffectWorld, ProfileShelf, Resonance } from '../packages/resonance/index.ts'
@@ -15,6 +15,8 @@ import { EffectsTablet } from '../apps/client/src/effectsTablet.ts'
 import type { SkyTabletAction } from '../apps/client/src/toolkitState.ts'
 
 const SEA: EffectWorld = { id: 'abyssal', label: 'The Abyssal Symphony', zones: ['abyssal'], own: { music: true, intensity: 0.75 }, controls: CONTROLS }
+/** A place that does not follow hands. */
+const STILL: EffectWorld = { ...ROOMS, id: 'still', zones: ['still'], controls: ['bass', 'movement', 'dance', 'palette'] }
 const memory = (first: Record<string, string> = {}) => { const kept = { ...first }; return { kept, getItem: (key: string) => kept[key] ?? null, setItem: (key: string, value: string) => { kept[key] = value } } }
 
 test('four presets, told apart, with the design\'s own numbers for listening', () => {
@@ -33,7 +35,7 @@ test('four presets, told apart, with the design\'s own numbers for listening', (
 test('settings are checked, and older ones open in newer worlds', () => {
   assert.deepEqual(parseSettings({}), DEFAULT_SETTINGS)
   assert.deepEqual(parseSettings({ intensity: null, bass: 0.333, later: 1 }), { ...DEFAULT_SETTINGS, bass: 0.33 })
-  for (const bad of [null, [], { bass: 1.2 }, { bass: '1' }, { bass: NaN }, { palette: 'url(x)' }, { soft: 1 }, { djs: 'dj' }, { intensity: -1 }]) assert.throws(() => parseSettings(bad))
+  for (const bad of [null, [], { bass: 1.2 }, { bass: '1' }, { bass: NaN }, { palette: 'url(x)' }, { soft: 1 }, { djs: 'dj' }, { intensity: -1 }, { handMirror: 5 }, { handTiming: 'late' }, { ribbons: 1 }, { handSize: 2 }]) assert.throws(() => parseSettings(bad))
   assert.equal(profileName('  Late   night '), 'Late night')
   for (const bad of ['', '   ', '<b>', 'x'.repeat(49), 4]) assert.throws(() => profileName(bad))
   const shelf = { version: 1, revision: 2, current: { rooms: DEFAULT_SETTINGS }, saved: [{ id: 'aaaaaaaa', name: 'One', settings: DEFAULT_SETTINGS }] }
@@ -43,9 +45,9 @@ test('settings are checked, and older ones open in newer worlds', () => {
 
 test('a world shows only what does something there', () => {
   assert.equal(worldAt('hub'), ROOMS); assert.equal(worldAt('abyssal', [ROOMS, SEA]), SEA)
-  assert.deepEqual(controlsOf(ROOMS), ['intensity', 'bass', 'movement', 'dance', 'palette', 'music', 'soft'])
+  assert.deepEqual(controlsOf(ROOMS), ['intensity', 'bass', 'motion', 'movement', 'dance', 'palette', 'music', 'soft'])
   for (const world of EFFECT_WORLDS) for (const always of ['intensity', 'music', 'soft'] as const) assert.ok(controlsOf(world).includes(always), world.id)
-  assert.equal(offersPreset(ROOMS, 'sandbox'), false, 'nothing in the rooms follows hands yet'); assert.equal(offersPreset(SEA, 'sandbox'), true)
+  assert.equal(offersPreset(STILL, 'sandbox'), false, 'nothing there follows hands'); for (const world of [ROOMS, SEA]) assert.equal(offersPreset(world, 'sandbox'), true)
   assert.deepEqual(resolveSettings(DEFAULT_SETTINGS, { music: false, intensity: 0.2 }), { ...DEFAULT_SETTINGS, music: false, intensity: 0.2 })
   assert.deepEqual([djsFor({ djs: 'both' }, true), djsFor({ djs: 'sabrina' }, false), djsFor({ djs: 'none' }, true)], [['serendipity', 'sabrina'], ['serendipity'], []])
   assert.deepEqual([paceOf({ movement: 0 }), paceOf({ movement: 0.5 }), paceOf({ movement: 1 }), paceOf({ movement: 1 }, true)], [0, 1, 2, 1])
@@ -125,12 +127,15 @@ test('changes are kept, undone one gesture at a time, and set apart by world', (
   assert.deepEqual([p.preset(), p.canUndo], ['immersive', false], 'another world has its own')
   p.usePreset('ambient')
   p.change({ soft: true })
+  p.enter(STILL); p.usePreset('sandbox')
+  assert.equal(p.canReset, false, 'not where nothing follows hands')
   p.enter(ROOMS)
   assert.equal(p.resolved().soft, true, 'reduced flashing goes with the person')
+  // What somebody's hands make is theirs: no preset takes it, and a saved profile brings it back.
+  p.change({ handMirror: 6, handTiming: 'inner', ribbons: false }); p.usePreset('sandbox')
+  assert.deepEqual([p.preset(), p.resolved().handMirror, p.resolved().handTiming, p.resolved().ribbons, p.resolved().music], ['sandbox', 6, 'inner', false, false])
   p.usePreset('rave'); p.reset()
-  assert.equal(p.resolved().soft, true)
-  p.usePreset('sandbox')
-  assert.equal(p.preset(), null, 'not where nothing follows hands')
+  assert.deepEqual([p.resolved().soft, p.resolved().handMirror, p.resolved().ribbons], [true, 1, true])
   const again = new EffectProfiles(storage)
   assert.deepEqual([again.settings('abyssal').intensity, again.resolved().soft], [0.35, true])
   again.change({ soft: false }); again.enter(SEA)
@@ -210,14 +215,14 @@ function listening() {
   const s = { label: '', following: true, inRoom: false, enabled: true, reduced: 'auto' as const, canSave: false, status: '', reacting: true, followMusic: true, followVideo: false, offsetMs: 0, listening: '' }
   return { s, snapshot: () => s, activate: (a: SkyTabletAction) => { if (a === 'sky-follow-music') s.followMusic = !s.followMusic; if (a === 'sky-follow-video') s.followVideo = !s.followVideo; if (a === 'sky-offset-up') s.offsetMs += 10 } }
 }
-test('two tablet pages hold every control, with nothing on top of anything else', async () => {
+test('the tablet\'s pages hold every control, with nothing on top of anything else', async () => {
   const { ask } = service(), p = new EffectProfiles(memory(), { fetch: ask }), heard = listening(), tablet = new EffectsTablet(p, heard)
   p.connect('https://ferngrotto', '1'); await settle(p)
   for (let i = 0; i < 9; i++) await p.saveAs('Set ' + i)
-  for (const world of [ROOMS, SEA]) {
+  for (const world of [ROOMS, SEA, STILL]) {
     p.enter(world)
     const shown: string[] = []
-    for (const page of ['effects', 'effects-saved'] as const) {
+    for (const page of ['effects', ...world === STILL ? [] : ['effects-hands' as const], 'effects-saved'] as const) {
       const { buttons, bars } = tablet.view(page), all = [...buttons, ...bars]
       for (const [i, a] of all.entries()) {
         assert.ok(a.x >= 32 && a.x + a.width <= 736 && a.y >= 156 && a.y + a.height <= 504, page + ' ' + a.id + ' is on the page')
@@ -228,6 +233,8 @@ test('two tablet pages hold every control, with nothing on top of anything else'
     }
     for (const control of controlsOf(world)) assert.ok(shown.includes(control), world.id + ' ' + control)
     if (world === ROOMS) assert.ok(!shown.includes('creatures') && !shown.includes('djs'))
+    assert.equal(shown.includes('effects-hands'), world !== STILL)
+    if (world !== STILL) for (const key of Object.keys(HAND_LABELS)) assert.ok(shown.includes(key), key)
   }
   // Every saved profile can be reached by turning pages, and it goes round.
   const met = new Set<string>()
@@ -238,10 +245,16 @@ test('two tablet pages hold every control, with nothing on top of anything else'
 test('presses on the tablet do what they say', async () => {
   let now = 0
   const { ask, shelves } = service(), p = new EffectProfiles(memory(), { fetch: ask, now: () => now }), heard = listening(), tablet = new EffectsTablet(p, heard, () => now)
-  const press = (page: 'effects' | 'effects-saved', id: string) => { const v = tablet.view(page), b = v.buttons.find(x => x.id === id) ?? v.bars.find(x => x.id === id)!; return tablet.press(page, b.x + b.width / 2, b.y + b.height / 2) }
+  const press = (page: 'effects' | 'effects-saved' | 'effects-hands', id: string) => { const v = tablet.view(page), b = v.buttons.find(x => x.id === id) ?? v.bars.find(x => x.id === id)!; return tablet.press(page, b.x + b.width / 2, b.y + b.height / 2) }
   assert.equal(press('effects', 'preset|rave'), 'stay'); assert.equal(p.preset(), 'rave')
-  press('effects', 'preset|sandbox'); assert.equal(p.preset(), 'rave', 'greyed out here')
+  p.enter(STILL); press('effects', 'preset|sandbox'); assert.equal(p.canReset, false, 'greyed out there')
   assert.ok(tablet.view('effects').texts.some(t => /follows your hands/.test(t.text)), 'and it says why')
+  p.enter(ROOMS)
+  assert.equal(press('effects', 'go|effects-hands'), 'effects-hands')
+  press('effects-hands', 'preset|sandbox'); assert.equal(p.preset(), 'sandbox'); press('effects-hands', 'undo'); assert.equal(p.preset(), 'rave')
+  press('effects-hands', 'hand|handTiming'); press('effects-hands', 'hand|handColor'); press('effects-hands', 'hand|handMirror'); press('effects-hands', 'hand|spirals'); press('effects-hands', 'up|handSize'); press('effects-hands', 'down|motion')
+  assert.deepEqual([p.resolved().handTiming, p.resolved().handColor, p.resolved().handMirror, p.resolved().spirals, p.resolved().handSize, p.resolved().motion], ['free', 'music', 2, false, 0.55, 0.85])
+  p.reset(); press('effects', 'preset|rave')
   press('effects', 'down|bass'); assert.equal(p.resolved().bass, 0.95)
   press('effects', 'set|bass'); assert.equal(p.resolved().bass, 0.5, 'half way along the bar')
   press('effects', 'turn|palette'); assert.equal(p.resolved().palette, 'ember')
