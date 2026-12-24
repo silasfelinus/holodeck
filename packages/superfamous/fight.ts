@@ -21,7 +21,7 @@ export type AnimalKind = 'elephant' | 'giraffe' | 'penguin' | 'flamingo'
 export type Animal = { id: number; kind: AnimalKind; at: Vec3; yaw: number; mood: 'calm' | 'flee' | 'lifted' | 'taken'; t: number; goal: Vec3; hurt: number }
 export type Shot = { id: number; at: Vec3; way: Vec3; kind: FoeKind; born: number }
 /** What did it: some things finish a zombie at once. */
-export type How = 'fire' | 'claw' | 'throw' | 'shout' | 'stone' | 'stomp' | 'cat' | 'run' | 'leap'
+export type How = 'fire' | 'punch' | 'throw' | 'shout' | 'stone' | 'stomp' | 'run' | 'leap'
 export type FightEvent =
   | { kind: 'wave'; wave: number } | { kind: 'cleared'; wave: number } | { kind: 'rises'; foe: Foe }
   | { kind: 'hit'; foe: Foe } | { kind: 'falls'; foe: Foe } | { kind: 'again'; foe: Foe } | { kind: 'gone'; foe: Foe } | { kind: 'splits'; foe: Foe }

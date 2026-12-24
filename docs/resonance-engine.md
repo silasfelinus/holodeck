@@ -14,6 +14,7 @@ nothing in a world listens to the music by itself, and there is no second analys
 | Declaring and running effects | `packages/resonance/effects.ts` |
 | Effects any room can use | `packages/resonance/roomEffects.ts` |
 | Those effects at work in the rooms | `apps/client/src/roomResonance.ts` |
+| Presets and a person's own settings for each world | `packages/resonance/profiles.ts`, [effect profiles](effect-profiles.md) |
 
 ## What it hears
 
@@ -56,8 +57,8 @@ export const SPORE_PUFF = defineEffect({
 const away = rack.mount(SPORE_PUFF, ({ values, fired, sound }) => { /* draw */ })
 ```
 
-The rack eases each channel, applies the person's own strength and bass response, holds bursts
-apart, and adds up the cost of everything mounted, for a world's Quest 2 budget. `mount` returns
+The rack eases each channel, applies the person's own strength, bass response and reduced flashing,
+hands the rest of their settings to every effect (`profile.settings`), holds bursts apart, and adds up the cost of everything mounted, for a world's Quest 2 budget. `mount` returns
 the function that takes the effect away.
 
 ## Safety
@@ -67,6 +68,8 @@ the function that takes the effect away.
   limited beat, and each channel may swing 20% at most unless it is marked as changing no light. Declared on anything that could flash,
   it refuses to load.
 - A colour that fills the view travels at most 150 degrees of the colour circle a second.
+- Reduced flashing takes beats, strikes and drops out of `frame.sound` and lets the bands only swell,
+  so read the sound from the frame. Things that dance can still follow `beatPhase` and `bpm`.
 - Reduced effects, or sky effects off, bring every effect to rest.
 
 ## What it listens to, and what it never does

@@ -4,7 +4,7 @@
 // made of is not written down here: whatever the rules keep about them goes
 // along, so a new mutation, or one that is gone, needs nothing in this file.
 // Pure, and used by both ends, so they agree on what a message is.
-import { COMBOS, MUTATIONS, WEAPONS } from './mutations.ts'
+import { CART, COMBOS, MUTATIONS, WEAPONS } from './mutations.ts'
 import { FLOOD, PACE, ROUND, SKILLS, TARGETS, WIZ_VERSION, still } from './match.ts'
 import type { Input, Match, Skill, Target, WizEvent } from './match.ts'
 import type { WeaponId } from './mutations.ts'
@@ -14,7 +14,7 @@ const SPEECH = 2
 /** Both ends must play by the same rules: a page from before an update is told to load again. */
 export const RULES = (() => {
   let h = 2166136261
-  for (const c of JSON.stringify([WIZ_VERSION, SPEECH, MUTATIONS, WEAPONS, COMBOS, PACE, ROUND, FLOOD])) h = Math.imul(h ^ c.charCodeAt(0), 16777619)
+  for (const c of JSON.stringify([WIZ_VERSION, SPEECH, MUTATIONS, WEAPONS, COMBOS, PACE, ROUND, FLOOD, CART])) h = Math.imul(h ^ c.charCodeAt(0), 16777619)
   return WIZ_VERSION + '-' + (h >>> 0).toString(36)
 })()
 
@@ -104,7 +104,7 @@ export function unpackInput(row: unknown): Input {
 }
 
 // --- What has changed ------------------------------------------------------------
-const LISTS = ['fighters', 'shots', 'mines', 'turrets', 'puddles', 'holes', 'cubes', 'traps'] as const
+const LISTS = ['fighters', 'shots', 'mines', 'turrets', 'puddles', 'holes', 'cubes', 'traps', 'slabs'] as const
 type ListName = typeof LISTS[number]
 type Row = Record<string, unknown>
 /** Everything of a match that may be seen, in whole thousandths. The dice, the seed and what the bots are thinking stay with the room service. */
@@ -119,7 +119,9 @@ export type Frame = {
   off?: Partial<Record<ListName, number[]>>
   events?: [number, WizEvent][]
 }
-const PRIVATE = new Set(['seed', 'dice', 'brains', 'trail', 'nextId', 'version', 'tick', ...LISTS])
+const PRIVATE = new Set(['seed', 'dice', 'brains', 'trail', 'nextId', 'version', 'tick', 'late', ...LISTS])
+/** The rules' own notes on a fighter: nothing a page does leans on them. */
+const unsaid = ({ ready, ...row }: Row): Row => row
 function round(value: unknown): unknown {
   if (typeof value === 'number') return Number.isInteger(value) ? value : Math.round(value * 1000) / 1000
   if (Array.isArray(value)) return value.map(round)
@@ -130,7 +132,7 @@ export function sightOf(match: Match, more: Row = {}): Sight {
   const { state } = match, all: Row = { ...more }
   for (const [key, value] of Object.entries(state)) if (!PRIVATE.has(key)) all[key] = round(value)
   const sight = { all } as Sight
-  for (const list of LISTS) sight[list] = new Map((state[list] as { id: number }[]).map(row => [row.id, round(row) as Row]))
+  for (const list of LISTS) sight[list] = new Map((state[list] as { id: number }[]).map(row => [row.id, round(list === 'fighters' ? unsaid(row as Row) : row) as Row]))
   return sight
 }
 function same(a: unknown, b: unknown): boolean {

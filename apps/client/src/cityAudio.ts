@@ -79,12 +79,23 @@ export class CityAudio {
   /** One step of somebody large. */
   stomp(size: number) { const v = Math.min(1, 0.32 + size * 0.09); this.hiss(0.55, 420, 45, v); this.note(74 - size * 4, 0, 0.5, v * 0.9, 'sine', 0.42); this.note(48, 0.02, 0.28, v * 0.4, 'triangle', 0.6) }
   boing() { this.note(150, 0, 0.35, 0.3, 'triangle', 3.2) }
+  /** Gone from here and there already. */
+  zip() { this.hiss(0.26, 900, 7000, 0.4); this.note(240, 0, 0.2, 0.22, 'sawtooth', 5); this.note(1200, 0.16, 0.16, 0.12, 'triangle', 0.4) }
+  /** A line running in fast. */
+  reel() { this.hiss(0.34, 5200, 1400, 0.3); this.note(210, 0, 0.32, 0.2, 'sawtooth', 2.6) }
   stick() { this.hiss(0.12, 900, 300, 0.4); this.note(240, 0, 0.1, 0.2, 'triangle', 0.5) }
   puff() { this.hiss(0.4, 1800, 120, 0.5); this.note(330, 0, 0.3, 0.2, 'sine', 0.3) }
   growl() { this.note(70, 0, 0.9, 0.35, 'sawtooth', 0.7); this.note(76, 0.02, 0.9, 0.3, 'sawtooth', 0.65); this.hiss(0.8, 500, 120, 0.3) }
-  slash() { this.hiss(0.18, 9000, 2200, 0.4) }
-  meow(coat: number) { const f = [620, 520, 760][coat % 3]!; this.note(f, 0, 0.22, 0.14, 'triangle', 1.5); this.note(f * 1.5, 0.2, 0.34, 0.13, 'triangle', 0.6) }
-  purr() { for (let i = 0; i < 8; i++) this.note(52, i * 0.06, 0.05, 0.16, 'triangle', 0.9) }
+  /** A fist on the end of four metres of arm. */
+  punch() { this.hiss(0.16, 2600, 500, 0.4); this.note(130, 0, 0.16, 0.4, 'triangle', 0.4) }
+  /** A large hand taking hold of a wall. */
+  slap(hard: number) { this.hiss(0.09, 1500, 240, 0.12 + 0.12 * hard); this.note(170, 0, 0.08, 0.07 + 0.06 * hard, 'sine', 0.5) }
+  /** Something heavy turning in a hand, and it opening, swallowing, regretting it and bringing it all up. */
+  brew() { this.note(46, 0, 1.2, 0.3, 'sawtooth', 2.4); this.note(92, 0.05, 1.1, 0.12, 'sine', 2.6) }
+  hole(size: number) { this.note(170, 0, 1.3, 0.42, 'sawtooth', 0.2); this.note(58, 0.1, 2.2, 0.4 * size, 'sine', 0.55); this.hiss(1.6, 300, 3200, 0.36 * size) }
+  gulp(large: boolean) { const f = large ? 210 : 380; this.note(f, 0, 0.16, 0.34, 'sine', 0.3); this.note(f * 1.3, 0.1, 0.1, 0.2, 'sine', 0.5) }
+  belly() { for (let i = 0; i < 4; i++) this.note(70 + i * 16, i * 0.12, 0.15, 0.3, 'triangle', 1.7) }
+  burp(size: number) { this.note(118, 0, 0.75, 0.5, 'sawtooth', 0.55); this.note(86, 0.02, 0.8, 0.42 * size, 'square', 0.6); this.hiss(0.6, 1500, 90, 0.7) }
   squeak() { this.note(2400, 0, 0.09, 0.08, 'triangle', 1.5) }
   ping() { this.note(1760, 0, 0.3, 0.14, 'triangle', 1.5) }
   zap(spell: 'fire' | 'stone' | 'ice') { this.hiss(0.5, spell === 'ice' ? 7000 : 2400, spell === 'stone' ? 60 : 400, 0.35); this.note({ fire: 260, stone: 90, ice: 880 }[spell], 0, 0.5, 0.2, 'triangle', spell === 'ice' ? 0.5 : 2) }

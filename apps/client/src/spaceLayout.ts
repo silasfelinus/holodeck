@@ -162,6 +162,17 @@ export function wizGateLocal(at: Vec3): Vec3 {
   const s = Math.sin(WIZ_GATE.yaw), c = Math.cos(WIZ_GATE.yaw), x = at[0] - GATE_AT[0], z = at[2] - GATE_AT[2]
   return [c * x - s * z, at[1] - GATE_AT[1], s * x + c * z]
 }
+/** The Laboratory's own door, across the studio from that one: the same metres, x to the right of whoever faces it and z into it. */
+const LAB_AT = cubeStagePoint([-4.35, 0, 2])
+export const LAB_DOOR = { at: LAB_AT, yaw: round(CUBE_STAGE.yaw - GATE_TURN) }
+export function labDoorPoint(local: Vec3): Vec3 {
+  const s = Math.sin(LAB_DOOR.yaw), c = Math.cos(LAB_DOOR.yaw)
+  return [round(LAB_AT[0] + c * local[0] + s * local[2]), round(LAB_AT[1] + local[1]), round(LAB_AT[2] - s * local[0] + c * local[2])]
+}
+export function labDoorLocal(at: Vec3): Vec3 {
+  const s = Math.sin(LAB_DOOR.yaw), c = Math.cos(LAB_DOOR.yaw), x = at[0] - LAB_AT[0], z = at[2] - LAB_AT[2]
+  return [c * x - s * z, at[1] - LAB_AT[1], s * x + c * z]
+}
 /** Back out of it: a step in front, looking into the studio. */
 export const WIZ_RETURN = { position: wizGatePoint([-0.4, 1.65, -1.9]), target: wizGatePoint([-1.6, 1.65, -8]) }
 

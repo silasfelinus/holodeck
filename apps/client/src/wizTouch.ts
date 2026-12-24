@@ -16,6 +16,8 @@ const SIGNS: Readonly<Record<TouchButton, string>> = { fire: '✹', jump: '⤒',
 export class WizTouch {
   readonly root = make('div', 'wiz-touch')
   readonly pause = make('button', 'wiz-touch__pause', 'II')
+  /** First or third person. */
+  readonly view = make('button', 'wiz-touch__pause is-view', '')
   private readonly knob = make('div', 'wiz-touch__knob')
   private readonly ring = make('div', 'wiz-touch__ring')
   private readonly buttons = {} as Record<TouchButton, HTMLButtonElement>
@@ -31,7 +33,7 @@ export class WizTouch {
   /** Pressed since the last look, for whatever happens once a press. */
   private readonly once = new Set<TouchButton>()
   /** `press` is any touch at all: the moment to ask the browser for things it gives only then. */
-  constructor(private readonly options: () => WizOptions, private readonly host: { spot(button: TouchButton, at: Spot): void; pause(): void; press(): void; done(): void; reset(): void }) {
+  constructor(private readonly options: () => WizOptions, private readonly host: { spot(button: TouchButton, at: Spot): void; pause(): void; view(): void; press(): void; done(): void; reset(): void }) {
     const { root } = this
     root.hidden = true; root.setAttribute('aria-label', 'Touch controls')
     this.ring.append(this.knob); root.append(this.ring)
@@ -46,6 +48,7 @@ export class WizTouch {
     root.append(make('p', 'wiz-turn', 'Turn it sideways to see more'))
     this.pause.setAttribute('aria-label', 'Pause'); this.pause.hidden = true
     this.pause.addEventListener('click', () => host.pause())
+    this.view.hidden = true; this.view.addEventListener('click', () => host.view())
     root.addEventListener('pointerdown', event => this.down(event))
     root.addEventListener('pointermove', event => this.moved(event))
     for (const type of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) root.addEventListener(type, event => this.up(event))
@@ -67,6 +70,8 @@ export class WizTouch {
     this.root.style.setProperty('--size', String(size))
     for (const b of TOUCH_BUTTONS) { this.buttons[b].style.setProperty('--right', String(spots[b][0])); this.buttons[b].style.setProperty('--up', String(spots[b][1])) }
   }
+  /** What the button for it leads to. */
+  sees(third: boolean) { const say = third ? '1st' : '3rd'; if (this.view.textContent !== say) { this.view.textContent = say; this.view.setAttribute('aria-label', third ? 'Go to first person' : 'Go to third person') } }
   drop() { this.walker = null; this.lookers.clear(); this.held.clear(); this.once.clear(); this.move = [0, 0]; this.turned = [0, 0]; this.dragged = null; this.ring.classList.remove('is-held'); this.knob.style.transform = '' }
   private buttonOf(event: PointerEvent) { return ((event.target as HTMLElement).closest?.('[data-button]') as HTMLElement | null)?.dataset.button as TouchButton | undefined }
   private down(event: PointerEvent) {
@@ -130,5 +135,5 @@ export class WizTouch {
     if (d.plant) { buttons.plant.lastElementChild!.textContent = d.plant.label; ready('plant', d.plant.ready) }
     if (d.weapon) { buttons.weapon.lastElementChild!.textContent = d.weapon; ready('weapon', 1) }
   }
-  dispose() { this.root.remove(); this.pause.remove() }
+  dispose() { this.root.remove(); this.pause.remove(); this.view.remove() }
 }
