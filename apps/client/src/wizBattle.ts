@@ -383,12 +383,13 @@ export class WizBattle {
       // Letting go of the mouse in the middle of a fight stops the fight.
       if (had && !this.locked && this.inside && !this.immersive && this.mode === 'fight' && !this.leaving) {
         // Some browsers drop the mouse while the picture is growing to the whole display. That is not somebody letting go.
-        if (performance.now() - this.filledAt < 1200) this.lock(); else this.halt(true)
+        if (performance.now() - this.filledAt < 1200 && !this.paused) this.lock(); else this.halt(true)
       }
       this.leaving = false
       // Granted a moment too late: the rack is up already, and wants a mouse.
       if (this.locked && this.testing?.open) { this.leaving = true; document.exitPointerLock?.(); return }
-      if (this.locked) this.halt(false)
+      // And granted after somebody has already stopped the fight, it is given back: it stays stopped until they say so.
+      if (this.locked && this.paused) { this.leaving = true; document.exitPointerLock?.() }
     })
     on(document, 'fullscreenchange', () => { this.filledAt = performance.now(); if (document.fullscreenElement && this.inPlay && this.hold_ === 'keys' && !this.locked && !this.paused) this.lock() })
     on(document, 'visibilitychange', () => { if (document.hidden && this.inside && !this.immersive && this.mode === 'fight') this.halt(true) })
