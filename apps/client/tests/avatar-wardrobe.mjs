@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 
 // Use the real browser UI, storage, room connection and account route.
 // The room service identity and account store are synthetic and disposable.
-export async function verifyAvatarWardrobe(browser, origin, joinRoom, ownerAvatar) {
+export async function verifyAvatarWardrobe(browser, origin, joinRoom, ownerAvatar, sister) {
   const first = await browser.newContext({ viewport: { width: 1280, height: 720 } })
   const second = await browser.newContext({ viewport: { width: 1280, height: 720 } })
   try {
@@ -61,6 +61,28 @@ export async function verifyAvatarWardrobe(browser, origin, joinRoom, ownerAvata
     assert.equal(await b.locator('#head-hairstyle').inputValue(), 'curls')
     assert.equal(await b.locator('#head-iris').inputValue(), 'green')
     assert.equal(await b.locator('#head-beard').inputValue(), 'goatee')
+    // A sister's makeover is kept with the account and is there on the next device.
+    const slide = (id, value) => a.locator(id).evaluate((node, to) => { node.value = to; node.dispatchEvent(new Event('input', { bubbles: true })) }, value)
+    await open(a, 'Kind Robots account')
+    await a.locator('#wardrobe-subjects [data-subject=serendipity]').click()
+    await a.waitForFunction(() => document.querySelector('#makeup')?.disabled === false)
+    assert.equal(await a.locator('#wardrobe-pieces').isVisible(), false)
+    assert.equal(await a.locator('#head-eyes').isVisible(), false)
+    await slide('#shape-hips', '6')
+    await a.locator('#head-hairstyle').selectOption('victoryrolls')
+    await a.locator('#makeup').selectOption('neon')
+    await a.locator('#extra-freckles').check()
+    await a.getByRole('button', { name: "Save Serendipity's look", exact: true }).click()
+    await a.getByText("Saved Serendipity's look to your account.", { exact: true }).waitFor()
+    const { head, makeover } = sister().appearance
+    assert.deepEqual([head.hairstyle, makeover.makeup, makeover.freckles, makeover.shape.hips], ['victoryrolls', 'neon', true, 6])
+    await close(a)
+    await b.locator('#wardrobe-subjects [data-subject=serendipity]').click()
+    await b.waitForFunction(() => document.querySelector('#makeup')?.disabled === false)
+    await b.locator('#wardrobe-load').click()
+    await b.waitForFunction(() => document.querySelector('#makeup')?.value === 'neon')
+    assert.equal(await b.locator('#shape-hips').inputValue(), '6')
+    await b.locator('#wardrobe-subjects [data-subject=me]').click()
     await close(b)
     await a.locator('#more-menu > summary').click()
     await a.locator('#leave-room').click()
@@ -68,5 +90,6 @@ export async function verifyAvatarWardrobe(browser, origin, joinRoom, ownerAvata
     await open(a, 'This browser only')
     assert.equal(await a.getByLabel('Outfit', { exact: true }).inputValue(), '#454b89')
     console.log('PASS wardrobe browser save/reload, isolated guest profiles, authorized account save across profiles and guest recovery')
+    console.log("PASS a sister's body, hair and makeup save to the account and return on another device")
   } finally { await Promise.all([first.close(), second.close()]) }
 }

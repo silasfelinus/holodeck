@@ -6,7 +6,8 @@ import { isMeshTransformAction } from '../../../packages/scene-protocol/mesh-cat
 import type { MeshChoice, MeshTransformAction } from '../../../packages/scene-protocol/mesh-catalog'
 import { DEFAULT_HEAD_FEATURES, HEAD_FEATURES, type HeadSlot } from '../../../packages/scene-protocol/head-features.ts'
 import { drawAvatarGeometry } from './avatarGeometryPreview.ts'
-import { HEAD_LABELS, isAvatarAction, type AvatarWardrobe } from './avatarWardrobe'
+import { HEAD_LABELS, SHAPE_LABELS, styleName, isAvatarAction, type AvatarWardrobe } from './avatarWardrobe'
+import { SHAPE_LIMIT, SHAPE_SLIDERS, SKIN_EXTRAS } from '../../../packages/scene-protocol/makeover.ts'
 import { drawAvatarWardrobe } from './avatarWardrobeView'
 import { scrubFraction, TABLET_TIMELINE, timeLabel } from './mediaTransport'
 import { DESKTOP_TABLET_BUTTONS, DESKTOP_TABLET_ENTRY, desktopKeyAt, desktopKeyboard, isDesktopTabletAction, monitorLabel, softKeyCommands } from './desktopLayout'
@@ -29,7 +30,7 @@ import {
 } from '@babylonjs/core'
 import { Ray } from '@babylonjs/core'
 import type { Scene, WebXRDefaultExperience, WebXRInputSource } from '@babylonjs/core'
-import { MENU, Toolkit, tabletActionAt, TABLET_SCALE, GRIP_PLACEMENTS, tabOf, pulseToolkitFeedback, TABLET_RETURN, isTabletReturn, MEDIA_SEARCH_ROWS, isMediaSearchAction, isLibraryTabletAction, TABLET_TABS, TAB_X, TAB_WIDTH } from './toolkitState'
+import { MAKEOVER_ROW, MENU, Toolkit, shapeSpot, tabletActionAt, TABLET_SCALE, GRIP_PLACEMENTS, tabOf, pulseToolkitFeedback, TABLET_RETURN, isTabletReturn, MEDIA_SEARCH_ROWS, isMediaSearchAction, isLibraryTabletAction, TABLET_TABS, TAB_X, TAB_WIDTH } from './toolkitState'
 import { LibraryTablet } from './libraryTablet'
 import type { TabletTab, Hand, DesktopTabletControls, MediaTabletControls, MediaSearchKey, LibraryTabletControls, SkyTabletControls } from './toolkitState'
 import { isSkyTabletAction, isFitTabletAction, fitTurn, FIT_ROW_Y, FIT_STEP_X, FIT_STEP_WIDTH } from './toolkitState'
@@ -372,13 +373,14 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     spots = []
     // Before any page that covers the header, or the frame loop would ask for this again every frame.
     drawnGallery = gallery?.inside() === true
-    const button = (label: string, x: number, y: number, width: number, height: number, active = false, disabled = false) => {
+    const button = (label: string, x: number, y: number, width: number, height: number, active = false, disabled = false, size = 31) => {
+      const margin = size < 31 ? 8 : 20
       context.fillStyle = disabled ? '#293843' : active ? '#23796f' : '#28566a'
       context.fillRect(x, y, width, height)
       if (!disabled) spot(x, y, width, height)
       context.fillStyle = '#ffffff'
-      context.font = 'bold 31px sans-serif'
-      context.fillText(label, x + 20, y + height / 2 + 11, width - 40)
+      context.font = `bold ${size}px sans-serif`
+      context.fillText(label, x + margin, y + height / 2 + 11, width - 2 * margin)
     }
     if (state.page === 'library-player') {
       const lib = library?.tabletSnapshot(), pin = lib?.pin
@@ -645,13 +647,14 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       const view = wardrobe?.current()
       context.fillStyle = '#d8eadc'
       context.font = 'bold 27px sans-serif'
-      context.fillText(view?.subject && view.subject !== 'me' ? 'Dressing ' + view.name + ' · everyone sees her saved look'
+      context.fillText(view?.subject && view.subject !== 'me' ? 'Dressing ' + view.name + ' · remembered on your account'
         : view?.mode === 'account' ? 'Your Kind Robots look' : view?.mode === 'browser' ? 'Your look · this browser only' : 'Connecting…', 32, 189, 704)
       if (view?.appearance) drawAvatarWardrobe(context as unknown as CanvasRenderingContext2D, view.appearance, 74, 202, 180)
       button('Next preset', 32, 393, 272, 52, false, !view?.ready)
       ;(['skin', 'hair', 'outfit', 'gloves'] as const).forEach((channel, i) => {
         const x = i % 2 === 0 ? 322 : 536, y = i < 2 ? 212 : 279
-        button(channel[0]!.toUpperCase() + channel.slice(1), x, y, 196, 55, false, !view?.ready)
+        // A sister's own model keeps her own skin.
+        button(channel[0]!.toUpperCase() + channel.slice(1), x, y, 196, 55, false, !view?.ready || (channel === 'skin' && view.subject !== 'me'))
         if (view?.appearance) {
           context.fillStyle = view.appearance[channel]
           context.fillRect(x + 153, y + 18, 25, 20)
@@ -664,10 +667,11 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       button('Undo edits', 536, 348, 196, 48, false, !view?.canCancel)
       button(view?.subject && view.subject !== 'me' ? 'Save her look' : view?.mode === 'account' ? 'Save to account' : 'Save in this browser', 322, 409, 410, 48, false, !view?.canSave)
       if (view?.subject) {
-        button('Clothes ▸', 322, 465, 196, 38, false, !view.ready)
-        button('Head & face ▸', 536, 465, 196, 38, false, !view.ready)
+        const sister = view.subject !== 'me'
+        button(sister ? 'Body & makeup ▸' : 'Clothes ▸', 322, 465, 196, 38, false, !view.ready)
+        button(sister ? 'Hair: ' + styleName((view.appearance?.head ?? DEFAULT_HEAD_FEATURES).hairstyle) : 'Head & face ▸', 536, 465, 196, 38, false, !view.ready)
       }
-      // Only the owner, signed in, can switch to dressing Serendipity or Sabrina.
+      // Signed in, each account makes over the sisters it may see.
       if ((wardrobe?.subjects().length ?? 1) > 1) button('Who: ' + (view?.subject === 'me' ? 'You' : view?.name.split(' ')[0]) + ' ▸', 32, 455, 272, 38, false, !!view?.busy)
     } else if (state.page === 'avatar-head') {
       const view = wardrobe?.current(), head = view?.appearance?.head ?? DEFAULT_HEAD_FEATURES
@@ -682,6 +686,27 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       ;(Object.keys(HEAD_FEATURES) as HeadSlot[]).forEach((slot, i) => {
         button(HEAD_LABELS[slot] + ': ' + head[slot], i % 2 === 0 ? 322 : 536, 212 + Math.floor(i / 2)*55, 196, 48, false, !view?.ready)
       })
+      button('← Wardrobe', 32, 455, 224, 48)
+      button('Undo', 272, 455, 224, 48, false, !view?.canCancel)
+      button('Save look', 512, 455, 224, 48, false, !view?.canSave)
+    } else if (state.page === 'avatar-makeover') {
+      const view = wardrobe?.current(), now = wardrobe?.makeover(), off = !view?.ready || !now
+      context.fillStyle = '#d8eadc'; context.font = 'bold 27px sans-serif'
+      context.fillText('Body & makeup · ' + (view?.name ?? ''), 32, 189, 704)
+      SHAPE_SLIDERS.forEach((slider, i) => {
+        const { x, y } = shapeSpot(i), value = now?.shape[slider] ?? 0
+        button('−', x, y, 64, 46, false, off || value <= -SHAPE_LIMIT)
+        button('+', x + 280, y, 64, 46, false, off || value >= SHAPE_LIMIT)
+        context.fillStyle = '#ffffff'; context.font = '22px sans-serif'
+        context.fillText(SHAPE_LABELS[slider] + ' ' + (value > 0 ? '+' : '') + value, x + 78, y + 22, 188)
+        context.fillStyle = '#254640'; context.fillRect(x + 78, y + 32, 188, 7)
+        context.fillStyle = '#cde6a9'; context.fillRect(x + 78 + (value + SHAPE_LIMIT) / (2 * SHAPE_LIMIT) * 180, y + 29, 8, 13)
+      })
+      const hair = (view?.appearance?.head ?? DEFAULT_HEAD_FEATURES).hairstyle
+      const labels = ['◂', styleName(hair) + ' ▸', 'Makeup: ' + (now?.makeup ?? ''), ...SKIN_EXTRAS.map(extra => extra[0]!.toUpperCase() + extra.slice(1))]
+      MAKEOVER_ROW.forEach(({ x, width }, i) => button(labels[i]!, x, 366, width, 52, i > 2 && !!now?.[SKIN_EXTRAS[i - 3]!], off, 21))
+      context.fillStyle = '#a6c5d8'; context.font = '20px sans-serif'
+      context.fillText(view?.status || '', 32, 442, 704)
       button('← Wardrobe', 32, 455, 224, 48)
       button('Undo', 272, 455, 224, 48, false, !view?.canCancel)
       button('Save look', 512, 455, 224, 48, false, !view?.canSave)
@@ -941,8 +966,11 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       }
     } else if (action === 'avatar-wardrobe') {
       if (wardrobe) { state.page = action; wardrobe.open() }
-    } else if (action === 'avatar-pieces' || action === 'avatar-head') {
-      if (wardrobe) state.page = action
+    } else if (action === 'avatar-pieces' || action === 'avatar-head' || action === 'avatar-makeover') {
+      // A sister's clothes are her own; her body, hair and makeup are what can change.
+      if (wardrobe && wardrobe.current().subject === 'me') state.page = action
+      else if (action === 'avatar-head') wardrobe?.activate('avatar-head-hairstyle')
+      else if (wardrobe) state.page = 'avatar-makeover'
     } else if (isAvatarAction(action)) {
       wardrobe?.activate(action)
     } else if (action === 'vault') {
@@ -1595,7 +1623,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       value.listen(() => {
         const next = value.wornGloves()
         if (next !== worn) { worn = next; sync() }
-        else if ((state.page === 'avatar-wardrobe' || state.page === 'avatar-pieces' || state.page === 'avatar-head') && inUse()) updateXR()
+        else if ((state.page === 'avatar-wardrobe' || state.page === 'avatar-pieces' || state.page === 'avatar-head' || state.page === 'avatar-makeover') && inUse()) updateXR()
       })
     },
     connectLibrary(controls: LibraryTabletControls) { library = controls; shelf.connect(controls); sync() },

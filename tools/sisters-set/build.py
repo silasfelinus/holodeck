@@ -1,10 +1,12 @@
-"""Packs one sister's separate parts into the single light GLB that stands in the hall.
+"""Packs one sister's separate parts into the light GLB that stands in the hall, plus her makeup.
 
     python build.py PARTS.json OUT_DIR        (run where `npm i meshoptimizer` was done)
 
-PARTS names the files garment-fit.py and face-kit.py made, her hair, her clips and how many
-triangles each part may keep (README.md). The skin, makeup and freckles of the front of her
-face are baked into one sharp picture; hidden skin is already gone. Nothing generated is kept here.
+PARTS names the files garment-fit.py and face-kit.py made, her clips, where each wig sits and how
+many triangles each part may keep (README.md). The skin of the front of her face is baked into one
+sharp picture; each makeup, the freckles and the tattoo are clear pictures to lay over it. Body
+sliders (shape.py) go into the parts they move. Hair is packed apart, by wig.py. Hidden skin is
+already gone. Nothing generated is kept here.
 """
 import importlib.util
 import io
@@ -16,10 +18,15 @@ import tempfile
 
 import numpy as np
 from PIL import Image
+from scipy.interpolate import PchipInterpolator
 from scipy.ndimage import binary_dilation, distance_transform_edt
 from scipy.spatial import cKDTree
+from scipy.spatial.transform import Rotation
 
 here = Path(__file__).parent
+sys.path.insert(0, str(Path(__file__).parent))
+import shape as body_shape
+
 spec = importlib.util.spec_from_file_location("face_kit", here.parent / "face-kit.py")
 kit = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(kit)
@@ -38,6 +45,7 @@ class Part:
         self.at = {key: glb.read(value).astype(float) for key, value in primitive["attributes"].items() if key in KINDS}
         self.faces = glb.read(primitive["indices"]).reshape(-1, 3).astype(int)
         names = mesh.get("extras", {}).get("targetNames", [])
+        self.turns = {}      # how the normals go with a morph, where that is known
         self.morphs = {name: glb.read(target["POSITION"]).astype(float) for name, target in zip(names, primitive.get("targets", []))}
 
     def picture(self):
@@ -49,7 +57,7 @@ class Part:
         used, back = np.unique(faces, return_inverse=True)
         out = object.__new__(Part)
         out.__dict__.update(self.__dict__, faces=back.reshape(-1, 3), at={k: v[used] for k, v in self.at.items()},
-                            morphs={k: v[used] for k, v in self.morphs.items()}, used=used)
+                            morphs={k: v[used] for k, v in self.morphs.items()}, turns={k: v[used] for k, v in self.turns.items()}, used=used)
         return out
 
 
@@ -138,6 +146,42 @@ def firm(face, marks, head):
     face.at["JOINTS_0"], face.at["WEIGHTS_0"] = joints, weights
 
 
+def cropped(face, body, shape, marks, plan, bone):
+    """Hair cut close: the scalp again, a finger's width further out, down to a hairline."""
+    out = []
+    brow = max(p[1] for line in marks["brows"] for p in line)
+    crown = plan["crown"]
+    for part in (face, body):
+        points, normals = part.at["POSITION"], fit.unit(part.at["NORMAL"])
+        side = np.abs(points[:, 0] - shape.mid)
+        # Round the head from the forehead (0) past the temple and over the ear to the nape (180).
+        turn = np.degrees(np.arctan2(side, points[:, 2] - bone[2] - 0.02))
+        up, down = crown - brow, brow - marks["chin"]
+        line = brow + PchipInterpolator([0, 40, 62, 76, 88, 112, 135, 180], [0.46 * up, 0.40 * up, 0.12 * up, -0.22 * down, 0.05 * up, -0.02 * down, -0.5 * down, -0.62 * down])(turn)
+        height = kit.smooth(points[:, 1] - line, 0, 0.012)
+        faces = part.faces[(height[part.faces] > 0).any(1)]
+        if not len(faces):
+            continue
+        cap = part.keep(faces)
+        cap.at = {k: v for k, v in cap.at.items() if k != "TEXCOORD_0"}
+        cap.at["POSITION"] = points[cap.used] + normals[cap.used] * (height[cap.used] * 0.007 - 0.0015)[:, None]
+        grain = np.random.default_rng(5).uniform(0.5, 0.75, len(cap.used))
+        cap.at["COLOR_0"] = np.c_[np.repeat(grain[:, None], 3, 1), np.ones(len(grain))]
+        cap.morphs, cap.turns = {}, {}
+        out.append(cap)
+    count = np.cumsum([0] + [len(p.at["POSITION"]) for p in out])
+    whole = object.__new__(Part)
+    whole.at = {k: np.vstack([p.at[k] for p in out]) for k in ("POSITION", "NORMAL", "COLOR_0", "JOINTS_0", "WEIGHTS_0")}
+    whole.faces, whole.morphs, whole.turns = np.vstack([p.faces + n for p, n in zip(out, count)]), {}, {}
+    return whole
+
+
+def webp(picture, **how):
+    data = io.BytesIO()
+    picture.save(data, "WEBP", method=6, **how)
+    return data.getvalue()
+
+
 def main(plan_path, out_dir):
     plan_path, out_dir = Path(plan_path), Path(out_dir)
     plan = json.loads(plan_path.read_text())
@@ -152,6 +196,29 @@ def main(plan_path, out_dir):
 
     firm(face, marks, head)
 
+    # Sliders: read on the undressed body, then worn by every part. "shape" in PARTS is where she herself stands.
+    def shares(part):
+        held = np.zeros((len(part.at["POSITION"]), len(joints)))
+        weights = part.at["WEIGHTS_0"] / part.at["WEIGHTS_0"].sum(1, keepdims=True)
+        np.add.at(held, (np.arange(len(held))[:, None], part.at["JOINTS_0"].astype(int)), weights)
+        return lambda *names: held[:, [joints.index(name) for name in names]].sum(1)
+    nude, worlds = Part(rig), rig.worlds()
+    bones = {node.get("name"): worlds[i][:3, 3] for i, node in enumerate(rig.doc["nodes"]) if i in worlds}
+    figured = body_shape.Shape(nude.at["POSITION"], nude.faces, shares(nude), bones)
+    print(slug, "waist", round(figured.waist, 3), "hips", round(figured.hips, 3), "bust", [p.round(3).tolist() for p in figured.bust])
+
+    def sized(part):
+        """The part in her own shape, able to take any other."""
+        held = shares(part)
+        moves = figured.moves(part.at["POSITION"], held)
+        turns = body_shape.turned(part.at["POSITION"], part.at["NORMAL"], part.faces, moves)
+        for name, amount in plan.get("shape", {}).items():
+            part.at["POSITION"] = part.at["POSITION"] + moves[name] * amount / 10
+            part.at["NORMAL"] = part.at["NORMAL"] + turns[name] * amount / 10
+        part.morphs, part.turns = moves, turns
+        return part
+    body = sized(body)
+
     # The front of the face: straight-on picture coordinates, as the painted layers use.
     makeup = fit.Glb(root / plan["makeup"])
     paint, shades = Part(makeup, 0), Part(makeup, 1)
@@ -163,9 +230,14 @@ def main(plan_path, out_dir):
     front = np.isfinite(flat[face.faces]).all((1, 2)) & ((ahead[face.faces] > 0.3).all(1) | rim[face.faces].any(1))
     straight = front & ~rim[face.faces].any(1)
     colors, known = bake(flat, face.faces[straight], face.at["POSITION"][:, 2], face.at["TEXCOORD_0"], skin, 1024)
-    portrait = bleed(colors, known).convert("RGBA")
-    for layer in ([Part(load("freckles"))] if "freckles" in plan else []) + [paint]:
-        portrait.alpha_composite(layer.picture().convert("RGBA"))
+    portrait = bleed(colors, known)
+    looks = {"signature": marks["look"], **json.loads((here / "looks.json").read_text())}
+    out_dir.mkdir(parents=True, exist_ok=True)
+    layers = {f"makeup-{name}": kit.paint_makeup(kit.Face(marks), look) for name, look in looks.items()}
+    layers["freckles"] = kit.paint_freckles(kit.Face(marks))
+    for name, canvas in layers.items():
+        picture = canvas.image.resize((1024, 1024), Image.LANCZOS)
+        (out_dir / f"{slug}-{name}.webp").write_bytes(webp(picture, quality=88, alpha_quality=90))
 
     parts = []   # name, part, picture or None
     edge = np.zeros(len(face.at["POSITION"]))
@@ -180,56 +252,55 @@ def main(plan_path, out_dir):
         (ahead[whole.used][whole.faces] > 0.29).all(1) | rim[whole.used][whole.faces].any(1))
     fore = whole.keep(whole.faces[chosen])
     fore.at["TEXCOORD_0"] = flat[whole.used][fore.used]
-    parts.append(("face", fore, portrait.convert("RGB")))
+    parts.append(("face", fore, portrait))
 
     if "tattoo" in plan:
         ink = Part(load("tattoo"))
-        gap, match = cKDTree(ink.at["POSITION"] - fit.unit(ink.at["NORMAL"]) * kit.LIFT).query(body.at["POSITION"])
+        # The ink was laid on her arm before she took her own shape.
+        bare = Part(figure)
+        gap, match = cKDTree(ink.at["POSITION"] - fit.unit(ink.at["NORMAL"]) * kit.LIFT).query(bare.at["POSITION"])
         spot = np.where((gap < 5e-5)[:, None], ink.at["TEXCOORD_0"][match], np.nan)
         patch = np.isfinite(spot[body.faces]).all((1, 2)) & (np.nan_to_num(spot[body.faces], nan=-9) >= 0).all((1, 2)) & (np.nan_to_num(spot[body.faces], nan=9) <= 1).all((1, 2))
         colors, known = bake(spot, body.faces[patch], np.zeros(len(spot)), body.at["TEXCOORD_0"], skin, 512)
-        arm = bleed(colors, known).convert("RGBA")
-        arm.alpha_composite(ink.picture().convert("RGBA").resize((512, 512), Image.LANCZOS))
+        # Stray dark flecks in the generated skin would show once the ink is off.
+        known &= ~binary_dilation(colors.mean(-1) < 0.82 * np.median(colors[known].mean(-1)), iterations=6)
+        arm = bleed(colors, known)
+        (out_dir / f"{slug}-tattoo.webp").write_bytes(webp(ink.picture().convert("RGBA").resize((512, 512), Image.LANCZOS), quality=90))
         inked = body.keep(body.faces[patch])
         inked.at["TEXCOORD_0"] = spot[inked.used]
-        parts.append(("tattoo", inked, arm.convert("RGB")))
+        parts.append(("tattoo", inked, arm))
         body = body.keep(body.faces[~patch])
     if "top" in plan:
         skin = retint(skin, body, plan["top"])
     parts.append(("face-back", whole.keep(whole.faces[~chosen]), skin.resize((1024, 1024), Image.LANCZOS)))
     parts.insert(0, ("body", lighten(body, keep["body"]), "face-back"))
     for name, size in (("suit", 1024), ("boots", 512)):
-        worn = Part(load(name))
+        worn = sized(Part(load(name)))
         parts.append((name, lighten(worn, keep[name]), worn.picture().convert("RGB").resize((size, size), Image.LANCZOS)))
 
-    # Hair keeps its shape and follows the head.
-    hair, place = Part(load("hair")), plan["hairPlace"]
-    node = next(i for i, n in enumerate(hair.glb.doc["nodes"]) if "mesh" in n)
-    world = hair.glb.worlds()[node]
-    points = hair.at["POSITION"] @ world[:3, :3].T + world[:3, 3]
-    low, high = points.min(0), points.max(0)
-    crown = face.at["POSITION"][:, 1].max() if plan.get("crown") is None else plan["crown"]
-    bone = rig.worlds()[next(i for i, n in enumerate(rig.doc["nodes"]) if n.get("name") == "Head")][:3, 3]
-    points = (points - [(low[0] + high[0]) / 2, high[1], (low[2] + high[2]) / 2]) * place["scale"] + [bone[0], crown + place["up"], bone[2] + place["back"]]
-    hair.at["POSITION"], hair.at["NORMAL"] = points, hair.at["NORMAL"] @ world[:3, :3].T
-    hair.at["JOINTS_0"] = np.tile([head, 0, 0, 0], (len(points), 1))
-    hair.at["WEIGHTS_0"] = np.tile([1.0, 0, 0, 0], (len(points), 1))
-    parts.append(("hair", lighten(hair, keep["hair"], error=0.05), hair.picture().convert("RGB").resize((1024, 1024), Image.LANCZOS)))
-
-    # Mouth, lids and jewelry have plain colours, so one mesh holds them all.
-    small = [mouth, shades]
-    trinkets = load("jewelry")
+    # Mouth and lids, eyeshadow, jewelry and close-cropped hair have plain colours and no picture.
+    def joined(pieces):
+        count = np.cumsum([0] + [len(p.at["POSITION"]) for p in pieces])
+        out = object.__new__(Part)
+        out.at = {k: np.vstack([p.at[k] for p in pieces]) for k in ("POSITION", "NORMAL", "COLOR_0", "JOINTS_0", "WEIGHTS_0")}
+        out.faces = np.vstack([p.faces + n for p, n in zip(pieces, count)])
+        out.turns, out.morphs = {}, {}
+        if any(p.morphs for p in pieces):
+            out.morphs = {k: np.vstack([p.morphs.get(k, np.zeros_like(p.at["POSITION"])) for p in pieces]) for k in kit.MORPHS}
+        return out
+    parts.append(("small", joined([mouth]), None))
+    # White where the eyeshadow goes, so the client colours it to match the makeup; the lashes stay black.
+    dark = shades.at["COLOR_0"][:, :3].max(1) < 0.02
+    shades.at["COLOR_0"][:, :3] = np.where(dark[:, None], shades.at["COLOR_0"][:, :3], 1)
+    parts.append(("shade", joined([shades]), None))
+    trinkets, pieces = load("jewelry"), []
     for i in range(len(trinkets.doc["meshes"])):
         piece = Part(trinkets, i)
         tint = piece.material["pbrMetallicRoughness"]["baseColorFactor"]
         piece.at["COLOR_0"] = np.tile(tint, (len(piece.at["POSITION"]), 1))
-        small.append(piece)
-    count = np.cumsum([0] + [len(p.at["POSITION"]) for p in small])
-    extra = object.__new__(Part)
-    extra.at = {k: np.vstack([p.at[k] for p in small]) for k in ("POSITION", "NORMAL", "COLOR_0", "JOINTS_0", "WEIGHTS_0")}
-    extra.faces = np.vstack([p.faces + n for p, n in zip(small, count)])
-    extra.morphs = {k: np.vstack([p.morphs.get(k, np.zeros_like(p.at["POSITION"])) for p in small]) for k in kit.MORPHS}
-    parts.append(("small", extra, None))
+        pieces.append(piece)
+    parts.append(("jewelry", joined(pieces), None))
+    parts.append(("buzz", cropped(face, body, shape, marks, plan, bones["Head"]), None))
 
     out = fit.Writer()
     doc = {"asset": {"version": "2.0", "generator": "holodeck sisters-set"}, "extensionsUsed": ["EXT_texture_webp"], "extensionsRequired": ["EXT_texture_webp"],
@@ -239,20 +310,18 @@ def main(plan_path, out_dir):
     skinning = rig.doc["skins"][0]
     doc["skins"] = [{"joints": skinning["joints"], "inverseBindMatrices": out.add(rig.read(skinning["inverseBindMatrices"]), "MAT4", 5126)}]
     assert [rig.doc["nodes"][j]["name"] for j in skinning["joints"]] == joints
-    looks = {}
+    materials = {}
     for name, part, picture in parts:
-        look = {"name": name, "pbrMetallicRoughness": {"metallicFactor": 0, "roughnessFactor": 0.7}, "doubleSided": name in ("small", "hair", "suit", "boots")}
+        look = {"name": name, "pbrMetallicRoughness": {"metallicFactor": 0, "roughnessFactor": 0.7}, "doubleSided": name in ("small", "shade", "suit", "boots")}
         if isinstance(picture, Image.Image):
-            data = io.BytesIO()
-            picture.save(data, "WEBP", quality=88, method=6)
-            doc["images"].append({"mimeType": "image/webp", "bufferView": out.raw(data.getvalue())})
+            doc["images"].append({"mimeType": "image/webp", "bufferView": out.raw(webp(picture, quality=88))})
             doc["textures"].append({"sampler": 0, "extensions": {"EXT_texture_webp": {"source": len(doc["images"]) - 1}}})
             look["pbrMetallicRoughness"]["baseColorTexture"] = {"index": len(doc["textures"]) - 1}
         if isinstance(picture, str):
             index = None
         else:
             doc["materials"].append(look)
-            index = looks[name] = len(doc["materials"]) - 1
+            index = materials[name] = len(doc["materials"]) - 1
         attributes = {}
         for key, value in part.at.items():
             if key == "WEIGHTS_0":
@@ -263,14 +332,34 @@ def main(plan_path, out_dir):
                      "material": index if index is not None else picture}
         mesh = {"name": name, "primitives": [primitive]}
         if part.morphs:
-            primitive["targets"] = [{"POSITION": out.add(part.morphs[k], "VEC3", 5126)} for k in kit.MORPHS]
-            mesh.update(weights=[0] * len(kit.MORPHS), extras={"targetNames": kit.MORPHS})
+            # A slider that never reaches a part is left out of it.
+            names = [k for k, v in part.morphs.items() if part is whole or k in kit.MORPHS or np.abs(v).max() > 2e-4]
+            primitive["targets"] = [{"POSITION": out.add(part.morphs[k], "VEC3", 5126),
+                                     **({"NORMAL": out.add(part.turns[k], "VEC3", 5126)} if k in part.turns else {})} for k in names]
+            mesh.update(weights=[0] * len(names), extras={"targetNames": names})
+            if not names:
+                del primitive["targets"], mesh["weights"], mesh["extras"]
         doc["meshes"].append(mesh)
         doc["nodes"].append({"name": name, "mesh": len(doc["meshes"]) - 1, "skin": 0})
         doc["scenes"][0]["nodes"].append(len(doc["nodes"]) - 1)
     for mesh in doc["meshes"]:
         if isinstance(mesh["primitives"][0]["material"], str):
-            mesh["primitives"][0]["material"] = looks[mesh["primitives"][0]["material"]]
+            mesh["primitives"][0]["material"] = materials[mesh["primitives"][0]["material"]]
+
+    # Where each wig sits: an empty place on her head bone that takes the wig as it is (wig.py).
+    head_node = next(i for i, node in enumerate(doc["nodes"]) if node.get("name") == "Head")
+    for style, wig in json.loads((here / "wigs.json").read_text()).items():
+        place = {**wig["seat"], **wig.get(slug, {})}
+        if wig.get("own") is None:      # wigs were seated on Sabrina; a differently shaped head says how it differs
+            for key, value in plan.get("head", {}).items():
+                place[key] = place[key] * value if key == "scale" else place[key] + value
+        seat = np.diag([place["scale"]] * 3 + [1.0])
+        seat[:3, 3] = [bones["Head"][0] + place.get("side", 0), plan["crown"] + place["up"], bones["Head"][2] + place["back"]]
+        local = np.linalg.inv(worlds[head_node]) @ seat
+        size = np.linalg.norm(local[:3, 0])
+        doc["nodes"].append({"name": "wig-" + style, "translation": local[:3, 3].tolist(), "scale": [size] * 3,
+                             "rotation": Rotation.from_matrix(local[:3, :3] / size).as_quat().tolist()})
+        doc["nodes"][head_node].setdefault("children", []).append(len(doc["nodes"]) - 1)
 
     # Clips: turning bones and moving hips are all a standing figure needs.
     names = {node.get("name"): i for i, node in enumerate(doc["nodes"])}
@@ -302,7 +391,6 @@ def main(plan_path, out_dir):
             channels.append({"sampler": len(samplers) - 1, "target": {"node": names[bone_name], "path": path_name}})
         doc["animations"].append({"name": clip, "channels": channels, "samplers": samplers})
 
-    out_dir.mkdir(parents=True, exist_ok=True)
     out.save(out_dir / f"{slug}.glb", doc)
     total = {name: len(part.faces) for name, part, _ in parts}
     print(slug, total, "total", sum(total.values()), (out_dir / f"{slug}.glb").stat().st_size // 1024, "KB")

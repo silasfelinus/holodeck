@@ -45,8 +45,8 @@ from the character's right to left. The eyes and brows are listed right, then le
 
 ## Limits
 
-- Both sisters were checked in desktop Chromium, not in the Holodeck client or on a
-  headset. No client code loads these files yet.
+- Both sisters were checked in the Holodeck client in desktop Chromium, not on a headset.
+  `tools/sisters-set` packs these files for it.
 - The eyes are painted on, so they blink but cannot look around.
 - Shading does not follow the morphs, so strong poses look slightly flat.
 - Fit clothes first, then run this on the `-body.glb` they leave: `garment-fit.py`

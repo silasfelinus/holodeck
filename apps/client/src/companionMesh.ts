@@ -26,6 +26,17 @@ export type Channel = 'skin' | 'hair' | 'outfit' | 'gloves' | 'accent' | 'white'
 export type Geometry = { positions: number[]; indices: number[]; joints: number[]; weights: number[] }
 type Ring = [x: number, y: number, z: number, rx: number, rz: number, joint: number, other?: number, blend?: number]
 /** 'player' is the same rig and costume pieces with plain short hair, worn by players (their own reflection and others in the room). */
+type Outline = { rise?: number; fall?: number; wide?: number; tuft?: 'tail' | 'side' | 'pair' | 'knots' | 'braid' | 'fringe' | 'rolls' }
+/** The wigs of tools/sisters-set/wigs.json, roughly, for a figure built in code. */
+const OUTLINES: Partial<Record<HeadFeatures['hairstyle'], Outline>> = {
+  wave: { rise: .02, fall: .2, tuft: 'fringe' }, bouffant: { rise: .05, fall: .16, tuft: 'fringe' },
+  pixie: { tuft: 'fringe' }, fingerwaves: { fall: .1, wide: .015 }, beehive: { rise: .09, tuft: 'fringe' }, boxbraids: { fall: .3 },
+  locs: { fall: .24 }, shag: { fall: .18, wide: .012, tuft: 'fringe' }, straight: { fall: .32 }, victoryrolls: { fall: .2, tuft: 'rolls' },
+  flip: { fall: .16, wide: .012, tuft: 'fringe' }, sidecut: { rise: .02, tuft: 'side' }, undercut: { fall: .11, tuft: 'fringe' },
+  crownbraid: { tuft: 'braid' }, pigtails: { tuft: 'pair' }, bantuknots: { tuft: 'knots' }, mullet: { fall: .2, tuft: 'fringe' },
+  dreads: { fall: .06 }, dreadtail: { tuft: 'tail' }, sidetail: { fall: .22, tuft: 'side' }, hime: { fall: .13, tuft: 'fringe' }, fluffy: { fall: .05, wide: .015, tuft: 'fringe' },
+}
+
 export function buildCompanionMesh(slug: 'serendipity' | 'sabrina' | 'player', pieces: StarterPieces = DEFAULT_STARTER_PIECES, head: HeadFeatures = DEFAULT_HEAD_FEATURES): Record<Channel, Geometry> {
   const empty = (): Geometry => ({ positions: [], indices: [], joints: [], weights: [] })
   const result: Record<Channel, Geometry> = {
@@ -154,6 +165,22 @@ export function buildCompanionMesh(slug: 'serendipity' | 'sabrina' | 'player', p
   } else if (head.hairstyle === 'mohawk') {
     oval('hair',0,1.812,-.013,.053,hatted ? .047 : .122,.116,4,16)
     oval('hair',0,1.761,-.092,.048,.088,.066,4)
+  } else if (head.hairstyle === 'buns') {
+    oval('hair',0,1.785,-.052,.143,.112,.114,4,20)
+    for (const side of [-1,1]) oval('hair',side*.115,hatted ? 1.76 : 1.87,-.05,.066,.066,.066,4)
+  } else if (head.hairstyle !== 'bald') {
+    // Every other style by its outline: how high it stands, how far it falls, what sits on top.
+    const { rise = 0, fall = 0, wide = 0, tuft } = OUTLINES[head.hairstyle] ?? {}
+    oval('hair',0,hatted ? 1.785 : 1.795+rise/2,-.055,.148+wide,hatted ? .115 : .125+rise,.125,4,20)
+    if (fall) for (const side of [-1,1]) oval('hair',side*(.112+wide),1.72-fall/2,-.055,.05,.06+fall/2,.085,4)
+    if (fall > .1) oval('hair',0,1.72-fall/2,-.11,.12+wide,.06+fall/2,.05,4)
+    if (tuft === 'tail') oval('hair',0,1.72,-.21,.05,.13,.06,4)
+    if (tuft === 'side') oval('hair',.17,1.75,-.05,.045,.15,.05,4)
+    if (tuft === 'pair') for (const side of [-1,1]) oval('hair',side*.2,1.7,-.06,.06,.17,.07,4)
+    if (tuft === 'knots' && !hatted) for (const [x,y,z] of [[0,1.93,-.02],[-.09,1.9,-.05],[.09,1.9,-.05],[-.13,1.82,-.09],[.13,1.82,-.09],[0,1.88,-.13]] as const) oval('hair',x,y,z,.034,.03,.034,4)
+    if (tuft === 'braid' && !hatted) for (const x of [-.12,-.075,-.025,.025,.075,.12]) oval('hair',x,1.9-Math.abs(x)*.5,.015,.032,.032,.035,4)
+    if (tuft === 'fringe') oval('hair',.03,1.8,.06,.1,.05,.055,4)
+    if (tuft === 'rolls' && !hatted) for (const side of [-1,1]) oval('hair',side*.07,1.9,.03,.058,.055,.05,4)
   }
   if (pieces.headwear === 'beret') {
     oval('headwear',-.035,1.889,-.012,.179,.057,.15,4,20)

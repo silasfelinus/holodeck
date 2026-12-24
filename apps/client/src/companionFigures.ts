@@ -1,6 +1,6 @@
 // The sisters standing in the hall: their own models (sisterModels.ts), or,
 // where a model cannot be had, the procedural figure in her saved wardrobe look.
-import { Color3, DynamicTexture, Mesh, MeshBuilder, StandardMaterial, TransformNode, Vector3 } from '@babylonjs/core'
+import { Color3, Color4, DynamicTexture, FreeCamera, Mesh, MeshBuilder, RenderTargetTexture, StandardMaterial, TransformNode, Vector3 } from '@babylonjs/core'
 import type { Scene } from '@babylonjs/core'
 import { COMPANION_NAMES } from '../../../packages/scene-protocol/companion-appearance.ts'
 import type { CompanionAccount, CompanionSlug } from '../../../packages/scene-protocol/companion-appearance.ts'
@@ -16,9 +16,14 @@ export class CompanionFigures {
   private readonly scene: Scene
   private readonly figures = new Map<CompanionSlug, Figure>()
   private readonly settled: (slug: CompanionSlug, kind: 'model' | 'procedural') => void
+  private list: readonly CompanionAccount[] | null = null
+  /** Looks being tried on in the wardrobe, seen here only. */
+  private trying: ReadonlyMap<CompanionSlug, PlayerAppearance> = new Map()
+  private readonly changed: (slug: CompanionSlug) => void
   private talking: CompanionSlug | null = null
   private hearing: CompanionSlug | null = null
-  constructor(scene: Scene, settled: (slug: CompanionSlug, kind: 'model' | 'procedural') => void = () => {}) {
+  constructor(scene: Scene, settled: (slug: CompanionSlug, kind: 'model' | 'procedural') => void = () => {}, changed: (slug: CompanionSlug) => void = () => {}) {
+    this.changed = changed
     this.scene = scene
     this.settled = settled
     scene.registerBeforeRender(() => {
@@ -34,28 +39,79 @@ export class CompanionFigures {
   /** The words she is on, and how far into them the voice has come. */
   line(slug: CompanionSlug, text: string, char: number) { this.figures.get(slug)?.model?.say(text, char) }
   present(): CompanionSlug[] { return [...this.figures.keys()] }
-  update(list: readonly CompanionAccount[] | null) {
-    for (const { slug, appearance } of companionCast(list)) {
+  update(list: readonly CompanionAccount[] | null) { this.list = list; this.show() }
+  /** Unsaved looks from the wardrobe go on her at once; without one she wears what is saved. */
+  tryOn(looks: ReadonlyMap<CompanionSlug, PlayerAppearance>) { this.trying = looks; this.show() }
+  private show() {
+    for (const { slug, appearance: saved } of companionCast(this.list)) {
+      const appearance = this.trying.get(slug) ?? saved
       const key = JSON.stringify(appearance), figure = this.figures.get(slug)
       if (!figure) { void this.arrive(slug, this.place(slug, appearance, key)); continue }
       if (figure.key === key) continue
       figure.look = appearance; figure.key = key
-      if (figure.model) void figure.model.wear(appearance)
+      if (figure.model && figure.settled) void this.dress(slug, figure)
       else if (figure.settled) { figure.stand?.dispose(); figure.stand = this.procedural(slug, figure) }
     }
   }
   private async arrive(slug: CompanionSlug, figure: Figure) {
     this.figures.set(slug, figure)
     figure.model = await SisterModel.load(this.scene, slug)
-    figure.settled = true
     if (figure.model) {
       // Dressed before she is seen, so she does not change in front of you.
       figure.model.root.setEnabled(false)
-      await figure.model.wear(figure.look)
+      figure.model.root.parent = figure.root
+      let look: PlayerAppearance
+      do { look = figure.look; await figure.model.wear(look) } while (look !== figure.look)
       figure.model.root.setEnabled(true)
-      figure.model.root.parent = figure.root; this.direct() }
-    else figure.stand = this.procedural(slug, figure)
+      figure.settled = true
+      this.fitted(slug, figure)
+      this.direct()
+    } else {
+      figure.settled = true
+      figure.stand = this.procedural(slug, figure)
+    }
     this.settled(slug, figure.model ? 'model' : 'procedural')
+  }
+  private async dress(slug: CompanionSlug, figure: Figure) {
+    if (await figure.model!.wear(figure.look)) this.fitted(slug, figure)
+  }
+  private fitted(slug: CompanionSlug, figure: Figure) {
+    // Her name stays clear of tall hair.
+    figure.plate.position.y = Math.max(2.12, figure.model!.tall() + .16)
+    this.changed(slug)
+  }
+  /** Her own model as she stands now, for the wardrobe dialog; null when the fallback figure is standing in. */
+  async portrait(slug: CompanionSlug, yaw: number, close: boolean, side: number): Promise<ImageData | null> {
+    const figure = this.figures.get(slug), model = figure?.model
+    if (!figure?.settled || !model) return null
+    const scene = this.scene, at = figure.root.getAbsolutePosition(), tall = model.tall()
+    const middle = at.add(new Vector3(0, close ? tall - .33 : tall / 2, 0)), span = close ? .8 : tall * 1.08
+    const facing = figure.root.rotation.y + yaw, away = 4
+    const camera = new FreeCamera('companion-portrait', middle.add(new Vector3(Math.sin(facing) * away, 0, Math.cos(facing) * away)), scene, false)
+    camera.setTarget(middle)
+    camera.fov = 2 * Math.atan(span / 2 / away)
+    camera.minZ = .1; camera.maxZ = 12
+    const picture = new RenderTargetTexture('companion-portrait', side, scene, false)
+    try {
+      picture.activeCamera = camera
+      picture.clearColor = new Color4(.13, .26, .29, 1)
+      // Only her: the city's particles may never be ready, and would hold the picture up.
+      picture.renderParticles = picture.renderSprites = false
+      // Her wig may be swapped while we wait, and a new one's material takes a slow device seconds.
+      const until = performance.now() + 15_000
+      for (;;) {
+        picture.renderList = model.drawn()
+        if (picture.isReadyForRendering() || performance.now() > until) break
+        await new Promise(resolve => setTimeout(resolve, 30))
+      }
+      picture.render()
+      const read = await picture.readPixels()
+      if (!read) return null
+      const pixels = new Uint8Array(read.buffer, read.byteOffset, side * side * 4), out = new ImageData(side, side)
+      for (let row = 0; row < side; row++) out.data.set(pixels.subarray(row * side * 4, (row + 1) * side * 4), (side - 1 - row) * side * 4)
+      for (let i = 3; i < out.data.length; i += 4) out.data[i] = 255
+      return out
+    } finally { picture.dispose(); camera.dispose() }
   }
   private direct() {
     for (const [slug, figure] of this.figures) figure.model?.act(this.talking === slug ? 'speak' : this.hearing === slug ? 'listen' : 'idle')
