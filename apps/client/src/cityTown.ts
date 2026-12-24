@@ -17,6 +17,7 @@ import { AVENUE_ORDER, BODY, DARK, DISPLAY, cellOf, cover, fitted, paintAvenues,
 import type { SheetName } from './townArt'
 import { paperMaterial } from './cityShaders'
 import type { GameCard, GameSurface } from './gameSurface'
+import { ArcadePilot, DUNE_PILOT } from './arcadePilot'
 
 const MAX_BYTES = 1024 * 1024
 /** Kind Robots' own pictures, through this page's /kr-play proxy. One that does not come leaves the painted card. */
@@ -40,7 +41,11 @@ export class CityTown {
   readonly plan = town()
   /** The real game, at whichever front they are. */
   surface: GameSurface | null = null
+  cabinetSurface: GameSurface | null = null
   private at: TownPlace | null = null
+  private pilot: ArcadePilot | null = null
+  private pilotAttempt = 0
+  private fact: number | null = null
   private ring: Mesh | null = null
   private frame: Mesh | null = null
   private readonly home: Record<'roof' | 'shut' | 'ajar', Mesh[]> = { roof: [], shut: [], ajar: [] }
@@ -159,6 +164,12 @@ export class CityTown {
   private attend(here: Vec3, away: boolean) {
     const { surface } = this
     if (!surface) return
+    if (this.fact !== surface.games.client.cabinetAccountKey) {
+      this.pilotAttempt++
+      if (this.pilot) { this.pilot.hide(); this.pilot.dispose(); this.pilot = null }
+      if (this.at?.id === 'arcade') this.open(this.at)
+      else this.fact = surface.games.client.cabinetAccountKey
+    }
     const far = (id: string) => { const screen = this.plan.screens.find(s => s.place === id)!, dx = here[0] - screen.at[0], dz = here[2] - screen.at[2]; return dx * Math.sin(screen.yaw) + dz * Math.cos(screen.yaw) < 0 ? Infinity : Math.hypot(dx, here[1] - screen.at[1], dz) }
     const now = this.at ? far(this.at.id) : Infinity
     if (!this.at || (now > 9 && !(surface.playing && now < 14))) {
@@ -167,12 +178,19 @@ export class CityTown {
       if (best !== this.at) this.open(best)
     }
     surface.active = !!this.at && !away && far(this.at.id) < 6
+    if (this.cabinetSurface) this.cabinetSurface.active = surface.active && this.at?.id === 'arcade' && !!this.pilot
+  }
+  leaveArcade() {
+    ++this.pilotAttempt; this.pilot?.hide(); this.pilot?.dispose(); this.pilot = null
+    if (this.at?.id === 'arcade') this.at = null
   }
   private open(place: TownPlace | null) {
     const surface = this.surface!
     this.at = place
+    this.pilot?.hide()
     surface.root.setEnabled(!!place)
     this.poster?.image?.close(); this.poster = null
+    this.fact = surface.games.client.cabinetAccountKey
     if (!place || place.door.kind !== 'game') return
     const { at: [x, y, z], yaw } = this.plan.screens.find(s => s.place === place.id)!
     surface.root.position.set(x + Math.sin(yaw) * 0.02, y, z + Math.cos(yaw) * 0.02)
@@ -180,6 +198,24 @@ export class CityTown {
     surface.root.rotation.set(0, yaw + Math.PI, 0)
     this.poster = { id: place.id, image: null }
     surface.show(place.door.game as GameId, (c, card) => this.card(c as unknown as Ctx, place, card))
+    if (place.id === 'arcade' && this.cabinetSurface && surface.games.client.cabinetAccountKey) {
+      const cabinet = this.cabinetSurface
+      this.fact = surface.games.client.cabinetAccountKey
+      const attempt = ++this.pilotAttempt
+      const show = (pilot: ArcadePilot) => {
+        if (this.at !== place || attempt !== this.pilotAttempt) return
+        cabinet.show(DUNE_PILOT)
+        pilot.place(x + Math.sin(yaw) * .9 + Math.cos(yaw) * 1.8, 0, z + Math.cos(yaw) * .9 - Math.sin(yaw) * 1.8, yaw + Math.PI)
+      }
+      if (this.pilot) show(this.pilot)
+      else {
+        const pilot = new ArcadePilot(this.host.scene, cabinet)
+        void pilot.load().then(ok => {
+          if (!ok || attempt !== this.pilotAttempt || this.at !== place) { pilot.dispose(); return }
+          this.pilot = pilot; show(pilot)
+        })
+      }
+    }
     if (place.art) void playPicture(place.art).then(image => { if (this.poster?.id !== place.id) { image?.close(); return } this.poster.image = image; if (image) surface.repaint() })
   }
   private card(c: Ctx, place: TownPlace, card: GameCard) {
