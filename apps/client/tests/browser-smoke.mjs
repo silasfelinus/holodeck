@@ -2723,13 +2723,14 @@ try {
   await quest3Click('#go-back')
   await quest3Page.waitForFunction(() => document.querySelector('#world')?.dataset.zone === 'hub', undefined, { timeout: 10000 })
   await quest3Height(eyes)
+  // The ward is left by its gate, facing the core. The hunt after it comes out at the spawn, facing ahead, which is where the walking starts.
+  await wearTheGloves(quest3Page, quest3Click)
+  await quest3Height(eyes)
   // A headset that tells no boundary is asked for its floor before the first hunt, and set down in the middle of it.
   await goTo(quest3Page, 'finders-keepers')
   await quest3Page.waitForFunction(() => document.querySelector('#world')?.dataset.huntPage === 'floor', undefined, { timeout: 30000 })
   await quest3Click('#go-back')
   await quest3Page.waitForFunction(() => document.querySelector('#world')?.dataset.zone === 'hub', undefined, { timeout: 10000 })
-  await quest3Height(eyes)
-  await wearTheGloves(quest3Page, quest3Click)
   await quest3Height(eyes)
   console.log('PASS emulated Quest 3 enters by the hub gate, opens the controls of a screen by pointing at it, stands, moves between heights and flies in the Floating Dreamscape, walks a hidden floor and the upper floor of the Infinite Museum, and lands back on the hub floor')
   await quest3Page.locator('#tool-walk').evaluate(button => button.click())
