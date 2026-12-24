@@ -39,6 +39,8 @@ export type Larder = { shelf: Shelf; close: () => void }
 /** Starts making sounds before anybody is in the room to hear one. */
 export function larder(hire: () => Worker, options: ShelfOptions = {}): Larder { const shelf = new Shelf(BOOKS, options); return { shelf, close: stockUp(shelf, shelf.list(FIRST), hire) } }
 export type SoundOptions = ShelfOptions & { /** Sounds made elsewhere. Without one they are made here, in between. */ hire?: () => Worker; voices?: number; head?: boolean; to?: AudioNode; desk?: Desk; shelf?: Shelf }
+/** The band is being recast (Silas, 23 Dec: less alien, more like food), so for now only the audition panel hears it. */
+const REHEARSING = true
 export class Sound {
   readonly shelf: Shelf; readonly desk: Desk; readonly orchestra: Orchestra<Ward>; readonly offstage: Offstage; readonly answer: Answer; private turn = 0
   /** What was asked for that nobody has written a sound for. */ readonly unheard = new Map<string, number>(); readonly told = new Map<string, number>()
@@ -49,7 +51,7 @@ export class Sound {
     this.stop = options.shelf ? () => {} : stockUp(this.shelf, this.shelf.list(FIRST), options.hire ?? (() => { throw new Error('nobody to hire') }))
   }
   /** Both from 0 to 1. */
-  volume(music: number, sounds: number) { this.music = music; this.loud = sounds; this.desk.volume(music, sounds) }
+  volume(music: number, sounds: number) { this.music = music; this.loud = sounds; this.desk.volume(REHEARSING ? 0 : music, sounds) }
   /** Both ears properly, for as long as somebody is wearing them. */
   set worn(on: boolean) { if (this.desk instanceof WebDesk) this.desk.head = on }
   get volumes(): readonly [number, number] { return [this.music, this.loud] }

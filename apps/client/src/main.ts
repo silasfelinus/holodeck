@@ -2575,7 +2575,7 @@ export async function start(onFirstFrame: () => void) {
           }
           bandRoom.touch(tips, trackedHands.fingers)
         }
-        playerHands.away = zone === 'superfamous' && city.ownHands
+        playerHands.away = ownHands || zone === 'superfamous' && city.ownHands
         playerHands.update(session, xr, inStage, handsHost)
         if (tracking !== manager.baseReferenceSpace) {
           tracking?.removeEventListener?.('reset', bandRecentred); tracking?.removeEventListener?.('reset', huntRecentred)
