@@ -43,8 +43,8 @@ export class Dennis {
     const { sheet: s, time } = this, w = this.pose, put = (part: number, at: Readonly<Vec3>, q: Readonly<Quat> = still, size: number | Readonly<Vec3> = 1) => s.put(part, within(w, at), times(w.turn, q), size), bend = (part: number, p: readonly Vec3[]) => s.bend(part, p.map(q => within(w, q)) as [Vec3, Vec3, Vec3, Vec3])
     this.nerves += (this.worry - this.nerves) * ease(3, dt)
     const n = this.nerves, jig = this.dance * Math.sin(this.sway * 2), shiver = n * n * 0.006 * Math.sin(time * 47)
-    this.wobble.step(dt, [0, 0, 0]); this.shake[0] = clamp(this.wobble.x[0], -0.08, 0.08); this.shake[1] = clamp(this.wobble.x[1], -0.08, 0.08); this.shake[2] = clamp(this.wobble.x[2], -0.08, 0.08); this.filled += (this.lung - this.filled) * ease(18, dt); this.shake[3] = 0.010 * this.filled
-    const drop = this.dip.step(dt, this.crouch) * 0.18, sway: Vec3 = [shiver + 0.012 * Math.sin(time * (0.8 + n)) + jig * 0.07, -drop + 0.016 * this.filled - this.dance * 0.05 * Math.abs(Math.cos(this.sway * 2)), -drop * 0.15], tilt = euler(0.03 + drop * 0.5, 0, jig * 0.10 + this.lean + 0.02 * Math.sin(time * 1.1))
+    this.wobble.step(dt, [0, 0, 0]); this.shake[0] = clamp(this.wobble.x[0], -0.08, 0.08); this.shake[1] = clamp(this.wobble.x[1], -0.08, 0.08); this.shake[2] = clamp(this.wobble.x[2], -0.08, 0.08); this.filled += (this.lung - this.filled) * ease(18, dt); this.shake[3] = 0.03 * (this.filled - 1)
+    const drop = this.dip.step(dt, this.crouch) * 0.18, sway: Vec3 = [shiver + 0.012 * Math.sin(time * (0.8 + n)) + jig * 0.07, -drop + 0.03 * this.filled - this.dance * 0.05 * Math.abs(Math.cos(this.sway * 2)), -drop * 0.15], tilt = euler(0.03 + drop * 0.5, 0, jig * 0.10 + this.lean + 0.02 * Math.sin(time * 1.1))
     const up = (p: Readonly<Vec3>): Vec3 => add(add([0, 0.66, 0], turn(tilt, sub(p, [0, 0.66, 0]))), sway)
     put(D.body, up([0, 0, 0]), tilt)
     // His feet stay where they are, more or less: one is always being thought about.

@@ -32,7 +32,7 @@ export class Moobleth {
   private headTilt = 0; tilt = 0; private readonly bob = new Spring(0, 120, 9)
   private readonly turns: Quat[] = [still, still, still, still].map(q => [...q] as Quat)
   time = 0
-  /** How full she is, and how far that opens her mouth. */ lung = 0; puff = 0; private filled = 0; /** How deep a breath goes. */ depth = 0.012
+  /** How full she is, and how far that opens her mouth. */ lung = 0; puff = 0; private filled = 0; /** Something in there that is not breath. */ stuffed = 0
   laugh(much = 1) { this.bob.kick(1.2 * much); this.wobble.kick([0, 1.3 * much, 0]) }
   hit(push: Readonly<Vec3>) { this.wobble.kick(scale(push, 2.2)) }
   /** Where her hand is, for something to hang from. */
@@ -40,9 +40,10 @@ export class Moobleth {
   update(dt: number, roll: () => number) {
     this.time += dt
     const { sheet: s, time } = this
-    this.wobble.step(dt, [0, 0, 0]); this.shake[0] = clamp(this.wobble.x[0], -0.09, 0.09); this.shake[1] = clamp(this.wobble.x[1], -0.09, 0.09); this.shake[2] = clamp(this.wobble.x[2], -0.09, 0.09); this.filled += (this.lung - this.filled) * ease(16, dt); this.shake[3] = this.depth * this.filled
+    this.wobble.step(dt, [0, 0, 0]); this.shake[0] = clamp(this.wobble.x[0], -0.09, 0.09); this.shake[1] = clamp(this.wobble.x[1], -0.09, 0.09); this.shake[2] = clamp(this.wobble.x[2], -0.09, 0.09); this.filled += (this.lung - this.filled) * ease(16, dt); // Full is how they are modelled, so that nobody's hand is swallowed by a deep breath.
+    this.shake[3] = 0.045 * (this.filled - 1) + 0.05 * this.stuffed
     this.headTilt += (this.tilt - this.headTilt) * ease(6, dt); this.bob.step(dt, 0)
-    const pivot: Vec3 = [0, 1.70, 1.46], headTurn = euler(0.03 * Math.sin(time * 0.8), 0.05 * Math.sin(time * 0.53), this.headTilt + 0.02 * Math.sin(time * 0.9)), lift = this.bob.x * 0.09 + 0.022 * this.filled
+    const pivot: Vec3 = [0, 1.70, 1.46], headTurn = euler(0.03 * Math.sin(time * 0.8), 0.05 * Math.sin(time * 0.53), this.headTilt + 0.02 * Math.sin(time * 0.9)), lift = this.bob.x * 0.09 + 0.05 * this.filled
     const onHead = (p: Readonly<Vec3>): Vec3 => add([pivot[0], pivot[1] + lift, pivot[2]], turn(headTurn, sub(p, pivot)))
     s.put(M.body, [0, 0, 0]).put(M.head, onHead([0, 0, 0]), headTurn)
     s.tint(M.body, this.aglow > 0 ? mix3([1, 1, 1], [1 + 0.3 * Math.sin(this.hue), 1 + 0.3 * Math.sin(this.hue + 2.1), 1 + 0.3 * Math.sin(this.hue + 4.2)], this.aglow) : [1, 1, 1], this.aglow * (0.22 + 0.12 * Math.sin(time * 5)))

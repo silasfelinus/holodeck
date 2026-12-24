@@ -424,7 +424,7 @@ export class Game {
     // A twelfth at a time, and each one a surprise to him.
     if (s.egg === 'pouch' && s.scale && s.pouchGoo > 0) { const k = Math.min(12, Math.floor(s.ripe * 12 + 1e-6)); if (this.inflated < 0) this.inflated = k; else if (k > this.inflated) { this.inflated = k; d.swell = 1.06 + 0.34 * k / 12; d.wobble.kick([0.2, 0.5, 0]); this.say('dennis-inflates', d.world([0, 1.0, -0.3]), 0.5 + k / 24, k) } } else this.inflated = -1
     // Full to here.
-    const full = s.poured >= 1 && !s.done; this.bloat += ((full ? 1 : 0) - this.bloat) * ease(full ? 1.2 : 9, dt); m.depth = mix(0.012, 0.034, this.bloat); this.belch = Math.max(0, this.belch - dt)
+    const full = s.poured >= 1 && !s.done; this.bloat += ((full ? 1 : 0) - this.bloat) * ease(full ? 1.2 : 9, dt); m.stuffed = this.bloat; this.belch = Math.max(0, this.belch - dt)
     if (full) { this.groan -= dt; if (this.groan <= 0) { this.groan = 2.6 + this.dice.next() * 2; m.wobble.kick([0.3, 0.7, -0.3]); this.feel = { smile: -0.7, talk: 0.05, tilt: 0.06, left: 2 } } if (!this.gestures[0]) this.gesture(0, 2.2, q => [-0.40, 1.16 + 0.02 * Math.sin(q * 3), 0.84], [0, 1.1, 1.4]); if (!this.gestures[1]) this.gesture(1, 2.2, q => [0.42, 1.14 - 0.02 * Math.sin(q * 3), 0.84], [0, 1.1, 1.4]) }
     for (const j of Object.values(this.jolts)) j.step(dt, 0); this.tools[MALLET]!.works.flat = this.pillow.step(dt, 0) * 0.5
   }
