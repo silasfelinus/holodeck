@@ -92,7 +92,7 @@ export function unpackInput(row: unknown): Input {
 }
 
 // --- What has changed ------------------------------------------------------------
-const LISTS = ['fighters', 'shots', 'mines', 'turrets', 'puddles'] as const
+const LISTS = ['fighters', 'shots', 'mines', 'turrets', 'puddles', 'holes'] as const
 type ListName = typeof LISTS[number]
 type Row = Record<string, unknown>
 /** Everything of a match that may be seen, in whole thousandths. The dice, the seed and what the bots are thinking stay with the room service. */

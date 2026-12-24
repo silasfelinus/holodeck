@@ -10,6 +10,7 @@ import type { Brain } from '../packages/wizbattle/bots.ts'
 import { DT, HZ, Match, REWIND, still } from '../packages/wizbattle/match.ts'
 import type { Input, WizEvent } from '../packages/wizbattle/match.ts'
 import { Mirror } from '../packages/wizbattle/mirror.ts'
+import { offerFor } from '../packages/wizbattle/mutations.ts'
 import { dice, roll } from '../packages/wizbattle/random.ts'
 import { TABLE_SETUP, follow, frameOf, packInput, parseWizSend, parseWizTell, sightOf, unpackInput } from '../packages/wizbattle/wire.ts'
 import type { TableCard, TableSetup, TableView, WizTell } from '../packages/wizbattle/wire.ts'
@@ -193,6 +194,24 @@ test('somebody\'s own body answers at once and hardly ever has to be put right',
   assert.ok(Math.hypot(ada.me!.at[0] - truth.at[0], ada.me!.at[1] - truth.at[1], ada.me!.at[2] - truth.at[2]) < 0.02, 'and both agree in the end')
 })
 
+test('with the wildest powers up, everybody is still where they seem and as big as they seem', () => {
+  const { world, pages, table } = together([['Ada', FAR], ['Bobby', NEAR]], { bots: 6, target: 0, patience: 10 })
+  for (const p of pages) p.play = cunning('hard')
+  pages[0]!.send({ type: 'start' }); world.run(1000)
+  const { match } = table() as { match: Match }, d = dice(3), off: number[] = [], sizes = new Set<number>()
+  for (const f of match.state.fighters) while (f.taken.length < 14) f.taken.push(offerFor(f.taken, d)[0]!)
+  for (const p of pages) {
+    const mirror = p.mirror as unknown as { self: { at: number[] } | null; round: number; correct: (...said: unknown[]) => void }, correct = mirror.correct.bind(mirror)
+    mirror.correct = (...said) => { const was = mirror.self && [...mirror.self.at], { round } = mirror; correct(...said); if (was && mirror.self && mirror.round === round) off.push(Math.hypot(...was.map((v, i) => v - mirror.self!.at[i]!))) }
+    p.bytes = 0
+  }
+  let holes = 0
+  world.run(40_000, () => { for (const f of pages[0]!.mirror!.match.state.fighters) if (f.alive) sizes.add(Math.round(f.size * 10)); holes = Math.max(holes, pages[1]!.mirror!.match.state.holes.length); return false })
+  off.sort((a, b) => a - b)
+  assert.ok(off.length > 500 && off[Math.floor(off.length * 0.95)]! < 0.1 && off[Math.floor(off.length * 0.99)]! < 0.5, 'put right by ' + off[Math.floor(off.length * 0.99)])
+  assert.ok(sizes.size > 3 && holes > 0)
+  for (const p of pages) assert.ok(p.bytes / 40 < 80_000, 'bytes a second: ' + p.bytes / 40)
+})
 test('nobody runs faster, shoots oftener or acts twice by sending more', () => {
   const { world, pages, table } = together([['Ada'], ['Bobby']], { bots: 0, target: 0 }), [ada] = pages as [Page]
   ada.send({ type: 'start' }); world.run(4500)

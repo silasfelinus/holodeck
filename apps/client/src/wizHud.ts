@@ -21,6 +21,12 @@ export const HUD = { width: 1024, height: 512 } as const
 export const SHOUT = { width: 1024, height: 224 } as const
 
 function fit(c: Ctx, text: string, size: number, wide: number, weight = '900', face = LOUD) { do { c.font = `${weight} ${size}px ${face}`; size -= 2 } while (c.measureText(text).width > wide && size > 10) }
+/** How many rows some words need at this width, in the letters that are set. */
+export function rowsOf(c: Pick<Ctx, 'measureText'>, text: string, wide: number) {
+  let rows = 1, row = ''
+  for (const word of text.split(' ')) { const next = row ? row + ' ' + word : word; if (c.measureText(next).width > wide && row) { rows++; row = word } else row = next }
+  return rows
+}
 function wrap(c: Ctx, text: string, x: number, y: number, wide: number, line: number, most = 4) {
   let row = '', n = 0
   for (const word of text.split(' ')) { const next = row ? row + ' ' + word : word; if (c.measureText(next).width > wide && row) { c.fillText(row, x, y + n++ * line); row = word; if (n >= most) return } else row = next }
@@ -45,7 +51,9 @@ export function paintCards(c: Ctx, offer: readonly string[], taken: readonly str
     c.textBaseline = 'middle'; c.textAlign = 'center'; c.fillStyle = INK; fit(c, m.name.toUpperCase(), 54, w - 60); c.fillText(m.name.toUpperCase(), x + w / 2, 80)
     c.fillStyle = INK; c.font = `800 25px ${PLAIN}`; c.textAlign = 'left'; c.fillText(SIGN[m.family] + ' ' + family.name, x + 34, 196)
     c.textAlign = 'right'; c.fillText(m.weapon ? 'swappable' : rank > 1 ? 'rank ' + rank + ' of ' + m.most : 'new', x + w - 34, 196)
-    c.textAlign = 'left'; c.font = `700 32px ${PLAIN}`; wrap(c, m.line, x + 34, 240, w - 68, 37, 3)
+    c.textAlign = 'left'; c.font = `700 32px ${PLAIN}`
+    // A long line is set smaller, never cut off.
+    if (rowsOf(c, m.line, w - 68) <= 3) wrap(c, m.line, x + 34, 240, w - 68, 37, 3); else { c.font = `700 26px ${PLAIN}`; wrap(c, m.line, x + 34, 236, w - 68, 29, 4) }
     // What it would set off with what they have.
     const combo = COMBOS.find(k => (k.needs as readonly string[]).includes(id) && !ranks.has(id) && k.needs.every(n => n === id || ranks.has(n)))
     slab(c, x + 28, height - 86, w - 56, 48, combo ? HOT : on ? LIME : '#d9cfb2', 5, 3)
@@ -194,7 +202,7 @@ export function paintHud(c: Ctx, s: Status) {
   const y = 384, wide = 560, share = Math.max(0, Math.min(1, s.health / s.most))
   slab(c, 18, y - 60, 988, 176, '#241633e0', 9, 8)
   c.fillStyle = INK; c.fillRect(40, y - 40, wide, 58); c.fillStyle = share > 0.5 ? LIME : share > 0.25 ? '#ffb52e' : '#ff3b4a'; c.fillRect(46, y - 34, (wide - 12) * share, 46); c.fillStyle = '#ffffff66'; c.fillRect(46, y - 34, (wide - 12) * share, 10)
-  if (s.plates > 0) { c.fillStyle = '#cfd4ff'; c.fillRect(46, y - 34, (wide - 12) * Math.min(1, s.plates / 90), 14) }
+  if (s.plates > 0) { c.fillStyle = '#cfd4ff'; c.fillRect(46, y - 34, (wide - 12) * Math.min(1, s.plates / 100), 14) }
   c.textAlign = 'left'; c.font = `900 38px ${LOUD}`; c.fillStyle = '#ffffff'; c.lineWidth = 7; c.strokeStyle = INK; const hp = String(Math.max(0, Math.ceil(s.health))); c.strokeText(hp, 56, y - 10); c.fillText(hp, 56, y - 10)
   c.textAlign = 'right'; fit(c, WEAPONS[s.weapon].name, 34, 370); c.fillStyle = PAPER; c.fillText(WEAPONS[s.weapon].name, 986, y - 24)
   if (s.weapons.length > 1) { c.font = `700 22px ${PLAIN}`; c.fillStyle = '#cdbfe0'; c.fillText(s.weapons.length + ' weapons', 986, y + 8) }

@@ -12,8 +12,8 @@ export const KIND = { glow: 0, ball: 1, flame: 2, ring: 3, goo: 4, star: 5, word
 export type Kind = keyof typeof KIND
 const FLOATS = 16
 /** The most there ever are in the air, and on the walls. */
-export const MOST = { air: 900, walls: 180 } as const
-const WORDS = ['SPLAT!', 'GLOOP!', 'KA-BLAM!', 'SHLORP!', 'BOING!', 'POP!', 'FWOOSH!', 'ZZAP!', 'OW!', 'YOINK!', 'SPLORCH!', 'GOT \'EM!', 'BLORT!', 'KRAK!', 'MUTATE!', 'EEEW!'] as const
+export const MOST = { air: 1200, walls: 260 } as const
+const WORDS = ['SPLAT!', 'GLOOP!', 'KA-BLAM!', 'SHLORP!', 'BOING!', 'POP!', 'FWOOSH!', 'ZZAP!', 'SHRINK!', 'YOINK!', 'SPLORCH!', 'STRIKE!', 'BLORT!', 'KRAK!', 'STOMP!', 'EEEW!'] as const
 export type Word = typeof WORDS[number]
 
 type Bit = { kind: number; at: Vec3; way: Vec3; tone: Rgb; alpha: number; size: number; grows: number; born: number; life: number; falls: number; drag: number; turn: number; spin: number; seed: number; flat: Vec3 | null; long: number }
@@ -72,6 +72,10 @@ export class WizFx {
   now = 0
   /** A share of everything: 1, or less for whoever asked for less. */
   plenty = 1
+  /** How many whole views' worth of paint a frame may hold. What costs a headset its frame rate is not how many sparks there are but how much of the view the big ones cover: over this, the big ones end sooner. */
+  most = 14
+  private spent = 0
+  private eyes: { at: Vec3; way: Vec3 } | null = null
 
   constructor(scene: Scene, root: TransformNode) {
     const words = this.words = new DynamicTexture('wiz-words', { width: 1024, height: 1024 }, scene, true), c = words.getContext() as CanvasRenderingContext2D
@@ -91,9 +95,9 @@ export class WizFx {
     // Paint on the walls first, then what flies in front of it.
     this.walls.mesh.alphaIndex = 1; this.air.mesh.alphaIndex = 2
   }
-  private bit(kind: Kind, at: Vec3, more: Partial<Bit> & { tone: Rgb; size: number; life: number }) {
-    if (this.bits.length > MOST.air - 260) return
-    this.bits.push({ kind: KIND[kind], at: [...at], way: [0, 0, 0], alpha: 1, grows: 0, born: this.now, falls: 0, drag: 0, turn: 0, spin: 0, seed: Math.random(), flat: null, long: 0, ...more })
+  private bit(kind: Kind, at: Vec3, more: Partial<Bit> & { tone: Rgb; size: number; life: number }, wait = 0) {
+    if (this.bits.length > MOST.air - 500) return
+    this.bits.push({ kind: KIND[kind], at: [...at], way: [0, 0, 0], alpha: 1, grows: 0, born: this.now + wait, falls: 0, drag: 0, turn: 0, spin: 0, seed: Math.random(), flat: null, long: 0, ...more })
   }
   /** Lights up the maze round a place for a moment. */
   flash(at: Vec3, tone: Rgb, reach: number, life: number) {
@@ -125,34 +129,70 @@ export class WizFx {
     this.bit('ring', at, { tone, size: size * 0.3, grows: size * 3.4, life: 0.42, flat: [0, 1, 0] })
     for (let i = 0; i < Math.ceil((hot ? 9 : 5) * this.plenty); i++) { const t = random(0, 6.28), r = random(0.1, 0.55) * size; this.bit(hot ? 'flame' : 'smoke', [at[0] + Math.sin(t) * r, at[1] + random(-0.3, 0.5) * size, at[2] + Math.cos(t) * r], { tone: hot ? tone : [tone[0] * 0.7 + 0.2, tone[1] * 0.7 + 0.2, tone[2] * 0.7 + 0.2], size: size * random(0.3, 0.55), grows: size * 0.7, life: random(0.25, 0.5), way: [Math.sin(t) * 2.4, random(0.6, 3), Math.cos(t) * 2.4], drag: 3 }) }
     for (let i = 0; i < Math.ceil(5 * this.plenty); i++) { const t = random(0, 6.28), r = random(0.2, 0.7) * size; this.bit('smoke', [at[0] + Math.sin(t) * r, at[1] + random(0, 0.6) * size, at[2] + Math.cos(t) * r], { tone: [0.42, 0.34, 0.52], size: size * random(0.22, 0.4), grows: size * 0.4, life: random(0.5, 0.95), way: [Math.sin(t), random(0.8, 2), Math.cos(t)], drag: 2 }) }
-    this.spray('streak', at, 12, tone, 13 + size * 2, 0.05, 0.4, null, { long: 0.06, falls: 8, drag: 0.5 })
+    this.spray('streak', at, 12 + size * 3, tone, 13 + size * 2.4, 0.05 + size * 0.008, 0.45, null, { long: 0.07, falls: 8, drag: 0.5 })
+    this.spray('goo', at, 4 + size * 2, tone, 7 + size, 0.07 + size * 0.02, 0.8)
+    // The big ones roll over twice.
+    if (size > 2.5) { this.bit('ring', at, { tone, size: size * 0.3, grows: size * 4.2, life: 0.5, flat: [0, 1, 0] }, 0.09); this.bit('ring', at, { tone, size: size * 0.2, grows: size * 6, life: 0.3, alpha: 0.45 }, 0.05) }
+  }
+  /** Somebody was hit, this hard. */
+  smack(at: Vec3, tone: Rgb, amount: number) {
+    const size = 0.16 + Math.min(0.5, amount * 0.009)
+    if (this.plenty >= 1) this.bit('star', at, { tone, size, grows: size * 3, life: 0.1, turn: random(0, 6) })
+    this.spray('goo', at, Math.min(14, 3 + amount * 0.22), tone, 5 + amount * 0.04, 0.06 + size * 0.09, 0.65)
+  }
+  /** What is left of somebody: lumps that bounce about, and both eyes. */
+  lumps(at: Vec3, tone: Rgb, trunks: Rgb, big: number) {
+    this.spray('ball', at, 9, tone, 7.5, 0.13 * big, 1.5, [0, 0.5, 0], { drag: 0.4 }); this.spray('ball', at, 4, trunks, 7, 0.1 * big, 1.4, [0, 0.5, 0], { drag: 0.4 })
+    this.spray('ball', at, 2, [1, 1, 1], 6, 0.12 * big, 2.1, [0, 0.9, 0], { drag: 0.3 })
+  }
+  /** A column of somebody's own colours, for a combination that has just come together. */
+  pillar(at: Vec3, tones: readonly Rgb[]) {
+    tones.forEach((tone, i) => { this.bit('ring', [at[0], at[1] + 0.1, at[2]], { tone, size: 0.4, grows: 6, life: 0.5, flat: [0, 1, 0] }, i * 0.1); this.spray('streak', [at[0], at[1] + 0.2, at[2]], 9, tone, 9, 0.07, 0.6, [0, 1.2, 0], { long: 0.12, falls: 2 }) })
   }
   bolt(from: Vec3, to: Vec3, tone: Rgb, wide = 0.28) {
     const way: Vec3 = [to[0] - from[0], to[1] - from[1], to[2] - from[2]]
     this.bit('bolt', from, { tone, size: wide, life: 0.2, flat: way, long: -1 })
     this.flash(to, [tone[0] * 2, tone[1] * 2, tone[2] * 2], 5, 0.2)
   }
-  ring(at: Vec3, tone: Rgb, size: number, life: number, flat: Vec3 | null = [0, 1, 0]) { this.bit('ring', at, { tone, size: size * 0.25, grows: size / life * 0.75, life, flat }) }
+  ring(at: Vec3, tone: Rgb, size: number, life: number, flat: Vec3 | null = [0, 1, 0], alpha = 1) { this.bit('ring', at, { tone, size: size * 0.25, grows: size / life * 0.75, life, flat, alpha }) }
   glow(at: Vec3, tone: Rgb, size: number, life: number) { this.bit('glow', at, { tone, size, life }) }
   puff(at: Vec3, tone: Rgb, size: number, life: number, way: Vec3 = [0, 0.8, 0]) { this.bit('smoke', at, { tone, size, grows: size, life, way, drag: 2 }) }
 
+  /** Where the eyes are and which way they look, for how much of the view everything covers. */
+  look(at: Vec3, way: Vec3) { this.eyes = { at, way } }
+  /** Roughly how much of the view a square covers: 1 is all of it. */
+  private covers(at: Vec3, size: number, along: Vec3 | null, flat: boolean) {
+    const { eyes } = this
+    if (!eyes) return 0
+    const x = at[0] - eyes.at[0], y = at[1] - eyes.at[1], z = at[2] - eyes.at[2], ahead = x * eyes.way[0] + y * eyes.way[1] + z * eyes.way[2], far = x * x + y * y + z * z
+    // Behind, or well past the corner of the eye.
+    if (ahead < 0.2 || far > ahead * ahead * 2.7) return 0
+    const wide = Math.min(size, Math.sqrt(far) * 0.9), long = along && !flat ? Math.hypot(along[0], along[1], along[2]) : 0
+    return Math.min(1.2, (long ? 0.5 * wide * long : wide * wide * (flat ? 0.35 : 1)) / (ahead * ahead))
+  }
   /** Begins a frame: what is flying comes first, and whoever draws adds this frame's own after it. */
   begin(seconds: number) {
     this.now += seconds
     const { air, bits, now } = this
     air.count = 0
+    const enough = Math.min(1, this.most / Math.max(this.spent, 0.01))
+    this.spent = 0
     let kept = 0
     for (const b of bits) {
       const age = (now - b.born) / b.life
       if (age >= 1) continue
       bits[kept++] = b
+      if (age < 0) continue
       const slow = Math.max(0, 1 - b.drag * seconds)
       b.way[0] *= slow; b.way[2] *= slow; b.way[1] = b.way[1] * slow - b.falls * seconds
       b.at[0] += b.way[0] * seconds; b.at[1] += b.way[1] * seconds; b.at[2] += b.way[2] * seconds
-      if (b.at[1] < 0.04 && b.falls) { b.at[1] = 0.04; b.way[1] *= -0.35; b.way[0] *= 0.6; b.way[2] *= 0.6 }
+      if (b.at[1] < 0.04 && b.falls) { b.at[1] = 0.04; const k = b.kind === KIND.ball ? 0.68 : 0.35; b.way[1] *= -k; b.way[0] *= 0.25 + k; b.way[2] *= 0.25 + k }
       const shrink = b.kind === KIND.goo || b.kind === KIND.ball || b.kind === KIND.streak ? 1 - age * age : b.kind === KIND.word ? Math.min(1, age * 9) * (age > 0.75 ? (1 - age) * 4 : 1) : 1
       const size = (b.size + b.grows * (now - b.born)) * shrink, alpha = b.kind === KIND.glow ? b.alpha * (1 - age) : b.alpha
       const along: Vec3 | null = b.long > 0 ? [b.way[0] * b.long, b.way[1] * b.long, b.way[2] * b.long] : b.flat
+      const covers = this.covers(b.at, size, along, !!b.flat && b.long >= 0)
+      if (covers > 0.04 && age > enough) { this.spent += covers; continue }
+      this.spent += covers
       air.add(b.kind, b.at, size, along, b.turn + b.spin * age, b.tone, alpha, !!b.flat && b.long >= 0, age, b.seed)
     }
     bits.length = kept
@@ -163,7 +203,7 @@ export class WizFx {
     }
   }
   /** One of this frame's own: a shot, a mine, a buddy. */
-  draw(kind: Kind, at: Vec3, size: number, tone: Rgb, alpha = 1, along: Vec3 | null = null, flat = false, turn = 0, age = 0, seed = 0.3) { this.air.add(KIND[kind], at, size, along, turn, tone, alpha, flat, age, seed) }
+  draw(kind: Kind, at: Vec3, size: number, tone: Rgb, alpha = 1, along: Vec3 | null = null, flat = false, turn = 0, age = 0, seed = 0.3) { this.spent += this.covers(at, size, along, flat); this.air.add(KIND[kind], at, size, along, turn, tone, alpha, flat, age, seed) }
   end(eye: Vector3) {
     for (const sheet of [this.air, this.walls]) { sheet.material.setVector3('eye', eye); sheet.material.setFloat('now', this.now) }
     this.air.send()
