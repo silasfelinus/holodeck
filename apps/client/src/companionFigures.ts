@@ -9,14 +9,15 @@ import { buildRigBody } from './rigBody.ts'
 import type { PlayerAppearance } from '../../../packages/scene-protocol/player-appearance.ts'
 import { SisterModel } from './sisterModels.ts'
 import type { Held, Pose, Troupe } from '../../../packages/choreography/index.ts'
+import type { Outfit, Wall } from '../../../packages/costumes/index.ts'
 
 /** How far each steps aside to dance, in metres, so that open arms do not meet. */
 const ROOM_TO_DANCE: Record<CompanionSlug, number> = { serendipity: -.35, sabrina: .1 }
 
 /** Somewhere else to be than the hall: a booth in a music world. `awake` is how far off she still moves. */
-export type Station = { x: number; y: number; z: number; yaw: number; pose: Pose; held: readonly Held[]; much: number; awake: number }
+export type Station = { x: number; y: number; z: number; yaw: number; pose: Pose; held: readonly Held[]; much: number; awake: number; /** What her costume has to stay behind: a desk. */ wall?: Wall | null }
 type Stand = { dispose(): void }
-type Figure = { root: TransformNode; look: PlayerAppearance; key: string; plate: Mesh; settled: boolean; model: SisterModel | null; stand: Stand | null }
+type Figure = { root: TransformNode; look: PlayerAppearance; key: string; plate: Mesh; settled: boolean; model: SisterModel | null; stand: Stand | null; /** The costume she has on; undefined while she changes. */ dressed?: Outfit | null }
 
 export class CompanionFigures {
   private readonly scene: Scene
@@ -30,6 +31,7 @@ export class CompanionFigures {
   private hearing: CompanionSlug | null = null
   private troupe: Troupe | null = null
   private readonly stations = new Map<CompanionSlug, Station | 'away'>()
+  private readonly costumes = new Map<CompanionSlug, Outfit>()
   constructor(scene: Scene, settled: (slug: CompanionSlug, kind: 'model' | 'procedural') => void = () => {}, changed: (slug: CompanionSlug) => void = () => {}) {
     this.changed = changed
     this.scene = scene
@@ -53,7 +55,14 @@ export class CompanionFigures {
         figure.model.step(elapsed)
       }
     })
-    scene.onAfterAnimationsObservable.add(() => { for (const figure of this.figures.values()) figure.model?.look() })
+    scene.onAfterAnimationsObservable.add(() => {
+      for (const [slug, { model }] of this.figures) {
+        if (!model) continue
+        model.look()
+        const station = this.stations.get(slug)
+        if (station !== 'away') model.drape(scene.getEngine().getDeltaTime(), station?.wall)
+      }
+    })
   }
   /** The sister now speaking a reply; null stops her. */
   speaking(slug: CompanionSlug | null) { this.talking = slug; this.direct() }
@@ -77,6 +86,20 @@ export class CompanionFigures {
     figure.plate.setEnabled(!station)
     if (!station) { figure.root.position.copyFromFloats(...COMPANION_SPOTS[slug]); figure.root.rotation.y = Math.PI }
   }
+  /** What a world has her wear while she works there (packages/costumes), over the look she has saved; null for her own clothes. Nobody sees her change. */
+  costume(slug: CompanionSlug, outfit: Outfit | null) {
+    if ((this.costumes.get(slug) ?? null) === outfit) return
+    if (outfit) this.costumes.set(slug, outfit); else this.costumes.delete(slug)
+    const figure = this.figures.get(slug)
+    if (!figure) return
+    figure.dressed = undefined
+    if (figure.model && figure.settled) { figure.model.root.setEnabled(false); void this.dress(slug, figure) }
+  }
+  /** She is here, and has on what she should. */
+  ready(slug: CompanionSlug): boolean { const figure = this.figures.get(slug); return !!figure?.settled && (!figure.model || figure.dressed === (this.costumes.get(slug) ?? null)) }
+  dressedAs(slug: CompanionSlug): string { return this.figures.get(slug)?.model?.dressedAs() ?? 'no model' }
+  /** How bright the light of her costume is; 1 at rest. */
+  glow(slug: CompanionSlug, much: number) { this.figures.get(slug)?.model?.glow(much) }
   /** Where she stands. */
   whereabouts(slug: CompanionSlug): Vector3 { return this.figures.get(slug)?.root.position ?? Vector3.Zero() }
   /** How high her hips are and how large she is drawn, which a walk has to know. */
@@ -104,8 +127,9 @@ export class CompanionFigures {
       // Dressed before she is seen, so she does not change in front of you.
       figure.model.root.setEnabled(false)
       figure.model.root.parent = figure.root
-      let look: PlayerAppearance
-      do { look = figure.look; await figure.model.wear(look) } while (look !== figure.look)
+      let look: PlayerAppearance, outfit: Outfit | null
+      do { look = figure.look; outfit = this.costumes.get(slug) ?? null; await figure.model.wear(look, outfit) } while (look !== figure.look || outfit !== (this.costumes.get(slug) ?? null))
+      figure.dressed = outfit
       figure.model.root.setEnabled(true)
       figure.settled = true
       this.fitted(slug, figure)
@@ -117,7 +141,10 @@ export class CompanionFigures {
     this.settled(slug, figure.model ? 'model' : 'procedural')
   }
   private async dress(slug: CompanionSlug, figure: Figure) {
-    if (await figure.model!.wear(figure.look)) this.fitted(slug, figure)
+    const outfit = this.costumes.get(slug) ?? null
+    if (!await figure.model!.wear(figure.look, outfit)) return
+    figure.dressed = outfit; figure.model!.root.setEnabled(true)
+    this.fitted(slug, figure)
   }
   private fitted(slug: CompanionSlug, figure: Figure) {
     // Her name stays clear of tall hair.

@@ -4,7 +4,7 @@ import { AvatarAccountError } from '../../../packages/kr-adapter/index.ts'
 import { verifySpaceCouch } from './space-couch-preview.mjs'
 import { hangTheArt } from './city-billboards.mjs'
 import { messagesOnTheTablet, messagesStandIn } from './messages.mjs'
-import { goByTabletInXR, goTo, layoutOfThePage, musicEffects, press, show, tablet, tabletAway, tap } from './page-tools.mjs'
+import { goByTabletInXR, goTo, layoutOfThePage, motionLight, musicEffects, press, show, tablet, tabletAway, tap } from './page-tools.mjs'
 import { workTheTabletInXR } from './tablet-hands.mjs'
 import { flyByGamepad, playByGamepad } from './gamepad.mjs'
 import { playWithToys } from './toys.mjs'
@@ -549,7 +549,7 @@ try {
   const canvas = page.locator('#world')
   const shots = process.env.HOLODECK_SCREENSHOT_DIR
   await layoutOfThePage(page, shots)
-  await tablet(page, true); await musicEffects(page); await tablet(page, false)
+  await tablet(page, true); await musicEffects(page); await tablet(page, false); await motionLight(page)
   await playWithToys(page)
   // Stowing the tablet changes the CSS viewport without a window resize.
   // Picking must use a render buffer with the same aspect as the canvas.

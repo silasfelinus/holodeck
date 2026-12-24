@@ -50,8 +50,8 @@ beyond 20 m, plain shapes of the same size stand in.
 
 Before the eastern pillars, looking over the steps, stands Serendipity and Sabrina's booth: a scallop-fronted
 desk under a coral arch and a dance floor in the shape of a flower, lit by the notes like the pillars
-(`packages/abyssal/booth.ts`). What they do there is [the DJ booth](dj-booth.md). Both sisters at it add up to 26 draws
-and 66,000 triangles where they are in view, which is over the budget below with everything else at its finest, so
+(`packages/abyssal/booth.ts`). What they do there is [the DJ booth](dj-booth.md). Both sisters at it, in [costume](costumes.md), add up to 28 draws
+and 71,000 triangles where they are in view, which is over the budget below with everything else at its finest, so
 `DetailKeeper` has more to do there.
 
 ## Music

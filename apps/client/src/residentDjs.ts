@@ -4,8 +4,9 @@
 // world brings the booth itself: where it stands, and how its desk is drawn.
 import { Vector3, VertexBuffer } from '@babylonjs/core'
 import type { Mesh, Ray } from '@babylonjs/core'
-import { Residency, height, setControls } from '../../../packages/choreography/index.ts'
+import { DESK, Residency, height, setControls } from '../../../packages/choreography/index.ts'
 import type { ControlPart, Slug, Troupe, Visitor } from '../../../packages/choreography/index.ts'
+import type { Costume } from '../../../packages/costumes/index.ts'
 import { SILENCE, defineEffect, djsFor } from '../../../packages/resonance/index.ts'
 import type { EffectRack, Resonance } from '../../../packages/resonance/index.ts'
 import type { CompanionFigures } from './companionFigures'
@@ -17,14 +18,19 @@ export type Booth = {
   at: Vector3; yaw: number
   /** Null until the world has been built. */
   desk(): BoothDesk | null
+  /** What they wear here; without one they come as they are. */
+  costume?: Costume
 }
 /** How far off a press still finds one of them, and how far off they still move. */
 const REACH = 12, AWAKE = 26
+const BOTH = ['serendipity', 'sabrina'] as const
 const RESIDENT_DJS = defineEffect({
   id: 'resident-djs', label: 'Serendipity and Sabrina play, and come down to dance',
   follows: 'The beat and the bar with their hands on the desk; a long rise winds them up, a new part of the song or a drop changes who is where.',
-  // Both sisters with their hair, and the booth.
-  channels: {}, cost: { draws: 26, triangles: 66000, particles: 0 },
+  // The light in their costumes: it rises with the beat and with a drop, and never goes out.
+  channels: { glow: { mix: { beat: 0.55, low: 0.25, surge: 0.35 }, rest: 0.9, peak: 1.5, up: 70, down: 340 } },
+  // Both sisters with their hair and a costume each, and the booth.
+  cost: { draws: 28, triangles: 71000, particles: 0 },
 })
 
 export class ResidentDjs {
@@ -38,13 +44,16 @@ export class ResidentDjs {
   private sound: Resonance = SILENCE
   private wants: Slug[] = []
   private said = ''
+  private wears = ''
   constructor(booth: Booth, figures: CompanionFigures, troupe: Troupe, canvas: HTMLCanvasElement) {
     this.booth = booth; this.figures = figures; this.canvas = canvas; this.residency = new Residency(troupe)
   }
   /** On the rack while somebody is in this world. Sabrina works only for an account that allows mature content. */
   listen(rack: EffectRack, on: boolean, mature: () => boolean) {
     if (on === !!this.away) return
-    if (on) { this.away = rack.mount(RESIDENT_DJS, ({ sound, profile }) => { this.sound = sound; this.wants = djsFor(profile.settings, mature()) }); return }
+    // Changed before anybody sees them, on the way in and on the way out.
+    for (const slug of BOTH) this.figures.costume(slug, on ? this.booth.costume?.[slug] ?? null : null)
+    if (on) { this.away = rack.mount(RESIDENT_DJS, ({ sound, profile, values }) => { this.sound = sound; this.wants = djsFor(profile.settings, mature()); for (const slug of BOTH) this.figures.glow(slug, values.glow) }); return }
     this.away!(); this.away = null
     this.residency.close(); this.show()
   }
@@ -56,20 +65,24 @@ export class ResidentDjs {
   update(eyes: Vector3 | undefined, deltaMs: number) {
     if (!this.away) return
     const { residency, booth } = this
-    if (booth.desk()) residency.book(this.wants)
-    for (const slug of ['serendipity', 'sabrina'] as const) { const { leg, size } = this.figures.build(slug), r = residency.residents[slug]; r.leg = leg; r.size = size }
+    if (booth.desk()) residency.book(this.wants.filter(slug => this.figures.ready(slug) || residency.residents[slug].place !== 'away'))
+    for (const slug of BOTH) { const { leg, size } = this.figures.build(slug), r = residency.residents[slug]; r.leg = leg; r.size = size }
     residency.update(this.sound, eyes ? this.local(eyes) : null, deltaMs / 1000)
     this.show(); this.work()
   }
   /** Where each of them is, for the figures and for anyone who asks. */
   private show() {
-    const { at, yaw } = this.booth, sin = Math.sin(yaw), cos = Math.cos(yaw), words: string[] = []
+    const { at, yaw } = this.booth, sin = Math.sin(yaw), cos = Math.cos(yaw), words: string[] = [], worn: string[] = []
+    // The near edge of the desk, for whatever hangs on whoever stands behind it.
+    const near = DESK.near - 0.005, edge = { x: at.x + near * sin, z: at.z + near * cos, nx: -sin, nz: -cos }
     for (const r of Object.values(this.residency.residents)) {
       if (!this.away) { this.figures.station(r.slug, null); continue }
       const { x, z, yaw: turn } = r.walker
-      this.figures.station(r.slug, r.place === 'away' ? 'away' : { x: at.x + x * cos + z * sin, y: at.y + height(x, z), z: at.z - x * sin + z * cos, yaw: yaw + turn, pose: r.pose, held: r.held, much: r.much, awake: AWAKE })
+      this.figures.station(r.slug, r.place === 'away' ? 'away' : { x: at.x + x * cos + z * sin, y: at.y + height(x, z), z: at.z - x * sin + z * cos, yaw: yaw + turn, pose: r.pose, held: r.held, much: r.much, awake: AWAKE, wall: z < near && Math.abs(x) < DESK.half + 0.2 ? edge : null })
+      if (r.place !== 'away') worn.push(r.slug + ':' + this.figures.dressedAs(r.slug))
       words.push(r.slug + ':' + (r.place === 'desk' && !r.working ? 'walking' : r.place === 'floor' && !r.walker.arrived ? 'walking' : r.place))
     }
+    const wears = worn.join(', '); if (this.away && wears !== this.wears) { this.wears = wears; this.canvas.dataset.djCostumes = wears }
     const said = words.join(' '); if (said !== this.said) { this.said = said; this.canvas.dataset.djs = said }
   }
   /** What is on the desk goes where their hands have put it. */
