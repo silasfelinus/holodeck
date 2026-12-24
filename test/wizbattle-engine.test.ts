@@ -140,7 +140,7 @@ test('whatever is piled up, there is never too much of it, and never too little 
     }
     // A line to a headset carries all of it, and nobody is short of explosions.
     assert.ok(bytes / seconds < 260_000, weapon + ' sends ' + Math.round(bytes / seconds / 1000) + ' kB a second')
-    assert.ok(worst <= LIMITS.booms + 1 && booms > seconds * 8 && hits > seconds * 4, `${booms} booms, ${hits} hits`)
+    assert.ok(worst <= LIMITS.booms && booms > seconds * 8 && hits > seconds * 4, `${booms} booms, ${worst} at once, ${hits} hits`)
   }
   // Where there is no room for more of them, what there is hits as hard as all of them would have.
   const { match, a } = duel(['family-tree', 'family-tree', 'family-tree']), full = duel(['family-tree', 'family-tree', 'family-tree'])

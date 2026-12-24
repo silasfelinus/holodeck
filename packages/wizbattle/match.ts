@@ -365,6 +365,7 @@ export class Match {
     state.tick++
     if (state.phase === 'count' && state.tick >= state.startsAt) { state.phase = 'live'; this.events.push({ type: 'go' }) }
     const live = state.phase === 'live'
+    this.booms = 0
     for (const f of state.fighters) {
       if (!f.here) continue
       const given = f.kind === 'bot' ? think(this, f, state.brains[f.id]!) : inputs.get(f.id) ?? still(f.yaw), all = Array.isArray(given) ? given as readonly Input[] : [given as Input]
@@ -374,8 +375,7 @@ export class Match {
       all.forEach((raw, i) => { if (i) shift(f, -1); this.act(f, cleanInput(raw, f.size), live) })
       this.mend(f)
     }
-    this.booms = 0
-    for (const b of state.late.splice(0, LIMITS.booms)) this.explode(b.at, b.size, b.damage, b.by, b.cause, b.not, b.load, b.puddle)
+    for (const b of state.late.splice(0, Math.max(0, LIMITS.booms - this.booms))) this.explode(b.at, b.size, b.damage, b.by, b.cause, b.not, b.load, b.puddle)
     this.catchUp()
     for (const shot of [...state.shots]) this.fly(shot)
     state.shots = state.shots.filter(s => s.until > state.tick)
@@ -950,7 +950,13 @@ export class Match {
     const { state, arena } = this, middle: Vec3 = [...at]
     if (this.guessing) return
     const { fire, chill, acid, slime } = load, of = fire ? 'fire' : chill ? 'chill' : acid ? 'acid' : slime ? 'slime' : undefined
-    if (++this.booms > LIMITS.booms && state.late.length < LIMITS.late) { state.late.push({ at: middle, size, damage, by, cause, not: [...not], load: { ...(fire ? { fire } : {}), ...(chill ? { chill } : {}), ...(acid ? { acid } : {}), ...(slime ? { slime } : {}) }, puddle }); return }
+    if (++this.booms > LIMITS.booms && state.late.length >= LIMITS.late) {
+      // Not even room to wait: the nearest of those that do goes off that much bigger.
+      const next = state.late.reduce((a, b) => length(minus(b.at, middle)) < length(minus(a.at, middle)) ? b : a)
+      next.size = Math.min(WIDEST, Math.cbrt(next.size ** 3 + size ** 3)); next.damage = Math.max(next.damage, damage)
+      return
+    }
+    if (this.booms > LIMITS.booms) { state.late.push({ at: middle, size, damage, by, cause, not: [...not], load: { ...(fire ? { fire } : {}), ...(chill ? { chill } : {}), ...(acid ? { acid } : {}), ...(slime ? { slime } : {}) }, puddle }); return }
     size = Math.min(WIDEST, size)
     this.events.push({ type: 'boom', at: middle, size, by, cause, ...(of ? { of } : {}) })
     for (const o of state.fighters) {
