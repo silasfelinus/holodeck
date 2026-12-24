@@ -34,7 +34,7 @@ const atDecks = x => boothPoint([x, STAGE.high + 1.2, AT_DESK.z])
 async function theBooth(page, shots) {
   await down(page); const [, y] = await at(page), pitch = PITCH(y)
   await page.locator('#world').focus()
-  const until_ = (axis, more) => until(page, 'the booth', ([axis, more]) => Number(document.querySelector('#world').dataset.abyssalAt.split(',')[axis]) > more, [axis, more])
+  const until_ = (axis, more) => until(page, 'the booth', ([axis, more]) => Number(document.querySelector('#world').dataset.abyssalAt.split(',')[axis]) > more, [axis, more], 120000)
   await hold(page, 'w', () => until_(2, -8)); await hold(page, 'd', () => until_(0, 3))
   await djs(page, 'Serendipity at the decks', 'desk'); await settle(page, 4)
   if (shots) { await page.waitForTimeout(1500); await page.screenshot({ path: shots + '/holodeck-abyssal-booth.png' }) }

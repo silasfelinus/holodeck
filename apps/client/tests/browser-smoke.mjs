@@ -352,7 +352,8 @@ try {
     env: { ...process.env, HOME: scratch },
     args: ['--enable-unsafe-swiftshader', '--use-angle=swiftshader', '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'],
   })
-  const context = await browser.newContext({ viewport: { width: 1280, height: 720 } })
+  // The bar takes less of a window than the page round it did: this one has a picture of the size that these checks have always walked, and aimed, in.
+  const context = await browser.newContext({ viewport: { width: 1280, height: 630 } })
   await tabletAway(context)
   // Use the same signed-out entry point a phone or desktop viewer sees.
   const guest = await context.newPage()
@@ -738,7 +739,7 @@ try {
   await press(page, { x: 32, y: 18, width: 130, height: 54 })
   await page.waitForFunction(() => document.querySelector('#world')?.dataset.galleryTabletPage === 'home', undefined, { timeout: 10000 })
   await tablet(page, false)
-  await page.setViewportSize({ width: 1280, height: 720 })
+  await page.setViewportSize({ width: 1280, height: 630 })
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(resolve)))))
   // A hundred screens from the desktop panel, then a few.
   // With the tablet away, clicking a screen opens the panel on that screen; it takes a program of its own and gives it back.
@@ -1055,7 +1056,7 @@ try {
   // It is never included in dist or installed on the production host.
   assert.ok(process.env.HOLODECK_IWER_BUNDLE, 'Missing test-only IWER bundle')
   const bundle = await readFile(process.env.HOLODECK_IWER_BUNDLE, 'utf8')
-  const xrContext = await browser.newContext({ viewport: { width: 1280, height: 720 } })
+  const xrContext = await browser.newContext({ viewport: { width: 1280, height: 630 } })
   await tabletAway(xrContext)
   await xrContext.route('**/*', route => {
     if ([origin, roomOrigin].includes(new URL(route.request().url()).origin)) return route.continue()
