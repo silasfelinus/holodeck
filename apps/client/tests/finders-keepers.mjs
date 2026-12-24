@@ -53,9 +53,10 @@ export async function huntTogether(page, friend, shots) {
   // Two pages draw on one processor: this one is kept small meanwhile.
   const size = friend.viewportSize()
   await friend.setViewportSize({ width: 900, height: 560 })
-  await goTo(friend, 'finders-keepers'); await says(friend, { huntPage: 'memo', huntLine: 'on', huntWith: '' })
+  await goTo(friend, 'finders-keepers'); await says(friend, { zone: 'finders-keepers', huntLine: 'on', huntWith: '' })
   // The first job, wherever this page was last: one needle, and no clock.
-  await press(friend, 'bureau'); await press(friend, 'site:haystack'); await press(friend, 'open:orientation'); await says(friend, { huntPage: 'memo', huntRoom: 'haystack', huntJob: 'orientation' })
+  await until(friend, 'a board', () => ['memo', 'bureau', 'report'].includes(document.querySelector('#world').dataset.huntPage)); if ((await told(friend)).huntPage !== 'bureau') await press(friend, 'bureau')
+  await press(friend, 'site:haystack'); await says(friend, { huntRoom: 'haystack' }); await press(friend, 'open:orientation'); await says(friend, { huntPage: 'memo', huntRoom: 'haystack', huntJob: 'orientation' })
   const hands = await handsOf(page)
   await press(friend, 'crew'); await press(friend, 'together'); await has(friend, 'apart')
   // The card hangs ahead of whoever is asked, a little under their eyes, until it is taken or has been there a while.
