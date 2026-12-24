@@ -305,6 +305,10 @@ button.media-browser__crumb { cursor: pointer; text-decoration: underline dotted
 .media-track__detail { font-size: .75rem; color: #bda985; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 22rem; }
 .media-track__resume { font-size: .7rem; color: #ff7ab6; text-transform: uppercase; letter-spacing: .06em; }
 /* While the browser is open (music keeps it open), the now-playing strip floats above it. */
+/* A stowed tablet's HUD normally sits above the world at z-index 3. While the
+   library is open, let its fixed now-playing controls participate in the page's stacking
+   context instead of trapping z-index 51 below the library at z-index 50. */
+.flat-tablet-hidden:has(.media-browser:not([hidden])) .work .side { z-index: auto; }
 .console:has(.media-browser:not([hidden])) .media-now { position: fixed; z-index: 51; left: 50%; bottom: calc(clamp(.5rem, 3vw, 2rem) + .9rem); transform: translateX(-50%); max-width: calc(100% - 1.5rem); box-shadow: 0 8px 26px #000b; }
 
 #build-stamp { opacity: 0.75; }
