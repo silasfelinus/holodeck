@@ -186,7 +186,11 @@ export class LibraryPage {
     tile.addEventListener('click', () => row.open())
     if (row.favorite || row.listed) return this.#favoriteCell(row, tile)
     if (!row.remove) return tile
-    const cell = node('div', 'media-recent')
+    return this.#removable(row, tile)
+  }
+
+  #removable(row: SurfaceRow, tile: HTMLButtonElement) {
+    const cell = node('div', 'media-recent' + (tile.matches('.media-track') ? ' media-favorite-track' : ''))
     const remove = node('button', 'media-recent__remove', '×')
     remove.type = 'button'
     remove.setAttribute('aria-label', row.removeLabel ?? 'Remove ' + row.label + ' from Recent')
@@ -205,7 +209,7 @@ export class LibraryPage {
     if (row.resume) button.append(node('span', 'media-track__resume', 'resume'))
     button.title = 'Play ' + row.label
     button.addEventListener('click', () => row.open())
-    return row.favorite ? this.#favoriteCell(row, button, true) : button
+    return row.favorite || row.queue ? this.#favoriteCell(row, button, true) : row.remove ? this.#removable(row, button) : button
   }
 
   #favoriteCell(row: SurfaceRow, open: HTMLButtonElement, track = false) {
@@ -213,6 +217,14 @@ export class LibraryPage {
     const cell = node('div', 'media-recent' + (track ? ' media-favorite-track' : ''))
     cell.append(open)
     if (listed) cell.append(this.#listedButton(row.label, listed))
+    if (track && row.queue) {
+      const queue = node('button', 'media-favorite media-queue', '+')
+      queue.type = 'button'
+      queue.title = 'Add ' + row.label + ' to the queue'
+      queue.setAttribute('aria-label', queue.title)
+      queue.addEventListener('click', () => row.queue?.())
+      cell.append(queue)
+    }
     if (!favorite) return cell
     const button = node('button', 'media-favorite', favorite.saved ? '★' : '☆')
     button.type = 'button'

@@ -15,6 +15,7 @@ import type { SkyFrame } from './skyModel'
 const RINGS = 24
 const SEGMENTS = 48
 const RADIUS = 900
+const VOICES = ['skyVoiceA', 'skyVoiceB', 'skyVoiceC'] as const
 
 /** u is longitude 0..1, v is latitude 0 (straight down) .. 1 (straight up): the mapping skyShader expects. */
 export function domeData(radius = RADIUS) {
@@ -50,6 +51,8 @@ export class SkyDome {
   private readonly tint = new Color3(0, 0, 0)
   private readonly pulse = new Color4(0, 0, 0, 0)
   private readonly tone = new Color4(0, 0, 0, 0)
+  private readonly song = new Color4(0, 0, 0, 0)
+  private readonly voices = [new Color3(), new Color3(), new Color3()] as const
   /** True once the shader has compiled and the first sky has been drawn into the texture. */
   ready = false
 
@@ -99,6 +102,8 @@ export class SkyDome {
     texture.setColor3('skyTint', this.tint)
     texture.setColor4('skyPulse', this.pulse)
     texture.setColor4('skyTone', this.tone)
+    texture.setColor4('skySong', this.song)
+    VOICES.forEach((name, i) => texture.setColor3(name, this.voices[i]!))
     for (const name of ['skyFlow', 'skyPresetA', 'skyPresetB', 'skyBlend', 'skyHue', 'skyMorph']) texture.setFloat(name, 0)
     texture.setFloat('skyVivid', 1)
     texture.setFloat('skyOctaves', now.octaves)
@@ -135,6 +140,10 @@ export class SkyDome {
       mix(from.frame.pulse[2], to.frame.pulse[2]), mix(from.frame.pulse[3], to.frame.pulse[3]))
     this.tone.set(mix(from.frame.tone[0], to.frame.tone[0]), mix(from.frame.tone[1], to.frame.tone[1]),
       mix(from.frame.tone[2], to.frame.tone[2]), mix(from.frame.tone[3], to.frame.tone[3]))
+    this.song.set(mix(from.frame.song[0], to.frame.song[0]), mix(from.frame.song[1], to.frame.song[1]),
+      mix(from.frame.song[2], to.frame.song[2]), mix(from.frame.song[3], to.frame.song[3]))
+    // Both skies of a cross-fade hear the same chord.
+    this.voices.forEach((voice, i) => voice.set(...to.frame.voices[i]!))
     texture.setFloat('skyPresetA', SKY_PRESETS.indexOf(from.preset))
     texture.setFloat('skyPresetB', SKY_PRESETS.indexOf(to.preset))
     texture.setFloat('skyBlend', blend)

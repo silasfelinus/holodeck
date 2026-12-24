@@ -12,6 +12,7 @@ import { captionLines } from './cinemaLayout'
 import { HUB, HUB_DESTINATIONS, HUB_GATE, HUB_WALK_IN, hubLayout, hubOrbit, portalAt } from './launchHubLayout'
 import { spaceLayout } from './spaceLayout'
 import { drawDoorway } from './spaceCouchScreens'
+import { paintWardGate } from './midwifeGate'
 import type { HubDestination, HubDestinationId, HubMaterial, HubPart, HubPortal } from './launchHubLayout'
 
 function partMesh(part: HubPart, scene: Scene) {
@@ -85,9 +86,18 @@ function cityGateTexture(scene: Scene, portal: HubPortal) {
   return texture
 }
 
+/** The ward's gate: swing doors that stand open, and the patient, who has seen you. */
+function wardGateTexture(scene: Scene, portal: HubPortal) {
+  const width = 768, height = Math.round(width * portal.membraneSize[1] / portal.membraneSize[0]), texture = new DynamicTexture('hub-gate-ward', { width, height }, scene, true)
+  paintWardGate(texture.getContext() as CanvasRenderingContext2D, width, height, Math.round((HUB_GATE.height - HUB.doorHeight) * width / portal.membraneSize[0]), portal.destination.detail)
+  texture.update(true)
+  return texture
+}
+
 /** The gallery gate's one picture: a night sky with an arc of lit screens, and the sign in its own band above the beam. */
 function gateTexture(scene: Scene, portal: HubPortal) {
   if (portal.destination.id === 'superfamous') return cityGateTexture(scene, portal)
+  if (portal.destination.id === 'alien-midwife') return wardGateTexture(scene, portal)
   const width = 768, height = Math.round(width * portal.membraneSize[1] / portal.membraneSize[0])
   const px = width / portal.membraneSize[0]
   const texture = new DynamicTexture('hub-gate', { width, height }, scene, true)
@@ -234,7 +244,7 @@ export class LaunchHub {
     for (const portal of layout.portals) {
       const d = portal.destination
       // Every doorway answers a click or a walk-in; rooms that are not built glow dimmer.
-      const open = d.mode === 'room' || d.mode === 'flat' || d.mode === 'gallery' || d.mode === 'portal' || d.mode === 'city'
+      const open = d.mode === 'room' || d.mode === 'flat' || d.mode === 'gallery' || d.mode === 'portal' || d.mode === 'city' || d.mode === 'ward'
       // A room that is part of this space has an open doorway: only its sign.
       if (HUB_WALK_IN.has(d.id)) { this.addSign(portal); continue }
       const membrane = MeshBuilder.CreatePlane('hub-portal-' + d.id, { width: portal.membraneSize[0], height: portal.membraneSize[1] }, scene)

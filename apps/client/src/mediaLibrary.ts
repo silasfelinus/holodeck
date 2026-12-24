@@ -4,6 +4,7 @@
 // bearers or playback grants.
 
 import { comicName, readComicName } from '../../../packages/media-catalog/gallery.ts'
+import type { Track } from './musicQueue.ts'
 import type { ComicMetadata } from '../../../packages/media-catalog/gallery.ts'
 
 export type MediaKind = 'image' | 'video' | 'audio'
@@ -11,6 +12,8 @@ export type DisplayTitle = { title: string; detail: string }
 export type RecentEntry = {
   libraryId: string; itemId: string; kind: 'image' | 'video' | 'audio' | 'comic'; name: string
   at: number; seconds: number; duration: number
+  /** What a track calls itself. */
+  song?: { title: string; artist?: string; album?: string }
 }
 
 const slug = /^[a-z][a-z0-9-]{0,63}$/
@@ -72,7 +75,8 @@ function valid(row: unknown): row is RecentEntry {
   const r = row as Record<string, unknown>
   return typeof r.libraryId === 'string' && slug.test(r.libraryId) && typeof r.itemId === 'string' && opaque.test(r.itemId) &&
     (r.kind === 'image' || r.kind === 'video' || r.kind === 'audio' || r.kind === 'comic') && typeof r.name === 'string' && r.name.length <= 300 &&
-    typeof r.at === 'number' && typeof r.seconds === 'number' && typeof r.duration === 'number'
+    typeof r.at === 'number' && typeof r.seconds === 'number' && typeof r.duration === 'number' &&
+    (r.song === undefined || (!!r.song && [(r.song as Record<string, unknown>).title, (r.song as Record<string, unknown>).artist ?? '', (r.song as Record<string, unknown>).album ?? ''].every(word => typeof word === 'string' && word.length <= 300)))
 }
 
 /** Device-local recent list. Scoped by account so a shared browser never mixes people. */
@@ -160,4 +164,9 @@ export function audioTitle(name: string, metadata?: { title?: string; artist?: s
   const stem = name.replace(/\.[a-z0-9]{2,5}$/i, '')
   const plain = stem.replace(/^\d{1,3}[\s._-]+(?=\S)/, '').replace(/[._]+/g, ' ').replace(/\s+/g, ' ').trim() || stem
   return { title: metadata?.title || plain, detail: [metadata?.artist, metadata?.album].filter(Boolean).join(' · ') }
+}
+
+/** A music file as it goes into the player's queue. */
+export function trackOf(library: string, id: string, name: string, metadata?: { title?: string; artist?: string; album?: string }): Track {
+  return { library, id, title: audioTitle(name, metadata).title, ...(metadata?.artist && { artist: metadata.artist }), ...(metadata?.album && { album: metadata.album }) }
 }

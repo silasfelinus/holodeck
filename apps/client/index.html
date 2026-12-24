@@ -112,6 +112,26 @@
         </details>
         <details id="flat-music" class="music-panel"><summary>Music</summary>
           <p id="music-status" class="hint" role="status">Join a private room to browse music</p>
+          <div class="music-now">
+            <img id="music-art" alt="" hidden />
+            <div>
+              <p id="music-title" class="music-title">Nothing playing</p>
+              <p id="music-detail" class="hint"></p>
+            </div>
+            <button id="music-heart" type="button" aria-label="Favorite" aria-pressed="false" hidden>☆</button>
+          </div>
+          <audio id="music-audio" preload="none"></audio><audio id="music-audio-2" preload="none"></audio>
+          <div class="music-line"><input id="music-seek" type="range" min="0" max="1000" value="0" aria-label="Place in the track" disabled /><span id="music-time" class="hint"></span></div>
+          <div class="music-controls">
+            <button id="music-previous" type="button" aria-label="Previous track" disabled>⏮</button>
+            <button id="music-play" type="button" disabled>Play</button>
+            <button id="music-next" type="button" aria-label="Next track" disabled>⏭</button>
+            <label><input id="music-shuffle" type="checkbox" /> Shuffle</label>
+            <label>Repeat <select id="music-repeat"><option value="off">Off</option><option value="track">Track</option><option value="queue">Queue</option></select></label>
+          </div>
+          <div class="music-line"><button id="music-mute" type="button" aria-pressed="false">Mute</button><input id="music-volume" type="range" min="0" max="1" step="0.01" value="0.5" aria-label="Music volume" /></div>
+          <div class="music-controls"><strong>Queue</strong><button id="music-clear" type="button" disabled>Clear</button></div>
+          <ul id="music-queue" aria-label="Music queue"></ul>
           <div class="music-search">
             <select id="music-library" aria-label="Music library" disabled><option value="">Library</option></select>
             <select id="music-grouping" aria-label="Browse music by" disabled><option value="folder">Folders</option><option value="artist">Artists</option><option value="album">Albums</option></select>
@@ -125,19 +145,14 @@
           </div>
           <ul id="music-results" aria-label="Music tracks"></ul>
           <button id="music-more" type="button" disabled>More tracks</button>
-          <p id="music-title" class="music-title">Nothing playing</p>
-          <audio id="music-audio" controls preload="none" aria-label="Personal music playback"></audio>
-          <div class="music-controls">
-            <button id="music-previous" type="button" aria-label="Previous track" disabled>⏮</button>
-            <button id="music-play" type="button" disabled>Play</button>
-            <button id="music-next" type="button" aria-label="Next track" disabled>⏭</button>
-            <label><input id="music-shuffle" type="checkbox" /> Shuffle</label>
-            <label>Repeat <select id="music-repeat"><option value="off">Off</option><option value="track">Track</option><option value="queue">Queue</option></select></label>
-          </div>
-          <div class="music-controls"><button id="music-preferences-load" type="button" disabled>Load account settings</button><button id="music-preferences-save" type="button" disabled>Save account settings</button></div>
-          <p id="music-preferences-status" class="hint" role="status">Settings are local until connected</p>
-          <div class="music-controls"><strong>Queue</strong><button id="music-clear" type="button" disabled>Clear</button></div>
-          <ul id="music-queue" aria-label="Music queue"></ul>
+          <details class="music-more"><summary>Sound</summary>
+            <div class="music-controls">
+              <label>Crossfade <select id="music-crossfade" aria-label="Seconds one track is laid over the next"></select></label>
+              <label><input id="music-even" type="checkbox" checked /> Even loudness</label>
+            </div>
+            <div class="music-controls"><button id="music-preferences-load" type="button" disabled>Load account settings</button><button id="music-preferences-save" type="button" disabled>Save account settings</button></div>
+            <p id="music-preferences-status" class="hint" role="status">Settings are local until connected</p>
+          </details>
           <div class="music-search">
             <select id="music-playlists" aria-label="Saved playlists" disabled><option value="">Saved playlists</option></select>
             <button id="music-playlist-load" type="button" disabled>Load queue</button>
@@ -302,6 +317,7 @@
       </aside>
       </div>
       <section id="media-browser-now" class="media-now" hidden aria-label="Now showing">
+        <img id="media-browser-now-art" class="media-now__art" alt="" hidden />
         <div class="media-now__text"><strong id="media-browser-now-title"></strong><span id="media-browser-now-detail"></span></div>
         <input id="media-browser-scrub" class="media-now__scrub" type="range" min="0" max="1000" value="0" aria-label="Playback position" hidden />
         <button id="media-browser-prev" type="button">◀ Prev</button>

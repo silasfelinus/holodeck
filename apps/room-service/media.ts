@@ -100,8 +100,20 @@ export async function handleMediaRequest(catalog: PrivateMediaCatalog, req: Inco
     }
     const photo = /^\/media\/libraries\/([a-z][a-z0-9-]{0,63})\/items\/([0-9a-f]{64})\/(thumbnail|card)$/.exec(url.pathname)
     if (photo && !url.search) {
-      if (!previews) { json(res, 404, { error: 'not-found' }); return }
-      const data = await previews.get(catalog, bearer, photo[1]!, await catalog.pictureOf(bearer, photo[1]!, photo[2]!), photo[3] as 'thumbnail' | 'card')
+      const picture = await catalog.pictureOf(bearer, photo[1]!, photo[2]!)
+      if (!previews) {
+        // Without a picture converter a track still has its cover, as it is, when it is small enough to send.
+        if (picture === photo[2]) { json(res, 404, { error: 'not-found' }); return }
+        const cover = await catalog.readRange(bearer, photo[1]!, picture)
+        if (res.destroyed) return
+        if (cover.partial || cover.data.length !== cover.size || !cover.mime.startsWith('image/')) { json(res, 404, { error: 'not-found' }); return }
+        res.writeHead(200, { 'Content-Type': cover.mime, 'Content-Length': String(cover.data.length),
+          'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff',
+          'Content-Security-Policy': "default-src 'none'; sandbox" })
+        res.end(cover.data)
+        return
+      }
+      const data = await previews.get(catalog, bearer, photo[1]!, picture, photo[3] as 'thumbnail' | 'card')
       if (res.destroyed) return
       res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Content-Length': String(data.length),
         'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff',

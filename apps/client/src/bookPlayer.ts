@@ -9,7 +9,7 @@ import type { BookChapter, BookMetadata, BookPlace } from '../../../packages/med
 export type { BookPlace }
 /** The part of SharedMediaPanel a book is played through. */
 export type BookPanel = {
-  openFromBrowser(library: string, kind: 'audio', item: string, siblings: string[], resumeAt: number, title: string, comic: boolean, book: boolean): Promise<boolean>
+  openFromBrowser(library: string, kind: 'audio', item: string, siblings: string[], resumeAt: number, title: string): Promise<boolean>
   closePrivate(): void
   privateNow(): { kind: string; library: string; item: string; running: boolean } | undefined
   privatePosition(): { seconds: number; duration: number }
@@ -108,7 +108,7 @@ export class BookPlayer {
     const epoch = ++this.#epoch
     open.part = part; open.seconds = seconds; open.length = open.parts[part]!.length ?? 0; open.moving = true
     const id = open.parts[part]!.id
-    const opened = await this.#host.panel.openFromBrowser(open.library, 'audio', id, [id], seconds, open.about.title, false, true)
+    const opened = await this.#host.panel.openFromBrowser(open.library, 'audio', id, [id], seconds, open.about.title)
     if (epoch !== this.#epoch || this.#open !== open) return false
     open.moving = false
     if (!opened) { this.#open = undefined; return false }

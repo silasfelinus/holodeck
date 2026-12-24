@@ -39,11 +39,9 @@ export class SharedMediaPanel {
   private converted?: { duration: number; streamUrl: (t: number) => string }
   private streamOffset = 0
   private convertTried = false
-  // Private audio (music, spoken stories) plays through the same media element
-  // as private video, with a track queue over the folder it was opened from.
+  // An audiobook plays through the same media element as private video. Music has
+  // its own player (musicPlayer.ts).
   private privateAudio = false
-  private trackItems: string[] = []
-  private trackIndex = 0
   private lastProgress = 0
   private audioEndListener?: () => boolean
   private progressListener?: (library: string, item: string, seconds: number, duration: number, state: 'playing' | 'paused' | 'stopped') => void
@@ -147,7 +145,6 @@ export class SharedMediaPanel {
   private spatialEpoch = 0
   private listener: Pose | null = null
   private speaker: Vec3 | null = null
-  private jukebox: Vec3 | null = null
   private lastSpatialSample = -Infinity
   private attenuation = 1
   private pan = 0
@@ -297,7 +294,6 @@ export class SharedMediaPanel {
     this.video.addEventListener('ended', () => {
       if (this.isHost() && this.state?.playing) this.control('pause')
       if (this.privateAudio && this.audioEndListener?.()) return
-      if (this.privateAudio && this.trackIndex < this.trackItems.length - 1) { void this.stepTrack(1); return }
       if (this.privateKind === 'video' && !this.privateAudio) this.progressListener?.(this.privateLibrary, this.privateItem, this.mediaDuration(), this.mediaDuration(), 'stopped')
       this.message('End of media')
     })
@@ -485,11 +481,9 @@ export class SharedMediaPanel {
       if (!control.disabled) control.click()
     }
   }
-  /** Private music comes from the jukebox when the room has one; everything else from the screen. */
-  updateSpatial(listener: Pose | null, spawn: Pose | null, jukebox: Vec3 | null = null) {
+  updateSpatial(listener: Pose | null, spawn: Pose | null) {
     this.listener = listener
-    this.jukebox = jukebox
-    this.speaker = this.privateAudio && jukebox ? jukebox : spawn ? roomSpeakerPosition(spawn) : null
+    this.speaker = spawn ? roomSpeakerPosition(spawn) : null
   }
   private async toggleSpatial(resume = false) {
     const epoch = ++this.spatialEpoch
@@ -519,7 +513,7 @@ export class SharedMediaPanel {
     } else if (Math.abs(this.video.volume - result.gain) > 0.001) this.video.volume = result.gain
     const spatialMessage = this.spatialGraph.pending ? 'Starting spatial audio…' :
       this.spatialGraph.attached && !this.spatialGraph.running ? 'Audio suspended · Enable playback to resume' :
-      this.spatial.checked ? (this.privateAudio && this.jukebox ? 'Playing from the jukebox' : 'Spatial speaker · near room entrance') :
+      this.spatial.checked ? 'Spatial speaker · near room entrance' :
       !this.spatialGraph.supported ? 'Spatial audio unavailable · stereo mix' : 'Stereo room mix'
     if (this.spatialStatus.textContent !== spatialMessage) this.spatialStatus.textContent = spatialMessage
     const message = this.ducked ? 'Voice active · room audio reduced' : 'Local room volume only'
@@ -559,7 +553,7 @@ export class SharedMediaPanel {
     window.clearTimeout(this.slideTimer)
     if (this.privateKind === 'video' && this.mediaTime() > 0) this.progressListener?.(this.privateLibrary, this.privateItem, this.mediaTime(), this.mediaDuration(), 'stopped')
     this.converted = undefined; this.streamOffset = 0; this.convertTried = false
-    this.privateAudio = false; this.trackItems = []; this.trackIndex = 0
+    this.privateAudio = false
     if (this.slideComic) {
       this.comicPages.leave(); this.comicAfter = undefined
       if (this.comicPhoto) { URL.revokeObjectURL(this.comicPhoto.url); this.comicPhoto = undefined }
@@ -789,23 +783,20 @@ export class SharedMediaPanel {
   /** True when the library browser may start private viewing. */
   /** The existing spatial graph's analyser, when that graph is attached (sky pulse, t-105). */
   roomAnalyser() { return this.spatialGraph.analyser() }
+  /** A film, an audiobook or the room's own film with its sound on: the listener's music makes way for it. */
+  get sounding() { return this.privateKind === 'video' || (!!this.state && this.accepted && this.state.kind !== 'image' && !this.video.muted) }
   canBrowse() { return !!this.auth && !!this.self && !this.state && !this.pending }
   /** Bearer-scoped catalog access for the Holodeck Media browser; never persisted. */
   catalogAccess(): { origin: string; bearer: string } | undefined { return this.auth && this.self ? { ...this.auth } : undefined }
   /** Open a library item privately from the Holodeck Media browser, on the in-room screen. */
-  async openFromBrowser(library: string, kind: 'image' | 'video' | 'audio', item: string, siblings: string[], resumeAt = 0, title = '', comic = false, book = false) {
+  async openFromBrowser(library: string, kind: 'image' | 'video' | 'audio', item: string, siblings: string[], resumeAt = 0, title = '', comic = false) {
     if (!this.canBrowse()) return false
     if (this.privateKind) this.clearMedia()
     this.slideComic = comic && kind === 'image'
     this.stereoTitle = kind === 'video' ? title.slice(0, 300) : ''
     this.resumeAt = kind !== 'image' && Number.isFinite(resumeAt) && resumeAt > 0 ? resumeAt : 0
     const audio = kind === 'audio'
-    if (audio) {
-      this.trackItems = [...new Set(siblings.filter(value => opaque.test(value)))].slice(0, 2000)
-      this.trackIndex = Math.max(0, this.trackItems.indexOf(item))
-      if (!this.trackItems.includes(item)) this.trackItems = [item]
-    }
-    const opened = await this.openPrivateWith(library, audio ? 'video' : kind, item, siblings, audio, book)
+    const opened = await this.openPrivateWith(library, audio ? 'video' : kind, item, siblings, audio)
     if (opened) {
       // Audio has no picture, so the in-room screen stays off.
       this.cinema.checked = !audio
@@ -891,7 +882,7 @@ export class SharedMediaPanel {
   privateNow(): { kind: 'image' | 'video' | 'audio'; library: string; item: string; index: number; count: number; running: boolean; seconds: number; comic?: boolean } | undefined {
     if (!this.privateKind || !this.privateLibrary) return
     if (this.privateAudio) return { kind: 'audio', library: this.privateLibrary, item: this.privateItem,
-      index: this.trackIndex, count: Math.max(1, this.trackItems.length), running: !this.video.paused, seconds: 0 }
+      index: 0, count: 1, running: !this.video.paused, seconds: 0 }
     return { kind: this.privateKind, library: this.privateLibrary, comic: this.slideComic,
       item: this.privateKind === 'image' ? (this.slideItems[this.slideIndex] ?? this.privateItem) : this.privateItem,
       index: this.slideIndex, count: Math.max(1, this.slideItems.length), running: this.privateKind === 'image' ? this.slideRunning : !this.video.paused, seconds: this.slideSeconds }
@@ -905,17 +896,7 @@ export class SharedMediaPanel {
         Number.isFinite(position) && Number.isFinite(duration) && duration > 0)
       this.control('seek', Math.max(0, Math.min(duration, position)))
   }
-  /** Previous or next track of a private audio queue. */
-  async stepTrack(direction: -1 | 1) {
-    if (!this.privateAudio || this.pending) return false
-    const index = this.trackIndex + direction
-    const items = this.trackItems, library = this.privateLibrary
-    if (index < 0 || index >= items.length) return false
-    const opened = await this.openFromBrowser(library, 'audio', items[index]!, items)
-    if (opened) this.activate('play')
-    return opened
-  }
-  private async openPrivateWith(library: string, kind: 'image' | 'video', item: string, siblings: string[], audio = false, book = false) {
+  private async openPrivateWith(library: string, kind: 'image' | 'video', item: string, siblings: string[], audio = false) {
     const auth = this.auth
     if (!auth || !this.self || this.state || this.pending || !this.maturity.allows(library) || !slug.test(library) || !opaque.test(item)) return false
     if (kind === 'image') {
@@ -959,8 +940,6 @@ export class SharedMediaPanel {
         if (!audio) { void this.subtitles.load(library, item); this.startStereo(library + ':' + item, httpRangeReader(grant.url, { credentials: 'include' })) }
       }
       this.controls(); this.scheduleRenew(epoch, playback, grant.expiresAt)
-      // Music sounds from the jukebox; a book is read to the listener, wherever they walk. If the browser will not start the audio graph it stays plain stereo.
-      if (audio && !book && this.jukebox && this.spatialGraph.supported && !this.spatial.checked) { this.spatial.checked = true; void this.toggleSpatial() }
       this.message(this.slideComic ? 'Comic · only you see it' : 'Private viewing · no room invitation or autoplay')
       return true
     } catch { if (epoch === this.epoch) this.mediaFailure('Private viewing unavailable'); return false }
