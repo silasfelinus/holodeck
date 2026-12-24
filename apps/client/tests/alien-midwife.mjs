@@ -20,6 +20,12 @@ async function face(page) {
 
 export async function workAShift(page, shots) {
   const picture = async name => { if (shots) await page.screenshot({ path: shots + '/holodeck-alien-midwife-' + name + '.png' }); console.log('PICTURE ' + name + ' ' + (await page.locator('#world').screenshot({ type: 'jpeg', quality: 40 })).toString('base64')) }
+  try {
+    const { build } = await import('vite'), out = [await build({ configFile: false, logLevel: 'error', build: { write: false, lib: { entry: new URL('./tmp-painter.ts', import.meta.url).pathname, formats: ['iife'], name: 'p' } } })].flat()[0].output[0]
+    const plain = await page.context().newPage(); await plain.setViewportSize({ width: 800, height: 450 }); await plain.setContent('<canvas style="position:fixed;inset:0;width:800px;height:450px"></canvas>'); await plain.addScriptTag({ content: out.code })
+    for (const t of [3, 60, 97]) { console.log('PLAIN ' + t + ' ' + await plain.evaluate(t => window.shiftTo(t), t)); console.log('PICTURE plain' + t + ' ' + (await plain.screenshot({ type: 'jpeg', quality: 40 })).toString('base64')) }
+    await plain.close()
+  } catch (error) { console.log('PLAIN FAILED ' + error) }
   await page.locator('#midwife-enter').click(); await becomes(page, 'hello'); await page.waitForTimeout(600); await picture('hello')
   const wave = await face(page); await page.mouse.move(wave.x, wave.y, { steps: 3 }); await page.waitForTimeout(300); const now = await next(page); await page.mouse.click(now.x, now.y, { delay: 120 })
   await becomes(page, 'open')
