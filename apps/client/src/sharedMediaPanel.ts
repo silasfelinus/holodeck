@@ -894,6 +894,8 @@ export class SharedMediaPanel {
     if (this.privateKind) return this.privateAudio || this.slideComic ? null : this.privateLibrary + ':' + (this.privateKind === 'image' ? this.slideItems[0] ?? this.privateItem : this.privateItem)
     return this.state && this.accepted && this.state.kind !== 'audio' ? 'room:' + (this.state.kind === 'video' ? this.state.item.itemId : 'image') : null
   }
+  /** Stable selection for the cinema, independent of decoding/buffering a frame. */
+  get cinemaShowing(): string | null { return this.cinema.checked ? this.showing : null }
   /** Current private viewing, for the browser's now-playing strip. */
   privateNow(): { kind: 'image' | 'video' | 'audio'; library: string; item: string; index: number; count: number; running: boolean; seconds: number; comic?: boolean } | undefined {
     if (!this.privateKind || !this.privateLibrary) return

@@ -40,6 +40,14 @@ export async function filmOnTheScreen(page, shots) {
   // Slow pictures here take longer than the film does.
   const goesRound = on => page.locator('#shared-media-video').evaluate((video, on) => { video.loop = on }, on)
   await goesRound(true); await down(page)
+  await shows(page, { world: 'abyssal', on: false, up: false })
+  // A temporary gap in decoded frames (as when the looping film seeks) is not
+  // a new selection. Exercise that gap after arriving with the same film.
+  const video = page.locator('#shared-media-video')
+  await video.evaluate(el => Object.defineProperty(el, 'readyState', { configurable: true, get: () => 1 }))
+  try { await settle(page, 6) } finally { await video.evaluate(el => { delete el.readyState }) }
+  await settle(page, 6)
+  assert.equal(await page.locator('#theatre-panel input[type=checkbox]').isChecked(), false, 'buffering an existing film does not open the screen')
   assert.equal((await look(page)).up, false, 'a film that was on already opens no screen')
   await turn(page); await shows(page, { up: true, showing: 'film', screens: 1 })
   await until(page, 'the film’s light', () => JSON.parse(document.querySelector('#world').dataset.theatre).tone.some(v => v > 0.1))

@@ -77,5 +77,11 @@ export class AbyssSound {
     const out = this.from(on, at, into); let t = start
     for (let i = 0; i < 3; i++) { const p = 90 + Math.random() * 130, to = p * (0.6 + Math.random() * 1.1), long = 1.8 + Math.random() * 2.2; this.tone(out, p, to, t, long, 0.3 * loud, 0.5); this.tone(out, p * 2.01, to * 2.01, t, long, 0.09 * loud, 0.6); t += long * 0.75 + Math.random() * 0.8 }
   }
+  /** The Leviathan, once as it comes and once as it goes: two long notes of the song's own, so low that they lie under it. */
+  leviathan(at: Vec3, going: boolean, note: number | null) {
+    const on = this.ready; if (!on) return
+    const out = this.from(on, at), p = NOTE(note ?? 9, 1)
+    for (const [k, loud] of [[1, 0.2], [2, 0.13], [3, 0.045], [4.02, 0.02]] as const) { this.tone(out, p * k * (going ? 1 : 0.75), p * k, 0, 5, loud, 1.1); this.tone(out, p * k * 1.5, p * k * (going ? 0.75 : 1.5), 4.2, 5.5, loud * 0.8, 1.3) }
+  }
   dispose() { void this.context?.close().catch(() => {}); this.context = this.master = this.sea = null }
 }
