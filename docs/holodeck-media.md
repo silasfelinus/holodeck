@@ -605,9 +605,11 @@ every library. The tool refuses otherwise.
   it, turned toward the entrance. It opens things exactly as the browser does,
   so who may see what is unchanged.
 - Every joined room also has a **jukebox**, to the left of the entrance.
-  Its display shows the track playing and has previous, play/pause, next and
-  stop; **Browse music** opens your music library on the poster wall. The music
-  goes with you, in stereo, wherever you walk ([music-player.md](music-player.md)).
+  It has the cover, the track and its time, every playback button, the volume, and
+  shelves of its own for albums, playlists, artists, favorites and the queue;
+  **Library** opens the rest on the poster wall. Point at it, click it or touch it
+  ([world-player.md](world-player.md)). The music goes with you, in stereo, wherever
+  you walk ([music-player.md](music-player.md)).
 - **Shuffle play** starts a random item from the whole Music index, not the
   folder or search on screen. Press it again to pick a different item when
   there is one. It is on the page, with **Auto-next** (on by default). The

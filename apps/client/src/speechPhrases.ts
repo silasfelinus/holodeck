@@ -112,10 +112,10 @@ const TAGGED = /\[[^\]]*\]|\([^)]*\)|\*[^*]*\*|♪+/g
 const PHANTOMS = new Set(['you', 'thanks for watching', 'thank you for watching', 'please subscribe', 'subtitles by the amara.org community'])
 
 /** Whisper tags silence and music and, on near silence, invents stock lines; those are dropped. */
-export function cleanWords(text: unknown, speechMs = Infinity): string {
+export function cleanWords(text: unknown, speechMs = Infinity, most = 600): string {
   if (typeof text !== 'string') return ''
   const words = text.replace(TAGGED, ' ').replace(/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/gu, ' ').replace(/\s+/g, ' ').trim()
   if (/^[\s.,!?…-]*$/.test(words)) return ''
   if (PHANTOMS.has(words.toLowerCase().replace(/[.,!?…]+$/g, '').trim()) && speechMs < 1500) return ''
-  return words.slice(0, 600)
+  return words.slice(0, most)
 }

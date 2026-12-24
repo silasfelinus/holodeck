@@ -3,7 +3,8 @@
 One listener for every world. It turns whatever is playing into plain signals, and a
 registry of effects says, in data, what follows them. The skies, room light, glowing trim
 and floor ripples of [dynamic skies](dynamic-sky.md) run on it. A new world adds effects;
-nothing in a world listens to the music by itself, and there is no second analyser.
+nothing in a world listens to the music by itself, and there is no second analyser. The first of the
+music worlds on it is the [Abyssal Symphony](abyssal-symphony.md).
 
 | Part | Where |
 | --- | --- |

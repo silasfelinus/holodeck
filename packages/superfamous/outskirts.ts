@@ -11,9 +11,9 @@
 import { Builder, mix } from './plan.ts'
 import type { Lamp, Look, Panel, Part, Solid, Vec3 } from './plan.ts'
 
-export type OutskirtId = 'farm' | 'wood' | 'pond'
+export type OutskirtId = 'farm' | 'wood' | 'pond' | 'sluice'
 /** What a board says, by its cell on the outskirts' own sheet. */
-export type OutskirtSign = Panel & { says: 'farm' | 'wood' | 'farm-notice' | 'wood-notice' | 'hay' | 'spores' | 'pond' | 'pond-notice' | 'pond-rules' }
+export type OutskirtSign = Panel & { says: 'farm' | 'wood' | 'farm-notice' | 'wood-notice' | 'hay' | 'spores' | 'pond' | 'pond-notice' | 'pond-rules' | 'sluice' | 'sluice-notice' }
 /** Room kept for a way in to a hunt. Every panel is bare wall that nothing else uses; `mouth` is what will open. */
 export type Entrance = {
   hunt: 'haystack-incident' | 'fairy-difficult' | 'what-the-duck'

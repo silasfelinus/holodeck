@@ -26,6 +26,7 @@ import { AvatarAccountClient } from './avatarAccountClient'
 import { AvatarDraft } from './avatarDraft'
 import { CompanionRoster } from './companionRoster'
 import { CompanionChatClient } from './companionChatClient'
+import { MessagesClient } from './messagesClient'
 
 export type ManifestationChoice = { id: string; revision: number; styleKit: { id: string; revision: number } }
 import type { SprintTransport } from '../../../packages/cube-world/sprintReceipt'
@@ -79,6 +80,8 @@ export class RoomConnection {
   readonly avatarDraft = new AvatarDraft(this.avatarAccount)
   /** Talking with the sisters, one turn at a time, over the same private transport. */
   readonly companionChat = new CompanionChatClient(() => this.accountScope())
+  /** An administrator's own conversations and voice notes, over the same private transport. */
+  readonly messages = new MessagesClient(() => this.accountScope())
   /** Virtual PC desktop: whether it is available, hostable and shared in this room (null when the room is gone). */
   onDesktopShare: (notice: DesktopShareNotice | null) => void = () => {}
   /**
@@ -539,6 +542,7 @@ export class RoomConnection {
     this.avatarAccount.invalidate()
     this.companions.invalidate()
     this.companionChat.invalidate()
+    this.messages.signedOut()
     this.finishChat('Chat disconnected')
     this.chat(null)
     this.onCompany(null)
@@ -570,6 +574,7 @@ export class RoomConnection {
     this.avatarAccount.invalidate()
     this.companions.invalidate()
     this.companionChat.invalidate()
+    this.messages.invalidate()
     this.finishChat('Chat interrupted; not retried')
     this.chat(null)
     this.onCompany(null)

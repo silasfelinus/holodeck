@@ -76,6 +76,7 @@ export async function askAFriendOver(host, browser, origin, roomOrigin, shots) {
   // Gone home, and back by the code alone, as somebody who was only told it types it.
   await friend.locator('#leave-room').evaluate(button => button.click())
   await here(host, ['Robin'])
+  await show(friend, '#account-panel')
   await friend.locator('#join-other > summary').click()
   await friend.locator('#invite-code-text').fill(link.split('invite=')[1].toLowerCase().replace('-', ' ')); await friend.keyboard.press('Enter')
   await until(friend, 'the card again', () => document.querySelector('#guest-door').open && document.querySelector('#guest-door-title').textContent === 'Robin invited you')
