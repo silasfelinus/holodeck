@@ -2144,7 +2144,7 @@ export async function start(onFirstFrame: () => void) {
         const head = xr.baseExperience.camera, hands: CityHand[] = []
         // Just sent home, before the zone is worked out again: the city would hold them at its edge.
         if (spaceZone([head.position.x, head.position.y, head.position.z]) !== 'superfamous') return
-        const buttons = { a: false, deck: false, big: false, tablet: tablet.hand() }
+        const buttons = { a: false, deck: false, big: false, tablet: tablet.hand() }, tips = playerHands.fingertips()
         let leftX: boolean | null = null
         for (const controller of xr.input.controllers) {
           const side = controller.inputSource.handedness, pad = padOf(controller.inputSource)
@@ -2154,7 +2154,7 @@ export async function start(onFirstFrame: () => void) {
           const holds = tablet.holding(controller), aims = !!gameHands[side] || !!city.aimsAt(cityRay) || !!huntAim(cityRay)
           // What a grip took hold of it keeps, whatever comes in front of that hand since: opening the tablet lets nobody fall.
           const squeeze = cityGrips[side].step(pad?.buttons[1]?.pressed === true, holds || tablet.within(controller), aims)
-          hands.push({ side, at: (controller.grip ?? controller.pointer).absolutePosition, point: cityRay.direction.clone(), trigger: tablet.yours(side).trigger, squeeze, busy: holds || aims || !!tablet.owns(cityRay) })
+          hands.push({ side, at: (controller.grip ?? controller.pointer).absolutePosition, point: cityRay.direction.clone(), trigger: tablet.yours(side).trigger, squeeze, busy: holds || aims || !!tablet.owns(cityRay), up: controller.pointer.getDirection(Vector3.UpReadOnly), tip: tips.find(tip => tip.side === side)?.at ?? null })
           if (side === 'right') buttons.a = tablet.yours(side).face
           else leftX = pad?.buttons[4] ? tablet.yours(side).face : null
         }
@@ -2546,6 +2546,7 @@ export async function start(onFirstFrame: () => void) {
           }
           bandRoom.touch(tips, trackedHands.fingers)
         }
+        playerHands.away = zone === 'superfamous' && city.ownHands
         playerHands.update(session, xr, inStage, handsHost)
         if (tracking !== manager.baseReferenceSpace) {
           tracking?.removeEventListener?.('reset', bandRecentred); tracking?.removeEventListener?.('reset', huntRecentred)
