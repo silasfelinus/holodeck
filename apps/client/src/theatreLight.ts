@@ -37,7 +37,7 @@ float houseLights(vec3 p, vec3 from) { if (showAcross.w < 0.004) return 1.0; ret
 vec3 fromShow(vec3 p, vec3 n) {
   if (show.w < 0.004) return vec3(0.0);
   vec3 to = show.xyz - p; float far2 = dot(to, to), far = sqrt(far2) + 0.01;
-  return showTone.rgb * show.w * max(0.0, -dot(to, showFace) / far) * (0.35 + 0.65 * max(0.0, dot(n, to) / far)) * showTone.w / (far2 + showTone.w) * 1.9;
+  return showTone.rgb * show.w * max(0.0, -dot(to, showFace) / far) * (0.35 + 0.65 * max(0.0, dot(n, to) / far)) * showTone.w / (far2 + showTone.w) * 3.0;
 }
 /** Thins out something solid without blending it: false where this pixel of it stays. */
 bool goneForShow(vec3 p, vec3 from, vec2 pixel) { return clearOfShow(p, from) <= fract(52.9829189 * fract(dot(pixel, vec2(0.06711056, 0.00583715)))); }
