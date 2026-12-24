@@ -1,5 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { comicOrder, readComicName } from '../packages/media-catalog/gallery.ts'
 import { comicTitle, RecentMedia, resumePage } from '../apps/client/src/mediaLibrary.ts'
 import { COMIC, FOOT, FOOT_BUTTONS, GRAB, carriedPose, comicHold, comicPose, foldFor, footAction, goesOver, pageMetres, pagePixels, pageSide, PageStick, rolled, rollRadius, TURN, turnFold } from '../apps/client/src/comicLayout.ts'
 
@@ -105,4 +106,13 @@ test('a page turned without a hand on it goes over by itself, in a moment', () =
   assert.equal(turnFold(width, 9), folds[40]); assert.equal(turnFold(width, -1), width)
   assert.ok(folds[10] > width * .85, 'it is picked up slowly')
   assert.ok(TURN.seconds >= .4 && TURN.seconds <= .8, 'long enough to see, short enough to read on')
+})
+
+test('a file name says which series and which issue it is', () => {
+  const says = (name: string) => { const { series } = readComicName(name); return [series, comicOrder({ name })] }
+  assert.deepEqual(says('Kind Tales (2020) Issue 003 (digital).cbz'), ['Kind Tales', 3])
+  assert.deepEqual(says('Kind.Tales.v2.012.cbr'), ['Kind Tales', 12])
+  assert.deepEqual(says('Kind Tales Vol. 4.cbz'), ['Kind Tales', 4])
+  assert.deepEqual(says('Robot Days.cbz'), ['Robot Days', undefined])
+  assert.equal(comicOrder({ name: 'x 9.cbz', comic: { series: 'X', order: .5 } }), .5, 'Kapowarr knows better')
 })
