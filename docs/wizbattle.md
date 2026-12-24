@@ -177,7 +177,8 @@ One account on two devices is two contestants.
 
 The room service runs the match (`apps/room-service/wiz-hall.ts`) and is the only
 one that says where anybody is, who was hit and what is offered. Its socket is
-`/wizbattle/live`: the first message signs in, with the room, and access to that
+`/wizbattle/live`, on the line every such game shares (`live-games.ts` there,
+`liveLink.ts` and `gameInvite.ts` on the page): the first message signs in, with the room, and access to that
 room is checked again with every heartbeat. A page sends its buttons sixty times
 a second (`packages/wizbattle/wire.ts`); each step counts once, in its turn, and
 nobody gets more steps than there were. Thirty times a second it is sent what has

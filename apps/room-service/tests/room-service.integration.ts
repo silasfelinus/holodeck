@@ -14,6 +14,10 @@ import { createRoomService } from '../service.ts'
 import { SteamShelf } from '../steam.ts'
 import { VaultShelf } from '../vault.ts'
 import { RULES } from '../../../packages/wizbattle/wire.ts'
+import { HUNT_RULES } from '../../../packages/finders-keepers/wire.ts'
+import { jobOf } from '../../../packages/finders-keepers/records.ts'
+import { populate } from '../../../packages/finders-keepers/place.ts'
+import { playSpace } from '../../../packages/finders-keepers/space.ts'
 import type { SteamFiles, SteamHost } from '../steam.ts'
 import { buildNexusPortLayouts } from '../../../packages/scene-protocol/nexus-port.ts'
 
@@ -1699,14 +1703,16 @@ test('a Kind Robots game has one private seat per signed-in account, by single-u
   } finally { active.add(1); await service.close(); await rm(root, { recursive: true, force: true }) }
 })
 
+/** A page's own line to a game people play together. */
+const lineTo = (run: { base: string }, path: string, rules: string) => async (actor: number, more: Record<string, unknown> = {}, from = origin) => {
+  const ws = new WebSocket(run.base.replace('http:', 'ws:') + path, { origin: from }), heard: any[] = [], closed = new Promise<number>(resolve => ws.on('close', resolve))
+  ws.on('message', raw => heard.push(JSON.parse(raw.toString()))); ws.on('error', () => {})
+  ws.on('open', () => ws.send(JSON.stringify({ type: 'enter', rules, room: ROOM, key: 'page-of-account-' + actor, bearer: identity(actor), ...more })))
+  return { ws, heard, closed, say: (value: unknown) => ws.send(JSON.stringify(value)), last: (type: string) => heard.filter(m => m.type === type).at(-1) }
+}
 test('WizBattle among people: signed in and in the room, told about in it, and out when access ends (wizbattle/t-008)', async () => {
   const root = await mkdtemp(join(tmpdir(), 'holodeck-wizbattle-')), run = await launch(root, undefined, undefined, undefined, undefined, 100)
-  const enter = async (actor: number, more: Record<string, unknown> = {}, from = origin) => {
-    const ws = new WebSocket(run.base.replace('http:', 'ws:') + '/wizbattle/live', { origin: from }), heard: any[] = [], closed = new Promise<number>(resolve => ws.on('close', resolve))
-    ws.on('message', raw => heard.push(JSON.parse(raw.toString()))); ws.on('error', () => {})
-    ws.on('open', () => ws.send(JSON.stringify({ type: 'enter', rules: RULES, room: ROOM, key: 'page-of-account-' + actor, bearer: identity(actor), ...more })))
-    return { ws, heard, closed, say: (value: unknown) => ws.send(JSON.stringify(value)), last: (type: string) => heard.filter(m => m.type === type).at(-1) }
-  }
+  const enter = lineTo(run, '/wizbattle/live', RULES)
   try {
     assert.equal((await run.post('/rooms', 1, draft())).status, 201)
     const watcher = await run.connect(await run.ticket(3))
@@ -1737,5 +1743,40 @@ test('WizBattle among people: signed in and in the room, told about in it, and o
     await until(() => two.last('table').table.people.length === 1 && two.last('table').table.host === two.last('table').table.you, 'the other runs it now')
     two.say({ type: 'win' })
     assert.equal(await two.closed, 1008)
+  } finally { active.add(1); await run.service.close(); await rm(root, { recursive: true, force: true }) }
+})
+test('Finders Keepers for two: one hunt over the live line, told about in the room, and a record that is there after a restart (finders-keepers/t-020, t-016)', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'holodeck-hunt-')), job = { room: 'haystack', job: 'large-needles' }, space = playSpace(), device = 'page'
+  let run = await launch(root, undefined, undefined, undefined, undefined, 100)
+  try {
+    assert.equal((await run.post('/rooms', 1, draft())).status, 201)
+    const watcher = await run.connect(await run.ticket(3)), enter = lineTo(run, '/finders-keepers/live', HUNT_RULES)
+    await until(() => revision(watcher, 1), 'in the room')
+    watcher.send({ type: 'hunt-watch' })
+    assert.equal(await (await enter(1, { rules: '1-old' })).closed, 4409); assert.equal(await (await enter(9)).closed, 4403)
+    const one = await enter(1), two = await enter(2)
+    await until(() => one.last('hall') && two.last('hall'), 'both in')
+    one.say({ type: 'open', job, seed: 7, space, device })
+    const open = await until(() => watcher.messages.find(m => m.type === 'hunt-open' && m.roomId === ROOM && m.tables.length)?.tables[0], 'whoever is elsewhere in the room hears of it')
+    assert.deepEqual([open.host, open.room, open.full], ['Account 1', 'haystack', false])
+    two.say({ type: 'join', table: open.id, space, device })
+    await until(() => one.last('table')?.table.people.length === 2 && two.last('state'), 'two at it')
+    const { round } = two.last('table').table, wanted = populate(jobOf(job)!.room, jobOf(job)!.challenge, space, 7).things.filter(t => t.wanted)
+    one.say({ type: 'start' }); await until(() => two.last('did')?.did.some((h: any) => h.kind === 'start') || two.last('did')?.tally.phase === 'running', 'it runs')
+    for (const [i, { id }] of wanted.entries()) {
+      const [page, n] = [[one, two][i % 2]!, 2 * (i >> 1) + 1]
+      page.say({ type: 'take', round, n, id, how: 'point' }); page.say({ type: 'feed', round, n: n + 1, id })
+      await until(() => [one, two].every(p => p.heard.some(m => m.type === 'did' && m.did.some((h: any) => h.kind === 'fed' && h.id === id && h.verdict === 'right'))), 'both see it found')
+    }
+    const filed = await until(() => two.last('filed')?.filed, 'it is filed')
+    assert.deepEqual([filed.board, filed.rank, filed.best], ['pair', 1, true])
+    // A sign-in that has lapsed ends one line, and the hunt goes on for the other.
+    active.delete(1); assert.equal(await one.closed, 1000); active.add(1)
+    await until(() => two.last('table').table.people.length === 1, 'the other stays')
+    await run.service.close(); run = await launch(root, undefined, undefined, undefined, undefined, 100)
+    const again = await lineTo(run, '/finders-keepers/live', HUNT_RULES)(2)
+    await until(() => again.last('hall'), 'back in'); again.say({ type: 'records', job, board: 'pair' })
+    const { rows } = await until(() => again.last('records'), 'the board')
+    assert.deepEqual(rows.map((row: any) => [row.rank, row.names, row.found, row.mine]), [[1, ['Account 1', 'Account 2'], wanted.length, true]])
   } finally { active.add(1); await run.service.close(); await rm(root, { recursive: true, force: true }) }
 })
