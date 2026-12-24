@@ -73,16 +73,25 @@ export async function playWizBattle(page, shots) {
   await page.waitForTimeout(700); await picture('studio')
   // The gate is on the right: turn that way a little at a time, as with a mouse, and click what is straight ahead until it is the gate or a doorman.
   const { x, y, width, height } = await page.locator('#world').boundingBox(), middle = [x + width / 2, y + height / 2]
-  for (let turn = 0; turn < 24 && await page.locator('#world').getAttribute('data-zone') === 'cube-world'; turn++) {
-    await page.mouse.move(...middle); await page.mouse.down()
-    // CDP sends absolute coordinates even when locked; one drag event gives
-    // Babylon the intended displacement before the asynchronous lock grant.
-    await page.mouse.move(middle[0] + (turn ? 50 : 100), middle[1])
-    await page.mouse.up()
-    await page.waitForFunction(() => !document.pointerLockElement)
-    await page.waitForTimeout(700)
-    await page.mouse.click(...middle); await page.waitForTimeout(400)
-  }
+  // Verify native drag lock and release separately. CDP's absolute mouse
+  // positions are not reliable for sweeping a view under pointer lock.
+  await page.mouse.move(...middle); await page.mouse.down()
+  try {
+    await page.mouse.move(middle[0] + 20, middle[1], { steps: 2 })
+    await page.waitForFunction(() => document.pointerLockElement === document.querySelector('#world'))
+  } finally { await page.mouse.up() }
+  await page.waitForFunction(() => !document.pointerLockElement)
+  // Exercise the supported unlocked fallback for the gate-navigation sweep,
+  // restoring native lock before a battle starts.
+  await page.evaluate(() => { document.querySelector('#world').requestPointerLock = () => Promise.reject(Error('Not here')) })
+  try {
+    for (let turn = 0; turn < 24 && await page.locator('#world').getAttribute('data-zone') === 'cube-world'; turn++) {
+      await page.mouse.move(...middle); await page.mouse.down()
+      await page.mouse.move(middle[0] + (turn ? 50 : 100), middle[1], { steps: 4 }); await page.mouse.up()
+      await page.waitForTimeout(700)
+      await page.mouse.click(...middle); await page.waitForTimeout(400)
+    }
+  } finally { await page.evaluate(() => { delete document.querySelector('#world').requestPointerLock }) }
   await isIn(page, 'wizbattle'); await says(page, { mode: 'setup', box: true })
   await picture('console')
   for (const [x, y] of [ONE, EASY]) await click(page, [x, y + CONSOLE_UP - 1.65, CONSOLE_AHEAD], -0.04)
