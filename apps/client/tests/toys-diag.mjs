@@ -21,6 +21,14 @@ export async function diag(browser, origin) {
     await goTo(page, 'city')
     await page.waitForFunction(() => document.querySelector('#world').dataset.superfamous === 'built', undefined, { timeout: 90000 })
     try { await playWithToys(page, name => shot('city-' + name)) } catch (e) { console.log('CITY FAILED', e.message.slice(0, 600)); await shot('city-failed') }
+    const { toySpots } = await import('../src/toyTablet.ts'), { TABLET_TABS, TAB_WIDTH, TAB_X } = await import('../src/toolkitState.ts')
+    const spot = key => toySpots({ cards: [{ id: 'superball' }], horde: {}, limit: 24, out: 1 }, false).find(spot => spot.key === key)
+    await tablet(page, true)
+    await press(page, { x: TAB_X(TABLET_TABS.findIndex(([t]) => t === 'items')), y: 85, width: TAB_WIDTH, height: 64 })
+    await press(page, spot('item-superball')); await press(page, spot('horde')); await tablet(page, false)
+    const box = await page.locator('#world').boundingBox()
+    await page.locator('#world').focus()
+    for (let k = 0; k < 9; k++) { await page.waitForTimeout(3500); if (k === 5) await page.keyboard.press('t'); await page.mouse.move(box.x + box.width * (0.4 + 0.05 * k), box.y + box.height * 0.55); if (k > 2) { await page.mouse.down(); await page.waitForTimeout(1200) } await shot('fight-' + k); await page.mouse.up(); console.log('CONSOLE toys', await page.evaluate(() => document.querySelector('#world').dataset.toys)) }
     await page.context().close()
   } catch (e) { console.log('OUTER FAILED', e.message.slice(0, 600)) }
   const bundle = await readFile(process.env.HOLODECK_IWER_BUNDLE, 'utf8')

@@ -290,9 +290,9 @@ export class ToyBox implements Stage {
       if (this.inHeadset) { held.at.copyFrom(hand!.at); held.turn.copyFrom(hand!.turn); held.way = vec(hand!.way) }
       else {
         const down = Math.tan(camera!.fov / 2), look = camera!.absoluteRotation
-        place.copyFromFloats(s * Math.min(0.24, 0.2 * down + 0.1), -0.13 - 0.24 * down, 0.6).applyRotationQuaternionInPlace(look)
+        place.copyFromFloats(s * (0.1 + 0.42 * down), -0.12 - 0.4 * down, 0.78).applyRotationQuaternionInPlace(look)
         held.at.copyFrom(camera!.globalPosition).addInPlace(place)
-        look.multiplyToRef(Quaternion.RotationYawPitchRollToRef(-s * 0.07, -0.05, -s * 0.05, posed), held.turn)
+        look.multiplyToRef(Quaternion.RotationYawPitchRollToRef(-s * 0.12, -0.08, -s * 0.05, posed), held.turn)
         held.way = this.aim(held.at)
       }
       if (!held.shown) { held.shown = true; held.cool = SOON; if (this.inHeadset) { this.sound.poof(vec(held.at)); this.haptic(side, 0.7) } kit!.fx.poof(vec(held.at), rgb(item.color), 0.12) }
@@ -355,7 +355,13 @@ export class ToyBox implements Stage {
       help: !rules.on && held && held.help > 0 ? this.inHeadset ? ['Trigger: fire · A or X: ' + item.special.name, 'Close and open your hand: drop or throw'] : ['Click: fire · T: ' + item.special.name, 'G: put it down or take it up'] : null,
     }
     if (!view.horde && !view.over && !view.help && !(held && held.charge < 1)) { kit.plate.show(null, place, null); return }
-    if (this.inHeadset && held) { place.copyFrom(held.at); place.y += over ? 0.44 : 0.4; kit.plate.show(view, place, camera, over ? 1.25 : 0.85) }
+    if (this.inHeadset && held) {
+      // Over the weapon, and a little toward the middle of what they see.
+      const eye = camera.globalPosition, ahead = this.scenery!.way, far = Vector3.Distance(eye, held.at)
+      place.copyFrom(held.at); place.y += 0.3
+      place.x += (eye.x + ahead.x * far - place.x) * 0.4; place.z += (eye.z + ahead.z * far - place.z) * 0.4
+      kit.plate.show(view, place, camera, over ? 1 : 0.62)
+    }
     else {
       const down = Math.tan(camera.fov / 2), far = this.inHeadset ? 1.4 : 0.9
       place.copyFromFloats(0, this.inHeadset ? -0.2 : -down * far * 0.76, far).applyRotationQuaternionInPlace(camera.absoluteRotation).addInPlace(camera.globalPosition)

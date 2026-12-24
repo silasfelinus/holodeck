@@ -27,8 +27,8 @@ export async function playWithToys(page, shot = async () => {}) {
   await press(page, spot('horde'))
   await has(page, 'the first of the horde', 'toys => toys.horde >= 1 && toys.foes > 0', undefined, 60000)
   // Sweeping from side to side, as anybody would: sooner or later one is hit.
-  await page.mouse.down()
-  for (let i = 0; i < 60 && (await now(page)).score === 0; i++) { await aim(0.5 + 0.16 * Math.sin(i * 0.9), 0.5); await page.waitForTimeout(200) }
+  await world.focus(); await page.mouse.down()
+  for (let i = 0; i < 240 && (await now(page)).score === 0; i++) { await aim(0.5 + 0.2 * Math.sin(i * 0.9), 0.5 + 0.08 * Math.cos(i * 0.37)); await page.waitForTimeout(200); if (i % 20 === 19) await page.keyboard.press('t') }
   assert.ok((await now(page)).score > 0, 'the horde can be hit')
   await shot('horde')
   await page.mouse.up()
