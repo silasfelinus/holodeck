@@ -47,23 +47,37 @@ claimed. Pure tests verify position, yaw and vertical look handling.
 
 ## Companion sisters in the avatar maker
 
-Serendipity and Sabrina Casanova have one shared Holodeck look each, stored
-in Kind Robots (`/api/holodeck/companion-avatars`) and read through the room
+Each account keeps its own Serendipity and Sabrina Casanova. Kind Robots stores
+them (`/api/holodeck/companion-avatars`); they are read through the room
 service's POST `/account/companions` with the same caller, limits and CAS
-error mapping as `/account/avatar`. Kind Robots decides visibility: Serendipity
-for every Family/Admin account, Sabrina only when the account's own mature
-setting allows it (she is left out of the list, not hidden client-side). Only
-an administrator may save; the maker then shows "You / Serendipity / Sabrina"
-tabs (flat dialog) and a "Who" button (VR tablet), each sister with her own
-presets. Everyone sees both sisters in the hall, signed in or not; that list
-decides only who can be dressed and who the talk card offers, so Sabrina is an
-assistant only where mature content is allowed. They stand there as their own
-models ([sisters-set](../tools/sisters-set/README.md)). A saved look dyes their
-hair and outfit (`sisterDye.ts`): for Serendipity `gloves` is the trim, for
-Sabrina her boots, and her gold trim stays. Skin, starter costume pieces and
-head features do not change the models, only the procedural figure that stands
-in when a model cannot be had. Synthetic tests cover receipts, visibility, owner-only saves,
-sign-out and tablet hit regions; real headset rendering is unverified.
+error mapping as `/account/avatar`. An administrator's save is the house look:
+what every other account sees until it saves its own. Two people in one room
+can therefore see the same sister differently.
+
+Kind Robots decides who may be dressed: Serendipity for every Family/Admin
+account, Sabrina only when the account's own mature setting allows it (she is
+left out of the list, not hidden client-side). The maker shows "You /
+Serendipity / Sabrina" tabs (flat dialog) and a "Who" button (VR tablet).
+Everyone sees both sisters in the hall, signed in or not; the list decides only
+who can be dressed and who the talk card offers.
+
+They stand there as their own models ([sisters-set](../tools/sisters-set/README.md)),
+and an edit shows on them at once, before it is saved. What can change:
+
+- hair: 30 styles (`head.hairstyle`) in any colour
+- outfit colours (`sisterDye.ts`): for Serendipity `gloves` is the trim, for
+  Sabrina her boots, and her gold trim stays
+- `makeover` (`packages/scene-protocol/makeover.ts`): sliders for height, arm
+  size, arm muscle, bust, waist and hips, seven makeups, and freckles, tattoo
+  and jewelry on or off
+
+`sisterStudio.ts` turns a saved look into wig, pictures and shape. Skin, starter
+costume pieces and the other head features change only the procedural figure that
+stands in when a model cannot be had. A look without `makeover` is how she was
+made. The parser is strict in both repositories, so Kind Robots must be deployed
+first when a hairstyle or makeover field is added. Tests cover receipts,
+visibility, sliders, saves, sign-out and tablet hit regions; real headset
+rendering is unverified.
 
 ## Your body on the costume rig, and the reflecting dressing mirror
 
