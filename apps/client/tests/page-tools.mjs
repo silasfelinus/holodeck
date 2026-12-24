@@ -23,6 +23,8 @@ export async function show(page, id, open = true) {
   // Moving a shared object is no longer offered on the page; its controls are still how these checks do it.
   await page.locator(id).evaluate((panel, open) => { if (panel.id === 'flat-arrange') panel.hidden = !open; panel.open = open }, open)
   await settle(page)
+  // A sheet that was open when its tablet went away is still open there.
+  if (open && await button.getAttribute('aria-expanded') !== 'true') { await button.evaluate(button => button.click()); await settle(page) }
   if (!open && lent.delete(page) && out) { await button.evaluate(button => button.click()); await settle(page) }
 }
 /** Presses a button of the page wherever it lies: most of them are on a page of the tablet's now, one of which is open at a time. */

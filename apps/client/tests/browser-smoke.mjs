@@ -1153,6 +1153,7 @@ try {
   await xrPage.locator('#cube-mode').selectOption('practice')
   await xrPage.locator('#cube-hand').selectOption('both')
   await xrPage.locator('#cube-enter').evaluate(button => button.click())
+  await xrPage.locator('#cube-panel').waitFor({ state: 'hidden' })
   console.log('PASS Quest emulator selected-hand energy emitter and system exit cleanup')
   await joinRoom(xrPage)
   for (const client of [page, xrPage]) {

@@ -31,7 +31,8 @@ export function createSidePanels(hooks: SheetHooks) {
   return {
     /** Which page lies on the tablet, if one does. */
     get covered() { return covered },
-    show: (id: string) => show(find(id)),
+    /** Asked for by name it is told again: it may be open on a tablet that was put away with it. */
+    show(id: string) { show(find(id)); hooks.covered(covered) },
     toggle(id: string) { const panel = find(id); show(panel.open ? null : panel) },
     close: () => show(null),
   }

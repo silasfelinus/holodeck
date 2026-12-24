@@ -867,7 +867,7 @@ export async function start(onFirstFrame: () => void) {
       for (const mesh of after) { teleportSurfaces?.addFloorMesh(mesh); if (!floors.includes(mesh as (typeof floors)[number])) floors.push(mesh as (typeof floors)[number]) }
     },
     look: () => { if (zone === 'infinite-gallery') applyEnvironment() },
-    screen: id => { if (immersive || tabletOut()) toolkit.showGalleryScreen(id); else galleryPanel.openScreen(id) },
+    screen: id => { if (immersive || tabletOut()) toolkit.showGalleryScreen(id); else { galleryPanel.openScreen(id); sidePanels.show('gallery-panel') } },
     eyes: () => eyeHeight(),
     display: () => {
       const agent = navigator.userAgent, device = /Quest 2/.test(agent) ? 'quest2' : /Quest 3/.test(agent) ? 'quest3' : /OculusBrowser/.test(agent) ? 'headset' : 'desktop', layer = immersive ? headset?.session?.renderState?.baseLayer : undefined
@@ -1587,7 +1587,7 @@ export async function start(onFirstFrame: () => void) {
   /** Somebody who is not in has yet to be asked who they are: the tablet was away. */
   let toAsk = false
   // The tablet beside the picture is the one the headset holds. The bar at the top has what is outside the two and nothing else.
-  const pageLayout = new PageLayout({ storage, tablet: out => { toolkit.showOnPage(out); galleryRoom.tuckBoard(!out); coverTablet(); if (out && toAsk) askWho() } })
+  const pageLayout = new PageLayout({ storage, tablet: out => { toolkit.showOnPage(out); galleryRoom.tuckBoard(!out); coverTablet(); if (out && toAsk && !cubeArena.active) askWho() } })
   function tabletOut() { return pageLayout.tabletOut }
   pageLayout.showTablet(storage()?.getItem('holodeck-tablet') !== 'away')
   wardrobe.open() // Load the saved palette, without opening a dialog or writing it back.
@@ -1730,7 +1730,7 @@ export async function start(onFirstFrame: () => void) {
     else {
       camera.attachControl(canvas, true)
       // It came out for the game's own buttons, and goes away again with them.
-      if (tabletLent) { tabletLent = false; pageLayout.showTablet(false) }
+      if (tabletLent) { tabletLent = false; if (!sidePanels.covered) pageLayout.showTablet(false) }
     }
     if (active) { enter.disabled = true; reset.disabled = true }
     else { enter.disabled = !xrAvailable; reset.disabled = false }
