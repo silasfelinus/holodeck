@@ -11,11 +11,12 @@ export const COMPANION_SPOTS: Record<CompanionSlug, [number, number, number]> = 
   sabrina: [2.35, 0, HUB_SPAWN.position[2] + 3.6],
 }
 
-/** Which sisters stand in the room, in which look. Null means signed out. */
+/**
+ * Both sisters stand in the hall for everyone, signed in or not, each in the
+ * look Kind Robots lists for her, or her default one. Who may be talked to or
+ * dressed is another matter: that stays with Kind Robots' own list, where
+ * Sabrina appears only for accounts that allow mature content.
+ */
 export function companionCast(list: readonly CompanionAccount[] | null): { slug: CompanionSlug; appearance: PlayerAppearance }[] {
-  if (!list) return [{ slug: 'serendipity', appearance: { ...COMPANION_DEFAULTS.serendipity } }]
-  return COMPANION_SLUGS.flatMap(slug => {
-    const found = list.find(c => c.slug === slug)
-    return found ? [{ slug, appearance: { ...found.appearance } }] : []
-  })
+  return COMPANION_SLUGS.map(slug => ({ slug, appearance: { ...(list?.find(c => c.slug === slug)?.appearance ?? COMPANION_DEFAULTS[slug]) } }))
 }
