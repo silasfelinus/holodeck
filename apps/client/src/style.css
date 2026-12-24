@@ -70,7 +70,7 @@ h1 { font-size: 1.15rem; font-weight: 800; }
 /* The practice game's way out, while it is on. */
 .console:not(:has(.cube-panel:not([hidden]))) #cube-enter { display: none; }
 
-/* Full view: the picture, and the way back. */
+
 @media (max-width: 600px) { .topbar h1 { display: none; } :is(.topbar, .tools, .connection, .dock) { gap: .25rem; } :is(.topbar, .connection, .dock) :is(button, input, select, summary) { min-height: 2.2rem; padding: .2rem .55rem; font-size: .8rem; } .connection input { flex-basis: 6rem; } }
 @media (max-height: 30rem) { .topbar h1 { display: none; } .facts { -webkit-line-clamp: 1; } }
 
