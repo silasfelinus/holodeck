@@ -78,6 +78,8 @@ const vec = (value: unknown, most: number): Vec3 => row(value, 3).map(n => real(
 const turn = (value: unknown): Turn => { const t = row(value, 4).map(n => real(n, 1.001)) as Turn; return Math.abs(Math.hypot(...t) - 1) < 0.02 ? t : bad('turn') }
 /** Nothing in a hunt is further from its middle than this. */
 const FAR = 12
+/** A tracked hand can be seen for a moment where no hand is. What comes of that is brought back to what may be said. */
+export const inRange = ([x, y, z]: Vec3, most = FAR): Vec3 => { const k = Math.min(1, most / (Math.hypot(x, y, z) || 1)); return [x * k, y * k, z * k] }
 const spot = (value: unknown): Spot => { const [at, t] = row(value, 2); return [vec(at, FAR), turn(t)] }
 const seed = (value: unknown): Seed => whole(value, 1, 99999)
 const jobIn = (value: unknown): Job => { const { room, job } = fields(value, ['room', 'job']); return typeof room === 'string' && typeof job === 'string' && jobOf({ room, job }) ? { room, job } : bad('job') }

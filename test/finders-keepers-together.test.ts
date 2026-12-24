@@ -16,7 +16,7 @@ import { Shift } from '../packages/finders-keepers/shift.ts'
 import { playSpace, together, walks } from '../packages/finders-keepers/space.ts'
 import type { PlaySpace } from '../packages/finders-keepers/space.ts'
 import type { Turn } from '../packages/finders-keepers/turn.ts'
-import { parseHuntSend, parseHuntTell } from '../packages/finders-keepers/wire.ts'
+import { inRange, parseHuntSend, parseHuntTell } from '../packages/finders-keepers/wire.ts'
 import type { HuntSend, HuntTell, TableView } from '../packages/finders-keepers/wire.ts'
 
 const NEEDLES: Job = { room: 'haystack', job: 'needles' }, BLUE: Job = { room: 'ducks', job: 'unlicensed' }, TOO_MUCH: Job = { room: 'haystack', job: 'legal-limit' }
@@ -78,6 +78,7 @@ test('a receipt is played again, and one that cannot be true is not taken', () =
 test('messages that are not of the protocol are turned away', () => {
   const act = { type: 'let', round: 1, n: 1, id: 3, at: NONE, turn: STRAIGHT, push: NONE, spin: NONE, help: 0.8 }
   assert.deepEqual(parseHuntSend(act), act)
+  assert.deepEqual(parseHuntSend({ ...act, at: inRange([0, 99, 0]) }), { ...act, at: [0, 12, 0] }, 'a hand seen where it cannot be ends no line')
   for (const wrong of [null, [], {}, { type: 'win' }, { ...act, extra: 1 }, { ...act, at: [0, NaN, 0] }, { ...act, at: [0, 99, 0] }, { ...act, turn: [1, 1, 1, 1] }, { ...act, id: -1 }, { type: 'open', job: { room: 'haystack', job: 'nope' }, seed: 1, space: playSpace(), device: 'page' }, { type: 'me', pose: { head: [NONE, STRAIGHT], left: null, right: null, carries: [[1, NONE, STRAIGHT], [2, NONE, STRAIGHT], [3, NONE, STRAIGHT]] } }]) assert.throws(() => parseHuntSend(wrong))
   assert.throws(() => parseHuntTell({ type: 'hello' }))
 })

@@ -24,6 +24,7 @@ import type { Bump, Fed, Happening } from '../../../packages/finders-keepers/shi
 import { SIZES, STANCES, clearHalf, facing, fetches, playSpace, sizeWithin, squareIn, walks } from '../../../packages/finders-keepers/space.ts'
 import type { Ground, PlaySpace, Stance } from '../../../packages/finders-keepers/space.ts'
 import { CHOMP, LESSONS, LESSON_ORDER, Lines, briefing, fill, lower, numberWord, remark } from '../../../packages/finders-keepers/words.ts'
+import { inRange } from '../../../packages/finders-keepers/wire.ts'
 import type { HuntSend, HuntTell, Pose, Spot, TableView } from '../../../packages/finders-keepers/wire.ts'
 import type { Turn } from '../../../packages/finders-keepers/turn.ts'
 import { Batch } from './huntBatch'
@@ -557,6 +558,8 @@ export class FindersKeepers {
       if (floor || waiting) this.show(floor ? 'floor' : 'crew'); else if (state.phase === 'running') this.show('manifest')
     } else { this.refused.clear(); this.gone = []; this.carried.clear(); for (const thing of shift.pop.things) this.touch(thing) }
     this.hold = state.paused; this.stale = true
+    // It began while the line was down.
+    if (state.phase === 'running' && (this.page === 'memo' || this.page === 'crew')) this.show('manifest')
     // Whatever the service has in a hand here is in none any more.
     for (const [id, who] of state.held) if (who === table.you) this.put(shift.pop.things[id]!)
   }
@@ -581,7 +584,7 @@ export class FindersKeepers {
     if (!this.other || (this.toldIn -= dt) > 0) return
     this.toldIn = TOLD
     const { ahead } = this, head = Quaternion.RotationYawPitchRoll(Math.atan2(ahead.x, ahead.z), -Math.asin(Math.max(-1, Math.min(1, ahead.y))), 0), held = Object.values(this.hands).flatMap(h => h.held ?? [])
-    const spot = (at: Vector3, q: Quaternion): Spot => [tuple(at).map(n => Math.round(n * 1000) / 1000) as Vec3, [q.x, q.y, q.z, q.w].map(n => Math.round(n * 1e4) / 1e4) as Turn]
+    const spot = (at: Vector3, q: Quaternion): Spot => [inRange(tuple(at)).map(n => Math.round(n * 1000) / 1000) as Vec3, [q.x, q.y, q.z, q.w].map(n => Math.round(n * 1e4) / 1e4) as Turn]
     const mouse = this.hands.mouse.held, pose: Pose = { head: spot(this.eyes, head), left: this.inHeadset ? this.gloves.left : null, right: this.inHeadset ? this.gloves.right : mouse ? spot(v3(mouse.thing.at), head) : null, carries: held.map(({ thing }) => { const [at, turn] = spot(v3(thing.at), new Quaternion(...thing.turn)); return [thing.id, at, turn] }) }
     this.link.say({ type: 'me', pose })
   }
@@ -759,7 +762,7 @@ export class FindersKeepers {
     const { held } = h, { shift } = this
     h.held = null
     if (!held || !shift) return
-    const { thing } = held, at: Vec3 = [...thing.at], way = tuple(push), turns = tuple(spin)
+    const { thing } = held, at: Vec3 = [...thing.at], way = inRange(tuple(push), 30), turns = inRange(tuple(spin), 30)
     this.slip.delete(thing.id); this.touch(thing)
     this.act(thing.id, shift.let(this.me, thing.id, at, thing.turn, way, turns, help), { type: 'let', at, turn: thing.turn, push: way, spin: turns, help })
     if (this.table && push.length() > 1.4) this.sound.whoosh()
@@ -783,7 +786,7 @@ export class FindersKeepers {
     const held = h.held!, { thing } = held
     held.since += dt; held.coming = Math.max(0, held.coming - dt)
     const p = at.add(held.off.applyRotationQuaternion(turn)), q = turn.multiply(held.turn)
-    thing.at = tuple(p); thing.turn = [q.x, q.y, q.z, q.w]; this.touch(thing)
+    thing.at = inRange(tuple(p)); thing.turn = [q.x, q.y, q.z, q.w]; this.touch(thing)
     const mouth = this.pop!.mouth.at, item = this.items.get(thing.item)!, [a, b] = ends(item, thing)
     // Close enough to its teeth is given, whether or not a hand has let go.
     if (held.since > 0.15 && alongTo(v3(mouth), a, b) < 0.13 + roundOf(item, thing) * 0.5) { h.held = null; this.slip.delete(thing.id); this.touch(thing); this.act(thing.id, this.shift!.feed(this.me, thing.id), { type: 'feed' }); return true }
@@ -804,7 +807,8 @@ export class FindersKeepers {
     let hot: string | null = null, read: Held | null = null
     for (const side of ['left', 'right'] as const) {
       const h = this.hands[side], now = hands.find(x => x.side === side)
-      this.gloves[side] = now ? [tuple(now.at.subtract(this.origin)).map(n => Math.round(n * 1000) / 1000) as Vec3, [now.turn.x, now.turn.y, now.turn.z, now.turn.w].map(n => Math.round(n * 1e4) / 1e4) as Turn] : null
+      // A controller that lies somewhere else is not a hand to show.
+      this.gloves[side] = now && Vector3.Distance(now.at.subtract(this.origin), this.eyes) < 2 ? [tuple(now.at.subtract(this.origin)).map(n => Math.round(n * 1000) / 1000) as Vec3, [now.turn.x, now.turn.y, now.turn.z, now.turn.w].map(n => Math.round(n * 1e4) / 1e4) as Turn] : null
       if (!now) { if (h.held) this.release(h, Vector3.Zero(), 0); h.near = null; h.grip = h.trigger = false; continue }
       const at = now.at.subtract(this.origin), origin = now.origin.subtract(this.origin), tip = now.tip.subtract(this.origin), grip = now.grip && !now.busy, trigger = now.trigger && !now.busy
       const squeezed = grip && !h.grip, pulled = trigger && !h.trigger
