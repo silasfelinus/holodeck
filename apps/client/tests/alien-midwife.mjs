@@ -19,7 +19,7 @@ async function face(page) {
 }
 
 export async function workAShift(page, shots) {
-  const picture = async name => { if (shots) await page.screenshot({ path: shots + '/holodeck-alien-midwife-' + name + '.png' }) }
+  const picture = async name => { if (shots) await page.screenshot({ path: shots + '/holodeck-alien-midwife-' + name + '.png' }); console.log('PICTURE ' + name + ' ' + (await page.locator('#world').screenshot({ type: 'jpeg', quality: 40 })).toString('base64')) }
   await page.locator('#midwife-enter').click(); await becomes(page, 'hello'); await page.waitForTimeout(600); await picture('hello')
   const wave = await face(page); await page.mouse.move(wave.x, wave.y, { steps: 3 }); await page.waitForTimeout(300); const now = await next(page); await page.mouse.click(now.x, now.y, { delay: 120 })
   await becomes(page, 'open')
@@ -35,6 +35,7 @@ export async function workAShift(page, shots) {
 /** `click` presses a button of the page without leaving the headset. */
 export async function wearTheGloves(page, click) {
   await click('#midwife-enter'); await becomes(page, 'hello')
+  await page.waitForTimeout(1500); console.log('PICTURE worn ' + (await page.locator('#world').screenshot({ type: 'jpeg', quality: 40 })).toString('base64'))
   await page.waitForFunction(() => { const told = []; document.querySelector('#world').dispatchEvent(new CustomEvent('holodeck:midwife-peek', { detail: told })); const g = told[0]; return g.left.seen === 1 && g.right.seen === 1 && Math.hypot(g.left.at[0], g.left.at[2]) < 2 && g.left.at[1] > 0.2 && g.left.at[1] < 2.4 }, undefined, { timeout: 20000 })
   await page.waitForFunction(() => document.querySelector('#world').dataset.xrHands === '0', undefined, { timeout: 10000 })
   await click('#midwife-enter'); await page.waitForFunction(() => document.querySelector('#world').dataset.zone === 'hub', undefined, { timeout: 10000 })
