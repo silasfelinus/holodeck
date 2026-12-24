@@ -165,7 +165,6 @@ export class AbyssalSymphony {
     const put = (at: Vec3, color: readonly number[], kind: readonly number[]) => { const first = positions.length / 3; for (const [x, y] of [[-1, -1], [1, -1], [1, 1], [-1, 1]] as const) { positions.push(...at); colors.push(...color); own.push(x, y); kinds.push(...kind) } indices.push(first, first + 1, first + 2, first, first + 2, first + 3) }
     for (const { note, at, tall } of PILLARS) put([at[0], Math.min(tall * 0.6, 3.6), at[2]], [1, 1, 1, 0.2], [1, 2.6, note, 0])
     for (const { at, tall, note } of organPipes()) { put([at[0], at[1] + tall, at[2]], [1, 1, 1, 0.34], [1, 1.5, note, 0]); for (let i = 0; i < 6; i++) put([at[0], at[1] + tall, at[2]], [0.62, 0.9, 1, 0.5], [2, 0.05 + 0.07 * lose(note * 9 + i), 15, lose(note * 13 + i * 3)]) }
-    put(GATE.at, [0.7, 0.95, 1, 0.16], [1, 4.6, -1, 0.2])
     lamps.forEach(({ at, size, tone }, i) => put(at, [...tone, 0.24], [1, size * 1.3, -1, lose(i)]))
     // Somebody has the lights on, far out and far down.
     NEEDLES.forEach(([x, z, y, wide, high], n) => { for (let i = 0; i < 13; i++) { const up = lose(n * 31 + i) ** 1.5 * 0.86, a = Math.PI + (lose(n * 17 + i * 5) - 0.5) * 2.4, r = wide * (1 - up * 8 / 8.4) ** 0.72 * 1.12, warm = lose(n * 7 + i * 3) > 0.7; put([x + Math.sin(a) * r, y + up * high, z + Math.cos(a) * r], warm ? [1, 0.72, 0.4, 0.95] : [0.4, 0.95, 0.9, 0.8], [1, 0.45 + lose(n + i * 11) * 1.1, -1, lose(n * 3 + i)]) } })

@@ -36,4 +36,4 @@ export function matches(place: ListedPlace, group: string, words: string): boole
   return words.toLowerCase().split(/\s+/).every(word => text.includes(word))
 }
 /** The entry to mark as where somebody is. */
-export const HERE: Readonly<Record<string, string>> = { hub: 'hall', superfamous: 'city', 'band-stage': 'band-stage', wasteland: 'zuzu-wasteland', wizbattle: 'cube-world' }
+export const HERE: Readonly<Record<string, string>> = { hub: 'hall', superfamous: 'city', 'band-stage': 'band-stage', wasteland: 'zuzu-wasteland', abyssal: 'abyssal', wizbattle: 'cube-world' }

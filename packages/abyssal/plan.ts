@@ -131,7 +131,7 @@ export const bedAt = (x: number, z: number) => Math.min(BEDS.length - 1, Math.fl
 /** The lane, the pieces, the seats and the ruins are kept clear. */
 function taken(x: number, z: number, room: number) {
   if (z < 0 && Math.abs(x) < 2.6 + room * 0.6 && z > -40) return true
-  if (Math.abs(z - GATE.at[2]) < 3 && Math.abs(x) < 5) return true
+  if (z < GATE.at[2] + 5 && Math.abs(x) < 9) return true
   if (Math.hypot(x - TEMPLE.at[0], z - TEMPLE.at[2]) < TEMPLE.radius + room * (x > TEMPLE.at[0] ? 4 : 0.6)) return true
   if (Math.hypot(x - ORGAN.at[0], z - ORGAN.at[2]) < 6) return true
   if (Math.abs(x) < ARCH.half + 2.4 && z > ARCH.z - 3) return true

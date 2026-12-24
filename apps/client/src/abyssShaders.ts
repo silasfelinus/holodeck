@@ -235,7 +235,7 @@ void main() {
 }`
 
 /** The skin of water in a gate. \`side\` 0: the sea, seen from the street. 1: the street, seen from the sea. */
-const GATE_VERTEX = `precision highp float; attribute vec3 position; attribute vec2 uv; uniform mat4 world; uniform mat4 viewProjection; varying vec2 vUV; varying vec3 vW; void main() { vUV = uv * 2.0 - 1.0; vec4 at = world * vec4(position, 1.0); vW = at.xyz; gl_Position = viewProjection * at; }`
+const GATE_VERTEX = `precision highp float; attribute vec3 position; uniform mat4 world; uniform mat4 viewProjection; varying vec2 vUV; varying vec3 vW; void main() { vUV = position.xy / 2.52; vec4 at = world * vec4(position, 1.0); vW = at.xyz; gl_Position = viewProjection * at; }`
 const GATE = `precision highp float;
 uniform float time; uniform vec3 eye; uniform float side; uniform vec2 facing; uniform sampler2D waves; uniform float touch;
 varying vec2 vUV; varying vec3 vW;
@@ -244,6 +244,8 @@ void main() {
   float r = length(vUV); if (r > 1.0) discard;
   // Rings run out from the middle, and the whole of it shivers.
   vec2 shiver = (texture2D(waves, vUV * 0.21 + time * 0.011).gb - 0.5) * 0.34 + vUV / max(r, 0.02) * sin(r * 21.0 - time * 2.1) * 0.022 * (1.0 + 4.0 * touch) * (1.0 - r);
+  // A street has straight edges, and it takes little to make soup of them.
+  shiver *= side < 0.5 ? 1.0 : 0.3;
   vec3 d = normalize(vW - eye), out_ = vec3(facing.x, 0.0, facing.y), across = vec3(-facing.y, 0.0, facing.x);
   // What lies behind it, by the way it is looked through: walking past shows more of it.
   vec3 look = vec3(dot(d, across) + shiver.x + vUV.x * 0.62, d.y + shiver.y + vUV.y * 0.62, max(0.12, -dot(d, out_))); look = normalize(look);
@@ -252,15 +254,22 @@ void main() {
     c = water(look) * 1.12; vec2 q = look.xy / look.z;
     float ray = texture2D(waves, vec2(q.x * 0.13 + q.y * 0.05 + time * 0.002, 0.3)).g; c += vec3(0.20, 0.48, 0.44) * smoothstep(0.45, 0.8, ray) * smoothstep(-0.3, 0.9, q.y) * 0.55;
     // Two jellyfish, a row of pillars, and sand.
-    for (int i = 0; i < 3; i++) { float k = float(i); vec2 j = q - vec2(-0.55 + k * 0.62 + 0.06 * sin(time * 0.2 + k * 2.0), 0.42 - 0.16 * k * (2.0 - k) + 0.05 * sin(time * 0.5 + k)); float s = 0.15 + 0.05 * k, beat = 0.92 + 0.08 * sin(time * 1.6 + k * 2.0); j /= s; float bell = length(j * vec2(1.0 / beat, j.y > 0.0 ? 1.15 : 3.4)); vec3 tone = i == 1 ? vec3(1.0, 0.56, 0.80) : vec3(0.55, 0.75, 1.0); c += tone * (smoothstep(1.0, 0.86, bell) * (0.16 + 0.5 * smoothstep(0.3, 1.0, bell)) + smoothstep(0.10, 0.0, abs(fract(j.x * 2.2 + 0.12 * sin(j.y * 3.0 + time)) - 0.5) * step(abs(j.x), 0.8)) * smoothstep(-3.4, -0.2, j.y) * step(j.y, -0.2) * 0.26); }
+    for (int i = 0; i < 3; i++) { float k = float(i); vec2 j = q - vec2(-0.55 + k * 0.62 + 0.06 * sin(time * 0.2 + k * 2.0), 0.42 - 0.16 * k * (2.0 - k) + 0.05 * sin(time * 0.5 + k)); float s = 0.15 + 0.05 * k, beat = 0.92 + 0.08 * sin(time * 1.6 + k * 2.0); j /= s; float bell = length(j * vec2(1.0 / beat, j.y > 0.0 ? 1.15 : 3.4)); vec3 tone = i == 1 ? vec3(1.0, 0.56, 0.80) : vec3(0.55, 0.75, 1.0); c += tone * (smoothstep(1.0, 0.86, bell) * (0.16 + 0.5 * smoothstep(0.3, 1.0, bell)) + smoothstep(0.10, 0.0, abs(fract(j.x * 2.2 + 0.12 * sin(j.y * 3.0 + time)) - 0.5)) * step(abs(j.x), 0.8) * smoothstep(-3.4, -0.2, j.y) * step(j.y, -0.2) * 0.26); }
     for (int i = 0; i < 4; i++) { float x = (float(i) - 1.5) * 0.52, w = 0.050; float stand = smoothstep(w, w * 0.8, abs(q.x - x)) * step(q.y, 0.34 - 0.18 * mod(float(i), 2.0)); c = mix(c, vec3(0.10, 0.27, 0.34), stand * 0.85); c += vec3(0.5, 0.95, 0.9) * stand * smoothstep(0.02, 0.0, abs(q.y - 0.12)) * 0.6; }
     c = mix(c, vec3(0.16, 0.36, 0.38) * (0.7 + 0.6 * texture2D(waves, vec2(q.x, 1.0) / min(-0.05, q.y + 0.25) * 0.05 + time * 0.004).r), smoothstep(-0.36, -0.42, q.y));
   } else {
-    // A street at night, wet, with too many signs.
-    vec2 q = look.xy / look.z; c = mix(vec3(0.20, 0.08, 0.30), vec3(0.62, 0.20, 0.46), smoothstep(0.7, -0.1, q.y));
-    float col = floor(q.x * 3.2), high = 0.35 + 0.5 * fract(sin(col * 91.7) * 43.1); vec2 cell = vec2(fract(q.x * 3.2), q.y);
-    c = mix(c, vec3(0.11, 0.06, 0.19), step(q.y, high)); vec2 pane = fract(vec2(q.x * 16.0, q.y * 11.0)); float lamp_ = step(0.62, fract(sin(dot(floor(vec2(q.x * 16.0, q.y * 11.0)), vec2(12.9, 78.2))) * 437.5)) * step(0.25, pane.x) * step(0.3, pane.y) * step(q.y, high - 0.05) * step(-0.15, q.y);
-    c += mix(vec3(1.0, 0.75, 0.25), vec3(1.0, 0.30, 0.65), fract(col * 0.37)) * lamp_ * 0.8; c = mix(c, vec3(0.16, 0.10, 0.24) + vec3(0.42, 0.55, 0.10) * smoothstep(0.55, 0.75, texture2D(waves, q * 0.4 + time * 0.004).g), smoothstep(-0.16, -0.2, q.y));
+    // A street at night, wet, with too many signs: two rows of houses that go away from here, and the crossing's glow at the end.
+    vec2 q = look.xy / look.z; float far = clamp(1.0 - abs(q.x) * 1.15, 0.0, 1.0);
+    c = mix(vec3(0.95, 0.42, 0.62), vec3(0.17, 0.07, 0.30), smoothstep(-0.1, 0.75, q.y + abs(q.x) * 0.25));
+    // Along a side everything is as big as it is near.
+    float near = max(0.16, abs(q.x)), along = 1.0 / near, high = q.y / near, col = floor(along * 1.6 + step(0.0, q.x) * 31.0), top = 1.0 + 0.9 * fract(sin(col * 91.7) * 43.1);
+    float wall = smoothstep(0.02, -0.02, high - top) * smoothstep(0.17, 0.2, abs(q.x)); vec2 pane = vec2(fract(along * 6.4), fract(high * 4.0)), which = vec2(floor(along * 6.4) + step(0.0, q.x) * 57.0, floor(high * 4.0));
+    float lit = step(0.56, fract(sin(dot(which, vec2(12.9, 78.2))) * 437.5)) * smoothstep(0.18, 0.3, pane.x) * smoothstep(0.95, 0.83, pane.x) * smoothstep(0.24, 0.34, pane.y) * smoothstep(0.92, 0.8, pane.y) * step(-0.2, high) * smoothstep(7.0, 2.0, along);
+    c = mix(c, mix(vec3(0.10, 0.05, 0.18), vec3(0.42, 0.16, 0.36), smoothstep(1.5, 5.5, along)), wall);
+    c += mix(vec3(1.0, 0.72, 0.30), vec3(0.95, 0.35, 0.70), fract(col * 0.37)) * lit * wall * 0.62;
+    // The street, with slime in its puddles and the sky in the rest.
+    float road = smoothstep(-0.17, -0.2, q.y), wet_ = texture2D(waves, vec2(q.x, 0.6) / min(-0.05, q.y) * 0.12).g;
+    c = mix(c, mix(vec3(0.13, 0.08, 0.22), vec3(0.62, 0.30, 0.50), far * far * 0.7) + vec3(0.30, 0.44, 0.06) * smoothstep(0.52, 0.66, wet_), road);
   }
   float rim = smoothstep(0.80, 1.0, r), foam = texture2D(waves, vUV * 0.8 + time * 0.02).r;
   c += (side < 0.5 ? vec3(0.45, 0.95, 0.95) : vec3(1.0, 0.55, 0.85)) * (rim * rim * 0.75 * (0.6 + foam) + pow(texture2D(waves, vUV * 0.33 - time * 0.008).r, 5.0) * 0.55 + 0.5 * touch * (1.0 - r));
@@ -329,7 +338,7 @@ export class AbyssPaint {
 }
 /** The skin of one gate. `yaw`: the side it is looked at from. */
 export function gateSkin(scene: Scene, side: 0 | 1, yaw: number): ShaderMaterial {
-  const material = new ShaderMaterial('abyss-gate-' + side, scene, { vertexSource: GATE_VERTEX, fragmentSource: GATE }, { attributes: ['position', 'uv'], uniforms: ['world', 'viewProjection', 'time', 'eye', 'side', 'facing', 'touch'], samplers: ['waves'] })
+  const material = new ShaderMaterial('abyss-gate-' + side, scene, { vertexSource: GATE_VERTEX, fragmentSource: GATE }, { attributes: ['position'], uniforms: ['world', 'viewProjection', 'time', 'eye', 'side', 'facing', 'touch'], samplers: ['waves'] })
   material.setFloat('side', side); material.setVector2('facing', { x: Math.sin(yaw), y: Math.cos(yaw) } as never); material.setFloat('touch', 0); material.setFloat('time', 0)
   material.backFaceCulling = false
   // Each eye looks through it from where it is, or the far side would be a picture on a plate.
