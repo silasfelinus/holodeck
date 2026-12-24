@@ -38,6 +38,8 @@ then they fall into step for a phrase, one the mirror of the other.
 Somebody talking with a sister has all of her attention: she stops dancing until they are done. While they
 dance they stand a little further apart, so open arms do not meet.
 
+In a music world they have a booth of their own, and walk down from it to dance: [the DJ booth](dj-booth.md).
+
 ## Settings
 
 How big they dance follows the intensity each person sets for the place, in its preset or by hand ([effect

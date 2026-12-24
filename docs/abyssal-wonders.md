@@ -46,7 +46,7 @@ It steers for whoever is there, as far as the hall goes, and always passes at le
 stay where they were. Its shader is made while the world is built, so its first frame is no late one. Controllers hum as it goes over.
 
 **Cost:** one draw and 2,552 triangles while the whale is there, and nothing otherwise. With it the widest view comes to
-about 289,100 of 290,000 triangles.
+about 289,100 of 290,000 triangles, the sisters and their booth not counted ([they are over it](abyssal-symphony.md) where they are in view).
 
 ## Evidence
 
