@@ -33,8 +33,11 @@ export function spokenParts(text: string): string[] {
 export class CompanionVoice {
   private generation = 0
   private readonly onSpeaking: (slug: CompanionSlug | null) => void
-  constructor(onSpeaking: (slug: CompanionSlug | null) => void = () => {}) {
+  /** Each line as it starts (char 0), then the word reached, where the browser tells. */
+  private readonly onLine: (slug: CompanionSlug, text: string, char: number) => void
+  constructor(onSpeaking: (slug: CompanionSlug | null) => void = () => {}, onLine: (slug: CompanionSlug, text: string, char: number) => void = () => {}) {
     this.onSpeaking = onSpeaking
+    this.onLine = onLine
   }
   private synth() { return typeof speechSynthesis === 'undefined' ? null : speechSynthesis }
   available() { return !!this.synth() && !!pickVoice(this.synth()!.getVoices()) }
@@ -55,6 +58,8 @@ export class CompanionVoice {
           line.rate = 1
           line.pitch = slug === 'sabrina' ? 0.92 : 1.08
           const done = () => resolve()
+          line.onstart = () => { if (turn === this.generation) this.onLine(slug, part, 0) }
+          line.onboundary = event => { if (turn === this.generation && event.charIndex > 0) this.onLine(slug, part, event.charIndex) }
           line.onend = done; line.onerror = done
           setTimeout(done, 20_000)
           synth.speak(line)
