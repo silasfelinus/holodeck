@@ -35,12 +35,10 @@ export async function everyTab(page) {
   for (const [index, [id]] of TABLET_TABS.entries()) {
     await press(page, { x: TAB_X(index), y: 85, width: TAB_WIDTH, height: 64 })
     assert.equal(await pageOf(page), id, 'a press on the tablet beside the picture opens its tab')
-    if (id === 'library' || id === 'gallery-tablet' || id === 'library-player') await tell(page, 'tab-' + id)
     if (id === 'library') await press(page, libraryBar(false, false).find(row => row.action === 'menu').rect)
     if (id === 'gallery-tablet') await press(page, GALLERY_EXIT)
   }
   await press(page, { x: TAB_X(0), y: 85, width: TAB_WIDTH, height: 64 })
-  await tell(page, 'tabs-powers')
   assert.equal(await pageOf(page), 'powers')
 }
 const POWERS = powerLayout([...MOVE_ORDER.map(id => ({ id, slot: 'mobility' })), ...ACT_ORDER.map(id => ({ id, slot: SLOT_OF[id] }))]).cards
@@ -62,11 +60,16 @@ export async function layoutOfThePage(page, shots) {
       for (let i = 1; i < 12; i++) for (let j = 1; j < 12; j++) { const top = document.elementFromPoint(box.left + box.width * i / 12, box.top + box.height * j / 12); if (top?.id !== 'world') on.add(top?.id || top?.className) }
       return { on: [...on], scrolls: document.documentElement.scrollWidth > innerWidth || document.documentElement.scrollHeight > innerHeight + 1 }
     }), { on: [], scrolls: false }, name + ': nothing lies on the picture, and the page does not scroll')
-    await tell(page, name)
+    if (shots) await page.screenshot({ path: `${shots}/holodeck-page-${name}.png` })
     await show(page, '#places-panel')
-    await tell(page, name + '-places')
+    if (shots) await page.screenshot({ path: `${shots}/holodeck-page-${name}-places.png` })
     await show(page, '#places-panel', false)
-    if (name === 'ipad') { await page.locator('#more-menu > summary').click(); await tell(page, 'more'); await page.keyboard.press('Escape') }
+    if (name === 'ipad') {
+      await page.locator('#more-menu > summary').click()
+      assert.equal(await page.locator('#more-menu').evaluate(menu => menu.open), true)
+      if (shots) await page.screenshot({ path: shots + '/holodeck-page-more.png' })
+      await page.keyboard.press('Escape')
+    }
     // Only the tablet goes, and the picture has its room.
     await tablet(page, false)
     for (const id of ['.tools', '#more-menu', '#connection', '#dock']) assert.equal(await page.locator(id).isVisible(), true, name + ': ' + id + ' stays when the tablet goes')
@@ -87,10 +90,4 @@ export async function layoutOfThePage(page, shots) {
   await page.setViewportSize(before)
   await settle(page, 6)
   console.log('PASS the page at iPad, phone and computer size: nothing on the picture, the headset\'s tablet beside it with every tab, and a tap to walk')
-}
-
-export async function tell(page, name) {
-  await page.waitForTimeout(1200)
-  const data = (await page.screenshot({ type: 'jpeg', quality: 72 })).toString('base64')
-  for (let i = 0; i < data.length; i += 6000) console.log('SHOT ' + name + ' ' + data.slice(i, i + 6000))
 }
