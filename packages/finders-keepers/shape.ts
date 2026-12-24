@@ -7,6 +7,8 @@ import type { Turn } from './turn.ts'
 
 /** The fourth number of a colour says what the vertex is for. */
 export const PAINT = { ink: 0, tint: 0.5, plain: 1 } as const
+/** A vertex in the copy's own colour has no use for one, and says here which picture is laid on it instead. */
+const PART = { none: [1, 1, 1], coat: [1, 0, 0], face: [0, 1, 0] } as const
 export type Geometry = { positions: number[]; normals: number[]; colors: number[]; indices: number[] }
 export const empty = (): Geometry => ({ positions: [], normals: [], colors: [], indices: [] })
 export const triangles = (g: Geometry) => g.indices.length / 3
@@ -76,7 +78,7 @@ export function build(shapes: readonly Shape[], into: Geometry = empty(), pose: 
   for (const shape of shapes) {
     const skin = solid(shape), turn = shape.turn ? turnOf(shape.turn) : null, own = (p: Vec3) => turn ? turned(turn, p) : p
     const centre = middle(skin.at), at = skin.at.map(p => { const q = own(p); return place([q[0] + shape.at[0], q[1] + shape.at[1], q[2] + shape.at[2]]) }), out = skin.out.map(n => spin(own(n)))
-    const tint = shape.color === 'tint', rgb = tint ? [1, 1, 1] : linear(shape.color), code = tint ? PAINT.tint : PAINT.plain
+    const tint = shape.color === 'tint', rgb = tint ? PART[shape.skin ?? 'none'] : linear(shape.color), code = tint ? PAINT.tint : PAINT.plain
     const put = (p: Vec3, n: Vec3, color: readonly number[], a: number) => { positions.push(...p); normals.push(...n); colors.push(color[0]!, color[1]!, color[2]!, a); return positions.length / 3 - 1 }
     const smooth = shape.form === 'ball' || shape.form === 'ring', first = positions.length / 3
     if (smooth) at.forEach((p, i) => put(p, out[i]!, rgb, code))

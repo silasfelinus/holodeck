@@ -29,13 +29,20 @@ const CABINET: Shape[] = [
   box([0, 0.5, 0], [0.56, 0.96, 0.4], TEAL), box([0, 0.05, 0.0], [0.64, 0.1, 0.48], INK), ...[-1, 1].map(k => box([k * 0.285, 0.5, 0], [0.03, 0.92, 0.34], DEEP)), box([0, 0.36, 0.205], [0.4, 0.38, 0.02], CREAM), box([0, 0.49, 0.22], [0.3, 0.035, 0.012], RED, { bare: true }), ...[0, 1, 2].map(i => box([-0.02 * i, 0.42 - i * 0.05, 0.22], [0.26 - i * 0.04, 0.016, 0.012], INK, { bare: true })),
   ...[0, 1, 2].map(i => ball([0.2 - i * 0.075, 0.68, 0.205], [0.05, 0.04, 0.04], ['#ff7a45', '#ffd84f', '#7fd06a'][i]!, { sides: 8 })), box([-0.17, 0.68, 0.205], [0.15, 0.03, 0.02], INK),
 ]
-/** What the farm has it wear. */
+/** What it wears at the farm and in the bath. */
 const COSTUMES: Record<string, { head: Shape[]; hat: Shape[]; jaw: Shape[]; body: Shape[] }> = {
   farmhand: {
     hat: [tube([0, 0, 0], [0.72, 0.03, 0.68], HAY, { sides: 14 }), tube([0, 0.09, 0], [0.36, 0.18, 0.28], HAY, { sides: 12 }), tube([0, 0.035, 0], [0.38, 0.05, 0.365], RED, { sides: 12 }), ...[0, 1, 2, 3, 4].map(i => tube([0.3 * Math.sin(i * 1.3), 0.02, 0.3 * Math.cos(i * 1.3)], [0.008, 0.16, 0.004], '#c98524', { turn: [80, i * 74, 0], sides: 3, bare: true })), tube([0.12, 0.17, 0.02], [0.004, 0.16, 0.05], '#ff6fa0', { turn: [0, 0, 200], sides: 6 })],
     head: [tube([0.24, 0.02, 0.16], [0.008, 0.26, 0.006], HAY, { turn: [66, 34, 0], sides: 4 })],
     jaw: [box([0, -0.165, 0.2], [0.6, 0.06, 0.38], RED), tube([0, -0.25, 0.36], [0.02, 0.2, 0.32], RED, { sides: 5, turn: [-8, 0, 0] }), ...[[-0.2, -0.165], [0.02, -0.165], [0.2, -0.165], [0, -0.23]].map(([x, y]) => ball([x!, y!, 0.394 + (y! < -0.2 ? 0.05 : 0)], [0.035, 0.035, 0.014], CREAM, { sides: 7, bare: true }))],
     body: [box([-0.17, 0.16, 0.21], [0.17, 0.15, 0.02], '#5c8fd0', { turn: [0, 0, 6] }), box([-0.17, 0.235, 0.225], [0.17, 0.02, 0.015], CREAM, { turn: [0, 0, 6], bare: true })],
+  },
+  bather: {
+    // A shower cap, a snorkel it has never needed, and a ring in case the water turns.
+    hat: [ball([0, 0.06, 0.02], [0.6, 0.4, 0.52], '#ff8fb8', { sides: 14 }), ring([0, -0.03, 0.02], [0.62, 0.07, 0.9], '#fff8e6', { sides: 16 }), ...Array.from({ length: 11 }, (_, i) => { const a = i * 2.4, up = 0.25 + (i % 4) * 0.2, r = Math.sqrt(1 - up * up); return ball([Math.sin(a) * r * 0.29, 0.06 + up * 0.195, 0.02 + Math.cos(a) * r * 0.25], [0.075, 0.05, 0.075], '#fff8e6', { sides: 7, bare: true }) })],
+    head: [tube([-0.37, 0.42, 0.0], [0.05, 0.62, 0.05], '#ffd42e', { turn: [0, 0, 5], sides: 8 }), ball([-0.4, 0.74, 0], [0.085, 0.07, 0.085], RED, { sides: 8 }), tube([-0.33, 0.1, 0.07], [0.05, 0.2, 0.05], '#ffd42e', { turn: [70, 24, 0], sides: 8 })],
+    jaw: [tube([0.22, 0.03, 0.42], [0.02, 0.1, 0.03], '#fff8e6', { turn: [60, 20, 0], sides: 6 })],
+    body: [...Array.from({ length: 12 }, (_, i) => { const a = i * Math.PI / 6; return ball([Math.sin(a) * 0.38, 0.62, Math.cos(a) * 0.3], [0.24, 0.2, 0.22], i % 3 ? '#fff8e6' : RED, { sides: 8 }) }), box([0.13, 0.16, 0.215], [0.2, 0.12, 0.02], '#ffd84f', { turn: [0, 0, -5] }), box([0.13, 0.17, 0.228], [0.14, 0.018, 0.01], INK, { turn: [0, 0, -5], bare: true })],
   },
 }
 const EYE: Shape[] = [ball([0, 0, 0], [0.19, 0.225, 0.17], '#fff8e6', { sides: 14 })]

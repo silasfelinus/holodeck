@@ -353,7 +353,7 @@ they come from the speed test, on the device in question.
 ### The speed test
 
 One press: **Speed test** on the gallery tablet's *Home* page, or **Run the speed test** in the desktop
-panel. It takes three to four minutes and needs nobody to touch or type anything:
+panel. It takes four to five minutes and needs nobody to touch or type anything:
 
 1. **Five sizes** on the Wall of Wonders in Cosmic Void: 16 screens and 1 video, 36 and 4,
    64 and 8, 100 and 16, 200 and 16.
@@ -364,6 +364,9 @@ panel. It takes three to four minutes and needs nobody to touch or type anything
    whatever the device usually shows.
 4. **More scenery** beside the same 36: 10, 20, 40, then 80 separate pieces of 5,000
    triangles each, about one asset of a modular kit. This is the number the asset kits are planned from.
+5. **Rubber ducks**, for Finders Keepers (`docs/finders-keepers.md`): one still picture and nothing else, with
+   100, 200, 300, 500, then 900 of the ducks of *What the Duck?!* heaped round the visitor, half of them wearing
+   something. They are copies of one mesh, drawn together. What holds here is how many a job may have about.
 
 Each step settles for 2.5 seconds, or until every screen has its picture or video (6 at most), and is then measured for 6. A step that falls under 40% of the
 display's rate for a second and a half ends at once, and bigger ones of its kind are left out;
