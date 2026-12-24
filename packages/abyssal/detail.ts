@@ -9,13 +9,13 @@ export type Detail = {
   growth: number
 }
 export const DETAILS: readonly Detail[] = [
-  { motes: 1000, shafts: 9, fish: 430, small: 36, growth: 1 },
-  { motes: 640, shafts: 6, fish: 300, small: 24, growth: 0.82 },
-  { motes: 380, shafts: 4, fish: 200, small: 14, growth: 0.62 },
-  { motes: 190, shafts: 2, fish: 110, small: 8, growth: 0.42 },
+  { motes: 2200, shafts: 9, fish: 430, small: 36, growth: 1 },
+  { motes: 1400, shafts: 6, fish: 300, small: 24, growth: 0.82 },
+  { motes: 800, shafts: 4, fish: 200, small: 14, growth: 0.62 },
+  { motes: 380, shafts: 2, fish: 110, small: 8, growth: 0.42 },
 ]
 /** For a Quest 2, everything in view at once, with nothing left out. */
-export const BUDGET = { draws: 90, triangles: 290_000, particles: 1_100 }
+export const BUDGET = { draws: 90, triangles: 290_000, particles: 2_300 }
 
 const WINDOW_MS = 1500, PATIENCE_MS = 14_000, LONGEST_MS = 240_000
 export class DetailKeeper {
