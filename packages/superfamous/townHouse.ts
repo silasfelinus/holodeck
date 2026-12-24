@@ -78,7 +78,7 @@ export function house(): House {
   for (const [x, z] of [[-7, -5], [8, -4], [-8, 9], [6.4, 12]] as const) b.lamp(at([x, 2.6, z]), '#ffe0b8', 26)
   // Lawn, path round to the avenue, fence, hedge, post box, and a dish that is not for television.
   box([-1, 0, 3], [23, 0.03, 26], GRASS)
-  box([0, 0, -4.6], [1.7, 0.045, 5.2], '#d8cbb2'); box([5.4, 0, -6.6], [12.4, 0.045, 1.7], '#d8cbb2')
+  box([0, 0, -3.875], [1.7, 0.045, 3.75], '#d8cbb2'); box([5.4, 0, -6.6], [12.4, 0.045, 1.7], '#d8cbb2')
   for (let i = 0; i < 14; i++) if (Math.abs(-9 + i * 1.8 + 6.6) > 1.1) { box([9.9, 0, -9 + i * 1.8], [0.08, 0.85, 1.5], TRIM, 'shutter') }
   for (let i = 0; i < 12; i++) box([-10.6 + i * 1.8, 0, 15.4], [1.5, 0.85, 0.08], TRIM, 'shutter')
   for (let i = 0; i < 5; i++) b.part('ball', at([w + 1.25, -0.1, 0.4 + i * 0.75]), [0.95, 0.95, 0.95], '#3d8a52')
