@@ -219,6 +219,22 @@ export default defineConfig({
           })
         },
       },
+      // And of the items on its Assets tab (toyTablet.ts).
+      '^/kr-item/[a-z-]+\\.webp$': {
+        target: 'https://media.acrocatranch.com',
+        changeOrigin: true,
+        secure: true,
+        rewrite: (path) => path.replace('/kr-item/', '/images/holodeck/items/'),
+        configure: (proxy) => {
+          proxy.on('proxyReq', (request) => {
+            request.removeHeader('cookie')
+            request.removeHeader('authorization')
+          })
+          proxy.on('proxyRes', (response) => {
+            delete response.headers['set-cookie']
+          })
+        },
+      },
       '^/kr-mesh(/[0-9]+/(model|runtime))?$': {
         target: KR_ORIGIN,
         changeOrigin: true,
