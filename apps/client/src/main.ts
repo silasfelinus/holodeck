@@ -996,7 +996,7 @@ export async function start(onFirstFrame: () => void) {
   camera.onAfterCheckInputsObservable.add(() => { if (!immersive && scene.activeCamera === camera && !cubeArena.active && zone === 'finders-keepers' && camera.position.z < HUNT_SPACE.north) hunt.keepIn(camera.position) })
   // On the page the camera's own small step becomes flight: the arrow and letter keys, plus these.
   const cityKeys = new Set<string>(), cityBefore = Vector3.Zero(), AHEAD_ON_PAGE = Vector3.Forward()
-  const CITY_KEYS = ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6', 'Digit7', 'Digit8', 'Digit9', 'Digit0', 'Minus', 'Equal']
+  const CITY_KEYS = ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6', 'Digit7', 'Digit8', 'Digit9', 'Digit0', 'Minus', 'Equal', 'Backslash']
   let cityLine = false
   const powerButtons = new PowerButtons(element('power-move'), element('power-big'), cityKeys, () => !immersive && zone === 'superfamous' && city.isBuilt ? city.buttons : null, () => { city.bigPower(); canvas.focus() })
   canvas.addEventListener('contextmenu', event => { if (zone === 'superfamous') event.preventDefault() })

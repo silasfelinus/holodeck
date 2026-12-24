@@ -1,6 +1,7 @@
-// Being large (owner direction 2026-12-24: "Is there a reason the growing effect
-// looks like the city is shrinking instead of me growing?"). The city keeps its own
-// size and the visitor's eyes go up, so nothing in it turns into a toy: two eyes
+// Being large, and being small (owner direction 2026-12-24: "Is there a reason the growing effect
+// looks like the city is shrinking instead of me growing?", and then "when you grow or
+// shrink we aren't changing the height of the eye camera"). The city keeps its own size and
+// stays where it is, and the visitor's eyes go up or down in it, so nothing in it turns into a toy: two eyes
 // as far apart as ever see a street as wide as ever, from higher up. What makes it
 // a body and not a lift is worked out here: how high the eyes are, how much slower
 // something so heavy moves, and where its two feet come down. Pure numbers in the
@@ -8,21 +9,29 @@
 import type { Vec3 } from './plan.ts'
 
 /** `heavy`: how much of their quickness goes as they grow. `shows`: from what size there is a body to see. */
-export const GIANT = { heavy: 0.35, shows: 1.25, wide: 0.15, reach: 0.34, step: 0.34, lift: 0.2, rise: 11, gentle: 5 }
+export const GIANT = { heavy: 0.35, shows: 1.25, wide: 0.15, reach: 0.34, step: 0.34, lift: 0.2, rise: 11, gentle: 5, sinks: 3.5, hand: 0.5, low: 0.12, reads: 0.62 }
 /**
  * How high the eyes are above their feet. `tall` is what the headset measures now and
  * `stands` what it measured before they grew: a nod or a crouch stays the size it is,
- * or every small sway of the head would throw a giant about.
+ * or every small sway of the head would throw a giant about. Somebody small who ducks has less
+ * and less room to duck in, and never sees the street from below.
  */
-export const heightOf = (size: number, tall: number, stands: number) => size <= 1 ? tall * size : stands * size + tall - stands
-/** How fast time goes for a body this large, against its own: it walks with longer steps, and fewer. */
-export const paceOf = (size: number) => size > 1 ? size ** -GIANT.heavy : 1
+export function heightOf(size: number, tall: number, stands: number): number {
+  const base = stands * size, nod = tall - stands
+  if (size >= 1 || nod >= 0) return base + nod
+  const own = Math.max(0, Math.min(1, size * 2 - 1))
+  return Math.max(GIANT.low, base + nod * own + (base * Math.exp(nod / base) - base) * (1 - own))
+}
+/** How large hands are, and how far they reach. Really small ones would be too near the eyes for both to look at, so they stop at half. */
+export const handsOf = (size: number) => size >= 1 ? size : Math.max(GIANT.hand, size)
+/** How fast time goes for a body this large, against its own: it walks with longer steps, and fewer, and somebody small scurries. */
+export const paceOf = (size: number) => size === 1 ? 1 : size > 1 ? size ** -GIANT.heavy : size ** -0.4
 /** The next size on the way to `wish`: quick, and never so quick that the eyes go up or down faster than a fast lift. */
 export function grow(size: number, wish: number, stands: number, seconds: number, quick: boolean, gentle = false): number {
-  const dt = Math.min(0.05, seconds), gap = Math.log(wish / size), most = (gentle ? GIANT.gentle : GIANT.rise) * dt / Math.max(0.5, stands)
+  const dt = Math.min(0.05, seconds), gap = Math.log(wish / size), most = Math.min(gentle ? GIANT.gentle : GIANT.rise, Math.max(size, wish) > 1 ? Infinity : GIANT.sinks) * dt / Math.max(0.5, stands)
   if (Math.abs(gap) < 0.012 && Math.abs(wish - size) <= most) return wish
   const next = size * Math.exp(gap * (1 - Math.exp(-dt * (quick ? 16 : 5))))
-  return next > 1 || size > 1 ? Math.max(size - most, Math.min(size + most, next)) : next
+  return Math.max(size - most, Math.min(size + most, next))
 }
 /** Three spurts, as somebody does who has eaten the wrong mushroom: when each comes, and how large it leaves them. */
 export const SPURTS: readonly (readonly [after: number, size: number])[] = [[0, 1.7], [0.5, 2.7], [1, 4.2]]
