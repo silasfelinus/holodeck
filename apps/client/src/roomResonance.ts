@@ -6,14 +6,15 @@
 import { Color3, Mesh, StandardMaterial, VertexBuffer, VertexData } from '@babylonjs/core'
 import type { HemisphericLight, Scene } from '@babylonjs/core'
 import {
-  EffectRack, FLOOR_RIPPLES, GLOWING_TRIM, HueEase, LIVING_SKY, PITCH_NAMES, RAINBOW, ROOM_LIGHT, ResonanceEngine, SILENCE, WorldColor, drawFlower, flowerMesh, hueOf, paceOf, paletteFor,
+  EffectRack, FLOOR_RIPPLES, GLOWING_TRIM, HueEase, LIVING_SKY, MotionField, PITCH_NAMES, RAINBOW, ROOM_LIGHT, ResonanceEngine, SILENCE, WorldColor, drawFlower, flowerMesh, followsMotion, hueOf, motionStyle, paceOf, paletteFor,
 } from '../../../packages/resonance/index.ts'
-import type { EffectProfile, FlowerMesh, Resonance } from '../../../packages/resonance/index.ts'
+import type { EffectProfile, FlowerMesh, MotionSamples, Resonance } from '../../../packages/resonance/index.ts'
 import type { RoomSky } from './roomSky'
 import { createRoomEars } from './roomEars'
 import type { Source } from './roomEars'
 import { SILENT_DRIVE } from './skyModel'
 import type { EffectProfiles } from './effectProfiles'
+import { MotionMagic } from './motionMagic'
 
 /** Floor ripples: a small pool of thin rings, each in the shape of the song's flower, that spread out from the listener on strong beats. */
 class FloorRipples {
@@ -72,6 +73,9 @@ export type PulseTrim = { setPulse(level: number): void }
 
 export function createRoomResonance(options: Parameters<typeof createRoomEars>[0] & {
   scene: Scene; canvas: HTMLCanvasElement; sky: RoomSky; ambient: HemisphericLight; trims: PulseTrim[]; profiles: EffectProfiles
+  /** Where hands and bodies are, or null where they have other work (motionBody.ts). */
+  motion?: (deltaMs: number) => MotionSamples | null
+  haptic?: (side: 'left' | 'right', strength: number) => void
   /** How much of everything shows while a film has the attention, 0 to 1 (theatre.ts). */
   hush?: () => number
 }) {
@@ -83,6 +87,10 @@ export function createRoomResonance(options: Parameters<typeof createRoomEars>[0
   /** The chord and the song in colour. The rooms use the plain rainbow, unless somebody chose other colours; a world has a palette of its own. */
   const colors = new WorldColor()
   const tone = new HueEase()
+  /** What somebody does, and the light they make with it (t-006). */
+  const field = new MotionField()
+  const magic = new MotionMagic(scene, rack)
+  let moving = false, told = ''
   let sound: Resonance = SILENCE
   let listening: Source | null = null
   /** Something followed is playing, but this browser gives no way to listen to it. */
@@ -170,8 +178,20 @@ export function createRoomResonance(options: Parameters<typeof createRoomEars>[0
       }
       colors.setPalette(paletteFor(settings, RAINBOW))
       colors.update(sound, deltaMs, profile.reacting)
-      rack.update(sound, profile, deltaMs)
+      // Hands go by themselves, with music or without; a world that does not follow them is not asked.
+      const samples = profile.reacting && settings.motion > 0 && followsMotion(profiles.world) ? options.motion?.(deltaMs) ?? null : null, style = motionStyle(profiles.world)
+      if (!samples && moving) magic.clear()
+      moving = !!samples
+      const doing = field.update(samples ?? { me: null }, samples ? settings.motion : 0, deltaMs)
+      magic.begin({ style: { ...style, palette: paletteFor(settings, style.palette) }, colors, haptic: options.haptic }, deltaMs)
+      rack.update(sound, profile, deltaMs, doing)
+      if (scene.activeCamera) magic.end(settings.handMirror, field.now.me, scene.activeCamera.globalPosition, deltaMs)
+      const { done } = magic, tell = moving ? [done.together, done.apart, done.circle, done['dance-step'], done.point, done.step].join() : 'off'
+      if (tell !== told) canvas.dataset.motionDone = told = tell
     },
-    dispose() { ripples.dispose(); ears.dispose() },
+    /** What hands and bodies do this frame, for a world's own creatures. */
+    motion: field.now,
+    magic,
+    dispose() { magic.dispose(); ripples.dispose(); ears.dispose() },
   }
 }

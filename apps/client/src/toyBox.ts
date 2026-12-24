@@ -209,6 +209,8 @@ export class ToyBox implements Stage {
   // ----- the hands -----
   /** Whether this hand is full: it then moves nobody and presses nothing. */
   holds(side: string) { return (side === 'left' || side === 'right') && !!this.hands[side]?.shown }
+  /** The items in hands, for the light they leave behind when they are swung (motion.ts). */
+  get carried(): { id: string; at: Vec3 }[] { return SIDES.flatMap(side => { const held = this.hands[side]; return held?.shown ? [{ id: side + '-' + held.id, at: vec(held.at) }] : [] }) }
   /** Whether the page's pointer shoots. */
   get armed() { return !this.inHeadset && !this.away && SIDES.some(side => this.hands[side]) }
   /** Whether a horde is on: a game, for whoever asks. */

@@ -5,6 +5,8 @@
 // effect rack hands them to every effect. Nothing here can lift the flash limit.
 import { RAINBOW } from './color.ts'
 import type { Palette } from './color.ts'
+import { HAND_TIMINGS } from './motionTiming.ts'
+import type { HandTiming } from './motionTiming.ts'
 import { ABYSS_SCREENS } from '../abyssal/screens.ts'
 import { DEFAULT_SCREENS, SCREEN_AFTERS, SCREEN_SHAPES, isScreenSpot } from './screenSettings.ts'
 import type { ScreenSettings, WorldScreens } from './screenSettings.ts'
@@ -13,11 +15,29 @@ export const LOCOMOTIONS = ['world', 'still', 'walk', 'drift'] as const
 export type Locomotion = typeof LOCOMOTIONS[number]
 export const DJ_CHOICES = ['both', 'serendipity', 'sabrina', 'none'] as const
 export type DjChoice = typeof DJ_CHOICES[number]
+/** Where the light in somebody's hands takes its colour from: the place of the hand, the chord that sounds, or all twelve notes in turn. */
+export const HAND_COLORS = ['place', 'music', 'drift'] as const
+export type HandColor = typeof HAND_COLORS[number]
+/** How many times round the visitor everything their hands draw is repeated. */
+export const HAND_MIRRORS = [1, 2, 3, 4, 6, 8] as const
+export type HandMirror = typeof HAND_MIRRORS[number]
+/** What hands and bodies make, each on or off. Patterns under a dancer go by the Dance floor amount instead. */
+export const HAND_EFFECTS = ['ribbons', 'sparks', 'fields', 'spirals', 'guides', 'footprints'] as const
+export type HandEffect = typeof HAND_EFFECTS[number]
 export const PALETTE_CHOICES = ['world', 'rainbow', 'ember', 'forest', 'ocean', 'violet'] as const
 export type PaletteChoice = typeof PALETTE_CHOICES[number]
 
+/** How somebody's own light looks. It goes with the person's profile, and no preset changes it. */
+export type HandSettings = {
+  handTiming: HandTiming
+  handColor: HandColor
+  handSize: number
+  /** How long it stays. */
+  handTrail: number
+  handMirror: HandMirror
+} & Record<HandEffect, boolean>
 /** Amounts are 0 to 1. */
-export type EffectSettings = ScreenSettings & {
+export type EffectSettings = HandSettings & ScreenSettings & {
   /** Whether sound moves anything, and how strongly everything shows; null leaves either to the place. */
   music: boolean | null
   intensity: number | null
@@ -40,12 +60,12 @@ export type EffectSettings = ScreenSettings & {
 /** The settings with nothing left open, as an effect meets them. */
 export type ResolvedSettings = EffectSettings & { music: boolean; intensity: number }
 
-const AMOUNTS = ['bass', 'motion', 'particles', 'creatures', 'movement', 'dance', 'screenSize', 'screenDark'] as const
+const AMOUNTS = ['bass', 'motion', 'particles', 'creatures', 'movement', 'dance', 'handSize', 'handTrail', 'screenSize', 'screenDark'] as const
 const unit = (value: number) => Math.max(0, Math.min(1, value))
 const hundredth = (value: number) => Math.round(unit(value) * 100) / 100
 
-/** The parts a preset sets. How somebody moves about, a screen and reduced flashing are theirs, and stay as they are. */
-export type PresetLook = Omit<ResolvedSettings, 'locomotion' | 'screen' | 'soft' | keyof ScreenSettings>
+/** The parts a preset sets. How somebody moves about, a screen and how it hangs, reduced flashing and what their hands make are theirs, and stay as they are. */
+export type PresetLook = Omit<ResolvedSettings, 'locomotion' | 'screen' | 'soft' | keyof HandSettings | keyof ScreenSettings>
 export const PRESET_IDS = ['ambient', 'immersive', 'rave', 'sandbox'] as const
 export type PresetId = typeof PRESET_IDS[number]
 export const PRESETS: Readonly<Record<PresetId, { label: string; short: string; look: PresetLook }>> = {
@@ -59,8 +79,9 @@ export const PRESETS: Readonly<Record<PresetId, { label: string; short: string; 
   sandbox: { label: 'Motion sandbox', short: 'Sandbox', look: {
     music: false, intensity: 0.8, bass: 0.8, motion: 1, particles: 0.8, creatures: 0.4, movement: 0.3, dance: 1, palette: 'rainbow', djs: 'none' } },
 }
+export const DEFAULT_HANDS: Readonly<HandSettings> = { handTiming: 'beat', handColor: 'place', handSize: 0.5, handTrail: 0.5, handMirror: 1, ribbons: true, sparks: true, fields: true, spirals: true, guides: true, footprints: true }
 /** Where everybody begins: immersive listening, as strong as the place is set to. */
-export const DEFAULT_SETTINGS: EffectSettings = { ...PRESETS.immersive.look, music: null, intensity: null, locomotion: 'world', screen: false, soft: false, ...DEFAULT_SCREENS }
+export const DEFAULT_SETTINGS: EffectSettings = { ...PRESETS.immersive.look, music: null, intensity: null, locomotion: 'world', screen: false, soft: false, ...DEFAULT_HANDS, ...DEFAULT_SCREENS }
 
 export function withPreset(settings: EffectSettings, id: PresetId): EffectSettings { return { ...settings, ...PRESETS[id].look } }
 export function sameSettings(a: EffectSettings, b: EffectSettings) {
@@ -78,9 +99,17 @@ export const CONTROL_LABELS: Readonly<Record<Control, string>> = {
   dance: 'Dance floor', palette: 'Colors', music: 'Reacts to sound', soft: 'Reduced flashing', djs: 'Resident DJ', screen: 'Theatre screen', locomotion: 'Getting about',
 }
 export const CONTROLS = Object.keys(CONTROL_LABELS) as Control[]
+/** What hands and bodies make has a page of its own, wherever motion does something. */
+export const HAND_LABELS: Readonly<Record<keyof HandSettings, string>> = {
+  handSize: 'Size', handTrail: 'How long it stays', handTiming: 'Timing', handColor: 'Colors', handMirror: 'Mirrored',
+  ribbons: 'Ribbons', sparks: 'Gathering sparks', fields: 'Fields of light', spirals: 'Spirals', guides: 'Guide lights', footprints: 'Footprints',
+}
+export const HAND_TIMING_LABELS: Readonly<Record<HandTiming, string>> = { beat: 'on the beat', free: 'at once', inner: 'a slow inner beat' }
+export const HAND_COLOR_LABELS: Readonly<Record<HandColor, string>> = { place: 'where the hand is', music: 'the chord', drift: 'all in turn' }
+export const mirrorLabel = (mirror: HandMirror) => mirror === 1 ? 'no' : mirror + ' times'
 export const AMOUNT_CONTROLS = ['intensity', ...AMOUNTS] as const
 export type AmountControl = typeof AMOUNT_CONTROLS[number]
-export const isAmount = (control: Control | keyof ScreenSettings): control is AmountControl => (AMOUNT_CONTROLS as readonly string[]).includes(control)
+export const isAmount = (control: Control | keyof HandSettings | keyof ScreenSettings): control is AmountControl => (AMOUNT_CONTROLS as readonly string[]).includes(control)
 export const PALETTE_LABELS: Readonly<Record<PaletteChoice, string>> = { world: 'Its own', rainbow: 'Rainbow', ember: 'Ember', forest: 'Forest', ocean: 'Ocean', violet: 'Violet' }
 export const DJ_LABELS: Readonly<Record<DjChoice, string>> = { both: 'Serendipity & Sabrina', serendipity: 'Serendipity', sabrina: 'Sabrina', none: 'Nobody' }
 export const LOCOMOTION_LABELS: Readonly<Record<Locomotion, string>> = { world: 'Its own way', still: 'Stay put', walk: 'Walk', drift: 'Swim or float' }
@@ -104,7 +133,7 @@ export type EffectWorld = {
 export const ROOMS: EffectWorld = {
   // Every place without a world of its own. Its own strength is the room's, or the hub's (skyModel.ts).
   id: 'rooms', label: 'Skies and rooms', zones: [], own: { music: true, intensity: 0.6 },
-  controls: ['bass', 'movement', 'dance', 'palette'],
+  controls: ['bass', 'motion', 'movement', 'dance', 'palette'],
 }
 /** The Abyssal Symphony (packages/abyssal). Hands leave trails there with resonance-worlds t-010, and not before. */
 export const ABYSSAL: EffectWorld = {
@@ -116,8 +145,10 @@ export function worldAt(zone: string, worlds: readonly EffectWorld[] = EFFECT_WO
 const EVERYWHERE: readonly Control[] = ['intensity', 'music', 'soft']
 /** What to show for a world, in order. */
 export function controlsOf(world: EffectWorld): Control[] { return CONTROLS.filter(c => EVERYWHERE.includes(c) || world.controls.includes(c)) }
+/** Whether hands and bodies make anything there. */
+export const followsMotion = (world: EffectWorld) => world.controls.includes('motion')
 /** Motion alone moves nothing in a place that does not follow hands. */
-export function offersPreset(world: EffectWorld, id: PresetId) { return id !== 'sandbox' || world.controls.includes('motion') }
+export function offersPreset(world: EffectWorld, id: PresetId) { return id !== 'sandbox' || followsMotion(world) }
 
 export function resolveSettings(settings: EffectSettings, own: { music: boolean; intensity: number }): ResolvedSettings {
   return { ...settings, music: settings.music ?? own.music, intensity: unit(settings.intensity ?? own.intensity) }
@@ -177,6 +208,10 @@ export function parseSettings(value: unknown): EffectSettings {
   if (has('djs')) result.djs = pick('djs', DJ_CHOICES)
   if (has('screen')) result.screen = flag('screen')
   if (has('soft')) result.soft = flag('soft')
+  if (has('handTiming')) result.handTiming = pick('handTiming', HAND_TIMINGS)
+  if (has('handColor')) result.handColor = pick('handColor', HAND_COLORS)
+  if (has('handMirror')) { if (!HAND_MIRRORS.includes(row.handMirror as HandMirror)) throw Error('Invalid handMirror'); result.handMirror = row.handMirror as HandMirror }
+  for (const key of HAND_EFFECTS) if (has(key)) result[key] = flag(key)
   if (has('screenShape')) result.screenShape = pick('screenShape', SCREEN_SHAPES)
   if (has('screenAfter')) result.screenAfter = pick('screenAfter', SCREEN_AFTERS)
   if (has('screenSpot')) { if (!isScreenSpot(row.screenSpot)) throw Error('Invalid screenSpot'); result.screenSpot = row.screenSpot }

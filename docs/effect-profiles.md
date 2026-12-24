@@ -8,13 +8,13 @@ saved under a name. Each music world has one current set for each person.
 | Presets, settings, worlds and checks. Pure, tested in node | `packages/resonance/profiles.ts` |
 | The account's file on the room service (`/account/effect-profiles`) | `packages/resonance/profile-store.ts` |
 | Current settings, undo, saving, two devices at once | `apps/client/src/effectProfiles.ts` |
-| Tablet pages | `apps/client/src/effectsTablet.ts` |
+| The tablet's pages | `apps/client/src/effectsTablet.ts` |
 | The same on the page, with sliders and typed names | `apps/client/src/effectsPanel.ts` |
 
 ## Where it is
 
 - **Tablet**, in the headset and beside the picture: Looks > Sky and music > Music effects. The first page
-  has the presets and the controls, the second the saved profiles and what is listened to. In a music
+  has the presets and the controls, **Hands** how the light of [hands and bodies](motion-magic.md) looks, and the last the saved profiles and what is listened to. In a music
   world, Looks > Sky and music opens it directly.
 - **Page:** Settings > Music effects.
 
@@ -27,7 +27,7 @@ saved under a name. Each music world has one current set for each person.
 | Full psychedelic rave | 100% | 100% | 90% | 100% | 100% | 90% | 100% | rainbow | both |
 | Motion sandbox | 80% | 80% | 100% | 80% | 40% | 30% | 100% | rainbow | nobody, and no reaction to sound |
 
-A preset leaves three things as they are: getting about, the theatre screen, however it hangs, and reduced flashing. Movement
+A preset leaves four things as they are: getting about, the theatre screen and how it hangs, reduced flashing and what somebody's [hands make](motion-magic.md). Movement
 50% is a world's own pace, 100% twice that. Somebody who has chosen nothing gets Immersive listening, as strong
 as the room or the world is set to; **Reset** goes back there.
 
@@ -41,7 +41,7 @@ One entry in `EFFECT_WORLDS`:
 ```
 
 `controls` lists what does something there now, and only that is shown. Visual intensity, Reacts to sound and
-Reduced flashing are shown everywhere, because the rack answers to them. Motion sandbox can be chosen once `motion` is listed.
+Reduced flashing are shown everywhere, because the rack answers to them. Motion sandbox, and the Hands page, are there once `motion` is listed.
 The world's effects read the rest from their frame:
 
 - `profile.settings.particles`, `.creatures`, `.motion`, `.dance`: 0 to 1, where 1 is all the world's budget allows.
@@ -73,4 +73,4 @@ had chosen on the former Pulse with sound page becomes their settings for the ro
 ## Evidence
 
 `test/effect-profiles.test.ts`, the route in the room service's own tests, and a pass through both pages in the
-browser smoke. Not tried in a physical headset. In the rooms, nothing follows hands yet, so Motion sandbox is greyed out there.
+browser smoke. Not tried in a physical headset.

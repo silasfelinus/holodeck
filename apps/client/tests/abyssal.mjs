@@ -42,6 +42,7 @@ async function theBooth(page, shots) {
   await hold(page, 'd', () => until_(0, 3))
   await djs(page, 'Serendipity at the decks', 'desk'); await settle(page, 4)
   if (shots) { await page.waitForTimeout(1500); await page.screenshot({ path: shots + '/holodeck-abyssal-booth.png' }) }
+  assert.match(await world(page, 'djCostumes'), /serendipity:(The medusa|no model)/, 'dressed for the sea, and her costume can be drawn')
   const eyes = await at(page); if (eyes[2] < -4) { await hold(page, 'w', () => until_(2, -4)); await settle(page, 4) }
   // By herself she may be at either deck: a click at each until one finds her.
   const asked = async () => (await world(page, 'djAsked')).startsWith('serendipity:')

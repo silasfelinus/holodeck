@@ -3,7 +3,7 @@
 // on her. All made by tools/sisters-set and kept with Kind Robots, each checked
 // against its digest. If one never arrives, the procedural figure
 // (rigBody.ts) stands in her place.
-import { AnimationGroup, BoundingInfo, Color3, MorphTarget, PBRMaterial, Quaternion, RawTexture, StandardMaterial, TransformNode, Vector3, VertexBuffer } from '@babylonjs/core'
+import { AnimationGroup, BoundingInfo, Color3, Matrix, MorphTarget, PBRMaterial, Quaternion, RawTexture, StandardMaterial, TransformNode, Vector3, VertexBuffer } from '@babylonjs/core'
 import type { AbstractMesh, AssetContainer, BaseTexture, Mesh, Scene } from '@babylonjs/core'
 import { LoadAssetContainerAsync } from '@babylonjs/core/Loading/sceneLoader'
 import '@babylonjs/loaders/glTF/2.0'
@@ -11,8 +11,11 @@ import { B, DANCE_BONES, DanceRig } from '../../../packages/choreography/index.t
 import type { Held, Pose } from '../../../packages/choreography/index.ts'
 import type { CompanionSlug } from '../../../packages/scene-protocol/companion-appearance.ts'
 import type { PlayerAppearance } from '../../../packages/scene-protocol/player-appearance.ts'
-import { dyePixels, dyesFor } from './sisterDye.ts'
+import { clothOf, dyePixels, dyesFor } from './sisterDye.ts'
 import type { Dye } from './sisterDye.ts'
+import { drawPattern } from '../../../packages/costumes/index.ts'
+import type { Body, Outfit, Wall } from '../../../packages/costumes/index.ts'
+import { Bones, SisterCostume, SuitLight, gloved, measured } from './sisterCostume.ts'
 import { layOver, studioFor } from './sisterStudio.ts'
 import type { Studio } from './sisterStudio.ts'
 import { FACE_SHAPES, mouthAt, mouthSteps, mouthTime } from './mouthShapes.ts'
@@ -175,6 +178,11 @@ export class SisterModel {
   /** How much of her is free to dance: nothing while she talks with someone. */
   private free = 1
   private readonly bone = new Quaternion()
+  /** Her bones as she was made, to cut a costume on. */
+  private readonly bones: Bones
+  /** What a world has given her to wear, over the look she has saved. */
+  private costume: { outfit: Outfit; key: string; worn: SisterCostume | null; body: Body | null } | null = null
+  private suitLight: SuitLight | null = null
 
   private constructor(slug: CompanionSlug, scene: Scene, container: AssetContainer, root: TransformNode, clips: Clips, top: TransformNode, head: TransformNode, materials: Map<string, StandardMaterial>) {
     this.slug = slug
@@ -183,6 +191,7 @@ export class SisterModel {
     this.parts = new Map(container.meshes.map(mesh => [mesh.name, mesh]))
     this.seats = new Map(container.transformNodes.filter(node => node.name.startsWith('wig-')).map(node => [node.name.slice(4), node]))
     this.scene = scene; this.root = root; this.clips = clips; this.top = top; this.head = head
+    this.bones = new Bones(top, container.transformNodes)
     // Which way the head bone faces, read while she still stands as she was rigged.
     const rest = head.rotationQuaternion?.clone() ?? Quaternion.Identity()
     for (let bone = head.parent as TransformNode | null; bone && bone !== top; bone = bone.parent as TransformNode | null) {
@@ -230,9 +239,11 @@ export class SisterModel {
   /**
    * Put a saved look on her: shape, hair, makeup, ink, jewelry and colours.
    * Only what changed is redone, and a newer call takes over from an older one.
-   * Resolves true once she wears all of this look.
+   * Resolves true once she wears all of this look. An outfit is a world's own
+   * costume, in place of her saved clothes; her shape, hair and face stay hers.
    */
-  async wear(look: PlayerAppearance): Promise<boolean> {
+  async wear(saved: PlayerAppearance, outfit: Outfit | null = null): Promise<boolean> {
+    const look = outfit ? { ...saved, outfit: outfit.suit, gloves: outfit.trim } : saved
     const turn = ++this.dressing, studio = studioFor(this.slug, look), dyes = dyesFor(this.slug, look)
     const current = () => turn === this.dressing
     this.root.scaling.setAll(studio.size)
@@ -245,16 +256,38 @@ export class SisterModel {
     if (shade && studio.eyeshadow) paint(shade, studio.eyeshadow)
     if (buzz) paint(buzz, look.hair)
     if (!await this.style(studio, current)) return false
+    this.fit(outfit, JSON.stringify([shape, studio.wig]))
     for (const name of this.painted.keys()) {
       const over = name === 'face' || name === 'tattoo' ? studio.over[name] : []
       const own = name === 'hair' ? 'dyes' in studio.hair ? studio.hair.dyes : [] : dyes.get(name) ?? []
-      if (!await this.repaint(name, own, over, current)) return false
+      if (!await this.repaint(name, own, over, current, name === 'suit' ? outfit : null)) return false
     }
-    this.worn = JSON.stringify(look)
+    this.worn = JSON.stringify(saved)
     return true
   }
   /** The look she has fully on, as JSON; empty until the first. */
   wearing() { return this.worn }
+
+  /** Puts a costume's pieces on her, cut to how she is now, or takes them off. */
+  private fit(outfit: Outfit | null, key: string) {
+    if ((this.costume?.outfit ?? null) === outfit && (!outfit || this.costume!.key === key)) return
+    this.costume?.worn?.dispose(); this.costume = null
+    const skin = this.parts.get('body') as Mesh | undefined, names = skin?.skeleton?.bones.map(bone => bone.name) ?? []
+    if (outfit) {
+      const seat = this.wig && this.seats.get(this.wig.style), sits = seat ? { mesh: this.wig!.mesh, seat: Matrix.Compose(seat.scaling, seat.rotationQuaternion ?? Quaternion.Identity(), seat.position).multiply(this.bones.rest[this.bones.index('Head')]!) } : null
+      const body = measured(this.bones, [this.parts.get('suit'), this.parts.get('boots'), skin], this.parts.get('buzz'), sits)
+      this.costume = { outfit, key, body, worn: body && new SisterCostume(this.scene, this.top, this.bones, outfit, body) }
+    }
+    if (skin) gloved(skin, this.costume?.body ?? null, names, outfit?.gloves)
+  }
+  /** For the browser smoke and support: whether a costume is on her, and what is wrong with how it is drawn if anything is. */
+  dressedAs(): string { const { outfit, worn } = this.costume ?? {}, wrong = worn?.broken(); return !worn ? 'her own' : wrong ? 'broken ' + wrong : outfit!.name }
+  /** What the music does to the light of her costume; 1 at rest. */
+  glow(much: number) { this.costume?.worn?.glow(much); if (this.suitLight) this.suitLight.much = much }
+  /** After her bones have moved: the cloth goes along. `wall` is something flat to keep it behind. */
+  drape(milliseconds: number, wall: Wall | null = null) {
+    if (this.awake) this.costume?.worn?.update(Math.min(milliseconds, 100) / 1000, this.root.getAbsolutePosition().y, wall)
+  }
 
   /** Take off one wig and put on another. A wig that cannot be had leaves her own cropped hair, never a gap. */
   private async style(studio: Studio, current: () => boolean): Promise<boolean> {
@@ -301,8 +334,8 @@ export class SisterModel {
   }
 
   /** One material's picture again from the original, dyed and with its layers on. */
-  private async repaint(name: string, dyes: readonly Dye[], over: readonly string[], current: () => boolean): Promise<boolean> {
-    const painted = this.painted.get(name)!, { look, picture } = painted, key = dyes.length || over.length ? JSON.stringify([dyes, over]) : ''
+  private async repaint(name: string, dyes: readonly Dye[], over: readonly string[], current: () => boolean, outfit: Outfit | null = null): Promise<boolean> {
+    const painted = this.painted.get(name)!, { look, picture } = painted, body = this.costume?.body, pattern = body && outfit?.pattern, key = dyes.length || over.length || pattern ? JSON.stringify([dyes, over, pattern ? outfit!.name : '']) : ''
     if (painted.done === key) return true
     let next = picture
     if (key) {
@@ -316,10 +349,14 @@ export class SisterModel {
         // A band at a time, so that a headset keeps drawing.
         for (let row = 0; row < height; row += 64) {
           const from = row * width, to = Math.min(height, row + 64) * width
-          if (dyes.length) dyePixels(pixels, dyes, from, to)
+          if (dyes.length) dyePixels(pixels, pattern ? dyes.filter(dye => !dye.cloth) : dyes, from, to)
           for (const found of clear) layOver(pixels, found.data, from, to)
           await new Promise(resolve => setTimeout(resolve))
           if (!current()) return false
+        }
+        if (pattern) {
+          const mesh = this.parts.get(name)!, cloth = { positions: mesh.getVerticesData(VertexBuffer.PositionKind)!, uvs: mesh.getVerticesData(VertexBuffer.UVKind)!, indices: mesh.getIndices()! }
+          for (const _ of drawPattern(pixels, width, height, cloth, body, pattern, clothOf(this.slug, name))) { await new Promise(resolve => setTimeout(resolve)); if (!current()) return false }
         }
         next = RawTexture.CreateRGBATexture(pixels, width, height, this.scene, true, false)
         next.anisotropicFilteringLevel = picture.anisotropicFilteringLevel
@@ -328,6 +365,7 @@ export class SisterModel {
     const old = look.diffuseTexture
     look.diffuseTexture = next
     painted.done = key
+    if (name === 'suit') { if (pattern) this.suitLight ??= new SuitLight(look); if (this.suitLight) this.suitLight.isOn = !!pattern }
     if (old && old !== picture && old !== next) old.dispose()
     return true
   }
