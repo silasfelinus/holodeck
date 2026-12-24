@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { CAFE, CITY, cityPlan } from '../packages/superfamous/plan.ts'
 import type { Vec3 } from '../packages/superfamous/plan.ts'
 import { Solids } from '../packages/superfamous/solids.ts'
-import { Body, Course, HOVER, JET, RING, SCORES_KEY, SWING, Scores, Streak, shoot, thrust } from '../packages/superfamous/moves.ts'
+import { Body, Course, HOVER, JET, RING, SCORES_KEY, SWING, Scores, Streak, flyOn, shoot, thrust, yank } from '../packages/superfamous/moves.ts'
 import type { Push, Rope } from '../packages/superfamous/moves.ts'
 import { RUSH, Rush, THINGS } from '../packages/superfamous/rush.ts'
 
@@ -32,7 +32,7 @@ test('swinging: a line catches, carries across the city off the pavement, and ne
   for (let i = 0; i < 72 * 16 && at[2] < 95; i++) {
     if (!rope && held <= 0) { rope = shoot(solids, at, [left ? -0.5 : 0.5, 0.5, 0.71], [0, 0, 1]); left = !left; held = 0.2 }
     // Let go once past the anchor and rising.
-    if (rope && at[2] > rope.anchor[2] + 3 && body.speed[1] > 1) { rope = null; body.speed[1] += SWING.leap; held = 0.35 }
+    if (rope && at[2] > rope.anchor[2] + 3 && body.speed[1] > 1) { rope = null; flyOn(body.speed); held = 0.35 }
     held -= dt
     const was = at
     at = body.move(solids, at, 1.65, dt, { ...idle, ropes: rope ? [rope] : [], drag: SWING.drag, most: SWING.most })
@@ -42,6 +42,30 @@ test('swinging: a line catches, carries across the city off the pavement, and ne
   }
   assert.ok(at[2] > 60, 'got only to ' + at); assert.ok(lowest > 0.5, 'touched the street'); assert.ok(streak.metres > 140)
   assert.equal(shoot(solids, [0, 40, -140], [0, 0, -1]), null, 'nothing there to hang from')
+})
+
+test('a line takes hold from the street, an arm pulled back reels in, and all of that speed is theirs on letting go', () => {
+  const ride = (pull: boolean) => {
+    const body = new Body(), rope = shoot(solids, [0, 1.65, -60], [0.35, 0.6, 0.72], [0, 0, 1])!
+    let at: Vec3 = [0, 1.65, -60], jolt = 0
+    for (let i = 0; i < 72; i++) {
+      if (pull && i === 20) yank(rope, at, body.speed)
+      const was = [...body.speed]
+      at = body.move(solids, at, 1.65, dt, { ...idle, ropes: [rope], drag: SWING.drag, most: SWING.most })
+      if (i && !(pull && i === 20)) jolt = Math.max(jolt, Math.hypot(...body.speed.map((v, k) => v - was[k]!)))
+    }
+    return { at, speed: Math.hypot(...body.speed), jolt, body }
+  }
+  const calm = ride(false), quick = ride(true)
+  assert.ok(calm.at[1] > 3 && calm.at[2] > -56, 'off the street within a second: ' + calm.at)
+  assert.ok(quick.speed > calm.speed + 2, `${quick.speed} against ${calm.speed}`)
+  // Never a jerk: no frame changes their speed by more than a brisk walk.
+  assert.ok(calm.jolt < 2 && quick.jolt < 2, 'jolted by ' + Math.max(calm.jolt, quick.jolt))
+  const before = Math.hypot(...quick.body.speed); flyOn(quick.body.speed); assert.ok(Math.hypot(...quick.body.speed) > before)
+  // Any street is a street to swing in: looked at from the middle of it, there is always something to hang from.
+  let caught = 0
+  for (let i = 0; i < 120; i++) { const a = i * 2.39996; if (shoot(solids, [0, 1.65, -80 + i], [Math.sin(a) * 0.9, 0.35, Math.cos(a) * 0.9])) caught++ }
+  assert.ok(caught > 114, caught + ' of 120')
 })
 
 test('speed and jumps: quick legs, and a jump that clears a car', () => {

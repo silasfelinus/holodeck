@@ -4,6 +4,8 @@
 // effects, and nothing in a world listens to the music by itself.
 import type { Resonance, ResonanceEvent } from './engine.ts'
 import { MAX_BRIGHTNESS_SWING } from './flash.ts'
+import { PRESETS } from './profiles.ts'
+import type { ResolvedSettings } from './profiles.ts'
 import { ease, unit } from './spectrum.ts'
 
 export const SIGNALS = ['active', 'calm', 'sub', 'bass', 'mid', 'treble', 'low', 'beat', 'hitLow', 'hitMid', 'hitHigh',
@@ -48,8 +50,19 @@ export type EffectProfile = {
   /** 0..1 each. */
   strength: number
   bass: number
+  /** Everything else they chose for this world: particles, creatures, palette and the rest (profiles.ts). */
+  settings: ResolvedSettings
 }
-export const FULL_PROFILE: EffectProfile = { reacting: true, strength: 1, bass: 1 }
+export const FULL_PROFILE: EffectProfile = { reacting: true, strength: 1, bass: 1,
+  settings: { ...PRESETS.rave.look, palette: 'world', locomotion: 'world', screen: false, soft: false } }
+
+/** What reduced flashing takes out of the sound: what comes with a beat, a strike or a drop. */
+const SHARP_SIGNALS = ['beat', 'hitLow', 'hitMid', 'hitHigh', 'surge'] as const
+const SHARP_EVENTS: ReadonlySet<ResonanceEvent> = new Set(['beat', 'hit-low', 'hit-mid', 'hit-high', 'drop'])
+/** And what it lets only swell. */
+const QUICK_SIGNALS = ['sub', 'bass', 'low', 'mid', 'treble'] as const
+const SOFT_UP_MS = 700
+const SOFT_DOWN_MS = 1200
 
 /** Checks an effect when the page loads, so a mistake never reaches a headset. */
 export function defineEffect<const T extends EffectSpec>(spec: T): T {
@@ -83,7 +96,7 @@ export type EffectFrame<T extends EffectSpec = EffectSpec> = {
   values: Record<keyof T['channels'] & string, number>
   /** True on the one frame that sets it off. */
   fired: boolean
-  /** Everything the engine hears, for shapes and colours. */
+  /** Everything the engine hears, for shapes and colours, with the person's bass response and reduced flashing already in it. */
   sound: Resonance
   profile: EffectProfile
   deltaMs: number
@@ -95,6 +108,9 @@ type Mounted = { spec: EffectSpec; handler: EffectHandler; frame: EffectFrame; w
 export class EffectRack {
   private readonly mounted: Mounted[] = []
   private clock = 0
+  /** The sound as this person wants it; the same object every frame. */
+  private readonly felt = {} as Resonance
+  private readonly swells = { sub: 0, bass: 0, low: 0, mid: 0, treble: 0 }
 
   /** Puts an effect to work; the answer takes it away again. */
   mount<T extends EffectSpec>(spec: T, handler: EffectHandler<T>): () => void {
@@ -113,11 +129,26 @@ export class EffectRack {
     for (const { spec } of this.mounted) for (const key of ['draws', 'triangles', 'particles'] as const) sum[key] += spec.cost[key]
     return sum
   }
-  update(sound: Resonance, profile: EffectProfile, deltaMs: number) {
+  /** Bass response turns the low end up and down; reduced flashing takes the beats out and lets the rest only swell. */
+  private feel(heard: Resonance, profile: EffectProfile, delta: number): Resonance {
+    const felt = Object.assign(this.felt, heard), bass = unit(profile.bass), soft = profile.settings.soft
+    for (const key of BASS_SIGNALS) (felt[key] as number) = heard[key] * bass
+    for (const key of QUICK_SIGNALS) {
+      const now = felt[key]
+      this.swells[key] = soft ? ease(this.swells[key], now, delta, now > this.swells[key] ? SOFT_UP_MS : SOFT_DOWN_MS) : now
+      felt[key] = this.swells[key]
+    }
+    if (soft) {
+      for (const key of SHARP_SIGNALS) felt[key] = 0
+      if (heard.events.some(e => SHARP_EVENTS.has(e))) felt.events = heard.events.filter(e => !SHARP_EVENTS.has(e))
+    }
+    return felt
+  }
+  update(heard: Resonance, profile: EffectProfile, deltaMs: number) {
     const delta = Math.max(0, Math.min(250, Number.isFinite(deltaMs) ? deltaMs : 0))
     this.clock += delta
-    const strength = profile.reacting ? unit(profile.strength) : 0, bass = unit(profile.bass)
-    const signal = (name: Signal) => sound[name] * (BASS_SIGNALS.has(name) ? bass : 1)
+    const strength = profile.reacting ? unit(profile.strength) : 0
+    const sound = this.feel(heard, profile, delta), signal = (name: Signal) => sound[name]
     for (const entry of this.mounted) {
       const { spec, frame } = entry
       for (const name in spec.channels) {

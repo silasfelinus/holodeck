@@ -14,6 +14,7 @@ export class WizAudio {
   private beat = 0
   private step = 0
   private busy = 0
+  private turns = 0
   muted = false
 
   private ready(): AudioContext | null {
@@ -62,6 +63,8 @@ export class WizAudio {
     else if (kind === 'bowl') { this.note(where, 95, 0.4, v * 1.8, 'sine', 0.5); this.hiss(where, 0.5, 500, 120, v * 1.2) }
     else if (kind === 'scatter') { this.hiss(where, 0.18, 3400, 300, v * 1.7); this.note(where, 130, 0.14, v, 'square', 0.5) }
     else if (kind === 'needle') this.note(where, 1300 + Math.random() * 500, 0.05, v * 0.6, 'square', 0.6)
+    // Every other one, or it would be all that anybody hears.
+    else if (kind === 'cart') { if (this.turns++ % 2) return; this.note(where, 190 + Math.random() * 40, 0.07, v * 0.9, 'square', 0.5); this.hiss(where, 0.05, 4200, 900, v * 0.7) }
     else if (kind === 'boomer') { this.note(where, 380, 0.3, v, 'triangle', 1.7); this.hiss(where, 0.2, 1800, 700, v * 0.6) }
     else { this.note(where, kind === 'gel' ? 520 : 760, 0.1, v, 'triangle', 0.35); this.hiss(where, 0.07, 3000, 600, v * 0.7) }
   }
@@ -93,7 +96,10 @@ export class WizAudio {
   bite(where: Vec3) { this.hiss(where, 0.06, 6000, 1500, 0.6); this.note(where, 240, 0.1, 0.6, 'square', 0.35); this.note(where, 95, 0.3, 0.5, 'sine', 0.5, 0.04); this.hiss(where, 0.25, 900, 200, 0.3, 0.08) }
   armed(where: Vec3) { for (const i of [0, 1, 2]) this.note(where, 1400, 0.05, 0.3, 'square', 1, i * 0.08) }
   jar() { for (const [i, f] of [523, 659, 880].entries()) this.note(null, f, 0.18, 0.15, 'sine', 1.1, i * 0.05) }
-  guard(where: Vec3) { this.note(where, 1700, 0.25, 0.25, 'triangle', 0.6) }
+  /** What a pushcart thinks of being turned round. */
+  moo(where: Where) { this.note(where, 165, 0.9, 0.34, 'sawtooth', 0.72); this.note(where, 247, 0.75, 0.13, 'triangle', 0.7, 0.05); this.hiss(where, 0.8, 700, 260, 0.1) }
+  clang(where: Vec3) { this.note(where, 1150 + Math.random() * 250, 0.12, 0.2, 'square', 0.85); this.note(where, 2600, 0.2, 0.08, 'triangle', 0.9) }
+  guard(where: Vec3 | null) { this.note(where, 1700, 0.25, 0.25, 'triangle', 0.6) }
   go() { for (const [i, f] of [392, 392, 784].entries()) this.note(null, f, i === 2 ? 0.8 : 0.18, 0.24, 'sawtooth', 1, i * 0.2) }
   over(won: boolean) { for (const [i, f] of (won ? [523, 659, 784, 1047, 784, 1047, 1319] : [392, 370, 349, 330, 196]).entries()) this.note(null, f, i >= (won ? 6 : 4) ? 1.6 : 0.26, 0.22, 'sawtooth', 1, i * 0.15) }
 

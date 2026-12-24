@@ -16,6 +16,8 @@ import { STEAM_TABLET_BUTTONS, STEAM_TABLET_ENTRY, GAME_KEY_HELP, isSteamTabletA
 import type { SteamTabletControls, VaultTabletControls } from './toolkitState'
 import { GALLERY_EXIT, drawGalleryTablet } from './galleryTabletView'
 import type { GalleryTablet } from './galleryTablet'
+import { drawEffectBars } from './effectsTablet'
+import type { EffectsTablet } from './effectsTablet'
 import { VAULT_BACK, VAULT_TABLET_BUTTONS, VAULT_TABLET_ENTRY, isVaultTabletAction, vaultRowRect } from './vaultLayout'
 import {
   Color3,
@@ -133,6 +135,9 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
   }
   let wardrobe: AvatarWardrobe | undefined
   let sky: SkyTabletControls | undefined
+  // Music effects: presets, controls and saved profiles for the world somebody stands in.
+  let effects: EffectsTablet | undefined
+  let drawnEffects = '', effectsCheck = 0
   // Virtual PC desktop: its page, and a keyboard that takes over the tablet face.
   let desktop: DesktopTabletControls | undefined
   let softLayer: SoftLayer = 'letters'
@@ -749,32 +754,19 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       button(controls?.inRoom ? 'Follow the room sky' : 'Follow the hub sky', 32, 244, 344, 60, controls?.following, !on)
       button(on ? 'Effects: on · turn off' : 'Effects: off · turn on', 392, 244, 344, 60, on, !controls)
       button('Reduced effects: ' + (controls?.reduced ?? 'auto'), 32, 318, 344, 60, controls?.reduced === 'on', !on)
-      button('Pulse with sound ▸', 392, 318, 344, 60, controls?.reacting, !on)
+      button('Music effects ▸', 392, 318, 344, 60, controls?.reacting, !on || !effects)
       context.fillStyle = '#a6c5d8'
       context.font = '24px sans-serif'
       context.fillText(controls?.status ?? '', 32, 424, 704)
       button('← Looks', 32, 452, 224, 48)
       button("Make this the room's sky", 272, 452, 464, 48, false, !controls?.canSave)
-    } else if (state.page === 'sky-pulse') {
-      const controls = sky?.snapshot()
-      lastSkyState = JSON.stringify(controls ?? null)
-      const on = controls?.enabled === true
-      const mode = controls?.pulse === 'room' ? 'room setting (' + (controls.reacting ? 'on' : 'off') + ')' : controls?.pulse ?? 'off'
-      button('Pulse with sound: ' + mode, 32, 170, 704, 60, controls?.reacting, !on)
-      button('Weaker', 32, 244, 224, 60, false, !controls?.reacting)
-      button('Stronger', 512, 244, 224, 60, false, !controls?.reacting)
-      button('Music: ' + (controls?.followMusic ? 'follows' : 'ignored'), 32, 318, 344, 60, controls?.followMusic, !on)
-      button('Films: ' + (controls?.followVideo ? 'follows' : 'ignored'), 392, 318, 344, 60, controls?.followVideo, !on)
-      button('Earlier', 32, 392, 224, 48, false, !controls?.reacting)
-      button('Later', 512, 392, 224, 48, false, !controls?.reacting)
-      context.fillStyle = '#ffffff'
-      context.font = 'bold 28px sans-serif'
-      context.fillText('Strength: ' + (controls?.strength ?? ''), 272, 284, 224)
-      context.fillText('Beat ' + (controls && controls.offsetMs > 0 ? '+' : '') + (controls?.offsetMs ?? 0) + ' ms', 272, 426, 224)
-      context.fillStyle = '#a6c5d8'
-      context.font = '22px sans-serif'
-      context.fillText(controls?.listening ?? '', 272, 482, 464)
-      button('← Sky', 32, 452, 224, 48)
+    } else if ((state.page === 'effects' || state.page === 'effects-saved') && effects) {
+      const view = effects.view(state.page)
+      drawnEffects = JSON.stringify(view)
+      drawEffectBars(context, view.bars)
+      drawGalleryTablet(context as unknown as CanvasRenderingContext2D, view)
+      for (const { id, x, y, width, height, disabled } of view.buttons) if (!disabled) spot(x, y, width, height, id)
+      for (const { id, x, y, width, height } of view.bars) spot(x, y, width, height, id)
     } else if (state.page === 'media-3d') {
       // 3D and 180°/360° formats (t-030): the file's own info is used
       // unless the viewer picks; the pick is kept per film on this headset.
@@ -819,7 +811,11 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       galleryCheck = performance.now()
       if (lastGalleryState !== (gallery?.controls.signature() ?? '')) draw()
     }
-    if ((state.page === 'sky' || state.page === 'sky-pulse') && lastSkyState !== JSON.stringify(sky?.snapshot() ?? null)) draw()
+    if (state.page === 'sky' && lastSkyState !== JSON.stringify(sky?.snapshot() ?? null)) draw()
+    if ((state.page === 'effects' || state.page === 'effects-saved') && performance.now() - effectsCheck > 250) {
+      effectsCheck = performance.now()
+      if (drawnEffects !== effects?.signature(state.page)) draw()
+    }
     if ((state.page === 'vault' || state.page === 'vault-search') && performance.now() - vaultCheck > 250) {
       vaultCheck = performance.now()
       if (lastVaultState !== vaultSignature()) draw()
@@ -954,6 +950,15 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         return
       }
     }
+    if ((state.page === 'effects' || state.page === 'effects-saved') && effects) {
+      const pressed = effects.press(state.page, x, y)
+      if (pressed) {
+        if (pressed !== 'stay') { state.page = pressed; if (pressed === 'effects' || pressed === 'effects-saved') effects.opened(pressed) }
+        sync()
+        felt()
+        return
+      }
+    }
     if (state.page === 'items' && toys) {
       const pressed = toyAt(toys.view(), meshAuthorized, x, y)
       if (pressed) {
@@ -1020,7 +1025,9 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     } else if (isLibraryTabletAction(action)) {
       library?.tabletActivate(action)
       if (action === 'lib-queue') state.page = 'library'
-    } else if (action === 'powers' || action === 'places' || action === 'items' || action === 'guestbook' || action === 'desktop' || action === 'desktop-keys' || action === 'comfort' || action === 'library' || action === 'library-player' || action === 'looks' || action === 'fit' || action === 'sky' || action === 'sky-pulse' || action === 'media-3d') state.page = action
+    } else if (action === 'powers' || action === 'places' || action === 'items' || action === 'guestbook' || action === 'desktop' || action === 'desktop-keys' || action === 'comfort' || action === 'library' || action === 'library-player' || action === 'looks' || action === 'fit' || action === 'media-3d') state.page = action
+    else if (action === 'sky') state.page = sky && effects && !effects.inRooms ? 'effects' : 'sky'
+    else if (action === 'effects' || action === 'effects-saved') { if (effects) state.page = action }
     else if (isLookId(action)) look = action
     else if (action === 'equipment-style') equipment.cycle()
     else if (action === 'station-style') chooseStation(nextStationStyle(station))
@@ -1654,6 +1661,11 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     connectLibrary(controls: LibraryTabletControls) { library = controls; shelf.connect(controls); sync() },
     connectWall(controls: NonNullable<typeof wall>) { wall = controls; sync() },
     connectSky(controls: SkyTabletControls) { sky = controls; sync() },
+    connectEffects(controls: EffectsTablet) {
+      effects = controls
+      controls.onChange = () => { if ((state.page === 'effects' || state.page === 'effects-saved') && inUse()) updateXR() }
+      sync()
+    },
     showLibrary() { state.page = 'library'; sync() },
     connectDesktop(controls: DesktopTabletControls) { desktop = controls; sync() },
     refreshDesktop() { if ((state.page === 'desktop' || state.page === 'desktop-keys') && inUse()) updateXR() },

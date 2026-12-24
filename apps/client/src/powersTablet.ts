@@ -5,7 +5,7 @@
 import type { Move } from '../../../packages/superfamous/moves.ts'
 import type { Act, Slot } from '../../../packages/superfamous/slots.ts'
 
-export type PowerId = Exclude<Move, 'blink'> | Act
+export type PowerId = Move | Act
 /** One power as the tab shows it. `hidden` is one still to be found. */
 export type PowerCard = { id: PowerId; name: string; color: string; slot: Slot; picked: boolean; hidden: boolean }
 export type PowersView = {

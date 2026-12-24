@@ -26,6 +26,7 @@ export type SkySettings = {
   enabled: boolean
   /** 'room' shows whatever the room (or the hub) is set to. */
   preset: SkyPreset | 'room'
+  /** This and the strength come from the person's music-effect settings (effectProfiles.ts). */
   reactive: 'room' | 'on' | 'off'
   /** null follows the room's default strength. */
   intensity: number | null
@@ -42,15 +43,6 @@ export const DEFAULT_SKY_SETTINGS: SkySettings = {
 export const SKY_SETTINGS_KEY = 'holodeck.sky'
 export const BEAT_OFFSET_LIMIT = 250
 
-export const STRENGTH_STEPS = [0, 0.25, 0.5, 0.75, 1] as const
-export function strengthLabel(value: number) {
-  return value <= 0 ? 'off' : value <= 0.25 ? 'low' : value <= 0.5 ? 'medium' : value <= 0.75 ? 'strong' : 'full'
-}
-/** One step weaker or stronger than `value`, on the tablet's five steps. */
-export function stepStrength(value: number, direction: 1 | -1) {
-  const steps = direction > 0 ? STRENGTH_STEPS.filter(s => s > value + 1e-6) : STRENGTH_STEPS.filter(s => s < value - 1e-6)
-  return direction > 0 ? steps[0] ?? 1 : steps.at(-1) ?? 0
-}
 export function stepOffset(value: number, direction: 1 | -1) {
   return Math.max(-BEAT_OFFSET_LIMIT, Math.min(BEAT_OFFSET_LIMIT, Math.round(value / 10) * 10 + direction * 10))
 }
