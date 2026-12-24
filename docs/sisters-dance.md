@@ -13,7 +13,7 @@ models and rigs they already have. When it stops, or its tempo is not certain, t
 | At work in the hall | `apps/client/src/sistersDance.ts`, `sisterModels.ts` |
 
 There are no clip files. Both sisters' files hold idling, talking and listening only, so the dances are
-written as moves in code: 16 lower halves (feet, hips), 20 upper halves (ribs, arms, head, face) and 8
+written as moves in code: 16 lower halves (feet, hips), 21 upper halves (ribs, arms, head, face) and 8
 moments. A move is a function of counts, not of seconds, which is why it fits any tempo. The dance takes the
 bones over from the clips, and hands them back the same way.
 
