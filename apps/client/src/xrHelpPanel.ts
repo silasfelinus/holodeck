@@ -2,9 +2,9 @@
 // enter VR, and toggled with a left thumbstick click. World-placed (not
 // head-locked), unpickable, local only. A place with instructions of its own
 // (the Infinite Gallery's board) answers the same click while someone is in it.
-import { Color3, DynamicTexture, MeshBuilder, StandardMaterial, Vector3, WebXRState } from '@babylonjs/core'
+import { Color3, DynamicTexture, MeshBuilder, Quaternion, StandardMaterial, Vector3, WebXRState } from '@babylonjs/core'
 import type { Scene, WebXRDefaultExperience } from '@babylonjs/core'
-import { helpLines } from './xrHelpLines'
+import { TABLET_HINT, helpLines } from './xrHelpLines'
 import type { HelpStatus } from './xrHelpLines'
 import { teleportHand } from './xrFit'
 import { CARD_SECONDS, TimedCard, cardClick } from './timedCard'
@@ -12,6 +12,7 @@ import type { PlaceCard } from './timedCard'
 
 const W = 1024, H = 600
 export function attachXRHelp(scene: Scene, xr: WebXRDefaultExperience, canvas: HTMLCanvasElement,
+    /** The left stick was clicked by itself in the frame just gone. */ clicked: () => boolean,
     status: () => Omit<HelpStatus, 'controllers' | 'teleport'>, place: PlaceCard) {
   const plane = MeshBuilder.CreatePlane('xr-help', { width: 1.1, height: 1.1 * H / W }, scene)
   plane.isPickable = false
@@ -25,7 +26,6 @@ export function attachXRHelp(scene: Scene, xr: WebXRDefaultExperience, canvas: H
   plane.material = material
   const card = new TimedCard()
   let last = ''
-  let clickHeld = false
 
   function current(): HelpStatus {
     const side = (hand: 'left' | 'right') => xr.input.controllers.find(c => c.inputSource.handedness === hand)
@@ -51,7 +51,7 @@ export function attachXRHelp(scene: Scene, xr: WebXRDefaultExperience, canvas: H
       ctx.font = line.tone === 'title' ? 'bold 46px sans-serif' : line.tone === 'body' ? '32px sans-serif' : '25px sans-serif'
       ctx.fillStyle = line.tone === 'title' ? '#65e6cf' : line.tone === 'warn' ? '#ffb347' : line.tone === 'dim' ? '#a6c5d8' : '#ffffff'
       ctx.fillText(line.text, 40, y, W - 80)
-      y += line.tone === 'title' ? 70 : line.tone === 'body' ? 50 : 46
+      y += line.tone === 'title' ? 70 : line.tone === 'body' ? 46 : 40
     }
     texture.update()
   }
@@ -75,14 +75,41 @@ export function attachXRHelp(scene: Scene, xr: WebXRDefaultExperience, canvas: H
   }
   function hide() { plane.setEnabled(false); card.hide(); canvas.dataset.xrHelp = 'hidden' }
 
+  // A tap on B or Y in a game opens nothing, and this says what does. It goes along, low in view, as whoever plays runs on.
+  const HINT = { seconds: 2.5, width: 0.62, height: 0.09 }
+  const note = MeshBuilder.CreatePlane('xr-help-hint', { width: HINT.width, height: HINT.height }, scene)
+  note.isPickable = false; note.renderingGroupId = 2; note.setEnabled(false)
+  const noteText = new DynamicTexture('xr-help-hint-text', { width: 768, height: 112 }, scene, false)
+  const noteMaterial = new StandardMaterial('xr-help-hint-material', scene)
+  noteMaterial.diffuseTexture = noteText; noteMaterial.emissiveColor = Color3.White(); noteMaterial.disableLighting = true; noteMaterial.backFaceCulling = false
+  note.material = noteMaterial
+  let noteUntil = 0
+  function hint() {
+    if (!noteUntil) {
+      const ctx = noteText.getContext()
+      ctx.fillStyle = 'rgba(16,36,56,0.94)'; ctx.fillRect(0, 0, 768, 112)
+      ctx.fillStyle = '#ffffff'; ctx.font = 'bold 38px sans-serif'; ctx.fillText(TABLET_HINT, 30, 70, 708)
+      noteText.update()
+    }
+    noteUntil = performance.now() + HINT.seconds * 1000
+    note.setEnabled(true); follow()
+    canvas.dataset.xrHints = String(Number(canvas.dataset.xrHints ?? 0) + 1)
+  }
+  function follow() {
+    if (!note.isEnabled()) return
+    if (performance.now() > noteUntil) { note.setEnabled(false); return }
+    const camera = xr.baseExperience.camera, down = camera.getDirection(Vector3.Down())
+    note.position.copyFrom(camera.position).addInPlace(camera.getDirection(Vector3.Forward()).scaleInPlace(1.1)).addInPlace(down.scaleInPlace(0.3))
+    note.rotationQuaternion = (camera.rotationQuaternion ?? Quaternion.Identity()).clone()
+  }
+
   const stateObserver = xr.baseExperience.onStateChangedObservable.add(value => {
     if (value === WebXRState.IN_XR) window.setTimeout(() => { if (xr.baseExperience.state === WebXRState.IN_XR) show() }, 600)
-    else hide()
+    else { hide(); note.setEnabled(false) }
   })
   const frame = xr.baseExperience.sessionManager.onXRFrameObservable.add(() => {
     const left = xr.input.controllers.find(c => c.inputSource.handedness === 'left')?.inputSource.gamepad
-    const pressed = left?.mapping === 'xr-standard' && left.buttons[3]?.pressed === true
-    if (pressed && !clickHeld) {
+    if (clicked()) {
       const head = xr.baseExperience.camera.position, here = place.here()
       const todo = cardClick(card.shown, { here, near: here && place.near(head) })
       if (todo === 'hide') { hide(); place.hide() }
@@ -90,7 +117,7 @@ export function attachXRHelp(scene: Scene, xr: WebXRDefaultExperience, canvas: H
       else show(CARD_SECONDS.called)
     }
     if (left?.mapping !== 'xr-standard' || !left.buttons[3]) place.stay()
-    clickHeld = pressed
+    follow()
     if (card.expire()) hide()
     if (!card.shown) return
     draw()
@@ -98,7 +125,8 @@ export function attachXRHelp(scene: Scene, xr: WebXRDefaultExperience, canvas: H
   scene.onDisposeObservable.addOnce(() => {
     xr.baseExperience.onStateChangedObservable.remove(stateObserver)
     xr.baseExperience.sessionManager.onXRFrameObservable.remove(frame)
+    note.dispose(); noteText.dispose(); noteMaterial.dispose()
     plane.dispose(); texture.dispose(); material.dispose()
   })
-  return { show, hide }
+  return { show, hide, hint }
 }
