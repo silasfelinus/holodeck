@@ -368,7 +368,7 @@ export class WizBattle {
     on(this.canvas, 'wheel', event => { if (this.inside && !this.immersive) { this.wheel += Math.sign(event.deltaY); event.preventDefault() } })
     on(document, 'pointerlockchange', () => {
       const had = this.locked
-      this.locked = document.pointerLockElement === this.canvas
+      this.locked = document.pointerLockElement === this.canvas; this.taken = this.locked
       // Letting go of the mouse in the middle of a fight stops the fight.
       if (had && !this.locked && this.inside && !this.immersive && this.mode === 'fight' && !this.leaving) {
         // Some browsers drop the mouse while the picture is growing to the whole display. That is not somebody letting go.
@@ -386,6 +386,8 @@ export class WizBattle {
   private askedToTilt = false
   /** The mouse is being let go of here, and not by its owner. */
   private leaving = false
+  /** It has only just been taken, and has not moved yet. */
+  private taken = false
   private lock() { if (this.immersive || this.hold_ !== 'keys' || this.testing?.open) return; try { void Promise.resolve(this.canvas.requestPointerLock?.()).catch(() => {}) } catch { /* the mouse is dragged instead */ } }
   /** The mouse, and the whole display: both can only be had right after a press, and the mouse has to be asked for first. */
   private grab() { if (this.immersive) return; this.present(); this.lock(); this.stage?.fill() }
@@ -409,7 +411,10 @@ export class WizBattle {
   private halt(on: boolean) { if (this.paused === on) return; this.paused = on; this.keys.clear(); this.mouse.fire = this.mouse.plant = false; this.touch?.drop(); if (on && this.locked) document.exitPointerLock?.(); this.present() }
   private look(event: MouseEvent) {
     const { canvas, mouse } = this, bounds = canvas.getBoundingClientRect()
-    if (!this.testing?.open && (this.locked || (event.buttons & 1 && event.type === 'pointermove' && !this.inBox))) { const k = 0.0023 * this.options.mouse; this.turnEyes(event.movementX * k, -event.movementY * k * (this.options.invert ? -1 : 1)) }
+    // Taking the mouse can put it somewhere else, and the first move after that says so: nobody's hand did it.
+    const moved = event.type === 'pointermove' && !(this.locked && this.taken)
+    if (event.type === 'pointermove') this.taken = false
+    if (moved && !this.testing?.open && (this.locked || (event.buttons & 1 && !this.inBox))) { const k = 0.0023 * this.options.mouse; this.turnEyes(event.movementX * k, -event.movementY * k * (this.options.invert ? -1 : 1)) }
     mouse.x = (event.clientX - bounds.left) / Math.max(1, bounds.width) * 2 - 1; mouse.y = 1 - (event.clientY - bounds.top) / Math.max(1, bounds.height) * 2
   }
   private turnEyes(right: number, up: number) { this.yaw += right; this.pitch = Math.max(-1.45, Math.min(1.45, this.pitch + up)) }

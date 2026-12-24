@@ -86,12 +86,15 @@ async function experiment(page, picture) {
   await field.fill(codeOf(build)); await use.click(); await code.waitFor({ state: 'hidden' })
   await until(page, 'the whole build', all => { const { taken } = JSON.parse(document.querySelector('#world').dataset.wizbattle); return all.every(id => taken.includes(id)) && taken.length === all.length }, build)
   // The rack away, a dummy straight ahead, and everything as it was at one key.
+  // A test's mouse jumps when it is taken, and with it the eyes: here it is not.
+  await page.evaluate(() => { document.querySelector('#world').requestPointerLock = () => Promise.reject(Error('Not here')) })
   await page.locator('#world').focus(); await page.keyboard.press('Tab'); await lab(page, { open: false }); await onlyTheBattle(page)
   await page.mouse.down()
   try { await until(page, 'a dummy hit', () => JSON.parse(document.querySelector('#world').dataset.wizbattle).lab.best > 0) } finally { await page.mouse.up() }
   await picture('dummies')
   await page.keyboard.press('t'); await lab(page, { best: 0 }); assert.equal((await told(page)).wizbattle.taken.length, build.length)
   await page.keyboard.press('g'); await says(page, { mode: 'setup', box: true }); assert.equal((await told(page)).wizbattle.lab, null)
+  await page.evaluate(() => { delete document.querySelector('#world').requestPointerLock })
 }
 
 export async function playWizBattle(page, shots) {
