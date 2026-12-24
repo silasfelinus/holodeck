@@ -18,8 +18,44 @@ export const GAMES = {
   'space-couch': { label: 'Space Couch', path: '/play/game-of-captains', within: ['/play/game-of-captains'] },
   superfamous: { label: 'Superfamous', path: '/play/superfamous', within: ['/play/superfamous'] },
   // The rest of the Play section, each on its own street of the Superfamous city (packages/superfamous/town.ts).
-  // The arcade opens the other games from its hall.
+  // The general hall remains available, but physical cabinets open exact source games.
   arcade: { label: 'Kind Robots Arcade', path: '/play/arcade', within: ['/play/arcade', '/play'] },
+  // Allowlisted real cabinets from Kind Robots utils/arcade/games.ts ARCADE_GAMES.
+  // Do not accept a client-provided URL/slug or include unlisted preview games.
+  'arcade-superkate-spectrum': { label: "Superkate's Spectrum", path: '/play/arcade?game=superkate-spectrum', within: ['/play/arcade'] },
+  'arcade-butterfly-blaster': { label: "Butterfly Blaster", path: '/play/arcade?game=butterfly-blaster', within: ['/play/arcade'] },
+  'arcade-battery-maze': { label: "Battery Maze", path: '/play/arcade?game=battery-maze', within: ['/play/arcade'] },
+  'arcade-rescue-rally': { label: "Rescue Rally", path: '/play/arcade?game=rescue-rally', within: ['/play/arcade'] },
+  'arcade-sink-suds': { label: "Sink Suds", path: '/play/arcade?game=sink-suds', within: ['/play/arcade'] },
+  'arcade-pipe-pals': { label: "Pipe Pals", path: '/play/arcade?game=pipe-pals', within: ['/play/arcade'] },
+  'arcade-butterfly-joust': { label: "Butterfly Joust", path: '/play/arcade?game=butterfly-joust', within: ['/play/arcade'] },
+  'arcade-kind-pinball': { label: "Kind Pinball", path: '/play/arcade?game=kind-pinball', within: ['/play/arcade'] },
+  'arcade-gloom-invaders': { label: "Gloom Invaders", path: '/play/arcade?game=gloom-invaders', within: ['/play/arcade'] },
+  'arcade-hedgehog-crossing': { label: "Hedgehog Crossing", path: '/play/arcade?game=hedgehog-crossing', within: ['/play/arcade'] },
+  'arcade-ribbon-riders': { label: "Ribbon Riders", path: '/play/arcade?game=ribbon-riders', within: ['/play/arcade'] },
+  'arcade-burrow-buddy': { label: "Burrow Buddy", path: '/play/arcade?game=burrow-buddy', within: ['/play/arcade'] },
+  'arcade-repair-rampage': { label: "Repair Rampage", path: '/play/arcade?game=repair-rampage', within: ['/play/arcade'] },
+  'arcade-kindness-gauntlet': { label: "Kindness Gauntlet", path: '/play/arcade?game=kindness-gauntlet', within: ['/play/arcade'] },
+  'arcade-prize-show-panic': { label: "Prize Show Panic", path: '/play/arcade?game=prize-show-panic', within: ['/play/arcade'] },
+  'arcade-zuzu-ghost-trail': { label: "Zuzu: Ghost Trail", path: '/play/arcade?game=zuzu-ghost-trail', within: ['/play/arcade'] },
+  'arcade-station-sweep': { label: "Station Sweep", path: '/play/arcade?game=station-sweep', within: ['/play/arcade'] },
+  'arcade-rain-catcher': { label: "Rain Catcher", path: '/play/arcade?game=rain-catcher', within: ['/play/arcade'] },
+  'arcade-brick-bloom': { label: "Brick Bloom", path: '/play/arcade?game=brick-bloom', within: ['/play/arcade'] },
+  'arcade-seed-lander': { label: "Seed Lander", path: '/play/arcade?game=seed-lander', within: ['/play/arcade'] },
+  'arcade-pixel-hop': { label: "Pixel Hop", path: '/play/arcade?game=pixel-hop', within: ['/play/arcade'] },
+  'arcade-glitch-garden': { label: "Glitch Garden", path: '/play/arcade?game=glitch-garden', within: ['/play/arcade'] },
+  'arcade-quilt-quest': { label: "Quilt Quest", path: '/play/arcade?game=quilt-quest', within: ['/play/arcade'] },
+  'arcade-cocoa-counter': { label: "Cocoa Counter", path: '/play/arcade?game=cocoa-counter', within: ['/play/arcade'] },
+  'arcade-seed-burst': { label: "Seed Burst", path: '/play/arcade?game=seed-burst', within: ['/play/arcade'] },
+  'arcade-lantern-swarm': { label: "Lantern Swarm", path: '/play/arcade?game=lantern-swarm', within: ['/play/arcade'] },
+  'arcade-rover-ramble': { label: "Rover Ramble", path: '/play/arcade?game=rover-ramble', within: ['/play/arcade'] },
+  'arcade-cable-crawler': { label: "Cable Crawler", path: '/play/arcade?game=cable-crawler', within: ['/play/arcade'] },
+  'arcade-petal-post': { label: "Petal Post", path: '/play/arcade?game=petal-post', within: ['/play/arcade'] },
+  'arcade-bumper-bubbles': { label: "Bumper Bubbles", path: '/play/arcade?game=bumper-bubbles', within: ['/play/arcade'] },
+  'arcade-crate-stack-shuffle': { label: "Crate Stack Shuffle", path: '/play/arcade?game=crate-stack-shuffle', within: ['/play/arcade'] },
+  'arcade-lamp-lighter-run': { label: "Lamp Lighter Run", path: '/play/arcade?game=lamp-lighter-run', within: ['/play/arcade'] },
+  'arcade-dune-digger-dash': { label: "Dune Digger Dash", path: '/play/arcade?game=dune-digger-dash', within: ['/play/arcade'] },
+  'arcade-zuzu-pinball': { label: "Zuzu: The Last Bell", path: '/play/arcade?game=zuzu-pinball', within: ['/play/arcade'] },
   'prom-of-doom': { label: 'Prom of Doom', path: '/play/comet-city-academy', within: ['/play/comet-city-academy'] },
   'save-the-plumber': { label: 'Save the Plumber', path: '/play/save-the-plumber', within: ['/play/save-the-plumber'] },
   mandarin: { label: 'Mandarin Tutor', path: '/play/mandarin', within: ['/play/mandarin'] },
@@ -58,6 +94,13 @@ export const GAME_PICTURE = { width: 1280, height: 800, fps: 30 } as const
 /** Whether a Kind Robots path is still part of a game (its own page, or a page under it). */
 export function gameOwnsPath(game: GameId, path: string): boolean {
   return GAMES[game].within.some(own => path === own || path.startsWith(own + '/') || path.startsWith(own + '-'))
+}
+
+/** A physical arcade cabinet stays on its own query-selected game, including SPA navigation. */
+export function gameOwnsLocation(game: GameId, pathname: string, search: string): boolean {
+  if (!game.startsWith('arcade-')) return gameOwnsPath(game, pathname)
+  const selected = new URLSearchParams(search).getAll('game')
+  return pathname === '/play/arcade' && selected.length === 1 && selected[0] === game.slice('arcade-'.length)
 }
 
 /** Pictures this device can decode, best first. H.264 has a hardware decoder on Quest; VP8 is the fallback. */
