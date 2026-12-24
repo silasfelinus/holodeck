@@ -35,7 +35,7 @@ export type BoardView = {
   play: PlayView | null
 }
 /** Playing along: what the board says about it. `gear` is how the real instrument reaches the game, when it does. */
-export type PlayView = { /** Going round without points, or once for a score. */ training: boolean; level: string; speed: number; best: number | null; running: boolean; gear: string | null; /** Whether the game sounds it too; null where that is no question. */ sound: boolean | null; canAsk: boolean; status: string }
+export type PlayView = { /** Going round without points, or once for a score. */ training: boolean; level: string; /** A share of the song's tempo; 0 starts slow and builds up. */ speed: number; best: number | null; running: boolean; gear: string | null; /** Whether the game sounds it too; null where that is no question. */ sound: boolean | null; canAsk: boolean; status: string; /** The drum rhythm that is picked; null where there is only the song's own part. */ rhythm?: { name: string; song: boolean } | null }
 
 const NAMES: Record<RigStation, string> = { drums: 'Drums', keys: 'Keyboard', uke: 'Ukulele' }
 export const ROWS: readonly { field: PoseField; label: string }[] = [
@@ -101,19 +101,26 @@ export function boardLayout(view: BoardView): Board {
     texts.push({ text: 'Play along', x: 30, y: 42, size: 38, color: 'bright' })
     if (p.best !== null) texts.push({ text: 'Best ' + p.best, x: 260, y: 44, size: 26, color: 'accent' })
     buttons.push({ id: 'done', label: 'Close', x: W - 168, y: 18, w: 138, h: 56 })
-    const choices = [['play-mode', 'Mode: ' + (p.training ? 'Training' : 'Score')], ['play-level', 'Level: ' + p.level], ['play-speed', 'Speed: ' + Math.round(p.speed * 100) + '%']] as const
-    choices.forEach(([id, label], i) => buttons.push({ id, label, x: 30 + i * 224, y: 96, w: 212, h: 62, disabled: p.running, active: i === 0 }))
-    if (p.gear) {
-      say(p.gear, 190, 24, 'accent', 34)
-      if (p.sound !== null) buttons.push({ id: 'play-sound', label: 'Game sound: ' + (p.sound ? 'on' : 'off'), x: 440, y: 172, w: 250, h: 58, active: p.sound })
-    } else if (p.canAsk) {
-      say(view.station === 'uke' ? 'Play your real ukulele to it?' : 'No cable needed. Is one plugged in?', 200, 24, 'accent', 34)
-      buttons.push({ id: 'play-gear', label: 'Listen to it', x: 440, y: 172, w: 250, h: 58 })
-    } else if (p.sound !== null) {
-      say('The headset follows your hands.', 200, 24, 'accent', 34)
-      buttons.push({ id: 'play-sound', label: 'Game sound: ' + (p.sound ? 'on' : 'off'), x: 440, y: 172, w: 250, h: 58, active: p.sound })
+    const choices = [['play-mode', 'Mode: ' + (p.training ? 'Training' : 'Score')], ['play-speed', 'Speed: ' + (p.speed ? Math.round(p.speed * 100) + '%' : 'builds up')], ['play-level', 'Level: ' + p.level]] as const
+    const shown = choices.filter(([id]) => id !== 'play-level' || !p.rhythm || p.rhythm.song), wide = shown.length < 3 ? 324 : 212
+    shown.forEach(([id, label], i) => buttons.push({ id, label, x: 30 + i * (wide + 12), y: 96, w: wide, h: 62, disabled: p.running, active: i === 0 }))
+    // The drums have a row more, to pick what to play.
+    const y = p.rhythm ? 70 : 0
+    if (p.rhythm) {
+      buttons.push({ id: 'play-prev', label: '‹', x: 30, y: 172, w: 80, h: 58, disabled: p.running }, { id: 'play-next', label: '›', x: 610, y: 172, w: 80, h: 58, disabled: p.running })
+      texts.push({ text: p.rhythm.name, x: 360, y: 202, size: 34, color: 'bright', align: 'center' })
     }
-    say(p.status, 262, 26)
+    if (p.gear) {
+      say(p.gear, 190 + y, 24, 'accent', 34)
+      if (p.sound !== null) buttons.push({ id: 'play-sound', label: 'Game sound: ' + (p.sound ? 'on' : 'off'), x: 440, y: 172 + y, w: 250, h: 58, active: p.sound })
+    } else if (p.canAsk) {
+      say(view.station === 'uke' ? 'Play your real ukulele to it?' : 'No cable needed. Is one plugged in?', 200 + y, 24, 'accent', 34)
+      buttons.push({ id: 'play-gear', label: 'Listen to it', x: 440, y: 172 + y, w: 250, h: 58 })
+    } else if (p.sound !== null) {
+      say('The headset follows your hands.', 200 + y, 24, 'accent', 34)
+      buttons.push({ id: 'play-sound', label: 'Game sound: ' + (p.sound ? 'on' : 'off'), x: 440, y: 172 + y, w: 250, h: 58, active: p.sound })
+    }
+    say(p.status, 262 + y, p.rhythm ? 24 : 26)
     buttons.push({ id: p.running ? 'play-stop' : 'play-start', label: p.running ? 'Stop' : p.training ? 'Start training' : 'Start for a score', x: 30, y: H - 92, w: 660, h: 70, go: !p.running })
     return { buttons, texts }
   }

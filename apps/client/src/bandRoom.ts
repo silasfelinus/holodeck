@@ -213,6 +213,12 @@ export class BandRoom {
       song: () => this.song,
       begin: (station, speed, countIn) => this.beginAlong(station, speed, countIn),
       end: () => this.stopTrainer(''),
+      pace: (speed, at) => {
+        if (!this.training || this.scheduledUntil > at - 0.01) return null
+        this.turn = { speed, at }
+        return { ...this.song.transport, bpm: clampBpm(this.song.transport.bpm * speed) }
+      },
+      cue: (part, at) => this.cue(part, at),
       now: () => this.audio.now(),
       latency: () => this.audio.latency(),
       askGear: station => void this.gear.ask(station),
@@ -440,6 +446,8 @@ export class BandRoom {
   }
   /** The share of the song's tempo a practice runs at. */
   private speed = 1
+  /** The speed a practice goes on at from this audio time, which is a bar line. */
+  private turn: { speed: number; at: number } | null = null
   private panelMaterial(name: string, texture: DynamicTexture) {
     const material = new StandardMaterial('band-' + name, this.scene)
     material.emissiveTexture = texture
@@ -679,6 +687,14 @@ export class BandRoom {
     this.startAudio()
     this.audio.drum(voice, voiceSound(part.kit, voice, part.tweaks[voice]), at ?? this.audio.now(), velocity, part.id)
     if (at === undefined) { this.flashPad(voice); this.capture(part.id, DRUM_VOICES.indexOf(voice), velocity) }
+  }
+  /** A pad the game plays for a drummer to follow. The foot's has a knock in it, because a headset's speakers have no bass. */
+  private cue(part: DrumPart, at: number) {
+    const kit = this.part('drums'), voice = padVoice(part)
+    if (part === 'kick') {
+      this.audio.drum('kick', { pitch: 110, decay: 0.2, noise: 0.05, tone: 0.4, level: 1 }, at, 1, 'metronome')
+      this.audio.drum('high-tom', { pitch: 850, decay: 0.03, noise: 0.35, tone: 0.6, level: 0.5 }, at, 1, 'metronome')
+    } else if (kit?.kind === 'drums') this.audio.drum(voice, voiceSound(kit.kit, voice, kit.tweaks[voice]), at, 0.85, 'metronome')
   }
   private keyNote(station: 'keys' | 'synth', key: number): { part: Instrument; midi: number } | null {
     const part = this.part(station)
@@ -961,6 +977,7 @@ export class BandRoom {
     this.startAudio()
     this.training = true
     this.speed = speed
+    this.turn = null
     this.playing = false
     this.play()
     const t = this.transport()
@@ -1170,6 +1187,7 @@ export class BandRoom {
   }
   private stopTrainer(message: string) {
     this.training = false
+    this.turn = null
     this.run = null
     this.along.stop()
     this.ukeChords.setEnabled(true)
@@ -1376,6 +1394,15 @@ export class BandRoom {
     }
     const clock = this.audio.now()
     const horizon = clock + LOOKAHEAD
+    if (this.turn && horizon >= this.turn.at) {
+      // The tempo changes on the bar line: what is before it at the old one, and the same step counted from there on at the new.
+      const { speed, at } = this.turn, before = this.transport(), step = Math.round(stepPosition(this.origin, at, before))
+      for (const s of stepsDue(this.origin, this.scheduledUntil, at - 0.001, before)) this.scheduleStep(s)
+      this.turn = null
+      this.speed = speed
+      this.origin = at - step * stepSeconds(this.transport())
+      this.scheduledUntil = at - 0.001
+    }
     for (const step of stepsDue(this.origin, this.scheduledUntil, horizon, this.transport())) this.scheduleStep(step)
     this.scheduledUntil = horizon
     const bar = Math.max(0, Math.floor(stepPosition(this.origin, clock, this.transport()) / stepsPerBar(this.transport())))

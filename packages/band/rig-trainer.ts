@@ -20,7 +20,7 @@ import type { Judgement, Tally } from '../hero/scoring.ts'
 
 /** A pad, a key as its MIDI note, or the ukulele's strings. */
 export type RigTarget = DrumPart | number | 'strum'
-export type RigNote = { step: number; target: RigTarget; /** Steps. */ length: number; hand: 'left' | 'right' | 'foot'; /** A strum's chord, and whether it goes up. */ chord?: { name: string; notes: number[] }; up?: boolean }
+export type RigNote = { step: number; target: RigTarget; /** Steps. */ length: number; hand: 'left' | 'right' | 'foot'; /** A strum's chord, and whether it goes up. */ chord?: { name: string; notes: number[] }; up?: boolean; /** Shown and sounded for the player, and never asked for: the foot, and what is played to them first. */ cue?: boolean; listen?: boolean; /** With which stick, where the rhythm says. */ stick?: 'L' | 'R' }
 export type RigChart = { station: 'drums' | 'keys' | 'uke'; level: TrainerLevel; bars: number; stepsInBar: number; notes: RigNote[] }
 
 const PAD_OF: Record<DrumVoice, DrumPart> = {
@@ -36,9 +36,10 @@ export const RIG_BARS = 16
 /**
  * The song's own drum pattern as something to play. Easy is what falls on the
  * beat, medium what falls on the eighths, hard all of it, with a crash into
- * each half and a fill around the toms out of it. Never more than two hands.
+ * each half and a fill around the toms out of it. Never more than two hands,
+ * and the foot is only shown: the headset cannot see it.
  */
-export function drumChart(part: Pick<DrumsPart, 'steps'>, transport: Transport, level: TrainerLevel): RigChart {
+export function drumChart(part: Pick<DrumsPart, 'steps'>, transport: Transport, level: TrainerLevel, bars = RIG_BARS): RigChart {
   const stepsInBar = transport.beatsPerBar * STEPS_PER_BEAT, every = level === 'easy' ? 4 : level === 'medium' ? 2 : 1
   const pattern = (step: number) => {
     const pads = new Set<DrumPart>()
@@ -47,7 +48,7 @@ export function drumChart(part: Pick<DrumsPart, 'steps'>, transport: Transport, 
   }
   const count = Array.from({ length: stepsInBar }, (_, s) => s).filter(s => s % every === 0 && pattern(s).size).length
   const notes: RigNote[] = []
-  for (let bar = 0; bar < RIG_BARS; bar++) for (let s = 0; s < stepsInBar; s += every) {
+  for (let bar = 0; bar < bars; bar++) for (let s = 0; s < stepsInBar; s += every) {
     let pads = pattern(s)
     // A pattern with next to nothing on this grid gets a steady hi-hat to hold on to.
     if (count < 3 && s % STEPS_PER_BEAT === 0) pads.add('hat')
@@ -58,11 +59,11 @@ export function drumChart(part: Pick<DrumsPart, 'steps'>, transport: Transport, 
     }
     const list = FIRST.filter(p => pads.has(p)), hands = list.filter((p): p is DrumPart => p !== 'kick' && p !== 'hat-pedal').slice(0, 2)
     for (const target of list) {
-      if (target === 'kick') notes.push({ step: bar * stepsInBar + s, target, length: 1, hand: 'foot' })
+      if (target === 'kick') notes.push({ step: bar * stepsInBar + s, target, length: 1, hand: 'foot', cue: true })
       else if (hands.includes(target)) notes.push({ step: bar * stepsInBar + s, target, length: 1, hand: LEFT.has(target) ? 'left' : 'right' })
     }
   }
-  return { station: 'drums', level, bars: RIG_BARS, stepsInBar, notes }
+  return { station: 'drums', level, bars, stepsInBar, notes }
 }
 
 /** The keyboard part: a tune in the song's key around middle C for the right hand, and on Hard the chord's root and fifth for the left. `from` is the bar of the song it begins on. */
@@ -99,6 +100,10 @@ export type RigRun = Tally & {
   /** Step 0 of the chart sounds at this audio time. */
   origin: number
   transport: Transport
+  /** The tempo from the second half of a `roundChart` on, where a training changes it. */
+  after?: Transport
+  /** The last notes judged: when each was due, and how late it was struck, or null for a miss. */
+  log: { target: RigTarget; step: number; at: number; late: number | null }[]
   /** 'free' is a note that was not asked for: it counts neither way. */
   judged: (Judgement | 'free' | null)[]
   /** Everything before this note is judged. */
@@ -106,15 +111,27 @@ export type RigRun = Tally & {
   last: { judgement: Judgement; target: RigTarget; at: number; /** Seconds after the note, for a hit on one. */ late?: number; /** The chord heard in place of the right one. */ heard?: string } | null
 }
 export const startRigRun = (chart: RigChart, origin: number, transport: Transport): RigRun =>
-  ({ chart, origin, transport, judged: chart.notes.map(() => null), from: 0, ...emptyTally(), last: null })
-export const rigNoteTime = (run: RigRun, note: RigNote) => stepTime(run.origin, note.step, run.transport)
+  ({ chart, origin, transport, judged: chart.notes.map(() => null), from: 0, log: [], ...emptyTally(), last: null })
+/** Seconds from the start of a `roundChart` to its second half, and the step that is at. */
+const halfway = (run: Pick<RigRun, 'chart' | 'transport'>) => { const step = run.chart.bars / 2 * run.chart.stepsInBar; return { step, seconds: step * stepSeconds(run.transport) } }
+export const roundEnd = (run: RigRun) => run.origin + halfway(run).seconds
+export function rigNoteTime(run: RigRun, note: Pick<RigNote, 'step'>): number {
+  if (run.after) { const { step, seconds } = halfway(run); if (note.step >= step) return stepTime(run.origin + seconds, note.step - step, run.after) }
+  return stepTime(run.origin, note.step, run.transport)
+}
+/** How many steps into the chart audio time `at` is. */
+export function rigStep(run: RigRun, at: number): number {
+  const { step, seconds } = halfway(run), since = at - run.origin
+  return run.after && since > seconds ? step + (since - seconds) / stepSeconds(run.after) : since / stepSeconds(run.transport)
+}
 
 function judge(run: RigRun, index: number, judgement: Judgement, at: number, late?: number, heard?: string): RigRun {
   const judged = run.judged.slice()
   judged[index] = judgement
   let from = run.from
   while (from < judged.length && judged[from]) from++
-  return { ...run, ...applyJudgement(run, judgement), judged, from, last: { judgement, target: run.chart.notes[index]!.target, at, ...(late === undefined ? {} : { late }), ...(heard ? { heard } : {}) } }
+  const note = run.chart.notes[index]!, log = [...run.log.slice(-299), { target: note.target, step: note.step, at: rigNoteTime(run, note), late: judgement === 'miss' ? null : late ?? 0 }]
+  return { ...run, ...applyJudgement(run, judgement), judged, from, log, last: { judgement, target: run.chart.notes[index]!.target, at, ...(late === undefined ? {} : { late }), ...(heard ? { heard } : {}) } }
 }
 function pass(run: RigRun, index: number): RigRun {
   const judged = run.judged.slice()
@@ -141,7 +158,7 @@ function nearest(run: RigRun, target: RigTarget, at: number): { index: number; l
     const note = run.chart.notes[i]!
     const late = at - rigNoteTime(run, note)
     if (late < -within) break
-    if (note.target !== target || late > within || run.judged[i]) continue
+    if (note.target !== target || late > within || run.judged[i] || note.cue) continue
     if (!best || Math.abs(late) < Math.abs(best.late)) best = { index: i, late }
   }
   return best
@@ -162,13 +179,13 @@ export function rigHit(run: RigRun, target: RigTarget, at: number, notes?: reado
   }
   return run.chart.station !== 'keys' ? run : { ...run, combo: 0, last: { judgement: 'miss', target, at } }
 }
-/** Notes nobody played in time are missed, but for those `free` names: the kick, say, where only the hands are seen. */
-export function rigTick(run: RigRun, now: number, free: (note: RigNote) => boolean = () => false): RigRun {
+/** Notes nobody played in time are missed, but for those that were only shown. */
+export function rigTick(run: RigRun, now: number): RigRun {
   let next = run
   for (let i = run.from; i < run.chart.notes.length; i++) {
     if (now - rigNoteTime(run, run.chart.notes[i]!) <= WINDOWS.good) break
     if (next.judged[i]) continue
-    if (free(run.chart.notes[i]!)) next = pass(next, i)
+    if (run.chart.notes[i]!.cue) next = pass(next, i)
     else next = judge(next, i, 'miss', now)
   }
   return next
@@ -178,9 +195,11 @@ export const roundChart = (chart: RigChart): RigChart =>
   ({ ...chart, bars: chart.bars * 2, notes: [...chart.notes, ...chart.notes.map(n => ({ ...n, step: n.step + chart.bars * chart.stepsInBar }))] })
 /** Once a round of a `roundChart` is over, the next one becomes the first. The same run while it is not. */
 export function nextRound(run: RigRun, now: number): RigRun {
-  const half = run.chart.notes.length / 2, seconds = run.chart.bars / 2 * run.chart.stepsInBar * stepSeconds(run.transport)
+  const half = run.chart.notes.length / 2, { step, seconds } = halfway(run)
   if (run.from < half || now < run.origin + seconds + 0.2) return run
-  return { ...run, origin: run.origin + seconds, judged: [...run.judged.slice(half), ...new Array<null>(half).fill(null)], from: run.from - half }
+  // What comes round is the second half, so what was only played to the player at the start is theirs from now on.
+  const later = run.chart.notes.slice(half), { after, ...rest } = run
+  return { ...rest, chart: { ...run.chart, notes: [...later.map(n => ({ ...n, step: n.step - step })), ...later] }, transport: after ?? run.transport, origin: run.origin + seconds, judged: [...run.judged.slice(half), ...new Array<null>(half).fill(null)], from: run.from - half }
 }
 export const rigFinished = (run: RigRun) => run.from >= run.chart.notes.length
 export function rigResult(run: RigRun): { accuracy: number; stars: 0 | 1 | 2 | 3 } {

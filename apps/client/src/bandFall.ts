@@ -1,6 +1,6 @@
 // What playing along looks like (owner direction 2026-12-23: "training in sync
 // with playing for reals"): coloured discs fall onto the pads themselves and
-// close on their rims on the beat, a bar falls for the kick, and over the
+// close on their rims on the beat, a bar falls for the foot, and over the
 // keyboard bars as long as their notes slide down to the very keys to press.
 // It follows the layout, so over a lined-up kit it marks the real one. A
 // ukulele is held where the player likes, so its strums run to a line beside
@@ -17,9 +17,9 @@ import { multiplier } from '../../../packages/hero/scoring.ts'
 import type { Judgement } from '../../../packages/hero/scoring.ts'
 import type { BandRig } from './bandRig.ts'
 
-type Rgb = [number, number, number]
+export type Rgb = [number, number, number]
 const rgb = (hex: string): Rgb => { const c = Color3.FromHexString(hex); return [c.r, c.g, c.b] }
-const PAD_COLOR: Record<DrumPart, Rgb> = {
+export const PAD_COLOR: Record<DrumPart, Rgb> = {
   snare: rgb('#ff4d5e'), hat: rgb('#ffd43b'), 'tom-1': rgb('#4f9dff'), 'tom-2': rgb('#2fd08a'), 'tom-3': rgb('#b27bff'), crash: rgb('#ff944d'), ride: rgb('#5fe3f2'), kick: rgb('#ffb020'), 'hat-pedal': rgb('#ffd43b'),
 }
 const HAND_COLOR = { right: { white: rgb('#4fb0ff'), black: rgb('#2673d9') }, left: { white: rgb('#4fe08a'), black: rgb('#1f9d56') } }
@@ -33,13 +33,13 @@ const KEY_TILT = 0.38
 const MAX = 96
 const BURST_SECONDS = 0.32
 /** The score panel, from each station's spot. */
-const PANEL = { drums: [0.06, 1.72, 2.1] as Vec3, keys: [0.62, 1.62, 1.35] as Vec3, uke: [0.86, 2.02, 1.6] as Vec3 }
+const PANEL = { drums: [0.06, 2.09, 2.1] as Vec3, keys: [0.62, 1.62, 1.35] as Vec3, uke: [0.86, 2.02, 1.6] as Vec3 }
 /** The ukulele's chords, and the lane its strums run along, from its spot. */
 const SHAPES = { at: [0.86, 1.58, 1.6] as Vec3, width: 640, height: 270 }, LANE = { x: 0.46, y: 1.26, z: 1.58, length: 0.92 }
 const STRUM_COLOR = { down: rgb('#4fb0ff'), up: rgb('#4fe08a') }
 const PANEL_PX = { width: 640, height: 256 }, PANEL_SIZE = { width: 1.0, height: 0.4 }
 
-class Pool {
+export class Pool {
   readonly matrices = new Float32Array(16 * MAX)
   readonly colors = new Float32Array(4 * MAX)
   count = 0
@@ -106,6 +106,8 @@ export class BandFall {
   private readonly bars: Pool
   private readonly keyBars: Pool
   private readonly panel: Mesh
+  /** Says that the long bar is the foot's, at the end of the line it lands on. */
+  private readonly foot: Mesh
   private readonly texture: DynamicTexture
   private readonly owned: { dispose(): void }[] = []
   private bursts: { target: RigTarget; judgement: Judgement; at: number }[] = []
@@ -154,6 +156,12 @@ export class BandFall {
       return mesh
     }
     this.panel = glass('band-fall-panel', this.texture, PANEL_SIZE)
+    const word = new DynamicTexture('band-fall-foot', { width: 256, height: 96 }, scene, true), ctx = word.getContext() as CanvasRenderingContext2D
+    ctx.fillStyle = 'rgba(9,14,32,0.85)'; ctx.beginPath(); ctx.roundRect(4, 4, 248, 88, 24); ctx.fill()
+    ctx.fillStyle = '#ffb020'; ctx.font = 'bold 60px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('KICK', 128, 50)
+    word.update(true)
+    this.foot = glass('band-fall-foot', word, { width: 0.2, height: 0.075 })
+    this.foot.parent = rig.station('drums')
     this.shapes = glass('band-fall-shapes', this.shapesTexture, { width: 1, height: SHAPES.height / SHAPES.width })
     this.shapes.parent = rig.station('uke')
     this.shapes.position.copyFromFloats(...SHAPES.at)
@@ -164,12 +172,13 @@ export class BandFall {
     this.bursts = []
     this.drawn = this.shapesDrawn = ''
     this.shapes.setEnabled(station === 'uke')
+    this.foot.setEnabled(station === 'drums')
     this.panel.parent = this.rig.station(station)
     this.panel.position.copyFromFloats(...PANEL[station])
     this.panel.setEnabled(true)
   }
   clear() { for (const pool of this.pools) { pool.count = 0; pool.show() } }
-  hide() { this.clear(); this.panel.setEnabled(false); this.shapes.setEnabled(false) }
+  hide() { this.clear(); this.panel.setEnabled(false); this.shapes.setEnabled(false); this.foot.setEnabled(false) }
   burst(target: RigTarget, judgement: Judgement, at: number) { this.bursts.push({ target, judgement, at }); if (this.bursts.length > 16) this.bursts.shift() }
 
   /** Everything where it is at audio time `now`, as the player hears it. */
@@ -192,11 +201,12 @@ export class BandFall {
     this.discs.add(this.matrix, color, alpha)
   }
   /** The kick's bar crosses the kit where the hands are, since the pad itself is out of sight. */
-  private kick(up: number, wide: number, color: Rgb, alpha: number) {
+  private kick(up: number, wide: number, color: Rgb, alpha: number, thick = 1) {
     const { snare, 'tom-1': one, 'tom-2': two, 'tom-3': floor } = this.rig.rig.parts
     const x = (snare.x + floor.x) / 2, y = Math.min(snare.y, one.y, two.y) + 0.05, z = (snare.z + (one.z + two.z) / 2) / 2 + 0.05
+    if (!up) this.foot.position.copyFromFloats(x + (Math.abs(floor.x - snare.x) + 0.4) / 2 + 0.13, y + 0.02, z)
     this.at.set(x, y + FALL[1] * up, z + FALL[2] * up)
-    this.size.set((Math.abs(floor.x - snare.x) + 0.4) * wide, 0.012, 0.03)
+    this.size.set((Math.abs(floor.x - snare.x) + 0.4) * wide, 0.016 * thick, 0.04 * thick)
     this.turn.copyFromFloats(0, 0, 0, 1)
     Matrix.ComposeToRef(this.size, this.turn, this.at, this.matrix)
     this.bars.add(this.matrix, color, alpha)
@@ -217,7 +227,11 @@ export class BandFall {
     for (const part of DRUM_PARTS) {
       if (!run.chart.notes.some(n => n.target === part)) continue
       const glow = 0.28 + 0.6 * Math.max(0, 1 - (soon.get(part) ?? 9) / 0.25)
-      if (part === 'kick') this.kick(0, 1.04, PAD_COLOR.kick, glow * 0.7)
+      if (part === 'kick') {
+        // The line swells as the foot goes down, to be caught in the corner of the eye.
+        const due = Math.max(0, 1 - (soon.get(part) ?? 9) / 0.12)
+        this.kick(0, 1.04 + due * 0.1, PAD_COLOR.kick, Math.min(1, glow * 0.7 + due * 0.4), 1 + due * 2)
+      }
       else this.disc(parts[part], part, 0, 1.06, PAD_COLOR[part], glow)
     }
     for (const b of this.bursts) {
@@ -329,7 +343,7 @@ export class BandFall {
   }
 
   /** The score panel; `count` is the beats left before the first note, and `best` marks the end. */
-  draw(run: RigRun, title: string, count: number, best: number | null, training: 0 | { round: number; heard: boolean } = 0) {
+  draw(run: RigRun, title: string, count: number, best: number | null, training: 0 | { round: number; heard: boolean; /** The part is being played to them. */ listen: boolean; report: string } = 0) {
     const key = JSON.stringify([title, count, training, run.score, run.combo, run.last?.judgement, run.last?.at, best])
     if (key === this.drawn) return
     this.drawn = key
@@ -346,12 +360,13 @@ export class BandFall {
       write(run.score >= best && run.score > 0 ? 'Your best yet' : 'Best ' + best.toLocaleString('en-US') + ' · longest run ' + run.bestCombo, W / 2, 200, '30px sans-serif', '#b9c6e6')
     } else {
       write(title, 28, 38, '26px sans-serif', '#b9c6e6', 'left')
+      if (training && training.report) write(training.report, W - 28, 38, 'bold 26px sans-serif', '#ffd43b', 'right')
       if (count > 0) write(String(count), W / 2, 146, 'bold 130px sans-serif', '#ffffff')
       else if (training) {
         const { last } = run, late = last?.late
         // Nothing heard is not a mistake here: the real instrument may not be connected.
-        const word = !training.heard || !last ? 'Follow along' : last.heard ? 'Sounds like ' + last.heard : late === undefined ? 'Missed one' : Math.abs(late) <= 0.035 ? 'On the beat' : late > 0 ? 'A little late' : 'A little early'
-        write(word, W / 2, 126, 'bold 66px sans-serif', word === 'On the beat' ? '#7df0b0' : word === 'Follow along' ? '#ffffff' : '#ffd43b')
+        const word = training.listen ? 'Listen' : !training.heard || !last ? training.round > 1 ? 'Follow along' : 'Your turn' : last.heard ? 'Sounds like ' + last.heard : late === undefined ? 'Missed one' : Math.abs(late) <= 0.035 ? 'On the beat' : late > 0 ? 'A little late' : 'A little early'
+        write(word, W / 2, 126, 'bold 66px sans-serif', word === 'On the beat' ? '#7df0b0' : word === 'Follow along' || word === 'Your turn' || word === 'Listen' ? '#ffffff' : '#ffd43b')
         write('Training · round ' + training.round, 28, 206, 'bold 32px sans-serif', '#7fd1ff', 'left')
         if (run.combo > 1) write(run.combo + ' in a row', W - 28, 206, 'bold 32px sans-serif', '#7fd1ff', 'right')
       } else {
