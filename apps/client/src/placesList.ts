@@ -12,7 +12,7 @@ const CITY: ListedPlace = { id: 'city', name: 'Slime City', line: 'The middle of
 const HALL: ListedPlace = { id: 'hall', name: 'The old hall', line: 'A doorway to every room', color: '#4fd8c8', art: 'images/channels/projects/holodeck' }
 const HUNT: ListedPlace = { id: 'finders-keepers', name: 'Finders Keepers', line: 'Something is lost in the hay', color: '#f2bd2e' }
 /** Rooms that have an address in the city too: from this list somebody lands inside. */
-export const ROOMS = ['media-room', 'infinite-gallery', 'cube-world', 'band-stage', 'space-couch', 'slime-city', 'zuzu-wasteland', 'superfamous'] as const
+export const ROOMS = ['media-room', 'infinite-gallery', 'cube-world', 'band-stage', 'space-couch', 'slime-city', 'zuzu-wasteland', 'superfamous', 'abyssal'] as const
 
 const from = (id: string): ListedPlace => {
   const place = PLACES.find(p => p.id === id)!, { name, line, color, art } = place

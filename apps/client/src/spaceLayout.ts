@@ -178,11 +178,17 @@ export const WASTE_SPACE = { origin: [0, 0, -700] as Vec3, north: -400 }
  */
 export const HUNT_SPACE = { origin: [0, 0, -350] as Vec3, north: -300 }
 
+/**
+ * The Abyssal Symphony (packages/abyssal), at the bottom of a sea of its own: on the map farther
+ * north than the arena, past `south`. Its metres are x east, z north from the middle of its round floor.
+ */
+export const ABYSS_SPACE = { origin: [0, 0, 1500] as Vec3, south: 1200 }
+
 /** Just inside a room's own doorway, looking in: where somebody arrives who came in from the city's street. */
 const entry = (wing: Wing) => ({ position: place(wing, OUTER + 1.1, 0, 1.65), yaw: round(wingYaw(wing)) })
 export const ROOM_ENTRY = { 'media-room': entry(MEDIA), 'cube-world': entry(CUBE), 'band-stage': entry(BAND) }
 
-export type SpaceZone = 'hub' | 'media-room' | 'cube-world' | 'band-stage' | 'slime-city' | 'infinite-gallery' | 'superfamous' | 'space-couch' | 'finders-keepers' | 'wasteland' | 'wizbattle'
+export type SpaceZone = 'hub' | 'media-room' | 'cube-world' | 'band-stage' | 'slime-city' | 'infinite-gallery' | 'superfamous' | 'space-couch' | 'finders-keepers' | 'wasteland' | 'wizbattle' | 'abyssal'
 
 const within = (b: WingBounds, x: number, z: number) =>
   x > b.minX - b.wallThickness && x < b.maxX + b.wallThickness && z > b.minZ - b.wallThickness && z < b.maxZ + b.wallThickness
@@ -198,6 +204,7 @@ export function spaceZone(position: Vec3): SpaceZone {
   if (z < WASTE_SPACE.north) return 'wasteland'
   if (z > COUCH_SPACE.from && z < COUCH_SPACE.to) return 'space-couch'
   if (z < HUNT_SPACE.north) return 'finders-keepers'
+  if (z > ABYSS_SPACE.south) return 'abyssal'
   if (z > WIZ_SPACE.south) return 'wizbattle'
   if (z > MEDIA_WING.minZ && within(MEDIA_WING, x, z)) return 'media-room'
   if (x > CUBE_WING.minX && within(CUBE_WING, x, z)) return 'cube-world'
