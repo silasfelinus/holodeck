@@ -31,7 +31,10 @@ export class DeskBody {
   /** `keys` are the keys down now; `ray` is where the pointer points, from the eyes. */
   step(keys: ReadonlySet<string>, ray: { from: V3; way: V3 }, body: { eyes: V3; yaw: number; floor: number | null }, deltaMs: number): BodySample {
     const now = { hand: keys.has(DESK_KEYS.hand), both: keys.has(DESK_KEYS.both), dance: keys.has(DESK_KEYS.dance) }
-    if (now.both && !this.held.both && this.after <= 0) this.apart = WIDE_M
+    const beginBoth = now.both && !this.held.both && this.after <= 0
+    if (beginBoth) this.apart = WIDE_M
+    // The recognizer must see the wide pose before the hands close, even on a slow frame.
+    deltaMs = Math.max(0, Math.min(250, Number.isFinite(deltaMs) ? deltaMs : 0))
     if (!now.both && this.held.both) this.after = 520
     if (now.dance && !this.held.dance) this.nod = 0
     this.held = now
@@ -39,7 +42,7 @@ export class DeskBody {
     const dip = this.nod < NOD_MS ? Math.sin(this.nod / NOD_MS * Math.PI) * 0.085 : 0, eyes: V3 = [body.eyes[0], body.eyes[1] - dip, body.eyes[2]]
     const at: V3 = [ray.from[0] + ray.way[0] * ARM_M, ray.from[1] + ray.way[1] * ARM_M, ray.from[2] + ray.way[2] * ARM_M], out: BodySample = { eyes, yaw: body.yaw, floor: body.floor, left: null, right: null }
     if (now.both || this.after > 0) {
-      if (now.both) this.apart = Math.max(NEAR_M, this.apart - deltaMs / 1000 * 3)
+      if (now.both) { if (!beginBoth) this.apart = Math.max(NEAR_M, this.apart - deltaMs / 1000 * 3) }
       else { this.after -= deltaMs; this.apart = Math.min(1.3, this.apart + deltaMs / 1000 * 5) }
       // Before the chest, wherever the pointer is; it steers them a little slower than one hand.
       for (let k = 0; k < 3; k++) this.last[k] = ease(this.last[k]!, at[k]!, deltaMs, 90)
