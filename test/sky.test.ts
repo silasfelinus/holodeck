@@ -4,8 +4,9 @@ import { parseScene, parseSnapshot, SceneError } from '../packages/scene-protoco
 import { SKY_PRESETS, defaultSky, isSkyPreset, parseSky, skySeed } from '../packages/scene-protocol/sky.ts'
 import {
   DEFAULT_SKY_SETTINGS, HUB_SKY, SKY_FADE_MS, SKY_LABELS, SKY_SECTION_SECONDS, SKY_TIERS, SKY_TIME_WRAP, SILENT_DRIVE,
-  SkyFade, SkyQuality, bestTier, isPsychedelic, nextSkyPreset, parseSkySettings, resolveSky, roomSkyFrom, skyFrame, startTier,
+  SkyFade, SkyQuality, bestTier, glideSkyHue, isPsychedelic, nextSkyPreset, parseSkySettings, resolveSky, roomSkyFrom, skyFrame, startTier, stepOffset,
 } from '../apps/client/src/skyModel.ts'
+import { HUE_SPEED } from '../packages/resonance/color.ts'
 import { SKY_FRAGMENT } from '../apps/client/src/skyShader.ts'
 import { tabletActionAt, isSkyTabletAction } from '../apps/client/src/toolkitState.ts'
 
@@ -116,7 +117,7 @@ test('the sky drifts by itself and two clients reach the same sky from the same 
   assert.equal(a.morph, 0)
   assert.ok(a.time >= 0 && a.time < SKY_TIME_WRAP)
   // A second client: its own objects, the same room seed, clock and playback position.
-  const drive = { bass: 0.8, mid: 0.4, treble: 0.6, beat: 1, energy: 0.7, position: 3 * SKY_SECTION_SECONDS + 2, active: 1, surge: 0 }
+  const drive = { bass: 0.8, mid: 0.4, treble: 0.6, beat: 1, energy: 0.7, position: 3 * SKY_SECTION_SECONDS + 5, active: 1, surge: 0, hue: 0.4, tone: 0.5 }
   const other = resolveSky({ background: '#1a1424', sky: { ...sky }, key: 'r' }, { ...DEFAULT_SKY_SETTINGS }, false)
   assert.deepEqual(skyFrame(resolved, 1_766_000_123.25, drive), skyFrame(other, 1_766_000_123.25, { ...drive }))
   // A different room seed gives a different sky.
@@ -138,6 +139,35 @@ test('the sky drifts by itself and two clients reach the same sky from the same 
   assert.equal(slow.time, 20)
   assert.ok(slow.vivid < fast.vivid)
   for (const value of [Number.NaN, Infinity]) assert.ok(Number.isFinite(skyFrame(resolved, value, { ...drive, position: value, bass: value }).time))
+})
+
+test('the harmony colours the sky, and a section heard in the music changes it, both without a jump', () => {
+  const resolved = resolveSky({ background: '#1a1424', sky: { ...sky, preset: 'plasma', intensity: 1 }, key: 'r' }, DEFAULT_SKY_SETTINGS, false)
+  const drive = { ...SILENT_DRIVE, active: 1, position: 60, tone: 1, section: { index: 0, age: 60 } }
+  const way = (a: number, b: number) => ((b - a) % 1 + 1.5) % 1 - 0.5
+  // Whatever the music does, the colour on show never moves faster than its limit: notes that leap,
+  // a note half trusted and opposite the sky's own colour, and two skies fading into each other.
+  const other = resolveSky({ background: '#1a1424', sky: { ...sky, preset: 'tunnel', seed: 7, intensity: 1 }, key: 'r' }, DEFAULT_SKY_SETTINGS, false)
+  let shown: number | null = null
+  for (let i = 0; i < 2000; i++) {
+    const now = { ...drive, treble: (i % 7) / 7, tone: 0.3 + 0.7 * ((i % 90) / 90), hue: (Math.floor(i / 50) * 5 % 12) / 12 }
+    const next: number = glideSkyHue(shown, skyFrame(resolved, 100, now).hue, skyFrame(other, 100, now).hue, (i % 180) / 180, 1000 / 72)
+    if (shown !== null) assert.ok(Math.abs(way(shown, next)) * 360 <= HUE_SPEED / 72 + 1e-6, 'at ' + i)
+    assert.ok(next >= 0 && next <= 1)
+    shown = next
+  }
+  // And it does get there.
+  const goal = skyFrame(resolved, 100, { ...drive, hue: 0.3 }).hue
+  for (let i = 0; i < 72 * 6; i++) shown = glideSkyHue(shown, goal, goal, 0, 1000 / 72)
+  assert.ok(Math.abs(way(shown!, goal)) < 0.01)
+  const red = skyFrame(resolved, 100, { ...drive, hue: 0 }), blue = skyFrame(resolved, 100, { ...drive, hue: 2 / 3 })
+  assert.ok(red.tone[0] > red.tone[2] && blue.tone[2] > blue.tone[0] && red.tone[3] > 0.5)
+  assert.equal(skyFrame(resolved, 100, { ...drive, tone: 0 }).tone[3], 0, 'no note, no tint')
+  // A new section starts from the look before it and has arrived a few seconds later.
+  const at = (index: number, age: number) => skyFrame(resolved, 100, { ...drive, tone: 0, section: { index, age } }).morph
+  assert.ok(Math.abs(at(3, 0) - at(2, 60)) < 1e-9)
+  assert.ok(Math.abs(at(3, 60) - at(2, 60)) > 0.01)
+  assert.equal(at(3, 3), at(3, 60))
 })
 
 test('sky detail steps down before the frame rate does, and does not bounce', () => {
@@ -221,21 +251,10 @@ test('the tablet reaches the Sky page from Looks', () => {
   assert.equal(isSkyTabletAction('sky'), false)
 })
 
-test('the tablet Pulse with sound page and its steps', async () => {
-  const { stepStrength, stepOffset, strengthLabel } = await import('../apps/client/src/skyModel.ts')
-  assert.equal(tabletActionAt('sky', 500, 340), 'sky-pulse')
-  assert.equal(tabletActionAt('sky-pulse', 384, 200), 'sky-pulse-mode')
-  assert.equal(tabletActionAt('sky-pulse', 100, 270), 'sky-strength-down')
-  assert.equal(tabletActionAt('sky-pulse', 384, 270), null, 'the strength reading is not a button')
-  assert.equal(tabletActionAt('sky-pulse', 600, 270), 'sky-strength-up')
-  assert.equal(tabletActionAt('sky-pulse', 100, 340), 'sky-follow-music')
-  assert.equal(tabletActionAt('sky-pulse', 500, 340), 'sky-follow-video')
-  assert.equal(tabletActionAt('sky-pulse', 100, 410), 'sky-offset-down')
-  assert.equal(tabletActionAt('sky-pulse', 600, 410), 'sky-offset-up')
-  assert.equal(tabletActionAt('sky-pulse', 100, 470), 'sky')
-  for (const action of ['sky-pulse-mode', 'sky-strength-up', 'sky-follow-video', 'sky-offset-down']) assert.equal(isSkyTabletAction(action), true)
-  assert.equal(isSkyTabletAction('sky-pulse'), false, 'a page, not an action')
-  assert.deepEqual([stepStrength(0.6, 1), stepStrength(0.6, -1), stepStrength(1, 1), stepStrength(0, -1), stepStrength(0.25, -1)], [0.75, 0.5, 1, 0, 0])
+test('the Sky page leads to Music effects, and the beat offset has its limits', () => {
+  assert.equal(tabletActionAt('sky', 500, 340), 'effects')
+  assert.equal(tabletActionAt('effects', 384, 200), null, 'the effects pages find their own presses')
+  for (const action of ['sky-follow-music', 'sky-follow-video', 'sky-offset-down', 'sky-offset-up']) assert.equal(isSkyTabletAction(action), true)
+  assert.equal(isSkyTabletAction('effects'), false, 'a page, not an action')
   assert.deepEqual([stepOffset(0, 1), stepOffset(-243, -1), stepOffset(250, 1)], [10, -250, 250])
-  assert.deepEqual([0, 0.2, 0.5, 0.6, 1].map(strengthLabel), ['off', 'low', 'medium', 'strong', 'full'])
 })

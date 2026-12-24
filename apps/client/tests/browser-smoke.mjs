@@ -3,11 +3,13 @@ import { verifyAvatarWardrobe } from './avatar-wardrobe.mjs'
 import { AvatarAccountError } from '../../../packages/kr-adapter/index.ts'
 import { verifySpaceCouch } from './space-couch-preview.mjs'
 import { hangTheArt } from './city-billboards.mjs'
-import { goByTabletInXR, goTo, layoutOfThePage, press, show, tablet, tabletAway } from './page-tools.mjs'
+import { goByTabletInXR, goTo, layoutOfThePage, musicEffects, press, show, tablet, tabletAway } from './page-tools.mjs'
 import { workTheTabletInXR } from './tablet-hands.mjs'
+import { playWithToys } from './toys.mjs'
 import { downThePlughole, visitTheHouseInXR, walkTheTown } from './city-town.mjs'
 import { useBareHands } from './bare-hands.mjs'
 import { fightInXR, playWizBattle } from './wizbattle.mjs'
+import { huntTogether } from './finders-keepers.mjs'
 import { crossTheTearInXR, walkTheWasteland } from './wasteland.mjs'
 import { packTheCouch, rideTheCouchFlat, rideTheCouchInXR } from './space-couch-room.mjs'
 import { verifyTarot } from './tarot-preview.mjs'
@@ -496,9 +498,35 @@ try {
   await page.waitForFunction(() => document.querySelector('#world')?.dataset.sky === 'off')
   await page.locator('#sky-enabled').evaluate(button => button.click())
   await page.waitForFunction(() => document.querySelector('#world')?.dataset.sky === 'day')
+  // The Resonance Engine hears the music player in a real browser, both ears of it, and names the note of a synthetic A.
+  await page.locator('#music-audio').evaluate(audio => {
+    const rate = 22050, count = rate * 4, view = new DataView(new ArrayBuffer(44 + count * 2))
+    const text = (at, value) => [...value].forEach((c, i) => view.setUint8(at + i, c.charCodeAt(0)))
+    text(0, 'RIFF'); view.setUint32(4, 36 + count * 2, true); text(8, 'WAVEfmt '); view.setUint32(16, 16, true)
+    view.setUint16(20, 1, true); view.setUint16(22, 1, true); view.setUint32(24, rate, true); view.setUint32(28, rate * 2, true)
+    view.setUint16(32, 2, true); view.setUint16(34, 16, true); text(36, 'data'); view.setUint32(40, count * 2, true)
+    for (let i = 0; i < count; i++) view.setInt16(44 + i * 2, 9000 * (Math.sin(2 * Math.PI * 440 * i / rate) + 0.4 * Math.sin(2 * Math.PI * 880 * i / rate)), true)
+    window.testTone = { url: URL.createObjectURL(new Blob([view], { type: 'audio/wav' })), volume: audio.volume, muted: audio.muted }
+    audio.src = window.testTone.url; audio.loop = true; audio.muted = false; audio.volume = 0.5
+    return audio.play()
+  })
+  try {
+    await page.waitForFunction(() => { const world = document.querySelector('#world'); return world?.dataset.skyListening === 'music' && world.dataset.skyNote === 'A' }, undefined, { timeout: 30000 })
+  } catch (error) {
+    console.error('Resonance diagnostic', await page.evaluate(() => { const { skyListening, skyNote, skyReactive } = document.querySelector('#world').dataset, audio = document.querySelector('#music-audio')
+      return { skyListening, skyNote, skyReactive, time: audio.currentTime, paused: audio.paused, capture: typeof audio.captureStream, status: document.querySelector('#sky-status')?.textContent } }))
+    throw error
+  }
+  await page.locator('#music-audio').evaluate(audio => {
+    audio.pause(); audio.loop = false; audio.removeAttribute('src'); audio.load(); audio.volume = window.testTone.volume; audio.muted = window.testTone.muted
+    URL.revokeObjectURL(window.testTone.url); delete window.testTone
+  })
+  await page.waitForFunction(() => document.querySelector('#world')?.dataset.skyListening === 'none')
+  await tablet(page, true); await musicEffects(page); await tablet(page, false)
   const canvas = page.locator('#world')
   const shots = process.env.HOLODECK_SCREENSHOT_DIR
   await layoutOfThePage(page, shots)
+  await playWithToys(page)
   // Stowing the tablet changes the CSS viewport without a window resize.
   // Picking must use a render buffer with the same aspect as the canvas.
   await page.waitForFunction(() => {
@@ -2406,7 +2434,7 @@ try {
       console.log('PASS emulated Quest starts Cube World practice in its room, and walking out pauses it')
     }
     // Last, because sitting down turns the emulator's tracking space to face the TV.
-    if (cycle === 1) { await visitTheHouseInXR(xrPage); await crossTheTearInXR(xrPage); await rideTheCouchInXR(xrPage); await fightInXR(xrPage, page); await goByTabletInXR(xrPage); await workTheTabletInXR(xrPage) }
+    if (cycle === 1) { await visitTheHouseInXR(xrPage); await crossTheTearInXR(xrPage); await rideTheCouchInXR(xrPage); await fightInXR(xrPage, page); await huntTogether(xrPage, page, shots); await goByTabletInXR(xrPage); await workTheTabletInXR(xrPage) }
     // Exercise both app-driven exit and system-driven session termination.
     if (cycle === 0) await xrEnter.evaluate(button => button.click())
     else await xrPage.evaluate(() => window.__holodeckTestSession.end())

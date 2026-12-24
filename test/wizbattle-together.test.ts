@@ -59,7 +59,7 @@ class Page {
   }
   get me() { return this.mirror?.match.fighter(this.mirror.me) }
   connect() {
-    const line: WizLine = { roomId: ROOM, actorId: this.name.charCodeAt(0), key: this.name, name: this.name, ...this.more, send: text => { this.bytes += text.length; this.post(this.in, text) }, buffered: () => this.backlog, close: () => { if (this.line === line) this.line = null } }
+    const line: WizLine = { roomId: ROOM, actorId: this.name.charCodeAt(0), key: this.name, name: this.name, may: () => true, ...this.more, send: text => { this.bytes += text.length; this.post(this.in, text) }, buffered: () => this.backlog, close: () => { if (this.line === line) this.line = null } }
     this.line = line
     this.world.hall.enter(line)
   }
@@ -97,9 +97,9 @@ const cunning = (skill: 'normal' | 'hard' = 'normal') => (page: Page): Input => 
 const setup = (more: Partial<TableSetup> = {}): TableSetup => ({ ...TABLE_SETUP, ...more })
 function together(names: [string, Road?][], more: Partial<TableSetup> = {}) {
   const world = new World(), pages = names.map(([name, road]) => world.page(name, road))
-  pages[0]!.send({ type: 'open', setup: setup(more), coat: 0 })
+  pages[0]!.send({ type: 'open', setup: setup(more), coat: 0, device: 'screen' })
   world.run(200, () => pages.every(p => p.hall.length === 1))
-  for (const p of pages.slice(1)) p.send({ type: 'join', table: p.hall[0]!.id, coat: 0 })
+  for (const p of pages.slice(1)) p.send({ type: 'join', table: p.hall[0]!.id, coat: 0, device: 'screen' })
   assert.ok(world.run(2000, () => pages.every(p => p.table?.people.length === pages.length)), 'everybody is at the table')
   return { world, pages, table: () => (world.hall as unknown as { tables: { match?: Match; phase: string }[] }).tables[0]! }
 }
@@ -179,7 +179,7 @@ test('a shot meets what its owner saw, however far away they play', () => {
 
 test('somebody\'s own body answers at once and hardly ever has to be put right', () => {
   const { world, pages, table } = together([['Ada', { slow: 60, uneven: 10, stuck: 0 }], ['Bobby']], { bots: 0, target: 0 }), [ada] = pages as [Page]
-  ada.send({ type: 'open', setup: setup(), coat: 0 })
+  ada.send({ type: 'open', setup: setup(), coat: 0, device: 'screen' })
   pages[0]!.send({ type: 'start' }); world.run(4500)
   const match = table().match!, start = [...ada.me!.at], truth = match.fighter(ada.mirror!.me)!
   ada.play = () => ({ ...still(0.7), move: [0.6, 0.8] })
@@ -192,6 +192,23 @@ test('somebody\'s own body answers at once and hardly ever has to be put right',
   ada.play = () => still(0)
   world.run(1500)
   assert.ok(Math.hypot(ada.me!.at[0] - truth.at[0], ada.me!.at[1] - truth.at[1], ada.me!.at[2] - truth.at[2]) < 0.02, 'and both agree in the end')
+})
+
+test('a pushcart is on its owner\'s page where it is in the match', () => {
+  const { world, pages, table } = together([['Ada', { slow: 60, uneven: 10, stuck: 0 }], ['Bobby']], { bots: 0, target: 0 }), [ada] = pages as [Page]
+  ada.send({ type: 'open', setup: setup(), coat: 0, device: 'screen' })
+  pages[0]!.send({ type: 'start' }); world.run(4500)
+  const match = table().match!, truth = match.fighter(ada.mirror!.me)!
+  truth.taken.push('pushcart'); truth.weapon = 'cart'
+  let step = 0, worst = 0
+  // Round and round and back and forth, pushing it all the while.
+  ada.play = () => { const yaw = 2.4 * Math.sin(step++ / 70); return { ...still(yaw), aim: [Math.sin(yaw), 0, Math.cos(yaw)], move: [Math.sin(yaw), Math.cos(yaw)], fire: step % 90 < 60 } }
+  world.run(1000)
+  world.run(15_000, () => { match.state.startsAt = match.state.tick; for (const f of match.state.fighters) f.health = 100; worst = Math.max(worst, Math.hypot(...(ada.mirror as unknown as { slip: number[] }).slip)); return false })
+  assert.ok(ada.me!.cartYaw !== null && worst < 0.4, 'put right by ' + worst)
+  ada.play = () => still(1)
+  world.run(5000)
+  assert.ok(Math.abs(ada.me!.cartYaw! - truth.cartYaw!) < 0.01 && Math.abs(truth.cartYaw! - 1) < 0.02)
 })
 
 test('with the wildest powers up, everybody is still where they seem and as big as they seem', () => {
@@ -208,7 +225,8 @@ test('with the wildest powers up, everybody is still where they seem and as big 
   let holes = 0
   world.run(40_000, () => { for (const f of pages[0]!.mirror!.match.state.fighters) if (f.alive) sizes.add(Math.round(f.size * 10)); holes = Math.max(holes, pages[1]!.mirror!.match.state.holes.length); return false })
   off.sort((a, b) => a - b)
-  assert.ok(off.length > 500 && off[Math.floor(off.length * 0.95)]! < 0.1 && off[Math.floor(off.length * 0.99)]! < 0.5, 'put right by ' + off[Math.floor(off.length * 0.99)])
+  // (One time in a hundred is somebody else's boot, drain or trapdoor, which no page can know of beforehand.)
+  assert.ok(off.length > 500 && off[Math.floor(off.length * 0.95)]! < 0.1 && off[Math.floor(off.length * 0.99)]! < 0.7, 'put right by ' + off[Math.floor(off.length * 0.99)])
   assert.ok(sizes.size > 3 && holes > 0)
   for (const p of pages) assert.ok(p.bytes / 40 < 80_000, 'bytes a second: ' + p.bytes / 40)
 })
@@ -296,7 +314,7 @@ test('coming to a match under way, and leaving one', () => {
   assert.ok(world.run(600_000, () => match.state.round === 6 && match.state.phase === 'live'))
   const cy = world.page('Cy'); cy.play = cunning(); world.run(100)
   assert.deepEqual(cy.hall.map(t => [t.host, t.people, t.phase, t.full]), [['Ada', 2, 'match', false]])
-  cy.send({ type: 'join', table: cy.hall[0]!.id, coat: 0 }); world.run(400)
+  cy.send({ type: 'join', table: cy.hall[0]!.id, coat: 0, device: 'screen' }); world.run(400)
   const f = match.fighter(cy.mirror!.me)!, middle = here().filter(o => o !== f).map(o => o.taken.length).sort((a, b) => a - b)
   assert.equal(here().length, 8, 'a bot gave up its place')
   assert.ok(!f.alive && !f.offer.length && cy.me!.alive === false && f.taken.length >= middle[0]! && f.taken.length <= middle.at(-1)! && f.taken.length > 0, 'grown about as much as the others')
@@ -306,7 +324,7 @@ test('coming to a match under way, and leaving one', () => {
   bobby.send({ type: 'leave' }); world.run(300)
   const left = match.state.fighters[1]!, { taken, score } = left
   assert.equal(left.here, false); assert.equal(bobby.table, null); assert.equal(here().length, 7)
-  bobby.send({ type: 'join', table: bobby.hall[0]!.id, coat: 3 }); world.run(300)
+  bobby.send({ type: 'join', table: bobby.hall[0]!.id, coat: 3, device: 'screen' }); world.run(300)
   assert.equal(bobby.mirror!.me, left.id); assert.deepEqual([left.here, left.kind, left.taken, left.score], [true, 'human', taken, score])
   ada.send({ type: 'end' }); world.run(1000)
   for (const p of [ada, bobby, cy]) { assert.equal(p.table!.phase, 'over'); assert.equal(p.mirror!.match.state.phase, 'over'); assert.equal(p.events.filter(e => e.type === 'over').length, 1) }
@@ -319,18 +337,18 @@ test('coming to a match under way, and leaving one', () => {
 test('matches are only seen and joined from their own room, and no more are opened than this machine can run', () => {
   const world = new World(), ada = world.page('Ada'), other = world.page('Eve', NEAR, { roomId: 'room-b' }), told: [string, number][] = []
   world.hall.onChange = (room, tables) => told.push([room, tables.length])
-  ada.send({ type: 'open', setup: setup({ bots: 0 }), coat: 2 }); world.run(100)
+  ada.send({ type: 'open', setup: setup({ bots: 0 }), coat: 2, device: 'screen' }); world.run(100)
   assert.deepEqual(told, [['room-a', 1]]); assert.deepEqual(other.hall, [])
-  other.send({ type: 'join', table: ada.hall[0]!.id, coat: 0 }); world.run(100)
+  other.send({ type: 'join', table: ada.hall[0]!.id, coat: 0, device: 'screen' }); world.run(100)
   assert.deepEqual(other.refused, ['gone']); assert.equal(other.table, null)
   ada.send({ type: 'start' }); world.run(100)
   assert.deepEqual(ada.refused, ['lonely'], 'nobody to fight')
-  const more = ['Fay', 'Gus', 'Hal', 'Ida'].map(name => { const p = world.page(name); p.send({ type: 'open', setup: setup(), coat: 0 }); return p })
+  const more = ['Fay', 'Gus', 'Hal', 'Ida'].map(name => { const p = world.page(name); p.send({ type: 'open', setup: setup(), coat: 0, device: 'screen' }); return p })
   world.run(200)
   assert.equal(ada.hall.length, MOST_TABLES); assert.deepEqual(more.at(-1)!.refused, ['busy'])
   // The same account on two devices is two contestants; the same page twice is one.
   const twin = world.page('Ada', NEAR, { key: 'another' }); world.run(50)
-  twin.send({ type: 'join', table: ada.table!.id, coat: 2 }); world.run(100)
+  twin.send({ type: 'join', table: ada.table!.id, coat: 2, device: 'screen' }); world.run(100)
   assert.deepEqual(ada.table!.people.map(p => [p.name, p.coat]), [['Ada', 2], ['Ada 2', 3]])
   const again = world.page('Ada', NEAR, { key: 'another' }); world.run(100)
   assert.equal(twin.line, null); assert.deepEqual(ada.table!.people.map(p => p.name), ['Ada'], 'nobody waits for a page that is gone before a match has begun')
@@ -354,6 +372,8 @@ test('a page that cannot keep up is left out and shown everything afresh, and on
 
 test('what is sent is what is seen: frames add up to the match, and an input survives its packing', () => {
   const match = new Match({ seed: 9, arena: 'undergloop', target: 0, countdown: 0, fighters: Array.from({ length: 6 }, (_, i) => ({ name: 'Bot ' + i, kind: 'bot' as const, skill: 'hard' as const })) })
+  for (const f of match.state.fighters) f.taken = ['gelatinous-cube', 'mouth-trap']
+  let planted = 0
   let was = sightOf(match), seen = follow(null, JSON.parse(JSON.stringify(frameOf(null, was, 0, []))))
   for (let i = 1; i <= 3600; i++) {
     match.step(new Map())
@@ -361,9 +381,52 @@ test('what is sent is what is seen: frames add up to the match, and an input sur
     const now = sightOf(match)
     seen = follow(seen, JSON.parse(JSON.stringify(frameOf(was, now, i, []))))
     was = now
-    if (i % 100 === 0) assert.deepEqual(JSON.parse(JSON.stringify([seen!.all, [...seen!.fighters], [...seen!.shots], [...seen!.mines], [...seen!.turrets], [...seen!.puddles]])), JSON.parse(JSON.stringify([now.all, [...now.fighters], [...now.shots], [...now.mines], [...now.turrets], [...now.puddles]])))
+    planted = Math.max(planted, now.cubes.size && now.traps.size)
+    const all = (sight: typeof now) => JSON.parse(JSON.stringify([sight.all, ...(['fighters', 'shots', 'mines', 'turrets', 'puddles', 'holes', 'cubes', 'traps'] as const).map(list => [...sight[list]])]))
+    if (i % 100 === 0) assert.deepEqual(all(seen!), all(now))
   }
+  assert.ok(planted > 0)
   assert.ok(!JSON.stringify(frameOf(null, was, 0, [])).includes('"dice"'))
   const input: Input = { ...still(9), move: [0.6, -0.8], pitch: -0.4, aim: [0.36, 0.48, 0.8], muzzle: [0.2, 1.4, -0.3], fire: true, dash: true, weapon: 'needle', nudge: [0.02, -0.01] }, back = unpackInput(JSON.parse(JSON.stringify(packInput(input))))
   assert.ok(Math.abs(Math.sin(back.yaw) - Math.sin(9)) < 1e-3); assert.deepEqual({ ...back, yaw: 9 }, input)
+})
+
+test('a match can be for headsets only or for screens only, and whoever changes over is told', () => {
+  const world = new World(), ada = world.page('Ada'), bobby = world.page('Bobby'), cy = world.page('Cy')
+  ada.send({ type: 'open', setup: setup({ open: 'headset' }), coat: 0, device: 'headset' }); world.run(200)
+  assert.equal(bobby.hall[0]!.open, 'headset')
+  bobby.send({ type: 'join', table: bobby.hall[0]!.id, coat: 1, device: 'screen' }); cy.send({ type: 'join', table: cy.hall[0]!.id, coat: 2, device: 'headset' }); world.run(200)
+  assert.deepEqual([bobby.refused, bobby.table, ada.table!.people.map(p => [p.name, p.device])], [['headset-only'], null, [['Ada', 'headset'], ['Cy', 'headset']]])
+  // Nobody shuts themselves out.
+  ada.send({ type: 'set', setup: setup({ open: 'screen' }) }); world.run(200)
+  assert.deepEqual([ada.refused, ada.table!.setup.open], [['screen-only'], 'headset'])
+  // A headset taken off, in a match for headsets.
+  cy.send({ type: 'device', device: 'screen' }); world.run(200)
+  assert.deepEqual([cy.table, cy.refused, ada.table!.people.length], [null, ['headset-only'], 1])
+  // Open to everybody, everybody comes in; and out again once it is not.
+  ada.send({ type: 'set', setup: setup({ open: 'any' }) }); world.run(100)
+  bobby.send({ type: 'join', table: bobby.hall[0]!.id, coat: 1, device: 'screen' }); world.run(200)
+  assert.equal(ada.table!.people.length, 2)
+  ada.send({ type: 'set', setup: setup({ open: 'headset' }) }); world.run(200)
+  assert.deepEqual([bobby.table, ada.table!.people.length], [null, 1])
+})
+
+test('somebody in a headset, somebody at a desk, somebody with thumbs and bots fight it out by one set of rules', () => {
+  const { world, pages, table } = together([['Ada'], ['Bobby', FAR], ['Cy']], { bots: 2, target: 5, skill: 'hard', patience: 10 }), [ada, bobby, cy] = pages as [Page, Page, Page]
+  for (const p of pages) p.play = cunning('hard')
+  // The headset leans and steps and holds its hand out; the thumbs push half way. Both as far as any page could say.
+  const { play } = ada, thumbs = cy.play
+  ada.play = page => { const i = play(page); return { ...i, muzzle: [i.aim[0] * 9, 40, i.aim[2] * 9], nudge: [9, -9] } }
+  cy.play = page => { const i = thumbs(page); return { ...i, move: [i.move[0] * 0.6, i.move[1] * 0.6] } }
+  ada.send({ type: 'start' })
+  let furthest = 0
+  const { match } = (world.run(300), table() as { match: Match }), me = match.fighter(ada.mirror!.me)!
+  for (let i = 0; i < 900 && match.state.phase !== 'over'; i++) {
+    world.run(1000)
+    for (const s of match.state.shots) if (s.owner === me.id && s.born >= match.state.tick - 1) furthest = Math.max(furthest, Math.hypot(s.at[0] - me.at[0], s.at[2] - me.at[2]))
+  }
+  assert.equal(match.state.phase, 'over', 'a whole match'); assert.ok(match.state.winner !== null)
+  assert.ok(furthest < 6, `a shot began ${furthest} m from its owner`)
+  world.run(500)
+  for (const p of [ada, bobby, cy]) assert.equal(p.mirror!.match.state.winner, match.state.winner, p.name + ' saw the same end')
 })

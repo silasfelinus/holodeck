@@ -4,7 +4,7 @@ import { CUBE_STAGE, CUBE_WING, WIZ_RETURN, WIZ_SPACE, spaceZone, wizGateLocal, 
 import { ARENAS, Arena, WALL, arenaOf } from '../packages/wizbattle/arena.ts'
 import { BIGGEST, COMBOS, GLOW_UP, MUTATIONS, OFFERED, SMALLEST, TALLEST, buildOf, eligible, mutationOf, offerFor, ranksOf } from '../packages/wizbattle/mutations.ts'
 import { dice } from '../packages/wizbattle/random.ts'
-import { BODY, FLOOD, HZ, LIMITS, ROUND, Match, TARGETS, cleanInput, still } from '../packages/wizbattle/match.ts'
+import { BODY, CUBE, FLOOD, HZ, LIMITS, ROUND, TRAP, Match, TARGETS, cleanInput, still } from '../packages/wizbattle/match.ts'
 import type { Input, MatchSetup, WizEvent } from '../packages/wizbattle/match.ts'
 
 const bots = (count: number, target: MatchSetup['target'] = 5, seed = 7): MatchSetup => ({ seed, arena: 'undergloop', target, countdown: 0, fighters: Array.from({ length: count }, (_, i) => ({ name: 'Bot ' + i, kind: 'bot' as const, skill: (['easy', 'normal', 'hard'] as const)[i % 3]! })) })
@@ -167,7 +167,7 @@ test('the list of mutations holds together', () => {
     assert.ok(m.line.length < 78, m.id + ' fits its card')
     assert.notDeepEqual(buildOf([...m.after?.slice(0, 1) ?? [], m.id]), buildOf(m.after?.slice(0, 1) ?? []), m.id + ' does something')
   }
-  for (const combo of COMBOS) assert.deepEqual(buildOf([...combo.needs]).combos.includes(combo.id), true)
+  for (const combo of COMBOS) assert.deepEqual(buildOf(combo.needs.map(need => typeof need === 'string' ? need : need[0]!)).combos.includes(combo.id), true, combo.id)
   // The order they were taken in changes nothing.
   const some = ['cinder-gland', 'rubber-riot', 'spare-arm', 'gigantigoo', 'cinder-gland', 'big-glob']
   assert.deepEqual(buildOf(some), buildOf([...some].reverse()))
@@ -255,6 +255,90 @@ test('growing by hits, being shrunk and trodden on, and climbing out of what is 
   assert.equal(run(doll.match, HZ * 4, () => new Map([[doll.a.id, shootSouth({ aim: [0, -0.09, -0.995] })]])).filter(e => e.type === 'fall').length, 1, 'once a round')
 })
 
+test('a cube oozes after somebody, low and slow, and goes off when it is touched or shot', () => {
+  const plant = (id: number) => (tick: number) => new Map([[id, { ...still(Math.PI), deploy: tick < 1 }]])
+  const booms = (events: WizEvent[]) => events.filter(e => e.type === 'boom' && e.cause === 'cube').length
+  const touch = duel(['gelatinous-cube'])
+  run(touch.match, 1, plant(touch.a.id))
+  const [cube] = touch.match.state.cubes, from = cube!.at[2]
+  run(touch.match, HZ, () => none)
+  const went = from - touch.match.state.cubes[0]!.at[2]
+  assert.ok(went > 0.8 && went <= CUBE.pace && CUBE.pace < 8.6 / 3, 'toward them, much slower than anybody runs')
+  const met = run(touch.match, HZ * 4, () => none)
+  assert.equal(booms(met), 1); assert.ok(touch.b.health < 100 && touch.match.state.cubes.length === 0)
+  assert.equal(touch.a.health, 100, 'never its owner')
+
+  // Whoever it is after can shoot it from where it does not reach.
+  const shot = duel(['gelatinous-cube']); shot.a.at = [2, 0, 16]
+  run(shot.match, 20, plant(shot.a.id))
+  const popped = run(shot.match, 40, () => new Map([[shot.b.id, { ...still(0), aim: [0, -0.08, 0.997] as [number, number, number], muzzle: [0, 1.2, 0.4] as [number, number, number], fire: true }]]))
+  assert.equal(booms(popped), 1); assert.equal(shot.b.health, 100)
+
+  // Its owner's shots go through it, until there is somebody beside it.
+  const own = duel(['gelatinous-cube']), aim: [number, number, number] = [0, -0.25, -0.97]
+  run(own.match, 40, plant(own.a.id))
+  assert.equal(booms(run(own.match, 30, () => new Map([[own.a.id, shootSouth({ aim })]]))), 0)
+  own.b.at = [2, 0, own.match.state.cubes[0]!.at[2] - 2]
+  assert.equal(booms(run(own.match, 30, () => new Map([[own.a.id, shootSouth({ aim })]]))), 1); assert.ok(own.b.health < 100)
+
+  // Over the ledges and through the drains, wherever they are.
+  const far = duel(['gelatinous-cube']); far.b.health = 9999
+  for (const [i, spawn] of far.match.arena.spawns.entries()) {
+    far.a.at = [...spawn]; far.b.at = [...far.match.arena.spawns[(i + 3) % far.match.arena.spawns.length]!]; far.match.state.cubes = []; far.a.cubeAt = 0; far.a.health = far.b.health = 1e9
+    run(far.match, 1, plant(far.a.id)); far.match.state.cubes[0]!.until = 1e9
+    assert.equal(booms(run(far.match, HZ * 45, () => none)), 1, 'reached from way in ' + i)
+  }
+})
+
+test('a trap on a wall or a floor bites whoever goes past, throws them, and bites again', () => {
+  const set = (aim: [number, number, number], taken = ['mouth-trap']) => { const d = duel(taken, []); d.a.at = [2, 0, 10]; d.b.at = [2, 0, 6]; d.b.health = 9999; run(d.match, HZ, tick => new Map([[d.a.id, { ...still(Math.PI), aim, deploy: tick === 1 }]])); return d }
+  const bites = (events: WizEvent[]) => events.filter(e => e.type === 'bite').length
+  // Pointed at a wall close by it goes on that wall, and feels right across the lane.
+  const wall = set([1, 0, 0]), [trap] = wall.match.state.traps
+  assert.deepEqual(trap!.normal, [-1, 0, 0]); assert.ok(trap!.at[1] > 0.4 && trap!.line > 1.5)
+  wall.a.at = [18, 0, 14]
+  assert.equal(bites(run(wall.match, 60, () => none)), 0, 'nobody went past')
+  const past = run(wall.match, 60, () => new Map([[wall.b.id, { ...still(0), move: [0, 1] as [number, number] }]]))
+  assert.equal(bites(past), 1); assert.equal(wall.b.health, 9999 - TRAP.damage)
+  const chew = () => run(wall.match, HZ * TRAP.chews, () => { wall.b.at = [2, 0, 6]; wall.b.velocity = [0, 0, 0]; return none })
+  chew(); wall.b.at = [2, 0, trap!.at[2]]; wall.b.velocity = [0, 0, 0]
+  assert.equal(bites(run(wall.match, 10, () => none)), 1, 'and again')
+  // Over the line is past it.
+  chew(); wall.b.at = [2, trap!.at[1] + 0.6, trap!.at[2]]; wall.b.velocity = [0, 2, 0]
+  assert.equal(bites(run(wall.match, 3, () => none)), 0)
+
+  // Pointed anywhere else it lies on the floor, and throws people into the air. Never its owner.
+  const floor = set([0, -0.3, -0.95]), [mouth] = floor.match.state.traps
+  assert.deepEqual(mouth!.normal, [0, 1, 0])
+  floor.a.at = [...mouth!.at]; assert.equal(bites(run(floor.match, 5, () => none)), 0); floor.a.at = [18, 0, 14]
+  floor.b.at = [...mouth!.at]; run(floor.match, 20, () => none)
+  assert.ok(floor.b.at[1] > 2)
+  // Shot at, it is gone; and with a Cinder Gland it breathes fire.
+  floor.b.at = [2, 0, 5]; floor.b.velocity = [0, 0, 0]
+  run(floor.match, HZ, () => { const [x, y, z] = [mouth!.at[0] - 2, 0.15 - 1.3, mouth!.at[2] - 5], l = Math.hypot(x, y, z); return new Map([[floor.b.id, { ...still(0), aim: [x / l, y / l, z / l] as [number, number, number], muzzle: [0, 1.3, 0] as [number, number, number], fire: true }]]) })
+  assert.equal(floor.match.state.traps.length, 0)
+  const hot = set([1, 0, 0], ['mouth-trap', 'cinder-gland']); hot.b.at = [2, 0, hot.match.state.traps[0]!.at[2]]
+  assert.ok(run(hot.match, 5, () => none).some(e => e.type === 'boom' && e.cause === 'trap') && hot.b.burnUntil > hot.match.state.tick)
+})
+
+test('one button plants everything somebody has, one after another, and says beforehand which', () => {
+  const { match, a, b } = duel(['gelatinous-cube', 'spore-turret', 'mouth-trap', 'mine-clutch']), planted: string[] = []
+  b.health = 1e9; assert.equal(duel().match.plants(duel().a), null)
+  for (let i = 0; i < HZ * 2; i++) {
+    const next = match.plants(a)!
+    for (const e of match.step(new Map([[a.id, { ...still(Math.PI), deploy: true }]]))) if (e.type === 'cube' || e.type === 'turret' || e.type === 'trap' || e.type === 'mine') { planted.push(e.type); assert.equal(e.type, next.kind) }
+  }
+  assert.deepEqual([...planted.slice(0, 4)].sort(), ['cube', 'mine', 'trap', 'turret'])
+  const { cubes, turrets, traps, mines } = match.state
+  assert.deepEqual([cubes.length, turrets.length], [1, 1]); assert.ok(traps.length >= 1 && mines.length >= 1)
+  // Never more than somebody may have out.
+  run(match, HZ * 12, () => new Map([[a.id, { ...still(Math.PI), deploy: true }]]))
+  const build = match.build(a)
+  for (const [list, most] of [[match.state.cubes, build.cubes], [match.state.turrets, build.turrets], [match.state.traps, build.traps], [match.state.mines, build.mines]] as const) assert.ok(list.length <= most)
+  match.state.phase = 'won'; match.state.restUntil = match.state.tick; run(match, 2, () => none)
+  assert.deepEqual([match.state.cubes.length, match.state.traps.length], [0, 0], 'a new round begins with nothing about')
+})
+
 test('the bigger powers do what their cards say', () => {
   const fired = (taken: string[], seconds: number, more: Partial<Input> = {}) => { const { match, a, b } = duel(taken); b.health = 9999; return { seen: run(match, HZ * seconds, () => new Map([[a.id, shootSouth(more)]])), match, a, b } }
   const booms = (events: WizEvent[], cause: string) => events.filter(e => e.type === 'boom' && e.cause === cause).length
@@ -297,7 +381,7 @@ test('every mutation pays while its owner is still up, and the wildest pile of t
     match.step(none)
     const { shots, holes, puddles } = match.state
     most = Math.max(most, shots.length)
-    assert.ok(shots.length <= LIMITS.shots && holes.length <= LIMITS.holes && puddles.length <= LIMITS.puddles && shots.every(s => s.size <= BIGGEST && Number.isFinite(s.damage) && s.at.every(Number.isFinite)))
+    assert.ok(shots.length <= LIMITS.shots && holes.length <= LIMITS.holes && match.state.cubes.length <= LIMITS.cubes && match.state.traps.length <= LIMITS.traps && puddles.length <= LIMITS.puddles && shots.every(s => s.size <= BIGGEST && Number.isFinite(s.damage) && s.at.every(Number.isFinite)))
     for (const f of match.state.fighters) if (f.alive) assert.ok(f.size >= SMALLEST && f.size <= TALLEST && f.at.every(Number.isFinite) && !match.arena.solid(f.at[0], f.at[1] + 0.5, f.at[2]))
   }
   assert.ok(most > 40 && match.state.round > 1)

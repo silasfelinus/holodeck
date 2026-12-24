@@ -88,12 +88,12 @@ test('the stick reaches every button of a page and every tab, and gets back', ()
   const tabs = TABLET_TABS.map(([key], i): Spot => ({ key, x: TAB_X(i), y: 85, width: TAB_WIDTH, height: 64 }))
   assert.equal(nextSpot(tabs, tabs[0]!, 'right')?.key, 'places')
   assert.equal(nextSpot(tabs, tabs[0]!, 'left'), undefined, 'the edge is the edge')
-  assert.equal(spotAt(tabs, { x: TAB_X(2) + 5, y: 100 })?.key, 'library-player')
+  assert.equal(spotAt(tabs, { x: TAB_X(2) + 5, y: 100 })?.key, 'items')
   assert.equal(nearestSpot(tabs, { x: 700, y: 400, width: 10, height: 10 })?.key, 'comfort')
 })
 
 test('every page knows its tab', () => {
-  assert.equal(tabOf('vault-search'), 'library-player'); assert.equal(tabOf('fit'), 'comfort'); assert.equal(tabOf('sky-pulse'), 'looks')
+  assert.equal(tabOf('vault-search'), 'items'); assert.equal(tabOf('fit'), 'comfort'); assert.equal(tabOf('effects-saved'), 'looks')
   assert.equal(tabOf('powers'), 'powers'); assert.equal(tabOf('desktop'), undefined)
 })
 
