@@ -92,7 +92,6 @@ export async function walkTheWasteland(page, shots) {
   await until(page, 'getting up', () => Number(document.querySelector('#world').dataset.wastelandAt.split(',')[1]) > 1.5)
   if (shots) { await page.waitForTimeout(4500); await page.screenshot({ path: shots + '/holodeck-wasteland-boot-hill.png' }) }
   await goTo(page, 'city'); await isIn(page, 'superfamous')
-  await page.evaluate(open => { for (const id of open) document.getElementById(id).open = true }, open)
   console.log('PASS the accident in the laboratory: in, out and in again on foot, by the signpost to a game, a round at the gallery and a shot on Boot Hill')
 }
 
