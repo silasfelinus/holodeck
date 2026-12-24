@@ -988,7 +988,7 @@ export async function start(onFirstFrame: () => void) {
   })
   /** The way to move, or the power, after the one that is chosen now. */
   function nextPower(moves: boolean) {
-    const cards = city.powers(false).cards.filter(card => (card.slot === 'mobility') === moves && !card.hidden), at = cards.findIndex(card => moves ? card.picked : card.id === canvas.dataset.superfamousAct)
+    const cards = city.powers(false).cards.filter(card => (card.slot === 'mobility') === moves && !card.hidden), at = cards.findIndex(card => moves || !canvas.dataset.superfamousAct ? card.picked : card.id === canvas.dataset.superfamousAct)
     const next = cards[(at + 1) % cards.length]
     if (next) city.choosePower(next.id)
   }
