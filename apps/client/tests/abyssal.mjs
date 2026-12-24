@@ -103,14 +103,26 @@ export async function swimInXR(page) {
   // Before the booth, a trigger at Serendipity asks her down to dance; then back to where they came in.
   const [bx, , bz] = boothPoint([0, 0, 6]); await move(bx - px, bz - pz)
   await djs(page, 'Serendipity at the decks', 'desk'); await settle(page, 4)
-  const eyes = await at(page), her = atDecks((await world(page, 'djs')).includes('sabrina')).map((v, i) => v - eyes[i])
-  await page.evaluate(([right, up, ahead]) => {
-    const { position, controllers: { right: hand } } = window.__holodeckTestDevice, yaw = -Math.atan2(right, ahead) / 2, pitch = Math.atan2(up, Math.hypot(right, ahead)) / 2
-    hand.position.set(position.x, position.y, position.z)
-    hand.quaternion.set(Math.cos(yaw) * Math.sin(pitch), Math.sin(yaw) * Math.cos(pitch), -Math.sin(yaw) * Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch))
-  }, her)
-  await settle(page, 4); await right({ trigger: 1 })
-  await until(page, 'Serendipity asked down', () => (document.querySelector('#world').dataset.djAsked ?? '').startsWith('serendipity:')).finally(() => right({ trigger: 0 }))
+  const eyes = await at(page), both = (await world(page, 'djs')).includes('sabrina')
+  // A solo resident alternates decks; the two centers are farther apart than
+  // the interaction radius. Aim at each possible desk position using a real
+  // trigger, with the controller slightly ahead of and below the headset.
+  const before = await world(page, 'djAsked'), centers = both ? [AT_DESK.shared] : [AT_DESK.alone, -AT_DESK.alone]
+  for (const x of centers) {
+    const her = boothPoint([x, STAGE.high + 1.2, AT_DESK.z]).map((v, i) => v - eyes[i])
+    await page.evaluate(([right, up, ahead]) => {
+      const below = -0.15, forward = 0.3
+      const { position, controllers: { right: hand } } = window.__holodeckTestDevice
+      const yaw = -Math.atan2(right, ahead - forward) / 2, pitch = Math.atan2(up - below, Math.hypot(right, ahead - forward)) / 2
+      hand.position.set(position.x, position.y + below, position.z - forward)
+      hand.quaternion.set(Math.cos(yaw) * Math.sin(pitch), Math.sin(yaw) * Math.cos(pitch), -Math.sin(yaw) * Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch))
+    }, her)
+    await settle(page, 4); await right({ trigger: 1 })
+    try { await settle(page, 4) } finally { await right({ trigger: 0 }); await settle(page, 4) }
+    const asked = await world(page, 'djAsked')
+    if (asked !== before && asked.startsWith('serendipity:')) break
+  }
+  await until(page, 'Serendipity asked down', before => { const asked = document.querySelector('#world').dataset.djAsked ?? ''; return asked !== before && asked.startsWith('serendipity:') }, before)
   await page.evaluate(() => { const [x, y, z] = window.__swimHand, { right } = window.__holodeckTestDevice.controllers; right.position.set(x, y, z); right.quaternion.set(0, 0, 0, 1) })
   await move(px - bx, pz - bz); await settle(page, 4)
   // Out through the ring, a step at a time, and in again.
