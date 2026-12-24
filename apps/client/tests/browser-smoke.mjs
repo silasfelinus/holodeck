@@ -1630,7 +1630,18 @@ try {
   // The jukebox stands to the left of the entrance: turn to it, open music on
   // the wall from its display, play a track from the wall, stop it at the jukebox.
   await xrPage.locator('#reset').click()
+  // The line under the picture comes and goes with a song and gives the picture another shape, which moves every point
+  // on it: let that settle first, or it is taken for the turn.
+  const jukeStill = spot => xrPage.evaluate(spot => new Promise(resolve => {
+    const canvas = document.querySelector('#world'), seen = []
+    const observer = new MutationObserver(() => {
+      seen.push(JSON.parse(canvas.dataset.jukebox ?? 'null')?.[spot] || '')
+      if (seen.length > 3 && seen.slice(-4).every(point => point === seen.at(-1))) { observer.disconnect(); resolve() }
+    })
+    observer.observe(canvas, { attributes: true, attributeFilter: ['data-jukebox'] })
+  }), spot)
   const jukePoint = async (spot, turn) => {
+    await jukeStill(spot)
     // Cabinet hit coordinates are sampled on the render loop, at most every
     // 200ms. Wait for new, stable projections after yaw, not an arbitrary delay.
     await xrPage.evaluate(spot => {
