@@ -40,9 +40,10 @@ dance they stand a little further apart, so open arms do not meet.
 
 ## Settings
 
-`mountSistersDance` answers an object whose `settings.intensity` is 0 (no dancing) to 1, 0.75 by default.
-Nothing in the room offers it yet: it belongs to the saved profiles of t-004, which set it there. Reduced
-effects, or sky effects off, stop the dancing like every other effect. It draws nothing extra.
+How big they dance follows the strength each person sets for music effects, on the Sky and music page: low is
+a gentle sway, full strength is all of it, and none is no dancing. `mountSistersDance` answers an object whose
+`intensity` sets it apart from the rest where a profile wants that. Reduced effects, or sky effects off, stop
+the dancing like every other effect. It draws nothing extra.
 
 ## Adding a move
 
