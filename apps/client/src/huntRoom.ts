@@ -434,7 +434,7 @@ export class FindersKeepers {
   // ---- Coming, going and standing in the right place
 
   /** The player is set down in the middle of the location. `label`: where leaving goes. */
-  enter(where: HuntId, label = 'Back to the hub', quick = false) {
+  enter(where: HuntId | undefined, label = 'Back to the hub', quick = false) {
     const room = ROOMS.find(r => r.id === where) ?? this.room
     this.leaveLabel = label; this.quick = quick; if (!this.built) this.room = room; this.prepare(); if (this.room !== room) this.move(room); this.stale = true
   }
