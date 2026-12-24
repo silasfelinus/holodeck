@@ -162,3 +162,14 @@ test('combinations are found in what somebody has, whatever they are made of', (
   }
   for (const id of PART_IDS) assert.ok((PARTS[id] as Rule).most > 0)
 })
+
+test('what comes home goes through somebody, turns round behind them, and goes through them again', () => {
+  const { match, a, b } = duel(['homesick']), at: number[] = []
+  let last = b.health, home = false
+  run(match, HZ * 3, tick => new Map([[a.id, south({ fire: tick < 1 })]]), () => {
+    if (b.health < last) at.push(match.state.tick)
+    last = b.health; home ||= match.state.shots.some(s => s.mode === 'back' && Math.hypot(s.at[0] - a.at[0], s.at[2] - a.at[2]) < 2)
+  })
+  assert.equal(at.length, 2)
+  assert.ok(at[1]! - at[0]! > 5 && home, 'once each way, and home')
+})

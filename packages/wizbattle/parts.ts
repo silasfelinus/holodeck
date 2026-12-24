@@ -71,6 +71,8 @@ export const PARTS = {
     leave(_, s, __, k) { s.trips = k },
     fly(m, s) { if (s.mode === 'fly' && s.trips > 0 && age(m, s) >= secs(0.55)) turnBack(m, s) },
     stay(m, s, _, __, how, normal) {
+      // Nobody stops it, not on its way out and not on its way back.
+      if (how === 'body') return s.mode === 'back' || s.trips > 0
       if (s.mode === 'back' || s.trips <= 0) return false
       if (how === 'wall' && s.blast > 0) goOff(m, s, s.blast, s.damage)
       if (how === 'wall') m.events.push({ type: 'bounce', at: [...s.at], normal, kind: s.kind, by: s.owner, fire: false, bounced: 1, size: s.size })
