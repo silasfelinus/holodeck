@@ -422,32 +422,54 @@ try {
   // Isolated authoring renderer, not a shared room or an XR acceptance claim.
   // Exercise the native lock in an unarmed desktop room, not while a
   // preceding game or tool holds the shared canvas input.
-  const mouseLook = await context.newPage()
+  const mouseContext = await browser.newContext({ viewport: { width: 1250, height: 850 } })
   try {
-    await mouseLook.setViewportSize({ width: 1250, height: 850 })
+    const mouseLook = await mouseContext.newPage()
     await mouseLook.goto(origin + '/?start=hall')
+    await mouseLook.bringToFront()
     const canvas = mouseLook.locator('#world')
     await mouseLook.waitForFunction(() => {
       const world = document.querySelector('#world')
-      return world?.dataset.zone === 'hub' && Number.isFinite(Number(world.dataset.cameraYaw))
+      return document.hasFocus() && world?.dataset.zone === 'hub' && world.dataset.renderedFrames === '10'
     })
     const box = await canvas.boundingBox()
     const cx = box.x + box.width * .5, cy = box.y + box.height * .5
     assert.ok(await mouseLook.evaluate(([x, y]) => document.elementFromPoint(x, y)?.id === 'world', [cx, cy]))
+    await canvas.evaluate(world => {
+      const native = world.requestPointerLock.bind(world)
+      const probe = window.__lookLockProbe = { attempts: 0, before: false, outcome: '' }
+      const deny = () => { if (probe.attempts && !probe.outcome) probe.outcome = 'denied' }
+      document.addEventListener('pointerlockerror', deny)
+      document.addEventListener('pointerlockchange', () => {
+        if (document.pointerLockElement === world) probe.outcome = 'granted'
+      })
+      world.requestPointerLock = (...args) => {
+        probe.before = document.pointerLockElement !== null
+        probe.attempts++
+        try { const result = native(...args); result?.catch(deny); return result } catch (error) { deny(); throw error }
+      }
+    })
     const yaw = Number(await canvas.getAttribute('data-camera-yaw'))
     await mouseLook.mouse.move(cx, cy)
     await mouseLook.mouse.down()
+    let outcome
     try {
+      assert.equal(await mouseLook.evaluate(() => window.__lookLockProbe.attempts), 0, 'a press alone does not request lock')
       await mouseLook.mouse.move(cx + 35, cy, { steps: 4 })
-      await mouseLook.waitForFunction(() => document.pointerLockElement === document.querySelector('#world'))
+      await mouseLook.waitForFunction(() => !!window.__lookLockProbe.outcome)
+      const probe = await mouseLook.evaluate(() => ({ ...window.__lookLockProbe, locked: document.pointerLockElement?.id }))
+      assert.equal(probe.attempts, 1, 'the real drag requests native pointer lock once')
+      assert.equal(probe.before, false)
+      outcome = probe.outcome
+      assert.equal(probe.locked, outcome === 'granted' ? 'world' : undefined)
       await mouseLook.waitForFunction(before => {
         const a = Number(document.querySelector('#world').dataset.cameraYaw) - before
         return Math.abs(Math.atan2(Math.sin(a), Math.cos(a))) > .002
       }, yaw)
     } finally { await mouseLook.mouse.up() }
     await mouseLook.waitForFunction(() => document.pointerLockElement === null)
-    console.log('PASS a real desktop camera drag locks, turns, and releases the pointer')
-  } finally { await mouseLook.close() }
+    console.log('PASS desktop drag turns; native lock ' + (outcome === 'granted' ? 'locks and releases' : 'was refused by the browser, unlocked drag remains usable'))
+  } finally { await mouseContext.close() }
   await verifyArcade(context, origin)
   const preview = await context.newPage()
   const previewErrors = []
