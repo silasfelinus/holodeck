@@ -13,6 +13,8 @@ export type RecorderView = { state: RecorderState; seconds: number; words: strin
 export type OpenMic = (heard: (samples: Float32Array) => void) => Promise<() => void>
 
 export const RECORD_SECONDS = 300
+/** How long a microphone may give nothing at all, not even quiet, before that is said. */
+const SILENT_MS = 4000
 /** Whisper hears half a minute at a time whatever it is given, so phrases go to it together. */
 const ENOUGH = 14 * PHRASE_RATE, MOST = 28 * PHRASE_RATE, PAUSE = 2.5 * PHRASE_RATE, GAP = Math.round(0.2 * PHRASE_RATE)
 
@@ -25,7 +27,8 @@ export const openMicrophone: OpenMic = async heard => {
   const close = () => { for (const track of stream?.getTracks() ?? []) track.stop(); if (context.state !== 'closed') void context.close().catch(() => {}) }
   try {
     stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } })
-    await context.resume()
+    // Not waited for: a browser that holds it back answers only much later, or never.
+    void context.resume().catch(() => {})
     const processor = context.createScriptProcessor(4096, 1, 1), rate = context.sampleRate || 48_000
     processor.onaudioprocess = event => { event.outputBuffer.getChannelData(0).fill(0); heard(downsample(event.inputBuffer.getChannelData(0), rate)) }
     context.createMediaStreamSource(stream).connect(processor); processor.connect(context.destination)
@@ -69,6 +72,8 @@ export class VoiceRecorder {
       if (session !== this.session) { close(); return }
       this.closeMic = close
       this.set({ state: 'recording' })
+      const before = this.heard
+      setTimeout(() => { if (session === this.session && this.heard === before) this.set({ problem: 'No sound comes from the microphone. Stop, and try again.' }) }, SILENT_MS)
     } catch { if (session === this.session) { this.session++; this.set({ state: this.rest(), problem: 'The microphone is blocked for this page.' }) } }
   }
   private rest(): RecorderState { return this.pieces.length ? 'stuck' : this.now.words ? 'ready' : 'idle' }

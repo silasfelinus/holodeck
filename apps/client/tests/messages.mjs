@@ -37,7 +37,7 @@ export function messagesStandIn() {
 }
 
 const shown = page => page.evaluate(() => JSON.parse(document.querySelector('#world').dataset.messages ?? 'null'))
-const when = (page, want) => page.waitForFunction(want => { const now = JSON.parse(document.querySelector('#world').dataset.messages ?? 'null'); return now && Object.entries(want).every(([key, value]) => now[key] === value) }, want, { timeout: 20_000 })
+const when = (page, want) => page.waitForFunction(want => { const now = JSON.parse(document.querySelector('#world').dataset.messages ?? 'null'); return now && Object.entries(want).every(([key, value]) => now[key] === value) }, want, { timeout: 20_000 }).catch(async () => assert.fail('waited for ' + JSON.stringify(want) + ', and the tablet has ' + JSON.stringify(await shown(page))))
 /** The buttons of a view as the tablet has them, from what it is given. */
 const at = (view, more, wanted) => {
   const m = { view, onPage: [], pages: 1, notesOnly: false, peopleOnPage: [], people: null, answersOnPage: [], answers: [], sisters: ['serendipity'], sister: 'serendipity', answering: 'the usual model', open: {}, canSpeak: true, lastReply: {}, failed: false, layer: 'letters', shift: false, draft: 'x', typing: 'message', target: { note: true }, recorder: { state: 'recording', words: '' }, ...more }
@@ -76,7 +76,8 @@ export async function messagesOnTheTablet(page, other, standIn, look = async () 
   // A press records at once. Thrown away, nothing of it goes anywhere. What writes words down is not fetched for this check.
   await page.context().route('**/@huggingface/**', route => route.abort())
   await press(page, at('list', list, 'record')); await when(page, { view: 'record', recorder: 'recording' })
-  await page.waitForTimeout(1500); await look('recording')
+  // The pretend microphone beeps; where a test machine lets no sound run, the clock stands and only the open microphone is seen.
+  await page.waitForTimeout(3000); await look('recording')
   await press(page, at('record', {}, 'discard')); await when(page, { view: 'list', recorder: 'idle' })
   assert.equal(standIn.asked.some(({ action }) => action === 'note'), false)
   await page.context().unroute('**/@huggingface/**')
