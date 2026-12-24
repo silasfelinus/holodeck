@@ -11,13 +11,18 @@ import { ABYSS_PALETTE, CORAL_CHORDS, DEEP_SWELL, JELLYFISH_KEEP_TIME, PLANKTON_
 import { GIANTS, MANTAS, SCHOOLS, SMALL, TURTLES, drift, poseAt } from '../../../packages/abyssal/life.ts'
 import { ARRIVAL, GATE, KINDS, PIECES, PILLARS, SEATS, WATERS, ground, growths, under } from '../../../packages/abyssal/plan.ts'
 import type { PieceId, Vec3 } from '../../../packages/abyssal/plan.ts'
-import { NEEDLES, chimes, fish, hall, jellyfish, manta, organPipes, part, plant, ruins, seaFloor, turtle } from '../../../packages/abyssal/shapes.ts'
+import { BELL, CLAM, NEEDLES, chimes, fish, hall, jellyfish, manta, organPipes, part, plant, ruins, seaFloor, turtle } from '../../../packages/abyssal/shapes.ts'
 import type { PartId, Shape } from '../../../packages/abyssal/shapes.ts'
 import { Swimmer } from '../../../packages/abyssal/swim.ts'
 import type { Push } from '../../../packages/abyssal/swim.ts'
 import { noteColor } from '../../../packages/resonance/color.ts'
+import type { Palette } from '../../../packages/resonance/color.ts'
 import type { EffectRack } from '../../../packages/resonance/effects.ts'
+import { paceOf, paletteFor } from '../../../packages/resonance/profiles.ts'
+import type { EffectSettings } from '../../../packages/resonance/profiles.ts'
 import { AbyssGate } from './abyssGate'
+import { RECIPES, fetchPieces } from './abyssModels'
+import type { Standing } from './abyssModels'
 import { AbyssPaint } from './abyssShaders'
 import { AbyssSound } from './abyssSound'
 import { ABYSS_SPACE } from './spaceLayout'
@@ -33,7 +38,9 @@ const TAU = Math.PI * 2, ease = (dt: number, seconds: number) => 1 - Math.exp(-d
 type Side = 'left' | 'right'
 /** Something that answers: a piece, one tube of the singing coral, or a seat. */
 type Target = { what: 'piece'; id: PieceId; tube?: number } | { what: 'seat'; id: string }
-type Stood = { id: PieceId; root: TransformNode; paint: ShaderMaterial; moving: Mesh | null; lit: number; glow: number }
+type Stood = { id: PieceId; root: TransformNode; paint: ShaderMaterial; /** In plain shapes, until the model is here, and from far off. */ plain: Mesh[]; moving: Mesh | null; model: Standing | null; lit: number; glow: number }
+/** From how near a piece is drawn as it was modelled. */
+const CLOSE = 26
 
 export class AbyssalSymphony {
   readonly root: TransformNode
@@ -49,6 +56,7 @@ export class AbyssalSymphony {
   private paint!: AbyssPaint
   private work: Generator<void> | null = null
   private built = false
+  private gone = false
   private inside = false
   private seconds = 0
   private level = -1
@@ -73,6 +81,8 @@ export class AbyssalSymphony {
   /** What the music does here now; the rack writes it. */
   private readonly heard = { swell: 0, sure: 0, beat: 0, pillars: 0, corals: 0, spark: 0, music: 0, phase: 0, count: 0, chroma: new Float32Array(12), harmony: new Float32Array(12) }
   private away: (() => void)[] = []
+  /** Somebody's own settings for this world, as far as they do anything here: shares of what it can draw, its pace, and whose colours. */
+  private wish = { motes: 1, creatures: 1, pace: 1, palette: '' }
 
   constructor(scene: Scene, canvas: HTMLCanvasElement, host: AbyssalSymphony['host']) {
     this.scene = scene; this.canvas = canvas; this.host = host
@@ -146,6 +156,7 @@ export class AbyssalSymphony {
     for (const { paint: p } of [...this.pieces.values(), ...this.seats.values()]) { p.setVector3('home', this.home); p.setArray3('noteTones', tones); p.setFloats('notes', new Array(12).fill(0)); p.setVector4('lamp', { x: 0, y: -99, z: 0, w: 0 } as never) }
     yield
     this.built = true; this.detail(this.keeper.level)
+    void fetchPieces(scene, paint, () => this.gone).then(all => { for (const [id, model] of all) this.dress(id, model); this.canvas.dataset.abyssalModels = [...all.keys()].sort().join() })
     this.canvas.dataset.abyssal = 'built'
   }
   private fishes() {
@@ -181,21 +192,46 @@ export class AbyssalSymphony {
   }
   /** A piece where it belongs, in the plain shape that stands until its model comes. */
   private stand(id: PieceId, at: Vec3, yaw: number) {
-    const root = new TransformNode('abyss-piece-' + id, this.scene), paint = this.paint.another(id), put = (which: PartId) => { const mesh = this.mesh(which, part(which), paint, false); mesh.parent = root; return mesh }
+    const root = new TransformNode('abyss-piece-' + id, this.scene), paint = this.paint.another(id), plain: Mesh[] = [], put = (which: PartId) => { const mesh = this.mesh(which, part(which), paint, false); mesh.parent = root; plain.push(mesh); return mesh }
     root.parent = this.root; root.position.set(...at); root.rotation.y = yaw
     put(id)
     let moving: Mesh | null = null
+    // What the conch lies on is this world's own, whichever conch it is.
+    if (id === 'conch') { plain.pop(); put('conch-shell').position.y = 1.02 }
     if (id === 'clam') { moving = put('clam-lid'); moving.position.set(0, 0.42, -0.72) }
-    if (id === 'bell') { moving = put('bell-swing'); moving.position.set(0, 2.62, 0) }
+    if (id === 'bell') { moving = put('bell-swing'); moving.position.set(0, BELL.hangs, 0) }
     if (id === 'lantern') { root.position.y += 1; this.lantern = { at: root.position.clone(), taken: false } }
-    this.pieces.set(id, { id, root, paint, moving, lit: 0, glow: 0 })
+    this.pieces.set(id, { id, root, paint, plain, moving, model: null, lit: 0, glow: 0 })
   }
-  private detail(level: number) {
-    if (level === this.level || !this.built) return
+  /** Its model has come. */
+  private dress(id: PieceId, model: Standing) {
+    const piece = this.pieces.get(id)!, { scale, lift } = RECIPES[id]
+    model.still.parent = piece.root; model.still.scaling.setAll(scale); model.still.position.y = lift; model.still.setEnabled(false)
+    model.paint.setVector3('home', this.home); model.paint.setVector4('lamp', { x: 0, y: -99, z: 0, w: 0 } as never); piece.model = model
+  }
+  /** What they chose in Music effects. A little of something is more than a little to look at, hence the roots. */
+  private follow(settings: Pick<EffectSettings, 'particles' | 'creatures' | 'movement' | 'palette'>) {
+    const { wish } = this, motes = Math.sqrt(settings.particles), creatures = Math.sqrt(settings.creatures)
+    wish.pace = paceOf(settings, this.calm)
+    if (wish.palette !== settings.palette) { wish.palette = settings.palette; this.tones(paletteFor(settings, ABYSS_PALETTE)) }
+    if (motes === wish.motes && creatures === wish.creatures) return
+    wish.motes = motes; wish.creatures = creatures; this.detail(this.level, true)
+  }
+  /** Each note's colour, on everything that has a note. */
+  private tones(palette: Palette) {
+    if (!this.built) return
+    const tones = PILLARS.flatMap(({ note }) => noteColor(note, palette, 0.55))
+    for (const m of [this.paint.stone, this.paint.living, this.paint.mote, ...[...this.pieces.values(), ...this.seats.values()].map(p => p.paint)]) m.setArray3('noteTones', tones)
+  }
+  private detail(level: number, again = false) {
+    if ((level === this.level && !again) || !this.built || level < 0) return
     this.level = level
-    const d = DETAILS[level]!, most = DETAILS[0]!
-    this.paint.mote.setFloat('share', d.motes / most.motes); this.paint.shaft.setFloat('share', d.shafts / most.shafts)
-    this.school!.thinInstanceCount = d.fish; this.jellies[1]!.mesh.thinInstanceCount = d.small
+    const d = DETAILS[level]!, most = DETAILS[0]!, { wish } = this
+    this.paint.mote.setFloat('share', d.motes / most.motes * wish.motes); this.paint.shaft.setFloat('share', d.shafts / most.shafts)
+    // With none of them left Babylon would draw the one that they are copies of.
+    const many = (mesh: Mesh, n: number) => { mesh.setEnabled(n > 0); if (n) mesh.thinInstanceCount = n }
+    many(this.school!, Math.round(d.fish * wish.creatures)); many(this.jellies[1]!.mesh, Math.round(d.small * wish.creatures)); many(this.jellies[0]!.mesh, Math.ceil(GIANTS.length * wish.creatures))
+    for (const b of this.big) many(b.mesh, Math.round(b.rounds.length * wish.creatures))
     for (const { mesh, many } of this.rows) mesh.thinInstanceCount = Math.max(1, Math.ceil(many * d.growth))
     this.canvas.dataset.abyssalDetail = String(level)
   }
@@ -241,7 +277,7 @@ export class AbyssalSymphony {
     for (const p of PIECES) {
       if (p.id === 'chimes') { this.tubes().forEach(([x, y, z, tall], tube) => { for (let k = 0.2; k < 1; k += 0.2) ball(x, y + tall * k, z, 0.17, { what: 'piece', id: 'chimes', tube }) }); continue }
       if (p.id === 'lantern') { const at = this.lantern!.at; ball(at.x, at.y, at.z, 0.34, { what: 'piece', id: 'lantern' }); continue }
-      ball(p.at[0], p.at[1] + p.tall * (p.id === 'bell' ? 0.68 : 0.6), p.at[2], Math.max(0.42, Math.min(1.1, p.tall * 0.55)), { what: 'piece', id: p.id })
+      ball(p.at[0], p.at[1] + p.tall * (p.id === 'bell' ? 0.5 : p.id === 'conch' ? 0.82 : 0.6), p.at[2], p.id === 'conch' ? 0.5 : Math.max(0.42, Math.min(0.9, p.tall * 0.55)), { what: 'piece', id: p.id })
     }
     for (const s of SEATS) ball(s.at[0], s.at[1] + 0.4, s.at[2], 0.8, { what: 'seat', id: s.id })
     return best
@@ -283,7 +319,7 @@ export class AbyssalSymphony {
     for (const { side, at } of tips) {
       const [x, y, z] = this.local(at); let on = '', tube = 0
       this.tubes().forEach(([a, b, c, tall], i) => { if (Math.hypot(x - a, z - c) < 0.15 && y > b && y < b + tall + 0.08) { on = 'chimes' + i; tube = i } })
-      if (!on) for (const p of PIECES) { if (p.id === 'chimes' || p.id === 'console') continue; const l = this.lantern!.at, near = p.id === 'lantern' ? Math.hypot(x - l.x, y - l.y, z - l.z) < 0.2 : p.id === 'bell' ? Math.hypot(x - p.at[0], z - p.at[2]) < 0.6 && y > p.at[1] + 1.6 && y < p.at[1] + 2.6 : p.id === 'conch' ? Math.hypot(x - p.at[0], y - p.at[1] - 1.18, z - p.at[2]) < 0.24 : Math.hypot(x - p.at[0], z - p.at[2]) < 1 && y < p.at[1] + 1.1; if (near) on = p.id }
+      if (!on) for (const p of PIECES) { if (p.id === 'chimes' || p.id === 'console') continue; const l = this.lantern!.at, near = p.id === 'lantern' ? Math.hypot(x - l.x, y - l.y, z - l.z) < 0.2 : p.id === 'bell' ? Math.hypot(x - p.at[0], z - p.at[2]) < 0.52 && y > p.at[1] + 1.1 && y < p.at[1] + BELL.hangs : p.id === 'conch' ? Math.hypot(x - p.at[0], y - p.at[1] - 1.18, z - p.at[2]) < 0.24 : Math.hypot(x - p.at[0], z - p.at[2]) < 1 && y < p.at[1] + 1.1; if (near) on = p.id }
       if (on && on !== this.inHand[side]) { this.answer(on.startsWith('chimes') ? 'chimes' : on as PieceId, tube); this.host.haptic(side, 0.5) }
       this.inHand[side] = on
     }
@@ -295,7 +331,7 @@ export class AbyssalSymphony {
     if (!on) { for (const gone of this.away) gone(); this.away = []; Object.assign(this.heard, { swell: 0, sure: 0, beat: 0, pillars: 0, corals: 0, spark: 0, music: 0 }); return }
     const { heard } = this
     this.away = [
-      rack.mount(DEEP_SWELL, ({ values, sound }) => { heard.swell = values.swell; heard.music = sound.active }),
+      rack.mount(DEEP_SWELL, ({ values, sound, profile }) => { heard.swell = values.swell; heard.music = sound.active; this.follow(profile.settings) }),
       rack.mount(JELLYFISH_KEEP_TIME, ({ values, sound }) => { heard.sure = values.sure; heard.beat = values.glow; heard.phase = sound.beatPhase; heard.count = sound.beatCount }),
       rack.mount(TWELVE_PILLARS, ({ values, sound }) => { heard.pillars = values.glow; heard.chroma.set(sound.chroma) }),
       rack.mount(CORAL_CHORDS, ({ values, sound }) => { heard.corals = values.glow; heard.harmony.set(sound.harmony) }),
@@ -318,9 +354,9 @@ export class AbyssalSymphony {
     if (!document.hidden) this.keeper.frame(deltaMs, 1000 / (immersive ? 72 : 60))
     this.detail(this.keeper.level)
     // Whoever asked their device for less motion gets a sea that hardly moves, and swims in it as before.
-    this.seconds += dt * (this.calm ? 0.3 : 1)
+    this.seconds += dt * this.wish.pace * (this.calm ? 0.3 : 1)
     const now = this.seconds, wide = scene.activeCamera?.getWorldMatrix()
-    for (const material of [paint.stone, paint.living, paint.fish, paint.swimmer, paint.jelly, paint.mote, paint.shaft, paint.dome, ...[...this.pieces.values(), ...this.seats.values()].map(p => p.paint)]) { material.setFloat('time', now % 3600); material.setVector3('eye', new Vector3(...here)) }
+    for (const material of [paint.stone, paint.living, paint.fish, paint.swimmer, paint.jelly, paint.mote, paint.shaft, paint.dome, ...this.lone()]) { material.setFloat('time', now % 3600); material.setVector3('eye', new Vector3(...here)) }
     if (wide) { paint.mote.setVector3('across', Vector3.TransformNormal(Vector3.RightReadOnly, wide)); paint.mote.setVector3('above', Vector3.TransformNormal(Vector3.UpReadOnly, wide)) }
     for (const material of [paint.living, paint.jelly, paint.mote]) material.setFloat('swell', heard.swell)
     paint.mote.setFloat('spark', heard.spark)
@@ -338,7 +374,7 @@ export class AbyssalSymphony {
       j.all.forEach((d, i) => {
         // Each at its own pace; with a beat to go by they come into time with it, the giants at half of it.
         const alone = dt / d.seconds * (this.calm ? 0.4 : 1), beat = (heard.count + heard.phase) / j.every + (i % 3) * 0.02, off = ((beat - j.stroke[i]!) % 1 + 1.5) % 1 - 0.5
-        j.stroke[i] = j.stroke[i]! + alone * (1 - heard.sure) + off * ease(dt, 0.25) * heard.sure
+        j.stroke[i] = j.stroke[i]! + alone * this.wish.pace * (1 - heard.sure) + off * ease(dt, 0.25) * heard.sure
         const s = ((j.stroke[i]! % 1) + 1) % 1, [x, y, z] = drift(d, now, s)
         Quaternion.RotationYawPitchRollToRef(d.phase * 6 + now * 0.03, 0.14 * Math.sin(now * 0.13 + i), 0.14 * Math.cos(now * 0.11 + i * 2), q); Matrix.ComposeToRef(size.setAll(d.size), q, at.set(x, y, z), m); m.copyToArray(j.matrices, i * 16)
         j.tint[i * 4 + 3] = s; j.lit[i] = 0.72 + 0.12 * Math.sin(now * 0.4 + i) + heard.beat * 0.85 + this.struck[d.note]! * 0.7
@@ -350,18 +386,34 @@ export class AbyssalSymphony {
       b.mesh.thinInstanceBufferUpdated('matrix')
     }
   }
+  /** The materials of the pieces and the seats, each its own. */
+  private lone(): ShaderMaterial[] { return [...[...this.pieces.values()].flatMap(p => p.model ? [p.paint, p.model.paint] : [p.paint]), ...[...this.seats.values()].map(s => s.paint)] }
   private work_(here: Vec3, look: Vector3 | undefined, dt: number, notes: readonly number[]) {
     const { aimed, paint } = this
-    for (const [id, p] of this.pieces) { const on = aimed?.what === 'piece' && aimed.id === id; p.lit *= Math.exp(-dt / 0.6); p.glow += ((on ? 0.45 : 0) - p.glow) * ease(dt, 0.12); p.paint.setFloat('open', p.glow + p.lit * 0.6 + (id === 'clam' ? this.clam * 0.5 : 0) + (id === 'console' ? 0.12 : 0)); p.paint.setFloats('notes', notes as number[]) }
+    for (const [id, p] of this.pieces) { const on = aimed?.what === 'piece' && aimed.id === id; p.lit *= Math.exp(-dt / 0.6); p.glow += ((on ? 0.45 : 0) - p.glow) * ease(dt, 0.12); p.paint.setFloat('open', p.glow + p.lit * 0.6 + (id === 'clam' ? this.clam * 0.5 : 0) + (id === 'console' ? 0.12 : 0)); p.paint.setFloats('notes', notes as number[]); this.model(p, here, notes) }
     for (const [id, s] of this.seats) { s.glow += ((aimed?.what === 'seat' && aimed.id === id ? 0.7 : 0) - s.glow) * ease(dt, 0.12); s.paint.setFloat('open', s.glow) }
     this.clam += ((this.clamOpen ? 1 : 0) - this.clam) * ease(dt, 0.5); this.pieces.get('clam')!.moving!.rotation.x = -0.16 - this.clam * 0.95
     const s = this.swing; s.speed += (-s.angle * 9 - s.speed * 0.5) * dt; s.angle += s.speed * dt; this.pieces.get('bell')!.moving!.rotation.x = s.angle
+    const lid = this.pieces.get('clam')!.model?.moving.get('shell-upper'), bell = this.pieces.get('bell')!.model?.moving
+    // Never quite shut: the light gets out.
+    if (lid) lid.rotation.x = CLAM.shut * 0.84 * (1 - this.clam)
+    // The clapper hangs back, and comes after.
+    if (bell) { bell.get('bell')!.rotation.x = s.angle; bell.get('clapper')!.rotation.x = s.angle * 0.55 - s.speed * 0.06 }
     // The lantern hangs where it was left, or swims along at somebody's side.
     const l = this.lantern!, node = this.pieces.get('lantern')!.root, now = this.seconds
     if (l.taken && look) { const flat = Math.hypot(look.x, look.z) || 1, x = look.x / flat, z = look.z / flat; l.at.addInPlace(new Vector3(here[0] + x * 1.05 + z * 0.62, here[1] - 0.34, here[2] + z * 1.05 - x * 0.62).subtractInPlace(l.at).scaleInPlace(ease(dt, 0.45))) }
     node.position.set(l.at.x, l.at.y + Math.sin(now * 0.9) * 0.05, l.at.z); node.rotation.z = Math.sin(now * 0.7) * 0.08
-    const lamp = { x: node.position.x, y: node.position.y, z: node.position.z, w: 1.2 + 0.1 * Math.sin(now * 2.3) + this.pieces.get('lantern')!.lit * 0.6 } as never
-    for (const m of [paint.stone, paint.living, ...[...this.pieces.values(), ...this.seats.values()].map(p => p.paint)]) m.setVector4('lamp', lamp)
+    const lamp = { x: node.position.x, y: node.position.y, z: node.position.z, w: 0.95 + 0.08 * Math.sin(now * 2.3) + this.pieces.get('lantern')!.lit * 0.6 } as never
+    for (const m of [paint.stone, paint.living, ...this.lone()]) m.setVector4('lamp', lamp)
   }
-  dispose() { this.sound.dispose(); this.gate.dispose(); if (this.paint) this.paint.dispose(); this.root.dispose() }
+  /** The model or the plain shape, by how near somebody is; and what of the model glows. */
+  private model(p: Stood, here: Vec3, notes: readonly number[]) {
+    if (!p.model) return
+    const { still, paint, rest, notes: own } = p.model, { x, y, z } = p.root.position, near = Math.hypot(here[0] - x, here[1] - y, here[2] - z) < CLOSE
+    if (still.isEnabled(false) !== near) { still.setEnabled(near); for (const mesh of p.plain) mesh.setEnabled(!near) }
+    if (!near) return
+    paint.setFloat('open', p.glow)
+    paint.setFloats('lits', rest.map((r, i) => r * (0.88 + 0.12 * Math.sin(this.seconds * 0.7 + i * 1.7)) + (own[i]! >= 0 ? (notes[own[i]!] ?? 0) * 0.55 : 0) + (r > 0 && p.id !== 'chimes' ? p.lit * 0.35 : 0) + (p.id === 'clam' ? this.clam * 0.3 : 0)))
+  }
+  dispose() { this.gone = true; for (const p of this.pieces.values()) p.model?.picture.dispose(); this.sound.dispose(); this.gate.dispose(); if (this.paint) this.paint.dispose(); this.root.dispose() }
 }

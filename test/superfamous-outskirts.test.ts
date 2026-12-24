@@ -4,13 +4,14 @@ import { cityPlan } from '../packages/superfamous/plan.ts'
 import type { Panel, Part, Vec3 } from '../packages/superfamous/plan.ts'
 import { outskirts } from '../packages/superfamous/outskirts.ts'
 import { pond } from '../packages/superfamous/pond.ts'
+import { sluice } from '../packages/superfamous/sluice.ts'
 import { placeAt, places } from '../packages/superfamous/places.ts'
 import { castCity } from '../packages/superfamous/shape.ts'
 import { Solids } from '../packages/superfamous/solids.ts'
 import { placeOf, spotOf } from '../packages/superfamous/town.ts'
 import { town } from '../packages/superfamous/townFronts.ts'
 
-const plan = cityPlan(), list = [...outskirts(), pond()], solids = new Solids([...plan.solids, ...places().flatMap(p => p.solids), ...town().solids, ...list.flatMap(p => p.solids)])
+const plan = cityPlan(), list = [...outskirts(), pond()], edges = [...list, sluice()], solids = new Solids([...plan.solids, ...places().flatMap(p => p.solids), ...town().solids, ...edges.flatMap(p => p.solids)])
 const stands = (x: number, z: number) => solids.free([x, 0.62, z], 0.34) && solids.free([x, 1.2, z], 0.34) && solids.free([x, 1.6, z], 0.2)
 /** Everywhere that can be walked to from here without leaving the outskirts and the streets before them. */
 function walked(from: Vec3) {
@@ -50,14 +51,14 @@ test('room is kept at each for a poster, medals, a best time and a quick start',
 })
 
 test('nobody fights there, and nothing hidden is built over', () => {
-  for (const { id, min, max, solids: own } of list) {
+  for (const { id, min, max, solids: own } of edges) {
     for (const x of [min[0], (min[0] + max[0]) / 2, max[0]]) for (const z of [min[1], max[1]]) assert.equal(placeAt(places(), x, z), null, id + ' reaches into a fight')
     for (const at of [...plan.orbs, ...plan.shrines.map(s => s.at), ...plan.rings]) for (const { min: a, max: b } of own) assert.ok(Math.hypot(...at.map((v, i) => Math.max(a[i]! - v, 0, v - b[i]!))) > 1.5, id + ' stands on something')
   }
 })
 
 test('light enough for a Quest 2, the crops only from close by', () => {
-  for (const place of list) for (const [parts, most] of [[place.parts, 13_000], [place.small, 8_500]] as const) {
+  for (const place of edges) for (const [parts, most] of [[place.parts, 13_000], [place.small, 8_500]] as const) {
     let all = 0
     for (const cast of castCity({ ...plan, parts, lamps: place.lamps, screens: [] })) { all += cast.indices.length / 3; for (const list of [cast.positions, cast.lights, cast.faces, cast.rims]) assert.ok(list.every(Number.isFinite), place.id) }
     assert.ok(all < most, `${place.id}: ${all} triangles`)
@@ -80,7 +81,7 @@ function flatTopsOverlap(a: Part, b: Part) {
 
 test('near-ground flat models across the city never share overlapping top faces', () => {
   const surfaces = [
-    ...plan.parts, ...town().parts, ...places().flatMap(p => p.parts), ...list.flatMap(p => [...p.parts, ...p.small]),
+    ...plan.parts, ...town().parts, ...places().flatMap(p => p.parts), ...edges.flatMap(p => [...p.parts, ...p.small]),
   ].filter(p => p.shape === 'box' && p.size[1] <= 0.3 && Math.abs(p.at[1]) <= 0.4 && !p.tip && !p.roll)
   assert.ok(surfaces.length > 90, 'covers the whole city, not just named problem spots')
   for (const [index, a] of surfaces.entries()) for (const b of surfaces.slice(index + 1)) {

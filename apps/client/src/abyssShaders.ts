@@ -65,6 +65,34 @@ void main() {
   gl_FragColor = vec4(sunk(colour, vP, eye), 1.0);
 }`
 
+/** The pieces that were modelled for this place: their own colours in this light, with the shine of the inside of a shell. */
+const PIECE_VERTEX = `precision highp float;
+attribute vec3 position; attribute vec3 normal; attribute vec2 uv; attribute float slot;
+uniform mat4 world; uniform mat4 viewProjection; uniform vec3 home; uniform vec3 tones[6]; uniform float lits[6];
+varying vec3 vP; varying vec3 vN; varying vec2 vUV; varying vec4 vG;
+void main() {
+  vec4 at = world * vec4(position, 1.0); vP = at.xyz - home; vN = normalize(mat3(world) * normal); vUV = uv;
+  int which = int(max(0.0, slot) + 0.5); vG = slot < -0.5 ? vec4(0.0) : vec4(tones[which], lits[which]);
+  gl_Position = viewProjection * at;
+}`
+const PIECE = `precision highp float;
+uniform vec3 eye; uniform float time; uniform vec4 lamp; uniform sampler2D picture; uniform float open;
+varying vec3 vP; varying vec3 vN; varying vec2 vUV; varying vec4 vG;
+${SEA}${NET}
+void main() {
+  vec3 n = normalize(vN), v = normalize(eye - vP), own = texture2D(picture, vUV).rgb; own *= own;
+  float day = max(0.0, dot(n, DAY)), up = n.y * 0.5 + 0.5, turned = 1.0 - max(0.0, dot(n, v)), deep = exp(-max(0.0, 22.0 - vP.y) * 0.012);
+  vec3 light = mix(vec3(0.17, 0.25, 0.36), vec3(0.36, 0.56, 0.62), up) + (vec3(0.42, 0.55, 0.46) * day + vec3(0.90, 1.10, 0.88) * net(vP.xz + n.xz * vP.y * 0.4, time) * smoothstep(0.02, 0.6, day)) * deep;
+  vec3 to = lamp.xyz - vP; float near = dot(to, to); light += vec3(1.9, 1.4, 0.9) * lamp.w * max(0.0, dot(n, to) / sqrt(near + 0.01) * 0.7 + 0.3) / (1.0 + near * 0.32);
+  vec3 h = normalize(v + DAY); float shine = pow(max(0.0, dot(n, h)), 34.0) * deep;
+  // Mother of pearl turns green, then rose, as it turns away.
+  vec3 pearl = 0.5 + 0.5 * cos(vec3(0.0, 2.1, 4.2) + turned * 5.0 + vP.y * 2.0);
+  vec3 colour = own * light + (pearl * 0.16 + vec3(0.04, 0.10, 0.11)) * turned * turned * (0.4 + 0.6 * up) + vec3(0.7, 0.95, 0.85) * shine * 0.28;
+  float lit = vG.a + open * 0.35; vec3 glow = vG.rgb * (0.35 + 1.3 * sqrt(own)) * lit * (0.75 + 0.35 * (1.0 - turned));
+  colour = colour * (1.0 - 0.45 * min(1.0, lit * step(0.001, vG.a))) + glow; colour /= max(1.0, max(colour.r, max(colour.g, colour.b)) * 0.96);
+  gl_FragColor = vec4(sunk(sqrt(max(colour, 0.0)), vP, eye), 1.0);
+}`
+
 /** Copies of what grows, each with `tint`: its colour, and the note that lights it. */
 const LIVING_VERTEX = `precision highp float;
 attribute vec3 position; attribute vec3 normal; attribute vec4 color; attribute vec2 own; attribute vec4 tint;
@@ -293,7 +321,7 @@ function wavePicture(scene: Scene): RawTexture {
   return texture
 }
 
-type Extra = { uniforms?: string[]; attributes: string[]; blend?: number; both?: boolean }
+type Extra = { uniforms?: string[]; samplers?: string[]; attributes: string[]; blend?: number; both?: boolean }
 export class AbyssPaint {
   readonly stone: ShaderMaterial
   /** For the pieces: one brightens while somebody points at it. */
@@ -324,8 +352,10 @@ export class AbyssPaint {
   }
   /** A stone of its own, so that it can light up by itself. */
   another(name: string): ShaderMaterial { const m = this.make(name, STONE_VERTEX, STONE, { attributes: ['position', 'normal', 'color', 'own'], uniforms: ['noteTones', 'notes', 'open'] }); m.setTexture('waves', this.waves); m.setFloat('open', 0); return m }
-  private make(name: string, vertexSource: string, fragmentSource: string, { attributes, uniforms = [], blend, both }: Extra) {
-    const material = new ShaderMaterial('abyss-' + name, this.scene, { vertexSource, fragmentSource }, { attributes, uniforms: [...SHARED, ...uniforms], samplers: ['waves'], needAlphaBlending: blend !== undefined })
+  /** One of the finished pieces, with its own picture. */
+  piece(name: string, picture: Texture): ShaderMaterial { const m = this.make('piece-' + name, PIECE_VERTEX, PIECE, { attributes: ['position', 'normal', 'uv', 'slot'], uniforms: ['tones', 'lits', 'open'], samplers: ['picture'] }); m.setTexture('waves', this.waves); m.setTexture('picture', picture); m.setFloat('open', 0); m.setFloats('lits', [0, 0, 0, 0, 0, 0]); return m }
+  private make(name: string, vertexSource: string, fragmentSource: string, { attributes, uniforms = [], samplers = [], blend, both }: Extra) {
+    const material = new ShaderMaterial('abyss-' + name, this.scene, { vertexSource, fragmentSource }, { attributes, uniforms: [...SHARED, ...uniforms], samplers: ['waves', ...samplers], needAlphaBlending: blend !== undefined })
     if (blend !== undefined) { material.alphaMode = blend; material.disableDepthWrite = true }
     if (both) material.backFaceCulling = false
     this.made.push(material)

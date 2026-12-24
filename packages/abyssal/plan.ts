@@ -67,11 +67,11 @@ export type PieceId = 'console' | 'clam' | 'conch' | 'chimes' | 'bell' | 'lanter
 export type Piece = { id: PieceId; name: string; at: Vec3; yaw: number; radius: number; tall: number }
 const stood = (x: number, z: number): Vec3 => [x, ground(x, z), z]
 export const PIECES: readonly Piece[] = [
-  { id: 'console', name: 'The seashell console', at: [0, 0.3, 2.4], yaw: Math.PI, radius: 0.8, tall: 1.25 },
-  { id: 'clam', name: 'The giant clam', at: stood(-16.4, -7.5), yaw: 1.15, radius: 1.2, tall: 1.3 },
+  { id: 'console', name: 'The seashell console', at: [0, 0.3, 2.4], yaw: Math.PI, radius: 0.8, tall: 1.55 },
+  { id: 'clam', name: 'The giant clam', at: stood(-16.4, -7.5), yaw: 1.15, radius: 1.05, tall: 1.5 },
   { id: 'conch', name: 'The conch', at: [-5, 0, 5.4], yaw: 2.4, radius: 0.42, tall: 1.35 },
-  { id: 'chimes', name: 'The singing coral', at: stood(16.8, 1.2), yaw: -1.6, radius: 0.8, tall: 1.7 },
-  { id: 'bell', name: 'The drowned bell', at: stood(15.2, -12.6), yaw: -0.88, radius: 1.3, tall: 3 },
+  { id: 'chimes', name: 'The singing coral', at: stood(16.8, 1.2), yaw: -1.6, radius: 0.72, tall: 1.4 },
+  { id: 'bell', name: 'The drowned bell', at: stood(15.2, -12.6), yaw: -0.88, radius: 0.46, tall: 3.3 },
   { id: 'lantern', name: 'The pearl lantern', at: stood(2.9, -22), yaw: Math.PI, radius: 0.3, tall: 1.2 },
 ]
 /** Where somebody can settle down for an album, and what they look at. The seat itself is a shell. */
@@ -87,6 +87,8 @@ export const ARRIVAL = { feet: stood(0, -29), look: [0, 3.4, 0] as Vec3 }
 export const POSTS: readonly Post[] = [
   ...PILLARS.map(p => ({ at: [p.at[0], p.at[2]] as [number, number], radius: 0.86, from: -1, to: p.tall })),
   ...PIECES.map(p => ({ at: [p.at[0], p.at[2]] as [number, number], radius: p.radius, from: p.at[1] - 1, to: p.at[1] + p.tall })),
+  // The bell hangs between two posts, and there is room beside it for whoever rings it.
+  ...[-1, 1].map(s => { const { at, yaw } = PIECES[4]!; return { at: [at[0] + s * 1.5 * Math.cos(yaw), at[2] - s * 1.5 * Math.sin(yaw)] as [number, number], radius: 0.55, from: at[1] - 1, to: at[1] + 3.3 } }),
   ...[-1, 1].map(s => ({ at: [s * ARCH.half, ARCH.z] as [number, number], radius: 1.5, from: -8, to: 9 })),
   ...[-1, 1].map(s => ({ at: [s * 3.1, GATE.at[2]] as [number, number], radius: 0.8, from: -1, to: 5.4 })),
   ...Array.from({ length: 8 }, (_, i) => { const a = (i + 0.5) * Math.PI / 4; return { at: [TEMPLE.at[0] + Math.sin(a) * 4.1, TEMPLE.at[2] + Math.cos(a) * 4.1] as [number, number], radius: 0.4, from: TEMPLE.at[1], to: TEMPLE.at[1] + 4.4 } }),
@@ -135,7 +137,7 @@ function taken(x: number, z: number, room: number) {
   if (Math.hypot(x - TEMPLE.at[0], z - TEMPLE.at[2]) < TEMPLE.radius + room * (x > TEMPLE.at[0] ? 4 : 0.6)) return true
   if (Math.hypot(x - ORGAN.at[0], z - ORGAN.at[2]) < 6) return true
   if (Math.abs(x) < ARCH.half + 2.4 && z > ARCH.z - 3) return true
-  for (const { at, radius } of PIECES) if (Math.hypot(x - at[0], z - at[2]) < radius + 1 + room * 0.5) return true
+  for (const { id, at, radius } of PIECES) if (Math.hypot(x - at[0], z - at[2]) < (id === 'bell' ? 1.9 : radius) + 1 + room * 0.5) return true
   for (const { at } of SEATS) if (Math.hypot(x - at[0], z - at[2]) < 2 + room * 0.5) return true
   return false
 }

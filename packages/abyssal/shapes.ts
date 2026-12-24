@@ -360,7 +360,7 @@ function scallop(m: Maker, size: number, up: number, outside: Vec3, inside: Vec3
 }
 const SHELL: Vec3 = [0.72, 0.6, 0.82], NACRE: Vec3 = [0.92, 0.95, 0.98], VIOLET: Vec3 = [0.5, 0.36, 0.86], TEAL: Vec3 = [0.3, 0.86, 0.82], BRONZE: Vec3 = [0.5, 0.56, 0.38]
 const paint = (c: Vec3, glow = 0): Paint => [c[0], c[1], c[2], glow]
-export const PARTS = ['console', 'clam', 'clam-lid', 'conch', 'chimes', 'bell', 'bell-swing', 'lantern', 'seat'] as const
+export const PARTS = ['console', 'clam', 'clam-lid', 'conch', 'conch-shell', 'chimes', 'bell', 'bell-swing', 'lantern', 'seat'] as const
 export type PartId = typeof PARTS[number]
 export function part(id: PartId): Shape {
   const m = new Maker()
@@ -380,14 +380,15 @@ export function part(id: PartId): Shape {
   } else if (id === 'clam-lid') scallop(m, 1.48, 1, [0.46, 0.56, 0.6], [0.4, 0.62, 0.86], 0.8, [4, 1])
   else if (id === 'conch') {
     m.lathe([[0.42, 0], [0.4, 0.12], [0.28, 0.2], [0.26, 0.86], [0.38, 0.95], [0.38, 1.02], [0.02, 1.02]], 14, r => stone(r > 3 ? 1.05 : 0.9), () => none)
-    const path = Array.from({ length: 34 }, (_, i) => { const t = i / 33, a = t * TAU * 3.1, r = 0.13 * t ** 1.3; return [-0.22 + t * 0.3, 1.18 + Math.cos(a) * r, Math.sin(a) * r] as Vec3 })
+  } else if (id === 'conch-shell') {
+    const path = Array.from({ length: 34 }, (_, i) => { const t = i / 33, a = t * TAU * 3.1, r = 0.13 * t ** 1.3; return [-0.22 + t * 0.3, 0.16 + Math.cos(a) * r, Math.sin(a) * r] as Vec3 })
     m.at().tube(path, t => 0.012 + 0.1 * t ** 1.4, 9, t => { const band = Math.sin(t * 40) > 0.2; return paint(band ? [0.98, 0.72, 0.62] : [0.96, 0.9, 0.8], t > 0.96 ? 0.6 : band ? 0.16 : 0) }, () => [9, 1], false)
   } else if (id === 'chimes') {
     m.lathe([[0.8, 0], [0.66, 0.16], [0.3, 0.26], [0.02, 0.28]], 14, () => paint([0.7, 0.42, 0.62]), () => none, { bump: (t, r) => 1 + 0.12 * Math.sin(t * 4 + r) })
     chimes().forEach(({ at, tall, note, radius }, i) => { m.at(at, i, 0.05).lathe([[radius * 0.9, 0], [radius, tall * 0.1], [radius, tall], [radius * 0.7, tall + 0.02]], 6, r => paint(i % 2 ? VIOLET : TEAL, 0.3 + r * 0.16), () => [note, 1]).lathe([[radius * 0.7, tall + 0.02], [radius * 0.64, tall * 0.5]], 6, () => paint(NACRE, 0.7), () => [note, 1], { inward: true }) })
   } else if (id === 'bell') {
-    for (const s of [-1, 1]) for (let k = 0; k < 4; k++) m.at([s * 1.08 + (k % 2 ? 0.03 : -0.02), k * 0.62, 0], (k % 2 ? 1 : -1) * 0.05).block([0.52 - k * 0.02, 0.6, 0.56 - k * 0.02], [0, 0.3, 0], n => stone(n[1] > 0 ? 1.05 : 0.88))
-    for (let k = 0; k < 5; k++) { const a = -1.25 + k * 0.5; m.at([Math.sin(a) * 1.08, 2.4 + Math.cos(a) * 0.62, 0], 0, a).block([0.56, 0.4, 0.52], [0, 0, 0], n => stone(n[1] > 0 ? 1.08 : 0.86 + (k % 2) * 0.1)) }
+    for (const s of [-1, 1]) for (let k = 0; k < 4; k++) m.at([s * 1.5 + (k % 2 ? 0.03 : -0.02), k * 0.56, 0], (k % 2 ? 1 : -1) * 0.05).block([0.52 - k * 0.02, 0.6, 0.56 - k * 0.02], [0, 0.3, 0], n => stone(n[1] > 0 ? 1.05 : 0.88))
+    for (let k = 0; k < 5; k++) { const a = -1.25 + k * 0.5; m.at([Math.sin(a) * 1.5, 2.1 + Math.cos(a) * 0.72, 0], 0, a).block([0.8, 0.4, 0.52], [0, 0, 0], n => stone(n[1] > 0 ? 1.08 : 0.86 + (k % 2) * 0.1)) }
   } else if (id === 'bell-swing') {
     m.lathe([[0.56, -1.0], [0.52, -0.96], [0.43, -0.76], [0.35, -0.42], [0.28, -0.2], [0.1, -0.1], [0.06, 0]], 20, r => paint([BRONZE[0] * (0.9 + r * 0.04), BRONZE[1] * (0.9 + r * 0.04), BRONZE[2]], r === 2 ? 0.25 : 0), () => [2, 1]).lathe([[0.55, -1], [0.42, -0.74], [0.33, -0.42], [0.02, -0.2]], 20, () => paint([0.2, 0.26, 0.22]), () => none, { inward: true }).ball([0, -0.98, 0], [0.09, 0.11, 0.09], 8, 6, () => paint(GOLD, 0.2), () => none)
   } else if (id === 'lantern') {
@@ -400,7 +401,11 @@ export function part(id: PartId): Shape {
   }
   return faced(m.s)
 }
+/** Where the parts of the finished pieces are, as they were modelled, and how much larger they stand here: the plain shapes keep to it. */
+export const CORAL = { scale: 1.7, tubes: [[0.277, 0.127, -0.134, 0.622], [0.422, 0.108, 0.153, 0.52], [-0.261, 0.15, -0.13, 0.516], [0.008, 0.142, -0.265, 0.426], [-0.41, 0.131, 0.166, 0.385]] as const }
+export const BELL = { scale: 1.4, /** What it hangs from, over the ground, as it stands. */ hangs: 2.05 }
+export const CLAM = { scale: 1.9, /** How far its lid comes down, in radians. */ shut: 0.6 }
 /** The five tubes of the singing coral: a pentatonic run, so that nobody can play a wrong note on them. */
 export function chimes(): { at: Vec3; tall: number; note: number; radius: number }[] {
-  return [0, 2, 4, 7, 9].map((note, i) => ({ at: [Math.sin((i - 2) * 0.55) * 0.52, 0.16, Math.cos((i - 2) * 0.55) * 0.3 - 0.16] as Vec3, tall: 1.5 - i * 0.2, note, radius: 0.095 - i * 0.007 }))
+  return CORAL.tubes.map(([x, y, z, tall], i) => ({ at: [x * CORAL.scale, y * CORAL.scale, z * CORAL.scale] as Vec3, tall: tall * CORAL.scale, note: [0, 2, 4, 7, 9][i]!, radius: 0.12 }))
 }
