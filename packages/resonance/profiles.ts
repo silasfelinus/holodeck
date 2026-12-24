@@ -130,10 +130,10 @@ export const ROOMS: EffectWorld = {
   id: 'rooms', label: 'Skies and rooms', zones: [], own: { music: true, intensity: 0.6 },
   controls: ['bass', 'motion', 'movement', 'dance', 'palette'],
 }
-/** The Abyssal Symphony (packages/abyssal). Hands leave trails there with resonance-worlds t-010, and not before. */
+/** The Abyssal Symphony (packages/abyssal). Hands leave slow trails in the water, as anywhere they make light (motion.ts); its own six things for hands to do are resonance-worlds t-011. */
 export const ABYSSAL: EffectWorld = {
   id: 'abyssal', label: 'The Abyssal Symphony', zones: ['abyssal'], own: { music: true, intensity: 0.75 },
-  controls: ['bass', 'particles', 'creatures', 'movement', 'palette'],
+  controls: ['bass', 'motion', 'particles', 'creatures', 'movement', 'palette'],
 }
 export const EFFECT_WORLDS: readonly EffectWorld[] = [ROOMS, ABYSSAL]
 export function worldAt(zone: string, worlds: readonly EffectWorld[] = EFFECT_WORLDS): EffectWorld { return worlds.find(w => w.zones.includes(zone)) ?? ROOMS }

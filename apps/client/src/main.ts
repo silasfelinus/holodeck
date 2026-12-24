@@ -1304,7 +1304,7 @@ export async function start(onFirstFrame: () => void) {
   function bodySamples(deltaMs: number): MotionSamples | null {
     const eyes = scene.activeCamera, here = eyes?.position
     if (!eyes || !here || handsTaken()) return null
-    const ahead = eyes.getDirection(AHEAD_ON_PAGE), flies = zone === 'infinite-gallery' && galleryRoom.movement !== 'walk'
+    const ahead = eyes.getDirection(AHEAD_ON_PAGE), flies = zone === 'abyssal' || zone === 'infinite-gallery' && galleryRoom.movement !== 'walk'
     const body = { eyes: [here.x, here.y, here.z] as Vec3, yaw: Math.atan2(ahead.x, ahead.z), floor: flies ? null : Math.round((here.y - hop.high - (immersive ? eyeHeight() : 1.65)) * 10) / 10 }
     let me: BodySample
     if (immersive) me = { ...body, left: null, right: null, ...headsetHands?.() }

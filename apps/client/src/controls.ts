@@ -72,6 +72,12 @@ const toy: readonly Row[] = [
   { act: 'toy-special', does: 'Toy: its special', keys: ['KeyT'], pad: ['r'] },
   { act: 'toy-drop', does: 'Toy: drop, take up', keys: ['KeyG'], pad: ['l'] },
 ]
+/** What a body does that makes light, for whoever has only a page (motionBody.ts). A headset reads the hands themselves. */
+const magic: readonly Row[] = [
+  { act: 'light', does: 'Hold: draw with light', keys: ['KeyV'], pad: ['lt'] },
+  { act: 'gather', does: 'Hold, let go: burst of light', keys: ['KeyB'], pad: ['y'] },
+  { act: 'dance', does: 'Tap in time: dance', keys: ['KeyN'], pad: ['up'] },
+]
 const leave: Row = { act: 'leave', does: 'Go back out', keys: ['Backspace'], pad: ['b'] }
 
 export const PLACES: readonly Place[] = [
@@ -85,7 +91,7 @@ export const PLACES: readonly Place[] = [
     { act: 'page-back', does: 'Comic: page back', keys: ['Comma'], pad: ['lb'] },
     { act: 'page-on', does: 'Comic: next page', keys: ['Period'], pad: ['rb'] },
     { act: 'hold', does: 'Take hold: comic, tablet', motion: ['left-grip', 'right-grip'] },
-    leave, ...toy, controls,
+    leave, ...toy, ...magic, controls,
   ], note: { keys: 'Keys press what the ring in the middle is on.', pad: 'The lowest button presses what the ring in the middle is on.', motion: 'Which stick walks: Settings, Fit and walking.', bare: 'Which hand walks: Settings, Fit and walking.', touch: 'Tap to go can be switched off under the picture.' } },
   { id: 'tablet', name: 'Tablet out', rows: [
     { act: 'move', does: 'Move the highlight', keys: ARROWS, pad: ['ls', 'up', 'down', 'left', 'right'], motion: ['own-stick'] },

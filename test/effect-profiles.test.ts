@@ -47,7 +47,7 @@ test('a world shows only what does something there', () => {
   assert.equal(worldAt('hub'), ROOMS); assert.equal(worldAt('abyssal', [ROOMS, SEA]), SEA)
   assert.deepEqual(controlsOf(ROOMS), ['intensity', 'bass', 'motion', 'movement', 'dance', 'palette', 'music', 'soft'])
   for (const world of EFFECT_WORLDS) for (const always of ['intensity', 'music', 'soft'] as const) assert.ok(controlsOf(world).includes(always), world.id)
-  assert.equal(offersPreset(STILL, 'sandbox'), false, 'nothing there follows hands'); for (const world of [ROOMS, SEA]) assert.equal(offersPreset(world, 'sandbox'), true)
+  assert.equal(offersPreset(STILL, 'sandbox'), false, 'nothing there follows hands'); for (const world of EFFECT_WORLDS) assert.equal(offersPreset(world, 'sandbox'), true)
   assert.deepEqual(resolveSettings(DEFAULT_SETTINGS, { music: false, intensity: 0.2 }), { ...DEFAULT_SETTINGS, music: false, intensity: 0.2 })
   assert.deepEqual([djsFor({ djs: 'both' }, true), djsFor({ djs: 'sabrina' }, false), djsFor({ djs: 'none' }, true)], [['serendipity', 'sabrina'], ['serendipity'], []])
   assert.deepEqual([paceOf({ movement: 0 }), paceOf({ movement: 0.5 }), paceOf({ movement: 1 }), paceOf({ movement: 1 }, true)], [0, 1, 2, 1])
