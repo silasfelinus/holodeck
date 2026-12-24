@@ -9,68 +9,56 @@
   </head>
   <body>
     <main class="console">
-      <header class="launch-header">
-        <div>
-          <p class="eyebrow">HOLODECK / KIND ROBOTS</p>
-          <h1 id="room-title">Slime City</h1>
-        </div>
-        <div class="vr-entry">
-          <button id="enter" type="button" disabled aria-describedby="xr-status">Enter VR</button>
-          <p id="xr-status" role="status">Checking immersive VR availability</p>
-        </div>
-        <div class="header-actions">
-          <button id="flat-tablet-toggle" disabled type="button" aria-expanded="true" aria-controls="flat-chat flat-music flat-shared-media desktop-panel flat-arrange flat-settings">Hide tablet</button>
-          <button id="wardrobe-open" disabled class="wardrobe-launch" type="button" aria-haspopup="dialog">My avatar</button>
+      <header class="topbar">
+        <h1 id="room-title">Slime City</h1>
+        <nav class="tools" aria-label="Holodeck">
           <button id="guest-media-open" class="media-launch" type="button" disabled aria-controls="guest-media">Browse Media</button>
           <button id="media-browser-open" class="media-launch" hidden type="button" aria-controls="media-browser" aria-expanded="false" disabled>Holodeck Media</button>
           <button id="holodeck-return" type="button" hidden>← Back to Holodeck</button>
-          <span class="status" id="status" role="status">Starting local renderer</span>
-        </div>
+          <button type="button" data-panel="places-panel">Places</button>
+          <button type="button" data-panel="flat-music">Music</button>
+          <button type="button" data-panel="flat-chat">Chat &amp; voice</button>
+          <details id="more-menu" class="more"><summary>More</summary>
+            <div class="more__list">
+              <button type="button" data-panel="flat-shared-media">Watch together</button>
+              <button type="button" data-panel="desktop-panel">PC desktop</button>
+              <button type="button" data-panel="gallery-panel">Gallery fine tuning</button>
+              <button id="cube-practice" type="button">Cube World practice</button>
+              <button id="wardrobe-open" disabled type="button" aria-haspopup="dialog">My avatar</button>
+              <button type="button" data-panel="manifestation-panel">Saved layouts</button>
+              <button type="button" data-panel="flat-settings">Settings</button>
+              <button id="art-sorter" type="button" hidden disabled>Open private Art Sorter (leaves room)</button>
+              <button id="leave-room" type="button" disabled>Leave room</button>
+              <button id="kr-sign-out" type="button" hidden>Sign out on this device</button>
+            </div>
+          </details>
+          <button id="flat-tablet-toggle" disabled type="button" aria-expanded="true" aria-controls="tablet">Hide tablet</button>
+          <button id="enter" type="button" disabled aria-describedby="xr-status">Enter VR</button>
+        </nav>
       </header>
-      <div class="drawers" inert>
-      <details class="connection"><summary>Join a room</summary>
+      <section id="connection" class="connection" aria-label="Sign in and join a room" inert>
         <form id="kr-login">
-          <label>Kind Robots username <input id="kr-username" autocomplete="username" autocapitalize="off" spellcheck="false" /></label>
-          <label>Password <input id="kr-password" type="password" autocomplete="current-password" /></label>
+          <input id="kr-username" aria-label="Kind Robots username" placeholder="Username" autocomplete="username" autocapitalize="off" spellcheck="false" />
+          <input id="kr-password" aria-label="Password" placeholder="Password" type="password" autocomplete="current-password" />
           <button id="kr-login-submit" type="submit">Sign in</button>
-          <button id="kr-google" type="button">Sign in with Google</button>
-          <button id="kr-sign-out" type="button" hidden>Sign out on this device</button>
-          <p class="hint" id="kr-sign-in-status" role="status">Your Kind Robots account. This device stays signed in until you sign out; the password is never saved.</p>
+          <button id="kr-google" type="button">Google sign-in</button>
         </form>
         <form id="join-room" autocomplete="off">
           <select id="room-choice" hidden aria-label="Your rooms"></select>
-          <details id="join-other"><summary>Other ways to join</summary>
-            <button id="kr-sign-in" type="button">Use my kindrobots.org sign-in</button>
-            <label>Trusted room service <input id="room-endpoint" type="url" required placeholder="https://room-host:8787" /></label>
-            <label>Room ID <input id="room-id" required placeholder="Room ID" /></label>
-            <label>Kind Robots session token <input id="session-token" type="password" autocomplete="off" /></label>
-            <p class="hint">For accounts that can't use the sign-in above. Only enter a token for your own trusted room service. Held in memory, never saved or put in a URL.</p>
-            <button type="submit">Join room</button>
+          <details id="join-other"><summary>Another way in</summary>
+            <div class="join-other__form">
+              <button id="kr-sign-in" type="button">Use my kindrobots.org sign-in</button>
+              <input id="room-endpoint" type="url" required aria-label="Trusted room service" placeholder="Room service, https://room-host:8787" />
+              <input id="room-id" required aria-label="Room ID" placeholder="Room ID" />
+              <input id="session-token" type="password" autocomplete="off" aria-label="Kind Robots session token" placeholder="Session token (kept in memory only)" />
+              <button type="submit">Join room</button>
+              <p class="hint">Only enter a token for your own trusted room service. It is never saved or put in a URL.</p>
+            </div>
           </details>
-          <button id="leave-room" type="button" disabled>Leave room</button>
-          <button id="art-sorter" type="button" hidden disabled>Open private Art Sorter (leaves room)</button>
         </form>
-      </details>
-      <details id="manifestation-panel" hidden><summary>Saved hub layouts · private preview</summary>
-        <div class="movement">
-          <button id="manifestation-refresh" type="button">Find saved layouts</button>
-          <label>Layout <select id="manifestation-choice" disabled><option value="">Choose layout</option></select></label>
-          <button id="manifestation-inspect" type="button" disabled>Inspect layout</button>
-          <label>Arrival station <select id="manifestation-arrival" disabled><option value="spawn">Entrance</option></select></label>
-        </div>
-        <p id="manifestation-status" role="status">Join a private room to inspect saved layouts.</p>
-        <canvas id="manifestation-map" width="640" height="320" hidden aria-label="Read-only schematic floor plan" style="max-width:100%;height:auto"></canvas>
-        <div><button id="manifestation-3d" type="button" disabled>Inspect in 3D</button>
-        <button id="manifestation-overview" type="button" hidden>Overview</button>
-        <button id="manifestation-walk" type="button" aria-pressed="false" hidden>Walk preview</button></div>
-        <div id="manifestation-movement" hidden><p>Private walking preview · WASD / arrow keys when canvas focused. Select an arrival station to restart there.</p>
-          <button type="button" data-preview-move="forward">Forward</button><button type="button" data-preview-move="back">Back</button>
-          <button type="button" data-preview-move="left">Strafe left</button><button type="button" data-preview-move="right">Strafe right</button>
-          <button type="button" data-preview-move="turn-left">Turn left</button><button type="button" data-preview-move="turn-right">Turn right</button></div>
-        <canvas id="manifestation-world" width="640" height="360" tabindex="0" hidden aria-label="Read-only 3D layout metadata; drag to orbit, scroll to zoom" style="max-width:100%;height:auto;touch-action:none"></canvas>
-        <p class="hint">Preview only. Floor plan and arrival clearance are authored bounds, not measured mesh collisions. No player movement or room change.</p>
-      </details>
-      </div>
+        <p id="kr-sign-in-status" class="hint" role="status">Stays signed in on this device. Your password is never saved.</p>
+      </section>
+      <div class="work">
       <section class="stage" aria-label="Local prototype room">
         <div id="room-opening" class="room-opening">
           <div class="room-opening__card">
@@ -82,93 +70,17 @@
           </div>
         </div>
         <canvas id="world" tabindex="0" aria-label="Three-dimensional threshold room"></canvas>
-        <dialog id="guest-media" aria-labelledby="guest-media-title">
-          <header class="guest-media__head">
-            <div><h2 id="guest-media-title">Media Room</h2><p>Browse the shelves. Public art and Classic Shuffle are free to play.</p></div>
-            <button id="guest-media-close" type="button" aria-label="Close Media Room">✕</button>
-          </header>
-          <div class="guest-media__actions">
-            <button id="guest-media-shuffle" type="button" disabled>▶ Classic Shuffle</button>
-            <button id="guest-media-stop" type="button" hidden>Stop</button>
-            <button id="guest-media-signin" type="button">Family sign-in</button>
-          </div>
-          <p id="guest-media-status" role="status"></p>
-          <video id="guest-media-film" controls playsinline preload="metadata" hidden></video>
-          <img id="guest-media-art" alt="" hidden>
-          <details id="guest-media-rights" hidden><summary>About this edition</summary><a id="guest-media-source" target="_blank" rel="noopener noreferrer">Rights source</a></details>
-          <div class="guest-media__actions">
-            <select id="guest-media-shelves" aria-label="Shelf"></select>
-            <input id="guest-media-search" type="search" maxlength="100" placeholder="Find a title" aria-label="Find a title">
-          </div>
-          <ul id="guest-media-grid"></ul>
-          <div class="guest-media__actions">
-            <button id="guest-media-prev" type="button" disabled>Previous page</button>
-            <button id="guest-media-next" type="button" disabled>Next page</button>
-          </div>
-        </dialog>
-        <section id="media-browser" class="media-browser" hidden aria-label="Holodeck Media library">
-          <header class="media-browser__top">
-            <p class="media-browser__brand">HOLODECK <span>MEDIA</span></p>
-            <nav id="media-browser-crumbs" class="media-browser__crumbs" aria-label="Folder path"></nav>
-            <input id="media-browser-search" class="media-browser__search" type="search" maxlength="120" placeholder="Search this library" aria-label="Search this library" />
-            <button id="media-browser-shuffle" class="media-browser__shuffle" type="button" disabled>Shuffle play</button>
-            <button id="media-browser-shuffle-source" class="media-browser__shuffle" type="button" aria-label="Use mature audio for shuffle" aria-pressed="false" hidden>Music only</button>
-            <button id="media-browser-shuffle-continue" class="media-browser__shuffle" type="button" aria-label="Automatically shuffle after this track" aria-pressed="true">Auto-next on</button>
-            <button id="media-mature-toggle" class="media-browser__shuffle" type="button" aria-pressed="false" hidden>Mature: off</button>
-            <button id="media-mature-pin" class="media-browser__shuffle" type="button" hidden>Set PIN</button>
-            <button id="media-browser-close" class="media-browser__close" type="button" aria-label="Back to Holodeck">← Holodeck</button>
-          </header>
-          <nav id="media-browser-rail" class="media-browser__rail" aria-label="Libraries"></nav>
-          <div id="media-browser-grid" class="media-browser__grid" role="list"></div>
-          <p id="media-browser-status" class="media-browser__status" role="status"></p>
+      </section>
+      <aside id="side" class="side drawers" aria-label="Tablet and open panels" inert>
+        <section id="tablet" class="tablet" aria-label="Holodeck tablet">
+          <canvas id="tablet-face" width="768" height="512" role="img" aria-label="The same tablet as in the headset: Powers, Places, Menu, Library, Gallery, Looks and Comfort"></canvas>
         </section>
-        <dialog id="media-pin-dialog" aria-labelledby="media-pin-heading">
-          <h2 id="media-pin-heading">Mature media PIN</h2>
-          <p>Only on this browser or headset. Account permissions still apply.</p>
-          <output aria-label="PIN digits entered"></output>
-          <p role="status" aria-live="polite"></p>
-          <div class="media-pin-keys"></div>
-        </dialog>
-        <section id="media-browser-now" class="media-now" hidden aria-label="Now showing">
-          <div class="media-now__text"><strong id="media-browser-now-title"></strong><span id="media-browser-now-detail"></span></div>
-          <input id="media-browser-scrub" class="media-now__scrub" type="range" min="0" max="1000" value="0" aria-label="Playback position" hidden />
-          <button id="media-browser-prev" type="button">◀ Prev</button>
-          <button id="media-browser-toggle" type="button">Pause</button>
-          <button id="media-browser-next" type="button">Next ▶</button>
-          <button id="media-browser-interval" type="button">Interval</button>
-          <button id="media-browser-chapters" type="button" hidden>Chapters</button>
-          <button id="media-browser-speed" type="button" hidden aria-label="Reading speed">1.0×</button>
-          <button id="media-browser-clip" type="button" hidden>Next move</button>
-          <button id="media-browser-captions" type="button" hidden aria-pressed="false">CC: Off</button>
-          <button id="media-browser-stop" type="button">Stop</button>
-        </section>
-        <section id="cube-panel" class="cube-panel" hidden aria-label="Cube World practice">
-          <div><strong>CUBIC BROADCASTING NETWORK</strong><p class="hint">UNRANKED · Desktop / touch / VR</p></div>
-          <label class="cube-mode">Game mode <select id="cube-mode"><option value="practice">Studio target practice</option><option value="carnage">Cube Carnage · unranked</option><option value="sprint">Splatter Sprint · unranked</option><option disabled>Beat Breaker · in development</option></select></label>
-          <p id="cube-announcer" role="status">Clear your space.</p>
-          <p id="cube-result">60s · 0 hits · 0% accuracy</p>
-          <p id="cube-server-status" role="status" hidden></p>
-          <p id="cube-rank-status" role="status" hidden></p>
-          <div class="cube-controls">
-            <label>Difficulty <select id="cube-difficulty" disabled><option value="relaxed">Relaxed</option><option value="endurance">Endurance</option><option value="competitive">Competitive practice (unranked)</option></select></label>
-            <label><input type="checkbox" id="cube-server-check" disabled> Private server replay</label>
-            <label><input type="checkbox" id="cube-ranked-check" disabled> Share this run in private room standings</label>
-            <button id="cube-rank-list" type="button" disabled>Room standings</button>
-            <button id="cube-rank-withdraw" type="button" disabled>Withdraw this challenge entry</button>
-            <label>Duration <select id="cube-duration" disabled><option value="30">30 seconds</option><option value="60" selected>60 seconds</option><option value="90">90 seconds</option></select></label>
-            <label>Position <select id="cube-stance"><option value="standing">Standing</option><option value="seated">Seated</option></select></label>
-            <label>Reach <select id="cube-reach"><option value="compact">Compact</option><option value="standard" selected>Standard</option><option value="wide">Wide</option></select></label>
-            <label>Target height <select id="cube-height"><option value="low">Lower</option><option value="center" selected>Centered</option><option value="high">Higher</option></select></label>
-            <label><input type="checkbox" id="cube-reduced"> Reduced glow</label>
-            <label><input type="checkbox" id="cube-movement" disabled> Optional standing VR movement</label>
-            <label>Blaster <select id="cube-hand"><option value="both">Both hands</option><option value="left">Left</option><option value="right">Right</option></select></label>
-            <button id="cube-toggle" type="button">Start practice</button>
-            <button id="cube-restart" type="button">Reset</button>
-            <button id="cube-vr" type="button" disabled>Enter VR practice</button>
-          </div>
-          <p class="hint">Clear space first; remain seated or standing in place. VR: trigger shoots, A or X starts or pauses; system menu exits. Keyboard: focus the arena, arrow keys aim, Space shoots, Enter starts/pauses, Escape pauses.</p>
-        </section>
-        <details id="gallery-panel" class="gallery-panel"><summary>Infinite Gallery</summary></details>
+        <details id="places-panel" class="places"><summary>Places</summary>
+          <p class="hint">Pick a place to go there. In the picture, drag to look round and tap the ground to go to that spot. W A S D and the arrow keys walk.</p>
+          <input id="places-find" type="search" maxlength="40" placeholder="Find a place" aria-label="Find a place" />
+          <div id="places-list"></div>
+        </details>
+        <details id="gallery-panel" class="gallery-panel"><summary>Gallery fine tuning</summary></details>
         <details id="flat-chat" class="chat-panel"><summary>Chat &amp; voice</summary>
           <p class="hint">Live members only. No saved history.</p>
           <section id="voice-panel" aria-label="Private voice" data-joined="false" data-talking="false" data-connected="0">
@@ -294,32 +206,9 @@
             <p class="hint">Plays on this PC's own Steam, shown here through the desktop. Steam stays signed in on the PC; Holodeck never asks for it.</p>
           </div>
         </details>
-        <div class="legend">
-          <span id="room-mode">LOCAL DEMO</span><span id="fps">— fps</span><span id="build-stamp" title="Holodeck commit this page is running">build …</span>
-        </div>
-      </section>
-      <footer tabindex="0" aria-label="Room controls">
-        <div class="dock">
-        <div>
-          <p class="hint">WASD / arrow keys to move · drag to look · click or walk into a doorway to visit a room · reset returns to entrance</p>
-          <p id="hub-status" role="status"></p>
-        </div>
-        <div class="movement" aria-label="Desktop and touch controls">
-          <button data-move="forward" type="button">Forward</button>
-          <button data-move="backward" type="button">Back</button>
-          <button data-turn="-1" type="button" aria-label="Turn left 30 degrees">↶</button>
-          <button data-turn="1" type="button" aria-label="Turn right 30 degrees">↷</button>
-          <label>Speed <select id="comfort"><option value="gentle">Gentle</option><option value="standard" selected>Standard</option></select></label>
-        </div>
-        <div class="dock-actions">
-        <button id="cube-enter" type="button">Cube World</button>
-        <button id="gallery-enter" type="button">Infinite Gallery</button>
-        <button id="city-enter" type="button">Slime City streets</button>
-        <button id="hunt-enter" type="button">Finders Keepers</button>
-        <button id="reset" type="button" disabled>Reset position</button>
-        </div>
-        </div>
-        <details id="flat-arrange" class="settings arrange" data-drawer><summary>Arrange room</summary>
+        <!-- Not offered on the page (owner direction 2026-12-23: "I never use those options"). Kept for the state of
+             shared objects and their walks, and so that the browser smoke can move one. -->
+        <details id="flat-arrange" hidden><summary>Arrange room</summary>
         <div class="object-tools" aria-label="Shared object placement">
           <select id="move-object" aria-label="Movable object" disabled><option value="">Choose movable object</option></select>
           <button type="button" data-shift="-1,0" aria-label="Move object west" disabled>←</button>
@@ -332,9 +221,29 @@
           <span id="move-status" role="status">Pick a movable object, then the floor; or use arrows.</span>
         </div>
         </details>
-        <details id="flat-settings" class="settings" data-drawer><summary>Settings</summary>
+        <details id="manifestation-panel" hidden><summary>Saved hub layouts</summary>
+          <div class="movement">
+            <button id="manifestation-refresh" type="button">Find saved layouts</button>
+            <label>Layout <select id="manifestation-choice" disabled><option value="">Choose layout</option></select></label>
+            <button id="manifestation-inspect" type="button" disabled>Inspect layout</button>
+            <label>Arrival station <select id="manifestation-arrival" disabled><option value="spawn">Entrance</option></select></label>
+          </div>
+          <p id="manifestation-status" role="status">Join a private room to inspect saved layouts.</p>
+          <canvas id="manifestation-map" width="640" height="320" hidden aria-label="Read-only schematic floor plan" style="max-width:100%;height:auto"></canvas>
+          <div><button id="manifestation-3d" type="button" disabled>Inspect in 3D</button>
+          <button id="manifestation-overview" type="button" hidden>Overview</button>
+          <button id="manifestation-walk" type="button" aria-pressed="false" hidden>Walk preview</button></div>
+          <div id="manifestation-movement" hidden><p>Private walking preview · WASD / arrow keys when canvas focused. Select an arrival station to restart there.</p>
+            <button type="button" data-preview-move="forward">Forward</button><button type="button" data-preview-move="back">Back</button>
+            <button type="button" data-preview-move="left">Strafe left</button><button type="button" data-preview-move="right">Strafe right</button>
+            <button type="button" data-preview-move="turn-left">Turn left</button><button type="button" data-preview-move="turn-right">Turn right</button></div>
+          <canvas id="manifestation-world" width="640" height="360" tabindex="0" hidden aria-label="Read-only 3D layout metadata; drag to orbit, scroll to zoom" style="max-width:100%;height:auto;touch-action:none"></canvas>
+          <p class="hint">Preview only. Floor plan and arrival clearance are authored bounds, not measured mesh collisions. No player movement or room change.</p>
+        </details>
+        <details id="flat-settings"><summary>Settings</summary>
         <div class="movement" aria-label="Creator tablet settings">
           <details id="tool-art-collections" hidden><summary>Artwork collections</summary><button id="tool-art-refresh" type="button" disabled>Find collections</button><label for="tool-art-choice">Collection</label><select id="tool-art-choice" disabled><option value="">Choose a collection</option></select><p id="tool-art-status" role="status">Join a room to browse.</p></details>
+          <label>Page walking speed <select id="comfort"><option value="gentle">Gentle</option><option value="standard" selected>Standard</option></select></label>
           <label>Tablet hand <select id="tool-hand"><option value="left">Left</option><option value="right">Right</option></select></label>
           <button id="tool-snap" type="button">Snap turn: 30°</button>
           <button id="tool-size" type="button">Tablet: regular</button>
@@ -360,7 +269,107 @@
           </fieldset>
         </div>
         </details>
+        <section id="cube-panel" class="cube-panel" hidden aria-label="Cube World practice">
+          <div><strong>CUBIC BROADCASTING NETWORK</strong><p class="hint">UNRANKED · Desktop / touch / VR</p></div>
+          <label class="cube-mode">Game mode <select id="cube-mode"><option value="practice">Studio target practice</option><option value="carnage">Cube Carnage · unranked</option><option value="sprint">Splatter Sprint · unranked</option><option disabled>Beat Breaker · in development</option></select></label>
+          <p id="cube-announcer" role="status">Clear your space.</p>
+          <p id="cube-result">60s · 0 hits · 0% accuracy</p>
+          <p id="cube-server-status" role="status" hidden></p>
+          <p id="cube-rank-status" role="status" hidden></p>
+          <div class="cube-controls">
+            <label>Difficulty <select id="cube-difficulty" disabled><option value="relaxed">Relaxed</option><option value="endurance">Endurance</option><option value="competitive">Competitive practice (unranked)</option></select></label>
+            <label><input type="checkbox" id="cube-server-check" disabled> Private server replay</label>
+            <label><input type="checkbox" id="cube-ranked-check" disabled> Share this run in private room standings</label>
+            <button id="cube-rank-list" type="button" disabled>Room standings</button>
+            <button id="cube-rank-withdraw" type="button" disabled>Withdraw this challenge entry</button>
+            <label>Duration <select id="cube-duration" disabled><option value="30">30 seconds</option><option value="60" selected>60 seconds</option><option value="90">90 seconds</option></select></label>
+            <label>Position <select id="cube-stance"><option value="standing">Standing</option><option value="seated">Seated</option></select></label>
+            <label>Reach <select id="cube-reach"><option value="compact">Compact</option><option value="standard" selected>Standard</option><option value="wide">Wide</option></select></label>
+            <label>Target height <select id="cube-height"><option value="low">Lower</option><option value="center" selected>Centered</option><option value="high">Higher</option></select></label>
+            <label><input type="checkbox" id="cube-reduced"> Reduced glow</label>
+            <label><input type="checkbox" id="cube-movement" disabled> Optional standing VR movement</label>
+            <label>Blaster <select id="cube-hand"><option value="both">Both hands</option><option value="left">Left</option><option value="right">Right</option></select></label>
+            <button id="cube-toggle" type="button">Start practice</button>
+            <button id="cube-restart" type="button">Reset</button>
+            <button id="cube-vr" type="button" disabled>Enter VR practice</button>
+          </div>
+          <p class="hint">Clear space first; remain seated or standing in place. VR: trigger shoots, A or X starts or pauses; system menu exits. Keyboard: focus the arena, arrow keys aim, Space shoots, Enter starts/pauses, Escape pauses.</p>
+        </section>
+      </aside>
+      </div>
+      <section id="media-browser-now" class="media-now" hidden aria-label="Now showing">
+        <div class="media-now__text"><strong id="media-browser-now-title"></strong><span id="media-browser-now-detail"></span></div>
+        <input id="media-browser-scrub" class="media-now__scrub" type="range" min="0" max="1000" value="0" aria-label="Playback position" hidden />
+        <button id="media-browser-prev" type="button">◀ Prev</button>
+        <button id="media-browser-toggle" type="button">Pause</button>
+        <button id="media-browser-next" type="button">Next ▶</button>
+        <button id="media-browser-interval" type="button">Interval</button>
+        <button id="media-browser-chapters" type="button" hidden>Chapters</button>
+        <button id="media-browser-speed" type="button" hidden aria-label="Reading speed">1.0×</button>
+        <button id="media-browser-clip" type="button" hidden>Next move</button>
+        <button id="media-browser-captions" type="button" hidden aria-pressed="false">CC: Off</button>
+        <button id="media-browser-stop" type="button">Stop</button>
+      </section>
+      <footer id="dock" class="dock" tabindex="0" aria-label="Room controls">
+        <div class="movement" aria-label="Desktop and touch controls">
+          <button data-turn="-1" type="button" aria-label="Turn left 30 degrees">↶</button>
+          <button data-move="forward" type="button" aria-label="Walk forward">↑</button>
+          <button data-move="backward" type="button" aria-label="Walk backward">↓</button>
+          <button data-turn="1" type="button" aria-label="Turn right 30 degrees">↷</button>
+        </div>
+        <button id="tap-to-go" type="button" aria-pressed="true" title="On: a tap on the ground in the picture takes you there. Off: every tap is for doors, buttons and powers.">Tap to go: on</button>
+        <button id="go-back" type="button" hidden>← Leave</button>
+        <button id="reset" type="button" disabled>Start again</button>
+        <button id="cube-enter" type="button">Cube World</button>
+        <p class="facts"><span id="hub-status" role="status"></span> <span id="status" role="status">Starting local renderer</span> <span id="xr-status" role="status">Checking immersive VR availability</span> <span id="room-mode">LOCAL DEMO</span> <span id="fps">— fps</span> <span id="build-stamp" title="Holodeck commit this page is running">build …</span></p>
       </footer>
+      <dialog id="guest-media" aria-labelledby="guest-media-title">
+        <header class="guest-media__head">
+          <div><h2 id="guest-media-title">Media Room</h2><p>Browse the shelves. Public art and Classic Shuffle are free to play.</p></div>
+          <button id="guest-media-close" type="button" aria-label="Close Media Room">✕</button>
+        </header>
+        <div class="guest-media__actions">
+          <button id="guest-media-shuffle" type="button" disabled>▶ Classic Shuffle</button>
+          <button id="guest-media-stop" type="button" hidden>Stop</button>
+          <button id="guest-media-signin" type="button">Family sign-in</button>
+        </div>
+        <p id="guest-media-status" role="status"></p>
+        <video id="guest-media-film" controls playsinline preload="metadata" hidden></video>
+        <img id="guest-media-art" alt="" hidden>
+        <details id="guest-media-rights" hidden><summary>About this edition</summary><a id="guest-media-source" target="_blank" rel="noopener noreferrer">Rights source</a></details>
+        <div class="guest-media__actions">
+          <select id="guest-media-shelves" aria-label="Shelf"></select>
+          <input id="guest-media-search" type="search" maxlength="100" placeholder="Find a title" aria-label="Find a title">
+        </div>
+        <ul id="guest-media-grid"></ul>
+        <div class="guest-media__actions">
+          <button id="guest-media-prev" type="button" disabled>Previous page</button>
+          <button id="guest-media-next" type="button" disabled>Next page</button>
+        </div>
+      </dialog>
+      <section id="media-browser" class="media-browser" hidden aria-label="Holodeck Media library">
+        <header class="media-browser__top">
+          <p class="media-browser__brand">HOLODECK <span>MEDIA</span></p>
+          <nav id="media-browser-crumbs" class="media-browser__crumbs" aria-label="Folder path"></nav>
+          <input id="media-browser-search" class="media-browser__search" type="search" maxlength="120" placeholder="Search this library" aria-label="Search this library" />
+          <button id="media-browser-shuffle" class="media-browser__shuffle" type="button" disabled>Shuffle play</button>
+          <button id="media-browser-shuffle-source" class="media-browser__shuffle" type="button" aria-label="Use mature audio for shuffle" aria-pressed="false" hidden>Music only</button>
+          <button id="media-browser-shuffle-continue" class="media-browser__shuffle" type="button" aria-label="Automatically shuffle after this track" aria-pressed="true">Auto-next on</button>
+          <button id="media-mature-toggle" class="media-browser__shuffle" type="button" aria-pressed="false" hidden>Mature: off</button>
+          <button id="media-mature-pin" class="media-browser__shuffle" type="button" hidden>Set PIN</button>
+          <button id="media-browser-close" class="media-browser__close" type="button" aria-label="Back to Holodeck">← Holodeck</button>
+        </header>
+        <nav id="media-browser-rail" class="media-browser__rail" aria-label="Libraries"></nav>
+        <div id="media-browser-grid" class="media-browser__grid" role="list"></div>
+        <p id="media-browser-status" class="media-browser__status" role="status"></p>
+      </section>
+      <dialog id="media-pin-dialog" aria-labelledby="media-pin-heading">
+        <h2 id="media-pin-heading">Mature media PIN</h2>
+        <p>Only on this browser or headset. Account permissions still apply.</p>
+        <output aria-label="PIN digits entered"></output>
+        <p role="status" aria-live="polite"></p>
+        <div class="media-pin-keys"></div>
+      </dialog>
     </main>
     <dialog id="wardrobe-dialog" class="wardrobe" aria-labelledby="wardrobe-title">
       <header class="wardrobe__header">

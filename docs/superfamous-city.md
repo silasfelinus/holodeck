@@ -9,7 +9,7 @@ it is shared with a room: each visitor has a city of their own.
 
 **Getting in.** It is where the Holodeck starts, in the middle of the crossing.
 The hall that was the start before it is through the arch by the Sewer Sommelier, on the
-corner behind and to the right, or **The old hall** in the page's dock and on the
+corner behind and to the right, or **The old hall** in the page's Places and on the
 deck; its SLIME CITY gate leads back. `?start=hall` in the page's address
 starts there, and `?start=wasteland` in Zuzu's wasteland.
 
@@ -135,9 +135,9 @@ leaves the charge alone.
 dedicated tab on the tablet. Primary tab, on by default for testing"). It is the tablet's first
 tab and what the tablet opens on: a picture of every power, by the button that uses it, with the
 chosen ones marked. A press chooses, the same choice as on the deck. Powers work in the city only;
-anywhere else the tab still chooses, says so, and has a way to the city. Without a
-headset it names the keys instead. `powersTablet.ts` lays it out and draws it, and
-`powerPictures.ts` reads the pictures from Kind Robots' media host
+anywhere else the tab still chooses, says so, and has a way to the city. The page shows the same
+tablet beside the picture ([the page](flat-page.md)). `powersTablet.ts` lays the tab out and draws
+it, and `powerPictures.ts` reads the pictures from Kind Robots' media host
 (`/images/holodeck/powers/`, asked for in Conductor's `projects/art-prompts.yaml`) through the
 page's `/kr-power` proxy. A picture that does not come leaves the power's own colour.
 
