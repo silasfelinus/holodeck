@@ -70,6 +70,10 @@ test('Kapowarr lists the comics with its own titles, order and covers, wherever 
     assert.deepEqual(comicTitle(issues[2].item.name, issues[2].item.comic), { title: 'Kind Tales #10', detail: 'The Tenth · 2020' })
     assert.deepEqual(comicTitle(omnibus.item.name, omnibus.item.comic), { title: 'Robot Days', detail: 'Omnibus · 2021' })
     assert.deepEqual((await open(catalog, undefined, 'tenth')).map(label), ['Kind Tales #10'], 'an issue is found by its own title')
+    // Its issues are one series on someone's reading list, and the omnibus is another.
+    const volumes = new Map((await catalog.comics('silas', 1, false)).map(row => [row.item.id, row.volume]))
+    assert.equal(new Set(issues.map(row => row.type === 'item' && volumes.get(row.item.id))).size, 1)
+    assert.equal(new Set(volumes.values()).size, 2)
     // The comic itself is opened from the share.
     assert.equal((await catalog.comicPages('silas', 'comics', issues[2].item.id)).pages.length, 1)
     assert.ok(state.calls.every(call => call.startsWith('GET /api/')), 'Kapowarr is only read')
