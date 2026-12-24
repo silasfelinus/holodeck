@@ -109,7 +109,7 @@ const shapeOf = page => page.locator('.work').getAttribute('data-shape')
 /** The page at four sizes: a bar of five buttons, nothing on the picture, and the tablet beside it or under it as the window has room. */
 export async function layoutOfThePage(page, shots) {
   const before = page.viewportSize(), world = page.locator('#world')
-  const shoot = async name => { const code = (await page.screenshot({ type: 'jpeg', quality: 60 })).toString('base64'); for (let i = 0; i < code.length; i += 6000) console.log('SHOT ' + name + ' ' + code.slice(i, i + 6000)) }
+  const shoot = async name => { if (shots) await page.screenshot({ path: shots + '/holodeck-page-' + name + '.png' }) }
   const seen = id => page.locator(id).isVisible()
   assert.deepEqual(await page.locator('.topbar button').evaluateAll(buttons => buttons.map(button => button.id)), ['flat-tablet-toggle', 'flat-screen-toggle', 'arrange-choice', 'enter', 'fill'], 'the bar has what is outside the two screens and nothing else')
   // Nobody is signed in: the tablet comes out asking who it is.
@@ -143,7 +143,6 @@ export async function layoutOfThePage(page, shots) {
       return { on: [...on], scrolls: document.documentElement.scrollWidth > innerWidth || document.documentElement.scrollHeight > innerHeight + 1 }
     }), { on: [], scrolls: false }, name + ': nothing lies on the picture, and the page does not scroll')
     await shoot(name)
-    for (const id of ['more-panel', 'account-panel', 'move-panel', 'places-panel', 'flat-settings', 'flat-music']) { await show(page, '#' + id); await shoot(name + '-' + id); await show(page, '#' + id, false) }
     // Only the tablet goes, and the picture has its room.
     await tablet(page, false)
     assert.equal(await seen('.bar'), true)
@@ -169,7 +168,6 @@ export async function layoutOfThePage(page, shots) {
   await shoot('full')
   await page.locator('#fill-end').click(); await settle(page, 6)
   assert.deepEqual([await seen('.topbar'), await seen('#fill-end')], [true, false])
-  await new Promise(done => setTimeout(done, 3000)); throw new Error('TEMPORARY: pictures only')
   await everyTab(page)
   await goByTablet(page)
   await settle(page)
