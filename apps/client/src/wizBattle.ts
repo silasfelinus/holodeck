@@ -1391,7 +1391,7 @@ export class WizBattle {
     const rolls = (f.velocity[0] * way[0] + f.velocity[2] * way[2]) * seconds, spin = Math.min(1, f.heldFor / 30), shake = spin * 0.006 * Math.sin(now * 90), spot: Vec3 = [at[0] + way[0] * out, at[1] + Math.abs(Math.sin(cart.figure.stride * 1.7)) * 0.015, at[2] + way[2] * out]
     cart.figure.stride += rolls; drum.figure.stride += spin * 26 * seconds
     if (now >= cart.figure.glimpse) { cart.figure.glimpse = now + 0.12; const l = lightAt(this.arena, this.lamps, [spot[0], spot[1] + 0.8, spot[2]], null); cart.figure.light = drum.figure.light = wheels.figure.light = [l[0] + 0.3, l[1] + 0.3, l[2] + 0.35] }
-    const { pitch } = f, tilt = Math.max(CART.tilt[0], Math.min(CART.tilt[1], pitch)), state: [number, number, number, number] = [0, tick < f.frozenUntil ? 1.2 : 0, tick < f.burnUntil ? 1 : 0, tick < f.safeUntil ? 1 : 0], trunks = rgb(coatOf(f.coat).trunks)
+    const tilt = Math.max(CART.tilt[0], Math.min(CART.tilt[1], Math.asin(Math.max(-1, Math.min(1, f.aim[1]))))), state: [number, number, number, number] = [0, tick < f.frozenUntil ? 1.2 : 0, tick < f.burnUntil ? 1 : 0, tick < f.safeUntil ? 1 : 0], trunks = rgb(coatOf(f.coat).trunks)
     for (const { figure } of [cart, drum, wheels]) figure.show(true)
     cart.figure.grow('cart' + f.coat + f.taken.join(), () => growCart(f.taken, f.coat)); drum.figure.grow('drum' + f.taken.join(), () => growDrum(f.taken)); wheels.figure.grow('wheels' + f.coat, () => growWheels(f.coat))
     // It leans out of a turn, being top-heavy.
@@ -1562,7 +1562,7 @@ export class WizBattle {
     }
     // A pushcart has a mind of its own: this is where it points by now, and the gold closes in on the green.
     if (up && fighter!.cartYaw !== null) {
-      const cart = this.match.cartAim(fighter!, this.input.muzzle), hit = this.arena.trace(cart.from, cart.way, 24), off = Math.hypot(hit.at[0] - eye.x + home.x, hit.at[1] - eye.y + home.y, hit.at[2] - eye.z + home.z), far = Math.min(off * 0.88, hand ? 99 : 3), k = far / off, near: Vec3 = [eye.x - home.x, eye.y - home.y, eye.z - home.z].map((v, i) => v + (hit.at[i]! - v) * k) as Vec3
+      const cart = this.match.cartAim(fighter!, this.input.muzzle), hit = this.arena.trace(cart.from, cart.way, 24), off = Math.hypot(hit.at[0] - eye.x + home.x, hit.at[1] - eye.y + home.y, hit.at[2] - eye.z + home.z), far = Math.min(off * 0.88, hand ? 99 : this.behind ? this.behind.back + 6 : 3), k = far / off, near: Vec3 = [eye.x - home.x, eye.y - home.y, eye.z - home.z].map((v, i) => v + (hit.at[i]! - v) * k) as Vec3
       fx.draw('ring', near, 0.012 + far * 0.036, GOLD, 0.95, null, false, 0, 0.35)
     }
     if (marked) fx.draw('star', at, size * (this.marked.fell ? 2 : 1.1), this.marked.fell ? RED : GOLD, 0.9, null, false, this.seconds * 9)
