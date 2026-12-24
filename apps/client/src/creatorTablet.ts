@@ -1,5 +1,7 @@
 import { GUESTBOOK_MENU } from './guestbookTablet'
 import type { GuestbookTablet } from './guestbookTablet'
+import { FRIENDS_BACK, FRIENDS_MENU, drawFriends } from './friends'
+import type { Friends } from './friends'
 import { DEFAULT_STARTER_PIECES, type StarterSlot } from '../../../packages/scene-protocol/starter-costume.ts'
 import { PIN_KEYS, PIN_MIN, pinRect, type MaturePinKey } from './matureMedia'
 import { isMeshTransformAction } from '../../../packages/scene-protocol/mesh-catalog'
@@ -69,6 +71,8 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
   const equipmentSelect = document.querySelector<HTMLSelectElement>('#tool-equipment')!
   for (const choice of equipment.choices) equipmentSelect.add(new Option(choice.label, choice.id))
   let guestbook: GuestbookTablet | undefined
+  // Friends (docs/invites.md): the link they come by, and who is here.
+  let friends: Friends | undefined
   let inCity = () => false
   let updateGloves: (palette: EquipmentPalette) => void = () => {}
   let media: MediaTabletControls | undefined
@@ -490,6 +494,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       drawToys(context as unknown as CanvasRenderingContext2D, view, meshAuthorized, itemPictures.get)
       spots.push(...toySpots(view, meshAuthorized))
     }
+    if (state.page === 'friends' && friends) drawFriends(context as unknown as CanvasRenderingContext2D, friends.view(), button)
     if (state.page === 'desktop') {
       const controls = desktop?.snapshot()
       lastDesktopState = desktopSignature()
@@ -578,7 +583,8 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         press('3D and 360° ▸', MENU.stereo)
         press(film?.subtitleLabel || 'Subtitles', MENU.subtitles, false, !film?.subtitles)
       } else if (film?.join || film?.enable) press(film.join ? 'Watch with the room' : 'Start the room’s film', MENU.join, true)
-      if (meshAuthorized) press('3D models ▸', { ...MENU.models, width: guestbook ? 344 : 704 })
+      if (meshAuthorized) press('3D models ▸', { ...MENU.models, width: guestbook ? 224 : 704 })
+      if (friends && guestbook) button('Friends ▸', ...FRIENDS_MENU)
       if (guestbook) button('Guestbook ▸', ...GUESTBOOK_MENU)
     } else if (state.page === 'fit') {
       button('Hands', 32, 158, 170, 46, fitTarget === 'hands')
@@ -905,8 +911,14 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       if (guestbook && x >= left && x < left + width && y >= top && y < top + height) {
         state.page = 'guestbook'; guestbook.open(inCity()); sync(); return
       }
+      if (friends && guestbook && x >= FRIENDS_MENU[0] && x < FRIENDS_MENU[0] + FRIENDS_MENU[2] && y >= FRIENDS_MENU[1] && y < FRIENDS_MENU[1] + FRIENDS_MENU[3]) { state.page = 'friends'; sync(); return }
       const fraction = scrubFraction(x, y, TABLET_TIMELINE)
       if (fraction !== undefined) { library?.seekFraction(fraction); sync(); return }
+    }
+    if (state.page === 'friends' && friends) {
+      const [left, top, width, height] = FRIENDS_BACK
+      if (x >= left && x < left + width && y >= top && y < top + height) { state.page = 'library-player'; sync(); felt(); return }
+      if (friends.press(x, y)) { sync(); felt(); return }
     }
     if (state.page === 'powers' && powers) {
       const pressed = powerAt(powers.view(), x, y)
@@ -1028,7 +1040,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     else if (action === 'art-sorter') { if (sorter?.available()) sorter.launch() }
     else if (action === 'gallery') gallery?.go()
     else if (action === 'join') media?.activate(media.snapshot().join ? 'join' : 'enable')
-    else if (action) media?.activate(action)
+    else if (action && action !== 'friends') media?.activate(action)
     sync()
     if (action === 'snap' || action === 'tablet-size' || action === 'haptics' || action === 'tablet-hand' || action === 'grip-placement' || isFitTabletAction(action)) {
       felt()
@@ -1622,6 +1634,11 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       guestbook = controls; inCity = city
       controls.connect(() => { if (state.page === 'guestbook' && inUse()) updateXR() })
     },
+    connectFriends(controls: Friends) { friends = controls; sync() },
+    /** Something about friends has changed. */
+    refreshFriends() { if (state.page === 'friends' && inUse()) updateXR() },
+    /** The page about friends, on the tablet in the hand or on the page. */
+    showFriends() { if (immersed()) state.equip('tablet'); state.page = 'friends'; sync() },
     connectMedia(controls: MediaTabletControls) { media = controls; sync() },
     connectMeshes(controls: NonNullable<typeof meshControls>) { meshControls = controls; if (meshRoom) void refreshMeshes() },
     setMeshRoom,

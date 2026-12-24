@@ -10,6 +10,7 @@ import { RACK, rackButtons } from '../src/wizRack.ts'
 import { arenaOf } from '../../../packages/wizbattle/arena.ts'
 import { codeOf } from '../../../packages/wizbattle/builds.ts'
 import { click, stepInto } from './city-town.mjs'
+import { copied, keepCopies } from './friends.mjs'
 
 const told = page => page.evaluate(() => { const { zone, town, superfamousPlace, wizbattle, xrPoseX, xrPoseY, xrPoseZ } = document.querySelector('#world').dataset; return { zone, town, superfamousPlace, wizbattle: wizbattle ? JSON.parse(wizbattle) : null, xr: [xrPoseX, xrPoseY, xrPoseZ].map(Number) } })
 async function until(page, what, test, arg, timeout = 60000) {
@@ -20,7 +21,7 @@ const isIn = (page, zone) => until(page, 'zone ' + zone, zone => document.queryS
 const says = (page, want, timeout) => until(page, JSON.stringify(want), want => { const now = JSON.parse(document.querySelector('#world').dataset.wizbattle ?? 'null'); return !!now && Object.entries(want).every(([key, value]) => JSON.stringify(now[key]) === JSON.stringify(value)) }, want, timeout)
 /** The console hangs this far ahead of whoever has just come in; a button's middle, in metres right of and over the console's own. */
 const CONSOLE_AHEAD = 3.3, CONSOLE_UP = 1.68, button = (x, y) => [(x / 1280 - 0.5) * 2.75, (0.5 - y / 860) * 2.75 * 860 / 1280]
-const PEOPLE = button(631, 764), LAB = button(921, 764), OPEN = button(340, 764), NO_BOTS = button(463, 270), ONE = button(470, 326), EASY = button(545, 418), EVERYBODY_IN = button(475, 772), SEVEN = button(420 + 6 * 114 + 50, 326), HARD = button(420 + 2 * 268 + 125, 418), THIRD = button(1014, 602)
+const PEOPLE = button(631, 764), LAB = button(921, 764), OPEN = button(340, 764), NO_BOTS = button(463, 270), ONE = button(470, 326), EASY = button(545, 418), EVERYBODY_IN = button(315, 772), INVITE = button(748, 772), SEVEN = button(420 + 6 * 114 + 50, 326), HARD = button(420 + 2 * 268 + 125, 418), THIRD = button(1014, 602)
 /** The same for what the Laboratory says about itself, while somebody is in it. */
 const lab = (page, want, timeout) => until(page, 'the Laboratory: ' + JSON.stringify(want), want => { const now = JSON.parse(document.querySelector('#world').dataset.wizbattle ?? 'null')?.lab; return !!now && Object.entries(want).every(([key, value]) => JSON.stringify(now[key]) === JSON.stringify(value)) }, want, timeout)
 
@@ -160,8 +161,8 @@ export async function playWizBattle(page, shots) {
   console.log('PASS WizBattle: in by Cube World\'s door on Splice Avenue, a round by thumb on a phone\'s screen with nothing round it, a match against seven bots in third person, a pause and back, a build tried in the Laboratory by a code, out of a round, the second of three mutations, the next round, the result and out')
 }
 
-/** Last in a session: a match turns the wearer's world to face where they were put. `friend` is a page in the same room. */
-export async function fightInXR(page, friend) {
+/** Last in a session: a match turns the wearer's world to face where they were put. `friend` is a page in the same room, and `bring` has somebody without an account open a link. */
+export async function fightInXR(page, friend, bring) {
   // The emulator catches what goes wrong in a headset's frame and only writes it down.
   const logged = []
   page.on('console', message => { if (message.type() === 'error') logged.push(message.text().slice(0, 300)) })
@@ -206,6 +207,15 @@ export async function fightInXR(page, friend) {
   await pull('people', PEOPLE, { page: 'hall', line: 'on', tables: 0 })
   await pull('open', OPEN, { page: 'lobby', tables: 1, people: 1 })
   await pull('bots-0', NO_BOTS, { page: 'lobby', pointed: 'bots-0' })
+  // A friend with no account, asked over from the console: the link leads straight to this match.
+  await keepCopies(page)
+  await pull('invite', INVITE, { page: 'lobby', pointed: 'invite' })
+  const sam = await bring(await copied(page, /\?match=[a-z2-7]{8}#invite=/))
+  await isIn(sam.page, 'wizbattle')
+  for (const p of [page, sam.page]) await says(p, { page: 'lobby', people: 2 })
+  await sam.page.locator('#world').focus(); await sam.page.keyboard.press('x'); await isIn(sam.page, 'cube-world')
+  await says(page, { people: 1 }); assert.deepEqual(sam.errors, []); await sam.close()
+  console.log('PASS an emulated Quest asks a friend to its match by a link, who comes without an account and stands in the lobby')
   // Two pages draw the arena on one processor from here on: the other one is kept small, and leaves the one mouse alone.
   const size = friend.viewportSize(), errors = []
   for (const [name, p] of [['headset', page], ['page', friend]]) p.on('pageerror', error => errors.push(name + ': ' + error.message))
