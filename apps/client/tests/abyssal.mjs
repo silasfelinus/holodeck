@@ -3,7 +3,7 @@
 // where the drains end, and in again.
 import assert from 'node:assert/strict'
 import { goTo, settle } from './page-tools.mjs'
-import { ARRIVAL, GATE, PIECES } from '../../../packages/abyssal/plan.ts'
+import { ARRIVAL, GATE, PIECES, ground } from '../../../packages/abyssal/plan.ts'
 import { chimes } from '../../../packages/abyssal/shapes.ts'
 import { SLUICE } from '../../../packages/superfamous/sluice.ts'
 import { ABYSS_SPACE } from '../src/spaceLayout.ts'
@@ -13,6 +13,8 @@ const world = (page, key) => page.evaluate(key => document.querySelector('#world
 const isIn = (page, zone) => until(page, 'zone ' + zone, zone => document.querySelector('#world').dataset.zone === zone, zone)
 const at = async page => (await world(page, 'abyssalAt')).split(',').map(Number)
 const hold = async (page, key, then) => { await page.keyboard.down(key); try { await then() } finally { await page.keyboard.up(key) } }
+/** How far up they look from where they are put down. */
+const PITCH = y => Math.atan2(ARRIVAL.look[1] - y, ARRIVAL.look[2] - ARRIVAL.feet[2])
 const pressed = (page, id) => until(page, 'the ' + id, id => (document.querySelector('#world').dataset.abyssalPiece ?? '').startsWith(id + ':'), id)
 async function down(page) {
   await goTo(page, 'abyssal'); await isIn(page, 'abyssal')
@@ -43,6 +45,15 @@ export async function swimTheSanctuary(page, shots) {
   assert.equal(await world(page, 'abyssalStanding'), 'false')
   const high = await hangs(page); assert.ok(high[1] > y + 1, 'nobody sinks: ' + high)
   await hold(page, 'c', () => until(page, 'the ground', () => document.querySelector('#world').dataset.abyssalStanding === 'true'))
+  // Nearer by taps on the path, and a press on the seashell console: its sheet of light opens, and closes for nobody but them.
+  const console_ = PIECES.find(piece => piece.id === 'console').at, look = () => page.evaluate(() => JSON.parse(document.querySelector('#world').dataset.abyssalPlayer ?? '{}'))
+  await down(page)
+  for (let i = 0; i < 4 && (await at(page))[2] < -9; i++) { const [x, y, z] = await at(page); await click(page, [-x, ground(0, z + 9) - y, 9], PITCH(y)); await page.waitForTimeout(600) }
+  { const [x, y, z] = await at(page); await click(page, [console_[0] - x, console_[1] + 0.95 - y, console_[2] - z], PITCH(1.65 + ARRIVAL.feet[1])) }
+  await until(page, 'the console', () => JSON.parse(document.querySelector('#world').dataset.abyssalPlayer ?? '{}').open === true)
+  assert.equal((await look()).running, false, 'nothing plays by itself')
+  if (shots) await page.screenshot({ path: shots + '/holodeck-abyssal-console.png' })
+  await down(page)
   // Backwards out of the ring: they are in the city, and the water is where it was.
   await stepInto(page, 's', 'superfamous'); await isIn(page, 'superfamous')
   await bySluice(page)

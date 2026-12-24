@@ -67,7 +67,7 @@ export type PieceId = 'console' | 'clam' | 'conch' | 'chimes' | 'bell' | 'lanter
 export type Piece = { id: PieceId; name: string; at: Vec3; yaw: number; radius: number; tall: number }
 const stood = (x: number, z: number): Vec3 => [x, ground(x, z), z]
 export const PIECES: readonly Piece[] = [
-  { id: 'console', name: 'The seashell console', at: [0, 0.3, 2.4], yaw: Math.PI, radius: 0.8, tall: 1.55 },
+  { id: 'console', name: 'The seashell console', at: [0, 0.3, 2.4], yaw: Math.PI, radius: 0.5, tall: 1.55 },
   { id: 'clam', name: 'The giant clam', at: stood(-16.4, -7.5), yaw: 1.15, radius: 1.05, tall: 1.5 },
   { id: 'conch', name: 'The conch', at: [-5, 0, 5.4], yaw: 2.4, radius: 0.42, tall: 1.35 },
   { id: 'chimes', name: 'The singing coral', at: stood(16.8, 1.2), yaw: -1.6, radius: 0.72, tall: 1.4 },

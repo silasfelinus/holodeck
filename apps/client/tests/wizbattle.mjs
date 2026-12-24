@@ -147,8 +147,8 @@ export async function playWizBattle(page, shots) {
   // The browser may only now hand over the mouse that was asked for before: a pause stays one all the same.
   await page.waitForTimeout(1500); await says(page, { paused: true, view: 'paused' })
   await page.getByRole('button', { name: 'Back to the battle', exact: true }).click(); await says(page, { paused: false, view: 'battle' })
-  // Standing still against seven of them ends one way, and that is where the game starts. Now and then the seven see to each other first, and it takes another round.
-  await until(page, 'a fall and three mutations', () => { const { box, offer } = JSON.parse(document.querySelector('#world').dataset.wizbattle); return box && offer.length === 3 }, undefined, 360000)
+  // Standing still against seven of them ends one way, and that is where the game starts. Now and then the seven see to each other first, and it takes another round: on a slow computer one alone can last three minutes.
+  await until(page, 'a fall and three mutations', () => { const { box, offer } = JSON.parse(document.querySelector('#world').dataset.wizbattle); return box && offer.length === 3 }, undefined, 480000)
   await picture('mutations')
   const { offer: [, second], round: fell } = (await told(page)).wizbattle
   await page.keyboard.press('2')

@@ -1728,7 +1728,7 @@ try {
     await xrPage.evaluate(spot => {
       const canvas = document.querySelector('#world')
       const probe = window.__jukeProbe
-      const projection = () => JSON.parse(canvas.dataset.jukebox ?? 'null')?.[spot] || ''
+      const projection = () => JSON.parse(canvas.dataset.jukebox ?? 'null')?.points?.[spot] || ''
       probe.before = projection()
       probe.recent = []
       const begin = () => {
@@ -1776,7 +1776,7 @@ try {
       const target = await xrPage.evaluate(spot => {
         const canvas = document.querySelector('#world')
         const c = canvas.getBoundingClientRect()
-        const [x, y] = JSON.parse(canvas.dataset.jukebox)[spot].split(',').map(Number)
+        const [x, y] = JSON.parse(canvas.dataset.jukebox).points[spot].split(',').map(Number)
         const clientX = c.left + x, clientY = c.top + y
         const hit = document.elementFromPoint(clientX, clientY)
         const point = { clientX, clientY, x, y, tag: hit?.tagName, id: hit?.id, onCanvas: hit === canvas }
@@ -1784,7 +1784,7 @@ try {
         return point
       }, spot)
       assert.equal(target.onCanvas, true, 'Projected cabinet action must hit the room canvas')
-      if (shots && spot === 'browse') await xrPage.screenshot({ path: join(shots, 'jukebox.png') })
+      if (shots && spot === 'library') await xrPage.screenshot({ path: join(shots, 'jukebox.png') })
       await xrPage.mouse.click(target.clientX, target.clientY)
       await verify()
       await resetJukeView()
@@ -1819,7 +1819,11 @@ try {
     document.querySelector('#media-browser-now')?.hidden === true &&
     [...document.querySelectorAll('#flat-music audio')].every(audio => audio.paused))
   await xrPage.waitForFunction(() => { const j = JSON.parse(document.querySelector('#world')?.dataset.jukebox ?? 'null'); return j?.available && j.music && !j.playing })
-  await jukeClick('browse', 'Browse', () => xrPage.waitForFunction(() => {
+  // Its own shelves turn on its own face, and leave the library where it was.
+  const jukePage = name => () => xrPage.waitForFunction(name => JSON.parse(document.querySelector('#world')?.dataset.jukebox ?? 'null')?.page === name, name)
+  await jukeClick('album', 'Albums', jukePage('album'))
+  await jukeClick('back', 'Back', jukePage('now'))
+  await jukeClick('library', 'Library', () => xrPage.waitForFunction(() => {
     const wall = JSON.parse(document.querySelector('#world')?.dataset.posterWall ?? 'null')
     return wall?.library === 'Music' && wall.tiles[0] === 'Albums'
   }))
@@ -1865,7 +1869,7 @@ try {
   assert.equal(await xrPage.locator('#world').getAttribute('data-cinema-visible'), 'false')
   await jukeClick('stop', 'Stop selected song', jukeboxStopped)
   await xrPage.waitForFunction(() => JSON.parse(document.querySelector('#world')?.dataset.jukebox ?? 'null')?.shuffle === true)
-  await jukeClick('shuffleButton', 'Shuffle', () => xrPage.waitForFunction(() => {
+  await jukeClick('shuffle-all', 'Shuffle everything', () => xrPage.waitForFunction(() => {
     const j = JSON.parse(document.querySelector('#world')?.dataset.jukebox ?? 'null')
     return j?.playing && j.running && j.detail.includes('Shuffle') &&
       [...document.querySelectorAll('#flat-music audio')].some(audio => audio.currentTime > 0.1)
@@ -1950,7 +1954,7 @@ try {
   await pinDialog.locator('[data-pin-key="cancel"]').click()
   await page.locator('#media-browser-close').click()
   console.log('PASS index shuffle changes tracks, advances by default, can stop auto-next, and uses explicitly selected mature audio')
-  console.log('PASS jukebox opens music on the wall, shows the playing track and stops it')
+  console.log('PASS jukebox turns its own shelves, opens music on the wall, shows the playing track and stops it')
   // A film the browser cannot decode plays converted, and seeking restarts the
   // stream at the film position.
   await xrPage.locator('#media-browser-open').click()
@@ -2595,6 +2599,35 @@ try {
       right.updateButtonValue('trigger', 0); await frames(3)
     }, target)
   }
+  // The jukebox in the headset (resonance-worlds t-005): the trigger opens its albums from where one stands, and a fingertip closes them again.
+  const quest3Juke = () => quest3World.evaluate(canvas => JSON.parse(canvas.dataset.jukebox ?? 'null'))
+  const quest3JukePage = (name, how) => quest3Page.waitForFunction(name => JSON.parse(document.querySelector('#world')?.dataset.jukebox ?? 'null')?.page === name, name, { timeout: 20000 })
+    .catch(async () => assert.fail('The jukebox did not answer ' + how + ': ' + JSON.stringify(await quest3Juke())))
+  await quest3Page.waitForFunction(() => { const j = JSON.parse(document.querySelector('#world')?.dataset.jukebox ?? 'null'); return j?.available && j.music && j.places?.album }, undefined, { timeout: 20000 })
+    .catch(async () => assert.fail('No jukebox in the headset: ' + JSON.stringify(await quest3Juke())))
+  await quest3Point((await quest3Juke()).places.album)
+  await quest3JukePage('album', 'the trigger')
+  await quest3Page.evaluate(async () => {
+    const session = window.__holodeckTestSession, { position, controllers: { right } } = window.__holodeckTestDevice, d = document.querySelector('#world').dataset, juke = () => JSON.parse(d.jukebox)
+    const frames = count => new Promise(resolve => { const tick = () => --count > 0 ? session.requestAnimationFrame(tick) : resolve(); session.requestAnimationFrame(tick) })
+    const { places: { back }, front } = juke(), before = [position.x, position.y, position.z]
+    // Half a metre before it, the hand already near; Babylon's scene is the emulator's with z turned round.
+    position.x += back[0] + front[0] * 0.6 - Number(d.xrPoseX); position.z += Number(d.xrPoseZ) - (back[2] + front[2] * 0.6)
+    right.position.x += position.x - before[0]; right.position.z += position.z - before[2]
+    await frames(4)
+    for (const off of [0.06, -0.006, 0.06]) {
+      const { tip } = juke()
+      if (!tip) throw new Error('No fingertip near the jukebox: ' + d.jukebox)
+      const [x, y, z] = [0, 1, 2].map(i => back[i] + front[i] * off - tip[i])
+      right.position.set(right.position.x + x, right.position.y + y, right.position.z - z)
+      // What the jukebox says of itself is a fifth of a second old at most.
+      await frames(3); await new Promise(resolve => setTimeout(resolve, 250)); await frames(2)
+    }
+    position.set(...before)
+    await frames(2)
+  })
+  await quest3JukePage('now', 'a fingertip')
+  console.log('PASS the jukebox in the headset answers the trigger and a fingertip')
   // The library wall in the headset: stand in front of it, point at the first category and pull the trigger. It opens once, and only on the release.
   const quest3Wall = () => quest3World.evaluate(canvas => JSON.parse(canvas.dataset.posterWall ?? 'null'))
   await quest3Page.waitForFunction(() => { const w = JSON.parse(document.querySelector('#world')?.dataset.posterWall ?? 'null'); return w?.library === 'Library' && w.tiles.length > 1 && w.first }, undefined, { timeout: 20000 })

@@ -40,7 +40,7 @@ beyond 20 m, plain shapes of the same size stand in.
 
 | Piece | Does now |
 | --- | --- |
-| Seashell console, middle of the hall | Opens the [music player](music-player.md): its panel on the page, the library in a headset. Its own knobs and cover wait for the shared console (t-005) |
+| Seashell console, middle of the hall | Is the [music player](music-player.md) ([in a world](world-player.md)): its three crystals are back, play and on, the cover lies in its hollow, and the rest rises over it as a sheet of light for whoever is within 3 m, sits on the steps or presses the shell |
 | Giant clam | Opens on its pearl, and shuts |
 | Conch | Calls; the pillar of A answers |
 | Singing coral | Five tubes, a pentatonic run. Each lights the pillar of its note |
