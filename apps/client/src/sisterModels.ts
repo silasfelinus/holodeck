@@ -6,6 +6,8 @@ import { AnimationGroup, Color3, MorphTarget, PBRMaterial, Quaternion, RawTextur
 import type { AssetContainer, BaseTexture, Scene } from '@babylonjs/core'
 import { LoadAssetContainerAsync } from '@babylonjs/core/Loading/sceneLoader'
 import '@babylonjs/loaders/glTF/2.0'
+import { B, DANCE_BONES, DanceRig } from '../../../packages/choreography/index.ts'
+import type { Pose } from '../../../packages/choreography/index.ts'
 import type { CompanionSlug } from '../../../packages/scene-protocol/companion-appearance.ts'
 import type { PlayerAppearance } from '../../../packages/scene-protocol/player-appearance.ts'
 import { dyePixels, dyesFor } from './sisterDye.ts'
@@ -58,6 +60,16 @@ function dress(container: AssetContainer, slug: CompanionSlug, scene: Scene) {
   return made
 }
 
+/** Her bones as she was rigged, for the dances. */
+function danceRig(container: AssetContainer): { solve: DanceRig; nodes: TransformNode[] } | null {
+  const nodes = DANCE_BONES.map(name => container.transformNodes.find(node => node.name === name))
+  if (!nodes.every(node => !!node?.rotationQuaternion)) return null
+  const bones = nodes as TransformNode[], unit = (bones[0]!.parent as TransformNode | null)?.scaling.x ?? 1
+  const solve = DanceRig.read(bones.map(node => ({ name: node.name, parent: node.parent?.name ?? null,
+    position: node.position.asArray() as [number, number, number], rotation: node.rotationQuaternion!.asArray() as [number, number, number, number] })), unit)
+  return solve && { solve, nodes: bones }
+}
+
 export class SisterModel {
   readonly root: TransformNode
   private readonly scene: Scene
@@ -79,6 +91,12 @@ export class SisterModel {
   private clock = 0
   private blinkAt = 1 + Math.random() * 2
   private line: { steps: MouthStep[]; from: number } | null = null
+  /** The bones a dance moves, on the rig she already has; null if hers lacks one. */
+  private readonly rig: { solve: DanceRig; nodes: TransformNode[] } | null
+  private dancing: { pose: Pose; much: number } | null = null
+  /** How much of her is free to dance: nothing while she talks with someone. */
+  private free = 1
+  private readonly bone = new Quaternion()
 
   private constructor(slug: CompanionSlug, scene: Scene, container: AssetContainer, root: TransformNode, clips: Clips, top: TransformNode, head: TransformNode, materials: Map<string, StandardMaterial>) {
     this.slug = slug
@@ -90,6 +108,7 @@ export class SisterModel {
       if (bone.rotationQuaternion) bone.rotationQuaternion.multiplyToRef(rest, rest)
     }
     this.front = new Vector3(0, 0, 1).applyRotationQuaternion(rest.conjugate())
+    this.rig = danceRig(container)
     for (const mesh of container.meshes) {
       const manager = mesh.morphTargetManager
       if (!manager) continue
@@ -163,6 +182,10 @@ export class SisterModel {
     else this.line = { steps: mouthSteps(text), from: this.clock }
   }
 
+  /** The pose she is to dance, and how much of her movement it is; null leaves her to her clips. */
+  dance(pose: Pose | null, much: number) { this.dancing = pose && this.rig && much > 0 ? { pose, much } : null }
+  private get danced() { return this.dancing ? this.dancing.much * this.free : 0 }
+
   /** Once a frame. */
   step(milliseconds: number) {
     const camera = this.scene.activeCamera
@@ -182,6 +205,7 @@ export class SisterModel {
       this.weight[name] = Math.max(0, Math.min(1, this.weight[name] + Math.sign(goal - this.weight[name]) * seconds / .45))
       this.clips[name].setWeightForAllAnimatables(this.weight[name])
     }
+    this.free = Math.max(0, Math.min(1, this.free + (this.clip === 'idle' ? seconds : -seconds) / .6))
     const local = Vector3.TransformCoordinates(eye, this.root.getWorldMatrix().clone().invert())
     const met = local.z > 0 && away > .25 && away < 7 ? 1 : 0
     this.regard += (met - this.regard) * Math.min(1, seconds * 3)
@@ -190,9 +214,21 @@ export class SisterModel {
 
   /**
    * She looks at whoever is near, as far as a neck goes. The clips rewrite her
-   * bones every frame, so this comes after them, from the head they left.
+   * bones every frame, so this comes after them, from the head they left. So
+   * does her dancing, which takes the bones over as far as she is dancing.
    */
   look() {
+    const much = this.awake ? this.danced : 0
+    if (much && this.rig && this.dancing) {
+      const { solve, nodes } = this.rig
+      solve.solve(this.dancing.pose)
+      for (let i = 0; i < nodes.length; i++) {
+        const own = nodes[i]!.rotationQuaternion!
+        Quaternion.SlerpToRef(own, this.bone.set(...solve.turns[i]!), much, own)
+      }
+      const [x, y, z] = solve.hips, hips = nodes[0]!.position
+      hips.set(hips.x + (x - hips.x) * much, hips.y + (y - hips.y) * much, hips.z + (z - hips.z) * much)
+    }
     const eye = this.scene.activeCamera?.globalPosition, turn = this.head.rotationQuaternion
     if (!this.awake || !eye || !turn || !this.regard) return
     const above = Quaternion.Identity()
@@ -206,12 +242,17 @@ export class SisterModel {
     const yaw = Math.max(-1, Math.min(1, Math.atan2(toward.x, toward.z))), pitch = Math.max(-.4, Math.min(.4, Math.asin(toward.y)))
     const goal = new Vector3(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch))
     const whole = Quaternion.FromUnitVectorsToRef(facing.normalize(), goal, new Quaternion())
-    const part = Quaternion.Slerp(Quaternion.Identity(), whole, this.regard * .85)
+    const part = Quaternion.Slerp(Quaternion.Identity(), whole, this.regard * (.85 - .5 * much))
     this.head.rotationQuaternion = above.conjugate().multiply(part.multiply(now)).normalize()
   }
 
   private face(seconds: number) {
     const want: Partial<Record<FaceShape, number>> = { smile: this.clip === 'idle' ? .3 : .16, browUp: this.clip === 'listen' ? .35 : 0 }
+    const much = this.danced
+    if (much && this.dancing) {
+      want.smile! += (Math.max(0, Math.min(1, this.dancing.pose[B.smile]!)) * .8 - want.smile!) * much
+      want.browUp! += (Math.max(0, Math.min(1, this.dancing.pose[B.brow]!)) * .7 - want.browUp!) * much
+    }
     if (this.line) want[mouthAt(this.line.steps, this.clock - this.line.from)] = .75
     if (this.clock > this.blinkAt + .16) this.blinkAt = this.clock + 2 + Math.random() * 3.5
     // Her eyelids rest a little down; wide open reads as startled.

@@ -17,6 +17,7 @@ nothing in a world listens to the music by itself, and there is no second analys
 | Effects any room can use | `packages/resonance/roomEffects.ts` |
 | Those effects at work in the rooms | `apps/client/src/roomResonance.ts` |
 | What hands and bodies do, and the light they make | `packages/resonance/motion.ts`, [hands and bodies](motion-magic.md) |
+| The sisters' dancing, one effect on the same rack ([how](sisters-dance.md)) | `packages/choreography`, `apps/client/src/sistersDance.ts` |
 | Presets and a person's own settings for each world | `packages/resonance/profiles.ts`, [effect profiles](effect-profiles.md) |
 
 ## What it hears

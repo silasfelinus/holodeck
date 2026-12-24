@@ -4,7 +4,7 @@ import { defaultSong } from '../../../packages/band/song.ts'
 import { DEFAULT_RIG } from '../../../packages/band/rig.ts'
 import { DEFAULT_SETTINGS, withPreset } from '../../../packages/resonance/profiles.ts'
 import assert from 'node:assert/strict'
-import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises'
+import { mkdtemp, mkdir, readFile, writeFile, rm } from 'node:fs/promises'
 import { PrivateMediaCatalog } from '../../../packages/media-catalog/index.ts'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -91,9 +91,9 @@ function draft(roomId = ROOM) {
 function edit(snapshot: any, name: string) {
   return { baseRevision: snapshot.revision, name, access: snapshot.access, scene: snapshot.scene }
 }
-async function launch(root: string, media?: PrivateMediaCatalog, sprintNow?: () => number, avatarRefreshMs?: number, sessionMs?: number, heartbeatMs = 1000) {
+async function launch(root: string, media?: PrivateMediaCatalog, sprintNow?: () => number, avatarRefreshMs?: number, sessionMs?: number, heartbeatMs = 1000, hostGraceMs?: number) {
   const service = createRoomService({ root, origins: [origin], defaultRoomViewers: [1, 3],
-    identity: kindRobotsAdapter('https://kr.example.test', mockFetch), heartbeatMs, avatarRefreshMs, media, cubeWorldRoomIds: [ROOM], sprintNow, sessionMs })
+    identity: kindRobotsAdapter('https://kr.example.test', mockFetch), heartbeatMs, avatarRefreshMs, hostGraceMs, media, cubeWorldRoomIds: [ROOM], sprintNow, sessionMs })
   const address = await service.listen(0)
   assert.ok(address && typeof address === 'object')
   const base = 'http://127.0.0.1:' + address.port
@@ -1802,4 +1802,93 @@ test('Finders Keepers for two: one hunt over the live line, told about in the ro
     const { rows } = await until(() => again.last('records'), 'the board')
     assert.deepEqual(rows.map((row: any) => [row.rank, row.names, row.found, row.mine]), [[1, ['Account 1', 'Account 2'], wanted.length, true]])
   } finally { active.add(1); await run.service.close(); await rm(root, { recursive: true, force: true }) }
+})
+
+test('a friend by a link: in while the owner is there, moving, talking and playing, and nothing else of the place', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'holodeck-friends-'))
+  const shelf = await mkdtemp(join(tmpdir(), 'holodeck-friends-media-'))
+  await writeFile(join(shelf, 'song.mp3'), 'ID3fixture')
+  const media = await PrivateMediaCatalog.create({ identity: kindRobotsAdapter('https://kr.example.test', mockFetch), idKey: Buffer.alloc(32, 31),
+    roots: [{ id: 'music', label: 'Music', root: shelf, enabled: true, allowedUserIds: [1, 3], classification: 'reviewed-general', kinds: ['audio'] }] })
+  let run = await launch(root, media, undefined, undefined, undefined, 100, 700)
+  const door = (body: unknown, from = origin) => fetch(run.base + '/rooms/guest', { method: 'POST', headers: { Origin: from, 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+  const as = (key: string, path: string, body: unknown = {}, method = 'POST') => fetch(run.base + path, { method, headers: { Origin: origin, Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' }, ...method === 'POST' ? { body: JSON.stringify(body) } : {} })
+  const last = (peer: { messages: any[] }, type: string) => peer.messages.findLast(m => m.type === type)
+  const inside = async (key: string) => { const response = await as(key, '/rooms/' + ROOM + '/ticket'); assert.equal(response.status, 200); return run.connect((await response.json()).ticket) }
+  const page = 'page-of-a-friend-0001'
+  try {
+    assert.equal((await run.post('/rooms', 1, draft())).status, 201)
+    const owner = await run.connect(await run.ticket(1)), viewer = await run.connect(await run.ticket(3))
+    await until(() => revision(owner, 1) && revision(viewer, 1), 'both in')
+    for (const peer of [owner, viewer]) peer.send({ type: 'company-watch' })
+    assert.deepEqual((await until(() => last(owner, 'company')?.people.length === 2 ? last(owner, 'company') : undefined, 'who is here')).invite, null)
+    // Only the owner invites, and nobody else hears of the link.
+    viewer.send({ type: 'invite-make' }); await until(() => viewer.messages.find(m => m.type === 'error' && m.scope === 'company' && m.code === 'forbidden'), 'not the viewer\'s to give')
+    owner.send({ type: 'invite-make' })
+    const { code } = await until(() => last(owner, 'company')?.invite ?? undefined, 'a link')
+    assert.equal('invite' in last(viewer, 'company'), false)
+    assert.equal((await door({ action: 'look', code }, 'https://foreign.test')).status, 403)
+    assert.equal((await door({ action: 'look', code: 'ZZZZZZZZ' })).status, 404)
+    assert.deepEqual(await (await door({ action: 'look', code })).json(), { host: 'Account 1', here: true })
+    for (const bad of [{ name: '', page }, { name: 'Sam', page: 'x' }, { name: 'Sam', page, id: 1 }]) assert.equal((await door({ action: 'enter', code, ...bad })).status, 400)
+    const entered = await (await door({ action: 'enter', code, name: ' Sam ', page })).json()
+    assert.deepEqual([entered.name, entered.roomId, entered.here], ['Sam', ROOM, true])
+    const { key } = entered, sam = await inside(key), scene = await until(() => revision(sam, 1), 'Sam is in')
+    assert.deepEqual(scene.access, { ownerId: 1, editors: [], viewers: [] }, 'not who else may come here')
+    sam.send({ type: 'company-watch' })
+    const people = (await until(() => { const now = last(viewer, 'company'); return now?.people.length === 3 && now }, 'everybody hears of it')).people
+    assert.deepEqual(people.map((p: any) => [p.name, p.guest]), [['Account 1', false], ['Account 3', false], ['Sam', true]])
+    assert.equal('invite' in await until(() => last(sam, 'company'), 'Sam too'), false)
+    // Where they are, and what is said.
+    const pose = (x: number) => ({ mode: 'desktop', head: { position: [x, 1.6, 0], rotation: [0, 0, 0, 1] }, left: null, right: null })
+    sam.send({ type: 'pose', revision: 1, sequence: 1, pose: pose(3) }); owner.send({ type: 'pose', revision: 1, sequence: 1, pose: pose(1) })
+    const seen = await until(() => last(owner, 'presence')?.players.find((p: any) => p.pose.head.position[0] === 3), 'the owner sees Sam'); assert.equal(seen.appearance.body, 'default')
+    await until(() => last(sam, 'presence')?.players.find((p: any) => p.pose.head.position[0] === 1), 'and Sam the owner')
+    sam.send({ type: 'chat-send', nonce: 'a'.repeat(32), text: 'Hello' }); owner.send({ type: 'chat-send', nonce: 'b'.repeat(32), text: 'Come in' })
+    assert.equal((await until(() => last(owner, 'chat')?.text === 'Hello' ? last(owner, 'chat') : owner.messages.find(m => m.text === 'Hello'), 'heard')).senderId, people[2].id)
+    await until(() => sam.messages.find(m => m.type === 'chat' && m.text === 'Come in'), 'answered')
+    // Nothing that changes the room, plays its media or opens the desktop.
+    for (const [message, scope] of [[{ type: 'hold', objectId: 'x', baseRevision: 1 }, 'interaction'], [{ type: 'sky', baseRevision: 1, sky: {} }, 'sky'], [{ type: 'media-clock', nonce: 'c'.repeat(32) }, 'media'], [{ type: 'voice-join' }, 'voice'], [{ type: 'invite-make' }, 'company'], [{ type: 'commit', edit: edit(scene, 'Mine') }, undefined], [{ type: 'restore', revision: 1, baseRevision: 1 }, undefined], [{ type: 'desktop-watch' }, undefined]] as const) {
+      const from = sam.messages.length
+      sam.send(message)
+      const answer = await until(() => sam.messages.slice(from).find(m => m.type === 'error'), 'refused: ' + message.type)
+      assert.deepEqual([answer.code, answer.scope], ['forbidden', scope], message.type)
+    }
+    // Nor by any other way in there is: every route the service answers an account on turns the key away.
+    const source = await readFile(new URL('../service.ts', import.meta.url), 'utf8')
+    const routes = source.match(/\/\(ticket\|([a-z|-]+)\)\$\//)![1]!.split('|').filter(route => route !== 'mesh-model'), own = [...source.matchAll(/url === '(\/[a-z][a-z/-]+)'/g)].map(m => m[1]!).filter(path => !['/health', '/rooms/guest'].includes(path))
+    assert.ok(routes.length > 25 && own.length >= 10, 'the routes were found')
+    for (const path of [...routes.map(route => '/rooms/' + ROOM + '/' + route), '/rooms/' + OTHER + '/ticket', ...own]) { const { status } = await as(key, path); assert.ok(status === 403 || status === 404, path + ' answered ' + status) }
+    assert.equal((await as(identity(1), '/media/libraries', {}, 'GET')).status, 200)
+    for (const path of ['/media/libraries', '/media/libraries/music/items', '/media/favorites', '/media/playlists', '/media/shared/x', '/media/plex']) { const { status } = await as(key, path, {}, 'GET'); assert.ok(status === 403 || status === 404, path + ' answered ' + status) }
+    assert.equal((await as(key, '/games/ticket', { game: 'slime-city' })).status, 404, 'no hidden browser either')
+    const band = new WebSocket(run.base.replace('http:', 'ws:') + '/band/live', { origin }); await once(band, 'open')
+    band.send(JSON.stringify({ type: 'join', role: 'stage', bearer: key })); assert.equal((await once(band, 'close'))[0], 4403)
+    // The games among people are what they came for.
+    const line = lineTo(run, '/wizbattle/live', RULES), visit = await line(3, { bearer: key }), host = await line(1)
+    await until(() => visit.last('hall') && host.last('hall'), 'both at WizBattle')
+    assert.equal(await (await line(3, { bearer: key, room: OTHER })).closed, 4403)
+    host.say({ type: 'open', setup: { target: 5, bots: 0, skill: 'easy', patience: 10, open: 'any' }, coat: 1, device: 'screen' })
+    const match = await until(() => visit.last('hall').tables[0], 'the match'); visit.say({ type: 'join', table: match.id, coat: 2, device: 'screen' })
+    await until(() => host.last('table')?.table.people.some((p: any) => p.name === 'Sam'), 'Sam is in it')
+    host.say({ type: 'start' }); await until(() => visit.last('match') && visit.last('see'), 'they play')
+    // A change of the room reaches them.
+    owner.send({ type: 'commit', edit: edit(revision(owner, 1), 'New name') }); assert.equal((await until(() => revision(sam, 2), 'the change')).name, 'New name')
+    // The owner goes: after a moment so do the guests, and the link waits for the owner to come back.
+    owner.ws.close(); assert.deepEqual((await (await door({ action: 'look', code })).json()).here, true, 'a line that drops is not somebody leaving')
+    await once(sam.ws, 'close'); await visit.closed
+    assert.deepEqual(await (await door({ action: 'look', code })).json(), { host: 'Account 1', here: false })
+    const away = await as(key, '/rooms/' + ROOM + '/ticket'); assert.deepEqual([away.status, (await away.json()).waitingFor], [503, 'host'])
+    assert.equal((await (await door({ action: 'enter', code, name: 'Sam', page })).json()).key, undefined)
+    // The service starts again: the link is still good, and Sam comes in by it again.
+    await run.service.close(); run = await launch(root, media, undefined, undefined, undefined, 100, 700)
+    assert.equal((await as(key, '/rooms/' + ROOM + '/ticket')).status, 403, 'an old key is nobody\'s')
+    const back = await run.connect(await run.ticket(1)); await until(() => revision(back, 2), 'the owner is back'); back.send({ type: 'company-watch' })
+    const anew = await (await door({ action: 'enter', code, name: 'Sam', page })).json(), returned = await inside(anew.key)
+    const { id } = await until(() => last(back, 'company')?.people.find((p: any) => p.guest), 'Sam is back')
+    // Shown out: at once, and the link with them.
+    back.send({ type: 'guest-out', id }); await once(returned.ws, 'close')
+    await until(() => last(back, 'company').invite === null && last(back, 'company').people.length === 1, 'the owner alone')
+    assert.equal((await door({ action: 'enter', code, name: 'Sam', page })).status, 404); assert.equal((await as(anew.key, '/rooms/' + ROOM + '/ticket')).status, 403)
+  } finally { await run.service.close(); media.close?.(); for (const dir of [root, shelf]) await rm(dir, { recursive: true, force: true }) }
 })

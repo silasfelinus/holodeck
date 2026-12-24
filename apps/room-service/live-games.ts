@@ -120,17 +120,23 @@ export class LiveSockets {
     }, every)
     this.clock.unref()
   }
+  /** Asks again at once whether everybody may still be here: somebody has just been shown out. */
+  recheck() { for (const caller of this.callers) this.check(caller) }
+  private check(caller: Caller) {
+    const { socket, line, member } = caller
+    if (!line || !member || caller.checking) return
+    caller.checking = true
+    void member.check().catch(error => { if (!this.door.silent(error)) { this.game.hall.deny(line); socket.close(4403, 'Sign in again') } }).finally(() => { caller.checking = false })
+  }
   /** With every heartbeat of the room: a refusal ends it at once, silence from Kind Robots only after a while. */
   beat(patience: number) {
     for (const caller of this.callers) {
-      const { socket, line, member } = caller
+      const { socket } = caller
       if (socket.readyState !== WebSocket.OPEN) continue
       // A headset that draws a new place for the first time may say nothing for some seconds: that is not a line that dropped.
       if (Date.now() - caller.heardAt > patience) { socket.terminate(); continue }
       socket.ping()
-      if (!line || !member || caller.checking) continue
-      caller.checking = true
-      void member.check().catch(error => { if (!this.door.silent(error)) { this.game.hall.deny(line); socket.close(4403, 'Sign in again') } }).finally(() => { caller.checking = false })
+      this.check(caller)
     }
   }
   /** Everybody out. `closed` answers when the last has gone. */

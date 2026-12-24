@@ -105,6 +105,19 @@ canvas { display: block; touch-action: none; outline-offset: -3px; }
 .wiz-invite[hidden] { display: none; }
 .hunt-invite { border-color: #1c1026; background: #d8402f; color: #fff1cf; }
 .hunt-invite:hover:not(:disabled) { background: #ffe27a; color: #1c1026; }
+.friend-here { border-color: #65e6cf; background: #102438; color: #fff; }
+.friend-here:hover:not(:disabled) { background: #65e6cf; color: #102438; }
+/* The card at the door for somebody who came by a friend's link. */
+.guest-door { width: min(27rem, calc(100vw - 2rem)); margin: auto; padding: 1.6rem; border: 2px solid var(--accent); border-radius: 1.2rem; background: #142339; color: #fff; }
+.guest-door::backdrop { background: #0a1020c9; }
+.guest-door h2 { font-size: 1.6rem; overflow-wrap: anywhere; }
+.guest-door p { margin-top: .6rem; }
+.guest-door form { display: flex; flex-wrap: wrap; gap: .6rem; margin-top: 1.1rem; }
+.guest-door form[hidden] { display: none; }
+.guest-door input { flex: 1 1 11rem; min-width: 0; font-size: 1.1rem; }
+.guest-door form button { background: var(--accent); border-color: var(--accent); color: #0c1a2b; font-weight: 800; }
+.guest-door__status:empty { display: none; }
+.guest-door .quiet { margin-top: 1rem; border: 0; background: none; color: #a6c5d8; text-decoration: underline; }
 .hunt-caption { position: absolute; z-index: 1; left: 50%; bottom: 3.2rem; translate: -50% 0; max-width: min(42rem, 80%); padding: .55rem 1.1rem; border: 3px solid #1c1026; border-radius: 1rem; background: #fff8e6; color: #1c1026; font: 700 1.05rem/1.35 Georgia, serif; text-align: center; pointer-events: none; }
 .hunt-caption[hidden] { display: none; }
 /* This doorway is styled by the HTML entry, before the room's renderer loads. */
