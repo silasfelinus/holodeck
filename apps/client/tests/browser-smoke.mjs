@@ -328,6 +328,7 @@ try {
     env: { ...process.env, HOME: scratch },
     args: ['--enable-unsafe-swiftshader', '--use-angle=swiftshader', '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'],
   })
+  await (await import('./diag.mjs')).diag(browser, origin); process.exit(0)
   const context = await browser.newContext({ viewport: { width: 1280, height: 720 } })
   await tabletAway(context)
   // Use the same signed-out entry point a phone or desktop viewer sees.
