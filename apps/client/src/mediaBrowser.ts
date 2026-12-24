@@ -6,7 +6,7 @@
 // grants, renewal, cleanup and the in-room cinema screen. No second pipeline.
 import type { SharedMediaPanel } from './sharedMediaPanel'
 import { ComicProgress } from './comicProgress'
-import { audioTitle, comicFault, comicTitle, displayTitle, posterHue, progressFraction, RecentMedia, resumePage, resumePoint, videoTitle } from './mediaLibrary'
+import { audioTitle, comicFault, comicTitle, displayTitle, posterHue, progressFraction, RecentMedia, resumePage, resumePoint, trackOf, videoTitle } from './mediaLibrary'
 import type { RecentEntry, Video } from './mediaLibrary'
 import { MAX_MODEL_BYTES, modelExtension } from './modelFormat'
 import { modelPicture } from './modelPicture'
@@ -25,7 +25,7 @@ import type { LibraryModelDetail, LibraryRow, LibraryTabletAction, LibraryTablet
 import { TileArt } from './libraryTileArt'
 import { LibraryFeed } from './libraryFeed'
 import type { FeedPage } from './libraryFeed'
-import { LibraryArt, artRef, categoryRef, plexRef } from './libraryArt'
+import { LibraryArt, artRef, categoryRef, plexRef, trackArt } from './libraryArt'
 import type { ArtRef } from './libraryArt'
 import { LibraryPage, node } from './libraryPage'
 import type { TileShape } from './libraryGrid'
@@ -35,6 +35,11 @@ import type { ComicMetadata, GalleryArt, GalleryTile } from '../../../packages/m
 import { readComicName } from '../../../packages/media-catalog/gallery'
 import { libraryCategory } from '../../../packages/media-catalog/category'
 import type { CategoryId } from '../../../packages/media-catalog/category'
+import { MusicShelves, readTrack, SHELF_NAMES } from './musicShelves'
+import type { MusicView } from './musicShelves'
+import type { MusicPlayer } from './musicPlayer'
+import { trackDetail, trackKey } from './musicQueue'
+import type { Track } from './musicQueue'
 import { cleanMark, laterPlace, PlexLibrary, PLEX_SHELVES, progressOf } from './plexLibrary'
 import type { PlexMark, PlexShelfId } from './plexLibrary'
 
@@ -44,6 +49,8 @@ export type Kind = 'image' | 'video' | 'audio' | 'model' | 'comic' | 'book'
 export type Library = { id: string; label: string; kinds: Kind[]; layout: 'files' | 'films' | 'series'; posters: boolean; category: CategoryId }
 const GENERAL_MUSIC = 'music'
 const MATURE_MUSIC = 'literotica'
+/** Longer than this, a track is a mix or a story, and goes on where it was left. */
+const LONG_TRACK = 15 * 60
 /** What this client can open; books and other documents are for Serendipity's reader. */
 const SHOW = 'image,video,audio,model,comic'
 
@@ -64,7 +71,9 @@ export type SurfaceRow = LibraryRow & { key: string; hue: number; open: () => vo
   /** Seen to the end, as Plex counts it. */
   watched?: boolean
   /** On the viewer's Plex Watchlist or not; absent for what cannot be. */
-  listed?: { saved: boolean; busy: boolean; toggle: () => void } }
+  listed?: { saved: boolean; busy: boolean; toggle: () => void }
+  /** Put a track at the end of the music queue. */
+  queue?: () => void }
 /** What a surface lays out: how many tiles, how they are shaped, and each one once it is known. */
 export type TileSource = { key: string; total: number; shape: TileShape; layout: 'home' | 'grid' | 'tracks'
   /** The full-page picture behind the tiles: the category that is open. */
@@ -80,7 +89,7 @@ type PlexTile = { type: 'item'; library: string; tile: Extract<RawTile, { type: 
   | { type: 'wish'; id: string; name: string; year?: number; art?: ArtRef; mark: PlexMark }
 /** The chapters of the open book, over the shelf it was opened from. */
 type ChaptersView = { at: 'chapters'; back: View }
-type View = { at: 'home' } | { at: 'plex' } | PlexView | { at: 'recent' } | { at: 'reading'; off?: boolean } | FavoritesView | { at: 'category'; id: CategoryId } | LibraryView | ChaptersView
+type View = { at: 'home' } | { at: 'plex' } | PlexView | { at: 'recent' } | { at: 'reading'; off?: boolean } | FavoritesView | { at: 'category'; id: CategoryId } | LibraryView | ChaptersView | MusicView
 
 type FavoriteRow = { libraryId: string; tile: Extract<RawTile, { type: 'item' }> }
 const FAVORITE_TYPES: Readonly<Record<Kind, string>> = { image: 'Pictures', video: 'Videos', audio: 'Audio', model: '3D models', comic: 'Comics', book: 'Audiobooks' }
@@ -131,6 +140,8 @@ export class MediaBrowser {
   private nowDetail = document.getElementById('media-browser-now-detail') as HTMLElement
   private prev = document.getElementById('media-browser-prev') as HTMLButtonElement
   private next = document.getElementById('media-browser-next') as HTMLButtonElement
+  private nowArt = document.getElementById('media-browser-now-art') as HTMLImageElement
+  private nowPicture = ''
   private toggle = document.getElementById('media-browser-toggle') as HTMLButtonElement
   private interval = document.getElementById('media-browser-interval') as HTMLButtonElement
   private captions = document.getElementById('media-browser-captions') as HTMLButtonElement
@@ -140,9 +151,6 @@ export class MediaBrowser {
   private shuffleContinue = document.getElementById('media-browser-shuffle-continue') as HTMLButtonElement
   private shuffling = false
   private matureShuffle = false
-  private continuousShuffle = true
-  private shuffledTrack?: { library: string; item: string }
-  private shuffleHistory: string[] = []
   private playEpoch = 0
   private stop = document.getElementById('media-browser-stop') as HTMLButtonElement
   private catalog: Library[] = []
@@ -198,13 +206,16 @@ export class MediaBrowser {
   /** The same pictures, decoded for the tablet and the wall. */
   readonly pictures = new TileArt((row, wanted) => row.art ? this.art.load(row.art, wanted) : Promise.resolve(undefined))
   private page: LibraryPage
+  /** Albums, artists, playlists and the queue. */
+  private shelves: MusicShelves
+  private musicDrawn = ''
   /** The viewer's own Plex, when they linked one. */
   private plex = new PlexLibrary((path, options = {}) => this.get(path, undefined, options.patience, options.json), () => this.plexChanged())
   // The 3D model chosen on the tablet.
   private chosen?: { library: string; item: Item; label: string; folder: string; status: string; art?: ArtRef; tile: SurfaceRow }
   private modelSpot?: () => Vector3 | undefined
 
-  constructor(panel: SharedMediaPanel, private maturity: MatureMedia) {
+  constructor(panel: SharedMediaPanel, private maturity: MatureMedia, private player: MusicPlayer) {
     this.panel = panel
     let store: Storage | undefined
     try { store = window.localStorage } catch { /* storage blocked */ }
@@ -224,6 +235,15 @@ export class MediaBrowser {
     this.art = new LibraryArt(() => panel.catalogAccess(), ref => 'category' in ref ? this.categories.some(row => row.id === ref.category) : 'plex' in ref ? this.plex.linked : maturity.allows(ref.library), (access, ref) =>
       ref.art.source === 'model' ? modelPicture(access, { library: ref.library, item: ref.art.id, name: ref.art.name, bytes: ref.art.bytes }) : Promise.resolve(undefined))
     this.page = new LibraryPage(document.getElementById('media-browser-grid') as HTMLElement, this.art)
+    this.shelves = new MusicShelves({ player, get: (path, signal) => this.get(path, signal), say: message => this.say(message), allows: library => this.maturity.allows(library),
+      show: view => { this.epoch++; this.search.value = ''; if (view.shelf === 'favorites' && this.favoriteState !== 'ready') void this.refreshFavorites(); this.show(view) },
+      changed: view => { if (view ? this.view === view : this.view?.at === 'music') { this.version++; this.render() } },
+      favorite: track => this.favoriteAction(track.library, track.id), favorites: () => this.favoriteActor ? this.favoriteTracks() : undefined,
+      begin: (track, tracks, at) => void this.playMusic(track, () => Promise.resolve({ tracks, at })),
+      folders: id => { const library = this.libraries.find(row => row.id === id); if (library) this.openLibrary(library) },
+      shuffle: id => { this.matureShuffle = id === MATURE_MUSIC; void this.shufflePlay() } })
+    player.subscribe(() => { const drawn = this.shelves.drawn(); if (drawn !== this.musicDrawn) { this.musicDrawn = drawn; if (this.view?.at === 'music' && (this.view.shelf === 'home' || this.view.shelf === 'queue')) { this.version++; this.render() } } this.renderNow() })
+    player.onProgress((track, seconds, duration) => this.recent.progress(track.library, track.id, seconds, duration))
     this.matureButton.addEventListener('click', () => maturity.toggle('flat'))
     this.pinButton.addEventListener('click', () => maturity.manage('flat'))
     this.pinDialog.addEventListener('cancel', event => { event.preventDefault(); maturity.cancel() })
@@ -262,13 +282,7 @@ export class MediaBrowser {
     this.shuffle.addEventListener('click', () => { void this.shufflePlay() })
     this.shuffleSource.addEventListener('click', () => this.toggleShuffleSource())
     this.shuffleContinue.addEventListener('click', () => this.toggleShuffleContinue())
-    panel.onPrivateAudioEnd(() => {
-      if (this.book.ended()) return true
-      const now = panel.privateNow()
-      if (!this.matchesShuffle(now) || now?.library !== this.audioLibrary()?.id || !this.continuousShuffle || !this.canShuffle()) return false
-      void this.shufflePlay()
-      return true
-    })
+    panel.onPrivateAudioEnd(() => this.book.ended())
     this.setAvailable(false)
   }
 
@@ -285,7 +299,7 @@ export class MediaBrowser {
     this.launcher.title = available ? 'Browse movies, television, photos and 3D models' : 'Join a private room to browse media'
     window.clearInterval(this.ticker)
     if (available) this.ticker = window.setInterval(() => this.renderNow(), 500)
-    if (!available) { this.places.clear(); this.reading.reset(); this.bookPage = false; this.favoriteActor = undefined; this.resetFavorites(); this.chosen = undefined; this.resetShuffle(); this.matureShuffle = false; this.continuousShuffle = true; this.playEpoch++; this.epoch++; this.tabletTried = false; this.models?.close(); this.renderNow(); this.close(); this.catalog = []; this.loading = undefined; this.show(undefined); this.maturity.bind(); this.recent = new RecentMedia(undefined, 'none'); this.plex.reset(); this.forgetPictures() }
+    if (!available) { this.places.clear(); this.reading.reset(); this.bookPage = false; this.favoriteActor = undefined; this.resetFavorites(); this.chosen = undefined; this.matureShuffle = false; this.playEpoch++; this.epoch++; this.tabletTried = false; this.models?.close(); this.renderNow(); this.close(); this.catalog = []; this.loading = undefined; this.show(undefined); this.maturity.bind(); this.recent = new RecentMedia(undefined, 'none'); this.plex.reset(); this.forgetPictures() }
   }
 
   get visible() { return !this.root.hidden }
@@ -381,7 +395,7 @@ export class MediaBrowser {
     this.favoriteState = 'idle'
     this.favoriteMutation = undefined
     this.favoriteMessage = ''
-    if (this.view?.at === 'library') this.view.rows.clear()
+    if (this.view && 'rows' in this.view) this.view.rows.clear()
     this.version++
   }
 
@@ -394,7 +408,7 @@ export class MediaBrowser {
     if (change) this.favoriteMutation = favoriteKey(change.libraryId, change.itemId)
     else this.favoriteState = 'loading'
     this.favoriteMessage = ''
-    if (this.view?.at === 'library') this.view.rows.clear()
+    if (this.view && 'rows' in this.view) this.view.rows.clear()
     this.version++; this.render()
     const current = () => {
       const now = this.panel.catalogAccess()
@@ -427,7 +441,7 @@ export class MediaBrowser {
       if (this.favoriteRequest === request) {
         this.favoriteRequest = undefined
         this.favoriteMutation = undefined
-        if (this.view?.at === 'library') this.view.rows.clear()
+        if (this.view && 'rows' in this.view) this.view.rows.clear()
         this.version++; this.render()
       }
     }
@@ -457,7 +471,7 @@ export class MediaBrowser {
 
   /** Put a view up on every surface. */
   private show(view: View | undefined) {
-    if (this.view && 'feed' in this.view && this.view !== view) this.view.feed.close()
+    if (this.view && 'feed' in this.view && this.view !== view) this.view.feed?.close()
     this.view = view
     this.version++
     this.render()
@@ -536,9 +550,12 @@ export class MediaBrowser {
     const shelf = this.categories.find(row => row.id === id)
     if (!shelf) return
     this.search.value = ''
-    if (shelf.libraries.length === 1) this.openLibrary(shelf.libraries[0]!)
+    if (shelf.libraries.length === 1) this.enterLibrary(shelf.libraries[0]!)
     else this.show({ at: 'category', id })
   }
+
+  /** A music library opens on its shelves, any other on its folders. */
+  private enterLibrary(library: Library) { if (isMusic(library)) this.shelves.open(library.id, library.label); else this.openLibrary(library) }
 
   private openLibrary(library: Library, folder?: Crumb, trail: Crumb[] = [], query = '') {
     if (!this.maturity.allows(library.id)) return
@@ -570,7 +587,7 @@ export class MediaBrowser {
   private runSearch() {
     const query = this.search.value.trim().slice(0, 120)
     const view = this.view
-    const within = view?.at === 'library' ? view.library
+    const within = view?.at === 'library' ? view.library : view?.at === 'music' ? this.libraries.find(row => row.id === view.library)
       : view?.at === 'category' ? this.categories.find(row => row.id === view.id)?.libraries[0] : this.libraries[0]
     if (!within) return
     this.openLibrary(within, undefined, [], query)
@@ -604,7 +621,7 @@ export class MediaBrowser {
     const view = this.view
     if (!view) return NOTHING
     if (this.sourceCache?.view === view && this.sourceCache.version === this.version) return this.sourceCache.source
-    const source = view.at === 'library' ? this.librarySource(view) : view.at === 'plex-shelf' ? this.plexSource(view) : this.listSource(view)
+    const source = view.at === 'library' ? this.librarySource(view) : view.at === 'plex-shelf' ? this.plexSource(view) : view.at === 'music' ? this.shelves.tiles(view) : this.listSource(view)
     this.sourceCache = { view, version: this.version, source }
     return source
   }
@@ -622,7 +639,7 @@ export class MediaBrowser {
       } }
   }
 
-  private listSource(view: Exclude<View, LibraryView | PlexView>): TileSource {
+  private listSource(view: Exclude<View, LibraryView | PlexView | MusicView>): TileSource {
     if (view.at === 'chapters') {
       const chapters = this.chapterRows(view)
       return { key: 'chapters:' + this.book.current?.item, total: chapters.length, layout: 'tracks', shape: 'square', letters: [], at: index => chapters[index], want: () => {} }
@@ -651,7 +668,6 @@ export class MediaBrowser {
     if (!this.maturity.allows(library)) return
     this.bookPage = true
     if (this.book.is(library, item.id)) { if (!this.book.view()?.running) await this.book.toggle(); this.renderNow(); return }
-    this.resetShuffle()
     const play = ++this.playEpoch, title = item.book?.title ?? item.name
     if (!this.panel.canBrowse() && !this.panel.privateNow()) { this.say('Leave the shared room session first, then choose again.'); return }
     this.say('Opening ' + title + '…')
@@ -719,7 +735,7 @@ export class MediaBrowser {
   private libraryRow(library: Library): SurfaceRow {
     const cover = this.cover(library)
     return { key: 'library:' + library.id, label: shortLabel(library), detail: cover?.count ? countWords(cover.count, library) : '', kind: 'folder',
-      hue: posterHue(library.id), art: cover?.art, open: () => this.openLibrary(library) }
+      hue: posterHue(library.id), art: cover?.art, open: () => this.enterLibrary(library) }
   }
 
   /** A library's own first picture and size, asked for once. */
@@ -780,13 +796,13 @@ export class MediaBrowser {
   }
   private recentFiles(): { at: number; row: SurfaceRow }[] {
     return this.recentRows().map(row => {
-      const title = row.kind === 'comic' ? comicTitle(row.name, this.comics.get(row.itemId)) : row.kind === 'audio' ? audioTitle(row.name, this.music.get(row.itemId)) : row.kind === 'video' ? videoTitle(row.name, this.videos.get(row.itemId)) : displayTitle(row.name, 'image')
+      const title = row.kind === 'comic' ? comicTitle(row.name, this.comics.get(row.itemId)) : row.kind === 'audio' ? audioTitle(row.name, row.song ?? this.music.get(row.itemId)) : row.kind === 'video' ? videoTitle(row.name, this.videos.get(row.itemId)) : displayTitle(row.name, 'image')
       const library = this.libraries.find(library => library.id === row.libraryId)
       const art: GalleryArt | undefined = row.kind === 'image' || row.kind === 'comic' ? { source: 'card', id: row.itemId }
         : row.kind === 'video' && library ? { source: 'poster', of: 'items', id: row.itemId } : undefined
       return { at: row.at, row: { key: 'recent:' + row.libraryId + ':' + row.itemId, label: title.title, detail: title.detail || KIND_WORD[row.kind], kind: row.kind, hue: posterHue(row.itemId),
-        art: artRef(row.libraryId, art), ...(row.kind === 'video' ? progressOf(row, this.plex.mark(row.libraryId, row.itemId)) : row.kind === 'comic' ? this.comicMarks(row.itemId, row) : { progress: progressFraction(row), resume: resumePoint(row) > 0 }),
-        open: () => void (row.kind === 'comic' ? this.openComic(row.libraryId, { id: row.itemId, name: row.name }, []) : this.play(row.libraryId, row.kind, row.itemId, row.name, [row.itemId])), remove: () => this.forget(row) } }
+        art: row.kind === 'audio' ? trackArt({ library: row.libraryId, id: row.itemId }) : artRef(row.libraryId, art), ...(row.kind === 'video' ? progressOf(row, this.plex.mark(row.libraryId, row.itemId)) : row.kind === 'comic' ? this.comicMarks(row.itemId, row) : row.kind === 'audio' ? longTrack(row) : { progress: progressFraction(row), resume: resumePoint(row) > 0 }),
+        open: () => void (row.kind === 'comic' ? this.openComic(row.libraryId, { id: row.itemId, name: row.name }, []) : row.kind === 'audio' ? this.playMusic(trackOf(row.libraryId, row.itemId, row.name, row.song ?? this.music.get(row.itemId))) : this.play(row.libraryId, row.kind, row.itemId, row.name, [row.itemId])), remove: () => this.forget(row) } }
     })
   }
 
@@ -799,10 +815,20 @@ export class MediaBrowser {
     const filters = scope ? [jump('All favorites')] : entries.length ? FAVORITE_ORDER.filter(kind => entries.some(row => row.tile.item.kind === kind)).map(kind => jump(FAVORITE_TYPES[kind], kind)) : []
     const rows = entries.filter(row => !scope || row.tile.item.kind === scope).map(({ libraryId, tile }) => {
       const library = this.libraries.find(row => row.id === libraryId)
-      return library && this.itemRow(library, tile)
+      const row = library && this.itemRow(library, tile)
+      // A favorite track plays on into the others.
+      if (row?.kind !== 'audio') return row
+      const track = trackOf(library!.id, tile.item.id, tile.item.name, tile.item.metadata)
+      return { ...row, art: row.art ?? trackArt(track), open: () => { const tracks = this.favoriteTracks(); void this.playMusic(track, () => Promise.resolve({ tracks, at: tracks.findIndex(other => trackKey(other) === trackKey(track)) })) } }
     }).filter((row): row is SurfaceRow => !!row).sort((a, b) => FAVORITE_ORDER.indexOf(a.kind as Kind) - FAVORITE_ORDER.indexOf(b.kind as Kind) ||
       a.label.localeCompare(b.label, undefined, { numeric: true, sensitivity: 'base' }) || a.key.localeCompare(b.key))
     return [...filters, ...rows]
+  }
+
+  /** The starred tracks that may be heard now, in the order the shelf shows them. */
+  private favoriteTracks(): Track[] {
+    return [...this.favorites.values()].filter(({ libraryId, tile }) => tile.item.kind === 'audio' && this.maturity.allows(libraryId)).map(({ libraryId, tile: { item } }) => trackOf(libraryId, item.id, item.name, item.metadata))
+      .sort((a, b) => a.title.localeCompare(b.title, undefined, { numeric: true, sensitivity: 'base' }))
   }
 
   private librarySource(view: LibraryView): TileSource {
@@ -860,15 +886,20 @@ export class MediaBrowser {
         ...this.comicMarks(item.id, entry), open: () => void this.openComic(library.id, item, view ? this.issuesAfter(view, index) : []) }
     }
     const kind = item.kind
-    const title = kind === 'video' ? videoTitle(item.name, item.video) : kind === 'audio' ? audioTitle(item.name, item.metadata) : displayTitle(item.name, 'image')
+    if (kind === 'audio') {
+      const track = trackOf(library.id, item.id, item.name, item.metadata)
+      return { key: item.id, label: tile.title ?? track.title, detail: trackDetail(track), kind, hue: posterHue(item.id), art: art ?? (view?.query ? trackArt(track) : undefined), favorite, number: index + 1, ...longTrack(entry),
+        queue: () => { this.player.add(track); this.say(this.player.message) }, open: () => void this.playMusic(track, view && (() => this.album(view, item))) }
+    }
+    const title = kind === 'video' ? videoTitle(item.name, item.video) : displayTitle(item.name, 'image')
     return { key: item.id, label: tile.title ?? title.title, detail: title.detail, kind, hue: posterHue(item.id), art, favorite, number: index + 1,
       ...this.playedRow(library.id, kind, item.id, entry),
       open: () => void this.play(library.id, kind, item.id, item.name, kind === 'video' || !view ? [item.id] : () => this.neighbours(view, item)) }
   }
 
   /** How far in, watched, and on the Watchlist: Plex's word for a film it knows, this device's own otherwise. */
-  private playedRow(library: string, kind: 'image' | 'video' | 'audio', item: string, entry: RecentEntry | undefined): Partial<SurfaceRow> {
-    if (kind !== 'video') return { progress: progressFraction(entry), resume: kind === 'audio' && resumePoint(entry) > 0 }
+  private playedRow(library: string, kind: 'image' | 'video', item: string, entry: RecentEntry | undefined): Partial<SurfaceRow> {
+    if (kind !== 'video') return { progress: progressFraction(entry) }
     const mark = this.plex.mark(library, item)
     return { ...progressOf(entry, mark), listed: this.plex.bookmark(mark) }
   }
@@ -886,7 +917,6 @@ export class MediaBrowser {
   /** Open a comic where it was left: its pages stand in front of the reader. */
   private async openComic(library: string, issue: Issue, later: Issue[], page?: number) {
     if (!this.maturity.allows(library)) return
-    this.resetShuffle()
     const play = ++this.playEpoch
     if (!this.panel.canBrowse() && !this.panel.privateNow()) { this.say('Leave the shared room session first, then choose again.'); return }
     const { title } = comicTitle(issue.name, this.comics.get(issue.id))
@@ -934,7 +964,21 @@ export class MediaBrowser {
   }
   comicActivate(action: ComicAction) { if (action === 'close') this.stopPlaying(); else this.transport(action) }
 
-  /** The rest of a slideshow or album, in tile order, from the folder on screen. */
+  /** The tracks around this one in the folder on screen, and its place among them. */
+  private async album(view: LibraryView, item: Item): Promise<{ tracks: Track[]; at: number }> {
+    const { library } = view, tracks: Track[] = []
+    for (let at = 0; at < Math.min(view.feed.total, 500); at++) { const tile = view.feed.at(at); if (tile?.type === 'item' && tile.item.kind === 'audio') tracks.push(trackOf(library.id, tile.item.id, tile.item.name, tile.item.metadata)) }
+    const placed = (rows: Track[]) => ({ tracks: rows, at: rows.findIndex(row => row.id === item.id) })
+    if (view.query || view.feed.loaded >= view.feed.total) return placed(tracks)
+    try {
+      const folder = view.trail.at(-1)?.id
+      const data = await this.get('/media/libraries/' + library.id + '/items/' + item.id + '/neighbours?show=' + SHOW + (folder ? '&folderId=' + folder : ''), AbortSignal.timeout(3000))
+      const all = placed((Array.isArray(data.tracks) ? data.tracks : []).flatMap((row: unknown) => readTrack(library.id, row) ?? []))
+      return all.at >= 0 ? all : placed(tracks)
+    } catch { return placed(tracks) }
+  }
+
+  /** The rest of a slideshow, in tile order, from the folder on screen. */
   private async neighbours(view: LibraryView, item: Item): Promise<string[]> {
     const loaded: string[] = []
     for (let at = 0; at < Math.min(view.feed.total, 2000); at++) { const tile = view.feed.at(at); if (tile?.type === 'item' && tile.item.kind === item.kind) loaded.push(tile.item.id) }
@@ -975,6 +1019,7 @@ export class MediaBrowser {
       return state === 'indexing' ? 'Reading your Plex libraries. The first time takes a few minutes.' : state === 'changed' ? 'This shelf changed while loading. Choose it again.' : state === 'failed' ? (view.shelf === 'watchlist' ? 'Your Watchlist did not answer. Try again in a moment.' : 'Plex is not answering right now.')
         : state === 'ready' && !total ? (view.shelf === 'watchlist' ? 'Your Watchlist is empty. Tap the bookmark on a film or show to add it.' : 'Nothing here yet.') : undefined
     }
+    if (view.at === 'music') return view.shelf === 'favorites' && (this.favoriteState === 'loading' || this.favoriteState === 'idle') ? 'Loading favorites…' : this.shelves.empty(view)
     if (view.at !== 'library') return this.libraries.length ? undefined : 'No movie, television, music or photo libraries are shared with you yet.'
     const { state, total } = view.feed
     return state === 'indexing' ? 'This library is still being indexed. A big one takes a while the first time; try again in a few minutes.'
@@ -994,6 +1039,12 @@ export class MediaBrowser {
     if (view.at === 'plex') return this.plex.trouble ? 'Plex is not answering right now; this is what it last said' : 'From your own Plex'
     if (view.at === 'plex-shelf') return view.feed.state === 'ready' ? view.feed.total.toLocaleString('en-US') + (view.feed.total === 1 ? ' title' : view.group || view.shelf === 'continue' || view.shelf === 'watchlist' ? ' titles' : ' ' + view.shelf) : 'Loading ' + (view.group?.name ?? PLEX_SHELVES[view.shelf]) + '…'
     if (view.at === 'category') return this.tiles().total + ' libraries'
+    if (view.at === 'music') {
+      if (view.shelf === 'home') return view.label
+      if (view.feed && view.feed.state !== 'ready') return 'Loading ' + (view.open?.name ?? SHELF_NAMES[view.shelf]) + '…'
+      const total = this.tiles().total, one = view.open || view.shelf === 'queue' || view.shelf === 'favorites' ? 'track' : view.shelf === 'playlists' ? 'playlist' : view.shelf
+      return total.toLocaleString('en-US') + ' ' + one + (total === 1 ? '' : 's')
+    }
     if (view.feed.state !== 'ready') return 'Loading ' + (view.trail.at(-1)?.name ?? view.library.label) + '…'
     const { total } = view.feed
     return total.toLocaleString('en-US') + (view.query ? (total === 1 ? ' match' : ' matches') : total === 1 ? ' item' : ' items') + (view.library.kinds.includes('image') && view.feed.at(0)?.type === 'item' && !view.query && shapeOf(view.library) === 'square' && view.library.category !== 'models' ? ' · choose a photo to start a slideshow' : '')
@@ -1008,10 +1059,14 @@ export class MediaBrowser {
     if (view.at === 'favorites' && view.kind) return () => this.openFavorites()
     if (view.at === 'reading' && view.off) return () => this.openReading()
     if (view.at === 'plex-shelf') return () => view.group ? this.openPlexShelf(view.shelf) : this.openPlex()
+    const music = (library: string, shelf?: MusicView['shelf']) => () => { const found = this.libraries.find(row => row.id === library); if (found) this.shelves.open(found.id, found.label, shelf); else home() }
+    if (view.at === 'music' && view.shelf !== 'home') return music(view.library, view.open ? view.shelf : 'home')
+    if (view.at === 'music') { const shelf = this.categories.find(row => row.libraries.some(library => library.id === view.library)); return shelf && shelf.libraries.length > 1 ? () => this.openCategory(shelf.id) : home }
     if (view.at !== 'library') return home
-    if (view.query) return () => this.openLibrary(view.library)
+    if (view.query && !isMusic(view.library)) return () => this.openLibrary(view.library)
     if (view.trail.length > 2) return () => this.openLibrary(view.library, view.trail.at(-2), view.trail.slice(0, -2))
-    if (view.trail.length === 2) return () => this.openLibrary(view.library)
+    if (view.trail.length === 2 && !view.query) return () => this.openLibrary(view.library)
+    if (isMusic(view.library)) return music(view.library.id)
     const shelf = this.categories.find(row => row.id === view.library.category)
     return shelf && shelf.libraries.length > 1 ? () => this.openCategory(shelf.id) : home
   }
@@ -1081,6 +1136,7 @@ export class MediaBrowser {
     if (view.at === 'plex-shelf') return { title: view.group?.name ?? PLEX_SHELVES[view.shelf], path: 'Plex' + (view.group ? ' / ' + PLEX_SHELVES[view.shelf] : '') }
     if (view.at === 'favorites') return { title: 'Favorites', path: view.kind ? FAVORITE_TYPES[view.kind] : 'All favorites' }
     if (view.at === 'category') return { title: this.categories.find(row => row.id === view.id)?.label ?? '', path: '' }
+    if (view.at === 'music') return view.shelf === 'home' ? { title: view.label, path: '' } : { title: view.open?.name ?? SHELF_NAMES[view.shelf], path: view.label + (view.open ? ' / ' + SHELF_NAMES[view.shelf] : '') }
     return { title: view.library.label, path: view.query ? '“' + view.query + '”' : view.trail.slice(1).map(crumb => crumb.name).join(' / ') }
   }
 
@@ -1113,7 +1169,7 @@ export class MediaBrowser {
       { id: 'recent', label: 'Recent', open: () => { this.epoch++; this.search.value = ''; this.show({ at: 'recent' }); void this.refreshPlaces() } },
       ...this.categories.map(shelf => ({ id: shelf.id as string, label: shelf.label, open: () => this.openCategory(shelf.id) }))]
   }
-  private stopNow() { const view = this.view; return !view ? '' : view.at === 'library' ? view.library.category : view.at === 'category' ? view.id : view.at === 'plex-shelf' ? 'plex' : view.at }
+  private stopNow() { const view = this.view; return !view ? '' : view.at === 'music' ? this.libraries.find(row => row.id === view.library)?.category ?? '' : view.at === 'library' ? view.library.category : view.at === 'category' ? view.id : view.at === 'plex-shelf' ? 'plex' : view.at }
 
   wallActivate(action: LibraryTabletAction) {
     if (this.launcher.disabled) return
@@ -1125,35 +1181,39 @@ export class MediaBrowser {
     else if (action === 'lib-previous') this.transport('previous')
     else if (action === 'lib-toggle') this.transport('toggle')
     else if (action === 'lib-next') this.transport('next')
+    else if (action === 'lib-shuffle') this.player.set({ shuffle: !this.player.settings.shuffle })
+    else if (action === 'lib-repeat') this.player.cycleRepeat()
+    else if (action === 'lib-quieter' || action === 'lib-louder') this.player.set({ volume: Math.round(10 * Math.max(0, Math.min(1, this.player.settings.volume + (action === 'lib-louder' ? .1 : -.1)))) / 10, muted: false })
+    else if (action === 'lib-favorite') { const { track } = this.player.view(); if (track) this.heart(track)?.toggle() }
+    else if (action === 'lib-queue') this.openQueue()
   }
 
   /** The in-room jukebox: what music is playing and its transport. */
   jukeboxSnapshot() {
     const available = !this.launcher.disabled
     if (available && !this.catalog.length && !this.view && !this.tabletTried) { this.tabletTried = true; void this.loadLibraries() }
-    const now = this.panel.privateNow()
-    // A book is read to the listener, not played by the jukebox.
-    const playing = now?.kind === 'audio' && !this.book.current
-    return { available, music: this.libraries.some(row => row.kinds.includes('audio')), playing, running: playing && now.running,
-      shuffle: this.canShuffle(),
-      title: playing ? this.nowTitle.textContent ?? '' : '', detail: playing ? this.nowDetail.textContent ?? '' : '' }
+    // What the listener hears, wherever they chose it: the jukebox is one way of working their player.
+    const now = this.player.view(), { track } = now
+    return { available, music: this.libraries.some(row => row.kinds.includes('audio')), playing: !!track, running: now.running,
+      shuffle: this.canShuffle(), title: track?.title ?? '', detail: track ? this.musicDetail() : '' }
   }
 
   jukeboxActivate(action: JukeboxAction) {
     if (this.launcher.disabled) return
     if (action === 'shuffle') { void this.shufflePlay(); return }
-    const playing = this.panel.privateNow()?.kind === 'audio' && !this.book.current
-    if (action === 'browse' || (action === 'toggle' && !playing)) {
-      const music = this.libraries.find(row => row.kinds.includes('audio') && !row.kinds.includes('video')) ?? this.libraries.find(row => row.kinds.includes('audio'))
-      if (music) this.openLibrary(music)
-    } else if (!playing) return
-    else if (action === 'stop') this.stopPlaying()
-    else this.transport(action)
+    const { track } = this.player.view()
+    if (action === 'browse' || (action === 'toggle' && !track)) {
+      const music = this.libraries.find(row => row.id === GENERAL_MUSIC && isMusic(row)) ?? this.libraries.find(isMusic) ?? this.libraries.find(row => row.kinds.includes('audio'))
+      if (music) this.enterLibrary(music)
+    } else if (action === 'stop') this.player.stop()
+    else if (action === 'toggle') this.player.toggle()
+    else if (track) void (action === 'next' ? this.player.next() : this.player.previous())
+    this.renderNow()
   }
 
   /** Controller shortcuts for whatever is playing privately (X: play/pause, twice for next). */
   quickAction(action: 'toggle' | 'next') {
-    if (!this.panel.privateNow()) return false
+    if (!this.panel.privateNow() && !this.player.view().track) return false
     this.transport(action)
     return true
   }
@@ -1189,11 +1249,18 @@ export class MediaBrowser {
     }
     if (view?.at === 'chapters') steps.push({ name: this.heading().title, open: this.up() }, { name: 'Chapters' })
     if (view?.at === 'category') steps.push({ name: this.heading().title })
+    if (view?.at === 'music') {
+      const shelf = this.categories.find(row => row.libraries.some(library => library.id === view.library))
+      if (shelf && shelf.libraries.length > 1) steps.push({ name: shelf.label, open: () => this.openCategory(shelf.id) })
+      steps.push({ name: view.label, open: view.shelf === 'home' ? undefined : () => this.shelves.open(view.library, view.label) })
+      if (view.shelf !== 'home') steps.push({ name: SHELF_NAMES[view.shelf], open: view.open ? () => this.shelves.open(view.library, view.label, view.shelf) : undefined })
+      if (view.open) steps.push({ name: view.open.name })
+    }
     if (view?.at === 'library') {
       const shelf = this.categories.find(row => row.id === view.library.category)
       if (shelf && shelf.libraries.length > 1) steps.push({ name: shelf.label, open: () => this.openCategory(shelf.id) })
       view.trail.forEach((crumb, index) => steps.push({ name: crumb.name,
-        open: index === view.trail.length - 1 && !view.query ? undefined : () => this.openLibrary(view.library, index ? crumb : undefined, view.trail.slice(0, index)) }))
+        open: !index && isMusic(view.library) ? () => this.enterLibrary(view.library) : index === view.trail.length - 1 && !view.query ? undefined : () => this.openLibrary(view.library, index ? crumb : undefined, view.trail.slice(0, index)) }))
       if (view.query) steps.push({ name: '“' + view.query + '”' })
     }
     const drawn = JSON.stringify([view?.at, steps.map(step => [step.name, !!step.open])])
@@ -1234,77 +1301,119 @@ export class MediaBrowser {
     return this.libraries.find(row => row.id === id && row.kinds.includes('audio'))
   }
 
-  private resetShuffle() { this.shuffledTrack = undefined; this.shuffleHistory = [] }
-
   private toggleShuffleSource() {
     if (!this.hasMatureShuffle() || this.shuffling) return
     this.matureShuffle = !this.matureShuffle
-    this.shuffleHistory = []
     this.renderNow()
   }
 
-  private toggleShuffleContinue() { this.continuousShuffle = !this.continuousShuffle; this.renderNow() }
+  private toggleShuffleContinue() { this.player.keepGoing = !this.player.keepGoing; this.renderNow() }
 
-  private matchesShuffle(now: ReturnType<SharedMediaPanel['privateNow']>) {
-    return now?.kind === 'audio' && now.library === this.shuffledTrack?.library && now.item === this.shuffledTrack.item
-  }
+  private canShuffle() { return !this.shuffling && !!this.audioLibrary() }
 
-  private canShuffle() { return !this.shuffling && this.panel.canBrowse() && !!this.audioLibrary() }
-
+  /** One track after another from the whole library, for as long as it is left on. */
   private async shufflePlay() {
     const library = this.audioLibrary()
     if (!library || !this.canShuffle()) return
-    const now = this.panel.privateNow()
-    const exclude = now?.kind === 'audio' && now.library === library.id ? now.item : undefined
     const epoch = ++this.playEpoch
+    let last = this.player.view().track?.id
     this.shuffling = true
     this.renderNow()
     try {
-      const path = '/media/libraries/' + library.id + '/items?'
-      const params = new URLSearchParams({ kind: 'audio', limit: '1' })
-      const first = await this.get(path + params)
-      if (epoch !== this.playEpoch || !this.maturity.allows(library.id)) return
-      if (!Number.isSafeInteger(first.total) || first.total < 1 || !opaque.test(first.revision))
-        { this.say('No tracks to shuffle in this library.'); return }
-      params.set('revision', first.revision)
-      const at = async (offset: number) => {
-        if (!offset) return first.items?.[0]
-        params.set('offset', String(offset))
-        return (await this.get(path + params)).items?.[0]
-      }
-      const pick = Math.floor(Math.random() * first.total)
-      let raw = await at(pick)
-      if (raw?.id === exclude && first.total > 1) {
-        const alternate = Math.floor(Math.random() * (first.total - 1))
-        raw = await at(alternate < pick ? alternate : alternate + 1)
-      }
-      if (epoch !== this.playEpoch || !this.panel.canBrowse() || !this.maturity.allows(library.id)) return
-      if (raw?.id === exclude) { this.say('No other track in this library.'); return }
-      const accepted = raw?.kind === 'audio' ? this.accept({ type: 'item', item: raw }) : undefined
-      const chosen = accepted?.type === 'item' ? accepted.item : undefined
-      if (!chosen) { this.say('No tracks to shuffle in this library.'); return }
-      this.shuffleHistory = [...(this.matchesShuffle(now) && now?.library === library.id ? this.shuffleHistory : []),
-        ...(exclude ? [exclude] : [])].slice(-30)
-      this.shuffledTrack = { library: library.id, item: chosen.id }
-      await this.play(library.id, 'audio', chosen.id, chosen.name, [chosen.id], false, true)
+      const found = await this.player.tune({ name: 'Shuffle', pick: async () => {
+        const track = await this.randomTrack(library, last)
+        last = track?.id ?? last
+        return track
+      } })
+      if (epoch !== this.playEpoch) return
+      if (!found) { this.say('No tracks to shuffle in this library.'); return }
+      this.makeWay()
     } catch {
       if (epoch === this.playEpoch) this.say('Could not shuffle these tracks. Try again.')
     } finally { this.shuffling = false; this.renderNow() }
   }
 
+  /** Any track of a library but the one given, which only comes again when there is no other. */
+  private async randomTrack(library: Library, except?: string): Promise<Track | undefined> {
+    const path = '/media/libraries/' + library.id + '/items?', params = new URLSearchParams({ kind: 'audio', limit: '1' })
+    const first = await this.get(path + params)
+    if (!this.maturity.allows(library.id) || !Number.isSafeInteger(first.total) || first.total < 1 || !opaque.test(first.revision)) return undefined
+    params.set('revision', first.revision)
+    const at = async (offset: number) => {
+      if (offset) params.set('offset', String(offset))
+      const track = readTrack(library.id, offset ? (await this.get(path + params)).items?.[0] : first.items?.[0])
+      return this.maturity.allows(library.id) ? track : undefined
+    }
+    const pick = Math.floor(Math.random() * first.total), track = await at(pick)
+    if (track?.id !== except || first.total < 2) return track
+    const other = Math.floor(Math.random() * (first.total - 1))
+    return at(other < pick ? other : other + 1)
+  }
+
+  /** Music was chosen: a film or a book that is open is over. Photos and comics can go with it. */
+  private makeWay() {
+    if (this.book.current) this.book.close()
+    else if (this.panel.privateNow()?.kind === 'video') this.panel.closePrivate()
+    this.bookPage = false
+  }
+
+  /** Play a track, and what is around it after that. */
+  private async playMusic(track: Track, around?: () => Promise<{ tracks: Track[]; at: number }>) {
+    if (!this.maturity.allows(track.library)) return
+    const play = ++this.playEpoch, entry = this.recent.get(track.library, track.id)
+    this.say('Starting ' + track.title + '…')
+    this.pendingLibrary = track.library
+    const list = await around?.().catch(() => undefined)
+    if (play !== this.playEpoch || !this.maturity.allows(track.library)) return
+    this.pendingLibrary = undefined
+    this.makeWay()
+    this.recent.touch({ libraryId: track.library, itemId: track.id, kind: 'audio', name: track.title, song: { title: track.title, ...(track.artist && { artist: track.artist }), ...(track.album && { album: track.album }) }, ...(entry ? { seconds: Math.round(entry.seconds), duration: Math.round(entry.duration) } : {}) })
+    const known = !!list && list.at >= 0
+    await this.player.playAll(known ? list.tracks : [track], known ? list.at : 0, longTrack(entry).resume ? resumePoint(entry) : 0)
+    if (play !== this.playEpoch) return
+    this.say(this.player.message || (this.view ? this.emptyMessage() ?? this.summary() : ''))
+    this.renderNow()
+  }
+
+  /** The queue, on every surface that shows the library. */
+  openQueue() {
+    const library = this.libraries.find(row => row.id === this.player.view().track?.library) ?? this.audioLibrary() ?? this.libraries.find(isMusic)
+    if (library) this.shelves.open(library.id, library.label, 'queue')
+  }
+  /** The star of a track, for the Music panel and the tablet; favorites are asked for the first time they are needed. */
+  heart(track: Track) {
+    if (this.launcher.disabled) return undefined
+    if (!this.catalog.length && !this.view && !this.tabletTried) { this.tabletTried = true; void this.loadLibraries() }
+    return this.favoriteAction(track.library, track.id)
+  }
+  async trackCover(track: Track) {
+    // Just back in a room, the sign-in is a moment behind the music.
+    for (let tries = 0; tries < 10 && !this.panel.catalogAccess(); tries++) await new Promise(done => setTimeout(done, 1000))
+    return this.art.load(trackArt(track))
+  }
+  /** Time, artist, album and where in the queue, for the line under a title. */
+  private musicDetail() {
+    const now = this.player.view()
+    return [timeLabel(now.position) + ' / ' + timeLabel(now.duration || NaN), now.track && trackDetail(now.track), now.station ?? (now.count > 1 ? 'track ' + (now.index + 1) + ' of ' + now.count : '')].filter(Boolean).join(' · ')
+  }
+
   private stopPlaying() {
-    this.resetShuffle()
     this.playEpoch++
     if (this.panel.privateNow()?.comic) void this.reading.flush()
     this.bookPage = false
     if (this.book.current) this.book.close()
     else if (this.panel.privateNow()) this.panel.closePrivate()
+    else if (this.musicShown()) this.player.stop()
     else this.models?.close()
     this.renderNow()
   }
 
+  /** Whether the strip, the tablet and the wall are about the music: something it shows goes first, a model that only stands there does not. */
+  private musicShown() { const now = this.player.view(); return !this.book.current && !this.panel.privateNow() && !!now.track && (now.running || now.loading || !this.models?.shown) }
+
   seekFraction(fraction: number) {
     if (this.book.current) { void this.book.seekFraction(fraction).then(() => this.renderNow()); return }
+    if (this.musicShown()) { this.player.seekFraction(fraction); this.renderNow(); return }
     const state = this.transportState()
     if (state?.duration && Number.isFinite(fraction) && fraction >= 0 && fraction <= 1)
       this.panel.seekPrivate(fraction * state.duration)
@@ -1314,26 +1423,31 @@ export class MediaBrowser {
   private transportState(): TransportState | undefined {
     const now = this.panel.privateNow(), book = this.book.view()
     if (book) return { kind: 'audio', book: true, running: book.running, previous: true, next: true, toggle: true, position: book.position, duration: book.duration }
+    if (this.musicShown()) {
+      const music = this.player.view(), { settings } = this.player
+      return { kind: 'audio', running: music.running, previous: true, next: music.next, toggle: true, position: Math.floor(music.position), duration: music.duration,
+        music: { title: music.track!.title, detail: [trackDetail(music.track!), music.station].filter(Boolean).join(' · '), shuffle: settings.shuffle, repeat: settings.repeat, volume: settings.volume, muted: settings.muted, saved: this.heart(music.track!)?.saved, queued: music.count,
+          tile: { key: trackKey(music.track!), label: music.track!.title, detail: '', kind: 'audio', hue: posterHue(music.track!.album ?? music.track!.id), art: trackArt(music.track!), open: () => {} } } }
+    }
     if (!now) return
     const position = this.panel.privatePosition()
     const timed = now.kind !== 'image' && Number.isFinite(position.duration) && position.duration > 0
     if (now.comic) return { kind: 'image', comic: true, running: false, previous: now.index > 0, next: now.index < now.count - 1 || !!this.comic?.later.length, toggle: false, position: 0, duration: 0 }
     return { kind: now.kind, running: now.running,
-      previous: now.kind === 'image' ? now.count > 1 : now.kind === 'audio' ? (this.matchesShuffle(now) ? this.shuffleHistory.length > 0 || position.seconds > 3 : now.index > 0) : timed,
-      next: now.kind === 'image' ? now.count > 1 : now.kind === 'audio' ? (this.matchesShuffle(now) ? this.canShuffle() : now.index < now.count - 1) : timed,
+      previous: now.kind === 'image' ? now.count > 1 : timed,
+      next: now.kind === 'image' ? now.count > 1 : timed,
       toggle: now.kind !== 'image' || now.count > 1,
       position: timed && Number.isFinite(position.seconds) ? Math.floor(position.seconds) : 0,
       duration: timed ? position.duration : 0 }
   }
 
-  private async play(library: string, kind: 'image' | 'video' | 'audio', item: string, name: string, siblings: string[] | (() => Promise<string[]>), resume = true, shuffled = false) {
+  private async play(library: string, kind: 'image' | 'video', item: string, name: string, siblings: string[] | (() => Promise<string[]>), resume = true) {
     if (!this.maturity.allows(library)) return
-    if (!shuffled) this.resetShuffle()
     const play = ++this.playEpoch
     if (!this.panel.canBrowse() && !this.panel.privateNow()) { this.say('Leave the shared room session first, then choose again.'); return }
     if (this.panel.privateNow()) this.panel.closePrivate()
     const entry = this.recent.get(library, item)
-    this.say(kind === 'image' ? 'Opening photo…' : 'Starting ' + (kind === 'audio' ? audioTitle(name, this.music.get(item)) : displayTitle(name, 'video')).title + '…')
+    this.say(kind === 'image' ? 'Opening photo…' : 'Starting ' + displayTitle(name, 'video').title + '…')
     // A film goes on from wherever it was last watched, here or on any Plex screen.
     this.pendingLibrary = library
     const mark = kind === 'video' ? await this.plex.place(library, item) : undefined
@@ -1345,16 +1459,21 @@ export class MediaBrowser {
     const opened = await this.panel.openFromBrowser(library, kind, item, around, resume && kind !== 'image' ? resumePoint(place) : 0, name)
     if (play !== this.playEpoch) return
     this.pendingLibrary = undefined
-    if (!opened) { this.say(kind === 'audio' ? 'Could not play that track here, or your access changed.' : 'Could not open that one. It may need conversion or your access changed.'); return }
+    if (!opened) { this.say('Could not open that one. It may need conversion or your access changed.'); return }
     if (kind !== 'image') this.panel.activate('play')
     this.renderNow()
-    // Music keeps the browser open so you can keep choosing; pictures go to the screen.
-    if (kind !== 'audio') this.close()
+    this.close()
   }
 
   private transport(action: 'previous' | 'next' | 'toggle') {
     if (this.book.current) {
       void (action === 'toggle' ? this.book.toggle() : this.book.skip(action === 'next' ? SKIP : -SKIP)).then(() => this.renderNow())
+      this.renderNow()
+      return
+    }
+    if (this.musicShown()) {
+      if (action === 'toggle') this.player.toggle()
+      else void (action === 'next' ? this.player.next() : this.player.previous())
       this.renderNow()
       return
     }
@@ -1368,20 +1487,6 @@ export class MediaBrowser {
       else if (action === 'next' && next) void this.openComic(now.library, next, later, 0)
     }
     else if (now.kind === 'image') this.panel.activate(action === 'previous' ? 'slide-previous' : action === 'next' ? 'slide-next' : 'slide-auto')
-    else if (now.kind === 'audio' && action !== 'toggle') {
-      if (!this.matchesShuffle(now)) void this.panel.stepTrack(action === 'previous' ? -1 : 1)
-      else if (action === 'next') void this.shufflePlay()
-      else if (!this.shuffling && this.panel.canBrowse()) {
-        const previous = this.shuffleHistory.pop()
-        if (this.panel.privatePosition().seconds > 3 || !previous) {
-          if (previous) this.shuffleHistory.push(previous)
-          this.panel.seekPrivate(0)
-        } else {
-          this.shuffledTrack = { library: now.library, item: previous }
-          void this.play(now.library, 'audio', previous, this.names.get(previous) ?? '', [previous], false, true)
-        }
-      }
-    }
     else {
       const video = document.getElementById('shared-media-video') as HTMLVideoElement
       if (action === 'toggle') this.panel.activate(video.paused ? 'play' : 'pause')
@@ -1405,10 +1510,7 @@ export class MediaBrowser {
       this.catalogVersion = this.maturity.catalogVersion
       this.version++
       this.refreshReading(true)
-      if (!this.maturity.allows(MATURE_MUSIC)) {
-        this.matureShuffle = false
-        this.resetShuffle()
-      }
+      if (!this.maturity.allows(MATURE_MUSIC)) this.matureShuffle = false
       const pending = this.pendingLibrary
       const now = this.panel.privateNow()?.library
       if ((pending && !this.maturity.allows(pending)) || (now && !this.maturity.allows(now))) {
@@ -1420,7 +1522,7 @@ export class MediaBrowser {
       this.forgetPictures()
       this.resetFavorites()
       const view = this.view
-      if ((view?.at === 'library' && !this.maturity.allows(view.library.id)) || (view?.at === 'category' && !this.categories.some(row => row.id === view.id))) {
+      if ((view?.at === 'library' && !this.maturity.allows(view.library.id)) || (view?.at === 'music' && !this.maturity.allows(view.library)) || (view?.at === 'category' && !this.categories.some(row => row.id === view.id))) {
         this.epoch++
         this.search.value = ''
         this.show({ at: 'home' })
@@ -1453,17 +1555,19 @@ export class MediaBrowser {
     this.shuffleSource.textContent = this.matureShuffle ? 'Mature audio' : 'Music only'
     this.shuffleSource.setAttribute('aria-pressed', String(this.matureShuffle))
     this.shuffleContinue.hidden = !this.audioLibrary()
-    this.shuffleContinue.setAttribute('aria-pressed', String(this.continuousShuffle))
-    this.shuffleContinue.textContent = this.continuousShuffle ? 'Auto-next on' : 'Auto-next off'
+    this.shuffleContinue.setAttribute('aria-pressed', String(this.player.keepGoing))
+    this.shuffleContinue.textContent = this.player.keepGoing ? 'Auto-next on' : 'Auto-next off'
     this.scrub.hidden = !transport?.duration
     this.scrub.disabled = this.scrub.hidden
     if (transport?.duration && document.activeElement !== this.scrub)
       this.scrub.value = String(1000 * transport.position / transport.duration)
     this.scrub.setAttribute('aria-valuetext', transport?.duration ? timeLabel(transport.position) + ' of ' + timeLabel(transport.duration) : '')
-    this.now.hidden = !now && !model
-    this.stop.textContent = !now && model ? '← Back to Holodeck' : 'Stop'
-    this.stop.toggleAttribute('data-return', !now && !!model)
-    if (!now && model) {
+    const music = this.musicShown() ? this.player.view() : undefined
+    this.showNowArt(music?.track)
+    this.now.hidden = !now && !model && !music
+    this.stop.textContent = !now && !music && model ? '← Back to Holodeck' : 'Stop'
+    this.stop.toggleAttribute('data-return', !now && !music && !!model)
+    if (!now && !music && model) {
       const ext = modelExtension(model.source.name)
       this.nowTitle.textContent = (ext ? model.source.name.slice(0, -ext.length) : model.source.name).replace(/[._-]+/g, ' ').trim()
       this.nowDetail.textContent = '3D · ' + model.triangles.toLocaleString() + ' triangles · ' + (model.scale === 1 ? 'real size' : 'fitted to view')
@@ -1484,10 +1588,19 @@ export class MediaBrowser {
       return
     }
     this.nowDetail.title = ''
+    if (music) {
+      this.nowTitle.textContent = music.track!.title
+      this.nowDetail.textContent = this.musicDetail()
+      this.toggle.textContent = music.running ? 'Pause' : 'Play'
+      this.interval.hidden = this.captions.hidden = true
+      this.prev.textContent = '⏮ Prev'; this.next.textContent = 'Next ⏭'
+      this.prev.disabled = false; this.next.disabled = !music.next
+      return
+    }
     if (!now) return
     const name = this.names.get(now.item) ?? this.recent.get(now.library, now.item)?.name ?? ''
-    const title = name ? (now.kind === 'video' ? videoTitle(name, this.videos.get(now.item)) : now.kind === 'audio' ? audioTitle(name, this.music.get(now.item)) : displayTitle(name, now.kind))
-      : { title: now.kind === 'image' ? 'Photo' : now.kind === 'audio' ? 'Audio' : 'Video', detail: '' }
+    const title = name ? (now.kind === 'video' ? videoTitle(name, this.videos.get(now.item)) : displayTitle(name, 'image'))
+      : { title: now.kind === 'image' ? 'Photo' : 'Video', detail: '' }
     this.nowTitle.textContent = now.comic && this.comic ? this.comic.title : title.title
     const video = document.getElementById('shared-media-video') as HTMLVideoElement
     const controls = this.panel.snapshot()
@@ -1509,25 +1622,31 @@ export class MediaBrowser {
     } else {
       const position = this.panel.privatePosition()
       this.nowDetail.textContent = timeLabel(position.seconds) + ' / ' + timeLabel(position.duration) + (title.detail ? ' · ' + title.detail : '') +
-        (position.converted ? ' · converted' : '') +
-        (this.matchesShuffle(now) ? ' · Shuffle' : now.kind === 'audio' && now.count > 1 ? ' · track ' + (now.index + 1) + ' of ' + now.count : '')
+        (position.converted ? ' · converted' : '')
       this.toggle.textContent = video.paused ? 'Play' : 'Pause'
       this.interval.hidden = true
-      if (now.kind === 'audio') {
-        this.prev.textContent = '⏮ Prev'; this.next.textContent = 'Next ⏭'
-        this.prev.disabled = !transport?.previous; this.next.disabled = !transport?.next
-      } else {
-        this.prev.textContent = '⟲ 15s'; this.next.textContent = '15s ⟳'
-        this.prev.disabled = this.next.disabled = false
-      }
+      this.prev.textContent = '⟲ 15s'; this.next.textContent = '15s ⟳'
+      this.prev.disabled = this.next.disabled = false
     }
   }
 
+  private showNowArt(track: Track | undefined) {
+    const key = track ? trackKey(track) : ''
+    if (key === this.nowPicture) return
+    this.nowPicture = key
+    this.nowArt.hidden = true; this.nowArt.removeAttribute('src')
+    if (track) void this.trackCover(track).then(url => { if (url && this.nowPicture === key) { this.nowArt.src = url; this.nowArt.hidden = false } })
+  }
+
   private forgetPictures() {
+    this.nowPicture = ''
     this.art.clear(); this.pictures.clear(); this.covers.clear(); this.scenes.clear(); this.names.clear(); this.videos.clear(); this.comics.clear(); this.music.clear()
   }
 }
 
+/** Songs start over; a long mix or story shows how far it was heard. */
+function longTrack(entry: RecentEntry | undefined) { const long = !!entry && entry.duration > LONG_TRACK && resumePoint(entry) > 0; return { progress: long ? progressFraction(entry) : 0, resume: long } }
+const isMusic = (library: Library) => library.kinds.includes('audio') && library.category === 'music'
 const seriesName = (item: { name: string; comic?: ComicMetadata }) => item.comic?.series ?? readComicName(item.name).series
 const KIND_WORD = { comic: 'comic', image: 'photo', video: 'film', audio: 'track' } as const
 const isKind = (kind: unknown): kind is Kind => kind === 'book' || kind === 'image' || kind === 'video' || kind === 'audio' || kind === 'model' || kind === 'comic'

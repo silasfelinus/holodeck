@@ -1,43 +1,45 @@
+// The Music panel on the page: finding tracks, the queue, saved playlists and
+// the sound's settings. What plays, and what follows it, is the one music
+// player's (musicPlayer.ts); this only shows it and works it.
 import { MatureMedia } from './matureMedia'
-import { MediaPlayback } from './mediaPlayback'
 import { serviceOrigin } from './roomConnection'
-import { defaultMusicPreferences, preferenceKey, readMusicPreferences, saveMusicPreferences } from './musicPreferences'
+import { CROSSFADES, defaultMusicPreferences, preferenceKey, readMusicPreferences, saveMusicPreferences } from './musicPreferences'
 import type { MusicPreferences } from './musicPreferences'
+import type { MusicPlayer } from './musicPlayer'
+import { trackDetail } from './musicQueue'
+import type { Track } from './musicQueue'
+import { trackOf } from './mediaLibrary'
+import { timeLabel } from './mediaTransport'
 
-type Track = { id: string; library: string; name: string }
 type Library = { id: string; label: string; kinds: string[] }
 type TrackRef = { libraryId: string; itemId: string }
 type Playlist = { id: string; name: string; tracks: TrackRef[] }
-type PlaylistView = { revision: number; playlists: Playlist[]; labels: Map<string, string>; hasHiddenTracks: boolean }
+type PlaylistView = { revision: number; playlists: Playlist[]; labels: Map<string, Track>; hasHiddenTracks: boolean }
 const playlistId = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
-const trackKey = (ref: TrackRef) => ref.libraryId + ':' + ref.itemId
+const refKey = (ref: TrackRef) => ref.libraryId + ':' + ref.itemId
 const id = /^[0-9a-f]{64}$/
 const libraryId = /^[a-z][a-z0-9-]{0,63}$/
-const MAX_QUEUE = 200
-function musicLabel(filename: string, metadata: unknown): string {
-  if (!metadata || typeof metadata !== 'object') return filename
-  const row = metadata as Record<string, unknown>
-  const field = (key: string) => typeof row[key] === 'string' ? row[key].slice(0, 160).trim() : ''
-  return [field('title') || filename, field('artist'), field('album')].filter(Boolean).join(' · ')
+/** The room service keeps this many tracks in one saved playlist. */
+const MAX_SAVED = 200
+type Tags = { title?: string; artist?: string; album?: string }
+function tagsOf(metadata: unknown): Tags {
+  const row = metadata && typeof metadata === 'object' ? metadata as Record<string, unknown> : {}
+  const field = (key: string) => typeof row[key] === 'string' ? (row[key] as string).slice(0, 160).trim() || undefined : undefined
+  return { title: field('title'), artist: field('artist'), album: field('album') }
 }
+const labelOf = (track: Track) => [track.title, trackDetail(track)].filter(Boolean).join(' · ')
+/** What the library knows of a track beyond its name: its picture, and whether it is a favorite. */
+export type TrackExtras = { cover(track: Track): Promise<string | undefined>; heart(track: Track): { saved: boolean; busy: boolean; toggle: () => void } | undefined }
 function element<T extends HTMLElement>(name: string): T {
-  return document.getElementById('music-' + name) as T
+  return document.getElementById(name === 'panel' ? 'flat-music' : 'music-' + name) as T
 }
 
 export class MusicPanel {
   private credentials?: { origin: string; bearer: string }
   private available = false
-  private generation = 0
   private browseGeneration = 0
-  private pending = false
-  private playback?: MediaPlayback
-  private fallbackOffered = false
-  private compatibleRetry = false
-  private renewal?: number
   private tracks: Track[] = []
   private folderBusy = false
-  private queue: Track[] = []
-  private cursor = -1
   private revision?: string
   private offset = 0
   private nextOffset: number | null = null
@@ -47,6 +49,7 @@ export class MusicPanel {
   private folderTrail: { id: string; name: string }[] = []
   private folderGeneration = 0
   private preferencesKey?: string
+  private kept = ''
   private preferenceRevision?: number
   private preferenceEpoch = 0
   private preferenceBusy = false
@@ -69,7 +72,6 @@ export class MusicPanel {
   private folderUp = element<HTMLButtonElement>('folder-up')
   private folderMore = element<HTMLButtonElement>('folder-more')
   private folderLabel = element('folder-label')
-  private audio = element<HTMLAudioElement>('audio')
   private libraries = element<HTMLSelectElement>('library')
   private folders = element<HTMLSelectElement>('folder')
   private grouping = element<HTMLSelectElement>('grouping')
@@ -84,6 +86,18 @@ export class MusicPanel {
   private list = element<HTMLUListElement>('queue')
   private status = element('status')
   private title = element('title')
+  private detail = element('detail')
+  private art = element<HTMLImageElement>('art')
+  private seek = element<HTMLInputElement>('seek')
+  private time = element('time')
+  private volume = element<HTMLInputElement>('volume')
+  private mute = element<HTMLButtonElement>('mute')
+  private heart = element<HTMLButtonElement>('heart')
+  private crossfade = element<HTMLSelectElement>('crossfade')
+  private even = element<HTMLInputElement>('even')
+  private drawnQueue = ''
+  private drawnTrack = ''
+  private lastSaid = ''
   private previous = element<HTMLButtonElement>('previous')
   private next = element<HTMLButtonElement>('next')
   private play = element<HTMLButtonElement>('play')
@@ -92,14 +106,9 @@ export class MusicPanel {
   private shuffle = element<HTMLInputElement>('shuffle')
   private repeat = element<HTMLSelectElement>('repeat')
 
-  /** The track open here, with the grant that plays it, for the hero stage to play along to. */
-  get openTrack(): { id: string; title: string; url: string } | null {
-    const track = this.queue[this.cursor]
-    return track && this.playback && this.audio.src ? { id: track.library + ':' + track.id, title: track.name, url: this.audio.src } : null
-  }
-  pausePlayback() { this.audio.pause() }
+  extras?: TrackExtras
 
-  constructor(private maturity: MatureMedia) {
+  constructor(private maturity: MatureMedia, private player: MusicPlayer) {
     let wasEnabled = false, catalogVersion = -1
     maturity.subscribe(() => {
       const toggleChanged = wasEnabled !== maturity.enabled
@@ -109,13 +118,6 @@ export class MusicPanel {
       if (!maturity.allows(this.libraries.value)) {
         this.libraries.replaceChildren(new Option('Library', ''))
         this.resetFolders()
-      }
-      if (this.queue.some(track => !maturity.allows(track.library))) {
-        const playing = this.queue[this.cursor]
-        if (playing && !maturity.allows(playing.library)) this.stop()
-        this.queue = this.queue.filter(track => maturity.allows(track.library))
-        this.cursor = playing ? this.queue.indexOf(playing) : -1
-        this.visited.clear(); this.renderQueue()
       }
       if (this.playlistView) this.showPlaylists(this.playlistView, this.playlistSelect.value)
       if (toggleChanged) void this.loadLibraries(true)
@@ -128,9 +130,6 @@ export class MusicPanel {
     this.playlistLoad.addEventListener('click', () => { void this.refreshPlaylists(true) })
     this.playlistSave.addEventListener('click', () => { void this.savePlaylist(false) })
     this.playlistReplace.addEventListener('click', () => { void this.savePlaylist(true) })
-    this.audio.crossOrigin = 'use-credentials'
-    this.audio.preload = 'none'
-    this.audio.volume = 0.5
     this.libraries.addEventListener('change', () => { this.resetFolders(); void this.loadFolders(false) })
     this.folders.addEventListener('change', () => { this.controls(); void this.browse(false) })
     this.grouping.addEventListener('change', () => { this.resetFolders(); void this.loadFolders(false) })
@@ -147,60 +146,45 @@ export class MusicPanel {
       void this.loadFolders(false)
     })
     this.folderMore.addEventListener('click', () => { void this.loadFolders(true) })
-    this.audio.addEventListener('volumechange', () => this.persistPreferences())
-    this.shuffle.addEventListener('change', () => { this.visited.clear(); this.persistPreferences() })
-    this.repeat.addEventListener('change', () => this.persistPreferences())
+    this.crossfade.replaceChildren(...CROSSFADES.map(seconds => new Option(seconds ? seconds + ' s' : 'Off', String(seconds))))
+    this.volume.addEventListener('input', () => player.set({ volume: this.volume.valueAsNumber, muted: false }))
+    this.mute.addEventListener('click', () => player.set({ muted: !player.settings.muted }))
+    this.shuffle.addEventListener('change', () => player.set({ shuffle: this.shuffle.checked }))
+    this.repeat.addEventListener('change', () => player.set({ repeat: this.repeat.value as MusicPreferences['repeat'] }))
+    this.crossfade.addEventListener('change', () => player.set({ crossfade: Number(this.crossfade.value) }))
+    this.even.addEventListener('change', () => player.set({ even: this.even.checked }))
+    this.seek.addEventListener('change', () => player.seekFraction(this.seek.valueAsNumber / 1000))
+    this.heart.addEventListener('click', () => { const { track } = player.view(); if (track) this.extras?.heart(track)?.toggle() })
     this.search.addEventListener('click', () => { void this.browse(false) })
     this.query.addEventListener('keydown', event => {
       if (event.key === 'Enter') { event.preventDefault(); void this.browse(false) }
     })
     this.more.addEventListener('click', () => { void this.browse(true) })
-    this.previous.addEventListener('click', () => {
-      if (this.audio.currentTime > 3) this.audio.currentTime = 0
-      else if (this.cursor > 0) void this.start(this.cursor - 1)
-    })
-    this.next.addEventListener('click', () => { void this.advance(false) })
-    this.play.addEventListener('click', () => {
-      if (this.playback) {
-        if (this.audio.paused) void this.audio.play().catch(() => this.message('Press Play in the audio controls'))
-        else this.audio.pause()
-      } else if (this.queue.length) void this.start(Math.max(0, this.cursor), this.compatibleRetry)
-    })
-    this.clear.addEventListener('click', () => {
-      this.queue = []; this.cursor = -1; this.visited.clear(); this.stop(); this.renderQueue()
-    })
-    this.audio.addEventListener('ended', () => { if (this.playback) void this.advance(true) })
-    this.audio.addEventListener('error', () => {
-      if (this.playback) {
-        const offer = this.fallbackOffered && (this.audio.error?.code === 3 || this.audio.error?.code === 4)
-        this.stop()
-        this.compatibleRetry = offer
-        this.message(offer ? 'Codec rejected. Press Try compatible audio to convert locally.' : 'Track unavailable or unsupported by this browser')
-        this.controls()
-      }
-    })
-    for (const event of ['play', 'pause', 'ended']) this.audio.addEventListener(event, () => this.controls())
+    this.previous.addEventListener('click', () => { void player.previous() })
+    this.next.addEventListener('click', () => { void player.next() })
+    this.play.addEventListener('click', () => player.toggle())
+    this.clear.addEventListener('click', () => player.clearQueue())
+    player.subscribe(() => { this.persistPreferences(); this.renderNow() })
+    window.setInterval(() => { if (element<HTMLDetailsElement>('panel').open) this.renderNow() }, 500)
+    this.renderNow()
     this.controls()
   }
 
   private message(value: string) { this.status.textContent = value }
 
-  private currentPreferences(): MusicPreferences {
-    return { volume: this.audio.volume, muted: this.audio.muted, shuffle: this.shuffle.checked,
-      repeat: this.repeat.value as MusicPreferences['repeat'] }
-  }
+  private currentPreferences(): MusicPreferences { return { ...this.player.settings } }
 
   private persistPreferences() {
-    if (!this.preferencesKey || !this.available) return
-    try { saveMusicPreferences(localStorage, this.preferencesKey, {
-      volume: this.audio.volume, muted: this.audio.muted, shuffle: this.shuffle.checked,
-      repeat: this.repeat.value as MusicPreferences['repeat'],
-    }) } catch { /* No persistent browser storage. */ }
+    if (!this.preferencesKey) return
+    const now = JSON.stringify(this.player.settings)
+    if (now === this.kept) return
+    this.kept = now
+    try { saveMusicPreferences(localStorage, this.preferencesKey, this.player.settings) } catch { /* No persistent browser storage. */ }
   }
 
   // Explicit save avoids background writes from programmatic volume changes,
   // and a fresh read on connect preserves unsaved local settings.
-  private async syncPreferences(save: boolean) {
+  private async syncPreferences(save: boolean, adopt = true) {
     const credentials = this.credentials
     const actor = this.actorId
     if (!credentials || !actor || !this.available || this.preferenceBusy ||
@@ -229,14 +213,17 @@ export class MusicPanel {
           !value || typeof value.volume !== 'number' || !Number.isFinite(value.volume) || value.volume < 0 || value.volume > 1 ||
           typeof value.muted !== 'boolean' || typeof value.shuffle !== 'boolean' ||
           !['off', 'track', 'queue'].includes(value.repeat)) throw Error('Invalid preferences')
+      const settings: MusicPreferences = { volume: value.volume, muted: value.muted, shuffle: value.shuffle, repeat: value.repeat,
+        crossfade: CROSSFADES.includes(value.crossfade) ? value.crossfade : defaultMusicPreferences.crossfade, even: value.even !== false }
       this.preferenceRevision = data.revision
       if (save) this.preferenceStatus.textContent = 'Account settings saved'
       else if (data.revision === 0) this.preferenceStatus.textContent = 'No account settings yet. Save your current settings.'
+      // Back after a lost connection or in another room: the sound stays as it is.
+      else if (!adopt) this.preferenceStatus.textContent = 'Account settings available'
       else if (JSON.stringify(before) !== JSON.stringify(this.currentPreferences()))
         this.preferenceStatus.textContent = 'Local settings changed during load; load again to apply account settings.'
       else {
-        this.applyPreferences(value)
-        this.persistPreferences()
+        this.player.set(settings)
         this.preferenceStatus.textContent = 'Account settings loaded'
       }
     } catch {
@@ -249,12 +236,6 @@ export class MusicPanel {
     }
   }
 
-  private applyPreferences(value: MusicPreferences) {
-    this.audio.volume = value.volume; this.audio.muted = value.muted
-    if (this.shuffle.checked !== value.shuffle) this.visited.clear()
-    this.shuffle.checked = value.shuffle; this.repeat.value = value.repeat
-  }
-
   private resetFolders() {
     this.folderGeneration++
     this.folderBusy = false
@@ -265,58 +246,48 @@ export class MusicPanel {
   }
 
   connect(endpoint: string, bearer: string) {
-    this.disconnect()
+    this.setAvailable(false)
     const origin = serviceOrigin(endpoint)
     if (!origin.startsWith('https:')) return
     this.credentials = { origin, bearer }
+    this.player.connect(origin, bearer)
   }
 
+  /** The lists come and go with the room's connection. The music does not: that is the player's own business. */
   setAvailable(value: boolean) {
     if (this.available === value) return
     this.available = value
     if (!value) {
-      this.stop()
       this.browseGeneration++
-      this.tracks = []; this.queue = []; this.cursor = -1; this.visited.clear()
+      this.tracks = []
       this.preferenceEpoch++; this.preferenceBusy = false; this.preferenceRevision = undefined
       this.preferenceStatus.textContent = 'Settings are local until connected'
-      this.preferencesKey = undefined
       this.actorId = undefined
       this.playlistGeneration++
       this.playlistBusy = false; this.playlistView = undefined
       this.playlistSelect.replaceChildren(new Option('Saved playlists', ''))
       this.playlistName.value = ''; this.playlistStatus.textContent = 'Private playlists'
-      this.applyPreferences(defaultMusicPreferences)
       this.libraries.replaceChildren(new Option('Library', ''))
       this.grouping.value = 'folder'
       this.resetFolders()
       this.query.value = ''
       this.nextOffset = null
-      this.renderResults(); this.renderQueue()
+      this.renderResults()
       this.message('Join a private room to browse music')
     } else if (this.credentials) void this.loadLibraries()
-    this.controls()
+    this.renderNow()
   }
 
+  /** Out of the room, with no other to go to yet. */
   disconnect() {
     this.setAvailable(false)
-    this.stop()
     this.credentials = undefined
   }
-
-  private stop() {
-    this.generation++
-    this.pending = false
-    window.clearTimeout(this.renewal)
-    const playback = this.playback
-    this.playback = undefined
-    this.fallbackOffered = false; this.compatibleRetry = false
-    this.audio.pause()
-    this.audio.removeAttribute('src')
-    this.audio.load()
-    if (playback) void playback.close().catch(() => {})
-    this.title.textContent = 'Nothing playing'
-    this.controls()
+  /** Signed out: the next person starts with their own settings. */
+  forget() {
+    this.disconnect()
+    this.preferencesKey = undefined; this.kept = ''
+    this.player.set({ ...defaultMusicPreferences })
   }
 
   private async get(path: string) {
@@ -343,10 +314,12 @@ export class MusicPanel {
       let settings = { ...defaultMusicPreferences }
       try { settings = readMusicPreferences(localStorage, key) } catch { /* No persistent browser storage. */ }
       if (!visibilityOnly) {
-        this.applyPreferences(settings)
+        const back = this.preferencesKey === key
         this.preferencesKey = key
+        if (!back) { this.kept = JSON.stringify(settings); this.player.set(settings) }
         this.actorId = data.actorId
-        void this.syncPreferences(false)
+        this.player.welcome(data.actorId)
+        void this.syncPreferences(false, !back)
         void this.refreshPlaylists(false)
       }
       const rows: Library[] = Array.isArray(data.libraries) ? data.libraries.filter((row: Library) =>
@@ -374,10 +347,10 @@ export class MusicPanel {
     const validRef = (ref: any): ref is TrackRef =>
       !!ref && typeof ref.libraryId === 'string' && libraryId.test(ref.libraryId) &&
       typeof ref.itemId === 'string' && id.test(ref.itemId)
-    const labels = new Map<string, string>()
+    const labels = new Map<string, Track>()
     for (const row of data.labels) {
       if (!validRef(row) || typeof (row as any).name !== 'string') throw Error('Invalid track label')
-      labels.set(trackKey(row), musicLabel((row as any).name, (row as any).metadata))
+      labels.set(refKey(row), trackOf(row.libraryId, row.itemId, (row as any).name, tagsOf((row as any).metadata)))
     }
     const playlists: Playlist[] = []
     const seen = new Set<string>()
@@ -385,8 +358,8 @@ export class MusicPanel {
     for (const row of data.playlists) {
       if (!row || typeof row.id !== 'string' || !playlistId.test(row.id) || seen.has(row.id) ||
           typeof row.name !== 'string' || !row.name.trim() || row.name.length > 80 ||
-          !Array.isArray(row.tracks) || row.tracks.length > MAX_QUEUE ||
-          !row.tracks.every((ref: unknown) => validRef(ref) && labels.has(trackKey(ref))))
+          !Array.isArray(row.tracks) || row.tracks.length > MAX_SAVED ||
+          !row.tracks.every((ref: unknown) => validRef(ref) && labels.has(refKey(ref))))
         throw Error('Invalid playlist')
       seen.add(row.id); count += row.tracks.length
       if (count > 400) throw Error('Invalid playlist size')
@@ -412,7 +385,7 @@ export class MusicPanel {
     if (!this.available || !this.actorId || this.playlistBusy) return
     const generation = ++this.playlistGeneration
     const selected = this.playlistSelect.value
-    const queue = [...this.queue]
+    const queue = [...this.player.queue.tracks]
     this.playlistBusy = true; this.controls()
     try {
       const view = this.parsePlaylists(await this.get('/media/playlists'))
@@ -421,15 +394,11 @@ export class MusicPanel {
       if (load) {
         const list = view.playlists.find(row => row.id === selected)
         if (!list || list.tracks.some(track => !this.maturity.allows(track.libraryId))) throw Error('Playlist unavailable')
-        if (queue.length !== this.queue.length || queue.some((track, i) => track !== this.queue[i])) {
+        if (queue.length !== this.player.queue.tracks.length || queue.some((track, i) => track !== this.player.queue.tracks[i])) {
           this.playlistStatus.textContent = 'Queue changed while loading; try again'
           return
         }
-        this.stop(); this.cursor = -1; this.visited.clear()
-        this.queue = list.tracks.map(ref => ({
-          library: ref.libraryId, id: ref.itemId, name: view.labels.get(trackKey(ref))!,
-        }))
-        this.renderQueue()
+        this.player.load(list.tracks.map(ref => view.labels.get(refKey(ref))!))
         this.playlistStatus.textContent = 'Loaded ' + list.name + ' · press Play to listen'
       }
     } catch {
@@ -446,13 +415,13 @@ export class MusicPanel {
   private async savePlaylist(replace: boolean) {
     const view = this.playlistView
     const credentials = this.credentials
-    if (!view || view.hasHiddenTracks || !credentials || !this.available || this.playlistBusy || !this.queue.length) return
+    if (!view || view.hasHiddenTracks || !credentials || !this.available || this.playlistBusy || !this.player.queue.tracks.length) return
     const selected = view.playlists.find(row => row.id === this.playlistSelect.value)
     const name = replace ? selected?.name : this.playlistName.value.trim()
     if (!name || name.length > 80 || (!replace && view.playlists.length >= 20)) return
     const list: Playlist = {
       id: replace && selected ? selected.id : crypto.randomUUID(),
-      name, tracks: this.queue.map(track => ({ libraryId: track.library, itemId: track.id })),
+      name, tracks: this.player.queue.tracks.slice(0, MAX_SAVED).map(track => ({ libraryId: track.library, itemId: track.id })),
     }
     const playlists = replace ? view.playlists.map(row => row.id === list.id ? list : row) : [...view.playlists, list]
     if (playlists.reduce((count, row) => count + row.tracks.length, 0) > 400) {
@@ -478,7 +447,7 @@ export class MusicPanel {
       if (generation !== this.playlistGeneration || !this.available) return
       this.showPlaylists(saved, list.id)
       this.playlistName.value = '';
-      this.playlistStatus.textContent = 'Saved ' + name
+      this.playlistStatus.textContent = 'Saved ' + name + (this.player.queue.tracks.length > MAX_SAVED ? ' · its first ' + MAX_SAVED + ' tracks' : '')
     } catch {
       if (generation === this.playlistGeneration) {
         this.playlistView = undefined
@@ -564,7 +533,7 @@ export class MusicPanel {
       if (this.tracks.length >= 500) this.tracks.splice(0, 50)
       for (const row of data.items) {
         if (row && id.test(row.id) && row.kind === 'audio' && typeof row.name === 'string')
-          this.tracks.push({ id: row.id, library, name: musicLabel(row.name, row.metadata) })
+          this.tracks.push(trackOf(library, row.id, row.name, tagsOf(row.metadata)))
       }
       this.nextOffset = Number.isSafeInteger(data.nextOffset) &&
         data.nextOffset > this.offset ? data.nextOffset : null
@@ -582,66 +551,87 @@ export class MusicPanel {
     this.renderResults()
   }
 
-  private add(track: Track) {
-    if (this.queue.length >= MAX_QUEUE) { this.message('Queue is full'); return -1 }
-    this.queue.push(track)
-    this.renderQueue()
-    return this.queue.length - 1
-  }
-
   private renderResults() {
     this.results.replaceChildren()
-    for (const track of this.tracks) {
-      const row = document.createElement('li')
-      const name = document.createElement('span')
-      name.textContent = track.name
+    this.tracks.forEach((track, index) => {
+      const row = document.createElement('li'), name = document.createElement('span')
+      name.textContent = labelOf(track)
       const button = (label: string, action: () => void) => {
         const result = document.createElement('button')
         result.type = 'button'; result.textContent = label
-        result.setAttribute('aria-label', label + ' ' + track.name)
+        result.setAttribute('aria-label', label + ' ' + track.title)
         result.addEventListener('click', action)
         return result
       }
-      row.append(name, button('Play', () => { const i = this.add(track); if (i >= 0) void this.start(i) }),
-        button('Queue', () => { this.add(track) }))
+      // What is listed around it follows, as on a record.
+      row.append(name, button('Play', () => { void this.player.playAll(this.tracks, index) }),
+        button('Next', () => { this.player.add(track, 'next') }), button('Queue', () => { this.player.add(track) }))
       this.results.append(row)
-    }
-    this.controls()
-  }
-
-  private renderQueue() {
-    this.list.replaceChildren()
-    this.queue.forEach((track, index) => {
-      const row = document.createElement('li')
-      const button = document.createElement('button')
-      button.type = 'button'; button.textContent = track.name
-      button.setAttribute('aria-current', String(index === this.cursor))
-      button.addEventListener('click', () => { void this.start(index) })
-      const remove = document.createElement('button')
-      remove.type = 'button'; remove.textContent = 'Remove'
-      remove.setAttribute('aria-label', 'Remove ' + track.name)
-      remove.addEventListener('click', () => {
-        if (index === this.cursor) { this.stop(); this.cursor = -1 }
-        else if (index < this.cursor) this.cursor--
-        this.queue.splice(index, 1); this.visited.clear(); this.renderQueue()
-      })
-      row.append(button, remove); this.list.append(row)
     })
     this.controls()
   }
 
+  private renderQueue() {
+    const { queue } = this.player
+    const drawn = queue.at + '|' + queue.tracks.map(track => track.id).join()
+    if (drawn === this.drawnQueue) return
+    this.drawnQueue = drawn
+    this.list.replaceChildren(...queue.tracks.map((track, index) => {
+      const row = document.createElement('li'), button = document.createElement('button')
+      button.type = 'button'; button.textContent = labelOf(track)
+      button.setAttribute('aria-current', String(index === queue.at))
+      button.addEventListener('click', () => { void this.player.goTo(index) })
+      const remove = document.createElement('button')
+      remove.type = 'button'; remove.textContent = 'Remove'
+      remove.setAttribute('aria-label', 'Remove ' + track.title)
+      remove.addEventListener('click', () => this.player.remove(index))
+      row.append(button, remove)
+      return row
+    }))
+  }
+
+  /** What is on, as the player has it. */
+  private renderNow() {
+    const { player } = this, view = player.view(), { settings } = player, { track } = view
+    this.renderQueue()
+    this.title.textContent = track?.title ?? 'Nothing playing'
+    this.detail.textContent = track ? [trackDetail(track), view.station].filter(Boolean).join(' · ') : ''
+    if (player.message !== this.lastSaid) { this.lastSaid = player.message; if (player.message) this.message(player.message) }
+    this.play.textContent = view.running ? 'Pause' : 'Play'
+    this.seek.disabled = !view.duration
+    if (document.activeElement !== this.seek || !view.duration) this.seek.value = String(view.duration ? 1000 * view.position / view.duration : 0)
+    this.time.textContent = track ? timeLabel(view.position) + (view.duration ? ' / ' + timeLabel(view.duration) : '') : ''
+    this.seek.setAttribute('aria-valuetext', this.time.textContent)
+    if (document.activeElement !== this.volume) this.volume.value = String(settings.volume)
+    this.mute.textContent = settings.muted ? 'Unmute' : 'Mute'
+    this.mute.setAttribute('aria-pressed', String(settings.muted))
+    this.shuffle.checked = settings.shuffle; this.repeat.value = settings.repeat
+    this.crossfade.value = String(settings.crossfade); this.even.checked = settings.even
+    const heart = track && this.extras?.heart(track)
+    this.heart.hidden = !heart; this.heart.disabled = !!heart?.busy
+    this.heart.textContent = heart?.saved ? '★' : '☆'
+    this.heart.setAttribute('aria-pressed', String(!!heart?.saved))
+    const key = track ? track.library + ':' + track.id : ''
+    if (key !== this.drawnTrack) {
+      this.drawnTrack = key
+      this.art.hidden = true; this.art.removeAttribute('src')
+      if (track) void this.extras?.cover(track).then(url => { if (url && this.drawnTrack === key) { this.art.src = url; this.art.hidden = false } })
+    }
+    this.controls()
+  }
+
   private controls() {
-    const ready = this.available && !!this.credentials
+    const ready = this.available && !!this.credentials, { tracks } = this.player.queue, view = this.player.view()
     this.libraries.disabled = this.folders.disabled = this.query.disabled = this.search.disabled = !ready || !this.libraries.value || this.folderBusy
     this.more.disabled = !ready || this.nextOffset === null
     this.grouping.disabled = !ready || !this.libraries.value || this.folderBusy
     this.folderOpen.disabled = !ready || this.folderBusy || !!this.groupBy || !this.folders.value
     this.folderUp.disabled = !ready || this.folderBusy || !!this.groupBy || this.folderTrail.length === 0
     this.folderMore.disabled = !ready || this.folderBusy || this.folderNext === null
-    this.previous.disabled = !ready || this.pending || this.cursor < 0
-    this.next.disabled = !ready || this.pending || this.cursor < 0
-    this.clear.disabled = !ready || !this.queue.length
-    this.play.disabled = !ready || this.pending || !this.queue.length
+    // Music goes on through a lost connection, so its own buttons do too.
+    this.previous.disabled = !view.track
+    this.next.disabled = !view.next
+    this.clear.disabled = this.play.disabled = !tracks.length
     this.preferenceLoad.disabled = !ready || !this.actorId || this.preferenceBusy
     this.preferenceSave.disabled = this.preferenceLoad.disabled || this.preferenceRevision === undefined
     const playlistReady = ready && !!this.actorId && !this.playlistBusy
@@ -650,73 +640,7 @@ export class MusicPanel {
     this.playlistSelect.disabled = !playlistReady || !this.playlistView?.playlists.length
     this.playlistLoad.disabled = this.playlistSelect.disabled || !this.playlistSelect.value
     this.playlistName.disabled = !editable
-    this.playlistSave.disabled = !editable || !this.queue.length || !this.playlistName.value.trim() || (this.playlistView?.playlists.length ?? 20) >= 20
-    this.playlistReplace.disabled = !editable || !this.queue.length || !this.playlistSelect.value
-    this.play.textContent = this.compatibleRetry ? 'Try compatible audio' : this.playback && !this.audio.paused ? 'Pause' : 'Play'
-  }
-
-  private async start(index: number, compatible = false) {
-    const track = this.queue[index]
-    const credentials = this.credentials
-    if (!track || !credentials || !this.available || !this.maturity.allows(track.library)) return
-    this.stop()
-    const generation = this.generation
-    this.pending = true; this.cursor = index; this.visited.add(index); this.renderQueue()
-    const playback = new MediaPlayback(credentials.origin, () => credentials.bearer)
-    try {
-      this.message(compatible ? 'Preparing compatible audio…' : 'Authorizing track…')
-      const grant = await playback.open(track.library, track.id, compatible)
-      if (generation !== this.generation || !this.available) { await playback.close().catch(() => {}); return }
-      if (!grant.mime.startsWith('audio/') || !this.audio.canPlayType(grant.mime)) {
-        await playback.close().catch(() => {})
-        this.compatibleRetry = !compatible && grant.fallbackAvailable
-        this.message(this.compatibleRetry ? 'Codec unsupported. Press Try compatible audio to convert locally.' : 'Audio codec unsupported by this browser')
-        return
-      }
-      this.playback = playback
-      this.fallbackOffered = !compatible && grant.fallbackAvailable
-      this.title.textContent = track.name
-      this.audio.src = grant.url
-      this.scheduleRenewal(generation, playback, grant.expiresAt)
-      this.message(compatible ? 'Compatible audio · only you can hear this' : 'Personal listening · only you can hear this')
-      await this.audio.play().catch(() => {
-        if (generation === this.generation) this.message('Track ready; press Play')
-      })
-    } catch {
-      if (generation === this.generation) this.message(compatible ? 'Compatible audio unavailable; try another track' : 'Track unavailable')
-    } finally {
-      if (generation === this.generation) { this.pending = false; this.controls() }
-    }
-  }
-
-  private scheduleRenewal(generation: number, playback: MediaPlayback, expiresAt: number) {
-    this.renewal = window.setTimeout(async () => {
-      if (generation !== this.generation) return
-      try {
-        const next = await playback.renew()
-        if (generation === this.generation) this.scheduleRenewal(generation, playback, next)
-      } catch {
-        if (generation === this.generation) { this.stop(); this.message('Playback access expired') }
-      }
-    }, Math.max(1000, expiresAt - Date.now() - 60_000))
-  }
-
-  private async advance(ended: boolean) {
-    if (ended && this.repeat.value === 'track' && this.playback) {
-      this.audio.currentTime = 0
-      await this.audio.play().catch(() => this.message('Press Play'))
-      return
-    }
-    let index = this.cursor + 1
-    if (this.shuffle.checked && this.queue.length > 1) {
-      let choices = this.queue.map((_, i) => i).filter(i => !this.visited.has(i))
-      if (!choices.length && this.repeat.value === 'queue') {
-        this.visited.clear(); this.visited.add(this.cursor)
-        choices = this.queue.map((_, i) => i).filter(i => i !== this.cursor)
-      }
-      index = choices.length ? choices[Math.floor(Math.random() * choices.length)]! : this.queue.length
-    } else if (index >= this.queue.length && this.repeat.value === 'queue') index = 0
-    if (index < this.queue.length) await this.start(index)
-    else { this.stop(); this.message('End of queue') }
+    this.playlistSave.disabled = !editable || !tracks.length || !this.playlistName.value.trim() || (this.playlistView?.playlists.length ?? 20) >= 20
+    this.playlistReplace.disabled = !editable || !tracks.length || !this.playlistSelect.value
   }
 }

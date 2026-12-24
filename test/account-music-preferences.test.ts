@@ -4,13 +4,17 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { MusicPreferenceStore, PreferenceConflict, parsePreferenceUpdate } from '../packages/media-catalog/music-preferences.ts'
-const preferences = { volume: 0.25, muted: true, shuffle: true, repeat: 'queue' as const }
+const preferences = { volume: 0.25, muted: true, shuffle: true, repeat: 'queue' as const, crossfade: 6, even: false }
 test('account music settings reject unknown fields, bad types and invalid ranges', () => {
   assert.deepEqual(parsePreferenceUpdate({ baseRevision: 0, preferences }), { baseRevision: 0, preferences })
   for (const bad of [{ ...preferences, volume: -1 }, { ...preferences, volume: NaN }, { ...preferences, volume: 2 },
     { ...preferences, muted: 'true' }, { ...preferences, repeat: 'all' }, { ...preferences, trackId: 'secret' }])
     assert.throws(() => parsePreferenceUpdate({ baseRevision: 0, preferences: bad }))
   assert.throws(() => parsePreferenceUpdate({ baseRevision: 0, preferences, actorId: 2 }))
+  for (const bad of [{ ...preferences, crossfade: 13 }, { ...preferences, crossfade: 1.5 }, { ...preferences, even: 1 }]) assert.throws(() => parsePreferenceUpdate({ baseRevision: 0, preferences: bad }))
+  // A page from before the crossfade still saves, and gets the usual one.
+  const { crossfade: _c, even: _e, ...older } = preferences
+  assert.deepEqual(parsePreferenceUpdate({ baseRevision: 0, preferences: older }).preferences, { ...older, crossfade: 4, even: true })
 })
 test('account preference store isolates actors, persists across restart, and rejects stale writes', async () => {
   const root = await mkdtemp(join(tmpdir(), 'holodeck-music-settings-'))

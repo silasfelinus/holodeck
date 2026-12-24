@@ -8,7 +8,8 @@ import { DEFAULT_HEAD_FEATURES, HEAD_FEATURES, type HeadSlot } from '../../../pa
 import { drawAvatarGeometry } from './avatarGeometryPreview.ts'
 import { HEAD_LABELS, isAvatarAction, type AvatarWardrobe } from './avatarWardrobe'
 import { drawAvatarWardrobe } from './avatarWardrobeView'
-import { scrubFraction, TABLET_TIMELINE, timeLabel } from './mediaTransport'
+import { drawPicture, fitText } from './libraryTileDraw'
+import { scrubFraction, TABLET_MUSIC_ART, TABLET_MUSIC_TIMELINE, TABLET_TIMELINE, timeLabel } from './mediaTransport'
 import { DESKTOP_TABLET_BUTTONS, DESKTOP_TABLET_ENTRY, desktopKeyAt, desktopKeyboard, isDesktopTabletAction, monitorLabel, softKeyCommands } from './desktopLayout'
 import type { DesktopTabletAction, SoftLayer, SoftModifier } from './desktopLayout'
 import { STEAM_TABLET_BUTTONS, STEAM_TABLET_ENTRY, GAME_KEY_HELP, isSteamTabletAction, steamSlotRect } from './steamLayout'
@@ -236,6 +237,9 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
   const spot = (x: number, y: number, width: number, height: number, key = [x, y, width].join()) => { spots.push({ x, y, width, height, key }) }
   let lastMediaState = ''
   let drawnVideo = false
+  /** The music's own row of buttons is up. */
+  let drawnMusic = false
+  let drawnPictures = 0
   /** What the Menu page shows of the film's own controls. */
   const menuMedia = (film: ReturnType<MediaTabletControls['snapshot']> | undefined) => JSON.stringify([film?.subtitles, film?.subtitleLabel, film?.join, film?.enable])
   let drawnSorter = false
@@ -536,15 +540,25 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       }
       context.fillStyle = '#ffffff'
       context.font = 'bold 30px sans-serif'
-      context.fillText(lib?.playing || 'Nothing playing: pick something in Library', 32, 249, 704)
+      const music = playing?.music, line = music ? TABLET_MUSIC_TIMELINE : TABLET_TIMELINE
+      context.fillText(music ? fitText(context as unknown as CanvasRenderingContext2D, music.title, line.width) : (lib?.playing || 'Nothing playing: pick something in Library'), line.x, 249, line.width)
+      if (music) {
+        const { x, y, width, height } = TABLET_MUSIC_ART, cover = music.tile && library!.pictures.get(music.tile, width * 2)
+        drawnPictures = library!.pictures.arrived
+        context.fillStyle = 'hsl(' + (music.tile?.hue ?? 190) + ' 38% 30%)'; context.fillRect(x, y, width, height)
+        if (cover) { context.save(); context.beginPath(); context.rect(x, y, width, height); context.clip(); drawPicture(context as unknown as CanvasRenderingContext2D, cover, TABLET_MUSIC_ART, false); context.restore() }
+        else { context.fillStyle = '#ffffffb0'; context.font = '48px sans-serif'; context.fillText('♪', x + 28, y + 60) }
+        context.fillStyle = '#a6c5d8'; context.font = '22px sans-serif'
+        context.fillText(fitText(context as unknown as CanvasRenderingContext2D, [playing!.duration ? timeLabel(playing!.position) + ' / ' + timeLabel(playing!.duration) : '', music.detail, 'volume ' + (music.muted ? 'off' : Math.round(music.volume * 100) + '%')].filter(Boolean).join(' · '), line.width), line.x, 312, line.width)
+      }
       if (playing?.duration) {
-        const { x, y, width, height } = TABLET_TIMELINE
+        const { x, y, width, height } = line
         const fill = Math.min(1, playing.position / playing.duration) * width
         context.fillStyle = '#193949'; context.fillRect(x, y + height / 2 - 5, width, 10)
         context.fillStyle = '#83e5dc'; context.fillRect(x, y + height / 2 - 5, fill, 10)
         context.beginPath(); context.arc(x + fill, y + height / 2, 12, 0, Math.PI * 2); context.fill()
         context.font = '22px sans-serif'
-        context.fillText(timeLabel(playing.position) + ' / ' + timeLabel(playing.duration), x, y + height + 6, width)
+        if (!music) context.fillText(timeLabel(playing.position) + ' / ' + timeLabel(playing.duration), x, y + height + 6, width)
       }
       drawnVideo = video
       // Nothing is drawn that would do nothing: the player's buttons come with something to play.
@@ -557,7 +571,16 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       if (video) {
         press('3D and 360° ▸', MENU.stereo)
         press(film?.subtitleLabel || 'Subtitles', MENU.subtitles, false, !film?.subtitles)
-      } else if (film?.join || film?.enable) press(film.join ? 'Watch with the room' : 'Start the room’s film', MENU.join, true)
+      }
+      drawnMusic = !!music && !film?.join
+      if (music && drawnMusic) {
+        press('Shuffle', MENU.shuffle, music.shuffle)
+        press(music.repeat === 'track' ? 'Repeat 1' : 'Repeat', MENU.repeat, music.repeat !== 'off')
+        press(music.saved ? '★' : '☆', MENU.favorite, !!music.saved, music.saved === undefined)
+        press('Queue ' + music.queued, MENU.queue)
+        press('Vol −', MENU.quieter, false, music.volume <= 0)
+        press('Vol +', MENU.louder, false, music.volume >= 1 && !music.muted)
+      } else if (!video && (film?.join || film?.enable)) press(film.join ? 'Watch with the room' : 'Start the room’s film', MENU.join, true)
       if (meshAuthorized) press('3D models ▸', { ...MENU.models, width: guestbook ? 344 : 704 })
       if (guestbook) button('Guestbook ▸', ...GUESTBOOK_MENU)
     } else if (state.page === 'fit') {
@@ -800,7 +823,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     // Playback: compare a few times a second, not every frame.
     if (state.page === 'library-player' && performance.now() - libraryCheck > 250) {
       libraryCheck = performance.now()
-      if (lastLibraryState !== JSON.stringify(library?.tabletSnapshot() ?? null)) draw()
+      if (lastLibraryState !== JSON.stringify(library?.tabletSnapshot() ?? null) || (drawnMusic && drawnPictures !== library?.pictures.arrived)) draw()
     }
     if (state.page === 'media-3d' ? lastMediaState !== JSON.stringify(media?.snapshot() ?? null) : state.page === 'library-player' && lastMediaState !== menuMedia(media?.snapshot())) draw()
   }
@@ -890,7 +913,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       if (guestbook && x >= left && x < left + width && y >= top && y < top + height) {
         state.page = 'guestbook'; guestbook.open(inCity()); sync(); return
       }
-      const fraction = scrubFraction(x, y, TABLET_TIMELINE)
+      const fraction = scrubFraction(x, y, library?.tabletSnapshot().transport?.music ? TABLET_MUSIC_TIMELINE : TABLET_TIMELINE)
       if (fraction !== undefined) { library?.seekFraction(fraction); sync(); return }
     }
     if (state.page === 'powers' && powers) {
@@ -912,7 +935,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         return
       }
     }
-    const action = tabletActionAt(state.page, x, y, drawnVideo, drawnSorter, artwork.available, meshAuthorized, hasSelectedMesh())
+    const action = tabletActionAt(state.page, x, y, drawnVideo, drawnSorter, artwork.available, meshAuthorized, hasSelectedMesh(), drawnMusic)
     if (action === 'gallery-tablet') openTab(action)
     else if (action === 'asset-transform') {
       if (meshAuthorized && hasSelectedMesh()) state.page = action
@@ -968,6 +991,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       }
     } else if (isLibraryTabletAction(action)) {
       library?.tabletActivate(action)
+      if (action === 'lib-queue') state.page = 'library'
     } else if (action === 'powers' || action === 'places' || action === 'guestbook' || action === 'desktop' || action === 'desktop-keys' || action === 'comfort' || action === 'library' || action === 'library-player' || action === 'looks' || action === 'fit' || action === 'sky' || action === 'sky-pulse' || action === 'media-3d') state.page = action
     else if (isLookId(action)) look = action
     else if (action === 'equipment-style') equipment.cycle()
