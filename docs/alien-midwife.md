@@ -12,7 +12,7 @@ Pure TypeScript: no engine, no page, no clock of its own. The same files run her
 | --- | --- |
 | `shift.ts` | The rules. What was done to what gives back the name of what happened. No way to lose, nothing undone, and an answer for every wrong idea. |
 | `game.ts` | The ward alive: takes hands or a pointer, gives back where everything stands, what is heard and what is felt. |
-| `brood.ts` | The babies: where they hide, what they get up to, how they are caught. |
+| `brood.ts` | The babies: where they hide, what they get up to, how they run amok, how they sleep. |
 | `moobleth.ts`, `dennisActs.ts`, `acting.ts` | The parents acting: springs, arms and eyes. |
 | `mother.ts`, `dennis.ts`, `tools.ts`, `things.ts`, `ward.ts` | What everything is made of. `mold.ts` models it: soft bodies, turned and bent shapes, print. |
 | `glyphs.ts`, `sheets.ts` | The alien language (opposites are each other in a mirror, numbers are dots) and the pictures that teach the instruments. |
@@ -21,6 +21,12 @@ Pure TypeScript: no engine, no page, no clock of its own. The same files run her
 | `flat.ts`, `gl.ts` | Playing without a headset, and drawing without an engine. |
 | `stock.ts` | Every mesh by name. A worker makes them while somebody is on their way in. |
 | `trainee.ts` | Two stand-ins who know nothing: one with a mouse, one with two hands. They follow the hints and repeat the tunes they hear. |
+
+## The outbreak
+
+Once the clutch has hatched the brood runs **amok** (`game.amok`): faster, onto everything, and now and then right in front of whoever is there. Dennis brings out the eighth instrument, the **Lullaby**, a mallet that has been asleep for years. Whoever it comes down near is out cold and wrapped up as a chrysalis, for good; a fist still only makes them bounce. The Extractoplasm, now joined to the vessel by a hose, takes the sleepers one by one, and lets go of anybody awake. Catching them by hand still counts. In a headset the mallet can be swung, or let go at something with the trigger, and its neck gives as far as it has to, so nobody has to climb or bend. At the end of the shift the same mallet does the one thing left to do for a patient who is full.
+
+Every sound that has to do with a baby carries which one it was (`Heard.who`).
 
 ## Never stuck
 
@@ -32,6 +38,6 @@ Somebody who is stuck is helped a little more the longer nothing happens: she lo
 
 `midwifeWard.ts` gives the game its hands, eyes and pointer and puts what it answers on the screen. It has a space of its own (`MIDWIFE_SPACE`, zone `alien-midwife`). In a headset everything is within an arm of a ring 1.2 metres wide: the walking stick takes a step, the other one turns, and somebody who sits has the ward lowered to them. `midwifeGate.ts` paints the gate.
 
-**Cost.** About 285,000 triangles in 13 draws with everybody in the room, and a third fewer on a headset older than the Quest 3 (`roughly` in `mold.ts`). Not yet measured on a headset.
+**Cost.** About 300,000 triangles in 13 draws with everybody in the room, and nearly a third fewer on a headset older than the Quest 3 (`roughly` in `mold.ts`). Not yet measured on a headset.
 
 **For tests and pictures.** `holodeck:midwife-peek`, sent to the canvas with an array as its detail, puts the game and its flat controls in it.

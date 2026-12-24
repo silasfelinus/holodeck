@@ -97,7 +97,7 @@ export class MidwifeWard {
   }
   private say() {
     const { flat, game } = this; if (!flat || !game) return
-    const { tool, item, setting, blow } = game.inHand, told = [flat.bare, tool, item, setting, blow, game.state.hello, game.state.done].join(); if (told === this.told) return; this.told = told
+    const { tool, item, setting, blow } = game.inHand, told = [flat.bare, tool, item, setting, blow, game.state.hello, game.state.done, game.amok, !!game.state.asleep].join(); if (told === this.told) return; this.told = told
     this.verbs.forEach((b, i) => b.setAttribute('aria-pressed', String(BARE[i] === flat.bare)))
     // With something in hand, the row is about that instead: a finger has no wheel and no Q.
     this.bar.hidden = !!tool || !!item; this.held.hidden = !this.bar.hidden
@@ -106,7 +106,7 @@ export class MidwifeWard {
       this.held.replaceChildren(...tool === 'resonator' ? Array.from({ length: 8 }, (_, i) => { const b = act(String(i + 1), '', () => this.game?.play(i + 1)); b.className = 'midwife-note'; return b }) : tool === 'stimulator' ? [act('Change strength', 'R', () => this.game?.switch_())] : tool === 'extractoplasm' ? [act('Suck or blow', 'R', () => this.game?.switch_())] : [], act('Put it back', 'Q', () => this.game?.putBack()))
     }
     this.name.textContent = tool ? NAMES[tool] + (tool === 'stimulator' ? ' ' + '•'.repeat(setting) : tool === 'extractoplasm' ? blow ? ' (blowing)' : ' (sucking)' : '') : ''
-    this.tips.textContent = game.state.done ? 'Shift over. The door is behind you, and there is always another patient.' : tool === 'resonator' ? 'Press its bulbs, or 1 to 8 (with Shift, the notes between)' : tool ? 'Click or hold to use it' : item ? 'Click where it should go' : game.state.hello ? 'Drag, or point near an edge, to look round · click to touch or take' : 'Somebody is waving at you. Wave back: click the hand.'
+    this.tips.textContent = game.state.done ? 'Shift over. The door is behind you, and there is always another patient.' : tool === 'resonator' ? 'Press its bulbs, or 1 to 8 (with Shift, the notes between)' : tool === 'lullaby' ? game.amok ? 'Click a baby, or close to one' : 'Click to bring it down on something' : tool === 'extractoplasm' && !game.amok && game.state.asleep ? 'Hold it on whoever is asleep' : tool ? 'Click or hold to use it' : item ? 'Click where it should go' : game.state.hello ? 'Drag, or point near an edge, to look round · click to touch or take' : 'Somebody is waving at you. Wave back: click the hand.'
   }
 
   // ---- Every frame

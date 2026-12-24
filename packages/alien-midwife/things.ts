@@ -80,8 +80,8 @@ export function glass(): Mold {
   return m
 }
 
-/** Six kinds of part to a baby, and seven babies to a mesh. */
-export const B = { each: 6, body: 0, eyes: 1, lid: 2, feetA: 3, feetB: 4, arms: 5, per: 7 } as const
+/** Seven kinds of part to a baby, and six babies to a mesh. */
+export const B = { each: 7, body: 0, eyes: 1, lid: 2, feetA: 3, feetB: 4, arms: 5, wrap: 6, per: 6 } as const
 const SKINS = ['#ff8ac0', '#ffa86a', '#8ad8f0', '#b8e06a', '#c8a0ff', '#ffd45c', '#ff9a9a']
 export function babies(kind: number): Mold {
   const m = new Mold()
@@ -95,9 +95,12 @@ export function babies(kind: number): Mold {
     // A smile with one tooth in it.
     m.ball([0, 0.037, tall === 2 ? -0.054 : -0.046], [0.020, 0.010, 0.006], { color: '#5a1430', sides: 10, ink: false }).box([0.006, 0.042, tall === 2 ? -0.060 : -0.052], [0.008, 0.007, 0.004], { color: '#ffffff', round: 0.001, ink: false })
     const at: Vec3[] = eyes === 1 ? [[0, 0.070, -0.036]] : eyes === 2 ? [[-0.022, 0.074, -0.034], [0.022, 0.074, -0.034]] : [[-0.028, 0.070, -0.030], [0.028, 0.070, -0.030], [0, 0.092, -0.028]], r = eyes === 1 ? 0.027 : eyes === 2 ? 0.019 : 0.016
-    for (const a of at) { m.on(p + B.eyes).ball(a, r, { color: '#ffffff', shine: 1, sides: 10 }).ball([a[0], a[1], a[2] - r * 0.62], [r * 0.55, r * 0.55, r * 0.44], { color: '#1c0f26', shine: 1, sides: 8, ink: false }).ball([a[0] + r * 0.2, a[1] + r * 0.25, a[2] - r * 0.98], r * 0.16, { color: '#ffffff', glow: 1, sides: 5, ink: false }); m.on(p + B.lid).ball(a, r * 1.1, { color: skin, flesh: 0.5, sides: 10, ink: false }) }
+    for (const a of at) { m.on(p + B.eyes).ball(a, r, { color: '#ffffff', shine: 1, sides: 10 }).ball([a[0], a[1], a[2] - r * 0.62], [r * 0.55, r * 0.55, r * 0.44], { color: '#1c0f26', shine: 1, sides: 8, ink: false }).ball([a[0] + r * 0.2, a[1] + r * 0.25, a[2] - r * 0.98], r * 0.16, { color: '#ffffff', glow: 1, sides: 5, ink: false }); m.on(p + B.lid).ball(a, r * 1.1, { color: skin, flesh: 0.5, sides: 10, ink: false }).pipe([-0.8, 0, 0.8].map((x): Vec3 => [a[0] + Math.sin(x) * r * 0.95, a[1] - r * (0.42 - 0.22 * Math.abs(x)), a[2] - Math.cos(x) * r * 1.06]), r * 0.10, { color: '#3a1430', sides: 4, ink: false, caps: false }) }
     for (const [part, side] of [[B.feetA, 1], [B.feetB, -1]] as const) { m.on(p + part); for (const [x, z] of [[side * 0.030, -0.020], [-side * 0.030, 0.022]] as const) m.ball([x, 0.008, z], [0.015, 0.013, 0.019], { color: skin, flesh: 0.6, sides: 7 }) }
-    m.on(p + B.arms); for (const s of [-1, 1]) m.pipe([[s * 0.040, 0.052, -0.012], [s * 0.066, 0.056, -0.022], [s * 0.076, 0.072, -0.028]], [0.009, 0.009, 0.012], { color: skin, flesh: 0.6, sides: 6 })
+    m.on(p + B.arms); for (const s of [-1, 1]) m.pipe([[s * 0.040, 0.052, -0.012], [s * 0.066, 0.056, -0.022], [s * 0.076, 0.072, -0.028]], [0.009, 0.009, 0.012], { color: skin, flesh: 0.6, sides: 5 })
+    // What it wears while it is becoming something: wound round it from the feet up, and tucked in at the front.
+    const wide = tall === 2 ? 1.16 : 1, silk = ['#fff3d6', '#e8f7e4', '#f3e6ff'][i % 3]!, turns: Vec3[] = []; for (let k = 0; k <= 30; k++) { const t = k / 30, a = t * Math.PI * 2 * 3.5 + 0.6, r = (0.028 + 0.036 * Math.sin(Math.min(1, t * 1.5) * Math.PI / 2)) * wide * (1 - 0.10 * t * t), y = -0.006 + t * 0.060; turns.push([Math.cos(a) * r, y, Math.sin(a) * r * 0.98]) }
+    m.on(p + B.wrap).pipe(turns, 0.0135, { color: silk, sides: 4, flesh: 0.3, shine: 0.35 }).ball([0, 0.026, 0], [0.056 * wide, 0.036, 0.056 * wide], { color: skin, sides: 7, flesh: 0.3, ink: false }).ball([0.012, 0.020, -0.068 * wide], [0.012, 0.009, 0.007], { color: '#ff86a8', sides: 7, shine: 0.8, ink: false })
   }
   return m
 }
