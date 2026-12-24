@@ -194,6 +194,23 @@ test('somebody\'s own body answers at once and hardly ever has to be put right',
   assert.ok(Math.hypot(ada.me!.at[0] - truth.at[0], ada.me!.at[1] - truth.at[1], ada.me!.at[2] - truth.at[2]) < 0.02, 'and both agree in the end')
 })
 
+test('a pushcart is on its owner\'s page where it is in the match', () => {
+  const { world, pages, table } = together([['Ada', { slow: 60, uneven: 10, stuck: 0 }], ['Bobby']], { bots: 0, target: 0 }), [ada] = pages as [Page]
+  ada.send({ type: 'open', setup: setup(), coat: 0, device: 'screen' })
+  pages[0]!.send({ type: 'start' }); world.run(4500)
+  const match = table().match!, truth = match.fighter(ada.mirror!.me)!
+  truth.taken.push('pushcart'); truth.weapon = 'cart'
+  let step = 0, worst = 0
+  // Round and round and back and forth, pushing it all the while.
+  ada.play = () => { const yaw = 2.4 * Math.sin(step++ / 70); return { ...still(yaw), aim: [Math.sin(yaw), 0, Math.cos(yaw)], move: [Math.sin(yaw), Math.cos(yaw)], fire: step % 90 < 60 } }
+  world.run(1000)
+  world.run(15_000, () => { match.state.startsAt = match.state.tick; for (const f of match.state.fighters) f.health = 100; worst = Math.max(worst, Math.hypot(...(ada.mirror as unknown as { slip: number[] }).slip)); return false })
+  assert.ok(ada.me!.cartYaw !== null && worst < 0.4, 'put right by ' + worst)
+  ada.play = () => still(1)
+  world.run(5000)
+  assert.ok(Math.abs(ada.me!.cartYaw! - truth.cartYaw!) < 0.01 && Math.abs(truth.cartYaw! - 1) < 0.02)
+})
+
 test('with the wildest powers up, everybody is still where they seem and as big as they seem', () => {
   const { world, pages, table } = together([['Ada', FAR], ['Bobby', NEAR]], { bots: 6, target: 0, patience: 10 })
   for (const p of pages) p.play = cunning('hard')

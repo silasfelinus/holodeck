@@ -94,6 +94,36 @@ end nobody looks like, or carries, what they started with.
   Multiball (Ball Pit), Gigantigoo and Belly Flop (Kaiju Landing), Gigantigoo and
   Shrink Spit (Fee Fi Fo), Plughole and Cinder Gland (Volcano).
 
+## The pushcart
+
+Silas (2026-12-24): "Pushcart mini gun? It rapid fires, but steers and turns like a
+cow." So it is a gun on two wheels in front of whoever has it, and a cow besides.
+
+- **Only the gun is slow.** It comes round after where its owner aims; nobody's
+  view, head or camera ever waits for it. A gold ring shows where it points by now.
+  Shots go there, and not where somebody looks.
+- **It has a front.** Shots into its shield do about a third. From behind, which is
+  where a cow cannot look, everything counts. Putting it away and getting it out
+  again does not turn it.
+- **It is a weapon like any other:** whatever its owner has grown is in its shots
+  and bolted to the cow. Twenty shots a second is under the most that anything
+  fires (thirty); past that every shot is worse instead. *Stampede* (with Twitch
+  Gland or Afterburner) makes it turn and roll half as fast again.
+- Bots keep it for a distance, drop it when somebody gets round it, and, apart from
+  easy ones, go round other people's.
+
+Everything about it is a number in `mutations.ts`: `CART` and `WEAPONS.cart`.
+
+| | | |
+| --- | --- | --- |
+| `turn` | 1.25 | radians a second at the most: about 72 degrees, so 2.8 s to turn right round |
+| `eager` | 3 | how soon it is up to that |
+| `ahead`, `back`, `side` | 0.78, 0.42, 0.3 | shares of a run, by which way it points |
+| `push` | 13 | how fast it gets rolling and stops (legs do 80) |
+| `spin`, `out` | 0.5 s, 0.4 s | to its full rate, and to get it out |
+| `wide`, `through` | 1.1, 0.3 | how far round the shield goes to either side (radians), and what gets through |
+| `rate`, `damage` | 20, 13 | against 5.5 and 15 for the gun everybody starts with |
+
 ## Planting
 
 One button plants everything (`Match.deploy`): cubes, turrets, traps and mines.
@@ -280,8 +310,8 @@ for everybody, for headsets or for screens. Watching from above is only for whoe
 
 - `packages/wizbattle` is the game and knows nothing of pictures: a seeded match
   of 60 steps a second whose whole state is plain JSON (`match.ts`), the maze from
-  a page of grid paper (`arena.ts`), what shots are made of (`parts.ts`), 63
-  mutations, seven weapons and 30 combos as data (`mutations.ts`), and bots that only act on what they could have seen or
+  a page of grid paper (`arena.ts`), what shots are made of (`parts.ts`), 64
+  mutations, eight weapons and 31 combos as data (`mutations.ts`), and bots that only act on what they could have seen or
   heard (`bots.ts`). The same seed and inputs give the same match, a saved one
   carries on where it stopped, and people's input is checked before it is used.
 - `apps/client/src/wizBattle.ts` draws a match and passes input in. It decides
@@ -343,7 +373,7 @@ fewer in a headset: over that, the big ones end sooner.
 Silas has played a match against bots in his headset, before the bigger powers, and
 it ran great. How the new sizes feel from inside one, and the frame rate with the
 wildest powers up, want another (t-015). So do being moved by Elsewhere, goo over
-the view, climbing jelly, and how big a gun in the hand is too big,
+the view, climbing jelly, pushing a cow, and how big a gun in the hand is too big,
 the wrist display, smooth turning and the closing edges. Third person has been
 looked at in pictures and by a test browser: how restful it is, and how far behind is best, is for
 people to say. Touch, tilt, the whole display and a controller have been tried by tests

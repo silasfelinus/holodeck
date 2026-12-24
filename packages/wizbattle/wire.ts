@@ -4,7 +4,7 @@
 // made of is not written down here: whatever the rules keep about them goes
 // along, so a new mutation, or one that is gone, needs nothing in this file.
 // Pure, and used by both ends, so they agree on what a message is.
-import { COMBOS, MUTATIONS, WEAPONS } from './mutations.ts'
+import { CART, COMBOS, MUTATIONS, WEAPONS } from './mutations.ts'
 import { FLOOD, PACE, ROUND, SKILLS, TARGETS, WIZ_VERSION, still } from './match.ts'
 import type { Input, Match, Skill, Target, WizEvent } from './match.ts'
 import type { WeaponId } from './mutations.ts'
@@ -14,7 +14,7 @@ const SPEECH = 2
 /** Both ends must play by the same rules: a page from before an update is told to load again. */
 export const RULES = (() => {
   let h = 2166136261
-  for (const c of JSON.stringify([WIZ_VERSION, SPEECH, MUTATIONS, WEAPONS, COMBOS, PACE, ROUND, FLOOD])) h = Math.imul(h ^ c.charCodeAt(0), 16777619)
+  for (const c of JSON.stringify([WIZ_VERSION, SPEECH, MUTATIONS, WEAPONS, COMBOS, PACE, ROUND, FLOOD, CART])) h = Math.imul(h ^ c.charCodeAt(0), 16777619)
   return WIZ_VERSION + '-' + (h >>> 0).toString(36)
 })()
 
