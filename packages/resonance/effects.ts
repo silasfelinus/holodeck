@@ -1,0 +1,139 @@
+// The effect registry (Conductor resonance-worlds t-002). An effect says in
+// data what it follows, how it eases, what sets it off and what it costs; a
+// room mounts it with one function that draws. So a new world is a list of
+// effects, and nothing in a world listens to the music by itself.
+import type { Resonance, ResonanceEvent } from './engine.ts'
+import { MAX_BRIGHTNESS_SWING } from './flash.ts'
+import { ease, unit } from './spectrum.ts'
+
+export const SIGNALS = ['active', 'calm', 'sub', 'bass', 'mid', 'treble', 'low', 'beat', 'hitLow', 'hitMid', 'hitHigh',
+  'energy', 'intensity', 'build', 'surge', 'noteSure', 'height', 'beatSure'] as const
+export type Signal = typeof SIGNALS[number]
+/** Bass response, one of a person's own settings, turns these up and down. */
+const BASS_SIGNALS: ReadonlySet<Signal> = new Set(['sub', 'bass', 'low', 'hitLow'])
+/** All a full-field effect may follow: slow signals, and those already inside the flash limit. */
+const FIELD_SIGNALS: ReadonlySet<Signal> = new Set(['active', 'calm', 'beat', 'energy', 'intensity', 'build', 'surge', 'noteSure', 'beatSure', 'height'])
+const FIELD_EVENTS: ReadonlySet<ResonanceEvent> = new Set(['beat', 'section', 'drop', 'crescendo', 'start', 'silence'])
+
+export type Channel = {
+  /** Signals and how much of each; the sum is held to 0..1. */
+  mix: Partial<Record<Signal, number>>
+  /** Where the channel rests, and where it is at its strongest. */
+  rest?: number
+  peak?: number
+  /** How fast it climbs and falls, in ms; 0 follows at once. */
+  up?: number
+  down?: number
+}
+export type EffectSpec = {
+  id: string
+  /** What somebody watching sees, and what in the music does it. */
+  label: string
+  follows: string
+  channels: Readonly<Record<string, Channel>>
+  /** Sets off one burst: a ripple, a puff of spores, an event. */
+  fires?: { on: readonly ResonanceEvent[]; gapMs?: number; when?: Partial<Record<Signal, number>> }
+  /** It lights or colours most of what somebody sees, so it follows only what cannot flash. */
+  fullField?: true
+  /** Draw calls, triangles and particles at most, for the world's budget. */
+  cost: { draws: number; triangles: number; particles: number }
+}
+
+/** A person's own settings, as every effect meets them. */
+export type EffectProfile = {
+  /** False stops every effect: sound is off, or effects are reduced. */
+  reacting: boolean
+  /** 0..1 each. */
+  strength: number
+  bass: number
+}
+export const FULL_PROFILE: EffectProfile = { reacting: true, strength: 1, bass: 1 }
+
+/** Checks an effect when the page loads, so a mistake never reaches a headset. */
+export function defineEffect<const T extends EffectSpec>(spec: T): T {
+  const wrong = (why: string) => new Error('Effect ' + spec.id + ': ' + why)
+  if (!/^[a-z][a-z0-9-]{2,39}$/.test(spec.id)) throw wrong('needs a short lower-case id')
+  if (!spec.label.trim() || !spec.follows.trim()) throw wrong('needs a label and what it follows')
+  for (const [name, channel] of Object.entries(spec.channels) as [string, Channel][]) {
+    const mix = Object.entries(channel.mix) as [Signal, number][]
+    if (!mix.length) throw wrong(name + ' follows nothing')
+    for (const [signal, weight] of mix) {
+      if (!SIGNALS.includes(signal)) throw wrong(name + ' follows an unknown signal: ' + signal)
+      if (!Number.isFinite(weight) || Math.abs(weight) > 4) throw wrong(name + ' has a weight out of range')
+      if (spec.fullField && !FIELD_SIGNALS.has(signal)) throw wrong('is full field, so ' + name + ' may not follow ' + signal)
+    }
+    for (const value of [channel.rest ?? 0, channel.peak ?? 1, channel.up ?? 0, channel.down ?? 0]) if (!Number.isFinite(value)) throw wrong(name + ' has a value that is not a number')
+    if (spec.fullField && name === 'brightness' && Math.abs((channel.peak ?? 1) - (channel.rest ?? 0)) > MAX_BRIGHTNESS_SWING + 1e-9) throw wrong('swings brightness too far')
+  }
+  if (spec.fires) {
+    if (!spec.fires.on.length) throw wrong('fires on nothing')
+    for (const event of spec.fires.on) if (spec.fullField && !FIELD_EVENTS.has(event)) throw wrong('is full field, so it may not fire on ' + event)
+  }
+  for (const value of Object.values(spec.cost)) if (!Number.isFinite(value) || value < 0) throw wrong('needs a cost of zero or more')
+  return spec
+}
+
+export type EffectFrame<T extends EffectSpec = EffectSpec> = {
+  /** Each channel now, eased, with the person's settings already in it. */
+  values: Record<keyof T['channels'] & string, number>
+  /** True on the one frame that sets it off. */
+  fired: boolean
+  /** Everything the engine hears, for shapes and colours. */
+  sound: Resonance
+  profile: EffectProfile
+  deltaMs: number
+}
+export type EffectHandler<T extends EffectSpec = EffectSpec> = (frame: EffectFrame<T>) => void
+type Mounted = { spec: EffectSpec; handler: EffectHandler; frame: EffectFrame; weights: Record<string, number>; lastFired: number }
+
+/** The effects standing in one place. */
+export class EffectRack {
+  private readonly mounted: Mounted[] = []
+  private clock = 0
+
+  /** Puts an effect to work; the answer takes it away again. */
+  mount<T extends EffectSpec>(spec: T, handler: EffectHandler<T>): () => void {
+    defineEffect(spec)
+    if (this.mounted.some(m => m.spec.id === spec.id)) throw new Error('Effect ' + spec.id + ' is already here')
+    const values: Record<string, number> = {}, weights: Record<string, number> = {}
+    for (const [name, channel] of Object.entries(spec.channels) as [string, Channel][]) { values[name] = channel.rest ?? 0; weights[name] = 0 }
+    const entry: Mounted = { spec, handler: handler as unknown as EffectHandler, weights, lastFired: -Infinity,
+      frame: { values, fired: false, sound: undefined as unknown as Resonance, profile: FULL_PROFILE, deltaMs: 0 } }
+    this.mounted.push(entry)
+    return () => { const at = this.mounted.indexOf(entry); if (at >= 0) this.mounted.splice(at, 1) }
+  }
+  list(): readonly EffectSpec[] { return this.mounted.map(m => m.spec) }
+  cost() {
+    const sum = { draws: 0, triangles: 0, particles: 0 }
+    for (const { spec } of this.mounted) for (const key of ['draws', 'triangles', 'particles'] as const) sum[key] += spec.cost[key]
+    return sum
+  }
+  update(sound: Resonance, profile: EffectProfile, deltaMs: number) {
+    const delta = Math.max(0, Math.min(250, Number.isFinite(deltaMs) ? deltaMs : 0))
+    this.clock += delta
+    const strength = profile.reacting ? unit(profile.strength) : 0, bass = unit(profile.bass)
+    const signal = (name: Signal) => sound[name] * (BASS_SIGNALS.has(name) ? bass : 1)
+    for (const entry of this.mounted) {
+      const { spec, frame } = entry
+      for (const name in spec.channels) {
+        const channel = spec.channels[name]!
+        let target = 0
+        for (const key in channel.mix) target += channel.mix[key as Signal]! * signal(key as Signal)
+        target = unit(target) * strength
+        const ms = target > entry.weights[name]! ? channel.up ?? 0 : channel.down ?? 0
+        const weight = ms > 0 ? ease(entry.weights[name]!, target, delta, ms) : target
+        entry.weights[name] = weight
+        const rest = channel.rest ?? 0
+        frame.values[name] = rest + ((channel.peak ?? 1) - rest) * weight
+      }
+      frame.fired = false
+      if (spec.fires && strength > 0.05 && this.clock - entry.lastFired >= (spec.fires.gapMs ?? 0) && sound.events.some(e => spec.fires!.on.includes(e))) {
+        let ready = true
+        for (const key in spec.fires.when) if (signal(key as Signal) < spec.fires.when[key as Signal]!) ready = false
+        if (ready) { frame.fired = true; entry.lastFired = this.clock }
+      }
+      frame.sound = sound; frame.profile = profile; frame.deltaMs = delta
+      entry.handler(frame)
+    }
+  }
+}

@@ -1,0 +1,149 @@
+// The Resonance Engine at work in the rooms (Conductor resonance-worlds
+// t-002): one pair of ears, one engine, and a rack of effects declared in
+// packages/resonance. The sky, the lights, the glowing trim and the floor
+// ripples of holodeck t-105 are the first four on it; a new world mounts its
+// own beside them and never listens to the music by itself.
+import { Color3, MeshBuilder, StandardMaterial } from '@babylonjs/core'
+import type { HemisphericLight, Mesh, Scene } from '@babylonjs/core'
+import {
+  EffectRack, FLOOR_RIPPLES, GLOWING_TRIM, HueEase, LIVING_SKY, PITCH_HUES, PITCH_NAMES, ROOM_LIGHT, ResonanceEngine, SILENCE, hsv, noteColor,
+} from '../../../packages/resonance/index.ts'
+import type { EffectProfile, Resonance } from '../../../packages/resonance/index.ts'
+import type { RoomSky } from './roomSky'
+import { createRoomEars } from './roomEars'
+import type { Source } from './roomEars'
+import { SILENT_DRIVE } from './skyModel'
+
+/** Floor ripples: a small pool of thin rings that spread out from the listener on strong beats. */
+class FloorRipples {
+  private readonly rings: { mesh: Mesh; material: StandardMaterial; age: number; strength: number }[] = []
+  private next = 0
+  constructor(scene: Scene) {
+    for (let i = 0; i < 3; i++) {
+      const mesh = MeshBuilder.CreateTorus('sky-pulse-ripple-' + i, { diameter: 1, thickness: 0.025, tessellation: 48 }, scene)
+      const material = new StandardMaterial('sky-pulse-ripple-' + i, scene)
+      material.disableLighting = true
+      material.diffuseColor = Color3.Black()
+      material.specularColor = Color3.Black()
+      material.alpha = 0
+      mesh.material = material
+      mesh.isPickable = false
+      mesh.checkCollisions = false
+      mesh.setEnabled(false)
+      this.rings.push({ mesh, material, age: Infinity, strength: 0 })
+    }
+  }
+  trigger(x: number, z: number, strength: number, [r, g, b]: readonly [number, number, number]) {
+    const ring = this.rings[this.next++ % this.rings.length]!
+    ring.mesh.position.set(x, 0.03, z)
+    ring.material.emissiveColor.set(r, g, b)
+    ring.age = 0
+    ring.strength = strength
+    ring.mesh.setEnabled(true)
+  }
+  update(deltaMs: number) {
+    for (const ring of this.rings) {
+      if (!Number.isFinite(ring.age)) continue
+      ring.age += Math.min(deltaMs, 100)
+      const t = ring.age / 1400
+      if (t >= 1) { ring.age = Infinity; ring.mesh.setEnabled(false); continue }
+      const scale = 1 + 11 * (1 - (1 - t) * (1 - t))
+      ring.mesh.scaling.set(scale, 1, scale)
+      ring.material.alpha = 0.6 * ring.strength * (1 - t)
+    }
+  }
+  clear() { for (const ring of this.rings) { ring.age = Infinity; ring.mesh.setEnabled(false) } }
+  dispose() { for (const ring of this.rings) { ring.material.dispose(); ring.mesh.dispose() } }
+}
+
+/** Something whose glowing trim pulses: the launch hub and the media station. */
+export type PulseTrim = { setPulse(level: number): void }
+
+export function createRoomResonance(options: Parameters<typeof createRoomEars>[0] & {
+  scene: Scene; canvas: HTMLCanvasElement; sky: RoomSky; ambient: HemisphericLight; trims: PulseTrim[]
+}) {
+  const { scene, canvas, sky, ambient, trims } = options
+  const engine = new ResonanceEngine()
+  const ears = createRoomEars(options)
+  const rack = new EffectRack()
+  const ripples = new FloorRipples(scene)
+  const tone = new HueEase()
+  let sound: Resonance = SILENCE
+  let listening: Source | null = null
+  /** Something followed is playing, but this browser gives no way to listen to it. */
+  let deaf = false
+  let shared = false
+  let words = ''
+  let wordsAt = -Infinity
+
+  rack.mount(LIVING_SKY, ({ values, profile, deltaMs }) => {
+    tone.update(sound.home === null ? null : PITCH_HUES[sound.home]!, sound.noteSure, profile.reacting ? deltaMs : 0)
+    if (!profile.reacting) { sky.setDrive({ ...SILENT_DRIVE, position: sound.position }, 1); return }
+    sky.setDrive({
+      bass: sound.low, mid: sound.mid, treble: sound.treble, beat: sound.beat, energy: sound.energy, position: sound.position, active: sound.active, surge: sound.surge,
+      hue: tone.hue / 360, tone: tone.amount,
+      // Shared playback keeps to the shared clock, so everyone sees the same sky; your own music changes it where the music changes.
+      section: shared ? undefined : { index: sound.section, age: Math.abs(sound.position - sound.sectionAt) },
+    }, 1 + values.brightness)
+  })
+  let ambientBase = ambient.intensity
+  let ambientWritten = ambient.intensity
+  rack.mount(ROOM_LIGHT, ({ values }) => {
+    // The room's own setting stays the base.
+    if (Math.abs(ambient.intensity - ambientWritten) > 1e-6) ambientBase = ambient.intensity
+    ambientWritten = ambientBase * (1 + values.brightness)
+    ambient.intensity = ambientWritten
+  })
+  let trimLevel = -1
+  rack.mount(GLOWING_TRIM, ({ values }) => {
+    if (Math.abs(values.glow - trimLevel) > 0.01) { trimLevel = values.glow; for (const trim of trims) trim.setPulse(trimLevel) }
+  })
+  rack.mount(FLOOR_RIPPLES, ({ fired, profile, deltaMs }) => {
+    const at = fired ? scene.activeCamera?.globalPosition : undefined
+    if (at) ripples.trigger(at.x, at.z, profile.strength, sound.note !== null && sound.noteSure > 0.1 ? noteColor(sound.note, undefined, sound.height)
+      : hsv(360 * (sound.position * 0.07 + (sky.resolved().seed % 97) / 97), 0.55, 1))
+    if (!profile.reacting) ripples.clear()
+    ripples.update(deltaMs)
+  })
+
+  /** In words, for the Sky and music page. It changes at most every two seconds, so it can be read. */
+  function describe() {
+    const parts = ['Following the ' + (listening === 'video' ? 'film' : listening === 'band' ? 'band' : 'music')]
+    if (sound.bpm) parts.push('about ' + Math.round(sound.bpm) + ' beats a minute')
+    if (sound.home !== null && sound.noteSure > 0.15) parts.push('mostly ' + PITCH_NAMES[sound.home])
+    return parts.join(' · ')
+  }
+
+  return {
+    /** What the engine is listening to, in words. */
+    status(): string {
+      const resolved = sky.resolved()
+      if (!resolved.visible) return ''
+      if (!resolved.reactive) return resolved.reduced ? 'Not reacting to sound: reduced effects' : 'Not reacting to sound'
+      if (deaf) return 'This browser cannot listen to what is playing, so the sky moves by itself'
+      return listening ? words : 'Reacting to sound when something plays'
+    },
+    /** Effects standing now; a world mounts its own on it. */
+    rack,
+    /** What the engine hears this frame. */
+    get sound() { return sound },
+    update(deltaMs: number) {
+      const now = performance.now()
+      const resolved = sky.resolved()
+      const profile: EffectProfile = { reacting: resolved.visible && resolved.reactive && resolved.intensity > 0, strength: resolved.intensity, bass: 1 }
+      const heard = profile.reacting ? ears.hear(resolved.follow, now) : null
+      if (heard) shared = heard.shared
+      sound = engine.update({ quick: heard?.quick ?? null, careful: heard?.careful ?? null, sampleRate: heard?.sampleRate ?? 48000, nowMs: now,
+        position: heard?.position ?? 0, offsetMs: sky.settings().beatOffsetMs, piece: heard?.piece })
+      const next = heard?.quick ? heard.kind : null
+      deaf = !!heard && !heard.quick
+      if (next !== listening || (next && now - wordsAt > 2000)) {
+        if (next !== listening) canvas.dataset.skyListening = next ?? 'none'
+        listening = next; wordsAt = now; words = describe()
+        canvas.dataset.skyNote = sound.home === null ? 'none' : PITCH_NAMES[sound.home]!
+      }
+      rack.update(sound, profile, deltaMs)
+    },
+    dispose() { ripples.dispose(); ears.dispose() },
+  }
+}

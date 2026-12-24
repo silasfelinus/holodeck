@@ -2,6 +2,7 @@
 // how its detail steps down, and each person's own settings. No Babylon and no
 // DOM here, so node can test it; skyDome.ts draws what this decides.
 import { SKY_PRESETS, defaultSky, isSkyPreset } from '../../../packages/scene-protocol/sky.ts'
+import { hsv } from '../../../packages/resonance/color.ts'
 import type { SkyFollow, SkyPreset, SkySpec } from '../../../packages/scene-protocol/sky.ts'
 
 export const SKY_LABELS: Record<SkyPreset, string> = {
@@ -140,12 +141,22 @@ export type SkyDrive = {
   active: number
   /** 1 on a drop (the music suddenly much louder than the last few seconds), easing to 0. */
   surge: number
+  /** Hue of the note the harmony leans on, 0..1 round the circle, and how surely it is known, 0..1. */
+  hue: number
+  tone: number
+  /** Which part of the piece this is, and for how many seconds; without it, the playback clock decides. */
+  section?: { index: number; age: number }
 }
-export const SILENT_DRIVE: SkyDrive = { bass: 0, mid: 0, treble: 0, beat: 0, energy: 0, position: 0, active: 0, surge: 0 }
+export const SILENT_DRIVE: SkyDrive = { bass: 0, mid: 0, treble: 0, beat: 0, energy: 0, position: 0, active: 0, surge: 0, hue: 0, tone: 0 }
 
 export const SKY_TIME_WRAP = 4096
-/** Seconds of music between larger pattern changes while something plays. */
+/** Seconds of shared playback between larger pattern changes; your own music sets its own. */
 export const SKY_SECTION_SECONDS = 24
+/** A new section eases in over this many seconds. */
+export const SKY_SECTION_EASE = 2.5
+/** How far a psychedelic sky's colours turn towards the note, and how far a calm sky is tinted by it. */
+const TONE_TURN = 0.75
+const TONE_TINT = 0.6
 
 function unit(seed: number, salt: number) {
   let x = (seed ^ Math.imul(salt + 1, 0x9e3779b1)) >>> 0
@@ -167,6 +178,8 @@ export type SkyFrame = {
   /** Colour strength of the psychedelic skies, 0..1. */
   vivid: number
   pulse: [number, number, number, number]
+  /** The colour of the harmony, linear 0..1, and how much of it to show. */
+  tone: [number, number, number, number]
 }
 
 /**
@@ -179,16 +192,29 @@ export function skyFrame(sky: ResolvedSky, clockSeconds: number, drive: SkyDrive
   const offset = sky.seed % SKY_TIME_WRAP
   const time = ((((Number.isFinite(clockSeconds) ? clockSeconds : 0) * speed + offset) % SKY_TIME_WRAP) + SKY_TIME_WRAP) % SKY_TIME_WRAP
   const strength = sky.reactive ? sky.intensity * clamp(drive.active, 0, 1) : 0
-  const section = Math.max(0, Math.floor((Number.isFinite(drive.position) ? drive.position : 0) / SKY_SECTION_SECONDS))
+  const position = Math.max(0, Number.isFinite(drive.position) ? drive.position : 0)
+  const section = drive.section?.index ?? Math.floor(position / SKY_SECTION_SECONDS)
+  const age = clamp((drive.section?.age ?? position % SKY_SECTION_SECONDS) / SKY_SECTION_EASE, 0, 1)
+  const settled = section > 0 ? age * age * (3 - 2 * age) : 1
+  /** A value that belongs to this section, eased from the one before. */
+  const look = (salt: number) => { const now = unit(sky.seed, salt + section); return settled >= 1 ? now : unit(sky.seed, salt + section - 1) * (1 - settled) + now * settled }
   const level = (value: number) => clamp(Number.isFinite(value) ? value : 0, 0, 1) * strength
+  const tone = level(drive.tone)
+  const base = (unit(sky.seed, 1) + strength * (look(100) * 0.35 + clamp(drive.treble, 0, 1) * 0.04)) % 1
+  // The rainbow in the shader runs from red to blue to green, so a hue is found the other way round it.
+  const wanted = (1 - (Number.isFinite(drive.hue) ? drive.hue : 0) % 1) % 1
+  // Blended as arrows on the colour circle, so the sky glides to the note's colour and never jumps past the far side.
+  const lean = TONE_TURN * Math.min(1, tone * 1.6), turnTo = 2 * Math.PI * wanted, turnFrom = 2 * Math.PI * base
+  const hue = lean > 0 ? Math.atan2((1 - lean) * Math.sin(turnFrom) + lean * Math.sin(turnTo), (1 - lean) * Math.cos(turnFrom) + lean * Math.cos(turnTo)) / (2 * Math.PI) : base
   return {
     time, seed: sky.seed % 1000,
     flow: level(drive.energy) * 1.2 + level(drive.surge) * 0.6,
-    hue: (unit(sky.seed, 1) + strength * (unit(sky.seed, 100 + section) * 0.35 + clamp(drive.treble, 0, 1) * 0.04)) % 1,
+    hue: (hue % 1 + 1) % 1,
     // Larger pattern changes come with each new section of the music and on a drop.
-    morph: clamp(strength * unit(sky.seed, 500 + section) + level(drive.surge) * 0.35, 0, 1),
+    morph: clamp(strength * look(500) + level(drive.surge) * 0.35, 0, 1),
     vivid: sky.reduced ? 0.55 : 0.8 + 0.2 * sky.intensity,
     pulse: [level(drive.bass), level(drive.mid), level(drive.treble), level(drive.beat)],
+    tone: [...hsv((Number.isFinite(drive.hue) ? drive.hue : 0) * 360, 0.65, 1), tone * TONE_TINT],
   }
 }
 

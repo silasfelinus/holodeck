@@ -49,6 +49,7 @@ export class SkyDome {
   private readonly seeds = new Vector2(0, 0)
   private readonly tint = new Color3(0, 0, 0)
   private readonly pulse = new Color4(0, 0, 0, 0)
+  private readonly tone = new Color4(0, 0, 0, 0)
   /** True once the shader has compiled and the first sky has been drawn into the texture. */
   ready = false
 
@@ -97,6 +98,7 @@ export class SkyDome {
     texture.setVector2('skySeeds', this.seeds)
     texture.setColor3('skyTint', this.tint)
     texture.setColor4('skyPulse', this.pulse)
+    texture.setColor4('skyTone', this.tone)
     for (const name of ['skyFlow', 'skyPresetA', 'skyPresetB', 'skyBlend', 'skyHue', 'skyMorph']) texture.setFloat(name, 0)
     texture.setFloat('skyVivid', 1)
     texture.setFloat('skyOctaves', now.octaves)
@@ -130,6 +132,8 @@ export class SkyDome {
     const mix = (a: number, b: number) => a + (b - a) * blend
     this.pulse.set(mix(from.frame.pulse[0], to.frame.pulse[0]), mix(from.frame.pulse[1], to.frame.pulse[1]),
       mix(from.frame.pulse[2], to.frame.pulse[2]), mix(from.frame.pulse[3], to.frame.pulse[3]))
+    this.tone.set(mix(from.frame.tone[0], to.frame.tone[0]), mix(from.frame.tone[1], to.frame.tone[1]),
+      mix(from.frame.tone[2], to.frame.tone[2]), mix(from.frame.tone[3], to.frame.tone[3]))
     texture.setFloat('skyPresetA', SKY_PRESETS.indexOf(from.preset))
     texture.setFloat('skyPresetB', SKY_PRESETS.indexOf(to.preset))
     texture.setFloat('skyBlend', blend)

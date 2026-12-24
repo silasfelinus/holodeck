@@ -116,7 +116,7 @@ test('the sky drifts by itself and two clients reach the same sky from the same 
   assert.equal(a.morph, 0)
   assert.ok(a.time >= 0 && a.time < SKY_TIME_WRAP)
   // A second client: its own objects, the same room seed, clock and playback position.
-  const drive = { bass: 0.8, mid: 0.4, treble: 0.6, beat: 1, energy: 0.7, position: 3 * SKY_SECTION_SECONDS + 2, active: 1, surge: 0 }
+  const drive = { bass: 0.8, mid: 0.4, treble: 0.6, beat: 1, energy: 0.7, position: 3 * SKY_SECTION_SECONDS + 5, active: 1, surge: 0, hue: 0.4, tone: 0.5 }
   const other = resolveSky({ background: '#1a1424', sky: { ...sky }, key: 'r' }, { ...DEFAULT_SKY_SETTINGS }, false)
   assert.deepEqual(skyFrame(resolved, 1_766_000_123.25, drive), skyFrame(other, 1_766_000_123.25, { ...drive }))
   // A different room seed gives a different sky.
@@ -138,6 +138,29 @@ test('the sky drifts by itself and two clients reach the same sky from the same 
   assert.equal(slow.time, 20)
   assert.ok(slow.vivid < fast.vivid)
   for (const value of [Number.NaN, Infinity]) assert.ok(Number.isFinite(skyFrame(resolved, value, { ...drive, position: value, bass: value }).time))
+})
+
+test('the harmony colours the sky, and a section heard in the music changes it, both without a jump', () => {
+  const resolved = resolveSky({ background: '#1a1424', sky: { ...sky, preset: 'plasma', intensity: 1 }, key: 'r' }, DEFAULT_SKY_SETTINGS, false)
+  const drive = { ...SILENT_DRIVE, active: 1, position: 60, tone: 1, section: { index: 0, age: 60 } }
+  // Round the whole colour circle in small steps: the sky follows, and never leaps to the far side.
+  const step = (a: number, b: number) => Math.abs(((b - a) % 1 + 1.5) % 1 - 0.5)
+  let before = skyFrame(resolved, 100, { ...drive, hue: 0 }), travelled = 0
+  for (let i = 1; i <= 360; i++) {
+    const now = skyFrame(resolved, 100, { ...drive, hue: i / 360 })
+    assert.ok(step(before.hue, now.hue) < 0.02, 'at ' + i + ': ' + step(before.hue, now.hue))
+    travelled += step(before.hue, now.hue); before = now
+  }
+  assert.ok(travelled > 0.9, 'all the way round: ' + travelled)
+  const red = skyFrame(resolved, 100, { ...drive, hue: 0 }), blue = skyFrame(resolved, 100, { ...drive, hue: 2 / 3 })
+  assert.ok(red.tone[0] > red.tone[2] && blue.tone[2] > blue.tone[0] && red.tone[3] > 0.5)
+  assert.equal(skyFrame(resolved, 100, { ...drive, tone: 0 }).tone[3], 0, 'no note, no tint')
+  // A new section starts from the look before it and has arrived a few seconds later.
+  const at = (index: number, age: number) => skyFrame(resolved, 100, { ...drive, tone: 0, section: { index, age } }).morph
+  assert.ok(Math.abs(at(3, 0) - at(2, 60)) < 1e-9)
+  assert.ok(Math.abs(at(3, 60) - at(2, 60)) > 0.01)
+  assert.equal(at(3, 3), at(3, 60))
+  assert.ok(SKY_FRAGMENT.includes('uniform vec4 skyTone;'))
 })
 
 test('sky detail steps down before the frame rate does, and does not bounce', () => {
