@@ -39,9 +39,17 @@ A **score** is a list of layers and a function from the game's state to a scene 
 much of it there should be and, a sixteenth at a time, what it plays. Layers fade in and out by themselves; `rests` lets one
 sit out a phrase now and then.
 
+`orchestra.turn(4, 2)` says when the third bar of the next four comes round. Alien Midwife's riot stops its whole band there
+and drops its biggest crash into the gap (`BREAK` in `score.ts`, `mischief` in `sound.ts`).
+
 **Buses:** `clue` (what a puzzle is told by, never turned away, and the music bows to it), `foley`, `voice`, `toon`
 (what is only implied) and `score`. **Voices** are limited, and the least important gives way. `share` is how much of the
 library is kept: 0.35 for an old headset, 0.7 on a computer.
+
+## Listening to it
+
+`packages/alien-midwife/audition.ts` plays any scene, layer, event, offstage gag or single take without the game. Kind Robots
+draws it at `/admin/organic-orchestra`, for administrators. `Orchestra.solo`, `muted` and `level` are what its buttons use.
 
 ## Checks
 
