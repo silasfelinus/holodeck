@@ -24,7 +24,7 @@ address (`packages/superfamous/town.ts`), on four streets:
 | Street | What is there |
 | --- | --- |
 | Splice Avenue, north | The Space Couch's house, Kind Robots Arcade, Prom of Doom, Save the Plumber, Mandarin Tutor, Space Princess, Hopeful Hues, Bhop Ring, Bespoke Abode, Cube World, Hybridizer |
-| Fuse Street, east | Kind Band, the lift to Superfamous, Video Studio, Art Studio, Media Room, Infinite Gallery, Sliding Tile Gallery, and through the accident in the laboratory [Zuzu's wasteland](zuzu-wasteland.md) |
+| Fuse Street, east | Kind Band, the lift to Superfamous, Video Studio, Art Studio, Media Room, Infinite Gallery, Sliding Tile Gallery, through the accident in the laboratory [Zuzu's wasteland](zuzu-wasteland.md), and at the end of the side street behind the circus What the Duck?! |
 | The Long Drain, south | Slime City's manhole, Checkmate Chaos, Chessweeper, The Ruler Is Hooked, Downward Mobility, Cthulhuquarium, Ecotone, and past the last houses Slime City Farm and Overflow Wood |
 | Slag Causeway, west | Kind Tarot, Crystal Street, Monstrique, Deepheart, Memory Dungeon |
 
@@ -47,8 +47,9 @@ address (`packages/superfamous/town.ts`), on four streets:
   the couch's own room, seen through the open door; the city stands round it while
   somebody is in there, and falls away below as the couch lifts off through the
   roof (`townHouse.ts`).
-- **The farm and the wood** are open ground at the south end, with a gate each and nothing
-  to play yet (`outskirts.ts`; [what is there](slime-city-streets.md#where-the-drain-comes-out)).
+- **The farm and the wood** are open ground at the south end, with a gate each, and **the pond**
+  is at the east end (`outskirts.ts`, `pond.ts`; [what is there](slime-city-streets.md#where-the-drain-comes-out)).
+  [Finders Keepers](finders-keepers.md) is played from the farm and the pond.
 
 To add a place: one entry in `PLACES`, on a shop front of the plan that nobody has
 yet, a game in `packages/scene-protocol/games.ts` if it plays one, and something
@@ -205,8 +206,8 @@ switches that off, and its **Start over** hides everything again (it asks twice)
   ring course and the scores), `rush.ts` (Rush Hour), `flight.ts`, `fire.ts`,
   `powers.ts` (spells and what is hidden), `runes.ts` (drawn shapes), `bouts.ts`,
   `places.ts` and `fight.ts` (the three places, apart from `plan.ts` so that the
-  Blender set still fits it, and the rules of their fights), `outskirts.ts` (the farm and
-  the wood, apart from it too),
+  Blender set still fits it, and the rules of their fights), `outskirts.ts` and `pond.ts` (the farm,
+  the wood and the duck's bath, apart from it too),
   `loose.ts` and `shout.ts` (the acts and their games), `wild.ts` (size, blink, claws
   and cats), `leap.ts` (frogs), `slots.ts` (what a hero carries), `billboards.ts`, `hunt.ts`, `set.ts` (reads the Blender
   set), `turf.ts`, `lots.ts`, `civic.ts` and `brands.ts` (whose street it is, and what is
@@ -236,7 +237,7 @@ that a visitor standing still cannot. `test/superfamous-acts.test.ts`,
 `test/superfamous-wild.test.ts` and `test/superfamous-slots.test.ts` play the rules of the other games.
 `test/superfamous-fights.test.ts` checks that nothing of the three places stands in the city's blocks, that
 everybody who comes can reach the visitor, and that one who fights clears waves.
-`test/superfamous-outskirts.test.ts` walks in by both gates and checks that the wall kept for each way in is
+`test/superfamous-outskirts.test.ts` walks in by all three gates and checks that the wall kept for each way in is
 bare, in sight and in reach. The browser smoke takes off, throws one
 fireball, and starts and leaves Rush Hour. About 160,000 triangles in all in
 the Blender set, in ten pieces, unlit; a wall reads two of one sheet of tiles. **Not yet tried on a physical headset**:

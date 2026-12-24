@@ -85,12 +85,17 @@ the Menagerie, and things grow on it. Nobody fights at either place.
   stream feeds mushrooms as high as houses, trees that have been drinking, and hollow
   logs, one to walk through. Its lanterns were not hung by anybody.
 
+Something else has come up, in the east. At the end of the side street behind The Beautiful
+Catastrophe sits **a rubber duck as high as the circus**, in a top hat and a monocle, in what is
+left of its own foam. The bathroom floor came with it. The gate is two taps, both cold; smaller
+ducks have been queueing since Thursday; the plughole in its chest is open (`pond.ts`).
+
 Each keeps room for a way in to **Finders Keepers**, which is a project of its own
 (Conductor `finders-keepers`): The Haystack Incident at the farm, Fairy Difficult in the
-wood. `outskirts()` in `packages/superfamous/outskirts.ts` gives each an `entrance`, which
+wood, What the Duck?! in the duck. `outskirts()` in `packages/superfamous/outskirts.ts` gives each an `entrance`, which
 says where its poster, medals, best time and quick start go on a bare plank wall, where
-somebody stands to read them, and which mouth will open. The farm's is open: `huntDoor.ts`
-hangs its boards and leads into the haystack (`docs/finders-keepers.md`). The wood's stays
+somebody stands to read them, and which mouth will open. The farm's and the duck's are open: `huntDoor.ts`
+hangs their boards and leads in (`docs/finders-keepers.md`). The wood's stays
 nailed up until its hunt is built, with a notice from the Department of Misplaced Things.
 
 ## Superfamous, above
