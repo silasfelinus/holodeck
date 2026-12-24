@@ -139,7 +139,7 @@ const parents = layer('call and response', shy(at({ examination: 0.45, incubatio
 }, { rests: 0.15 })
 // ---- Trouble
 const sneak = layer('tiptoe', at({ thief: 0.8 }), (m, play, w) => { const line = [0, 3, 7, 3, 8, 7, 3, 2], where = w.awake[0]?.at ?? w.dennis; if (m.k % 2 === 0) play('tiptoe', { note: 9 - 12 + line[(m.k >> 1) % 8]! + (m.chord.root === 4 ? -1 : 0) * (m.k % 4 ? 1 : 0), at: where, much: m.k % 4 ? 0.5 : 0.8 }); if (m.k === 14 && m.bar % 2) play('scamper', { at: where, much: 0.5 }) })
-const chase = layer('chase', at({ outbreak: w => 0.75 * Math.min(1, w.awake.length / 7), hatching: w => 0.3 * w.far }), (m, play, w) => {
+const chase = layer('chase', at({ outbreak: w => 0.75 * Math.min(1, w.awake.length / 7), hatching: w => 0.3 * w.far }), (m, play) => {
   if (m.k % 4 === 0) play('tuba', { note: bass(m.chord, m.k % 8 ? 7 : 0) + 0, much: 0.55 }); if (m.k % 4 === 2) for (const i of [0, 1, 2]) play('stab', { note: rung(m.chord, -3, i), much: 0.24, stop: 0.12, at: [i - 1, 1.8, -1.2] })
   if (m.bar % 8 === 7 && m.k >= 8) play('stab', { note: [4, 5, 6, 7, 8, 9, 10, 11][m.k - 8]! - 5, much: 0.42, stop: 0.1 })
   if (m.k === 0 && m.bar % 8 === 0) play('crash', { much: 0.45 }); if (m.k === 0 && m.bar % 4 === 0) play('timpani', { note: bass(m.chord), much: 0.7 })

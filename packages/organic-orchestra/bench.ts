@@ -1,7 +1,7 @@
 // The workbench that sounds are made on: a strip of silence, and tools that put something in it.
 // No Web Audio and no clock, so a sound made in a worker, in a test and next year is the same
 // sound, sample for sample.
-import { Dice } from './dice.ts'
+import type { Dice } from './dice.ts'
 
 export const RATE = 32000
 /** A value, or a path through values: [how far along 0..1, value]. Frequencies glide by ratio. */
@@ -67,9 +67,9 @@ export class Bench {
     return this
   }
   air(o: Air): this {
-    const { out, rate, dice } = this, start = Math.floor((o.at ?? 0) * rate), n = Math.min(Math.floor(o.long * rate), out.length - start), much = (o.much ?? 0.5) * 1.6, fadeIn = Math.max(1, (o.in ?? 0.003) * rate), fadeOut = Math.max(1, (o.out ?? Math.min(0.04, o.long * 0.4)) * rate), dying = o.pluck ? -6.9 / (o.long * rate) : 0, s = new Sieve(), kind = o.kind ?? 'band'; let level = 1, q = 1
+    const { out, rate, dice } = this, start = Math.floor((o.at ?? 0) * rate), n = Math.min(Math.floor(o.long * rate), out.length - start), much = (o.much ?? 0.5) * 1.6, fadeIn = Math.max(1, (o.in ?? 0.003) * rate), fadeOut = Math.max(1, (o.out ?? Math.min(0.04, o.long * 0.4)) * rate), dying = o.pluck ? -6.9 / (o.long * rate) : 0, s = new Sieve(), kind = o.kind ?? 'band'; let level = 1
     for (let i = 0; i < n; i++) {
-      if (i % STEP === 0) { const k = i / (o.long * rate); q = along(o.q ?? 1, k, false); s.set(along(o.f, k, true), q, rate); level = o.shape === undefined ? 1 : along(o.shape, k, false); if (o.trem) level *= 1 - o.trem[0] * (0.5 - 0.5 * Math.cos(TAU * o.trem[1] * i / rate)); level *= kind === 'band' ? Math.sqrt(Math.max(1, q)) : 1 }
+      if (i % STEP === 0) { const k = i / (o.long * rate), q = along(o.q ?? 1, k, false); s.set(along(o.f, k, true), q, rate); level = o.shape === undefined ? 1 : along(o.shape, k, false); if (o.trem) level *= 1 - o.trem[0] * (0.5 - 0.5 * Math.cos(TAU * o.trem[1] * i / rate)); level *= kind === 'band' ? Math.sqrt(Math.max(1, q)) : 1 }
       s.run(dice.next() * 2 - 1)
       const y = kind === 'low' ? s.low : kind === 'high' ? s.high : s.band, e = Math.min(1, i / fadeIn) * (o.pluck ? Math.exp(dying * i) * Math.min(1, (n - i) / 64) : Math.min(1, (n - i) / fadeOut))
       out[start + i]! += y * much * level * e
