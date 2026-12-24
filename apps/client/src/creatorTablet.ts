@@ -33,8 +33,9 @@ import { MENU, Toolkit, tabletActionAt, TABLET_SCALE, GRIP_PLACEMENTS, tabOf, pu
 import { LibraryTablet } from './libraryTablet'
 import type { TabletTab, Hand, DesktopTabletControls, MediaTabletControls, MediaSearchKey, LibraryTabletControls, SkyTabletControls } from './toolkitState'
 import { isSkyTabletAction, isFitTabletAction, fitTurn, FIT_ROW_Y, FIT_STEP_X, FIT_STEP_WIDTH } from './toolkitState'
-import { FIT_AXES, FIT_STEPS, FitStore, fitLabel, fitQuaternion, nextHandSize, nextWalkSpeed, nextWalkStick, resetFit, turnFit } from './xrFit'
+import { FIT_AXES, FIT_STEPS, FitStore, fitLabel, fitQuaternion, nextHandLook, nextHandSize, nextWalkSpeed, nextWalkStick, resetFit, turnFit } from './xrFit'
 import type { FitTarget, XrFit } from './xrFit'
+import { padOf } from './handPads.ts'
 import { LOOKS, isLookId } from './visualLooks'
 import type { LookId } from './visualLooks'
 import { frameJob } from './galleryPerformance'
@@ -585,9 +586,10 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         context.fillText(names[axis] + ' ' + fit[fitTarget][axis] + '°', 32, y + 33, 170)
         FIT_STEPS.forEach((step, index) => button((step > 0 ? '+' : '−') + Math.abs(step) + '°', FIT_STEP_X(index), y, FIT_STEP_WIDTH, 46))
       })
-      button(fit.walk === 'off' ? 'Walk: off' : 'Walk: ' + fit.walk + ' stick', 32, 384, 230, 50, fit.walk !== 'off')
-      button('Speed: ' + fit.speed, 272, 384, 230, 50, false, fit.walk === 'off')
-      button('Hand size: ' + fit.handSize + '%', 512, 384, 224, 50)
+      button(fit.walk === 'off' ? 'Walk: off' : 'Walk: ' + fit.walk + ' stick', 32, 384, 194, 50, fit.walk !== 'off')
+      button('Speed: ' + fit.speed, 234, 384, 164, 50, false, fit.walk === 'off')
+      button('Size: ' + fit.handSize + '%', 406, 384, 144, 50)
+      button('Hands: ' + fit.handLook, 558, 384, 178, 50)
       context.fillStyle = '#a6c5d8'
       context.font = '22px sans-serif'
       context.fillText((fitKept ? 'Saved on this headset as you go' : 'Could not save here; kept until you leave') +
@@ -1007,6 +1009,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       else if (action === 'fit-reset') changeFit(resetFit(fit, fitTarget))
       else if (action === 'walk-stick') changeFit({ ...fit, walk: nextWalkStick(fit.walk) })
       else if (action === 'hand-size') changeFit({ ...fit, handSize: nextHandSize(fit.handSize) })
+        else if (action === 'hand-look') changeFit({ ...fit, handLook: nextHandLook(fit.handLook) })
       else if (fit.walk !== 'off') changeFit({ ...fit, speed: nextWalkSpeed(fit.speed) })
       // A turned tablet re-reports whether it still faces the viewer.
       facingChecked = false
@@ -1212,7 +1215,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       const holds = holdingHand()
       readTips(holds)
       for (const side of SIDES) {
-        const controller = handOf(side), pad = controller?.inputSource.gamepad?.mapping === 'xr-standard' ? controller.inputSource.gamepad : undefined
+        const controller = handOf(side), own = padOf(controller?.inputSource), pad = own?.mapping === 'xr-standard' ? own : undefined
         aims[side] = holds && side !== holds && controller ? Touch.near(tips[side]) ? tips[side]! : screenPoint(controller) : undefined
         shares[side].step({ x: pad?.axes[2] ?? 0, y: pad?.axes[3] ?? 0, face: pad?.buttons[4]?.pressed === true, trigger: pad?.buttons[0]?.pressed === true }, side === holds ? 'holds' : aims[side] ? 'points' : 'away')
       }
@@ -1344,6 +1347,13 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       // Keep position attached to the actual controller but orient the display
       // to the viewer, not the controller's often edge-on grip axis.
       controller.grip.computeWorldMatrix(true).decompose(undefined, gripRotation)
+      // A bare hand is turned every way and grips nothing: over it, a little toward the eyes, the tablet stays in reach of the other's finger.
+      if (controller.inputSource.hand) {
+        xr.baseExperience.camera.globalPosition.subtractToRef(controller.grip.getAbsolutePosition(), gripPoint).normalize().scaleInPlace(0.05)
+        gripPoint.y += GRIP_PLACEMENTS[state.gripPlacement][1]
+        controller.grip.getWorldMatrix().invertToRef(tabletInverse)
+        Vector3.TransformNormalToRef(gripPoint, tabletInverse, root.position)
+      }
       root.computeWorldMatrix(true)
       xr.baseExperience.camera.globalPosition.subtractToRef(root.getAbsolutePosition(), forward)
       if (forward.lengthSquared() > 0.001 && Math.abs(forward.normalize().y) < 0.98) {

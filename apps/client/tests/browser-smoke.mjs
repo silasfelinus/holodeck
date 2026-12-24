@@ -7,6 +7,7 @@ import { goByTabletInXR, goTo, layoutOfThePage, press, show, tablet, tabletAway 
 import { workTheTabletInXR } from './tablet-hands.mjs'
 import { flyByGamepad, playByGamepad } from './gamepad.mjs'
 import { downThePlughole, visitTheHouseInXR, walkTheTown } from './city-town.mjs'
+import { useBareHands } from './bare-hands.mjs'
 import { fightInXR, playWizBattle } from './wizbattle.mjs'
 import { crossTheTearInXR, walkTheWasteland } from './wasteland.mjs'
 import { packTheCouch, rideTheCouchFlat, rideTheCouchInXR } from './space-couch-room.mjs'
@@ -2715,6 +2716,10 @@ try {
   assert.equal(await quest3World.getAttribute('data-xr-teleport-hand'), 'both')
   assert.equal(await quest3Page.locator('#tool-walk-speed').isDisabled(), true)
   console.log('PASS emulated Quest 3 walks with the chosen thumbstick and hands teleport to the other controller')
+  // The controllers put down: bare hands walk, close, and open and put away the tablet with nothing in them.
+  await quest3Page.locator('#tool-walk').evaluate(button => button.click())
+  assert.equal(await quest3World.getAttribute('data-xr-walk'), 'left/normal')
+  await useBareHands(quest3Page)
   await quest3Page.evaluate(() => window.__holodeckTestSession.end())
   await quest3Page.waitForFunction(() => document.querySelector('#enter')?.textContent === 'Enter VR')
   assert.equal(await quest3Page.locator('#world').getAttribute('data-xr-hands'), '0')

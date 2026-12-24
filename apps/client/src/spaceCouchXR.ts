@@ -2,6 +2,7 @@
 // presses its buttons, and the headset's own seat becomes the cushion.
 import { Quaternion, Ray, Vector3 } from '@babylonjs/core'
 import type { WebXRDefaultExperience, WebXRInputSource } from '@babylonjs/core'
+import { padOf } from './handPads.ts'
 import type { SpaceCouchRoom } from './spaceCouchRoom'
 
 /** Eyes to this spot, facing this way: the same position write a teleport makes. */
@@ -22,7 +23,7 @@ export function rideInXR(room: SpaceCouchRoom, xr: WebXRDefaultExperience, sessi
     const sticks = { left: { x: 0, y: 0 }, right: { x: 0, y: 0 } }, tips: Vector3[] = [], pointing: Ray[] = []
     const hands: { side: 'left' | 'right'; ray: Ray; held: boolean }[] = []
     for (const controller of xr.input.controllers) {
-      const side = controller.inputSource.handedness, pad = controller.inputSource.gamepad
+      const side = controller.inputSource.handedness, pad = padOf(controller.inputSource)
       if ((side !== 'left' && side !== 'right') || controller.inputSource.targetRayMode !== 'tracked-pointer') continue
       // A stick that is scrolling the game on the TV does not also stand anyone up.
       if (pad?.mapping === 'xr-standard' && !busy(side)) sticks[side] = { x: pad.axes[2] ?? 0, y: pad.axes[3] ?? 0 }
