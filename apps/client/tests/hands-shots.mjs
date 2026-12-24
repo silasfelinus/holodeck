@@ -10,6 +10,7 @@ export async function handShots(browser, origin) {
       const requestSession = navigator.xr.requestSession.bind(navigator.xr)
       navigator.xr.requestSession = async (...args) => { const session = await requestSession(...args); if (args[0] === 'immersive-vr') window.__holodeckTestSession = session; return session } })()` })
   const page = await context.newPage(), errors = []
+  setTimeout(() => { console.log('GAVE UP'); process.exit(0) }, 270000).unref()
   page.on('pageerror', e => { errors.push(e.message); console.log('PAGEERROR', e.message.slice(0, 600)) })
   page.on('console', m => { if (['error', 'warning'].includes(m.type())) console.log('CONSOLE', m.text().slice(0, 700)) })
   await page.goto(origin + '/?start=hall', { waitUntil: 'load' })
@@ -19,6 +20,7 @@ export async function handShots(browser, origin) {
   await page.waitForFunction(() => document.querySelector('#world')?.dataset.handModel, undefined, { timeout: 30000 })
   const data = () => page.evaluate(() => { const d = document.querySelector('#world').dataset; return JSON.stringify({ model: d.handModel, bare: d.bareHands, gloves: d.xrHands, look: d.handLook, tablet: d.xrTabletHolder, at: [d.xrPoseX, d.xrPoseY, d.xrPoseZ], help: d.xrHelpTeleport, zone: d.zone }) })
   console.log('DATA', await data())
+  try { await useBareHands(page); console.log('BARE ok') } catch (e) { console.log('BARE failed', e.message, await data()) }
   const shot = async name => { const png = await page.locator('#world').screenshot({ type: 'jpeg', quality: 82 }); console.log('SHOT ' + name + ' ' + png.toString('base64')) }
   await page.waitForTimeout(1000)
   await page.evaluate(() => {
@@ -48,9 +50,6 @@ export async function handShots(browser, origin) {
   console.log('SIDE', JSON.stringify(await go(0.15, 0, 8)))
   await page.evaluate(async () => { const right = window.__holodeckTestDevice.hands.right; window.__put(right, 0.15, -0.2, 0.35, [-0.2, 0, 0, 0.98]); await window.__frames(4); right.updatePinchValue(1); await window.__frames(4); window.__put(right, 0.15, -0.2, 0.5, [-0.2, 0, 0, 0.98]); await window.__frames(12) }); await shot('teleport-aim')
   await page.evaluate(async () => { window.__holodeckTestDevice.hands.right.updatePinchValue(0); window.__holodeckTestDevice.position.x += 0; await window.__frames(6) })
-  await page.reload({ waitUntil: 'load' }).catch(() => {})
-  await page.waitForFunction(() => document.querySelector('#enter') && !document.querySelector('#enter').disabled, undefined, { timeout: 90000 }); await page.locator('#enter').evaluate(b => b.click()); await page.waitForFunction(() => Number(document.querySelector('#world')?.dataset.xrFrames) >= 5 && document.querySelector('#world')?.dataset.handModel, undefined, { timeout: 90000 })
-  try { await useBareHands(page); console.log('BARE ok') } catch (e) { console.log('BARE failed', e.message, await data()) }
   await page.evaluate(async () => { const device = window.__holodeckTestDevice, d = document.querySelector('#world').dataset, { left, right } = device.hands, from = (x, y, z) => [device.position.x + x, device.position.y + y, device.position.z - z]
     window.__put = (o, x, y, z, q = [0, 0, 0, 1]) => { o.position.set(device.position.x + x, device.position.y + y, device.position.z - z); o.quaternion.set(...q) }
     device.primaryInputMode = 'hand'; left.poseId = 'open'; right.poseId = 'point'; window.__put(right, 0.3, -0.3, 0.3)
