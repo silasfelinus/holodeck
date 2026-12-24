@@ -7,16 +7,16 @@
 // Each keeps a spot for a way in to Finders Keepers, which is a game of its own and
 // builds its hunts itself: `entrance` says where its poster, medals, best time and
 // quick start go. The farm's stands open since 2026-12-23 (huntDoor.ts); the wood's is
-// nailed shut until its hunt is built.
+// nailed shut until its hunt is built. A third stands by itself in the east: pond.ts.
 import { Builder, mix } from './plan.ts'
 import type { Lamp, Look, Panel, Part, Solid, Vec3 } from './plan.ts'
 
-export type OutskirtId = 'farm' | 'wood'
+export type OutskirtId = 'farm' | 'wood' | 'pond'
 /** What a board says, by its cell on the outskirts' own sheet. */
-export type OutskirtSign = Panel & { says: 'farm' | 'wood' | 'farm-notice' | 'wood-notice' | 'hay' | 'spores' }
+export type OutskirtSign = Panel & { says: 'farm' | 'wood' | 'farm-notice' | 'wood-notice' | 'hay' | 'spores' | 'pond' | 'pond-notice' | 'pond-rules' }
 /** Room kept for a way in to a hunt. Every panel is bare wall that nothing else uses; `mouth` is what will open. */
 export type Entrance = {
-  hunt: 'haystack-incident' | 'fairy-difficult'
+  hunt: 'haystack-incident' | 'fairy-difficult' | 'what-the-duck'
   /** Where somebody stands to read it, and what they face. */
   feet: Vec3; look: Vec3
   mouth: Panel; shut: Solid
@@ -42,7 +42,7 @@ const DOME: Part['outline'] = [[1, 0], [0.74, 0.68], [0, 1]], CLUMP: Part['outli
 
 type Kit = { b: Builder; big: (make: () => void) => void; end: () => Pick<Outskirt, 'parts' | 'small' | 'solids' | 'lamps'> }
 /** One builder, two heaps: whatever is made inside `big` can be seen from far off. */
-function kit(): Kit {
+export function kit(): Kit {
   const b = new Builder(), far = new Set<Part>()
   return {
     b, big(make) { const from = b.plan.parts.length; make(); for (const part of b.plan.parts.slice(from)) far.add(part) },
@@ -50,7 +50,7 @@ function kit(): Kit {
   }
 }
 /** The plank wall beside a mouth, facing north, with everything a way in needs marked out on it; and the department's notice, in a corner of its own. */
-function noticeWall(b: Builder, signs: OutskirtSign[], [x, , z]: Vec3, says: OutskirtSign['says'], wood: string): Pick<Entrance, 'poster' | 'medals' | 'best' | 'start'> {
+export function noticeWall(b: Builder, signs: OutskirtSign[], [x, , z]: Vec3, says: OutskirtSign['says'], wood: string): Pick<Entrance, 'poster' | 'medals' | 'best' | 'start'> {
   for (let i = 0; i < 6; i++) b.part('box', [x + b.rnd(-0.08, 0.08), 0.55 + i * 0.5, z], [6.3 + b.rnd(-0.2, 0.2), 0.47, 0.14], i % 2 ? wood : mix(wood, INK, 0.16), 'plain', { roll: b.rnd(-0.012, 0.012) })
   for (const s of [-1, 1]) b.part('box', [x + s * 2.75, 0, z - 0.16], [0.26, 3.9, 0.22], DARKWOOD, 'plain', { roll: s * 0.03 })
   b.solid([x, 0, z - 0.05], [6.3, 3.6, 0.4])
@@ -67,7 +67,7 @@ function fence(b: Builder, from: [number, number], to: [number, number], wood: s
   for (const y of [0.45, 0.95]) for (let i = 0; i < n; i += 2) { const m = Math.min(n, i + 2), k = (i + m) / 2 / n, long = Math.hypot(dx, dz) * (m - i) / n; b.part('box', [from[0] + dx * k, y + b.rnd(-0.06, 0.06), from[1] + dz * k], flat ? [long, 0.14, 0.08] : [0.08, 0.14, long], wood, 'plain', flat ? { roll: b.rnd(-0.03, 0.03) } : { tip: b.rnd(-0.03, 0.03) }) }
   b.solid([(from[0] + to[0]) / 2, 0, (from[1] + to[1]) / 2], flat ? [Math.abs(dx), 1.3, 0.24] : [0.24, 1.3, Math.abs(dz)])
 }
-const eye = (b: Builder, [x, y, z]: Vec3, size: number, color: string, yaw: number, tip = 0) => {
+export const eye = (b: Builder, [x, y, z]: Vec3, size: number, color: string, yaw: number, tip = 0) => {
   const s = Math.sin(yaw) * Math.cos(tip), c = Math.cos(yaw) * Math.cos(tip), u = -Math.sin(tip)
   b.part('ball', [x, y - size / 2, z], [size, size, size], BONE)
   for (const [out, wide, deep, tone, look] of [[0.44, 0.6, 0.12, color, 'glow'], [0.5, 0.3, 0.1, INK, 'plain']] as const) b.part('turned', [x + s * size * out, y + u * size * out - size * deep / 2, z + c * size * out], [size * wide, size * deep, size * wide], tone, look, { outline: DOME, yaw, tip: E + tip })
