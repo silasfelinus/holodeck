@@ -98,14 +98,14 @@ export async function playWizBattle(page, shots) {
   // The browser may only now hand over the mouse that was asked for before: a pause stays one all the same.
   await page.waitForTimeout(1500); await says(page, { paused: true, view: 'paused' })
   await page.getByRole('button', { name: 'Back to the battle', exact: true }).click(); await says(page, { paused: false, view: 'battle' })
-  // Standing still against seven of them ends one way, and that is where the game starts.
+  // Standing still against seven of them ends one way, and that is where the game starts. Now and then the seven see to each other first, and it takes another round.
   await until(page, 'a fall and three mutations', () => { const { box, offer } = JSON.parse(document.querySelector('#world').dataset.wizbattle); return box && offer.length === 3 }, undefined, 180000)
   await picture('mutations')
-  const second = (await told(page)).wizbattle.offer[1]
+  const { offer: [, second], round: fell } = (await told(page)).wizbattle
   await page.keyboard.press('2')
   await says(page, { taken: [second], offer: [], falls: 1 })
   // The others fight it out, everybody but the winner grows something, and all eight go in again.
-  await until(page, 'the next round', second => { const { box, round, left, taken, health, phase } = JSON.parse(document.querySelector('#world').dataset.wizbattle); return !box && round === 2 && left === 8 && health > 0 && taken[0] === second && phase !== 'won' }, second, 240000)
+  await until(page, 'the next round', ([second, fell]) => { const { box, round, left, taken, health, phase } = JSON.parse(document.querySelector('#world').dataset.wizbattle); return !box && round === fell + 1 && left === 8 && health > 0 && taken[0] === second && phase !== 'won' }, [second, fell], 240000)
   await page.keyboard.press('g')
   await says(page, { mode: 'result', box: true, phase: 'over', view: 'between' })
   await page.locator('.topbar').waitFor({ state: 'visible' })
