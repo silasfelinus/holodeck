@@ -3,7 +3,7 @@ import { verifyAvatarWardrobe } from './avatar-wardrobe.mjs'
 import { AvatarAccountError } from '../../../packages/kr-adapter/index.ts'
 import { verifySpaceCouch } from './space-couch-preview.mjs'
 import { hangTheArt } from './city-billboards.mjs'
-import { visitTheHouseInXR, walkTheTown } from './city-town.mjs'
+import { downThePlughole, visitTheHouseInXR, walkTheTown } from './city-town.mjs'
 import { fightInXR, playWizBattle } from './wizbattle.mjs'
 import { crossTheTearInXR, walkTheWasteland } from './wasteland.mjs'
 import { packTheCouch, rideTheCouchFlat, rideTheCouchInXR } from './space-couch-room.mjs'
@@ -586,6 +586,7 @@ try {
   if (shots) await page.screenshot({ path: join(shots, 'holodeck-finders-keepers.png') })
   await page.locator('#hunt-enter').click()
   await page.waitForFunction(() => document.querySelector('#world')?.dataset.zone === 'superfamous', undefined, { timeout: 10000 })
+  await downThePlughole(page, shots)
   await page.locator('#city-enter').click()
   await page.waitForFunction(() => document.querySelector('#world')?.dataset.zone === 'hub', undefined, { timeout: 10000 })
   await page.locator('#reset').click()

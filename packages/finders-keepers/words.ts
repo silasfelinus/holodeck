@@ -1,7 +1,8 @@
 // Everything the Department and CHOMP say that is not about one location. Lines are
 // dealt like cards: none comes twice before all have been. Plain text; the client
 // shows it over CHOMP's head and on the clerk's board.
-import type { Medal, Outcome } from './contract.ts'
+import { describe } from './contract.ts'
+import type { Medal, Outcome, RoomWords } from './contract.ts'
 import type { Population } from './place.ts'
 import { dice } from './seed.ts'
 import type { Dice, Seed } from './seed.ts'
@@ -64,23 +65,25 @@ export type Briefing = { incident: string; text: string; order: string }
 /** The memo an assignment opens with. It always matches what is really asked for. */
 export function briefing(pop: Population): Briefing {
   const roll = dice(pop.room.id, pop.challenge.id, pop.seed, 'briefing'), { words } = pop.room, n = pop.orders.reduce((sum, o) => sum + o.count, 0), [first] = pop.orders
-  const what = first && pop.orders.length === 1 ? plural(lower(first.name), n) : 'objects', values = { n: numberWord(n), what }
+  const only = pop.orders.length === 1 ? first : undefined, sort = only?.want && pop.room.items.find(i => i.id === only.item)
+  const what = sort ? describe(sort, only!.want!, n) : only ? plural(lower(only.name), n) : words.many ?? 'objects', values = { n: numberWord(n), what }
+  const memos = pop.challenge.briefing ?? words.briefing
   // A line without a number in it is about a single thing.
-  const fits = words.briefing.filter(line => line.includes('{n}') === n > 1)
-  const order = fill(roll.pick(words.orders), values)
-  return { incident: 'INCIDENT #' + String(pop.seed).padStart(5, '0'), text: fill(roll.pick(fits.length ? fits : words.briefing), values), order: n === 1 ? order.replace(/\bthem\b/g, 'it') : order }
+  const fits = memos.filter(line => line.includes('{n}') === n > 1)
+  const order = fill(pop.challenge.order ?? roll.pick(words.orders), values)
+  return { incident: 'INCIDENT #' + String(pop.seed).padStart(5, '0'), text: fill(roll.pick(fits.length ? fits : memos), values), order: n === 1 ? order.replace(/\bthem\b/g, 'it') : order }
 }
 /** 'Needle, ceremonial' in a sentence is a ceremonial needle. */
 export const lower = (name: string) => { const [noun, kind] = name.split(', '); return ((kind ? kind + ' ' : '') + noun).toLowerCase() }
 
 /** One dry sentence for the bottom of the Incident Report. */
-export function remark(run: { outcome: Outcome | null; found: number; wanted: number; wrong: number; cleared: number; seconds: number; longest: number }, medal: Medal | null): string {
+export function remark(run: { outcome: Outcome | null; found: number; wanted: number; wrong: number; cleared: number; seconds: number; longest: number }, medal: Medal | null, words: Pick<RoomWords, 'heaps'>): string {
   if (run.outcome === 'expired') return run.found ? `${capital(numberWord(run.wanted - run.found))} still at large. The Department thanks you for attending.` : 'Nothing was recovered. The Department admires your calm.'
   if (run.outcome === 'struck-out') return 'CHOMP has lodged a complaint. It is mostly crumbs.'
   if (run.outcome === 'left') return 'The employee left early. So would we.'
   if (medal === 'platinum') return 'Flawless. Management would congratulate you, but cannot be reached for comment.'
   if (run.wrong >= 5) return 'Everything was found, including a great deal nobody asked for.'
-  if (run.cleared >= 60) return 'The objects are safe. The haystack is now more of a hay rumour.'
+  if (run.cleared >= 60) return words.heaps
   if (run.longest >= 4) return 'Recovered at a pace the Department can only describe as "suspicious".'
   if (medal === 'gold') return 'Excellent work. A plaque has been ordered. It has been misplaced.'
   return 'All objects are being safely relocated. Please stop asking about the noise.'
