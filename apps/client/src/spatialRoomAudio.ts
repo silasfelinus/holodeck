@@ -2,7 +2,7 @@
 // an unrotated spawn looks along -Z. No pose or media data is transmitted.
 import type { Pose, Vec3 } from '../../../packages/scene-protocol/index.ts'
 import { directionalPan, proximityVolume } from './voiceProximity.ts'
-import { PULSE_FFT_SIZE, PULSE_MAX_DB, PULSE_MIN_DB, PULSE_SMOOTHING } from './soundPulse.ts'
+import { quickEar } from './roomEars.ts'
 export function roomSpeakerPosition(spawn: Pose): Vec3 {
   const [x, y, z, w] = spawn.rotation
   return [spawn.position[0] - 4 * (2 * (x * z + w * y)),
@@ -69,18 +69,14 @@ export class SpatialRoomAudio {
     this.panner.pan.setValueAtTime(Math.max(-1, Math.min(1, pan)), now)
   }
   /**
-   * An analyser on this element's existing graph, for the sky's music pulse
+   * An analyser on this element's existing graph, for the Resonance Engine
    * (t-105). It only listens: it is never connected to the speakers, so the
    * element still has exactly one playback route.
    */
   analyser(): AnalyserNode | undefined {
     if (!this.source || !this.context || this.context.state !== 'running') return undefined
     if (!this.analyserNode) {
-      const analyser = this.context.createAnalyser()
-      analyser.fftSize = PULSE_FFT_SIZE
-      analyser.minDecibels = PULSE_MIN_DB
-      analyser.maxDecibels = PULSE_MAX_DB
-      analyser.smoothingTimeConstant = PULSE_SMOOTHING
+      const analyser = quickEar(this.context.createAnalyser())
       this.source.connect(analyser)
       this.analyserNode = analyser
     }

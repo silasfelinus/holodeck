@@ -364,19 +364,20 @@ export class WizBattle {
       // Letting go of the mouse in the middle of a fight stops the fight.
       if (had && !this.locked && this.inside && !this.immersive && this.mode === 'fight' && !this.leaving) {
         // Some browsers drop the mouse while the picture is growing to the whole display. That is not somebody letting go.
-        if (performance.now() - this.filledAt < 1200) this.lock(); else this.halt(true)
+        if (!this.paused && document.fullscreenElement && performance.now() - this.filledAt < 1200) this.lock(); else this.halt(true)
       }
       this.leaving = false
-      if (this.locked) this.halt(false)
+      // The browser takes its time giving the mouse: somebody may have paused since it was asked for, and stays paused.
+      if (this.locked && this.paused) { this.leaving = true; document.exitPointerLock?.() }
     })
-    on(document, 'fullscreenchange', () => { this.filledAt = performance.now(); if (document.fullscreenElement && this.inPlay && this.hold_ === 'keys' && !this.locked && !this.paused) this.lock() })
+    on(document, 'fullscreenchange', () => { if (!document.fullscreenElement) return; this.filledAt = performance.now(); if (this.inPlay && this.hold_ === 'keys' && !this.locked && !this.paused) this.lock() })
     on(document, 'visibilitychange', () => { if (document.hidden && this.inside && !this.immersive && this.mode === 'fight') this.halt(true) })
     on(window, 'blur' as never, () => { this.keys.clear(); this.mouse.fire = this.mouse.plant = false })
   }
   private askedToTilt = false
   /** The mouse is being let go of here, and not by its owner. */
   private leaving = false
-  private lock() { if (this.immersive || this.hold_ !== 'keys') return; try { void Promise.resolve(this.canvas.requestPointerLock?.()).catch(() => {}) } catch { /* the mouse is dragged instead */ } }
+  private lock() { if (this.immersive || this.paused || this.hold_ !== 'keys') return; try { void Promise.resolve(this.canvas.requestPointerLock?.()).catch(() => {}) } catch { /* the mouse is dragged instead */ } }
   /** The mouse, and the whole display: both can only be had right after a press, and the mouse has to be asked for first. */
   private grab() { if (this.immersive) return; this.present(); this.lock(); this.stage?.fill() }
   /** Whatever was touched last is what somebody plays with. */
