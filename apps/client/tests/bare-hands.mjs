@@ -1,10 +1,19 @@
 // Bare hands in the emulated Quest: the browser smoke hands over a page that is
 // in VR with its controllers up and the left stick set to walk, and gets it back so.
 import assert from 'node:assert/strict'
+import { HUB_SPAWN } from '../src/launchHubLayout.ts'
 
 export async function useBareHands(page) {
   const world = page.locator('#world')
   const becomes = (key, value) => page.waitForFunction(([key, value]) => document.querySelector('#world')?.dataset[key] === value, [key, value], { timeout: 15000 })
+  assert.equal(await world.getAttribute('data-zone'), 'hub', 'the bare hands start in the hall')
+  // Open floor, all doorways far off: a pinch pointed at one goes through it, as a trigger does.
+  const [startX, , startZ] = HUB_SPAWN.position
+  await page.evaluate(([x, z]) => {
+    const d = document.querySelector('#world').dataset, { position } = window.__holodeckTestDevice
+    position.x += x - Number(d.xrPoseX); position.z += Number(d.xrPoseZ) - z
+  }, [startX, startZ])
+  await page.waitForFunction(([x, z]) => { const d = document.querySelector('#world').dataset; return Math.hypot(Number(d.xrPoseX) - x, Number(d.xrPoseZ) - z) < 0.1 }, [startX, startZ], { timeout: 15000 })
   await page.evaluate(() => {
     const device = window.__holodeckTestDevice, session = window.__holodeckTestSession
     window.__fists = []
@@ -18,32 +27,38 @@ export async function useBareHands(page) {
   await becomes('bareHands', 'LR')
   assert.equal(await world.getAttribute('data-xr-hands'), '0', 'no glove is left behind')
   const standing = async () => [Number(await world.getAttribute('data-xr-pose-x')), Number(await world.getAttribute('data-xr-pose-z'))]
-  const pulled = async (side, x, z, frames = 40) => {
+  // Tilted at the floor just ahead, where a press means nothing. Held until it has carried them, or for so many frames.
+  const tilt = [-0.4617, 0, 0, 0.887]
+  const pulled = async (side, z, frames) => {
     const from = await standing()
-    await page.evaluate(async ({ side, x, z, frames }) => {
-      const hand = window.__holodeckTestDevice.hands[side], [hx, hy, hz] = [side === 'left' ? -0.2 : 0.2, -0.3, 0.35]
-      window.__hand(side, hx, hy, hz); await window.__frames(3)
+    await page.evaluate(async ({ side, z, frames, tilt, from }) => {
+      const hand = window.__holodeckTestDevice.hands[side], [hx, hy, hz] = [side === 'left' ? -0.2 : 0.2, -0.3, 0.35], d = document.querySelector('#world').dataset
+      window.__hand(side, hx, hy, hz, tilt); await window.__frames(3)
       hand.updatePinchValue(1); await window.__frames(4)
-      window.__hand(side, hx + x, hy, hz + z); await window.__frames(frames)
+      window.__hand(side, hx, hy, hz + z, tilt)
+      while (frames-- > 0 && Math.hypot(Number(d.xrPoseX) - from[0], Number(d.xrPoseZ) - from[1]) < 0.25) await window.__frames(1)
       hand.updatePinchValue(0); window.__hand(side, hx, hy, hz); await window.__frames(4)
-    }, { side, x, z, frames })
+    }, { side, z, frames, tilt, from })
     const to = await standing()
     return Math.hypot(to[0] - from[0], to[1] - from[1])
   }
-  assert.ok(await pulled('left', 0, 0) < 0.01, 'a pinch that stays where it is goes nowhere')
-  assert.ok(await pulled('left', 0, 0.15) > 0.2, 'a pinch pushed ahead walks')
+  const where = () => world.evaluate(({ dataset: d }) => ` (${d.zone}, ${d.hubDestination ?? 'no door'}, at ${d.xrPoseX} ${d.xrPoseZ})`)
+  const still = await pulled('left', 0, 12)
+  assert.ok(still < 0.01, 'a pinch that stays where it is goes nowhere, not ' + still + await where())
+  const walked = await pulled('left', 0.15, 200)
+  assert.ok(walked > 0.2, 'a pinch pushed ahead walks, not ' + walked + await where())
   // The other hand, tilted at the floor just ahead: pushed ahead it aims, and letting go jumps there.
   const jumped = await standing()
-  await page.evaluate(async () => {
-    const { right } = window.__holodeckTestDevice.hands, tilt = [-0.4617, 0, 0, 0.887]
+  await page.evaluate(async tilt => {
+    const { right } = window.__holodeckTestDevice.hands
     window.__hand('right', 0.2, -0.3, 0.35, tilt); await window.__frames(4)
     right.updatePinchValue(1); await window.__frames(4)
     window.__hand('right', 0.2, -0.3, 0.5, tilt); await window.__frames(12)
     right.updatePinchValue(0); await window.__frames(8)
     window.__hand('right', 0.2, -0.3, 0.35)
-  })
+  }, tilt)
   const landed = await standing()
-  assert.ok(Math.hypot(landed[0] - jumped[0], landed[1] - jumped[1]) > 0.2, 'a pinch of the other hand pushed ahead and let go teleports')
+  assert.ok(Math.hypot(landed[0] - jumped[0], landed[1] - jumped[1]) > 0.2, 'a pinch of the other hand pushed ahead and let go teleports' + await where())
   // A closed hand is a grip, told once as it closes and once as it opens.
   await page.evaluate(async () => { const hand = window.__holodeckTestDevice.hands.right; hand.poseId = 'fist'; await window.__frames(4); hand.poseId = 'default'; await window.__frames(4) })
   assert.deepEqual(await page.evaluate(() => window.__fists), ['squeezestart right', 'squeezeend right'])

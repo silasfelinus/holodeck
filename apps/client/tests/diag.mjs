@@ -40,7 +40,12 @@ export async function diag(browser, origin) {
     }, tilt)
     console.log(name, 'TRACE', JSON.stringify(trace)); console.log(name, 'AFTER', await data())
   }
-  await trial('LEVEL', 0, [0, 0, 0, 1])
-  await trial('LEVEL-BACK', 12, [0, 0, 0, 1])
-  await trial('DOWN', 0, [-0.4617, 0, 0, 0.887])
+  await page.evaluate(() => { const d = document.querySelector('#world').dataset, { position } = window.__holodeckTestDevice; position.x += -2 - Number(d.xrPoseX); position.z += Number(d.xrPoseZ) + 10.4 })
+  await page.evaluate(() => window.__frames(6))
+  await trial('GATE-DOWN', 0, [-0.4617, 0, 0, 0.887])
+  await trial('GATE-LEVEL', 0, [0, 0, 0, 1])
+  if ((await data()).includes('infinite')) { await click('#gallery-enter'); await zone('hub') }
+  await page.evaluate(async () => { const device = window.__holodeckTestDevice; device.primaryInputMode = 'controller'; await window.__frames(8) })
+  const { useBareHands } = await import('./bare-hands.mjs')
+  try { await useBareHands(page); console.log('BEFORE ok bare hands') } catch (e) { console.log('BEFORE failed', e.message) }
 }
