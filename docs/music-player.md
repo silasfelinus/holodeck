@@ -3,8 +3,8 @@
 Conductor `resonance-worlds/t-003`. Holodeck has one music player
 (`apps/client/src/musicPlayer.ts`). The Music panel on the page, the library, the
 tablet, the poster wall and the jukebox are all ways of working it, so there is one
-queue and one sound. A world's own player (t-005) is another way of working it, never
-a second one.
+queue and one sound. A world's own player ([world-player.md](world-player.md)) is another way
+of working it, never a second one.
 
 ## Where the music goes
 
@@ -54,8 +54,8 @@ files once more.
   the settings to the account.
 - **Tablet**: the Menu page shows the cover, title and timeline, and with music on one
   row: Shuffle, Repeat, star, Queue, volume down and up. The rest is in the Library.
-- **Jukebox**: previous, play, next, stop, shuffle, and Browse music. The sound no
-  longer comes from the cabinet.
+- **Jukebox**, and later the console of each music world: all of it, with shelves on its
+  own face ([world-player.md](world-player.md)). The sound does not come from the cabinet.
 - **Controller**: X plays and pauses, twice for the next track.
 
 ## The sound
