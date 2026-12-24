@@ -28,6 +28,7 @@ starts every match equal.
 | Shoot | click or F | RT | *Shoot*, which also looks as the thumb slides | trigger, from whichever hand pulled it |
 | Jump, dash | Space, Shift | A; B or LT | their own buttons | A, either grip |
 | Plant turrets, cubes, traps and mines | E, Q or right button | X or RB | its own button, once there is something to plant | X |
+| First or third person | V | click the right stick | *3rd* and *1st*, beside the pause | not yet |
 | Another weapon | wheel, R, 1 to 7 | Y or LB | its own button, once there is another | click the turning stick |
 | Watch somebody else, once out | click, Space or R; the mouse turns the picture | A | tap | through the glass |
 | Choose a mutation | 1, 2, 3, click, or arrows and Enter | X, Y, B, or the cross and A | tap | point and pull |
@@ -223,6 +224,32 @@ and dragged to wherever), aiming by turning the device, the map, less motion; in
 headset turning by 30, 45 or 90 degrees or smoothly, edges that close while moving,
 playing sitting down, and the size of the wrist display.
 
+**Third person.** From behind one's own mutant, for comfort as much as for looks. On the
+console before a match (*You see it in*), in the lobby, in the pause menu, and by the
+buttons above at any time; it is kept with the other settings, and so is how far behind.
+`wizThird.ts` has the numbers.
+
+- *It stays quiet.* The picture goes after the body with its speed evened out (`ease`),
+  keeps its height over an ordinary jump, takes half a second over a change of size, never
+  bobs, shakes or widens, and never turns by itself. A drain or a new round is a cut behind
+  closed eyes, not a flight. Watching the others is softer too.
+- *Walls give way, and not the picture.* In a maze the usual camera is pushed into its
+  owner's neck at every corner. Here it stays where it is, and the walls and posters
+  between it and the body are left out (`CUT_GLSL`, only in third person's own shader). What
+  stands beside the line of sight, and everything beyond, stays.
+- *The shot goes where the mark is* (`aimFrom`): what the mark lies on is worked out from the
+  picture, and the gun is pointed at that. A red mark shows a corner that the gun would hit
+  first.
+- *It sees no more than its mutant does.* Those eyes are higher and further back, so
+  opponents, and what they have planted, are shown only when the body could see some of them
+  (`Sight`). The rules are as always: the same inputs, and the same gun in the same place.
+- *Ranked play*, when there is any, asks `VIEWS` which views it allows, and gets first person
+  only.
+
+Comfort was built on what Xbox's accessibility guideline 117 asks for (a choice of view, and
+no bob, shake or camera that moves by itself) and Meta's on locomotion (short, even changes
+of speed, a steady height, cuts in place of flights).
+
 **Headset.** A grip closed behind the shoulder takes the next weapon from the back, and one
 closed down by the floor plants; anywhere else it is the dash. The buttons do all of it too.
 Health, the round, what is ready and the map are on the wrist that does
@@ -307,7 +334,9 @@ Silas has played a match against bots in his headset, before the bigger powers, 
 it ran great. How the new sizes feel from inside one, and the frame rate with the
 wildest powers up, want another (t-015). So do being moved by Elsewhere, goo over
 the view, climbing jelly, and how big a gun in the hand is too big,
-the wrist display, smooth turning and the closing edges. Touch, tilt, the whole display and a controller have been tried by tests
+the wrist display, smooth turning and the closing edges. Third person has been
+looked at in pictures and by a test browser: how restful it is, and how far behind is best, is for
+people to say. Touch, tilt, the whole display and a controller have been tried by tests
 and not yet by a person with a phone, a tablet or a controller in their hands.
 
 Among people only programs and test browsers have played. How a match feels over

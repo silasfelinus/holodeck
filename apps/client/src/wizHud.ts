@@ -12,8 +12,8 @@ import { MOST_FIGHTERS } from '../../../packages/wizbattle/match.ts'
 import { OPEN_TO, PATIENCES, TABLE_SETUP, parseTableSetup } from '../../../packages/wizbattle/wire.ts'
 import type { TableCard, TableSetup, TableView, WizRefusal } from '../../../packages/wizbattle/wire.ts'
 import { coatOf } from './wizBodies'
-import { EDGES, TURNS } from './wizOptions'
-import type { WizOptions } from './wizOptions'
+import { EDGES, SIGHTS, TURNS } from './wizOptions'
+import type { View, WizOptions } from './wizOptions'
 
 type Ctx = CanvasRenderingContext2D
 export const LOUD = '"Arial Black", Impact, "Helvetica Neue", sans-serif', PLAIN = 'system-ui, "Segoe UI", Roboto, sans-serif', INK = '#120a1c', PAPER = '#fbf4dc', LIME = '#c8ff3a', HOT = '#ff3fa0'
@@ -90,20 +90,22 @@ export function consoleButtons(page: ConsolePage, rows = 0): Button[] {
 function pageButtons(page: Exclude<ConsolePage, 'fit'>, rows: number): Button[] {
   if (page === 'hall') return [...Array.from({ length: rows }, (_, i) => ({ id: 'table-' + i, x: 60, y: 206 + i * 116, w: 1160, h: 100 })), { id: 'open', x: 60, y: 706, w: 560, h: 116 }, { id: 'back', x: 646, y: 706, w: 300, h: 116 }, { id: 'leave', x: 972, y: 706, w: 248, h: 116 }]
   if (page === 'lobby') return [
-    ...TARGETS.map((t, i) => ({ id: 'target-' + t, x: 420 + i * 202, y: 196, w: 186, h: 58 })),
-    ...[0, 1, 2, 3, 4, 5, 6, 7].map((n, i) => ({ id: 'bots-' + n, x: 420 + i * 100, y: 264, w: 86, h: 58 })),
-    ...SKILLS.map((s, i) => ({ id: 'skill-' + s, x: 420 + i * 268, y: 332, w: 250, h: 58 })),
-    ...PATIENCES.map((p, i) => ({ id: 'patience-' + p, x: 420 + i * 202, y: 400, w: 186, h: 58 })),
-    ...OPEN_TO.map((o, i) => ({ id: 'open-' + o, x: 420 + i * 268, y: 468, w: 250, h: 58 })),
-    ...Array.from({ length: 8 }, (_, i) => ({ id: 'coat-' + i, x: 420 + i * 100, y: 536, w: 84, h: 58 })),
+    ...TARGETS.map((t, i) => ({ id: 'target-' + t, x: 420 + i * 202, y: 184, w: 186, h: 52 })),
+    ...[0, 1, 2, 3, 4, 5, 6, 7].map((n, i) => ({ id: 'bots-' + n, x: 420 + i * 100, y: 244, w: 86, h: 52 })),
+    ...SKILLS.map((s, i) => ({ id: 'skill-' + s, x: 420 + i * 268, y: 304, w: 250, h: 52 })),
+    ...PATIENCES.map((p, i) => ({ id: 'patience-' + p, x: 420 + i * 202, y: 364, w: 186, h: 52 })),
+    ...OPEN_TO.map((o, i) => ({ id: 'open-' + o, x: 420 + i * 268, y: 424, w: 250, h: 52 })),
+    ...Array.from({ length: 8 }, (_, i) => ({ id: 'coat-' + i, x: 420 + i * 100, y: 484, w: 84, h: 52 })),
+    ...SIGHTS.map((v, i) => ({ id: 'view-' + v, x: 420 + i * 402, y: 544, w: 384, h: 52 })),
     { id: 'start', x: 60, y: 720, w: 830, h: 104 }, { id: 'out', x: 916, y: 720, w: 304, h: 104 },
   ]
   if (page === 'result') return [{ id: 'again', x: 60, y: 724, w: 470, h: 96 }, { id: 'setup', x: 556, y: 724, w: 370, h: 96 }, { id: 'leave', x: 952, y: 724, w: 268, h: 96 }]
   return [
-    ...TARGETS.map((t, i) => ({ id: 'target-' + t, x: 420 + i * 202, y: 236, w: 186, h: 84 })),
-    ...[1, 2, 3, 4, 5, 6, 7].map((n, i) => ({ id: 'bots-' + n, x: 420 + i * 114, y: 346, w: 100, h: 84 })),
-    ...SKILLS.map((s, i) => ({ id: 'skill-' + s, x: 420 + i * 268, y: 456, w: 250, h: 84 })),
-    ...Array.from({ length: 8 }, (_, i) => ({ id: 'coat-' + i, x: 420 + i * 100, y: 566, w: 84, h: 84 })),
+    ...TARGETS.map((t, i) => ({ id: 'target-' + t, x: 420 + i * 202, y: 196, w: 186, h: 76 })),
+    ...[1, 2, 3, 4, 5, 6, 7].map((n, i) => ({ id: 'bots-' + n, x: 420 + i * 114, y: 288, w: 100, h: 76 })),
+    ...SKILLS.map((s, i) => ({ id: 'skill-' + s, x: 420 + i * 268, y: 380, w: 250, h: 76 })),
+    ...Array.from({ length: 8 }, (_, i) => ({ id: 'coat-' + i, x: 420 + i * 100, y: 472, w: 84, h: 76 })),
+    ...SIGHTS.map((v, i) => ({ id: 'view-' + v, x: 420 + i * 402, y: 564, w: 384, h: 76 })),
     { id: 'start', x: 60, y: 706, w: 416, h: 116 }, { id: 'people', x: 496, y: 706, w: 270, h: 116 }, { id: 'lab', x: 786, y: 706, w: 270, h: 116 }, { id: 'leave', x: 1076, y: 706, w: 144, h: 116 },
   ]
 }
@@ -130,6 +132,7 @@ function paintCoat(c: Ctx, b: Button, which: number, hot: boolean, on: boolean) 
   slab(c, b.x, b.y, b.w, b.h, coat.skin, hot ? 10 : 6, 4); c.fillStyle = coat.trunks; c.fillRect(b.x + 12, b.y + b.h * 0.62, b.w - 26, b.h * 0.21)
   if (on) { c.lineWidth = 7; c.strokeStyle = '#ffffff'; c.strokeRect(b.x + 8, b.y + 8, b.w - 18, b.h - 18) }
 }
+const SEEN: Readonly<Record<View, string>> = { first: 'FIRST PERSON', third: 'THIRD PERSON' }
 const REFUSED: Readonly<Record<WizRefusal, string>> = { gone: 'That one has just closed.', full: 'That one is full.', busy: 'No room for another match. Join one of these.', 'host-only': 'Only whoever opened the match can do that.', lonely: 'Nobody to fight yet: add a bot, or wait for somebody.', 'headset-only': 'That one is for headsets only.', 'screen-only': 'That one is for screens only, not headsets.' }
 /** The open matches of this room, or why there are none to see. */
 export function paintHall(c: Ctx, tables: readonly TableCard[], line: 'out' | 'off' | 'calling' | 'on' | 'refused' | 'old', refusal: WizRefusal | null, pointed: string | null, keys: boolean, enter = keys) {
@@ -148,13 +151,14 @@ export function paintHall(c: Ctx, tables: readonly TableCard[], line: 'out' | 'o
   }
 }
 /** Round one match before it begins, or between two: what whoever opened it has set, and who is in. */
-export function paintLobby(c: Ctx, table: TableView, refusal: WizRefusal | null, pointed: string | null, keys: boolean, enter = keys) {
+export function paintLobby(c: Ctx, table: TableView, refusal: WizRefusal | null, view: View, pointed: string | null, keys: boolean, enter = keys) {
   const host = table.host === table.you, me = table.people.find(p => p.id === table.you), boss = table.people.find(p => p.id === table.host)?.name ?? 'Nobody', setup = { ...table.setup, coat: me?.coat ?? 0 }
   frame(c, host ? 'YOUR MATCH' : boss.toUpperCase(), host ? 'Everybody in the room can see it and join.' : 'This one is theirs. You choose who you are.', pointed, keys ? 'SETTINGS' : 'COMFORT')
   c.textAlign = 'left'; c.fillStyle = PAPER; c.font = `800 33px ${PLAIN}`
-  for (const [label, y] of [['Rounds to win', 226], ['Bots', 294], ['They are', 362], ['Slowest choice', 430], ['Open to', 498], ['You are', 566]] as const) c.fillText(label, 66, y)
+  for (const [label, y] of [['Rounds to win', 211], ['Bots', 271], ['They are', 331], ['Slowest choice', 391], ['Open to', 451], ['You are', 511], [keys ? 'You see it in' : 'On a screen', 571]] as const) c.fillText(label, 66, y)
   for (const b of pageButtons('lobby', 0)) {
-    const [kind, value] = b.id.split('-'), hot = pointed === b.id && (host || kind === 'coat' || kind === 'out'), on = chosen(b.id, setup)
+    const [kind, value] = b.id.split('-'), hot = pointed === b.id && (host || kind === 'coat' || kind === 'out' || kind === 'view'), on = chosen(b.id, setup)
+    if (kind === 'view') { button(c, b, SEEN[value as View], value === view, hot); continue }
     if (kind === 'coat') { paintCoat(c, b, Number(value), hot, on); if (table.people.some(p => p.coat === Number(value) && p !== me)) { c.fillStyle = '#120a1cb0'; c.fillRect(b.x + 6, b.y + 6, b.w - 14, b.h - 14) } continue }
     const label = kind === 'target' ? value === '0' ? 'ENDLESS' : value! : kind === 'patience' ? value === '0' ? 'NO HURRY' : value + ' S' : kind === 'open' ? { any: 'EVERYBODY', headset: 'HEADSETS', screen: 'SCREENS' }[value!]! : kind === 'start' ? host ? enter ? 'EVERYBODY IN  (Enter)' : 'EVERYBODY IN' : 'WAITING FOR ' + boss.toUpperCase() : kind === 'out' ? 'STEP OUT' : value!.toUpperCase()
     button(c, b, label, on, hot, kind === 'start' ? host ? HOT : '#3a2a4c' : host || kind === 'out' ? undefined : '#3a2a4c')
@@ -166,13 +170,14 @@ export function paintLobby(c: Ctx, table: TableView, refusal: WizRefusal | null,
     c.textAlign = 'left'; c.fillStyle = p.here ? p.id === table.you ? LIME : '#ffffff' : '#8a7aa0'; const name = (p.id === table.you ? 'You' : p.name) + (p.device === 'headset' ? ' (VR)' : ''); fit(c, name, 28, 232, '800', PLAIN); c.fillText(name, x + 42, y)
   })
 }
-export function paintSetup(c: Ctx, setup: Setup, pointed: string | null, keys: boolean, enter = keys) {
+export function paintSetup(c: Ctx, setup: Setup, view: View, pointed: string | null, keys: boolean, enter = keys) {
   frame(c, 'WIZBATTLE', 'Death is just your next mutation.', pointed, keys ? 'SETTINGS' : 'COMFORT')
   c.textAlign = 'left'; c.fillStyle = PAPER; c.font = `800 36px ${PLAIN}`
-  for (const [label, y] of [['Rounds to win', 278], ['Opponents', 388], ['They are', 498], ['You are', 608]] as const) c.fillText(label, 66, y)
+  for (const [label, y] of [['Rounds to win', 235], ['Opponents', 327], ['They are', 419], ['You are', 511], [keys ? 'You see it in' : 'On a screen', 603]] as const) c.fillText(label, 66, y)
   for (const b of pageButtons('setup', 0)) {
     const [kind, value] = b.id.split('-')
     if (kind === 'coat') { paintCoat(c, b, Number(value), pointed === b.id, chosen(b.id, setup)); continue }
+    if (kind === 'view') { button(c, b, SEEN[value as View], value === view, pointed === b.id); continue }
     const label = kind === 'target' ? value === '0' ? 'ENDLESS' : value! : kind === 'start' ? enter ? 'GET IN THERE  (Enter)' : 'GET IN THERE' : kind === 'people' ? 'WITH PEOPLE' : kind === 'lab' ? 'LABORATORY' : kind === 'leave' ? 'LEAVE' : value!.toUpperCase?.() ?? b.id
     button(c, b, label, chosen(b.id, setup), pointed === b.id, kind === 'start' ? HOT : kind === 'people' ? '#1f7f96' : kind === 'lab' ? '#5b8a10' : undefined)
   }

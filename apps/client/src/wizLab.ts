@@ -49,7 +49,7 @@ export function comboFound(id: ComboId) { const shelf = load(); if (!shelf.found
 const WRONG = { 'not-one': ['That is no code', 'It begins with WIZ and is all letters and a few digits.'], miscopied: ['Something is missing', 'A letter or two went astray. Copy the whole of it again.'], newer: ['Newer than this page', 'It has a mutation in it that is not here yet. Load the page again.'] } as const
 
 /** What is on the picture, and from where. `base` is how far the eyes have been moved off a floor by the rules. */
-export type LabFrame = { eye: Vec3; yaw: number; base: number; fov: number; aspect: number; immersive: boolean; seconds: number; now: number; words(what: 'jump' | 'rack' | 'reset'): string }
+export type LabFrame = { /** Free of the walls: in third person they give way to whoever looks. */ free?: boolean; eye: Vec3; yaw: number; base: number; fov: number; aspect: number; immersive: boolean; seconds: number; now: number; words(what: 'jump' | 'rack' | 'reset'): string }
 export class WizLab {
   rules!: Lab
   on = false
@@ -216,7 +216,7 @@ export class WizLab {
     // On the page it goes where the picture goes. In a headset it stays where it was called, and only goes up and down with a body that grows.
     if (!f.immersive || this.fresh) {
       const s = Math.sin(f.yaw), c = Math.cos(f.yaw), want = f.immersive ? 1.9 : 2.2
-      this.far = Math.max(0.75, Math.min(want, arena.trace(f.eye, [s, 0, c], want + 0.4).distance - 0.3))
+      this.far = Math.max(0.75, Math.min(want, (f.free ? want + 0.4 : arena.trace(f.eye, [s, 0, c], want + 0.4).distance) - 0.3))
       this.yaw = f.yaw; this.up = f.eye[1] - f.base - (f.immersive ? 0.08 * this.far : 0)
       this.at = [f.eye[0] + s * this.far, 0, f.eye[2] + c * this.far]
       const { rack, note } = this, tall = 2 * this.far * Math.tan(f.fov / 2), wide = tall * f.aspect
@@ -247,7 +247,7 @@ export class WizLab {
     const kind = this.pointed?.split(':')[0], what = this.pointed?.slice((kind?.length ?? 0) + 1) ?? '', add = kind === 'grow' ? what : kind === 'three' ? view.offer[Number(what)] : undefined, taken = kind === 'load' ? STARTERS[Number(what)]!.taken : add ? [...rules.taken, add] : rules.taken, { coat } = rules.me
     const held: WeaponId = taken === rules.taken ? rules.me.weapon : taken.reduce<WeaponId>((w, t) => mutationOf(t).weapon ?? w, rules.me.weapon), scale = rules.match.build({ ...rules.me, id: -77, taken: [...taken] }).scale
     const s = Math.sin(this.yaw), c = Math.cos(this.yaw), beside = rack.wide / 2 * this.size + (f.immersive ? 0.62 : this.spare * 0.85), tall = (f.immersive ? 1.25 : Math.min(1.5 * this.size, this.spare * 2.1)) / 1.9 * (0.75 + 0.25 * Math.min(1.8, scale)), x = this.at[0] + c * beside, z = this.at[2] - s * beside
-    const fits = (f.immersive || this.spare > 0.2) && !arena.solid(x, this.at[1], z)
+    const fits = (f.immersive || this.spare > 0.2) && (f.free || !arena.solid(x, this.at[1], z))
     self.show(fits)
     if (!fits) return
     self.grow(taken.join() + held, () => growBody(taken, coat, held))
