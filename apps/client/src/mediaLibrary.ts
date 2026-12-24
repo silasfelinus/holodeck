@@ -3,7 +3,7 @@
 // Only opaque library/item IDs and display names are stored; never paths,
 // bearers or playback grants.
 
-import { comicName } from '../../../packages/media-catalog/gallery.ts'
+import { comicName, readComicName } from '../../../packages/media-catalog/gallery.ts'
 import type { ComicMetadata } from '../../../packages/media-catalog/gallery.ts'
 
 export type MediaKind = 'image' | 'video' | 'audio'
@@ -135,14 +135,9 @@ export function resumePage(entry: Pick<RecentEntry, 'seconds' | 'duration'> | un
  * "Kind Tales (2020) Volume 01 Issue 003 (digital).cbz" is Kind Tales #3, 2020. */
 export function comicTitle(fileName: string, comic?: ComicMetadata): DisplayTitle {
   if (comic) return { title: comicName(comic), detail: [comic.title, comic.form !== 'volume' && comic.form, comic.year].filter(Boolean).join(' · ') }
-  const stem = words(fileName.replace(/\.[a-z0-9]{2,5}$/i, ''))
-  const year = /\((?:[^()]*\D)?((?:19|20)\d{2})(?:\D[^()]*)?\)/.exec(stem)?.[1] ?? ''
-  const bare = stem.replace(/\s*[([][^()[\]]*[)\]]/g, ' ').replace(/\s+/g, ' ').trim()
-  const issue = /^(.*?)[\s-]*(?:\b(?:vol(?:ume)?|v)\.?\s*(\d+))?[\s-]*(?:\bissue\s*#?|#|\s)(\d+(?:\.\d+)?)(?:\s*of\s*\d+)?(?:\s*-\s*(.+))?$/i.exec(bare)
-  const volume = /^(.*?)[\s-]*\b(?:vol(?:ume)?|v)\.?\s*(\d+)$/i.exec(bare)
-  if (volume?.[1]) return { title: volume[1] + ' · Volume ' + Number(volume[2]), detail: year }
-  if (issue?.[1] && !/^(?:19|20)\d{2}$/.test(issue[3]!)) return { title: issue[1] + ' #' + Number(issue[3]), detail: [issue[4], year].filter(Boolean).join(' · ') }
-  return { title: bare || stem || fileName, detail: year }
+  const { series, volume, issue, title, year } = readComicName(fileName)
+  if (issue !== undefined) return { title: series + ' #' + issue, detail: [title, year].filter(Boolean).join(' · ') }
+  return { title: series + (volume === undefined ? '' : ' · Volume ' + volume), detail: year }
 }
 
 /** Radarr/Sonarr metadata the room service attaches to Arr-indexed videos. */
