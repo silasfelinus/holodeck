@@ -165,7 +165,9 @@ and dragged to wherever), aiming by turning the device, the map, less motion; in
 headset turning by 30, 45 or 90 degrees or smoothly, edges that close while moving,
 playing sitting down, and the size of the wrist display.
 
-**Headset.** Health, the round, what is ready and the map are on the wrist that does
+**Headset.** A grip closed behind the shoulder takes the next weapon from the back, and one
+closed down by the floor plants; anywhere else it is the dash. The buttons do all of it too.
+Health, the round, what is ready and the map are on the wrist that does
 not shoot. Look at it, and everything grown so far is listed under it. Words that used
 to hang in front of the face are over that wrist, with a tap in the hand, or on the
 glass between rounds.

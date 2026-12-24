@@ -490,6 +490,7 @@ export class WizBattle {
     this.hands = hands
     if (this.headWas) { this.nudged[0] += head.x - this.headWas.x; this.nudged[1] += head.z - this.headWas.z }
     this.yaw = Math.atan2(look.x, look.z); this.pitch = Math.asin(Math.max(-1, Math.min(1, look.y)))
+    for (const side of ['left', 'right'] as const) if (!hands.some(h => h.side === side && h.squeeze && !h.busy)) this.gripped.delete(side)
     // Whichever hand pulled a trigger last is the one that shoots.
     for (const hand of hands) {
       const pulled = hand.trigger && !hand.busy
@@ -499,15 +500,29 @@ export class WizBattle {
     const { x, y } = pad.walk, push = Math.hypot(x, y), s = Math.sin(this.yaw), c = Math.cos(this.yaw)
     input.move = push < 0.18 ? [0, 0] : [s * -y + c * x, c * -y - s * x]
     input.fire = !this.inBox && (this.triggers.left || this.triggers.right)
-    input.jump = pad.jump; input.dash = hands.some(h => h.squeeze && !h.busy); input.deploy = pad.deploy
-    if (pad.swap && !this.swapped) this.wheel++
-    this.swapped = pad.swap
+    // A grip is a dash; over the shoulder it takes another weapon from the back, and down by the floor it sets something there. Each has its button too.
+    let dash = false, plant = pad.deploy, swap = pad.swap
+    for (const hand of hands) if (hand.squeeze && !hand.busy) { const place = this.reach(hand, head); if (place === 'back') swap = true; else if (place === 'floor') plant = true; else dash = true }
+    input.jump = pad.jump; input.dash = dash; input.deploy = plant
+    if (swap && !this.swapped) this.wheel++
+    this.swapped = swap
     // Turning is in steps, once for each push of the stick, unless its owner would rather have it smooth.
     const { turn: way } = this.options, tx = pad.turn.x
     this.turning = 0
     if (typeof way === 'number') { if (Math.abs(tx) > 0.6) { if (!this.turned) { this.turned = true; turn(Math.sign(tx) * way * Math.PI / 180) } } else if (Math.abs(tx) < 0.3) this.turned = false }
     else if (Math.abs(tx) > 0.2) { this.turning = (Math.abs(tx) - 0.2) / 0.8; turn(Math.sign(tx) * this.turning * (way === 'slow' ? 1.3 : 2.6) * seconds) }
   }
+
+  /** Where a hand is on its owner. A grip that closed somewhere stays a grip there until it opens. */
+  private reach({ side, at }: WizHand, head: Vector3): 'back' | 'floor' | 'front' {
+    const known = this.gripped.get(side)
+    if (known) return known
+    const x = at.x - head.x, y = at.y - head.y, z = at.z - head.z, ahead = x * Math.sin(this.yaw) + z * Math.cos(this.yaw)
+    const place = ahead < -0.03 && y > -0.28 ? 'back' : y < -0.64 * (this.stature || BODY.eyes) ? 'floor' : 'front'
+    this.gripped.set(side, place)
+    return place
+  }
+  private readonly gripped = new Map<'left' | 'right', 'back' | 'floor' | 'front'>()
 
   // --- A match -------------------------------------------------------------------
   /** Had enough: a match of one's own is over, and so is one this visitor opened; somebody else's goes on without them. */
