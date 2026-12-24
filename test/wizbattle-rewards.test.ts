@@ -8,7 +8,10 @@ import { WizRewardOutbox, wizRewardSender, type WizRoundReward } from '../apps/r
 
 test('queued rewards survive restart, deduplicate the same round, and retry without minting extra rewards', async () => {
   const root = await mkdtemp(join(tmpdir(), 'wiz-reward-test-'))
-  const now = Date.now(), reward = {userId: 20, matchId: randomUUID(), round: 1, final: false, completedAt: now}
+  const now = Date.now(), reward = {
+    userId: 20, matchId: randomUUID(), round: 1, final: false, completedAt: now,
+    wonRound: false, champion: false, opponents: 2, roundWins: 0,
+  }
   const sent: WizRoundReward[] = []
   try {
     const first = new WizRewardOutbox(root, async () => false, () => now)

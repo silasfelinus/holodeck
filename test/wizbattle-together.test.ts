@@ -130,6 +130,8 @@ test('people on bad lines and bots play a whole match, every page sees it end th
   assert.ok(rewards.some(reward => reward.round < rounds && !reward.final), 'earlier rounds were awarded')
   assert.ok(rewards.some(reward => reward.round === rounds && reward.final), 'only a natural final qualifies for the bonus')
   assert.ok(rewards.every(reward => reward.final === (reward.round === rounds)))
+  assert.ok(rewards.every(reward => !reward.champion || (reward.final && reward.wonRound && reward.roundWins === 5)))
+  assert.ok(rewards.every(reward => reward.opponents >= 2 && reward.opponents <= 4), 'counted opponents are real bots or active humans')
   assert.equal(new Set(rewards.map(r => [r.userId, r.matchId, r.round].join('/'))).size, rewards.length)
   assert.ok(rewards.every(reward => pages.some(p => p.line?.actorId === reward.userId)), 'only participating humans earn packs')
   for (const p of pages) {

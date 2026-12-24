@@ -41,6 +41,8 @@ type Table = {
   id: string; roomId: string; setup: TableSetup; people: Person[]; gone: { key: string; actorId: number; fighter: number }[]; host: number; nextId: number
   match?: Match; phase: TableView['phase']; clock: number; sight: Sight | null; sentAt: number; events: [number, WizEvent][]
   rewardMatch?: string; activeSteps: Map<number, number>
+  rewardHumans: Set<number>; rewardBots: Set<number>
+  completedRounds: Map<number, number>; foughtWins: Map<number, number>
 }
 type Seat = { line: WizLine; table?: Table; person?: Person; budget: number; at: number; told: string }
 
@@ -171,7 +173,7 @@ export class WizHall implements LiveHall {
         return
       }
       if (this.tables.filter(t => t.roomId === seat.line.roomId).length >= MOST_TABLES || this.tables.length >= MOST_TABLES * 2) { this.refuse(seat, 'busy'); return }
-      const opened: Table = { id: Array.from(randomBytes(8), b => 'abcdefghijklmnopqrstuvwxyz234567'[b % 32]).join(''), roomId: seat.line.roomId, setup: fits(message.setup.open, message.device) ? message.setup : { ...message.setup, open: 'any' }, people: [], gone: [], host: 1, nextId: 1, phase: 'lobby', clock: 0, sight: null, sentAt: 0, events: [], activeSteps: new Map() }
+      const opened: Table = { id: Array.from(randomBytes(8), b => 'abcdefghijklmnopqrstuvwxyz234567'[b % 32]).join(''), roomId: seat.line.roomId, setup: fits(message.setup.open, message.device) ? message.setup : { ...message.setup, open: 'any' }, people: [], gone: [], host: 1, nextId: 1, phase: 'lobby', clock: 0, sight: null, sentAt: 0, events: [], activeSteps: new Map(), rewardHumans: new Set(), rewardBots: new Set(), completedRounds: new Map(), foughtWins: new Map() }
       this.tables.push(opened)
       this.sit(seat, opened, message.coat, message.device)
       return
@@ -261,6 +263,10 @@ export class WizHall implements LiveHall {
     ] })
     table.rewardMatch = this.onRoundReward ? randomUUID() : undefined
     table.activeSteps.clear()
+    table.completedRounds.clear()
+    table.foughtWins.clear()
+    table.rewardHumans = new Set(people.map(p => p.actorId))
+    table.rewardBots = new Set(table.match.state.fighters.filter(f => f.kind === 'bot' && f.skill !== 'easy').map(f => f.id))
     table.phase = 'match'; table.clock = 0; table.sight = null; table.sentAt = -EVERY; table.events = []; table.gone = []
     people.forEach((p, i) => { this.forget(p); p.fighter = table.match!.state.fighters[i]!.id })
     this.tell(table)
@@ -317,12 +323,26 @@ export class WizHall implements LiveHall {
       if (event.type === 'round' && table.rewardMatch && this.onRoundReward && event.n <= 10000 &&
         (match.fighter(event.winner)?.score ?? 0) > (beforeScores?.get(event.winner) ?? 0)) {
         const final = !!state.target && state.phase === 'over' && events.some(item => item.type === 'over' && item.winner === event.winner)
-        const completedAt = Date.now(), paid = new Set<number>()
+        const completedAt = Date.now(), earned = new Map<number, Person>()
         for (const p of table.people) {
-          if (!p.line?.may(p.actorId) || p.actorId === 10 || p.actorId < 1 || paid.has(p.actorId) ||
+          if (!p.line?.may(p.actorId) || p.actorId === 10 || p.actorId < 1 ||
             (table.activeSteps.get(p.actorId) ?? 0) < 12) continue
-          paid.add(p.actorId)
-          this.onRoundReward({ userId: p.actorId, matchId: table.rewardMatch, round: event.n, final, completedAt })
+          const previous = earned.get(p.actorId)
+          if (!previous || p.fighter === event.winner) earned.set(p.actorId, p)
+        }
+        for (const { actorId } of earned.values())
+          table.completedRounds.set(actorId, (table.completedRounds.get(actorId) ?? 0) + 1)
+        const qualifiedHumans = [...earned.keys()].filter(id =>
+          table.rewardHumans.has(id) && (table.completedRounds.get(id) ?? 0) >= (final ? Math.ceil(state.target / 2) : 1))
+        const qualifiedBots = state.fighters.filter(f => f.here && f.kind === 'bot' && table.rewardBots.has(f.id)).length
+        for (const p of earned.values()) {
+          const wonRound = p.fighter === event.winner
+          const roundWins = (table.foughtWins.get(p.actorId) ?? 0) + Number(wonRound)
+          if (wonRound) table.foughtWins.set(p.actorId, roundWins)
+          const champion = final && wonRound && roundWins === state.target
+          const opponents = Math.min(MOST_FIGHTERS - 1, qualifiedBots + qualifiedHumans.filter(id => id !== p.actorId).length)
+          this.onRoundReward({ userId: p.actorId, matchId: table.rewardMatch, round: event.n, final, completedAt,
+            wonRound, champion, opponents, roundWins })
         }
       }
     }

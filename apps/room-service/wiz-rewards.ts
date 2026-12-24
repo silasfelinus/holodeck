@@ -4,6 +4,7 @@ import { join } from 'node:path'
 
 export type WizRoundReward = {
   userId: number; matchId: string; round: number; final: boolean; completedAt: number
+  wonRound: boolean; champion: boolean; opponents: number; roundWins: number
 }
 
 const LIFE = 48 * 60 * 60 * 1000
@@ -17,7 +18,11 @@ function valid(value: unknown): value is WizRoundReward {
   return Number.isSafeInteger(x.userId) && x.userId > 0 && x.userId !== 10 &&
     typeof x.matchId === 'string' && ID.test(x.matchId) &&
     Number.isSafeInteger(x.round) && x.round >= 1 && x.round <= 10000 &&
-    typeof x.final === 'boolean' && Number.isSafeInteger(x.completedAt)
+    typeof x.final === 'boolean' && Number.isSafeInteger(x.completedAt) &&
+    typeof x.wonRound === 'boolean' && typeof x.champion === 'boolean' &&
+    Number.isSafeInteger(x.opponents) && x.opponents >= 0 && x.opponents <= 7 &&
+    Number.isSafeInteger(x.roundWins) && x.roundWins >= 0 && x.roundWins <= x.round &&
+    (!x.champion || (x.final && x.wonRound && [5, 10, 20].includes(x.roundWins)))
 }
 
 export function wizRewardSender(origin: string, token: string) {
@@ -32,8 +37,10 @@ export function wizRewardSender(origin: string, token: string) {
       body: JSON.stringify(reward),
     })
     if (!response.ok) return false
-    const receipt = await response.json() as { success?: unknown; data?: { awarded?: unknown } }
-    return receipt?.success === true && [0, 1, 2].includes(receipt.data?.awarded as number)
+    const receipt = await response.json() as { success?: unknown; data?: { meat?: unknown; packs?: unknown } }
+    const meat = receipt.data?.meat
+    return receipt?.success === true && typeof meat === 'number' && Number.isInteger(meat) &&
+      meat >= 0 && meat <= 31 && [0, 1].includes(receipt.data?.packs as number)
   }
 }
 
