@@ -12,7 +12,16 @@ test('a client names a game and never an address', () => {
   assert.deepEqual(parseGameRequest({ game: 'slime-city', codecs: ['h264', 'vp8'] }), { game: 'slime-city', codecs: ['h264', 'vp8'] })
   for (const bad of [{ game: '/admin', codecs: ['vp8'] }, { game: 'constructor', codecs: ['vp8'] }, { game: 'slime-city', codecs: [] }, { game: 'slime-city', codecs: ['vp8', 'vp8'] },
     { game: 'slime-city', codecs: ['vp8'], url: 'https://example.com' }, null, 'slime-city']) assert.throws(() => parseGameRequest(bad))
-  for (const { path, within } of Object.values(GAMES)) { assert.match(path, /^\/(play\/[a-z-]+|art)$/); assert.ok((within as readonly string[]).includes(path)) }
+  for (const [id, { path, within }] of Object.entries(GAMES)) {
+    if (id.startsWith('arcade-')) {
+      assert.equal(path, '/play/arcade?game=' + id.slice('arcade-'.length))
+      assert.match(path, /^\/play\/arcade\?game=[a-z-]+$/)
+      assert.deepEqual(within, ['/play/arcade'])
+    } else {
+      assert.match(path, /^\/(play\/[a-z-]+|art)$/)
+      assert.ok((within as readonly string[]).includes(path))
+    }
+  }
   assert.ok(gameOwnsPath('slime-city', '/play/slime-city') && gameOwnsPath('slime-city', '/play/slime-city/tower') && gameOwnsPath('slime-city', '/play/slime-city-pvp'))
   for (const path of ['/', '/play', '/play/superfamous', '/admin/slime-city', '/play/slime-cityhall']) assert.equal(gameOwnsPath('slime-city', path), false, path)
 })
