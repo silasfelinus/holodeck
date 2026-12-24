@@ -63,8 +63,13 @@ export async function goByTabletInXR(page) {
     const box = face.getBoundingClientRect(), at = { button: 0, isPrimary: true, pointerId: 1, pointerType: 'mouse', clientX: box.left + x / 768 * box.width, clientY: box.top + y / 512 * box.height }
     for (const type of ['pointerdown', 'pointerup']) face.dispatchEvent(new PointerEvent(type, at))
   }, [x + width / 2, y + height / 2])
-  await tap(openTab('places'))
-  for (const [id, zone] of [['space-couch', 'space-couch'], ['infinite-gallery', 'infinite-gallery'], ['cube-world', 'cube-world'], ['city', 'superfamous'], ['hall', 'hub']]) { await tap(placeSpot(id)); await stands(page, zone) }
+  for (const [id, zone] of [['space-couch', 'space-couch'], ['infinite-gallery', 'infinite-gallery'], ['cube-world', 'cube-world'], ['city', 'superfamous'], ['hall', 'hub']]) {
+    // Arriving in the gallery turns the tablet to the gallery's own controls, which cover the tabs.
+    if (await pageOf(page) === 'gallery-tablet') await tap(GALLERY_EXIT)
+    await tap(openTab('places'))
+    assert.equal(await pageOf(page), 'places', 'the Places tab, on the way to ' + id)
+    await tap(placeSpot(id)); await stands(page, zone).catch(error => { throw new Error('never came to ' + id, { cause: error }) })
+  }
   assert.equal(await page.locator('#enter').textContent(), 'Exit VR', 'going from place to place never ends the session')
   await tablet(page, false)
   console.log('PASS the tablet\'s Places tab takes an emulated Quest to five places without leaving VR')
