@@ -151,8 +151,8 @@ export class PlayerHands {
       const wrist = frame.getPose(source.hand!.get('wrist')!, room)?.transform.position, eyes = frame.getViewerPose(room)?.transform.matrix
       if (wrist && eyes) { at = { x: wrist.x, z: -wrist.z }; facing = Math.atan2(-eyes[8]!, eyes[10]!) }
     } catch { /* the session is ending */ }
-    // Both hands hold sticks at the drums; they press and pull nothing there but what they strike.
-    pad.step({ joints, raw: source.gamepad, at, facing, use: () => host.use(source), tablet: button.touched, now })
+    // With the palm turned up a pinch is the headset's own, for its menu.
+    pad.step({ joints, raw: source.gamepad, at, facing, use: () => button.shown && !host.holds(source) ? { press: false, pull: false } : host.use(source), tablet: button.touched, now })
     const fist = pad.buttons[1]!.pressed, was = this.fists.has(side)
     if (fist === was) return
     if (fist) this.fists.set(side, source); else this.fists.delete(side)

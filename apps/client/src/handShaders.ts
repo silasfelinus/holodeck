@@ -32,7 +32,7 @@ void main() {
   float gone = smoothstep(-0.004, 0.021, vCuff), grain = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
   if (gone > 0.0 && grain < gone) discard;
   vec3 n = normalize(vNormal), v = normalize(eye - vAt);
-  float facing = clamp(dot(n, v), 0.0, 1.0), rim = pow(1.0 - facing, 2.6);
+  float facing = clamp(dot(n, v), 0.0, 1.0), rim = pow(1.0 - facing, 2.6) * (1.0 - gone);
   float key = clamp(dot(n, vec3(-0.36, 0.80, -0.48)) * 0.5 + 0.5, 0.0, 1.0);
   vec3 c = body * mix(mix(0.46, 0.34, mesh), 1.06, key * key) * mix(0.72, 1.0, facing);
   // A line where a corner is nearly on an edge, one and a half pixels wide however near the hand is; far off, where lines would run together, they fade into the body.
@@ -41,6 +41,6 @@ void main() {
   float drawn = max(on.x, max(on.y, on.z)) * near * mesh;
   c = mix(c, line * mix(0.62, 1.0, key), drawn * 0.80);
   c += line * rim * mix(0.34, 0.75, mesh);
-  c += line * vEdges.w * pinch * 0.75;
+  c += line * vEdges.w * pinch * 1.1;
   gl_FragColor = vec4(c, 1.0);
 }`
