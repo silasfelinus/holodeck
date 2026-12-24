@@ -12,6 +12,7 @@ import { useBareHands } from './bare-hands.mjs'
 import { fightInXR, playWizBattle } from './wizbattle.mjs'
 import { wearTheGloves, workAShift } from './alien-midwife.mjs'
 import { huntTogether } from './finders-keepers.mjs'
+import { askAFriendOver, bringFriend, friendsInXR } from './friends.mjs'
 import { crossTheTearInXR, walkTheWasteland } from './wasteland.mjs'
 import { packTheCouch, rideTheCouchFlat, rideTheCouchInXR } from './space-couch-room.mjs'
 import { verifyTarot } from './tarot-preview.mjs'
@@ -875,6 +876,7 @@ try {
   assert.equal(await page.locator('#cube-panel').isVisible(), false)
   assert.equal(await page.locator('#world').getAttribute('data-destination'), 'launch-hub')
   await joinRoom(page, 'mock.jwt.owner')
+  await askAFriendOver(page, browser, origin, roomOrigin, shots)
   await show(page, '#flat-settings')
   await page.locator('#tool-art-refresh').click()
   await page.locator('#tool-art-choice option[value="12"]').waitFor({ state: 'attached' })
@@ -2135,8 +2137,8 @@ try {
   await xrPage.waitForFunction(() => document.querySelector('#chat-status')?.textContent === 'Delivered to room')
   await page.waitForFunction(() => document.querySelector('#chat-log')?.textContent?.includes('<b>hello from viewer</b>'))
   assert.equal(await page.locator('#chat-log b').count(), 0)
-  assert.match(await page.locator('#chat-log').textContent(), /Member 2:/)
-  await page.getByRole('button', { name: 'Mute member 2' }).click()
+  assert.match(await page.locator('#chat-log').textContent(), /^Robin: /)
+  await page.getByRole('button', { name: 'Mute Robin' }).click()
   assert.equal(await page.locator('#chat-log li').count(), 0)
   await page.locator('#chat-muted').selectOption('2')
   await page.locator('#chat-unmute').click()
@@ -2465,7 +2467,7 @@ try {
       console.log('PASS emulated Quest starts Cube World practice in its room, and walking out pauses it')
     }
     // Last, because sitting down turns the emulator's tracking space to face the TV.
-    if (cycle === 1) { await visitTheHouseInXR(xrPage); await crossTheTearInXR(xrPage); await rideTheCouchInXR(xrPage); await fightInXR(xrPage, page); await huntTogether(xrPage, page, shots); await goByTabletInXR(xrPage); await workTheTabletInXR(xrPage) }
+    if (cycle === 1) { await visitTheHouseInXR(xrPage); await crossTheTearInXR(xrPage); await rideTheCouchInXR(xrPage); await fightInXR(xrPage, page, link => bringFriend(browser, roomOrigin, link, 'Sam')); await huntTogether(xrPage, page, shots); await goByTabletInXR(xrPage); await workTheTabletInXR(xrPage); await friendsInXR(xrPage) }
     // Exercise both app-driven exit and system-driven session termination.
     if (cycle === 0) await xrEnter.evaluate(button => button.click())
     else await xrPage.evaluate(() => window.__holodeckTestSession.end())
