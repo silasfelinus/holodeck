@@ -26,7 +26,10 @@ export function attachXRHelp(scene: Scene, xr: WebXRDefaultExperience, canvas: H
   const card = new TimedCard()
   let last = ''
   let clickHeld = false
+  // The first time a visit goes over to bare hands, the card says how they work: they have no button to ask with.
+  let metHands = false
 
+  const bare = () => xr.input.controllers.length > 0 && xr.input.controllers.every(c => !!c.inputSource.hand)
   function current(): HelpStatus {
     const side = (hand: 'left' | 'right') => xr.input.controllers.find(c => c.inputSource.handedness === hand)
     const stick = (hand: 'left' | 'right') => !!side(hand)?.motionController?.getComponentOfType('thumbstick')
@@ -34,7 +37,7 @@ export function attachXRHelp(scene: Scene, xr: WebXRDefaultExperience, canvas: H
     const base = status()
     // With a walking stick chosen, only the other hand teleports.
     const only = teleportHand(base.walk ?? 'off')
-    return { ...base, bare: xr.input.controllers.length > 0 && xr.input.controllers.every(c => !!c.inputSource.hand), controllers: { left: !!side('left'), right: !!side('right') },
+    return { ...base, bare: bare(), controllers: { left: !!side('left'), right: !!side('right') },
       teleport: { left: teleportOn && stick('left') && only !== 'right', right: teleportOn && stick('right') && only !== 'left' } }
   }
   function draw() {
@@ -76,6 +79,7 @@ export function attachXRHelp(scene: Scene, xr: WebXRDefaultExperience, canvas: H
   function hide() { plane.setEnabled(false); card.hide(); canvas.dataset.xrHelp = 'hidden' }
 
   const stateObserver = xr.baseExperience.onStateChangedObservable.add(value => {
+    metHands = false
     if (value === WebXRState.IN_XR) window.setTimeout(() => { if (xr.baseExperience.state === WebXRState.IN_XR) show() }, 600)
     else hide()
   })
@@ -92,6 +96,7 @@ export function attachXRHelp(scene: Scene, xr: WebXRDefaultExperience, canvas: H
     }
     if (left?.mapping !== 'xr-standard' || !left.buttons[3]) place.stay()
     clickHeld = pressed
+    if (!metHands && bare()) { metHands = true; show() }
     if (card.expire()) hide()
     if (!card.shown) return
     draw()
