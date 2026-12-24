@@ -85,6 +85,8 @@ export class MatureMedia {
     if (![...next.values()].includes(true)) { this.visible = false; this.cancel() }
     else this.emit()
   }
+  /** Whether the room service has said what there is; until then nothing can be judged. */
+  get known() { return this.catalog.size > 0 }
   get catalogVersion() { return this.version }
   hasLibrary(id: string) { return this.catalog.has(id) }
   isMature(id: string) { return this.catalog.get(id) === true || isMatureLibrary(id) }

@@ -25,6 +25,9 @@ export function libraryBarAt(x: number, y: number, returning: boolean, up: boole
 export function removeCorner(tile: Rect): Rect { return { x: tile.x + tile.width - 50, y: tile.y, width: 50, height: 50 } }
 export function onRemoveCorner(tile: Rect, x: number, y: number) { return inside(removeCorner(tile), x, y) }
 
+/** Beside it on a track's row: into the music queue. */
+export function queueCorner(tile: Rect): Rect { return { x: tile.x + tile.width - 98, y: tile.y, width: 48, height: Math.min(50, tile.height) } }
+export function onQueueCorner(tile: Rect, x: number, y: number) { return inside(queueCorner(tile), x, y) }
 /** The other corner, for the Plex Watchlist. */
 export function listCorner(tile: Rect): Rect { return { x: tile.x, y: tile.y, width: 50, height: 50 } }
 export function onListCorner(tile: Rect, x: number, y: number) { return inside(listCorner(tile), x, y) }

@@ -10,6 +10,7 @@ import { readMp3Metadata } from './mp3-metadata.ts'
 import { readFlacMetadata } from './flac-metadata.ts'
 import { readOggMetadata } from './ogg-metadata.ts'
 import { readM4aMetadata } from './m4a-metadata.ts'
+import { readTrackPicture } from './track-picture.ts'
 import type { MusicMetadata } from './mp3-metadata.ts'
 import type { PlaylistTrack } from './playlists.ts'
 import { FAVORITE_LIMIT, type FavoriteRef } from './media-favorites.ts'
@@ -18,7 +19,7 @@ import type { IdentityAdapter } from '../kr-adapter/index.ts'
 import { arrPoster, arrUrl, listArr } from './arr.ts'
 import { libraryCategory, isCategory } from './category.ts'
 import type { CategoryId } from './category.ts'
-import { Gallery, readComicName } from './gallery.ts'
+import { Gallery, letterOf, LONG_LIST, readComicName } from './gallery.ts'
 import type { ComicMetadata, GalleryArt, GalleryTile } from './gallery.ts'
 import { comicFormat, documentFormats, inspectDocument } from './documents.ts'
 import type { DocumentInfo } from './documents.ts'
@@ -82,13 +83,17 @@ export type Item = { id: string; kind: Kind; name: string; folder: string; bytes
   picture?: string }
 type Folder = { id: string; name: string; parentId: string | null; poster?: boolean }
 type GroupBy = 'artist' | 'album'
-type MusicGroup = { id: string; name: string; count: number }
+type MusicGroup = { id: string; name: string; count: number
+  /** Whose album it is; also at the end of its name. */
+  artist?: string
+  /** Its first track, to draw its cover from. */
+  track: string }
 type Catalog = { items: Item[]; folders: Folder[]; byId: Map<string, Indexed>;
   folderPaths: Map<string, string>; revision: string; visited: number; skipped: number; covers: Map<string, number | string>
   /** Read from the folder because the service that lists it did not answer. */
   walked?: true }
 // dev/ino/mtime of -1: listed by Radarr/Sonarr, fingerprinted on first read.
-type Indexed = { item: Item; relativePath: string; directory: string; dev: number; ino: number; mtimeMs: number; cover?: number | string; tagged?: boolean; spine?: BookSpine;
+type Indexed = { item: Item; relativePath: string; directory: string; dev: number; ino: number; mtimeMs: number; cover?: number | string; tagged?: boolean | 2; spine?: BookSpine;
   checked?: boolean
   /** A model's picture or an album's cover: readable by its ID, not listed as a photo of its own. */
   hidden?: boolean }
@@ -197,6 +202,7 @@ export function attachSidecarCovers(rows: Pick<Indexed, 'item' | 'directory' | '
     if (picture) row.item.picture = picture.id
   }
 }
+const albumCovers = new WeakMap<Catalog, Map<string, Item>>()
 /** The cover picture of each folder that has one, best name first. */
 function folderCovers(rows: Iterable<Indexed>) {
   const rank = (name: string) => ['cover', 'folder', 'front', 'poster'].indexOf(name.slice(0, -extname(name).length).toLowerCase()) + 1 || 9
@@ -296,6 +302,8 @@ export class PrivateMediaCatalog {
   #comics = new ComicReader({})
   #shelf?: AudiobookshelfLink
   #pages = new Map<string, { library: string; item: string; n: number | 'cover' }>()
+  // Covers taken out of music files, a few at a time: a picture is read in several pieces.
+  #trackPictures = new Map<string, { data: Buffer; mime: string } | null>()
   // Document verdicts by file identity, so a refresh re-reads only new or
   // changed documents (failures included) in either catalog mode.
   #documents = new Map<string, DocumentInfo | null>()
@@ -858,8 +866,10 @@ export class PrivateMediaCatalog {
         if (row.item.kind !== 'audio' || !['.mp3', '.flac', '.ogg', '.opus', '.m4a', '.m4b'].includes(extname(row.relativePath).toLowerCase())) return false
         const before = previous?.byId.get(row.item.id)
         if (!before?.tagged || before.dev !== row.dev || before.ino !== row.ino || before.mtimeMs !== row.mtimeMs || before.item.bytes !== row.item.bytes) return true
+        // Read before tags with a picture in them were understood: worth one more look.
+        if (before.tagged !== 2 && !before.item.metadata && extname(row.relativePath).toLowerCase() === '.mp3') return true
         if (before.item.metadata) row.item.metadata = before.item.metadata
-        row.tagged = true
+        row.tagged = before.tagged
         return false
       })
       const tagWorker = async () => {
@@ -886,7 +896,7 @@ export class PrivateMediaCatalog {
               await this.#verifyPath(root, target)
               if (!same(await lstat(target))) forbidden()
               if (result.metadata) row.item.metadata = result.metadata
-              row.tagged = true
+              row.tagged = 2
             } finally { await handle.close() }
           } finally { tagBudget += reserve - Math.min(reserve, used) }
         }
@@ -964,7 +974,7 @@ export class PrivateMediaCatalog {
     const id = createHmac('sha256', this.#key).update(JSON.stringify([
       'music-group', root.id, by, normalize(value), normalize(artist),
     ])).digest('hex')
-    return { id, name: artist ? value + ' · ' + artist : value }
+    return { id, name: artist ? value + ' · ' + artist : value, ...(artist ? { artist } : {}) }
   }
 
   async musicGroups(bearer: string, libraryId: string, by: GroupBy,
@@ -982,12 +992,14 @@ export class PrivateMediaCatalog {
       if (!group) continue
       const existing = groups.get(group.id)
       if (existing) existing.count++
-      else groups.set(group.id, { ...group, count: 1 })
+      else groups.set(group.id, { ...group, count: 1, track: item.id })
     }
     const sorted = [...groups.values()].sort((a, b) =>
       a.name.localeCompare(b.name, 'en') || a.id.localeCompare(b.id))
+    const letters: { label: string; at: number }[] = []
+    if (offset === 0 && sorted.length >= LONG_LIST) sorted.forEach(({ name }, at) => { const label = letterOf(name); if (!letters.some(known => known.label === label)) letters.push({ label, at }) })
     await this.#root(bearer, libraryId)
-    return { revision: catalog.revision, groups: sorted.slice(offset, offset + limit),
+    return { revision: catalog.revision, groups: sorted.slice(offset, offset + limit), ...(letters.length > 3 ? { letters } : {}),
       total: sorted.length, nextOffset: offset + limit < sorted.length ? offset + limit : null }
   }
 
@@ -1236,9 +1248,10 @@ export class PrivateMediaCatalog {
     const ids: string[] = []
     for (const tile of gallery.list(folderId).tiles) if (tile.type === 'item' && tile.item.kind === item.kind) ids.push(tile.item.id)
     const at = ids.indexOf(itemId)
-    if (at < 0) return { ids: [itemId] }
     const from = Math.max(0, Math.min(at - Math.floor(limit / 2), ids.length - limit))
-    return { ids: ids.slice(from, from + limit) }
+    const near = at < 0 ? [itemId] : ids.slice(from, from + limit)
+    // An album goes into the music queue with its names, not as numbers.
+    return { ids: near, ...(item.kind === 'audio' ? { tracks: near.map(id => { const { name, metadata } = catalog.byId.get(id)!.item; return { id, name, ...(metadata ? { metadata } : {}) } }) } : {}) }
   }
 
   /** What a library or folder shows as its picture on the front page. */
@@ -1342,6 +1355,12 @@ export class PrivateMediaCatalog {
   async #readPage(bearer: string, root: Root, page: { library: string; item: string; n: number | 'cover' }, range: string | undefined, expectedActorId: number | undefined) {
     if (page.library !== root.id) forbidden()
     const row = (await this.#scan(root)).byId.get(page.item), format = this.#comic(root, row)
+    if (row?.item.kind === 'audio') {
+      const picture = await this.#trackPicture(bearer, root, row, expectedActorId)
+      if (!picture) forbidden()
+      const selection = parseMediaRange(range, picture.data.length)
+      return { data: picture.data.subarray(selection.start, selection.end + 1), mime: picture.mime, size: picture.data.length, version: picture.version, ...selection }
+    }
     if (!row || !format) forbidden()
     return this.#reading(bearer, root, row, expectedActorId, async (handle, stamp) => {
       const source = { handle, size: row.item.bytes, version: stamp(), format: await comicFormat(handle, row.item.bytes) }
@@ -1383,11 +1402,32 @@ export class PrivateMediaCatalog {
     return { pages: Array.from({ length: count }, (_, n) => this.#pageId(root, itemId, n)) }
   }
 
-  /** What to draw a tile's picture from: a comic's cover, or the item itself. */
+  /** The picture inside a music file, or undefined; read again only when the file changes. */
+  async #trackPicture(bearer: string, root: Root, row: Indexed, expectedActorId: number | undefined) {
+    return this.#reading(bearer, root, row, expectedActorId, async (handle, stamp) => {
+      const version = this.#pageVersion(stamp(), 'cover')
+      let held = this.#trackPictures.get(version)
+      if (held === undefined) {
+        held = await readTrackPicture(handle, row.item.bytes, extname(row.relativePath)) ?? null
+        while (this.#trackPictures.size >= 8) this.#trackPictures.delete(this.#trackPictures.keys().next().value!)
+        this.#trackPictures.set(version, held)
+      }
+      return held ? { ...held, version } : undefined
+    })
+  }
+
+  /** What to draw a tile's picture from: a comic's cover, a track's (the one beside it, or else the one inside it), or the item itself. */
   async pictureOf(bearer: string, libraryId: string, itemId: string) {
     const root = await this.#root(bearer, libraryId)
     if (!opaqueId(itemId)) forbidden()
-    return this.#comic(root, (await this.#scan(root)).byId.get(itemId)) ? this.#pageId(root, itemId, 'cover') : itemId
+    const catalog = await this.#scan(root), row = catalog.byId.get(itemId)
+    if (row?.item.kind === 'audio') {
+      if (row.item.picture) return row.item.picture
+      let covers = albumCovers.get(catalog)
+      if (!covers) albumCovers.set(catalog, covers = root.kinds.includes('image') ? new Map() : folderCovers(catalog.byId.values()))
+      return covers.get(row.item.folder)?.id ?? this.#pageId(root, itemId, 'cover')
+    }
+    return this.#comic(root, row) ? this.#pageId(root, itemId, 'cover') : itemId
   }
 
   /** The book a file belongs to, for someone who may open its library. */

@@ -1,8 +1,7 @@
 import { serviceOrigin } from './roomConnection'
 
 type Grant = { path: string; expiresAt: number; mime: string }
-/** The room service said no, rather than nothing or "not now". */
-export const mediaRefused = (error: unknown) => [401, 403, 404].includes((error as { status?: number })?.status ?? 0)
+export { mediaRefused } from './mediaRefused'
 const pathPattern = /^\/media\/playback\/[0-9a-f]{32}$/
 export class MediaPlayback {
   private origin: string

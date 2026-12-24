@@ -10,68 +10,11 @@ import {
   ResonanceEngine, SILENCE, bandLevel, chordColors, concentration, defineEffect, noteColor, strongest, worldHue, BANDS,
 } from '../packages/resonance/index.ts'
 import type { Resonance, ResonanceEvent } from '../packages/resonance/index.ts'
-import { heroSong } from '../packages/hero/songs.ts'
 import { beatTime, timeBeat } from '../packages/hero/tempo.ts'
+import { RATE, carefulAt, hat, kick, noise, perform, play, quickAt, silence } from './fixtures/music.ts'
 
-const RATE = 44100
 const FPS = 72
 
-// ---- Synthetic sound ----
-const tables = new Map<number, { cos: Float64Array; sin: Float64Array; window: Float64Array; re: Float64Array; im: Float64Array }>()
-/** Byte spectrum of the window ending at `end`, as AnalyserNode.getByteFrequencyData gives with no smoothing. */
-function spectrum(samples: Float32Array, end: number, n: number, low: number, high: number) {
-  let table = tables.get(n)
-  if (!table) {
-    table = { cos: new Float64Array(n / 2), sin: new Float64Array(n / 2), window: new Float64Array(n), re: new Float64Array(n), im: new Float64Array(n) }
-    for (let i = 0; i < n / 2; i++) { table.cos[i] = Math.cos(2 * Math.PI * i / n); table.sin[i] = -Math.sin(2 * Math.PI * i / n) }
-    for (let i = 0; i < n; i++) table.window[i] = 0.42 - 0.5 * Math.cos(2 * Math.PI * i / n) + 0.08 * Math.cos(4 * Math.PI * i / n)
-    tables.set(n, table)
-  }
-  const { cos, sin, window, re, im } = table
-  for (let i = 0; i < n; i++) { re[i] = (samples[end - n + i] ?? 0) * window[i]!; im[i] = 0 }
-  for (let i = 1, j = 0; i < n; i++) {
-    let bit = n >> 1
-    for (; j & bit; bit >>= 1) j ^= bit
-    j ^= bit
-    if (i < j) { const t = re[i]!; re[i] = re[j]!; re[j] = t }
-  }
-  for (let size = 2; size <= n; size <<= 1) {
-    const half = size / 2, step = n / size
-    for (let start = 0; start < n; start += size) for (let k = 0; k < half; k++) {
-      const a = start + k, b = a + half, wr = cos[k * step]!, wi = sin[k * step]!
-      const tr = re[b]! * wr - im[b]! * wi, ti = re[b]! * wi + im[b]! * wr
-      re[b] = re[a]! - tr; im[b] = im[a]! - ti; re[a] = re[a]! + tr; im[a] = im[a]! + ti
-    }
-  }
-  const out = new Uint8Array(n / 2)
-  for (let k = 0; k < n / 2; k++) {
-    const db = 10 * Math.log10((re[k]! ** 2 + im[k]! ** 2) / n / n + 1e-24)
-    out[k] = Math.max(0, Math.min(255, Math.round(255 * (db - low) / (high - low))))
-  }
-  return out
-}
-const quickAt = (samples: Float32Array, end: number) => spectrum(samples, end, QUICK_FFT, QUICK_MIN_DB, QUICK_MAX_DB)
-const carefulAt = (samples: Float32Array, end: number) => spectrum(samples, end, CAREFUL_FFT, CAREFUL_MIN_DB, CAREFUL_MAX_DB)
-
-let seed = 7
-const noise = () => { seed = (seed * 1103515245 + 12345) >>> 0; return seed / 2 ** 31 - 1 }
-const silence = (seconds: number) => new Float32Array(Math.round(seconds * RATE))
-/** A note with overtones, as an instrument has. */
-function play(samples: Float32Array, midi: number, from: number, to: number, volume = 0.1, overtones = [1, 0.6, 0.45, 0.3, 0.2]) {
-  const hz = 440 * 2 ** ((midi - 69) / 12), start = Math.round(from * RATE), end = Math.min(samples.length, Math.round(to * RATE))
-  for (let h = 0; h < overtones.length; h++) for (let i = start; i < end; i++) {
-    const t = (i - start) / RATE
-    samples[i]! += volume * overtones[h]! * Math.min(1, t / 0.01, (to - from - t) / 0.02) * Math.sin(2 * Math.PI * hz * (h + 1) * t)
-  }
-  return samples
-}
-function kick(samples: Float32Array, at: number, volume = 0.7) {
-  for (let i = 0, start = Math.round(at * RATE); i < RATE * 0.12 && start + i < samples.length; i++) { const t = i / RATE; samples[start + i]! += volume * Math.exp(-t * 32) * Math.sin(2 * Math.PI * 62 * t) }
-}
-function hat(samples: Float32Array, at: number, volume = 0.25) {
-  let last = 0
-  for (let i = 0, start = Math.round(at * RATE); i < RATE * 0.05 && start + i < samples.length; i++) { const n = noise(); samples[start + i]! += volume * Math.exp(-i / RATE * 90) * (n - last); last = n }
-}
 function clickTrack(seconds: number, periodMs: number, firstMs = 300) {
   const samples = silence(seconds), clicks: number[] = []
   for (let at = firstMs; at < seconds * 1000 - 50; at += periodMs) {
@@ -221,18 +164,6 @@ test('the manual beat offset moves beats later, and earlier once the tempo is st
   assert.ok(Math.abs(error(-60) - base + 60) < 20, 'earlier by about 60 ms, by prediction')
 })
 
-/** The first `seconds` of one of the repository's own songs, plainly synthesised. */
-function perform(id: string, seconds: number) {
-  const song = heroSong(id)!, samples = silence(seconds), at = (beat: number) => beatTime(song.tempo, beat)
-  for (const e of song.events) {
-    const from = at(e.beat)
-    if (from >= seconds) continue
-    if (e.voice === 'kick' || e.voice === 'gran' || e.voice === 'tom') kick(samples, from, 0.35 * e.velocity)
-    else if (e.voice === 'hat' || e.voice === 'snare' || e.voice === 'clap' || e.voice === 'crash') hat(samples, from, 0.12 * e.velocity)
-    else if (e.voice !== 'cannon') play(samples, e.midi, from, Math.max(from + 0.06, at(e.beat + e.length)), 0.05 * e.velocity)
-  }
-  return { song, samples }
-}
 test('real arrangements keep their tempo and beat, off-beats, eighth notes and all', () => {
   for (const id of ['bovine-intervention', 'galop', 'rakes-of-marshmallow']) {
     const { song, samples } = perform(id, 24), frames = run(samples, 24, { careful: false }).filter(f => f.t > 9000)
