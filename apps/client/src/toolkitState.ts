@@ -52,7 +52,7 @@ export const MAKEOVER_ROW = [
   { action: 'avatar-hair-back', x: 32, width: 48 }, { action: 'avatar-head-hairstyle', x: 84, width: 196 }, { action: 'avatar-makeup', x: 286, width: 168 },
   { action: 'avatar-extra-freckles', x: 460, width: 92 }, { action: 'avatar-extra-tattoo', x: 556, width: 84 }, { action: 'avatar-extra-jewelry', x: 644, width: 92 },
 ] as const
-export type TabletPage = 'powers' | 'places' | 'items' | 'messages' | 'guestbook' | 'friends' | 'desktop' | 'desktop-keys' | 'steam' | 'steam-search' | 'comfort' | 'library' | 'looks' | 'media-3d' | 'artwork' | 'library-player' | 'avatar-wardrobe' | 'avatar-pieces' | 'avatar-head' | 'avatar-makeover' | 'sky' | EffectsPage | 'assets' | 'asset-transform' | 'fit' | 'vault' | 'vault-search' | 'gallery-tablet'
+export type TabletPage = 'powers' | 'places' | 'account' | 'sheet' | 'items' | 'messages' | 'guestbook' | 'friends' | 'desktop' | 'desktop-keys' | 'steam' | 'steam-search' | 'comfort' | 'library' | 'looks' | 'media-3d' | 'artwork' | 'library-player' | 'avatar-wardrobe' | 'avatar-pieces' | 'avatar-head' | 'avatar-makeover' | 'sky' | EffectsPage | 'assets' | 'asset-transform' | 'fit' | 'vault' | 'vault-search' | 'gallery-tablet'
 // The Holodeck Media library on the tablet: the same libraries as the desktop
 // browser, as pictures (libraryTablet.ts). These are the presses beside them.
 export type LibraryTabletAction = 'lib-up' | TransportAction | 'lib-mature' | 'lib-pin' | `lib-pin-key-${MaturePinKey}` |
@@ -219,9 +219,10 @@ export function tabletActionAt(page: TabletPage | 'controls', x: number, y: numb
   if (page === 'desktop') return inside(STEAM_TABLET_ENTRY.x, STEAM_TABLET_ENTRY.y, STEAM_TABLET_ENTRY.width, STEAM_TABLET_ENTRY.height) ? 'steam' : desktopTabletActionAt(x, y)
   if (page === 'steam') return steamTabletActionAt(x, y)
   if (page === 'vault') return vaultTabletActionAt(x, y)
-  // The powers, the places, the items, the messages and the music effects find their own presses (powersTablet.ts, placesTablet.ts, toyTablet.ts, messagesTablet.ts, effectsTablet.ts).
+  // The powers, the places, the items, the messages and the music effects find their own presses (powersTablet.ts, placesTablet.ts, toyTablet.ts, messagesTablet.ts, effectsTablet.ts), and
+  // so does the account (tabletCorner.ts); a sheet of the page's lies over what would be there (sidePanels.ts).
   if (isEffectsPage(page)) return null
-  if (page === 'desktop-keys' || page === 'powers' || page === 'places' || page === 'items' || page === 'messages' || page === 'friends') return null
+  if (page === 'desktop-keys' || page === 'powers' || page === 'places' || page === 'items' || page === 'messages' || page === 'friends' || page === 'account' || page === 'sheet') return null
   const on = (rect: { x: number; y: number; width: number; height: number }) => inside(rect.x, rect.y, rect.width, rect.height)
   if (page === 'library-player') {
     if (on(MENU.mature)) return 'lib-mature'

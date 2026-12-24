@@ -34,7 +34,7 @@ const atDecks = x => boothPoint([x, STAGE.high + 1.2, AT_DESK.z])
 async function theBooth(page, shots) {
   await down(page); const [, y] = await at(page), pitch = PITCH(y)
   await page.locator('#world').focus()
-  const until_ = (axis, more) => until(page, 'the booth', ([axis, more]) => Number(document.querySelector('#world').dataset.abyssalAt.split(',')[axis]) > more, [axis, more])
+  const until_ = (axis, more) => until(page, 'the booth', ([axis, more]) => Number(document.querySelector('#world').dataset.abyssalAt.split(',')[axis]) > more, [axis, more], 120000)
   // The software renderer can fall to about one frame a second. Use the real
   // Shift swim control for the long approach; the same arrival and DJ checks follow.
   await hold(page, 'Shift', () => hold(page, 'w', () => until_(2, -8)))

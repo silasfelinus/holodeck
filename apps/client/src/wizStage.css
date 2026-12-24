@@ -13,7 +13,7 @@ html[data-wizbattle-view='battle'] #world:focus-visible { outline: none; }
   html[data-wizbattle-view='between'] .console { height: auto; min-height: 100dvh; }
   html[data-wizbattle-view='between'] .work { display: contents; }
   html[data-wizbattle-view='between'] .stage { order: -1; flex: 0 0 auto; height: calc(100dvh - 3.4rem); }
-  html[data-wizbattle-view='between'] .side { order: 1; flex: 0 0 auto; max-height: none; }
+  html[data-wizbattle-view='between'] .side { order: 1; flex: 0 0 auto; align-self: center; width: var(--tablet, 24rem); max-width: 100%; max-height: none; }
 }
 
 .wiz-pause { position: fixed; z-index: 2147483000; inset: 0; margin: auto; width: min(44rem, calc(100vw - 1.5rem)); height: fit-content; max-height: calc(100dvh - 1.5rem); overflow: auto; overscroll-behavior: contain; padding: 1.1rem 1.3rem 1.3rem; border: 5px solid #120a1c; border-radius: 1.2rem; background: #241633; color: #fff; box-shadow: 0 18px 60px #000b; font: 1rem/1.35 system-ui, "Segoe UI", Roboto, sans-serif; }

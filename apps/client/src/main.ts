@@ -7,6 +7,8 @@ import { blink, floorUnder, lookByTouch } from './flatCamera'
 import { HERE, placeGroups } from './placesList'
 import { createPlacesPanel } from './placesPanel'
 import { createSidePanels } from './sidePanels'
+import { PageLayout } from './pageLayout'
+import type { AccountState } from './tabletCorner'
 import { ARRIVED, Friends, paintArrived } from './friends'
 import { GuestDoor } from './guestDoor'
 import type { Entry } from './guestDoor'
@@ -869,7 +871,7 @@ export async function start(onFirstFrame: () => void) {
       for (const mesh of after) { teleportSurfaces?.addFloorMesh(mesh); if (!floors.includes(mesh as (typeof floors)[number])) floors.push(mesh as (typeof floors)[number]) }
     },
     look: () => { if (zone === 'infinite-gallery') applyEnvironment() },
-    screen: id => { if (immersive || tabletOut()) toolkit.showGalleryScreen(id); else galleryPanel.openScreen(id) },
+    screen: id => { if (immersive || tabletOut()) toolkit.showGalleryScreen(id); else { galleryPanel.openScreen(id); sidePanels.show('gallery-panel') } },
     eyes: () => eyeHeight(),
     display: () => {
       const agent = navigator.userAgent, device = /Quest 2/.test(agent) ? 'quest2' : /Quest 3/.test(agent) ? 'quest3' : /OculusBrowser/.test(agent) ? 'headset' : 'desktop', layer = immersive ? headset?.session?.renderState?.baseLayer : undefined
@@ -1037,7 +1039,7 @@ export async function start(onFirstFrame: () => void) {
   const arrivals = new GameInvite<{ id: string; full: boolean; name: string }>(scene, element<HTMLButtonElement>('friend-here'), {
     name: 'friend-here', words: who => who.name + ' is here', card: ARRIVED, paint: (ctx, who) => paintArrived(ctx, who.name),
     material: (scene, picture) => { const paint = paperMaterial(scene, 'friend-here'); paint.setTexture('picture', picture); return paint }, lower: 0.5,
-  }, () => { arrivals.heard(null); if (!immersive) showTablet(true); toolkit.showFriends() })
+  }, () => { arrivals.heard(null); if (!immersive) pageLayout.showTablet(true); toolkit.showFriends() })
   let arrivalTimer = 0
   const arrived = (id: number, name: string) => { arrivals.heard([{ id: String(id), full: false, name }]); clearTimeout(arrivalTimer); arrivalTimer = window.setTimeout(() => arrivals.heard(null), 15_000) }
   function leaveWiz() {
@@ -1093,7 +1095,7 @@ export async function start(onFirstFrame: () => void) {
     zone === 'superfamous' && !immersive && !cubeArena.active &&
     scene.activeCamera === camera && camera.inputs.attachedToElement && !games.inPlay,
   )
-  const powerButtons = new PowerButtons(element('power-move'), element('power-big'), cityKeys, () => !immersive && zone === 'superfamous' && city.isBuilt ? city.buttons : null, () => { city.bigPower(); canvas.focus() })
+  const powerButtons = new PowerButtons(element('power-move'), element('power-big'), cityKeys, () => fingers.matches && !immersive && zone === 'superfamous' && city.isBuilt ? city.buttons : null, () => { city.bigPower(); canvas.focus() })
   canvas.addEventListener('keydown', event => {
     if (!event.repeat && !immersive && toys.key(event.code)) return
     cityKeys.add(event.code)
@@ -1142,7 +1144,14 @@ export async function start(onFirstFrame: () => void) {
     cityBefore.copyFrom(camera.position)
   })
   // Going to a place from the page's Places list or the tablet's Places tab, and the page's tap on the ground (owner direction 2026-12-23).
-  const sidePanels = createSidePanels()
+  const sidePanels = createSidePanels({ covered: by => {
+    // A screen selection or other explicit request for a sheet brings the tablet
+    // itself out, never an orphaned panel beside the world.
+    if (by && !immersive && !tabletOut()) pageLayout.showTablet(true)
+    coverTablet()
+  } })
+  /** The tablet's face makes way for the page that lies on it. In a headset there is no page, so there it never does. */
+  function coverTablet() { const by = sidePanels.covered; toolkit.cover(!by || immersive || !tabletOut() ? null : by === 'account-panel' ? 'account' : 'more') }
   /** The city's own place to go on to, once it stands. */
   let wanted: string | null = null
   /** There, and in a headset turned to what they came for. */
@@ -1168,8 +1177,9 @@ export async function start(onFirstFrame: () => void) {
     else if (place?.door.kind === 'room') enterRoom(place)
     else if (place) { if (from !== 'superfamous') goCity(); wanted = id }
     canvas.dataset.wentTo = id
-    sidePanels.makeWay()
-    if (!immersive) canvas.focus({ preventScroll: true })
+    sidePanels.close()
+    // Somebody who goes somewhere wants to see it.
+    if (!immersive) { pageLayout.showScreen(true); canvas.focus({ preventScroll: true }) }
   }
   const placesPanel = createPlacesPanel(goPlace)
   // The same on the tablet, in the hand and on the page (owner direction 2026-12-23: "teleport to any main locale").
@@ -1218,7 +1228,7 @@ export async function start(onFirstFrame: () => void) {
   const toolkitKeys = new TabletKeys(toolkit.byKeys, element('tablet-mark'), () => canvas.focus({ preventScroll: true }))
   /** The tablet beside the picture, out and holding the keys. */
   function takeTablet() { if (!tabletOut()) element<HTMLButtonElement>('flat-tablet-toggle').click(); toolkitKeys.take() }
-  function showControls() { toolkit.showControls(); takeTablet() }
+  function showControls() { sidePanels.close(); toolkit.showControls(); takeTablet() }
   // A press on the tablet by mouse or finger leaves the keys with the picture.
   toolkit.byKeys.face.addEventListener('mousedown', event => event.preventDefault())
   const padWay = Vector3.Zero(), padEyes = {
@@ -1499,6 +1509,7 @@ export async function start(onFirstFrame: () => void) {
   const guestbook = new GuestbookPanel(body => connection.guestbook(body), () => zone === 'superfamous')
   const guestbookTablet = new GuestbookTablet(body => connection.guestbook(body))
   toolkit.connectGuestbook(guestbookTablet, () => zone === 'superfamous')
+  let accountState: AccountState = 'out'
   const connection = new RoomConnection(renderShared, state => {
     guestbookTablet.setAvailable(state === 'connected' && !visiting)
     toys.joined(state === 'connected' && !visiting ? body => connection.toyScores(body) : null)
@@ -1524,8 +1535,11 @@ export async function start(onFirstFrame: () => void) {
       disconnected: sharedMode ? 'Disconnected · join again' : 'Local scene · not connected',
     }
     status.textContent = labels[state]
-    // Signing in takes a line of the page only until somebody is in.
+    accountState = state === 'connected' ? 'in' : state === 'denied' ? 'trouble' : state === 'disconnected' ? 'out' : 'busy'
     element('connection').hidden = state === 'connected'
+    // In: the tablet is its own again. Turned away: its first screen is signing in, as for anybody who is not.
+    if (state === 'connected') { toAsk = false; if (sidePanels.covered === 'account-panel') sidePanels.close() }
+    else if (state === 'denied') askWho()
     leave.disabled = !sharedMode
     // Their key is no longer good: the link brings them in again, or says that it has ended.
     if (state === 'denied' && visiting) guestDoor.turnedAway()
@@ -1612,25 +1626,14 @@ export async function start(onFirstFrame: () => void) {
   wardrobe.listen(() => companionFigures.tryOn(wardrobe.trying()))
   toolkit.connectWardrobe(wardrobe)
   const dressingMirror = createHubWardrobeMirror(scene, wardrobe)
-  // The tablet beside the picture is the one the headset holds; this button puts away the tablet and nothing else.
-  const flatTablet = element<HTMLButtonElement>('flat-tablet-toggle')
-  const consoleRoot = flatTablet.closest<HTMLElement>('.console')!
-  function tabletOut() { return !consoleRoot.classList.contains('flat-tablet-hidden') }
-  function showTablet(shown: boolean) {
-    consoleRoot.classList.toggle('flat-tablet-hidden', !shown)
-    flatTablet.setAttribute('aria-expanded', String(shown))
-    flatTablet.textContent = shown ? 'Hide tablet' : 'Show tablet'
-    toolkit.showOnPage(shown)
-    galleryRoom.tuckBoard(!shown)
-  }
-  flatTablet.disabled = false
-  flatTablet.addEventListener('click', () => {
-    const shown = !tabletOut()
-    try { storage()?.setItem('holodeck-tablet', shown ? 'out' : 'away') } catch { /* a private window keeps it for the visit */ }
-    showTablet(shown)
-  })
-  showTablet(storage()?.getItem('holodeck-tablet') !== 'away')
-  if (tabletOut()) sidePanels.begin()
+  /** Out only for the practice game. */
+  let tabletLent = false
+  /** Somebody who is not in has yet to be asked who they are: the tablet was away. */
+  let toAsk = false
+  // The tablet beside the picture is the one the headset holds. The bar at the top has what is outside the two and nothing else.
+  const pageLayout = new PageLayout({ storage, tablet: out => { toolkit.showOnPage(out); galleryRoom.tuckBoard(!out); coverTablet(); if (out && toAsk && !cubeArena.active) askWho() } })
+  function tabletOut() { return pageLayout.tabletOut }
+  pageLayout.showTablet(storage()?.getItem('holodeck-tablet') !== 'away')
   wardrobe.open() // Load the saved palette, without opening a dialog or writing it back.
   connection.skyStatus = message => skyPanel.status(message)
   connection.onDesktopShare = notice => desktop.setNotice(notice)
@@ -1655,7 +1658,7 @@ export async function start(onFirstFrame: () => void) {
   connection.onCompany = company => { friends!.heard(company); if (!company) arrivals.heard(null) }
   connection.onCompanyRefused = () => friends!.refused()
   toolkit.connectFriends(friends)
-  friendsOpen.addEventListener('click', () => { showTablet(true); toolkit.showFriends() })
+  friendsOpen.addEventListener('click', () => { pageLayout.showTablet(true); toolkit.showFriends() })
   manifestationPanel = new ManifestationPanel(connection)
   artCollections = new ArtCollectionPanel(connection)
   toolkit.connectArtCollections(signal => connection.listArtCollections(signal))
@@ -1767,14 +1770,18 @@ export async function start(onFirstFrame: () => void) {
     joinForm.querySelectorAll<HTMLInputElement | HTMLButtonElement>('input, button').forEach(node => {
       if (node !== leave) node.disabled = active
     })
-    if (active) { connection.stopCharacterWalk(); camera.detachControl() }
-    else camera.attachControl(canvas, true)
+    if (active) { pageLayout.showScreen(true); tabletLent ||= !tabletOut(); pageLayout.showTablet(true); connection.stopCharacterWalk(); camera.detachControl() }
+    else {
+      camera.attachControl(canvas, true)
+      // It came out for the game's own buttons, and goes away again with them.
+      if (tabletLent) { tabletLent = false; if (!sidePanels.covered) pageLayout.showTablet(false) }
+    }
     if (active) { enter.disabled = true; reset.disabled = true }
     else { enter.disabled = !xrAvailable; reset.disabled = false }
     heading.textContent = active ? 'Cube World · Cubic Broadcasting Network' : current?.name ?? (sharedMode ? 'Private room' : 'Slime City')
   }, connection.sprintTransport())
   let xrAvailable = false
-  // The flat practice game: from the More menu in, and by its own button in the dock out.
+  // The flat practice game: from the tablet's list in, and by its own button on its panel out.
   element<HTMLButtonElement>('cube-practice').addEventListener('click', () => element<HTMLButtonElement>('cube-enter').click())
   // The items of the tablet's Assets tab (toyBox.ts): on the page the pointer shoots while there is one in the hand.
   const toys = new ToyBox(scene, canvas, storage(), matchMedia('(prefers-reduced-motion: reduce)').matches), toyRooms = new MeshWorld(scene, mesh => floors.includes(mesh as (typeof floors)[number])), cityToys = boxWorld(city.solids, CITY_SPACE.origin)
@@ -1928,15 +1935,29 @@ export async function start(onFirstFrame: () => void) {
   const joinOther = element<HTMLDetailsElement>('join-other')
   endpoint.value ||= defaultEndpoint(storage(), __HOLODECK_ROOM_SERVICE__, location, __HOLODECK_PUBLIC_HOSTS__)
   room.value ||= rememberedRoom(storage()) ?? ''
-  let chooserBearer = ''
+  let chooserBearer = '', roomName = ''
+  /** Signing in is the tablet's first screen for anybody who is not in. One that is away stays away, and asks when it comes out. */
+  function askWho() { toAsk = !tabletOut() || immersive; if (!toAsk) sidePanels.show('account-panel') }
+  element<HTMLButtonElement>('look-round').addEventListener('click', () => { sidePanels.close(); canvas.focus({ preventScroll: true }) })
+  const signOut = element<HTMLButtonElement>('kr-sign-out')
+  toolkit.connectAccount({
+    view: () => ({
+      state: accountState === 'out' && !signOut.hidden ? 'busy' : accountState,
+      line: (accountState === 'out' && !signOut.hidden ? signInStatus.textContent : status.textContent) ?? '',
+      room: accountState === 'in' ? roomName : '', canLeave: sharedMode, canSignOut: !signOut.hidden,
+    }),
+    sheet: which => sidePanels.toggle(which === 'account' ? 'account-panel' : 'more-panel'),
+    leave: () => leave.click(), signOut: () => signOut.click(),
+  })
   function offerRooms(rooms: readonly RoomChoice[]) {
     roomChoice.replaceChildren(new Option('Choose a room', ''), ...rooms.map(r => new Option(r.name + ' · ' + r.role, r.roomId)))
     roomChoice.hidden = false
+    askWho()
   }
   roomChoice.addEventListener('change', () => {
     const chosen = roomChoice.value
     if (!chosen || !chooserBearer) return
-    room.value = chosen
+    room.value = chosen; roomName = roomChoice.selectedOptions[0]?.textContent?.split(' · ')[0] ?? ''
     roomChoice.hidden = true
     const bearer = chooserBearer
     chooserBearer = ''
@@ -1946,7 +1967,6 @@ export async function start(onFirstFrame: () => void) {
   const username = element<HTMLInputElement>('kr-username')
   const password = element<HTMLInputElement>('kr-password')
   const loginSubmit = element<HTMLButtonElement>('kr-login-submit')
-  const signOut = element<HTMLButtonElement>('kr-sign-out')
   function showSignedIn(signedIn: boolean) {
     username.hidden = password.hidden = loginSubmit.hidden = signedIn
     element<HTMLButtonElement>('kr-google').hidden = signedIn
@@ -1969,7 +1989,7 @@ export async function start(onFirstFrame: () => void) {
       showSignedIn(true)
       const pick = pickRoom(rooms, room.value.trim() || rememberedRoom(storage()))
       if (pick) {
-        room.value = pick.roomId
+        room.value = pick.roomId; roomName = pick.name
         signInStatus.textContent = 'Signed in. Joining ' + pick.name + '…'
         joinRoom(service, pick.roomId, bearer)
       } else if (rooms.length) {
@@ -1981,6 +2001,7 @@ export async function start(onFirstFrame: () => void) {
       if (sessionRefused(error)) {
         forgetSession(storage())
         showSignedIn(false)
+        askWho()
         signInStatus.textContent = remembered ? 'Your saved sign-in has ended. Sign in again.'
           : 'This Kind Robots account has no Holodeck access. Ask an admin to add it.'
       } else signInStatus.textContent = 'Could not reach the room service. Check its address.'
@@ -2039,7 +2060,8 @@ export async function start(onFirstFrame: () => void) {
   // A device that signed in before goes straight back to its room.
   // Whoever comes by a friend's link is asked in first.
   const saved = rememberedSession(storage())
-  const backIn = () => { if (saved) { showSignedIn(true); signInStatus.textContent = 'Signing you back in…'; void enterWith(saved, true) } }
+  // Signed out: the tablet's first screen asks who they are.
+  const backIn = () => { if (saved) { showSignedIn(true); signInStatus.textContent = 'Signing you back in…'; void enterWith(saved, true) } else askWho() }
   guestDoor = new GuestDoor({ service: () => endpoint.value.trim(), enter: visitAsGuest, declined: () => { if (!sharedMode) backIn() } })
   if (returned) guestDoor.leave()
   if (!guestDoor.begin()) backIn()
@@ -2300,6 +2322,8 @@ export async function start(onFirstFrame: () => void) {
     // A place in the city that somebody asked for while they were elsewhere: once they stand in it.
     if (wanted !== null && zone === 'superfamous' && !ladder.riding && here && city.within(here)) { const id = wanted; wanted = null; city.goTo(id) }
     placesPanel.here(zone)
+    // A tab that was pressed under a sheet, by any hand, puts the sheet away.
+    if (sidePanels.covered && !immersive && tabletOut() && toolkit.byKeys.page() !== 'sheet') sidePanels.close()
     const way = zone === 'finders-keepers' ? '← Leave the hunt' : zone === 'alien-midwife' ? '← Leave the ward' : zone === 'infinite-gallery' ? '← Leave the gallery' : ''
     powerButtons.update()
     if (goBack.textContent !== way) { goBack.textContent = way; goBack.hidden = !way }
@@ -2334,7 +2358,8 @@ export async function start(onFirstFrame: () => void) {
       canvas.dataset.renderedFrames = String(++renderedFrames)
     }
   })
-  const resize = () => engine.resize()
+  // A picture that is put away has no size, and keeps the one it had.
+  const resize = () => { if (canvas.clientWidth && canvas.clientHeight) engine.resize() }
   window.addEventListener('resize', resize)
   // The fitted console can resize its canvas when a drawer opens or the
   // tablet stows, without any browser resize event. Keep picking in sync.
@@ -3193,6 +3218,8 @@ export async function start(onFirstFrame: () => void) {
     })
     xr.baseExperience.onStateChangedObservable.add((state) => {
       immersive = state === WebXRState.IN_XR
+      coverTablet()
+      if (!immersive && toAsk) askWho()
       // Every session has corners and a rate of its own: ask again for the gallery's.
       headsetEdges = headsetPace = undefined
       if (immersive) galleryRoom.edgesAgain()
