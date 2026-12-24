@@ -2,8 +2,9 @@
 // and between them everything that can be picked up, prodded, dropped, thrown or lost. It takes
 // where the hands are and gives back what stands where, what is heard and what is felt. The same
 // code runs a headset, a mouse and a finger; nothing here knows what draws it.
-import { Air, Sheet } from './stage.ts'
+import { Air, Sheet, once } from './stage.ts'
 import type { Shake, Show } from './stage.ts'
+import type { Mesh } from './mold.ts'
 import { Brood, HOME_HIDE, PERCHES, under } from './brood.ts'
 import type { Baby } from './brood.ts'
 import { Dennis } from './dennisActs.ts'
@@ -42,6 +43,7 @@ const ITEMS: readonly Item[] = ['egg', 'jar', 'jug', 'fuse', 'snack', ...JUNK]
 type Body = { at: Vec3; turn: Quat; vel: Vec3; spin: Vec3; by: HandId | null; here: boolean; rest: number; r: number; /** Grown legs. */ legs: number }
 type ToolBody = { tool: Tool; index: number; at: Vec3; turn: Quat; vel: Vec3; by: HandId | null; where: 'hook' | 'held' | 'loose' | 'hatch' | 'tray' | 'lever' | 'stolen' | 'offered' | 'home'; lever: 0 | 1; works: Works; t: number; from: Vec3; fromTurn: Quat; /** A baby in its claws. */ carry: number; spring: Spring; aim: Vec3 | null }
 type Held = { kind: 'tool'; tool: ToolBody } | { kind: 'item'; item: Item } | { kind: 'baby'; id: number } | { kind: 'fix'; on: 'gland' | 'lever' | 'key' | 'dennis-hand' | 'lobe' | 'egg'; index: number; far: number; off: Vec3; roll: number }
+export type Hint = { at: Vec3; tool: Tool | null; how: Bare | 'play' | 'put'; /** For what is pulled somewhere. */ to?: Vec3; /** The Stimulator's. */ setting?: 1 | 2 | 3 }
 export type Spot = { on: Target; index?: number; at: Vec3; r: number; tool?: ToolBody; item?: Item; baby?: number }
 type Hand = { id: HandId; at: Vec3; turn: Quat; ahead: Vec3; up: Vec3; vel: Vec3; grip: boolean; trigger: boolean; held: Held | null; curl: number[]; seen: number; rub: number; still: number; cool: number; near: Spot | null; pull: number; keyed: number; lunge: number; busy: number }
 
@@ -52,6 +54,10 @@ const LIME: Vec3 = [0.55, 1.0, 0.29], PINK: Vec3 = [1.0, 0.5, 0.76], WHITE: Vec3
 /** Said over and over while something goes on: heard now and then, not sixty times a second. */
 const LASTING = new Set(['giggle', 'mother-laughs', 'dennis-giggles', 'egg-tugged', 'egg-laughs', 'egg-turning', 'bloom-turning', 'pouring', 'pouch-warms', 'baby-squeaks', 'egg-wriggles', 'hatch-ticklish', 'drum-purrs', 'pouch-clenches', 'horn-sneezes', 'egg-hysterics', 'lantern-flickers', 'lever-held', 'bloom-sneezes', 'thief-giggles', 'dennis-calms', 'mother-pats', 'egg-rolls', 'egg-cold', 'egg-hums', 'egg-turned', 'gland-held', 'nothing', 'hatch-flinches', 'machine-purrs', 'lobe-stretches'])
 
+const MESH = { ward: once(() => ward().mesh), tools: once(() => tools().mesh), things: once(() => things().mesh), glass: once(() => glass().mesh), gloves: once(() => gloves().mesh), drops: once(() => drops(DROPS).mesh) }
+const PAGE_MESH = once(() => Object.fromEntries((Object.keys(PAGES) as SheetId[]).map(id => { const m = new Mold(), q = about([0, 1, 0], CHART.yaw); m.onSheet(add(CHART.at, turn(q, [0, -0.01, 0.006])), turn(q, [1, 0, 0]), [0, 1, 0], 0.62); drawPage(m, PAGES[id]); return [id, m.mesh] })) as Record<SheetId, Mesh>)
+let SKINS: { belly: Skin; mother: Skin; dennis: Skin } | null = null
+
 export class Game {
   readonly shift: Shift
   readonly dice: Dice
@@ -59,14 +65,14 @@ export class Game {
   readonly mother = new Moobleth()
   readonly dennis = new Dennis()
   readonly brood = new Brood()
-  readonly room = new Sheet('ward', ward().mesh)
-  readonly kit = new Sheet('tools', tools().mesh)
-  readonly stuff = new Sheet('things', things().mesh)
-  readonly clear = new Sheet('glass', glass().mesh, true)
-  readonly hands = new Sheet('gloves', gloves().mesh)
-  readonly wet = new Sheet('drops', drops(DROPS).mesh)
+  readonly room = new Sheet('ward', MESH.ward())
+  readonly kit = new Sheet('tools', MESH.tools())
+  readonly stuff = new Sheet('things', MESH.things())
+  readonly clear = new Sheet('glass', MESH.glass(), true)
+  readonly hands = new Sheet('gloves', MESH.gloves())
+  readonly wet = new Sheet('drops', MESH.drops())
   readonly pages: Record<SheetId, Sheet>
-  private readonly skins = { belly: new Skin(this.mother.sheet.mesh, M.body), mother: new Skin(this.mother.sheet.mesh, M.head), dennis: new Skin(this.dennis.sheet.mesh, D.body) }
+  private readonly skins = SKINS ??= { belly: new Skin(this.mother.sheet.mesh, M.body), mother: new Skin(this.mother.sheet.mesh, M.head), dennis: new Skin(this.dennis.sheet.mesh, D.body) }
   readonly shows: Show[]
   /** What there is to hear and to feel since the last look. */
   readonly heard: Heard[] = []
@@ -104,7 +110,7 @@ export class Game {
     this.shift = new Shift(state); this.dice = new Dice(state.seed * 7919 + 13)
     const body = (at: Vec3, r: number, here = true): Body => ({ at: [...at], turn: [0, 0, 0, 1], vel: [0, 0, 0], spin: [0, 0, 0], by: null, here, rest: 0, r, legs: 0 })
     this.items = { egg: body(DEEP, 0.12), jar: body(TROLLEY, 0.17), jug: body(add(REMIXER.at, [0, 0.215, 0]), 0.14), fuse: body(TILES[HOLLOW]!, 0.06, false), snack: body([0, -9, 0], 0.06, false), badge: body([0, -9, 0], 0.05, false), keys: body([0, -9, 0], 0.05, false), small: body([0, -9, 0], 0.05, false), sandwich: body([0, -9, 0], 0.06, false) }
-    this.pages = Object.fromEntries((Object.keys(PAGES) as SheetId[]).map(id => { const m = new Mold(), q = about([0, 1, 0], CHART.yaw); m.onSheet(add(CHART.at, turn(q, [0, -0.01, 0.006])), turn(q, [1, 0, 0]), [0, 1, 0], 0.62); drawPage(m, PAGES[id]); return [id, new Sheet('page-' + id, m.mesh)] })) as Record<SheetId, Sheet>
+    this.pages = Object.fromEntries(Object.entries(PAGE_MESH()).map(([id, mesh]) => [id, new Sheet('page-' + id, mesh)])) as Record<SheetId, Sheet>
     const no: Shake = [0, 0, 0, 0]
     this.shows = [{ sheet: this.room, shake: no }, { sheet: this.mother.sheet, shake: this.mother.shake }, { sheet: this.dennis.sheet, shake: this.dennis.shake }, { sheet: this.stuff, shake: no }, { sheet: this.kit, shake: no }, ...this.brood.sheets.map(sheet => ({ sheet, shake: no })), ...Object.values(this.pages).map(sheet => ({ sheet, shake: no })), { sheet: this.hands, shake: no }, { sheet: this.wet, shake: no }, { sheet: this.clear, shake: no }]
     void options
@@ -160,6 +166,9 @@ export class Game {
   private reachable(t: ToolBody) { return this.shutter > 0.8 && !t.by && t.where !== 'stolen' && !(t.where === 'home' && t.t < 0.4) }
   private glandAt(): Vec3 { return this.mother.gland ?? add(DRUM, scale(unit([-0.42, 0.2, -0.9]), 0.08)) }
 
+  /** For whoever wants to know what there is. */
+  everything(): readonly Spot[] { return this.spotted }
+
   // ---- Doing things
 
   private do_(a: Act, spot: Pick<Spot, 'at'>, h: Hand | null): string { const answer = this.shift.act(a); this.react(answer, a, spot.at, h); return answer }
@@ -205,9 +214,9 @@ export class Game {
       this.say('take-' + t.tool, t.at, 0.7); this.buzz(h, 0.4); return true
     }
     if (spot.item) {
-      if (spot.item === 'egg' && s.onTray && s.cradle && s.ripe >= 1) return false
+      if (spot.item === 'egg' && s.onTray && s.cradle && s.ripe >= 1) { if (h.id === 'mouse') return false; h.held = { kind: 'fix', on: 'egg', index: 0, far: 0, off: [0, 0, 0], roll: 0 }; this.buzz(h, 0.4); return true }
       if (spot.item === 'jug' && s.blend < 1) return false
-      const b = this.items[spot.item]; b.by = h.id; b.rest = 0; b.legs = 0; h.held = { kind: 'item', item: spot.item }; if (spot.item === 'egg') { s.onTray = false; this.do_({ verb: 'grab', on: 'egg' }, spot, h) } else this.say(spot.item === 'jar' ? 'jar-rattles' : spot.item === 'jug' ? 'jug-sloshes' : 'take', spot.at, 0.6); this.buzz(h, 0.4); return true
+      const b = this.items[spot.item]; b.by = h.id; b.rest = 0; b.legs = 0; h.held = { kind: 'item', item: spot.item }; if (spot.item === 'egg') { this.cupped = 0; s.onTray = false; this.do_({ verb: 'grab', on: 'egg' }, spot, h) } else this.say(spot.item === 'jar' ? 'jar-rattles' : spot.item === 'jug' ? 'jug-sloshes' : 'take', spot.at, 0.6); this.buzz(h, 0.4); return true
     }
     if (spot.baby !== undefined) {
       const b = this.brood.all[spot.baby]!, s0 = this.state
@@ -289,7 +298,9 @@ export class Game {
         if (!first && h.busy > 0) return
         h.busy = 0.62; const out = w.blow > 0.5 || on === 'pouch'; w.squeeze = 1
         this.say(out ? 'puff' : 'slurp', spot.at); this.buzz(h, 0.4)
-        this.do_({ ...other, verb: out ? 'blow' : 'suck' }, spot, h)
+        const said = this.do_({ ...other, verb: out ? 'blow' : 'suck' }, spot, h)
+        // With nothing in it to blow, it thinks better of it and turns round by itself.
+        if (out && w.blow && s.sac < 1 && (said === 'hatch-whistles' || said === 'sac-empty')) this.later(0.35, () => { w.blow = 0; this.say('valve', t.at) })
         if (on === 'junk' && spot.item === 'sandwich' && out && s.sac > 0) { s.sac--; const b = this.items.sandwich, n = this.items.snack; b.here = false; n.here = true; n.at = [...b.at]; n.turn = [...b.turn]; this.react('snack-made', { verb: 'blow', on: 'junk' }, spot.at, h) }
         if (spot.baby !== undefined) { const b = this.brood.all[spot.baby]!; if (out) this.brood.drop(b, add(scale(unit(sub(b.at, this.eyes)), 1.6), [0, 1.8, 0])); else { this.brood.send(b, mix3(b.at, h.at, 0.7), [0, 1, 0], 2.2); b.nerve = 0 } }
         if (out) this.spray(spot.at, s.sac > 0 || on === 'pouch' ? LIME : [0.9, 0.95, 1], 5, 0.8, 0.8, 0.012)
@@ -335,7 +346,8 @@ export class Game {
   /** What everybody makes of it. */
   private react(what: string, a: Act, at: Readonly<Vec3>, h: Hand | null) {
     if (what === 'nothing') return
-    const last = this.said.get(what) ?? -9, lasting = LASTING.has(what), again = lasting && this.time - last < 0.34
+    const last = this.said.get(what) ?? -9, lasting = LASTING.has(what), again = this.time - last < (lasting ? 0.34 : a.verb === 'tickle' ? 1.1 : a.verb === 'prod' ? 0.2 : 0)
+    if (again && !lasting) return
     if (!again) { this.said.set(what, this.time); this.say(what, at) }
     this.attend(at)
     const m = this.mother, d = this.dennis, s = this.state, away = unit(sub(at, this.eyes)), feel = (smile: number, talk: number, left: number, tilt = 0) => { this.feel = { smile, talk, tilt, left } }, fret = (worry: number, talk = 0, left = 2, smile = -0.4) => { this.dFeel = { worry, smile, talk, left } }
@@ -399,7 +411,7 @@ export class Game {
       case 'dennis-stripes': d.wobble.kick([0.9, 1.2, 0.4]); fret(1, 1, 1.5); for (let i = 0; i < 8; i++) this.later(i * 0.07, () => d.strike(i)); break
       case 'dennis-shakes': fret(0.1, 0.4, 1.5, 0.8); break
       case 'key-led': case 'key-curls': fret(0.5, 0.3, 1.5, 0.2); if (what === 'key-curls') d.keyTurn += 1; break
-      case 'egg-bounces': { const egg = this.items.egg; if (!egg.by) { egg.vel = [this.dice.between(-1, 1), 2.4, this.dice.between(-1.2, 0.2)]; egg.spin = [4, 2, 5]; s.onTray = false } fret(1, 0.9, 1.4); feel(0.8, 0.5, 1); break }
+      case 'egg-bounces': { const egg = this.items.egg; if (!egg.by) { this.cupped = 0; egg.vel = [this.dice.between(-1, 1), 2.4, this.dice.between(-1.2, 0.2)]; egg.spin = [4, 2, 5]; s.onTray = false } fret(1, 0.9, 1.4); feel(0.8, 0.5, 1); break }
       case 'egg-too-hard': case 'egg-punches-back': this.eggShake = 1; this.eggTop.kick(1.2); if (what === 'egg-punches-back' && h) { h.lunge = -0.6; this.buzz(h, 1) } feel(0.9, 0.6, 1); break
       case 'egg-sings': this.sing('egg', s.ripe >= 1 ? EGG_SONG : [3, 1]); this.eggShake = 0.6; break
       case 'egg-hums': if (!again) this.sing('egg', EGG_SONG); break
@@ -561,7 +573,7 @@ export class Game {
   /** What a ray meets first of what can be touched. */
   aim(from: Readonly<Vec3>, ahead: Readonly<Vec3>, want: (q: Spot) => boolean = () => true): { spot: Spot | null; far: number } {
     let spot: Spot | null = null, far = Infinity, rank = Infinity; const skins = new Map<string, number>()
-    for (const q of this.spotted) { if (!want(q)) continue; if (q.on === 'belly' || q.on === 'mother') { if (skins.has(q.on)) continue; const t = this.skins[q.on].meets(this.mother.sheet.parts, from, ahead); skins.set(q.on, t); if (t < 9 && t + 0.42 < rank) { rank = t + 0.42; far = t; spot = q } continue } const big = q.on === 'dennis' || q.on === 'chart' || q.on === 'window' || q.on === 'monitor' || q.on === 'machine', t = meets(from, ahead, q.at, q.r); if (t === Infinity) continue; const order = t + (big ? 0.42 : 0) + (q.baby !== undefined || q.item ? -0.25 : 0); if (order < rank) { rank = order; far = t; spot = q } }
+    for (const q of this.spotted) { if (!want(q)) continue; if (q.on === 'belly' || q.on === 'mother') { if (skins.has(q.on)) continue; const t = this.skins[q.on].meets(this.mother.sheet.parts, from, ahead); skins.set(q.on, t); if (t < 9 && t + 0.42 < rank) { rank = t + 0.42; far = t; spot = q } continue } const big = q.on === 'dennis' || q.on === 'chart' || q.on === 'window' || q.on === 'monitor' || q.on === 'machine', t = meets(from, ahead, q.at, q.r); if (t === Infinity) continue; const order = t + (big ? 0.42 : 0) + (q.item === 'egg' || q.item === 'fuse' ? -0.7 : q.tool ? -0.35 : q.baby !== undefined || q.item ? -0.25 : 0); if (order < rank) { rank = order; far = t; spot = q } }
     return { spot, far }
   }
   private pointer(p: PointerIn, dt: number) {
@@ -679,6 +691,11 @@ export class Game {
       if (item === 'egg') {
         if (s.egg === 'deep') { this.deep(b, dt); continue }
         if (s.egg !== 'out') continue
+        if (this.cupped) {
+          this.cupped += dt; const got = this.cupped > 0.7, hold: Vec3 = [0.26, 0.98 + 0.012 * Math.sin(this.time * 2), 0.46]
+          this.gesture(3, 0.3, () => got ? hold : add(b.at, [0, -0.08, 0]), got ? add(hold, [0, 3, 0]) : b.at, got ? [0, 0.1, -1] : [0, 1, 0])
+          if (got) { b.at = mix3(b.at, add(this.mother.hand(3), [0, 0.135, -0.02]), ease(this.cupped > 1.6 ? 24 : 7, dt)); b.vel = [0, 0, 0]; b.turn = slerp(b.turn, euler(0, 0, 0.10 * Math.sin(this.time * 2.3)), ease(5, dt)); b.rest = 0; continue }
+        }
         if (s.onTray && s.cradle) { const rest: Vec3 = [TRAY[0], TRAY[1] + 0.275, TRAY[2] + 0.02]; b.at = mix3(b.at, rest, ease(9, dt)); b.turn = slerp(b.turn, euler(0, 0, 0.05 * Math.sin(this.time * 2.1)), ease(6, dt)); continue }
         if (s.onTray) { b.rest += dt; if (b.rest > 0.2) { s.onTray = false; b.vel = [-0.5, 0.3, -0.7]; b.spin = [4, 0, 3]; b.rest = 0; this.say('egg-rolls', b.at) } }
       }
@@ -693,14 +710,16 @@ export class Game {
       }
       if (len(b.vel) < 0.3) b.rest += dt; else b.rest = Math.max(0, b.rest)
       if (item === 'egg' && b.rest > 0.4 && len(b.spin) < 0.6) b.turn = slerp(b.turn, times(still, about([0, 0, 1], 0.12 * Math.sin(this.time * 1.3))), ease(2, dt))
-      // An egg or a heart on the floor gets a lift, so that nobody has to go down there for it.
-      if ((item === 'egg' || item === 'fuse') && b.rest > 3.5 && b.at[1] < 0.6 && !this.hopping.has(item)) { this.hopping.add(item); this.say(item === 'egg' ? 'egg-sings' : 'fuse-jumps', b.at, 0.6); const to: Vec3 = item === 'egg' ? [0.05, 1.05, 0.42] : ring(-122, 1.06, 1.0); b.vel = lob(b.at, to, item === 'egg' ? 3.4 : GRAVITY); b.rest = 0; b.spin = [2, 1, 0]; this.later(6, () => this.hopping.delete(item)) }
+      // Nobody has to go down on the floor for an egg: she has hands enough to pick it up and hold it out. A heart hops.
+      if (item === 'egg' && b.rest > 2.2 && !s.onTray && !this.cupped) { this.cupped = 0.001; this.say('mother-coos', [0, 1.8, 1.1], 0.7) }
+      if (item !== 'egg' && item !== 'fuse' && b.rest > 3 && Math.hypot(b.at[0], b.at[2]) > 1.45) { b.vel = lob(b.at, [0.3 * Math.sin(this.time), 0.1, 0.3 * Math.cos(this.time) - 0.2]); b.rest = 0; this.say('plop', b.at, 0.5) }
+      if (item === 'fuse' && b.rest > 3.5 && (b.at[1] < 0.6 || Math.hypot(b.at[0], b.at[2]) > 1.36) && !this.hopping.has(item)) { this.hopping.add(item); this.say('fuse-jumps', b.at, 0.6); b.vel = lob(b.at, ring(-122, 1.06, 1.0)); b.rest = 0; b.spin = [2, 1, 0]; this.later(6, () => this.hopping.delete(item)) }
       if (Math.abs(b.at[0]) > 3.4 || Math.abs(b.at[2]) > 3.6 || b.at[1] < -1 || !Number.isFinite(b.at[0] + b.at[1] + b.at[2])) { b.at = [0, 1.2, 0.4]; b.vel = [0, 0, 0] }
     }
     // The tile that came off.
     if (this.tileFell > 0 && this.tileFell < 2) { this.tileFell += dt; this.tileV[1] -= GRAVITY * dt; this.tileAt = add(this.tileAt, scale(this.tileV, dt)); if (this.tileAt[1] < 0.02) { this.tileAt[1] = 0.02; this.tileV = [this.tileV[0] * 0.3, 0, this.tileV[2] * 0.3]; if (this.tileFell < 1.7) { this.tileFell = 1.8; this.say('clatter', this.tileAt) } } }
   }
-  private readonly hopping = new Set<Item>()
+  private readonly hopping = new Set<Item>(); private cupped = 0
   /** The egg while it is still in there: asleep at the back, then up and shy. */
   private deep(b: Body, dt: number) {
     const s = this.state, held = s.gland && s.held, near = s.lit ? held ? 0.52 : 0.72 : 1; let depth = near
@@ -780,17 +799,17 @@ export class Game {
   }
   private eggNote = -1
   /** What would help just now: where, with what, and how. */
-  hintSpot(): { at: Vec3; tool: Tool | null; how: Bare | 'play' | 'put' } | null {
+  hintSpot(): Hint | null {
     const s = this.state, egg = this.items.egg.at, jar = add(this.items.jar.at, [0, 0.4, 0]), loose = this.brood.loose[0]
     switch (this.shift.step) {
       case 'hello': return { at: add(this.mother.hand(1), [0, 0.08, 0]), tool: null, how: 'stimulate' }
       case 'open': return s.pried ? { at: HATCH, tool: null, how: 'stimulate' } : s.loose > 0 ? { at: HATCH, tool: 'speculator', how: 'put' } : { at: LOBE, tool: 'tickle', how: 'tickle' }
       case 'drain': return { at: HATCH, tool: 'extractoplasm', how: 'put' }
-      case 'wake': return { at: LANTERN, tool: 'stimulator', how: 'stimulate' }
-      case 'hold': return s.drum ? { at: this.glandAt(), tool: null, how: 'pull' } : { at: DRUM, tool: 'encourager', how: 'punch' }
+      case 'wake': return { at: LANTERN, tool: 'stimulator', how: 'stimulate', setting: 1 }
+      case 'hold': return s.drum ? { at: this.glandAt(), tool: null, how: 'pull', to: this.dennis.world([0.1, 1.35, -0.3]) } : { at: DRUM, tool: 'encourager', how: 'punch' }
       case 'egg': return { at: HATCH, tool: 'grabulator', how: 'pull' }
       case 'scale': return { at: this.dennis.rib(Math.min(7, s.ladder)), tool: 'resonator', how: 'play' }
-      case 'brood': return s.egg !== 'pouch' ? { at: this.items.egg.by ? this.dennis.world([0, 1, -0.3]) : egg, tool: null, how: 'put' } : s.pouchGoo ? { at: this.dennis.world([0, 1, -0.3]), tool: null, how: 'tickle' } : { at: this.dennis.world([0, 1, -0.3]), tool: 'extractoplasm', how: 'put' }
+      case 'brood': return s.egg !== 'pouch' ? { at: this.items.egg.by ? this.dennis.world([0, 1, -0.3]) : egg, tool: null, how: 'put' } : s.pouchGoo ? { at: this.dennis.world([0, 1, -0.3]), tool: null, how: 'tickle' } : s.sac < 1 ? { at: HATCH, tool: 'extractoplasm', how: 'put' } : { at: this.dennis.world([0, 1, -0.3]), tool: 'extractoplasm', how: 'put' }
       case 'cradle': return s.cradle ? { at: this.items.egg.by ? TRAY : egg, tool: null, how: 'put' } : { at: TRAY, tool: 'speculator', how: 'put' }
       case 'tune': return { at: egg, tool: 'resonator', how: 'play' }
       case 'twist': return { at: egg, tool: null, how: 'pull' }
@@ -800,10 +819,10 @@ export class Game {
       case 'call': return { at: [0, 1.85, 1.1], tool: 'resonator', how: 'play' }
       case 'gather': return { at: s.inJar >= BABIES || this.brood.all.some(b => b.where === 'held') ? jar : loose?.at ?? jar, tool: null, how: 'put' }
       case 'heart': return s.fuse === 'wall' ? { at: TILES[HOLLOW]!, tool: 'encourager', how: 'punch' } : { at: this.items.fuse.by ? SOCKET : this.items.fuse.at, tool: null, how: 'put' }
-      case 'spark': return { at: SOCKET, tool: 'stimulator', how: 'stimulate' }
+      case 'spark': return { at: SOCKET, tool: 'stimulator', how: 'stimulate', setting: 3 }
       case 'load': return { at: this.items.jar.by ? add(REMIXER.at, [0, 0.4, 0]) : this.items.jar.at, tool: null, how: 'put' }
       case 'levers': return s.levers[1] ? { at: this.leverAt[0], tool: null, how: 'pull' } : { at: this.leverAt[1], tool: 'grabulator', how: 'pull' }
-      case 'key': return { at: this.dennis.keyTo ? BLOOM : this.dennis.keyAt, tool: null, how: 'pull' }
+      case 'key': return { at: this.dennis.keyTo ? BLOOM : this.dennis.keyAt, tool: null, how: 'pull', to: BLOOM }
       case 'pour': return { at: this.items.jug.by ? BLOOM : add(this.items.jug.at, [0, 0.2, 0]), tool: null, how: 'put' }
       default: return null
     }

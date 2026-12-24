@@ -3,15 +3,16 @@
 import { Arm, Gaze, Spring, Spring3 } from './acting.ts'
 import { M, MOUTH, SHOULDERS, STALKS, mother } from './mother.ts'
 import { BLOOM, DRUM, HATCH, HATCH_R, LANTERN, LOBE, LOBE_ROOT } from './places.ts'
-import { Sheet } from './stage.ts'
+import { Sheet, once } from './stage.ts'
 import type { Shake } from './stage.ts'
 import { about, add, between, clamp, ease, euler, facing, mix, mix3, scale, still, sub, times, turn, unit } from './math.ts'
 import type { Quat, Vec3 } from './math.ts'
 
+const MESH = once(() => mother().mesh)
 const REST: readonly Vec3[] = [[-0.74, 0.92, 1.02], [0.74, 0.92, 1.02], [-0.50, 0.72, 0.98], [0.52, 0.70, 0.98]]
 export type ArmPlay = { at: Vec3; /** Where the palm faces. */ palm?: Vec3; up?: Vec3 } | null
 export class Moobleth {
-  readonly sheet = new Sheet('mother', mother().mesh)
+  readonly sheet = new Sheet('mother', MESH())
   readonly shake: Shake = [0, 0, 0, 0.004]
   readonly arms = SHOULDERS.map((s, i) => new Arm([...s], [...REST[i]!], i % 2 ? [0.9, 0.1, -0.4] : [-0.9, 0.1, -0.4], i < 2 ? 1.05 : 0.86))
   readonly eyes = STALKS.map((s, i) => new Gaze([0, 1.5, -0.4], i * 1.7))

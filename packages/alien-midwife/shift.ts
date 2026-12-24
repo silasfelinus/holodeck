@@ -132,7 +132,7 @@ export class Shift {
       case 'rib': return 'rib'
       case 'nose': return s.thief === 'none' || s.thief === 'caught' && !s.called ? 'honk' : 'honk-calls'
       case 'key': return a.verb === 'pull' || a.verb === 'grab' ? 'key-led' : 'key-curls'
-      case 'dennis': if (s.egg === 'pouch' && s.ripe < 1) { if (a.verb === 'tickle') { s.kept.tickle += dt; s.ripe = Math.min(1, s.ripe + dt * 0.03) } if (a.verb === 'punch') s.kept.punch += 1 } return a.verb === 'tickle' ? 'dennis-giggles' : a.verb === 'punch' ? 'dennis-faints' : a.verb === 'zap' ? 'dennis-stripes' : 'dennis-calms'
+      case 'dennis': if (s.egg === 'pouch' && s.ripe < 1) { if (a.verb === 'tickle') { s.kept.tickle += dt; s.ripe = Math.min(0.998, s.ripe + dt * 0.03) } if (a.verb === 'punch') s.kept.punch += 1 } return a.verb === 'tickle' ? 'dennis-giggles' : a.verb === 'punch' ? 'dennis-faints' : a.verb === 'zap' ? 'dennis-stripes' : 'dennis-calms'
       case 'dennis-hand': return a.verb === 'pull' || a.verb === 'grab' ? 'dennis-led' : 'dennis-shakes'
       case 'egg': return this.eggy(a, dt)
       case 'tray':
@@ -144,7 +144,7 @@ export class Shift {
         if (a.verb === 'tickle' || a.verb === 'blow') { s.thief = 'loose'; return a.verb === 'blow' ? 'thief-blown' : 'thief-lured' }
         return a.verb === 'punch' ? 'thief-knocks-back' : 'thief-giggles'
       case 'baby': return a.verb === 'tickle' ? 'baby-squeaks' : a.verb === 'punch' ? 'baby-bounces' : a.verb === 'zap' ? 'baby-buzzes' : a.verb === 'blow' ? 'baby-tumbles' : 'baby-stares'
-      case 'jar-lid': if (s.gathered) return 'jar-content'; s.lid = !s.lid; return this.gather() ?? (s.lid ? 'lid-shuts' : 'lid-opens')
+      case 'jar-lid': if (s.gathered) return 'jar-content'; if (a.verb === 'tickle' || a.verb === 'zap' || a.verb === 'suck' || a.verb === 'blow') return 'jar-rattles'; s.lid = !s.lid; return this.gather() ?? (s.lid ? 'lid-shuts' : 'lid-opens')
       case 'jar':
         if (a.with === 'baby') { s.lid = false; s.inJar = Math.min(BABIES, s.inJar + 1); if (s.thief === 'loose') s.thief = 'caught'; return 'baby-in' }
         return 'jar-rattles'
@@ -203,7 +203,7 @@ export class Shift {
     if (a.with === 'egg') { if (s.egg === 'pouch') return 'nothing'; s.egg = 'pouch'; s.onTray = false; return s.pouchGoo ? 'egg-in' : 'egg-in-dry' }
     if (a.verb === 'blow') { if (s.sac <= 0) return 'sac-empty'; s.sac--; s.pouchGoo++; return 'pouch-filled' }
     if (a.with === 'junk') return 'pouch-transforms'
-    if (s.egg === 'pouch' && s.ripe < 1) { if (a.verb === 'tickle') s.kept.tickle += a.dt ?? 0.25; if (a.verb === 'punch') s.kept.punch += 1; if (a.verb !== 'punch') s.ripe = Math.min(1, s.ripe + (a.dt ?? 0.25) * 0.04); return a.verb === 'punch' ? 'pouch-kicks' : 'pouch-warms' }
+    if (s.egg === 'pouch' && s.ripe < 1) { if (a.verb === 'tickle') s.kept.tickle += a.dt ?? 0.25; if (a.verb === 'punch') s.kept.punch += 1; if (a.verb !== 'punch') s.ripe = Math.min(0.998, s.ripe + (a.dt ?? 0.25) * 0.04); return a.verb === 'punch' ? 'pouch-kicks' : 'pouch-warms' }
     return s.egg === 'pouch' ? 'egg-ready' : 'pouch-waits'
   }
   private eggy(a: Act, dt: number): string {
@@ -268,5 +268,7 @@ export function restore(raw: unknown): State | null {
   s.found = s.found.filter(x => typeof x === 'string').slice(0, 60); s.notes = []; s.gland = null; s.held = false; s.levers = [null, null]
   s.inJar = Math.max(0, Math.min(BABIES, Math.round(s.inJar))); s.inMachine = Math.max(0, Math.min(BABIES, Math.round(s.inMachine)))
   if (s.blend > 0 && s.blend < 1) s.blend = 0
+  if (s.egg === 'pouch' && s.ripe >= 1) s.egg = 'out'
+  s.onTray = s.onTray && s.cradle
   return s
 }

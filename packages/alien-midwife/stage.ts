@@ -4,6 +4,9 @@ import type { Mesh } from './mold.ts'
 import type { Quat, Vec3 } from './math.ts'
 import { DENTS, LAMPS, PARTS, ROW, SHADOWS } from './paint.ts'
 
+/** Made the first time it is asked for, and shared after that: a second shift needs no second ward. */
+export const once = <T>(make: () => T): () => T => { let made: T | undefined; return () => made ??= make() }
+
 /** One thing to draw, whatever number of moving parts it has. */
 export class Sheet {
   readonly parts = new Float32Array(PARTS * ROW)
