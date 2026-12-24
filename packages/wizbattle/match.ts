@@ -14,7 +14,7 @@ import type { Build, ComboId, WeaponId } from './mutations.ts'
 import { between, dice, roll } from './random.ts'
 import type { Dice } from './random.ts'
 
-export const WIZ_VERSION = 3
+export const WIZ_VERSION = 4
 export const HZ = 60
 export const DT = 1 / HZ
 /** Rounds that win a match; 0 goes on until somebody leaves. */
@@ -60,6 +60,10 @@ export type Input = {
   pick: number | null
   /** Metres that somebody in a headset really walked. */
   nudge: [number, number]
+  /** How many steps ago the others stood where this person saw them when they pulled the trigger. The room service works it out; a page cannot say. */
+  late?: number
+  /** Which of this person's steps it is, so that their page knows a shot of theirs again when it comes back. */
+  n?: number
 }
 export const still = (yaw = 0): Input => ({ move: [0, 0], yaw, pitch: 0, aim: [Math.sin(yaw), 0, Math.cos(yaw)], muzzle: [0, 1.4, 0], fire: false, jump: false, dash: false, deploy: false, weapon: null, pick: null, nudge: [0, 0] })
 
@@ -92,6 +96,8 @@ export type Shot = {
   swell: number; snowball: number; hole: boolean; pit: boolean
   fire: number; blast: number; puddle: number; chain: number; far: boolean; freeze: boolean; chill: number; molten: boolean; cluster: boolean
   back: boolean; struck: number[]
+  /** The step of its owner's that let it go, for whoever plays from a distance; 0 for anybody and anything else. */
+  n: number
 }
 export type Mine = { id: number; owner: number; at: Vec3; armsAt: number; goesAt: number }
 export type Turret = { id: number; owner: number; at: Vec3; yaw: number; health: number; until: number; shotAt: number; prey: number; sawAt: number }
@@ -102,7 +108,7 @@ export type Puddle = { id: number; owner: number; at: Vec3; size: number; until:
 export type Cause = 'shot' | 'blast' | 'mine' | 'fire' | 'chain' | 'pop' | 'flop' | 'tread' | 'hole' | 'meteor' | 'turret' | 'bud' | 'flood'
 /** What happened in a step, for eyes and ears. The rules never read these. */
 export type WizEvent =
-  | { type: 'shot'; by: number; kind: ShotKind; at: Vec3; way: Vec3; fire: boolean }
+  | { type: 'shot'; by: number; kind: ShotKind; at: Vec3; way: Vec3; fire: boolean; n?: number }
   | { type: 'bounce'; at: Vec3; normal: Vec3; kind: ShotKind; by: number; fire: boolean; bounced: number; size: number }
   | { type: 'splat'; at: Vec3; normal: Vec3; kind: ShotKind; by: number; size: number }
   | { type: 'boom'; at: Vec3; size: number; by: number; cause: Cause }
@@ -124,13 +130,17 @@ export type WizEvent =
   | { type: 'go' } | { type: 'over'; winner: number | null }
 
 export type MatchSetup = { seed: number; arena: string; target: Target; fighters: readonly { name: string; kind: 'human' | 'bot'; skill?: Skill; coat?: number }[]; countdown?: number
-  /** Seconds anybody has to choose before the first is taken for them; without it the next round waits for them. */
-  patience?: number }
+  /** Seconds a finished round waits for whoever has not chosen before the first is taken for them; without it, it waits for them. */
+  patience?: number
+  /** People play from a distance: keep where everybody was for the last few steps, so that a shot meets what its owner saw. */
+  distant?: boolean }
 export type MatchState = {
   version: number; seed: number; arena: string; target: Target
   /** `won` is between rounds: one is left, and the others choose. */
   phase: 'count' | 'live' | 'won' | 'over'; tick: number; startsAt: number; winner: number | null
   round: number; restUntil: number; patience: number
+  /** Where everybody up stood after each of the last steps (id, x, y, z), oldest first; null when nobody plays from a distance. */
+  trail: [number, number, number, number][][] | null
   dice: Dice; nextId: number
   fighters: Fighter[]; shots: Shot[]; mines: Mine[]; turrets: Turret[]; puddles: Puddle[]; holes: Hole[]
   jars: number[]; brains: Record<number, Brain>
@@ -144,6 +154,8 @@ const unit = (v: Vec3): Vec3 => { const l = length(v) || 1; return [v[0] / l, v[
 const clamp = (v: number, low: number, high: number) => v < low ? low : v > high ? high : v
 const number = (v: unknown, low: number, high: number) => typeof v === 'number' && Number.isFinite(v) ? clamp(v, low, high) : 0
 
+/** The furthest back, in steps, that anybody's shot is tried against where the others were. */
+export const REWIND = 12
 /** A point on somebody, this high up on somebody of the usual size. */
 export const partOf = (f: Pick<Fighter, 'at' | 'size'>, up: number): Vec3 => [f.at[0], f.at[1] + up * f.size, f.at[2]]
 
@@ -166,6 +178,8 @@ export function cleanInput(raw: Input, size = 1): Input {
     weapon: typeof raw.weapon === 'string' && raw.weapon in WEAPONS ? raw.weapon : null,
     pick: raw.pick === 0 || raw.pick === 1 || raw.pick === 2 ? raw.pick : null,
     nudge: [number(raw.nudge?.[0], -0.1, 0.1), number(raw.nudge?.[1], -0.1, 0.1)],
+    late: Math.round(number(raw.late, 0, REWIND)),
+    n: Math.round(number(raw.n, 0, 1e9)),
   }
 }
 
@@ -177,6 +191,12 @@ export class Match {
   /** What happened between steps (somebody ended it, or left): told with the next one. */
   private readonly between: WizEvent[] = []
   private readonly builds = new Map<number, { key: number; build: Build }>()
+  /** How far behind whoever is acting sees the others, and the shots that left like that in this step. */
+  private behind = 0
+  private stepOf = 0
+  private readonly delayed: { shot: Shot; late: number }[] = []
+  /** Working out what will come of somebody's own buttons, before the room service has said so: nothing is hurt, lit or split. */
+  private guessing = false
 
   constructor(from: MatchSetup | MatchState) {
     if ('version' in from) {
@@ -190,7 +210,7 @@ export class Match {
     this.arena = arenaOf(from.arena)
     this.state = {
       version: WIZ_VERSION, seed: from.seed, arena: from.arena, target: from.target,
-      phase: 'count', tick: 0, startsAt: secs(from.countdown ?? 3), winner: null, round: 1, restUntil: 0, patience: from.patience ?? 0, dice: dice(from.seed), nextId: 1,
+      phase: 'count', tick: 0, startsAt: secs(from.countdown ?? 3), winner: null, round: 1, restUntil: 0, patience: from.patience ?? 0, trail: from.distant ? [] : null, dice: dice(from.seed), nextId: 1,
       fighters: [], shots: [], mines: [], turrets: [], puddles: [], holes: [], jars: this.arena.jars.map(() => 0), brains: {},
     }
     for (const f of from.fighters) this.join(f.name, f.kind, f.skill, f.coat)
@@ -198,8 +218,8 @@ export class Match {
   /** A copy that shares nothing with this one. */
   save(): MatchState { return JSON.parse(JSON.stringify(this.state)) as MatchState }
 
-  /** Somebody comes in with nothing, like everybody else began. Halfway through a round they wait for the next. */
-  join(name: string, kind: 'human' | 'bot', skill: Skill = 'normal', coat?: number): Fighter {
+  /** Somebody comes in with nothing, like everybody else began. Halfway through a round they wait for the next. `level` is for whoever comes to a match under way: they have grown as much as whoever is in the middle of the others. */
+  join(name: string, kind: 'human' | 'bot', skill: Skill = 'normal', coat?: number, level = false): Fighter {
     const { state } = this
     if (state.fighters.filter(f => f.here).length >= MOST_FIGHTERS) throw Error('This match is full')
     const id = state.nextId++
@@ -208,6 +228,10 @@ export class Match {
       at: [0, 0, 0], velocity: [0, 0, 0], yaw: 0, pitch: 0, aim: [0, 0, 1], grounded: true, jumps: 0, alive: false, health: 0, plates: 0,
       hurtAt: -9999, hurtBy: -1, nemesis: -1, shotAt: 0, shots: 0, heldFor: 0, dashAt: 0, dashUntil: 0, dashWay: [0, 1], size: 1, swollen: 0, molts: 0, shrunkUntil: 0, cold: 0, frozenUntil: -9999, popAt: 0, weatherAt: 0, holeAt: 0, flopAt: 0, troddenAt: 0, mineAt: 0, turretAt: 0, budAt: [0, 0, 0], guardAt: 0,
       burnUntil: 0, burnBy: -1, burnRate: 0, chillUntil: 0, safeUntil: 0, fellAt: 0, score: 0, splats: 0, falls: 0, streak: 0, best: 0, held: { jump: false, dash: false },
+    }
+    if (level) {
+      const grown = state.fighters.filter(f => f.here).map(f => f.taken.length).sort((a, b) => a - b), many = grown[Math.floor((grown.length - 1) / 2)] ?? 0
+      for (let i = 0; i < many; i++) { const got = offerFor(fighter.taken, state.dice)[0]!; fighter.taken.push(got); fighter.weapon = mutationOf(got).weapon ?? fighter.weapon }
     }
     state.fighters.push(fighter)
     if (kind === 'bot') state.brains[id] = newBrain(state.seed, id)
@@ -229,6 +253,15 @@ export class Match {
     if (state.phase !== 'over' && state.fighters.filter(o => o.here).length < 2) this.finish()
     this.judge(this.between)
   }
+  /** Somebody who left is back, as they were, from the next round on. */
+  comeBack(id: number) {
+    const f = this.fighter(id), { state } = this
+    if (!f || f.here || state.phase === 'over' || state.fighters.filter(o => o.here).length >= MOST_FIGHTERS) return false
+    f.here = true
+    if (f.kind === 'bot') state.brains[id] = newBrain(state.seed, id)
+    if (state.phase === 'count') this.bringBack(f)
+    return true
+  }
   /** A bot carries on for somebody whose line dropped, or hands them their body back. */
   handOver(id: number, kind: 'human' | 'bot') {
     const f = this.fighter(id)
@@ -240,7 +273,7 @@ export class Match {
   finish() {
     const { state } = this
     if (state.phase === 'over') return
-    const [first, second] = this.standings()
+    const [first, second] = this.standings().filter(f => f.here)
     state.phase = 'over'
     for (const f of state.fighters) f.offer = []
     state.winner = first && first.score > 0 && first.score !== second?.score ? first.id : null
@@ -268,8 +301,12 @@ export class Match {
   standings(): Fighter[] { return [...this.state.fighters].sort((a, b) => b.score - a.score || b.splats - a.splats || a.falls - b.falls || a.id - b.id) }
   get seconds() { return this.state.tick * DT }
 
-  /** One sixtieth of a second. People's inputs come in by id; bots make their own. */
-  step(inputs: ReadonlyMap<number, Input>): WizEvent[] {
+  /**
+   * One sixtieth of a second. People's inputs come in by id; bots make their own.
+   * Somebody far away may have none this time, and two the next: a list is acted
+   * on in order, and with an empty one their body waits where it is.
+   */
+  step(inputs: ReadonlyMap<number, Input | readonly Input[]>): WizEvent[] {
     const { state } = this
     this.events = this.between.splice(0)
     if (state.phase === 'over') return this.events
@@ -278,23 +315,73 @@ export class Match {
     const live = state.phase === 'live'
     for (const f of state.fighters) {
       if (!f.here) continue
-      const raw = f.kind === 'bot' ? think(this, f, state.brains[f.id]!) : inputs.get(f.id)
-      const input = cleanInput(raw ?? still(f.yaw), f.size)
-      if (!f.alive) { this.choosing(f, input); continue }
-      f.yaw = input.yaw; f.pitch = input.pitch; f.aim = input.aim
-      if (input.weapon && this.build(f).weapons.includes(input.weapon) && input.weapon !== f.weapon) { f.weapon = input.weapon; f.shotAt = Math.max(f.shotAt, state.tick + secs(0.18)) }
-      const wants = this.wants(f)
-      f.size = Math.round((f.size + clamp(wants - f.size, -GROWS * DT, GROWS * DT)) * 1e4) / 1e4
-      this.move(f, input, state.phase !== 'count')
-      if (live) { this.shoot(f, input); if (input.deploy) this.deploy(f) }
+      const given = f.kind === 'bot' ? think(this, f, state.brains[f.id]!) : inputs.get(f.id) ?? still(f.yaw), all = Array.isArray(given) ? given as readonly Input[] : [given as Input]
+      if (!f.alive) { this.choosing(f, cleanInput(all[all.length - 1] ?? still(f.yaw), f.size)); continue }
+      // What somebody's body has begun is counted in steps of their own, so that it comes out as their page had it.
+      if (!all.length) shift(f, 1)
+      all.forEach((raw, i) => { if (i) shift(f, -1); this.act(f, cleanInput(raw, f.size), live) })
       this.mend(f)
     }
+    this.catchUp()
     for (const shot of [...state.shots]) this.fly(shot)
     state.shots = state.shots.filter(s => s.until > state.tick)
     this.runMines(); this.runTurrets(); this.runBuds(); this.runFires(); this.runHoles(); this.tread()
     if (state.phase === 'live') this.flood()
     if (state.phase === 'won' && state.tick >= state.restUntil && !state.fighters.some(f => f.here && f.offer.length)) this.nextRound()
+    if (state.trail) {
+      state.trail.push(state.fighters.filter(f => f.alive).map(f => [f.id, ...f.at]))
+      if (state.trail.length > REWIND) state.trail.shift()
+    }
     return this.events
+  }
+  /** What somebody who is up does with one input. */
+  private act(f: Fighter, input: Input, live: boolean) {
+    const { state } = this
+    f.yaw = input.yaw; f.pitch = input.pitch; f.aim = input.aim
+    if (input.weapon && this.build(f).weapons.includes(input.weapon) && input.weapon !== f.weapon) { f.weapon = input.weapon; f.shotAt = Math.max(f.shotAt, state.tick + secs(0.18)) }
+    const wants = this.wants(f)
+    f.size = Math.round((f.size + clamp(wants - f.size, -GROWS * DT, GROWS * DT)) * 1e4) / 1e4
+    this.move(f, input, state.phase !== 'count' || live)
+    if (!live) return
+    this.behind = state.trail ? input.late ?? 0 : 0
+    this.stepOf = input.n ?? 0
+    this.shoot(f, input)
+    this.behind = this.stepOf = 0
+    if (input.deploy && !this.guessing) this.deploy(f)
+  }
+  /** Shots of people who play from a distance fly their first steps among the others as their owner saw them, and are then where everybody else's are. */
+  private catchUp() {
+    const { state } = this
+    for (const { shot, late } of this.delayed.splice(0)) for (let back = late - 1; back > 0; back--) {
+      const then = state.trail?.[state.trail.length - back]
+      if (!then) continue
+      const moved: { f: Fighter; now: Vec3; was: Vec3 }[] = []
+      for (const [id, x, y, z] of then) { const f = this.fighter(id); if (f?.alive && id !== shot.owner) { const was: Vec3 = [x, y, z]; moved.push({ f, now: f.at, was }); f.at = was } }
+      shot.born--; shot.until--
+      this.fly(shot)
+      // Whoever was set down somewhere else meanwhile stays there.
+      for (const { f, now, was } of moved) if (f.at === was) f.at = now
+    }
+  }
+  /**
+   * What one input will do for somebody's own body and hand, worked out on their
+   * own page before the room service has answered: `f` moves, and the events and
+   * the shots that leave come back. The match itself is as it was.
+   */
+  foresee(f: Fighter, input: Input, tick: number): { events: WizEvent[]; shots: Shot[] } {
+    const { state, events } = this, { tick: now, shots, nextId, dice: kept } = state
+    state.tick = tick; state.shots = []; state.dice = dice(tick); this.events = []; this.guessing = true
+    try {
+      this.act(f, cleanInput(input, f.size), state.phase === 'live' || (state.phase === 'count' && tick >= state.startsAt))
+      for (const h of state.holes) if (tick < h.until) this.pull(h, f)
+      return { events: this.events, shots: state.shots }
+    } finally { state.tick = now; state.shots = shots; state.nextId = nextId; state.dice = kept; this.events = events; this.guessing = false }
+  }
+  /** One step of a shot from `foresee`: it flies and bounces, and touches nobody. */
+  glide(shot: Shot) {
+    const { events } = this
+    this.events = []; this.guessing = true
+    try { this.fly(shot) } finally { this.events = events; this.guessing = false }
   }
 
   /** The last two of a round, and everybody once the drains back up, stand in a spotlight that shows over the walls. */
@@ -332,12 +419,14 @@ export class Match {
   }
 
   private choosing(f: Fighter, input: Input) {
-    const { tick, patience } = this.state
+    const { tick } = this.state
     if (f.offer.length && tick - f.fellAt > 12) {
-      const choice = input.pick !== null && input.pick < f.offer.length ? input.pick : patience && tick >= f.fellAt + secs(patience) ? 0 : null
+      const choice = input.pick !== null && input.pick < f.offer.length ? input.pick : this.hurry <= 0 ? 0 : null
       if (choice !== null) this.grow(f, f.offer[choice]!)
     }
   }
+  /** Seconds until a round that is over chooses for whoever has not; endless while one is being fought, and in a match with no patience set. */
+  get hurry() { const { phase, patience, restUntil, tick } = this.state; return phase === 'won' && patience ? patience - ROUND.rest + (restUntil - tick) * DT : Infinity }
   private grow(f: Fighter, id: string) {
     const had = this.build(f).combos
     f.taken.push(id)
@@ -503,9 +592,10 @@ export class Match {
       swell: small ? 0 : build.swell, snowball: rubber && build.combos.includes('wrecking-ball') ? 0.33 : 0, hole: shot.hole ?? false, pit: build.combos.includes('ball-pit'),
       fire: shot.fire ? build.burn : 0, blast: shot.fire ? Math.max(shot.blast, 1.7 * build.blast) : shot.blast, puddle: kind === 'bowl' && build.combos.includes('gutter-fire') ? 2.2 + build.puddle : shot.fire || kind === 'glob' || kind === 'meteor' ? build.puddle : 0,
       chain: build.chain, far: kind === 'bud' && build.combos.includes('tesla-choir'), freeze: build.combos.includes('slush-fund'), chill: build.chill,
-      molten: shot.fire && build.combos.includes('molten-superballs'), cluster: build.combos.includes('cluster-headache'), back: false, struck: [],
+      molten: shot.fire && build.combos.includes('molten-superballs'), cluster: build.combos.includes('cluster-headache'), back: false, struck: [], n: this.stepOf,
     })
-    if (!shot.quiet) this.events.push({ type: 'shot', by: f.id, kind, at: [...at], way: [...way], fire: shot.fire })
+    if (this.behind > 1) this.delayed.push({ shot: state.shots[state.shots.length - 1]!, late: this.behind })
+    if (!shot.quiet) this.events.push({ type: 'shot', by: f.id, kind, at: [...at], way: [...way], fire: shot.fire, ...(this.stepOf ? { n: this.stepOf } : {}) })
   }
 
   /** Whoever is nearest to a point, not its owner, and in sight. */
@@ -587,7 +677,7 @@ export class Match {
     if (s.bounceSpeed && faster > 1) s.velocity = plus([0, 0, 0], s.velocity, faster)
     this.events.push({ type: 'bounce', at: [...s.at], normal, kind: s.kind, by: s.owner, fire: s.fire > 0, bounced: s.bounced, size: s.size })
     if (s.molten) this.explode(s.at, s.blast * 0.8, s.damage * 0.6, s.owner, 'blast', [], s.fire, 0)
-    if (s.split > 0) {
+    if (s.split > 0 && !this.guessing) {
       s.split--
       const side = roll(state.dice) < 0.5 ? -1 : 1
       for (let n = 0; n < (s.pit ? 2 : 1); n++) {
@@ -607,7 +697,7 @@ export class Match {
   /** What a shot leaves where it ends: a handful of little ones, or a drain. */
   private spent(s: Shot, normal: Vec3) {
     const { state } = this, owner = this.fighter(s.owner)
-    if (!owner) return
+    if (!owner || this.guessing) return
     if (s.hole) {
       s.hole = false
       if (state.holes.length >= LIMITS.holes) state.holes.shift()
@@ -627,6 +717,7 @@ export class Match {
   /** A shot meets somebody, or something they planted. True when that is the end of it. */
   private strikes(s: Shot, owner: Fighter): boolean {
     const { state } = this
+    if (this.guessing) return false
     for (const o of state.fighters) {
       if (!o.alive || o.id === s.owner || s.struck.includes(o.id) || state.tick < o.safeUntil) continue
       const scale = o.size, y = clamp(s.at[1], o.at[1] + 0.35 * scale, o.at[1] + 1.4 * scale), reach = BODY.radius * scale + s.size / 2 + 0.05
@@ -700,6 +791,7 @@ export class Match {
 
   private explode(at: Vec3, size: number, damage: number, by: number, cause: Cause, not: readonly number[], fire: number, puddle: number) {
     const { state, arena } = this, middle: Vec3 = [...at]
+    if (this.guessing) return
     this.events.push({ type: 'boom', at: middle, size, by, cause })
     for (const o of state.fighters) {
       if (!o.alive || not.includes(o.id)) continue
@@ -730,7 +822,7 @@ export class Match {
   }
   private burnFloor(f: Fighter | undefined, at: Vec3, size: number, seconds: number) {
     const { state, arena } = this
-    if (!f) return
+    if (!f || this.guessing) return
     const floor = arena.floor(at[0], at[2], 0.1, at[1])
     if (at[1] - floor > 1.3) return
     const near = state.puddles.find(p => p.owner === f.id && Math.hypot(p.at[0] - at[0], p.at[2] - at[2]) < size * 0.5 && Math.abs(p.at[1] - floor) < 0.3)
@@ -874,7 +966,7 @@ export class Match {
   }
   /** A drain pulls everybody but its owner, less from further off and never faster than somebody can run; then it lets go of everything at once. */
   private runHoles() {
-    const { state, arena } = this
+    const { state } = this
     for (const h of [...state.holes]) {
       const owner = this.fighter(h.owner)
       if (state.tick >= h.until || !owner) {
@@ -884,17 +976,20 @@ export class Match {
         this.explode(h.at, HOLE.blast * build.blast, (HOLE.damage + 8 * build.hole) * (hot ? 2 : 1), h.owner, 'hole', [h.owner], hot ? 2 : 0, hot ? 2.5 + build.puddle : 0)
         continue
       }
-      for (const o of state.fighters) {
-        if (!o.alive || o.id === h.owner || state.tick < o.safeUntil) continue
-        const way = arena.apart(o.at, h.at), far = Math.hypot(way[0], way[2])
-        if (far > HOLE.reach || far < 0.3 || !arena.sees(h.at, partOf(o, 1))) continue
-        const go = Math.min(far, HOLE.pull * (1 - 0.6 * far / HOLE.reach) * DT), dx = way[0] / far * go, dz = way[2] / far * go
-        if (!arena.blocked(o.at[0] + dx, o.at[2], BODY.radius, o.at[1])) o.at[0] += dx
-        if (!arena.blocked(o.at[0], o.at[2] + dz, BODY.radius, o.at[1])) o.at[2] += dz
-        const from: Vec3 = [...o.at]
-        if (arena.wrap(o.at)) this.events.push({ type: 'drain', who: o.id, from, to: [...o.at] })
-      }
+      for (const o of state.fighters) this.pull(h, o)
     }
+  }
+  /** One step nearer to a drain that hangs open, for whoever is near it. */
+  private pull(h: Hole, o: Fighter) {
+    const { state, arena } = this
+    if (!o.alive || o.id === h.owner || state.tick < o.safeUntil) return
+    const way = arena.apart(o.at, h.at), far = Math.hypot(way[0], way[2])
+    if (far > HOLE.reach || far < 0.3 || !arena.sees(h.at, partOf(o, 1))) return
+    const go = Math.min(far, HOLE.pull * (1 - 0.6 * far / HOLE.reach) * DT), dx = way[0] / far * go, dz = way[2] / far * go
+    if (!arena.blocked(o.at[0] + dx, o.at[2], BODY.radius, o.at[1])) o.at[0] += dx
+    if (!arena.blocked(o.at[0], o.at[2] + dz, BODY.radius, o.at[1])) o.at[2] += dz
+    const from: Vec3 = [...o.at]
+    if (arena.wrap(o.at)) this.events.push({ type: 'drain', who: o.id, from, to: [...o.at] })
   }
   private runFires() {
     const { state } = this
@@ -904,6 +999,7 @@ export class Match {
     }
   }
 }
+const shift = (f: Fighter, by: number) => { f.dashAt += by; f.dashUntil += by; f.shotAt += by }
 const tickBurns = (f: Fighter, tick: number) => { if (tick >= f.burnUntil) { f.burnRate = 0; return false } return true }
 /** Where a buddy hangs about: round its owner, a little above the shoulder. */
 export function budAt(f: Pick<Fighter, 'at' | 'id' | 'size'>, index: number, count: number, tick: number): Vec3 {

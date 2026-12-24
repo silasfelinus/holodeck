@@ -13,6 +13,7 @@ import { kindRobotsAdapter } from '../../../packages/kr-adapter/index.ts'
 import { createRoomService } from '../service.ts'
 import { SteamShelf } from '../steam.ts'
 import { VaultShelf } from '../vault.ts'
+import { RULES } from '../../../packages/wizbattle/wire.ts'
 import type { SteamFiles, SteamHost } from '../steam.ts'
 import { buildNexusPortLayouts } from '../../../packages/scene-protocol/nexus-port.ts'
 
@@ -58,7 +59,7 @@ const mockFetch: typeof fetch = async (input, init) => {
     ] })
   }
   if (url.pathname === '/api/users/me') return Response.json({ success: true, data: {
-    id: actor, authKind: 'jwt', isServerKey: false, isActive: true,
+    id: actor, username: 'Account ' + actor, authKind: 'jwt', isServerKey: false, isActive: true,
     roles: actor === 1 ? ['ADMIN'] : actor === 4 ? ['USER'] : ['FAMILY'], isAdmin: actor === 1,
   } })
   if (url.pathname === '/api/users/me/holodeck-avatar') return Response.json({ success: true, data: {
@@ -1753,4 +1754,45 @@ test('a Kind Robots game has one private seat per signed-in account, by single-u
     assert.deepEqual(player.events.at(-1), { type: 'game-ended', reason: 'denied' })
     assert.ok(pages[0]!.closed)
   } finally { active.add(1); await service.close(); await rm(root, { recursive: true, force: true }) }
+})
+
+test('WizBattle among people: signed in and in the room, told about in it, and out when access ends (wizbattle/t-008)', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'holodeck-wizbattle-')), run = await launch(root, undefined, undefined, undefined, undefined, 100)
+  const enter = async (actor: number, more: Record<string, unknown> = {}, from = origin) => {
+    const ws = new WebSocket(run.base.replace('http:', 'ws:') + '/wizbattle/live', { origin: from }), heard: any[] = [], closed = new Promise<number>(resolve => ws.on('close', resolve))
+    ws.on('message', raw => heard.push(JSON.parse(raw.toString()))); ws.on('error', () => {})
+    ws.on('open', () => ws.send(JSON.stringify({ type: 'enter', rules: RULES, room: ROOM, key: 'page-of-account-' + actor, bearer: identity(actor), ...more })))
+    return { ws, heard, closed, say: (value: unknown) => ws.send(JSON.stringify(value)), last: (type: string) => heard.filter(m => m.type === type).at(-1) }
+  }
+  try {
+    assert.equal((await run.post('/rooms', 1, draft())).status, 201)
+    const watcher = await run.connect(await run.ticket(3))
+    await until(() => revision(watcher, 1), 'in the room')
+    watcher.send({ type: 'wiz-watch' })
+    await until(() => watcher.messages.find(m => m.type === 'wiz-open' && !m.tables.length), 'nothing open yet')
+    assert.equal(await (await enter(1, {}, 'https://foreign.test')).closed, 1006)
+    assert.equal(await (await enter(9)).closed, 4403, 'no account here')
+    assert.equal(await (await enter(1, { room: OTHER })).closed, 4403, 'not that room')
+    assert.equal(await (await enter(1, { rules: '1-old' })).closed, 4409, 'a page from before an update')
+    assert.equal(await (await enter(1, { extra: 1 })).closed, 1008)
+    const one = await enter(1), two = await enter(2)
+    await until(() => one.last('hall') && two.last('hall'), 'both in')
+    one.say({ type: 'open', setup: { target: 5, bots: 1, skill: 'easy', patience: 10 }, coat: 4 })
+    const open = await until(() => two.last('hall').tables[0], 'the other sees it')
+    assert.equal(open.host, 'Account 1')
+    await until(() => watcher.messages.find(m => m.type === 'wiz-open' && m.roomId === ROOM && m.tables[0]?.host === 'Account 1'), 'and so does whoever is elsewhere in the room')
+    two.say({ type: 'join', table: open.id, coat: 4 })
+    await until(() => one.last('table')?.table.people.length === 2, 'two at the table')
+    one.say({ type: 'start' })
+    const [mine, theirs] = await Promise.all([one, two].map(page => until(() => page.last('match'), 'a match')))
+    assert.notEqual(mine.me, theirs.me)
+    await until(() => two.heard.filter(m => m.type === 'see').length > 20 && two.last('see').frame.t > 45, 'the match runs')
+    assert.equal(two.heard.find(m => m.type === 'see').frame.up.fighters.length, 3)
+    // The first loses the sign-in: out of the match, and it goes on for the other.
+    active.delete(1)
+    assert.equal(await one.closed, 1000)
+    await until(() => two.last('table').table.people.length === 1 && two.last('table').table.host === two.last('table').table.you, 'the other runs it now')
+    two.say({ type: 'win' })
+    assert.equal(await two.closed, 1008)
+  } finally { active.add(1); await run.service.close(); await rm(root, { recursive: true, force: true }) }
 })

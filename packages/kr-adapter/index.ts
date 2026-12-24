@@ -45,6 +45,8 @@ export interface IdentityAdapter {
   identify(bearer: string): Promise<Principal | null>
   authorize(bearer: string, ref: Reference): Promise<boolean>
   characterName?(bearer: string, characterId: number): Promise<string | null>
+  /** What this account is called at Kind Robots, for the others in a game; never an address. */
+  playerName?(bearer: string): Promise<string | null>
   meshCatalog?(bearer: string): Promise<MeshChoice[]>
   meshBytes?(ref: { id: string; revision: number }): Promise<Uint8Array>
   artCollections?(bearer: string): Promise<ArtCollectionChoice[]>
@@ -391,6 +393,11 @@ export function kindRobotsAdapter(base: string, request: typeof fetch = fetch): 
       if (!bearer || bearer.length > 8192 || bearer.split('.').length !== 3) return null
       const receipt = await get('/api/users/me/holodeck-avatar', bearer)
       try { return parseAccountAppearance(receipt) } catch { return null }
+    },
+    async playerName(bearer) {
+      if (!bearer || bearer.length > 8192 || bearer.split('.').length !== 3) return null
+      const user = await get('/api/users/me', bearer), name = typeof user?.username === 'string' ? user.username.split('@')[0]!.trim().slice(0, 20) : ''
+      return name && !/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/u.test(name) ? name : null
     },
     async characterName(bearer, characterId) {
       if (!bearer || bearer.length > 8192 || bearer.split('.').length !== 3 ||
