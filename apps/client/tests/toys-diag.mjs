@@ -16,19 +16,25 @@ export async function diag(browser, origin) {
   try {
     const page = await open('', '/?start=hall')
     await page.waitForFunction(() => document.querySelector('#world')?.dataset.renderedFrames === '10', undefined, { timeout: 90000 })
-    const shot = teller(page)
-    try { await playWithToys(page, shot) } catch (e) { console.log('FLAT FAILED', e.message.slice(0, 600), await page.evaluate(() => document.querySelector('#world').dataset.toys)); await shot('flat-failed') }
+    const shot = teller(page), { toySpots } = await import('../src/toyTablet.ts'), { TABLET_TABS, TAB_WIDTH, TAB_X } = await import('../src/toolkitState.ts'), { ITEM_ORDER } = await import('../../../packages/toys/items.ts')
+    const spot = key => toySpots({ cards: ITEM_ORDER.map(id => ({ id })), horde: {}, limit: 24, out: 1 }, false).find(spot => spot.key === key), state = () => page.evaluate(() => document.querySelector('#world').dataset.toys)
+    try { await playWithToys(page, shot) } catch (e) { console.log('FLAT FAILED', e.message.slice(0, 600), await state()); await shot('flat-failed') }
     await goTo(page, 'city')
     await page.waitForFunction(() => document.querySelector('#world').dataset.superfamous === 'built', undefined, { timeout: 90000 })
-    try { await playWithToys(page, name => shot('city-' + name)) } catch (e) { console.log('CITY FAILED', e.message.slice(0, 600)); await shot('city-failed') }
-    const { toySpots } = await import('../src/toyTablet.ts'), { TABLET_TABS, TAB_WIDTH, TAB_X } = await import('../src/toolkitState.ts')
-    const spot = key => toySpots({ cards: [{ id: 'superball' }], horde: {}, limit: 24, out: 1 }, false).find(spot => spot.key === key)
     await tablet(page, true)
     await press(page, { x: TAB_X(TABLET_TABS.findIndex(([t]) => t === 'items')), y: 85, width: TAB_WIDTH, height: 64 })
-    await press(page, spot('item-superball')); await press(page, spot('horde')); await tablet(page, false)
-    const box = await page.locator('#world').boundingBox()
-    await page.locator('#world').focus()
-    for (let k = 0; k < 9; k++) { await page.waitForTimeout(3500); if (k === 5) await page.keyboard.press('t'); await page.mouse.move(box.x + box.width * (0.4 + 0.05 * k), box.y + box.height * 0.55); if (k > 2) { await page.mouse.down(); await page.waitForTimeout(1200) } await shot('fight-' + k); await page.mouse.up(); console.log('CONSOLE toys', await page.evaluate(() => document.querySelector('#world').dataset.toys)) }
+    const world = page.locator('#world')
+    const point = async (x, y) => { const box = await world.boundingBox(); await page.mouse.move(box.x + box.width * x, box.y + box.height * y) }
+    for (const item of ['laser', 'cat']) {
+      await tablet(page, true); await press(page, spot('item-' + item)); await press(page, spot('horde')); await shot('city-tab-' + item); await tablet(page, false); await world.focus()
+      for (let k = 0; k < 7; k++) { await page.waitForTimeout(2500); await point(0.38 + 0.05 * k, 0.56); await page.mouse.down(); await page.waitForTimeout(1500); if (k === 4) { await page.mouse.up(); await page.keyboard.press('t'); await page.waitForTimeout(900) } await shot(item + '-' + k); await page.mouse.up(); console.log('CONSOLE toys', item, await state()) }
+      await tablet(page, true); await press(page, spot('horde'))
+    }
+    await press(page, spot('item-trampoline')); await tablet(page, false); await world.focus(); await page.waitForTimeout(800); await shot('tramp-held')
+    await point(0.5, 0.97); await page.mouse.down(); await page.waitForTimeout(500); await page.mouse.up(); await page.waitForTimeout(6000); await shot('tramp-open'); console.log('CONSOLE toys', await state(), await page.evaluate(() => document.querySelector('#world').dataset.superfamousAt))
+    await page.keyboard.down('w')
+    for (let k = 0; k < 14; k++) { await page.waitForTimeout(k < 5 ? 700 : 2200); const now = await state(), up = JSON.parse(now).up; console.log('CONSOLE toys', now, await page.evaluate(() => document.querySelector('#world').dataset.superfamousAt)); if (up > 0) await page.keyboard.up('w'); if (k % 3 === 0 || up > 5) await shot('tramp-' + k) }
+    await page.keyboard.up('w')
     await page.context().close()
   } catch (e) { console.log('OUTER FAILED', e.message.slice(0, 600)) }
   const bundle = await readFile(process.env.HOLODECK_IWER_BUNDLE, 'utf8')
