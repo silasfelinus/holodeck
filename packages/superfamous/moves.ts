@@ -3,6 +3,7 @@
 // share one body with weight and momentum. Pure numbers; units are metres and seconds.
 import type { Solid, Vec3 } from './plan.ts'
 import type { Solids } from './solids.ts'
+import { paceOf } from './giant.ts'
 
 export type Move = 'jet' | 'swing' | 'speed' | 'leap' | 'blink' | 'soar'
 export const MOVES: Record<Move, { name: string; color: string; how: string; keys: string; brief: readonly [hands: string, page: string] }> = {
@@ -63,12 +64,12 @@ export class Body {
   still() { this.speed = [0, 0, 0]; this.grounded = true }
   /**
    * `size` is how many times their own size this visitor is. Speeds and pushes are
-   * always their own, so that a giant's stride feels like a stride.
+   * always their own, and a giant goes about them more slowly, as heavy things do.
    */
   move(solids: Solids, eyes: Vec3, tall: number, seconds: number, push: Push, size = 1): Vec3 {
     if (size !== 1) {
       const overhead = overheadOf(size), small: Vec3 = [eyes[0] / size, eyes[1] / size, eyes[2] / size]
-      return this.go({ under: (x, z, feet) => solids.under(x * size, z * size, feet * size, 0.3 * size, 0.36 * size) / size, slide: (from, step, high) => solids.slide(from.map(v => v * size) as Vec3, step.map(v => v * size) as Vec3, high * size, 0.42 * size, overhead).map(v => v / size) as Vec3 }, small, tall / size, seconds, push).map(v => v * size) as Vec3
+      return this.go({ under: (x, z, feet) => solids.under(x * size, z * size, feet * size, 0.3 * size, 0.36 * size) / size, slide: (from, step, high) => solids.slide(from.map(v => v * size) as Vec3, step.map(v => v * size) as Vec3, high * size, 0.42 * size, overhead).map(v => v / size) as Vec3 }, small, tall / size, seconds * paceOf(size), push).map(v => v * size) as Vec3
     }
     return this.go(solids, eyes, tall, seconds, push)
   }

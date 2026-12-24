@@ -4,24 +4,17 @@
 // offered to whom is worked out here by the same rules a match against bots
 // has. Somebody whose line drops has a bot carry on in their body and gets it
 // back when they return. Transport, sign-in and room access belong to the
-// caller (service.ts), so all of it is testable without a socket or a clock.
+// caller (live-games.ts), so all of it is testable without a socket or a clock.
 import { randomBytes } from 'node:crypto'
 import { NAMES } from '../../packages/wizbattle/names.ts'
 import { DT, Match, MOST_FIGHTERS, REWIND, still } from '../../packages/wizbattle/match.ts'
 import type { Input, WizEvent } from '../../packages/wizbattle/match.ts'
 import { fits, frameOf, parseWizSend, sightOf } from '../../packages/wizbattle/wire.ts'
+import type { LiveHall, LiveLine } from './live-games.ts'
 import type { Device, Sight, TableCard, TableSetup, TableView, WizRefusal, WizSend, WizTell } from '../../packages/wizbattle/wire.ts'
 
-export type WizLine = {
-  roomId: string; actorId: number
-  /** The page's own mark, the same when it calls again after its line dropped. */
-  key: string
-  name: string
-  send(text: string): void
-  /** Bytes queued on the transport and not yet sent. */
-  buffered(): number
-  close(): void
-}
+/** One page's line; the transport is the same for every game (live-games.ts). */
+export type WizLine = LiveLine
 /** Matches open at once, in one room and on this machine. */
 export const MOST_TABLES = 4
 /** Bytes a page may be behind before it is left out until it has caught up. */
@@ -49,7 +42,7 @@ type Table = {
 }
 type Seat = { line: WizLine; table?: Table; person?: Person; budget: number; at: number; told: string }
 
-export class WizHall {
+export class WizHall implements LiveHall {
   private readonly seats = new Map<WizLine, Seat>()
   private readonly tables: Table[] = []
   private readonly now: () => number

@@ -15,7 +15,9 @@ export const FLIGHT = {
   /** How fast a hand has to let go for it to be a throw at all. */ throw: 0.9,
   bounce: 0.38, most: 9, /** Metres past the floor's edge where things turn back. */ fence: 0.28,
 }
-export type Flying = { thing: Thing; item: HuntItem; at: Vec3; way: Vec3; turn: Turn; spin: Vec3; /** On its way to the mouth, spat out of it, over the edge, or coming back over it. */ goes: 'in' | 'out' | 'over' | 'back' | null; age: number }
+/** How something set off: the same one is the same flight on every device. */
+export type Flight = { at: Vec3; way: Vec3; turn: Turn; spin: Vec3; /** On its way to the mouth, spat out of it, over the edge, or coming back over it. */ goes: 'in' | 'out' | 'over' | 'back' | null }
+export type Flying = Flight & { thing: Thing; item: HuntItem; age: number }
 export type FlightEvent =
   | { kind: 'fed'; thing: Thing }
   | { kind: 'hit'; thing: Thing; at: Vec3; hard: number; what: 'floor' | 'slope' | 'top' | 'fence' }
@@ -44,10 +46,16 @@ export class Loose {
     let way: Vec3 = [push[0] * k, push[1] * k, push[2] * k], goes: Flying['goes'] = null
     if (speed >= FLIGHT.throw) { const into = this.helped(at, way, help); if (into) { way = into; goes = 'in' } }
     if (!goes && speed >= FLIGHT.throw && this.items.get(thing.item)!.floats && this.over(at, way)) goes = 'over'
-    const one: Flying = { thing, item: this.items.get(thing.item)!, at: [...at], way, turn, spin, goes, age: 0 }
+    return this.launch(thing, { at, way, turn, spin, goes })
+  }
+  /** Sets something off that is already known to fly like this. */
+  launch(thing: Thing, { at, way, turn, spin, goes }: Flight): Flying {
+    const one: Flying = { thing, item: this.items.get(thing.item)!, at: [...at], way: [...way], turn: [...turn], spin: [...spin], goes, age: 0 }
     this.flying.push(one)
     return one
   }
+  /** Out of the air, wherever it is. */
+  stop(thing: Thing): Flying | null { const i = this.flying.findIndex(f => f.thing === thing); return i < 0 ? null : this.flying.splice(i, 1)[0]! }
   /** Where a throw passes the mouth nearest, and, when that is near enough, the throw that would have been better. */
   private helped(at: Vec3, way: Vec3, help: number): Vec3 | null {
     const mouth = this.pop.mouth.at
@@ -67,7 +75,7 @@ export class Loose {
   /** Throws a thing out over the edge for good, high enough to clear whatever is in between. `where` is 0 to 1. */
   overboard(thing: Thing, at: Vec3, turn: Turn, where: number) {
     const { space, room } = this.pop, board = space.stance === 'walk' ? room.board.bearing : room.board.still, bearing = (board + (where < 0.5 ? 1 : -1) * (24 + where * 20)) * Math.PI / 180, far = this.edge + 1.6 + where
-    this.flying.push({ thing, item: this.items.get(thing.item)!, at: [...at], way: lob(at, [Math.sin(bearing) * far, -0.1, Math.cos(bearing) * far], 0.95), turn, spin: [5, 3, where * 8 - 4], goes: 'over', age: 0 })
+    return this.launch(thing, { at, way: lob(at, [Math.sin(bearing) * far, -0.1, Math.cos(bearing) * far], 0.95), turn, spin: [5, 3, where * 8 - 4], goes: 'over' })
   }
   private get edge() { return this.pop.space.stance === 'walk' ? this.pop.space.size / 2 + FLIGHT.fence : 1.75 }
   /** Whether a throw comes down past the edge without hitting anything on its way. */
@@ -82,9 +90,7 @@ export class Loose {
   /** Out of CHOMP's mouth in a bow, to somewhere it can be picked up again. `where` is 0 to 1. */
   spit(thing: Thing, where: number, seconds = 0.8): Flying {
     const { mouth } = this.pop, to = this.landing(where, thing), from = add(mouth.at, [Math.sin(mouth.yaw) * 0.16, 0.05, Math.cos(mouth.yaw) * 0.16])
-    const one: Flying = { thing, item: this.items.get(thing.item)!, at: from, way: lob(from, to, seconds), turn: thing.turn, spin: [5 - where * 9, 3, where * 8 - 4], goes: 'out', age: 0 }
-    this.flying.push(one)
-    return one
+    return this.launch(thing, { at: from, way: lob(from, to, seconds), turn: thing.turn, spin: [5 - where * 9, 3, where * 8 - 4], goes: 'out' })
   }
   /** Somewhere in reach, away from the mouth: on the floor for walkers, on the slope or a top for the others. */
   landing(where: number, thing: Thing): Vec3 {
