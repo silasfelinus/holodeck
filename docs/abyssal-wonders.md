@@ -55,8 +55,8 @@ minutes, never two at once or one inside its cooldown, no event in any one song 
 an original piece through the real engine, where the rise calls the whale and the hush the moon; and it checks the
 whale's way against ground, arch, lintels and eight places to be.
 
-Films drawn in software, from the steps: over the middle tenth of the view at most an eighth of the picture changes by a
-tenth of full light more than three times in a second, where WCAG 2.2 allows a quarter.
+Films drawn in software: of any ten degrees of the view at most 15 in a hundred change by a
+tenth of full light more than three times in a second, and that only while flying through the fish. WCAG 2.2 allows 25.
 
 **Not tested:** a physical headset, frame time on a Quest 2, and commercial recordings, so how often a real album has these
 moments in it is not known.
