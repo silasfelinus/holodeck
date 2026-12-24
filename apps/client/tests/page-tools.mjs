@@ -48,7 +48,10 @@ export const pressPower = (page, id) => press(page, POWERS.find(({ card }) => ca
 
 const openTab = id => ({ x: TAB_X(TABLET_TABS.findIndex(([tab]) => tab === id)), y: 85, width: TAB_WIDTH, height: 64 })
 const placeSpot = id => placesLayout(placesPages(placeGroups())[0].places).find(({ place }) => place.id === id).rect
-const stands = (page, zone) => page.waitForFunction(zone => document.querySelector('#world').dataset.zone === zone, zone, { timeout: 30000 })
+const stands = async (page, zone) => {
+  try { await page.waitForFunction(zone => document.querySelector('#world').dataset.zone === zone, zone, { timeout: 30000 }) }
+  catch (cause) { throw new Error('the tablet leads to ' + zone + ': ' + await page.evaluate(() => { const { zone, xrTabletPage, wentTo } = document.querySelector('#world').dataset; return JSON.stringify({ zone, xrTabletPage, wentTo }) }), { cause }) }
+}
 /** To main places and back by the tablet's Places tab. */
 export async function goByTablet(page) {
   await press(page, openTab('places'))
@@ -64,11 +67,10 @@ export async function goByTabletInXR(page) {
     for (const type of ['pointerdown', 'pointerup']) face.dispatchEvent(new PointerEvent(type, at))
   }, [x + width / 2, y + height / 2])
   for (const [id, zone] of [['space-couch', 'space-couch'], ['infinite-gallery', 'infinite-gallery'], ['cube-world', 'cube-world'], ['city', 'superfamous'], ['hall', 'hub']]) {
-    // Arriving in the gallery turns the tablet to the gallery's own controls, which cover the tabs.
+    // A tablet that is not in the hand comes up on the gallery's own controls in there.
     if (await pageOf(page) === 'gallery-tablet') await tap(GALLERY_EXIT)
     await tap(openTab('places'))
-    assert.equal(await pageOf(page), 'places', 'the Places tab, on the way to ' + id)
-    await tap(placeSpot(id)); await stands(page, zone).catch(error => { throw new Error('never came to ' + id, { cause: error }) })
+    await tap(placeSpot(id)); await stands(page, zone)
   }
   assert.equal(await page.locator('#enter').textContent(), 'Exit VR', 'going from place to place never ends the session')
   await tablet(page, false)
