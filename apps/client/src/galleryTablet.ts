@@ -374,7 +374,7 @@ export class GalleryTablet {
         text(step.label, 32, y(0) + 60, 704, 34, { bold: true })
         text(at + ' of ' + of + (before === null ? '' : ' · the last one made ' + Math.round(before) + ' of ' + target + ' frames a second'), 32, y(0) + 106, 704, 26, { tone: 'quiet' })
       }
-      text('About three minutes. It passes over anything far too slow,', 32, y(2) + 20, 704, 22, { tone: 'quiet' })
+      text('Three to four minutes. It passes over anything far too slow,', 32, y(2) + 20, 704, 22, { tone: 'quiet' })
       text('and your own wall comes back at the end.', 32, y(2) + 50, 704, 22, { tone: 'quiet' })
       button('speed-stop', 'Stop', full(y(5)), { active: true, size: 30 })
       return

@@ -83,8 +83,8 @@ export function lateFrames(intervals: readonly number[], target: number): boolea
   const beat = 1000 / target
   return intervals.map((v, i) => v > LATE * beat && Math.min(intervals[i - 1] ?? Infinity, intervals[i + 1] ?? Infinity) + v > PAIR * beat)
 }
-/** Work the page does in some frames and not in others: a control redrawn, a new picture hung, a video's next frame copied. */
-export const FRAME_JOBS = ['tablet', 'board', 'pictures', 'videos'] as const
+/** Work the page does in some frames and not in others: a control redrawn, a piece of a new picture handed over, a video's next frame copied, a card with words painted on a screen. */
+export const FRAME_JOBS = ['tablet', 'board', 'pictures', 'videos', 'cards'] as const
 export type FrameJob = typeof FRAME_JOBS[number]
 /** For each job, and for none at all: the frames that came right after it, and how many of those were late. */
 export type LateAfter = Partial<Record<FrameJob | 'nothing', [frames: number, late: number]>>
