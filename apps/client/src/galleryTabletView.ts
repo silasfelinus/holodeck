@@ -2,8 +2,6 @@
 // 768 x 512 face. Only drawing: no state, no presses.
 import type { GalleryTabletView } from './galleryTablet.ts'
 
-/** The Gallery button in the tablet's header, there on every other page while the visitor is in the gallery. */
-export const GALLERY_HEADER = { x: 32, y: 18, width: 210, height: 54 } as const
 /** From the gallery's pages to the rest of the tablet. */
 export const GALLERY_EXIT = { x: 532, y: 18, width: 204, height: 54 } as const
 

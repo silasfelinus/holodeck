@@ -173,8 +173,15 @@ export class PlayerHands {
     for (const side of SIDES) { const m = this.drawn[side]?.joints; if (m) found[side] = new Vector3(m[12], m[13], m[14]) }
     return found
   }
-  /** Where the drawn first finger ends on each hand, to touch things with. */
-  fingertip(side: HandSide) { const m = this.drawn[side]?.joints, i = INDEX_TIP * 16 + 12; return m ? new Vector3(m[i], m[i + 1], m[i + 2]) : undefined }
+  /** Where the first finger of each hand ends as it is drawn, to touch things with; a hand round a drumstick touches nothing. */
+  fingertips(): { side: HandSide; at: Vector3 }[] {
+    const gloves = this.gloves.fingertips(), i = INDEX_TIP * 16 + 12
+    return SIDES.flatMap(side => {
+      const m = this.drawn[side]?.joints
+      if (!m) return gloves.filter(tip => tip.side === side)
+      return this.tracked.fingers.some(finger => finger.side === side && finger.stick) ? [] : [{ side, at: new Vector3(m[i], m[i + 1], m[i + 2]) }]
+    })
+  }
   clear() {
     this.tracked.clear(); this.fists.clear(); this.drawn = {}; this.skins.draw({}, Vector3.ZeroReadOnly)
     for (const hand of this.tracked.hands.values()) handPad(hand.source).rest()

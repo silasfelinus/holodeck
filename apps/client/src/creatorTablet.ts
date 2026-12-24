@@ -13,7 +13,7 @@ import { DESKTOP_TABLET_BUTTONS, DESKTOP_TABLET_ENTRY, desktopKeyAt, desktopKeyb
 import type { DesktopTabletAction, SoftLayer, SoftModifier } from './desktopLayout'
 import { STEAM_TABLET_BUTTONS, STEAM_TABLET_ENTRY, GAME_KEY_HELP, isSteamTabletAction, steamSlotRect } from './steamLayout'
 import type { SteamTabletControls, VaultTabletControls } from './toolkitState'
-import { GALLERY_EXIT, GALLERY_HEADER, drawGalleryTablet } from './galleryTabletView'
+import { GALLERY_EXIT, drawGalleryTablet } from './galleryTabletView'
 import type { GalleryTablet } from './galleryTablet'
 import { VAULT_BACK, VAULT_TABLET_BUTTONS, VAULT_TABLET_ENTRY, isVaultTabletAction, vaultRowRect } from './vaultLayout'
 import {
@@ -29,18 +29,22 @@ import {
 } from '@babylonjs/core'
 import { Ray } from '@babylonjs/core'
 import type { Scene, WebXRDefaultExperience, WebXRInputSource } from '@babylonjs/core'
-import { MENU, Toolkit, tabletActionAt, TABLET_SCALE, GRIP_PLACEMENTS, pulseToolkitFeedback, TABLET_RETURN, isTabletReturn, MEDIA_SEARCH_ROWS, isMediaSearchAction, isLibraryTabletAction, TABLET_TABS, TAB_X, TAB_WIDTH } from './toolkitState'
+import { MENU, Toolkit, tabletActionAt, TABLET_SCALE, GRIP_PLACEMENTS, tabOf, pulseToolkitFeedback, TABLET_RETURN, isTabletReturn, MEDIA_SEARCH_ROWS, isMediaSearchAction, isLibraryTabletAction, TABLET_TABS, TAB_X, TAB_WIDTH } from './toolkitState'
 import { LibraryTablet } from './libraryTablet'
-import type { Hand, DesktopTabletControls, MediaTabletControls, MediaSearchKey, LibraryTabletControls, SkyTabletControls } from './toolkitState'
+import type { TabletTab, Hand, DesktopTabletControls, MediaTabletControls, MediaSearchKey, LibraryTabletControls, SkyTabletControls } from './toolkitState'
 import { isSkyTabletAction, isFitTabletAction, fitTurn, FIT_ROW_Y, FIT_STEP_X, FIT_STEP_WIDTH } from './toolkitState'
 import { FIT_AXES, FIT_STEPS, FitStore, fitLabel, fitQuaternion, nextHandLook, nextHandSize, nextWalkSpeed, nextWalkStick, resetFit, turnFit } from './xrFit'
 import type { FitTarget, XrFit } from './xrFit'
+import { padOf } from './handPads.ts'
 import { LOOKS, isLookId } from './visualLooks'
 import type { LookId } from './visualLooks'
 import { frameJob } from './galleryPerformance'
-import { drawPowers, powerAt, powersSignature } from './powersTablet'
+import { drawPowers, powerAt, powersSignature, powersSpots } from './powersTablet'
 import type { PowersControls } from './powersTablet'
 import { PowerPictures } from './powerPictures'
+import { drawPlaces, placesAt, placesPages, placesSpots } from './placesTablet'
+import type { PlacesControls, PlacesPage } from './placesTablet'
+import { PlacePictures } from './placePictures'
 import { EquipmentPaletteChoice } from './equipmentPalette'
 import type { EquipmentPalette } from './equipmentPalette'
 import { XrArtCollectionPicker } from './xrArtCollectionPicker'
@@ -48,6 +52,8 @@ import { DEFAULT_STATION, STATION_STYLES, isStationStyle, nextStationStyle, stat
 import type { StationStyle } from './mediaStationLayout'
 import type { ArtCollectionChoice } from './artCollectionState'
 import type { MicState } from './micState'
+import { HandShare, Steps, Touch, nearestSpot, nextSpot, spotAt } from './tabletInput'
+import type { Point, Rect, Side, Spot, Tip, Way } from './tabletInput'
 
 // The same state and comfort control are available in desktop and XR.
 // Private tool visuals are never serialized into the room snapshot.
@@ -142,6 +148,12 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
   const powerPictures = new PowerPictures()
   let drawnPowers = '', powersCheck = 0
   const powersNow = () => powersSignature(powers?.view(), powerPictures.revision)
+  // Places: the second tab, to go anywhere from anywhere.
+  let places: PlacesControls | undefined
+  let placesPage: PlacesPage[] = [], placesOpen = 0
+  const placePictures = new PlacePictures()
+  let drawnPlaces = '', placesCheck = 0
+  const placesNow = () => [placesOpen, places?.here(), placePictures.revision].join('|')
   let sorter: { available(): boolean; launch(): void } | undefined
   // The Infinite Gallery (t-032): there and back, and its own pages of controls.
   let gallery: { inside(): boolean; go(): void; controls: GalleryTablet } | undefined
@@ -179,7 +191,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
   const haptics = document.querySelector<HTMLButtonElement>('#tool-haptics')!
   const walkStick = document.querySelector<HTMLButtonElement>('#tool-walk')!
   const walkSpeed = document.querySelector<HTMLButtonElement>('#tool-walk-speed')!
-  let updateXR = () => {}
+  let updateXR = () => draw()
   let loadArtCollections: ((signal: AbortSignal) => Promise<ArtCollectionChoice[]>) | undefined
   const artwork = new XrArtCollectionPicker(
     signal => loadArtCollections ? loadArtCollections(signal) : Promise.reject(Error('Artwork unavailable')),
@@ -189,8 +201,809 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     artwork.clear()
     if (state.page === 'artwork') state.page = 'comfort'
   }
+  // The tablet's face is one canvas standing on the page. The headset shows the same
+  // canvas on the tablet in your hand, so what is drawn, the tabs and what a press does
+  // are the same in both (owner direction 2026-12-23).
+  const face = document.querySelector<HTMLCanvasElement>('#tablet-face')!
+  face.width = 768; face.height = 512
+  const context = face.getContext('2d')!
+  let texture: DynamicTexture | undefined
+  /** Whether a headset is on: only then is the face sent to the graphics card. */
+  let immersed = () => false
+  let onPage = false
+  /** Whether anybody can see the tablet now, in the hand or on the page. */
+  const inUse = () => immersed() ? state.equipped === 'tablet' : onPage
+  const shown = () => { if (immersed()) { texture?.update(); frameJob('tablet') } }
+  let mic: MicState | null = null
+  // Whether a turned tablet still faces its viewer has to be measured again.
+  let facingChecked = false
+
+  function drawMic(y: number) {
+    if (!mic) return
+    const labels: Record<MicState, string> = {
+      off: 'Mic off · Join voice on the room panel',
+      joining: 'Mic pending · Waiting for permission',
+      muted: 'Mic muted · Hold B or Y to talk',
+      live: 'Mic live · Let go to mute',
+      unavailable: 'Mic unavailable · Check microphone',
+    }
+    context.fillStyle = mic === 'live' ? '#ffb1a8' : mic === 'unavailable' ? '#ffd287' : '#b5d9f5'
+    context.font = 'bold 21px sans-serif'
+    context.fillText(labels[mic], 32, y, 500)
+  }
+  // What can be pressed on the page as it is drawn now. The library's own list moves, so it is asked for when it is needed.
+  let spots: Spot[] = []
+  const spot = (x: number, y: number, width: number, height: number, key = [x, y, width].join()) => { spots.push({ x, y, width, height, key }) }
+  let lastMediaState = ''
+  let drawnVideo = false
+  /** What the Menu page shows of the film's own controls. */
+  const menuMedia = (film: ReturnType<MediaTabletControls['snapshot']> | undefined) => JSON.stringify([film?.subtitles, film?.subtitleLabel, film?.join, film?.enable])
+  let drawnSorter = false
+  let lastLibraryState = ''
+  let lastReturn = false
+  let drawnWall = 'none'
+  let lastSkyState = ''
+  let libraryCheck = 0
+  let lastDesktopState = ''
+  let desktopCheck = 0
+  function drawDesktopKeys() {
+    const controls = desktop?.snapshot()
+    lastDesktopState = desktopSignature()
+    context.fillStyle = '#102438'
+    context.fillRect(0, 0, 768, 512)
+    for (const { rect, label, key } of desktopKeyboard(softLayer)) {
+      const live = !!controls?.control || key.kind === 'back' || key.kind === 'layer'
+      context.fillStyle = !live ? '#293843' : key.kind === 'modifier' && armed.has(key.code) ? '#23796f' : '#28566a'
+      context.fillRect(rect.x, rect.y, rect.width, rect.height)
+      if (live) spot(rect.x, rect.y, rect.width, rect.height)
+      context.fillStyle = '#ffffff'
+      context.font = 'bold ' + (label.length > 2 ? 22 : 30) + 'px sans-serif'
+      const width = Math.min(rect.width - 8, context.measureText(label).width)
+      context.fillText(label, rect.x + (rect.width - width) / 2, rect.y + rect.height / 2 + 10, rect.width - 8)
+    }
+    context.fillStyle = '#a6c5d8'
+    context.font = '22px sans-serif'
+    context.fillText(controls?.control ? 'Typing on the PC' : 'No control of the PC', 240, 43, 290)
+    context.fillText('Shift, Ctrl and Alt apply to the next key · B or Y closes', 32, 496, 704)
+    shown()
+  }
+
+  type TabletButton = (label: string, x: number, y: number, width: number, height: number, active?: boolean, disabled?: boolean) => void
+  let lastSteamState = ''
+  let steamCheck = 0
+  let lastVaultState = ''
+  let vaultCheck = 0
+  let lastGalleryState = ''
+  let galleryCheck = 0
+  function drawVault(button: TabletButton) {
+    const view = vault?.snapshot()
+    lastVaultState = vaultSignature()
+    context.fillStyle = '#a6c5d8'
+    context.font = '21px sans-serif'
+    context.fillText(view?.status ?? 'Join a private room', 32, 182, 704)
+    if (view?.available) {
+      if (!view.rows.length) {
+        context.fillStyle = '#ffffff'; context.font = '24px sans-serif'
+        context.fillText(view.query ? 'No pack names match "' + view.query + '"' : 'Nothing here', 32, 240, 704)
+      }
+      view.rows.forEach((row, index) => {
+        const rect = vaultRowRect(index)
+        spot(rect.x, rect.y, rect.width, rect.height)
+        context.fillStyle = row.selected ? '#2f6f8f' : '#1d2c38'
+        context.fillRect(rect.x, rect.y, rect.width, rect.height)
+        context.fillStyle = '#ffffff'; context.font = 'bold 20px sans-serif'
+        context.fillText(row.name, rect.x + 10, rect.y + 27, 400)
+        context.fillStyle = row.selected ? '#e6f4ff' : '#a6c5d8'; context.font = '16px sans-serif'
+        context.fillText(row.label, rect.x + 420, rect.y + 27, rect.width - 430)
+      })
+    }
+    const at = (action: keyof typeof VAULT_TABLET_BUTTONS, label: string, active = false, disabled = false) => {
+      const rect = VAULT_TABLET_BUTTONS[action]
+      button(label, rect.x, rect.y, rect.width, rect.height, active, disabled)
+    }
+    const off = !view?.available
+    at('vault-prev', '◀', false, off || view!.pages < 2)
+    at('vault-filter', view?.filterLabel ?? 'Not imported', false, off)
+    at('vault-search', view?.query ? 'Search: ' + view.query : 'Search…', !!view?.query, off)
+    at('vault-next', view && view.pages > 1 ? (view.page + 1) + '/' + view.pages + ' ▶' : '▶', false, off || view!.pages < 2)
+    at('vault-refresh', 'Refresh', false, !vault)
+    at('vault-import', view?.importLabel ?? 'Import', false, !view?.canImport)
+    button('← Assets', VAULT_BACK.x, VAULT_BACK.y, VAULT_BACK.width, VAULT_BACK.height)
+  }
+  function drawSteam(button: TabletButton) {
+    const view = steam?.snapshot()
+    lastSteamState = steamSignature()
+    context.fillStyle = '#a6c5d8'
+    context.font = '21px sans-serif'
+    context.fillText(view?.selectedLine && !view.status.startsWith('Asking') && !view.status.startsWith('Starting') ? view.selectedLine : view?.status ?? 'Join a private room', 32, 180, 704)
+    if (!view?.available) return
+    view.slots.forEach((slot, index) => {
+      const rect = steamSlotRect(index)
+      spot(rect.x, rect.y, rect.width, rect.height)
+      context.fillStyle = slot.selected ? '#65e6cf' : '#28566a'
+      context.fillRect(rect.x - 4, rect.y - 4, rect.width + 8, rect.height + 8)
+      if (slot.cover) context.drawImage(slot.cover, rect.x, rect.y, rect.width, rect.height)
+      else {
+        context.fillStyle = '#1b3446'
+        context.fillRect(rect.x, rect.y, rect.width, rect.height)
+        context.fillStyle = '#ffffff'
+        context.font = 'bold 17px sans-serif'
+        // The name, word-wrapped, when Steam has no cover picture for it.
+        let line = '', y = rect.y + 30
+        for (const word of slot.name.split(' ')) {
+          if (context.measureText(line + ' ' + word).width > rect.width - 12 && line) { context.fillText(line, rect.x + 6, y, rect.width - 12); line = word; y += 22 }
+          else line = line ? line + ' ' + word : word
+          if (y > rect.y + rect.height - 30) break
+        }
+        if (line && y <= rect.y + rect.height - 30) context.fillText(line, rect.x + 6, y, rect.width - 12)
+      }
+      if (slot.running) {
+        context.fillStyle = 'rgba(16, 36, 56, 0.85)'
+        context.fillRect(rect.x, rect.y + rect.height - 28, rect.width, 28)
+        context.fillStyle = '#65e6cf'
+        context.font = 'bold 17px sans-serif'
+        context.fillText('▶ Playing', rect.x + 8, rect.y + rect.height - 8, rect.width - 16)
+      }
+    })
+    const at = (action: keyof typeof STEAM_TABLET_BUTTONS, label: string, active = false, disabled = false) => {
+      const rect = STEAM_TABLET_BUTTONS[action]
+      button(label, rect.x, rect.y, rect.width, rect.height, active, disabled)
+    }
+    at('steam-prev', '◀', false, view.pages < 2)
+    at('steam-sort', view.sortLabel)
+    at('steam-search', view.query ? 'Search: ' + view.query : 'Search…', !!view.query)
+    at('steam-next', '▶', false, view.pages < 2)
+    at('steam-play', view.playLabel, view.playLabel === 'Launch anyway', !view.canPlay)
+    at('steam-quit', view.quitLabel, false, !view.canQuit)
+    at('steam-keys', 'Game keys: ' + (view.gameKeys ? 'on' : 'off'), view.gameKeys, !view.gameKeys && !view.canGameKeys)
+    if (view.gameKeys) {
+      context.fillStyle = '#ffd287'
+      context.font = '17px sans-serif'
+      context.fillText(GAME_KEY_HELP, 32, 404, 704)
+    } else if (view.pages > 1) {
+      context.fillStyle = '#a6c5d8'
+      context.font = '17px sans-serif'
+      context.fillText('Page ' + (view.page + 1) + ' of ' + view.pages, 32, 404, 704)
+    }
+  }
+
+  function draw() {
+    canvas.dataset.xrTabletPage = state.page
+    spots = []
+    // Before any page that covers the header, or the frame loop would ask for this again every frame.
+    drawnGallery = gallery?.inside() === true
+    const button = (label: string, x: number, y: number, width: number, height: number, active = false, disabled = false) => {
+      context.fillStyle = disabled ? '#293843' : active ? '#23796f' : '#28566a'
+      context.fillRect(x, y, width, height)
+      if (!disabled) spot(x, y, width, height)
+      context.fillStyle = '#ffffff'
+      context.font = 'bold 31px sans-serif'
+      context.fillText(label, x + 20, y + height / 2 + 11, width - 40)
+    }
+    if (state.page === 'library-player') {
+      const lib = library?.tabletSnapshot(), pin = lib?.pin
+      if (pin) {
+        lastLibraryState = JSON.stringify(lib)
+        context.fillStyle = '#102438'
+        context.fillRect(0, 0, 768, 512)
+        context.fillStyle = '#ffffff'
+        context.font = 'bold 38px sans-serif'
+        context.fillText(pin.title, 32, 61)
+        context.font = '32px sans-serif'
+        context.fillText('● '.repeat(pin.digits) + '○ '.repeat(Math.max(0, PIN_MIN - pin.digits)), 32, 113)
+        PIN_KEYS.forEach((key, i) => button(key === 'clear' ? '⌫' : key === 'submit' ? 'Confirm' : key, ...pinRect(i), false, pin.busy))
+        button('Cancel', 572, 401, 164, 75)
+        context.fillStyle = '#d3ecfe'
+        context.font = '24px sans-serif'
+        context.fillText(pin.message || 'PIN stays on this device.', 572, 201, 164)
+        shown()
+        return
+      }
+    }
+    if (state.page === 'desktop-keys') { drawDesktopKeys(); return }
+    context.fillStyle = '#102438'
+    context.fillRect(0, 0, 768, 512)
+    if (state.page === 'guestbook') {
+      button('← Menu', 32, 18, 188, 54)
+      context.fillStyle = '#65e6cf'; context.font = 'bold 35px sans-serif'
+      context.fillText('GUESTBOOK', 240, 54, 490)
+      guestbook?.draw(context, button)
+      shown()
+      return
+    }
+    // The gallery's pages have the whole face to themselves, with one way out to the rest of the tablet.
+    if (state.page === 'gallery-tablet') {
+      lastReturn = canReturn()
+      const view = gallery?.controls.view()
+      lastGalleryState = gallery?.controls.signature() ?? ''
+      button('Menu ▸', GALLERY_EXIT.x, GALLERY_EXIT.y, GALLERY_EXIT.width, GALLERY_EXIT.height)
+      drawMic(93)
+      if (view) {
+        canvas.dataset.galleryTabletPage = view.page
+        canvas.dataset.galleryTabletScreen = gallery?.controls.screen ?? 'none'
+        drawGalleryTablet(context as unknown as CanvasRenderingContext2D, view)
+        for (const { id, x, y, width, height, disabled } of view.buttons) if (!disabled) spot(x, y, width, height, id)
+      }
+      shown()
+      return
+    }
+    // So does the library: pictures from edge to edge.
+    if (state.page === 'library') {
+      lastReturn = canReturn()
+      shelf.draw(context as unknown as CanvasRenderingContext2D, { returning: lastReturn, live: mic === 'live', screen: wall?.state() ?? 'none' }, performance.now())
+      drawnWall = wall?.state() ?? 'none'
+      const { surface } = shelf
+      canvas.dataset.tabletLibrary = JSON.stringify({ key: surface.source.key, total: surface.source.total, scroll: Math.round(surface.scroll.at) })
+      shown()
+      return
+    }
+    context.fillStyle = '#65e6cf'
+    context.font = 'bold 40px sans-serif'
+    context.fillText('HOLODECK', 32, 58, 245)
+    lastReturn = canReturn()
+    if (lastReturn) button('← Back to Holodeck', ...TABLET_RETURN, true)
+    button('Desktop', DESKTOP_TABLET_ENTRY.x, DESKTOP_TABLET_ENTRY.y, DESKTOP_TABLET_ENTRY.width, DESKTOP_TABLET_ENTRY.height, state.page === 'desktop' || state.page === 'steam' || state.page === 'steam-search')
+    drawMic(79)
+    const tabButton = (label: string, x: number, active: boolean) => {
+      context.fillStyle = active ? '#23796f' : '#28566a'
+      context.fillRect(x, 85, TAB_WIDTH, 64)
+      spot(x, 85, TAB_WIDTH, 64)
+      context.fillStyle = '#ffffff'
+      context.font = 'bold 24px sans-serif'
+      const width = Math.min(TAB_WIDTH - 10, context.measureText(label).width)
+      context.fillText(label, x + (TAB_WIDTH - width) / 2, 127, TAB_WIDTH - 10)
+    }
+    TABLET_TABS.forEach(([tab, label], index) => tabButton(label, TAB_X(index), tab === tabOf(state.page)))
+    if (state.page === 'powers') {
+      const view = powers?.view()
+      drawnPowers = powersNow()
+      if (view) {
+        if (inUse()) powerPictures.start(view.cards.map(card => card.id))
+        drawPowers(context as unknown as CanvasRenderingContext2D, view, powerPictures.get)
+        spots.push(...powersSpots(view))
+      }
+    }
+    if (state.page === 'places' && places) {
+      const page = placesPage[placesOpen]!
+      if (inUse()) placePictures.want(page.places)
+      drawnPlaces = placesNow()
+      drawPlaces(context as unknown as CanvasRenderingContext2D, page, placesOpen, placesPage.length, places.here(), placePictures.get)
+      spots.push(...placesSpots(page))
+    }
+    if (state.page === 'desktop') {
+      const controls = desktop?.snapshot()
+      lastDesktopState = desktopSignature()
+      const owner = !!controls?.available && controls.canHost && (controls.connected || !controls.sharing)
+      const live = !!controls?.control
+      context.fillStyle = '#a6c5d8'
+      context.font = '24px sans-serif'
+      context.fillText(controls?.status ?? 'Join a private room', 32, 186, 440)
+      button('Steam games ▸', STEAM_TABLET_ENTRY.x, STEAM_TABLET_ENTRY.y, STEAM_TABLET_ENTRY.width, STEAM_TABLET_ENTRY.height, false, !steam || !controls?.canHost)
+      const at = (action: DesktopTabletAction, label: string, active = false, disabled = false) => {
+        const rect = DESKTOP_TABLET_BUTTONS[action]
+        button(label, rect.x, rect.y, rect.width, rect.height, active, disabled)
+      }
+      at('desk-toggle', controls?.running || controls?.connected ? 'Stop desktop' : 'Start desktop', !!controls?.running, !owner)
+      at('desk-monitor', monitorLabel(controls?.monitor ?? 0, controls?.monitors ?? 0), false, !owner || !controls?.running || (controls?.monitors ?? 0) < 2)
+      at('desk-share', controls?.sharing ? 'Shown to the room' : 'Show to the room', !!controls?.sharing, !owner || !controls?.running)
+      at('desk-guests', 'Guests control: ' + (controls?.guestControl ? 'on' : 'off'), !!controls?.guestControl, !owner || !controls?.sharing)
+      at('desk-keys', 'Keyboard', false, !live)
+      at('desk-scroll-up', 'Scroll ▲', false, !live)
+      at('desk-scroll-down', 'Scroll ▼', false, !live)
+      at('desk-right-click', 'Right click', false, !live)
+      at('desk-escape', 'Esc', false, !live)
+      at('desk-enter', 'Enter', false, !live)
+    } else if (state.page === 'vault') {
+      drawVault(button)
+    } else if (state.page === 'vault-search') {
+      lastVaultState = vaultSignature()
+      const disabled = !vault?.snapshot().available
+      context.fillStyle = '#a6c5d8'
+      context.font = '23px sans-serif'
+      context.fillText(disabled ? 'Text entry unavailable' : vault?.searchDraft() || 'Type part of a pack name', 32, 185, 510)
+      button('← Vault', 560, 158, 176, 42)
+      MEDIA_SEARCH_ROWS.forEach((row, y) => Array.from(row).forEach((char, x) =>
+        button(char, 32 + 71 * x, 210 + 52 * y, 65, 46, false, disabled)))
+      button('Space', 32, 422, 168, 50, false, disabled)
+      button('Backspace', 208, 422, 168, 50, false, disabled)
+      button('Clear', 384, 422, 168, 50, false, disabled)
+      button('Search', 560, 422, 176, 50, false, disabled)
+    } else if (state.page === 'steam') {
+      drawSteam(button)
+    } else if (state.page === 'steam-search') {
+      lastSteamState = steamSignature()
+      const disabled = !steam?.snapshot().available
+      context.fillStyle = '#a6c5d8'
+      context.font = '23px sans-serif'
+      context.fillText(disabled ? 'Text entry unavailable' : steam?.searchDraft() || 'Type part of a game name', 32, 185, 510)
+      button('← Games', 560, 158, 176, 42)
+      MEDIA_SEARCH_ROWS.forEach((row, y) => Array.from(row).forEach((char, x) =>
+        button(char, 32 + 71 * x, 210 + 52 * y, 65, 46, false, disabled)))
+      button('Space', 32, 422, 168, 50, false, disabled)
+      button('Backspace', 208, 422, 168, 50, false, disabled)
+      button('Clear', 384, 422, 168, 50, false, disabled)
+      button('Show', 560, 422, 176, 50, false, disabled)
+    } else if (state.page === 'library-player') {
+      const lib = library?.tabletSnapshot()
+      const playing = lib?.transport
+      lastLibraryState = JSON.stringify(lib ?? null)
+      const film = media?.snapshot(), video = playing?.kind === 'video'
+      lastMediaState = menuMedia(film)
+      const press = (label: string, rect: { x: number; y: number; width: number; height: number }, active = false, disabled = false) => button(label, rect.x, rect.y, rect.width, rect.height, active, disabled)
+      if (lib?.matureAvailable) {
+        press(lib.matureEnabled ? 'Mature: on' : 'Mature: off', MENU.mature, lib.matureEnabled)
+        press(lib.pinLocked ? 'Remove PIN' : 'Set PIN', MENU.pin)
+      }
+      context.fillStyle = '#ffffff'
+      context.font = 'bold 30px sans-serif'
+      context.fillText(lib?.playing || 'Nothing playing: pick something in Library', 32, 249, 704)
+      if (playing?.duration) {
+        const { x, y, width, height } = TABLET_TIMELINE
+        const fill = Math.min(1, playing.position / playing.duration) * width
+        context.fillStyle = '#193949'; context.fillRect(x, y + height / 2 - 5, width, 10)
+        context.fillStyle = '#83e5dc'; context.fillRect(x, y + height / 2 - 5, fill, 10)
+        context.beginPath(); context.arc(x + fill, y + height / 2, 12, 0, Math.PI * 2); context.fill()
+        context.font = '22px sans-serif'
+        context.fillText(timeLabel(playing.position) + ' / ' + timeLabel(playing.duration), x, y + height + 6, width)
+      }
+      drawnVideo = video
+      // Nothing is drawn that would do nothing: the player's buttons come with something to play.
+      if (lib?.playing) {
+        press(video ? '−15 s' : playing?.book ? '−30 s' : playing?.comic ? '◂ Page' : 'Previous', MENU.previous, false, !playing?.previous)
+        press(playing?.running ? 'Pause' : 'Play', MENU.toggle, false, !playing?.toggle)
+        press(video ? '+15 s' : playing?.book ? '+30 s' : playing?.comic ? 'Page ▸' : 'Next', MENU.next, false, !playing?.next)
+        press(lib.room && !lib.roomHost ? 'Leave' : 'Stop', MENU.stop)
+      }
+      if (video) {
+        press('3D and 360° ▸', MENU.stereo)
+        press(film?.subtitleLabel || 'Subtitles', MENU.subtitles, false, !film?.subtitles)
+      } else if (film?.join || film?.enable) press(film.join ? 'Watch with the room' : 'Start the room’s film', MENU.join, true)
+      if (meshAuthorized) press('3D models ▸', { ...MENU.models, width: guestbook ? 344 : 704 })
+      if (guestbook) button('Guestbook ▸', ...GUESTBOOK_MENU)
+    } else if (state.page === 'fit') {
+      button('Hands', 32, 158, 170, 46, fitTarget === 'hands')
+      button('Tablet', 212, 158, 170, 46, fitTarget === 'tablet')
+      button('Reset', 392, 158, 164, 46)
+      button('← Back', 566, 158, 170, 46)
+      const names = { pitch: 'Tilt', yaw: 'Turn', roll: 'Twist' } as const
+      FIT_AXES.forEach((axis, row) => {
+        const y = FIT_ROW_Y(row)
+        context.fillStyle = '#ffffff'
+        context.font = 'bold 28px sans-serif'
+        context.fillText(names[axis] + ' ' + fit[fitTarget][axis] + '°', 32, y + 33, 170)
+        FIT_STEPS.forEach((step, index) => button((step > 0 ? '+' : '−') + Math.abs(step) + '°', FIT_STEP_X(index), y, FIT_STEP_WIDTH, 46))
+      })
+      button(fit.walk === 'off' ? 'Walk: off' : 'Walk: ' + fit.walk + ' stick', 32, 384, 194, 50, fit.walk !== 'off')
+      button('Speed: ' + fit.speed, 234, 384, 164, 50, false, fit.walk === 'off')
+      button('Size: ' + fit.handSize + '%', 406, 384, 144, 50)
+      button('Hands: ' + fit.handLook, 558, 384, 178, 50)
+      context.fillStyle = '#a6c5d8'
+      context.font = '22px sans-serif'
+      context.fillText((fitKept ? 'Saved on this headset as you go' : 'Could not save here; kept until you leave') +
+        (fit.walk === 'off' ? ' · both sticks teleport' : ' · ' + (fit.walk === 'left' ? 'right' : 'left') + ' stick teleports and turns'), 32, 468, 704)
+    } else if (state.page === 'comfort') {
+      button('Snap turn: ' + state.snapAngle + '°', 32, 180, 344, 76)
+      button('Fit and walking ▸', 392, 180, 344, 76)
+      button('Tablet: ' + state.tabletSize, 32, 270, 344, 50, state.tabletSize === 'large')
+      button('Haptics: ' + (state.haptics ? 'on' : 'off'), 392, 270, 344, 50, state.haptics)
+      button('Hand: ' + state.hand, 32, 330, 344, 50)
+      button('Grip: ' + state.gripPlacement, 392, 330, 344, 50)
+      drawnSorter = sorter?.available() === true
+      if (drawnSorter) button('Art Sorter ↗', 32, 400, artwork.available ? 344 : 704, 50)
+      if (artwork.available) button('Artwork collections', drawnSorter ? 392 : 32, 400, drawnSorter ? 344 : 704, 50)
+      button(drawnGallery ? 'Back to the hub' : 'Infinite Gallery ▸', 32, 458, 704, 46, drawnGallery)
+    } else if (state.page === 'asset-transform') {
+      context.fillStyle = '#a6c5d8'; context.font = '24px sans-serif'
+      context.fillText(state.selectedObject || 'Select a room asset', 32, 185, 704)
+      button('Rotate left', 32, 220, 344, 72, false, meshBusy || !hasSelectedMesh())
+      button('Rotate right', 392, 220, 344, 72, false, meshBusy || !hasSelectedMesh())
+      button('Smaller', 32, 315, 344, 72, false, meshBusy || !hasSelectedMesh())
+      button('Larger', 392, 315, 344, 72, false, meshBusy || !hasSelectedMesh())
+      button('← 3D models', 32, 435, 704, 42)
+    } else if (state.page === 'assets') {
+      const item = meshItems[meshIndex]
+      context.fillStyle = '#a6c5d8'; context.font = '24px sans-serif'
+      context.fillText(meshStatus, 32, 177, 704)
+      context.fillStyle = '#ffffff'; context.font = 'bold 30px sans-serif'
+      context.fillText(item ? (meshIndex + 1) + ' / ' + meshItems.length + ' · ' + item.title : 'No asset selected', 32, 208, 704)
+      button('Refresh assets', 32, 220, 344, 56, false, meshBusy)
+      button('Unreal vault ▸', VAULT_TABLET_ENTRY.x, VAULT_TABLET_ENTRY.y, VAULT_TABLET_ENTRY.width, VAULT_TABLET_ENTRY.height, false, !vault)
+      button('Previous', 32, 286, 344, 60, false, meshBusy || meshItems.length < 2)
+      button('Next', 392, 286, 344, 60, false, meshBusy || meshItems.length < 2)
+      button('Download & place', 32, 356, 704, 60, false, meshBusy || !item)
+      button('← Menu', 32, 435, 344, 42)
+      if (hasSelectedMesh()) button('Turn or resize ▸', 392, 435, 344, 42)
+    } else if (state.page === 'artwork') {
+      const art = artwork.snapshot
+      context.fillStyle = '#a6c5d8'
+      context.font = '24px sans-serif'
+      context.fillText(art.status, 32, 177, 704)
+      context.fillStyle = '#ffffff'
+      context.font = 'bold 32px sans-serif'
+      context.fillText(art.candidate ? art.position + ' / ' + art.count + ' · ' + art.candidate : 'No collection selected', 32, 208, 704)
+      button('Find collections', 32, 220, 704, 56, false, !art.available || art.busy)
+      button('Previous', 32, 286, 344, 60, false, art.busy || art.count < 2)
+      button('Next', 392, 286, 344, 60, false, art.busy || art.count < 2)
+      button('Select', 32, 356, 344, 60, art.selected, art.busy || !art.count)
+      button('Clear', 392, 356, 344, 60, false, art.busy || !art.count)
+      button('← Creator settings', 32, 435, 704, 42)
+    } else if (state.page === 'looks') {
+      context.fillStyle = '#a6c5d8'
+      context.font = '28px sans-serif'
+      context.fillText('Local visual style · no room changes', 32, 185, 704)
+      button(LOOKS.original.label, 32, 200, 344, 85, look === 'original')
+      button(LOOKS.vivid.label, 392, 200, 344, 85, look === 'vivid')
+      button(LOOKS.cinema.label, 32, 305, 344, 85, look === 'cinema')
+      button(LOOKS.monochrome.label, 392, 305, 344, 85, look === 'monochrome')
+      context.fillStyle = '#a6c5d8'
+      context.font = '25px sans-serif'
+      button('Equipment: ' + equipment.current.label, 32, 400, 344, 42)
+      button('Station: ' + stationLabel(station), 392, 400, 344, 42)
+      button('My avatar ▸', 32, 452, 344, 38, false, !wardrobe)
+      button('Sky and music ▸', 392, 452, 344, 38, false, !sky)
+    } else if (state.page === 'avatar-wardrobe') {
+      const view = wardrobe?.current()
+      context.fillStyle = '#d8eadc'
+      context.font = 'bold 27px sans-serif'
+      context.fillText(view?.subject && view.subject !== 'me' ? 'Dressing ' + view.name + ' · everyone sees her saved look'
+        : view?.mode === 'account' ? 'Your Kind Robots look' : view?.mode === 'browser' ? 'Your look · this browser only' : 'Connecting…', 32, 189, 704)
+      if (view?.appearance) drawAvatarWardrobe(context as unknown as CanvasRenderingContext2D, view.appearance, 74, 202, 180)
+      button('Next preset', 32, 393, 272, 52, false, !view?.ready)
+      ;(['skin', 'hair', 'outfit', 'gloves'] as const).forEach((channel, i) => {
+        const x = i % 2 === 0 ? 322 : 536, y = i < 2 ? 212 : 279
+        button(channel[0]!.toUpperCase() + channel.slice(1), x, y, 196, 55, false, !view?.ready)
+        if (view?.appearance) {
+          context.fillStyle = view.appearance[channel]
+          context.fillRect(x + 153, y + 18, 25, 20)
+        }
+      })
+      context.fillStyle = '#a6c5d8'
+      context.font = '20px sans-serif'
+      context.fillText(view?.status || '', 322, 333, 410)
+      button('Reload', 322, 348, 196, 48, false, !view || view.busy)
+      button('Undo edits', 536, 348, 196, 48, false, !view?.canCancel)
+      button(view?.subject && view.subject !== 'me' ? 'Save her look' : view?.mode === 'account' ? 'Save to account' : 'Save in this browser', 322, 409, 410, 48, false, !view?.canSave)
+      if (view?.subject) {
+        button('Clothes ▸', 322, 465, 196, 38, false, !view.ready)
+        button('Head & face ▸', 536, 465, 196, 38, false, !view.ready)
+      }
+      // Only the owner, signed in, can switch to dressing Serendipity or Sabrina.
+      if ((wardrobe?.subjects().length ?? 1) > 1) button('Who: ' + (view?.subject === 'me' ? 'You' : view?.name.split(' ')[0]) + ' ▸', 32, 455, 272, 38, false, !!view?.busy)
+    } else if (state.page === 'avatar-head') {
+      const view = wardrobe?.current(), head = view?.appearance?.head ?? DEFAULT_HEAD_FEATURES
+      context.fillStyle = '#d8eadc'; context.font = 'bold 27px sans-serif'
+      context.fillText('Head & face · ' + (view?.name ?? ''), 32, 189, 704)
+      if (view?.appearance) {
+        context.save(); context.beginPath(); context.rect(32, 202, 254, 227); context.clip()
+        context.translate(32, 195)
+        drawAvatarGeometry(context as unknown as CanvasRenderingContext2D, view.subject === 'me' ? 'player' : view.subject, view.appearance, .12, 254, true)
+        context.restore()
+      }
+      ;(Object.keys(HEAD_FEATURES) as HeadSlot[]).forEach((slot, i) => {
+        button(HEAD_LABELS[slot] + ': ' + head[slot], i % 2 === 0 ? 322 : 536, 212 + Math.floor(i / 2)*55, 196, 48, false, !view?.ready)
+      })
+      button('← Wardrobe', 32, 455, 224, 48)
+      button('Undo', 272, 455, 224, 48, false, !view?.canCancel)
+      button('Save look', 512, 455, 224, 48, false, !view?.canSave)
+    } else if (state.page === 'avatar-pieces') {
+      const view = wardrobe?.current(), pieces = view?.appearance?.pieces ?? DEFAULT_STARTER_PIECES
+      const ready = !!view?.ready
+      context.fillStyle = '#d8eadc'; context.font = 'bold 27px sans-serif'
+      context.fillText('Costume pieces · ' + (view?.name ?? ''), 32, 189, 704)
+      ;(['top', 'bottom', 'footwear', 'headwear'] as StarterSlot[]).forEach((slot, i) => {
+        const x = i % 2 === 0 ? 32 : 392, y = i < 2 ? 212 : 294
+        button(slot + ': ' + pieces[slot], x, y, 344, 66, false, !ready)
+      })
+      context.fillStyle = '#a6c5d8'; context.font = '20px sans-serif'
+      context.fillText(view?.status || '', 32, 398, 704)
+      button('← Wardrobe', 32, 435, 224, 48)
+      button('Undo', 272, 435, 224, 48, false, !view?.canCancel)
+      button('Save look', 512, 435, 224, 48, false, !view?.canSave)
+    } else if (state.page === 'sky') {
+      const controls = sky?.snapshot()
+      lastSkyState = JSON.stringify(controls ?? null)
+      const on = controls?.enabled === true
+      button('◀', 32, 170, 110, 60, false, !on)
+      button('▶', 626, 170, 110, 60, false, !on)
+      context.fillStyle = '#ffffff'
+      context.font = 'bold 32px sans-serif'
+      context.fillText(controls?.label ?? 'Sky unavailable', 162, 211, 444)
+      button(controls?.inRoom ? 'Follow the room sky' : 'Follow the hub sky', 32, 244, 344, 60, controls?.following, !on)
+      button(on ? 'Effects: on · turn off' : 'Effects: off · turn on', 392, 244, 344, 60, on, !controls)
+      button('Reduced effects: ' + (controls?.reduced ?? 'auto'), 32, 318, 344, 60, controls?.reduced === 'on', !on)
+      button('Pulse with sound ▸', 392, 318, 344, 60, controls?.reacting, !on)
+      context.fillStyle = '#a6c5d8'
+      context.font = '24px sans-serif'
+      context.fillText(controls?.status ?? '', 32, 424, 704)
+      button('← Looks', 32, 452, 224, 48)
+      button("Make this the room's sky", 272, 452, 464, 48, false, !controls?.canSave)
+    } else if (state.page === 'sky-pulse') {
+      const controls = sky?.snapshot()
+      lastSkyState = JSON.stringify(controls ?? null)
+      const on = controls?.enabled === true
+      const mode = controls?.pulse === 'room' ? 'room setting (' + (controls.reacting ? 'on' : 'off') + ')' : controls?.pulse ?? 'off'
+      button('Pulse with sound: ' + mode, 32, 170, 704, 60, controls?.reacting, !on)
+      button('Weaker', 32, 244, 224, 60, false, !controls?.reacting)
+      button('Stronger', 512, 244, 224, 60, false, !controls?.reacting)
+      button('Music: ' + (controls?.followMusic ? 'follows' : 'ignored'), 32, 318, 344, 60, controls?.followMusic, !on)
+      button('Films: ' + (controls?.followVideo ? 'follows' : 'ignored'), 392, 318, 344, 60, controls?.followVideo, !on)
+      button('Earlier', 32, 392, 224, 48, false, !controls?.reacting)
+      button('Later', 512, 392, 224, 48, false, !controls?.reacting)
+      context.fillStyle = '#ffffff'
+      context.font = 'bold 28px sans-serif'
+      context.fillText('Strength: ' + (controls?.strength ?? ''), 272, 284, 224)
+      context.fillText('Beat ' + (controls && controls.offsetMs > 0 ? '+' : '') + (controls?.offsetMs ?? 0) + ' ms', 272, 426, 224)
+      context.fillStyle = '#a6c5d8'
+      context.font = '22px sans-serif'
+      context.fillText(controls?.listening ?? '', 272, 482, 464)
+      button('← Sky', 32, 452, 224, 48)
+    } else if (state.page === 'media-3d') {
+      // 3D and 180°/360° formats (t-030): the file's own info is used
+      // unless the viewer picks; the pick is kept per film on this headset.
+      const controls = media?.snapshot()
+      lastMediaState = JSON.stringify(controls ?? null)
+      context.fillStyle = '#a6c5d8'
+      context.font = '22px sans-serif'
+      context.fillText(controls?.stereoStatus ?? 'Play a video to choose its 3D format', 32, 185, 704)
+      button('◀', 32, 200, 164, 65, false, !controls?.['stereo-prev'])
+      button(controls?.stereoLabel ?? '2D (off)', 212, 200, 524, 65, !!controls && controls.stereoLabel !== '2D (off)', !controls?.['stereo-next'])
+      button(controls?.stereoSwapped ? 'Eyes: swapped' : 'Eyes: normal', 32, 280, 344, 65, controls?.stereoSwapped, !controls?.['stereo-swap'])
+      button('Recenter view', 392, 280, 344, 65, false, !controls?.['stereo-recenter'])
+      button('Use the file’s own 3D info', 32, 360, 704, 65, false, !controls?.['stereo-auto'])
+      button('← Menu', 32, 435, 704, 42)
+    }
+    // On the first page only: the fuller pages have buttons down to the edge.
+    if (state.page === 'library-player' && immersed()) {
+      context.fillStyle = '#a6c5d8'
+      context.font = '25px sans-serif'
+      context.fillText('B or Y: open or close · Grip it with the other hand: pass', 32, 505, 704)
+    }
+    shown()
+  }
+
+  /** What changes by itself on the open page. `hand` lets a hand or a pointer move the library along first. */
+  function watch(hand: (now: number) => void) {
+    if (state.page === 'powers' && performance.now() - powersCheck > 250) {
+      powersCheck = performance.now()
+      if (drawnPowers !== powersNow()) draw()
+    }
+    if (state.page === 'places' && performance.now() - placesCheck > 250) {
+      placesCheck = performance.now()
+      if (drawnPlaces !== placesNow()) draw()
+    }
+    if (state.page === 'comfort' && drawnSorter !== (sorter?.available() === true)) draw()
+    if (drawnGallery !== (gallery?.inside() === true) && state.page !== 'desktop-keys') draw()
+    if (state.page === 'gallery-tablet' && performance.now() - galleryCheck > 250) {
+      galleryCheck = performance.now()
+      if (lastGalleryState !== (gallery?.controls.signature() ?? '')) draw()
+    }
+    if ((state.page === 'sky' || state.page === 'sky-pulse') && lastSkyState !== JSON.stringify(sky?.snapshot() ?? null)) draw()
+    if ((state.page === 'vault' || state.page === 'vault-search') && performance.now() - vaultCheck > 250) {
+      vaultCheck = performance.now()
+      if (lastVaultState !== vaultSignature()) draw()
+    }
+    if ((state.page === 'steam' || state.page === 'steam-search') && performance.now() - steamCheck > 250) {
+      steamCheck = performance.now()
+      if (lastSteamState !== steamSignature()) draw()
+    }
+    if ((state.page === 'desktop' || state.page === 'desktop-keys') && performance.now() - desktopCheck > 250) {
+      desktopCheck = performance.now()
+      if (lastDesktopState !== desktopSignature()) draw()
+    }
+    if (lastReturn !== canReturn() && state.page !== 'desktop-keys' &&
+        (state.page !== 'library-player' || !library?.tabletSnapshot().pin)) draw()
+    if (state.page === 'library') {
+      const now = performance.now()
+      hand(now)
+      if (shelf.update(now) || drawnWall !== (wall?.state() ?? 'none')) draw()
+    }
+    // Playback: compare a few times a second, not every frame.
+    if (state.page === 'library-player' && performance.now() - libraryCheck > 250) {
+      libraryCheck = performance.now()
+      if (lastLibraryState !== JSON.stringify(library?.tabletSnapshot() ?? null)) draw()
+    }
+    if (state.page === 'media-3d' ? lastMediaState !== JSON.stringify(media?.snapshot() ?? null) : state.page === 'library-player' && lastMediaState !== menuMedia(media?.snapshot())) draw()
+  }
+
+  function openTab(tab: TabletTab) {
+    if (tab === 'gallery-tablet') { if (!gallery) return; gallery.controls.open('home') }
+    state.page = tab
+  }
+  /** The tab beside this one, from any page but those that are being typed on. */
+  function flipTab(by: 1 | -1) {
+    if (state.page === 'desktop-keys' || state.page === 'guestbook' || (state.page === 'library-player' && library?.tabletSnapshot().pin)) return false
+    const tabs = TABLET_TABS.map(([tab]) => tab).filter(tab => tab !== 'gallery-tablet' || gallery), at = tabs.indexOf(tabOf(state.page)!)
+    openTab(tabs[at < 0 ? by > 0 ? 0 : tabs.length - 1 : (at + by + tabs.length) % tabs.length]!)
+    sync()
+    return true
+  }
+  /** The page after or before in a long list, where a page has one. */
+  function turnList(by: 1 | -1) {
+    const listed = gallery?.controls.view().buttons.find(button => button.id === 'page|' + by && !button.disabled)
+    if (state.page === 'places' && placesPage.length > 1) placesOpen = (placesOpen + by + placesPage.length) % placesPage.length
+    else if (state.page === 'steam' && (steam?.snapshot().pages ?? 0) > 1) steam!.activate(by > 0 ? 'steam-next' : 'steam-prev')
+    else if (state.page === 'vault' && (vault?.snapshot().pages ?? 0) > 1) vault!.activate(by > 0 ? 'vault-next' : 'vault-prev')
+    else if (state.page === 'gallery-tablet' && listed) gallery!.controls.activate(listed.id)
+    else return false
+    sync()
+    return true
+  }
+
+  /** A press at this point of the face; `felt` is the click in the hand. */
+  function pressAt(x: number, y: number, felt: () => void) {
+    if (state.page === 'guestbook') {
+      if (x >= 32 && x < 220 && y >= 18 && y < 72) { guestbook?.close(); state.page = 'library-player' }
+      else guestbook?.press(x, y)
+      sync()
+      return
+    }
+    if (state.page === 'desktop-keys') {
+      // The keyboard covers the whole tablet face, header included.
+      const key = desktopKeyAt(softLayer, x, y)
+      if (key?.kind === 'back') { state.page = 'desktop'; armed = new Set() }
+      else if (key?.kind === 'layer') softLayer = softLayer === 'letters' ? 'symbols' : 'letters'
+      else if (key && desktop?.snapshot().control) {
+        const result = softKeyCommands(key, armed, desktop.pointer())
+        armed = result.armed
+        for (const command of result.commands) desktop.send(command)
+        felt()
+      }
+      sync()
+      return
+    }
+    if (state.page === 'gallery-tablet') {
+      const { x: left, y: top, width, height } = GALLERY_EXIT
+      if (x >= left && x < left + width && y >= top && y < top + height) state.page = 'library-player'
+      else if (gallery?.controls.press(x, y)) felt()
+      sync()
+      return
+    }
+    if (state.page === 'library') {
+      const now = performance.now()
+      shelf.press(x, y, now)
+      const pressed = shelf.release(x, y, now, canReturn())
+      if (pressed === 'return') { returnToHolodeck(); state.page = 'library-player' }
+      else if (pressed === 'menu') state.page = 'library-player'
+      else if (pressed === 'screen') wall?.toggle()
+      if (pressed) felt()
+      sync()
+      return
+    }
+    if (state.page === 'library-player' && library?.tabletSnapshot().pin) {
+      let key: MaturePinKey | undefined = x >= 572 && x < 736 && y >= 401 && y < 476 ? 'cancel' : undefined
+      PIN_KEYS.forEach((value, i) => {
+        const [left, top, width, height] = pinRect(i)
+        if (x >= left && x < left + width && y >= top && y < top + height) key = value
+      })
+      if (key) library.tabletActivate(`lib-pin-key-${key}`)
+      sync()
+      return
+    }
+    if (isTabletReturn(x, y) && canReturn()) {
+      returnToHolodeck()
+      state.page = 'library-player'
+      sync()
+      return
+    }
+    if (state.page === 'library-player') {
+      const [left, top, width, height] = GUESTBOOK_MENU
+      if (guestbook && x >= left && x < left + width && y >= top && y < top + height) {
+        state.page = 'guestbook'; guestbook.open(inCity()); sync(); return
+      }
+      const fraction = scrubFraction(x, y, TABLET_TIMELINE)
+      if (fraction !== undefined) { library?.seekFraction(fraction); sync(); return }
+    }
+    if (state.page === 'powers' && powers) {
+      const pressed = powerAt(powers.view(), x, y)
+      if (pressed) {
+        if (pressed === 'go') powers.go(); else powers.choose(pressed)
+        sync()
+        felt()
+        return
+      }
+    }
+    if (state.page === 'places' && places) {
+      const pressed = placesAt(placesPage[placesOpen]!, x, y)
+      if (pressed) {
+        if ('go' in pressed) places.go(pressed.go)
+        else placesOpen = (placesOpen + pressed.turn + placesPage.length) % placesPage.length
+        sync()
+        felt()
+        return
+      }
+    }
+    const action = tabletActionAt(state.page, x, y, drawnVideo, drawnSorter, artwork.available, meshAuthorized, hasSelectedMesh())
+    if (action === 'gallery-tablet') openTab(action)
+    else if (action === 'asset-transform') {
+      if (meshAuthorized && hasSelectedMesh()) state.page = action
+    } else if (isMeshTransformAction(action)) void transformSelectedMesh(action)
+    else if (action === 'assets') {
+      if (meshAuthorized) { state.page = 'assets'; void refreshMeshes() }
+    } else if (action === 'asset-refresh') void refreshMeshes()
+    else if (action === 'asset-prev' || action === 'asset-next') {
+      if (!meshBusy && meshItems.length) meshIndex = (meshIndex + meshItems.length + (action === 'asset-prev' ? -1 : 1)) % meshItems.length
+    } else if (action === 'asset-place') void placeMesh()
+    else if (action === 'artwork') {
+      if (artwork.available) state.page = 'artwork'
+    } else if (action === 'art-refresh') {
+      void artwork.refresh()
+    } else if (action === 'art-previous') artwork.browse(-1)
+    else if (action === 'art-next') artwork.browse(1)
+    else if (action === 'art-select') artwork.select()
+    else if (action === 'art-clear') artwork.deselect()
+    else if (isMediaSearchAction(action)) {
+      if (state.page === 'vault-search' && vault?.snapshot().available) {
+        vault.editSearch(action.slice(7) as MediaSearchKey)
+        if (action === 'search-submit') state.page = 'vault'
+      } else if (state.page === 'steam-search' && steam?.snapshot().available) {
+        steam.editSearch(action.slice(7) as MediaSearchKey)
+        if (action === 'search-submit') state.page = 'steam'
+      }
+    } else if (action === 'avatar-wardrobe') {
+      if (wardrobe) { state.page = action; wardrobe.open() }
+    } else if (action === 'avatar-pieces' || action === 'avatar-head') {
+      if (wardrobe) state.page = action
+    } else if (isAvatarAction(action)) {
+      wardrobe?.activate(action)
+    } else if (action === 'vault') {
+      if (vault && meshAuthorized) { state.page = 'vault'; vault.open() }
+    } else if (isVaultTabletAction(action)) {
+      if (action === 'vault-search') { if (vault?.snapshot().available) state.page = 'vault-search' }
+      else vault?.activate(action)
+    } else if (action === 'steam') {
+      if (steam && desktop?.snapshot().canHost) { state.page = 'steam'; steam.open() }
+    } else if (isSteamTabletAction(action)) {
+      if (action === 'steam-search') { if (steam?.snapshot().available) state.page = 'steam-search' }
+      else steam?.activate(action)
+    } else if (isDesktopTabletAction(action)) {
+      const controls = desktop?.snapshot()
+      if (action === 'desk-toggle' || action === 'desk-monitor' || action === 'desk-share' || action === 'desk-guests') desktop?.activate(action)
+      else if (controls?.control && desktop) {
+        if (action === 'desk-keys') state.page = 'desktop-keys'
+        else {
+          const key = action === 'desk-scroll-up' ? { kind: 'wheel', dy: 1 } as const : action === 'desk-scroll-down' ? { kind: 'wheel', dy: -1 } as const
+            : action === 'desk-right-click' ? { kind: 'right-click' } as const : { kind: 'key', code: action === 'desk-escape' ? 'Escape' : 'Enter' } as const
+          for (const command of softKeyCommands(key, new Set(), desktop.pointer()).commands) desktop.send(command)
+        }
+      }
+    } else if (isLibraryTabletAction(action)) {
+      library?.tabletActivate(action)
+    } else if (action === 'powers' || action === 'places' || action === 'guestbook' || action === 'desktop' || action === 'desktop-keys' || action === 'comfort' || action === 'library' || action === 'library-player' || action === 'looks' || action === 'fit' || action === 'sky' || action === 'sky-pulse' || action === 'media-3d') state.page = action
+    else if (isLookId(action)) look = action
+    else if (action === 'equipment-style') equipment.cycle()
+    else if (action === 'station-style') chooseStation(nextStationStyle(station))
+    else if (isSkyTabletAction(action)) sky?.activate(action)
+    else if (isFitTabletAction(action)) {
+      const turn = fitTurn(action)
+      if (turn) changeFit(turnFit(fit, fitTarget, turn.axis, turn.degrees))
+      else if (action === 'fit-hands' || action === 'fit-tablet') fitTarget = action === 'fit-hands' ? 'hands' : 'tablet'
+      else if (action === 'fit-reset') changeFit(resetFit(fit, fitTarget))
+      else if (action === 'walk-stick') changeFit({ ...fit, walk: nextWalkStick(fit.walk) })
+      else if (action === 'hand-size') changeFit({ ...fit, handSize: nextHandSize(fit.handSize) })
+        else if (action === 'hand-look') changeFit({ ...fit, handLook: nextHandLook(fit.handLook) })
+      else if (fit.walk !== 'off') changeFit({ ...fit, speed: nextWalkSpeed(fit.speed) })
+      // A turned tablet re-reports whether it still faces the viewer.
+      facingChecked = false
+    }
+    else if (action === 'snap') state.cycleSnap()
+    else if (action === 'tablet-size') state.cycleTabletSize()
+    else if (action === 'haptics') state.toggleHaptics()
+    else if (action === 'grip-placement') state.cycleGripPlacement()
+    else if (action === 'tablet-hand') state.setHand(state.hand === 'left' ? 'right' : 'left')
+    else if (action === 'art-sorter') { if (sorter?.available()) sorter.launch() }
+    else if (action === 'gallery') gallery?.go()
+    else if (action === 'join') media?.activate(media.snapshot().join ? 'join' : 'enable')
+    else if (action) media?.activate(action)
+    sync()
+    if (action === 'snap' || action === 'tablet-size' || action === 'haptics' || action === 'tablet-hand' || action === 'grip-placement' || isFitTabletAction(action)) {
+      felt()
+    }
+    // Even a blank part of the tablet consumes the click; never place
+    // an object through a private panel into the shared scene.
+  }
+
   function sync() {
-    if (state.page !== 'artwork' || state.equipped !== 'tablet') {
+    if (state.page !== 'artwork' || !inUse()) {
       if (state.page === 'artwork') closeArtwork()
       else artwork.clear()
     }
@@ -265,17 +1078,15 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     }, scene)
     screen.parent = root
     screen.position.z = -0.008
-    const texture = new DynamicTexture('tablet-interface', { width: 768, height: 512 }, scene, false)
-    const shown = () => { texture.update(); frameJob('tablet') }
+    const picture = texture = new DynamicTexture('tablet-interface', face, scene, false)
+    immersed = () => xr.baseExperience.state !== WebXRState.NOT_IN_XR
     const display = new StandardMaterial('tablet-display-material', scene)
-    display.diffuseTexture = texture
+    display.diffuseTexture = picture
     display.emissiveColor = Color3.White()
     display.disableLighting = true
     screen.material = display
-    const context = texture.getContext()
     let holder: WebXRInputSource | undefined
     let heldHand: Hand | undefined
-    let mic: MicState | null = null
     const gripRotation = Quaternion.Identity()
     const desiredRotation = Quaternion.Identity()
     const parentInverse = Quaternion.Identity()
@@ -284,551 +1095,162 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     const up = Vector3.Zero()
     const screenAxis = Vector3.Zero()
     const planeNormal = new Vector3(0, 0, -1)
-    let facingChecked = false
     const gripPoint = Vector3.Zero()
     const tabletInverse = Matrix.Identity()
     const tabletFit = Quaternion.Identity()
     root.rotationQuaternion = Quaternion.Identity()
 
-    function drawMic(y: number) {
-      if (!mic) return
-      const labels: Record<MicState, string> = {
-        off: 'Mic off · Join voice on the room panel',
-        joining: 'Mic pending · Waiting for permission',
-        muted: 'Mic muted · Hold B or Y to talk',
-        live: 'Mic live · Let go to mute',
-        unavailable: 'Mic unavailable · Check microphone',
-      }
-      context.fillStyle = mic === 'live' ? '#ffb1a8' : mic === 'unavailable' ? '#ffd287' : '#b5d9f5'
-      context.font = 'bold 21px sans-serif'
-      context.fillText(labels[mic], 32, y, 500)
-    }
-    let lastMediaState = ''
-    let drawnVideo = false
-    /** What the Menu page shows of the film's own controls. */
-    const menuMedia = (film: ReturnType<MediaTabletControls['snapshot']> | undefined) => JSON.stringify([film?.subtitles, film?.subtitleLabel, film?.join, film?.enable])
-    let drawnSorter = false
-    let lastLibraryState = ''
-    let lastReturn = false
-    let drawnWall = 'none'
     // The hand pulling the library's pictures along, from trigger down to trigger up.
     let pulling: WebXRInputSource | undefined
     const pullRay = new Ray(Vector3.Zero(), Vector3.Forward(), 5)
     /** Where a controller points on the tablet's screen, in texture pixels. */
-    const screenPoint = (controller: WebXRInputSource) => {
-      if (controller === holder || !root.isEnabled()) return undefined
+    const screenPoint = (controller: WebXRInputSource): Point | undefined => {
+      if (controller === holder || !holder || !root.isEnabled()) return undefined
       controller.getWorldPointerRayToRef(pullRay)
       pullRay.length = 5
       const uv = pullRay.intersectsMesh(screen).getTextureCoordinates()
       return uv ? { x: uv.x * 768, y: (1 - uv.y) * 512 } : undefined
     }
-    let lastSkyState = ''
-    let libraryCheck = 0
-    let lastDesktopState = ''
-    let desktopCheck = 0
-    function drawDesktopKeys() {
-      const controls = desktop?.snapshot()
-      lastDesktopState = desktopSignature()
-      context.fillStyle = '#102438'
-      context.fillRect(0, 0, 768, 512)
-      for (const { rect, label, key } of desktopKeyboard(softLayer)) {
-        const live = !!controls?.control || key.kind === 'back' || key.kind === 'layer'
-        context.fillStyle = !live ? '#293843' : key.kind === 'modifier' && armed.has(key.code) ? '#23796f' : '#28566a'
-        context.fillRect(rect.x, rect.y, rect.width, rect.height)
-        context.fillStyle = '#ffffff'
-        context.font = 'bold ' + (label.length > 2 ? 22 : 30) + 'px sans-serif'
-        const width = Math.min(rect.width - 8, context.measureText(label).width)
-        context.fillText(label, rect.x + (rect.width - width) / 2, rect.y + rect.height / 2 + 10, rect.width - 8)
-      }
-      context.fillStyle = '#a6c5d8'
-      context.font = '22px sans-serif'
-      context.fillText(controls?.control ? 'Typing on the PC' : 'No control of the PC', 240, 43, 290)
-      context.fillText('Shift, Ctrl and Alt apply to the next key · B or Y closes', 32, 496, 704)
-      shown()
-    }
-
-    type TabletButton = (label: string, x: number, y: number, width: number, height: number, active?: boolean, disabled?: boolean) => void
-    let lastSteamState = ''
-    let steamCheck = 0
-    let lastVaultState = ''
-    let vaultCheck = 0
-    let lastGalleryState = ''
-    let galleryCheck = 0
-    function drawVault(button: TabletButton) {
-      const view = vault?.snapshot()
-      lastVaultState = vaultSignature()
-      context.fillStyle = '#a6c5d8'
-      context.font = '21px sans-serif'
-      context.fillText(view?.status ?? 'Join a private room', 32, 182, 704)
-      if (view?.available) {
-        if (!view.rows.length) {
-          context.fillStyle = '#ffffff'; context.font = '24px sans-serif'
-          context.fillText(view.query ? 'No pack names match "' + view.query + '"' : 'Nothing here', 32, 240, 704)
-        }
-        view.rows.forEach((row, index) => {
-          const rect = vaultRowRect(index)
-          context.fillStyle = row.selected ? '#2f6f8f' : '#1d2c38'
-          context.fillRect(rect.x, rect.y, rect.width, rect.height)
-          context.fillStyle = '#ffffff'; context.font = 'bold 20px sans-serif'
-          context.fillText(row.name, rect.x + 10, rect.y + 27, 400)
-          context.fillStyle = row.selected ? '#e6f4ff' : '#a6c5d8'; context.font = '16px sans-serif'
-          context.fillText(row.label, rect.x + 420, rect.y + 27, rect.width - 430)
-        })
-      }
-      const at = (action: keyof typeof VAULT_TABLET_BUTTONS, label: string, active = false, disabled = false) => {
-        const rect = VAULT_TABLET_BUTTONS[action]
-        button(label, rect.x, rect.y, rect.width, rect.height, active, disabled)
-      }
-      const off = !view?.available
-      at('vault-prev', '◀', false, off || view!.pages < 2)
-      at('vault-filter', view?.filterLabel ?? 'Not imported', false, off)
-      at('vault-search', view?.query ? 'Search: ' + view.query : 'Search…', !!view?.query, off)
-      at('vault-next', view && view.pages > 1 ? (view.page + 1) + '/' + view.pages + ' ▶' : '▶', false, off || view!.pages < 2)
-      at('vault-refresh', 'Refresh', false, !vault)
-      at('vault-import', view?.importLabel ?? 'Import', false, !view?.canImport)
-      button('← Assets', VAULT_BACK.x, VAULT_BACK.y, VAULT_BACK.width, VAULT_BACK.height)
-    }
-    function drawSteam(button: TabletButton) {
-      const view = steam?.snapshot()
-      lastSteamState = steamSignature()
-      context.fillStyle = '#a6c5d8'
-      context.font = '21px sans-serif'
-      context.fillText(view?.selectedLine && !view.status.startsWith('Asking') && !view.status.startsWith('Starting') ? view.selectedLine : view?.status ?? 'Join a private room', 32, 180, 704)
-      if (!view?.available) return
-      view.slots.forEach((slot, index) => {
-        const rect = steamSlotRect(index)
-        context.fillStyle = slot.selected ? '#65e6cf' : '#28566a'
-        context.fillRect(rect.x - 4, rect.y - 4, rect.width + 8, rect.height + 8)
-        if (slot.cover) context.drawImage(slot.cover, rect.x, rect.y, rect.width, rect.height)
-        else {
-          context.fillStyle = '#1b3446'
-          context.fillRect(rect.x, rect.y, rect.width, rect.height)
-          context.fillStyle = '#ffffff'
-          context.font = 'bold 17px sans-serif'
-          // The name, word-wrapped, when Steam has no cover picture for it.
-          let line = '', y = rect.y + 30
-          for (const word of slot.name.split(' ')) {
-            if (context.measureText(line + ' ' + word).width > rect.width - 12 && line) { context.fillText(line, rect.x + 6, y, rect.width - 12); line = word; y += 22 }
-            else line = line ? line + ' ' + word : word
-            if (y > rect.y + rect.height - 30) break
-          }
-          if (line && y <= rect.y + rect.height - 30) context.fillText(line, rect.x + 6, y, rect.width - 12)
-        }
-        if (slot.running) {
-          context.fillStyle = 'rgba(16, 36, 56, 0.85)'
-          context.fillRect(rect.x, rect.y + rect.height - 28, rect.width, 28)
-          context.fillStyle = '#65e6cf'
-          context.font = 'bold 17px sans-serif'
-          context.fillText('▶ Playing', rect.x + 8, rect.y + rect.height - 8, rect.width - 16)
-        }
+    // ----- worked by hand while it is open (tabletInput.ts) -----
+    const shares = { left: new HandShare(), right: new HandShare() }, steps = { left: new Steps(), right: new Steps() }, touches = { left: new Touch(), right: new Touch() }
+    const SIDES = ['left', 'right'] as const
+    /** The hand that has the tablet, also while the headset has lost sight of it for a moment. */
+    const holdingHand = (): Side | null => state.equipped ? heldHand ?? state.hand : null
+    const handOf = (side: Side) => xr.input.controllers.find(input => input.inputSource.handedness === side && input.inputSource.targetRayMode === 'tracked-pointer')
+    // The highlight: four thin bars round whatever is chosen, over the picture, so that moving it never draws the page anew.
+    const bars = MeshBuilder.CreatePlane('tablet-highlight', { size: 1 }, scene), barsAt = new Float32Array(64)
+    const glow = new StandardMaterial('tablet-highlight', scene)
+    glow.emissiveColor = Color3.FromHexString('#ffd98a'); glow.disableLighting = true
+    bars.material = glow; bars.parent = root; bars.position.z = -0.0095
+    bars.isPickable = false; bars.alwaysSelectAsActiveMesh = true
+    bars.thinInstanceSetBuffer('matrix', barsAt, 16, false)
+    bars.setEnabled(false)
+    let focus: Spot & { by: 'stick' | 'point' } | undefined, framed = ''
+    const barMatrix = Matrix.Identity()
+    function frame(rect: Rect | undefined) {
+      const key = rect ? [rect.x, rect.y, rect.width, rect.height].map(Math.round).join() : ''
+      if (key === framed) return
+      framed = key
+      bars.setEnabled(!!rect)
+      if (!rect) return
+      const wide = 0.226 / 768, high = 0.156 / 512, thick = 6
+      ;[[rect.x + rect.width / 2, rect.y, rect.width + thick, thick], [rect.x + rect.width / 2, rect.y + rect.height, rect.width + thick, thick],
+        [rect.x, rect.y + rect.height / 2, thick, rect.height + thick], [rect.x + rect.width, rect.y + rect.height / 2, thick, rect.height + thick]].forEach(([x, y, width, height], i) => {
+        Matrix.ScalingToRef(width! * wide, height! * high, 1, barMatrix)
+        barMatrix.setTranslationFromFloats((x! - 384) * wide, (256 - y!) * high, 0)
+        barMatrix.copyToArray(barsAt, i * 16)
       })
-      const at = (action: keyof typeof STEAM_TABLET_BUTTONS, label: string, active = false, disabled = false) => {
-        const rect = STEAM_TABLET_BUTTONS[action]
-        button(label, rect.x, rect.y, rect.width, rect.height, active, disabled)
-      }
-      at('steam-prev', '◀', false, view.pages < 2)
-      at('steam-sort', view.sortLabel)
-      at('steam-search', view.query ? 'Search: ' + view.query : 'Search…', !!view.query)
-      at('steam-next', '▶', false, view.pages < 2)
-      at('steam-play', view.playLabel, view.playLabel === 'Launch anyway', !view.canPlay)
-      at('steam-quit', view.quitLabel, false, !view.canQuit)
-      at('steam-keys', 'Game keys: ' + (view.gameKeys ? 'on' : 'off'), view.gameKeys, !view.gameKeys && !view.canGameKeys)
-      if (view.gameKeys) {
-        context.fillStyle = '#ffd287'
-        context.font = '17px sans-serif'
-        context.fillText(GAME_KEY_HELP, 32, 404, 704)
-      } else if (view.pages > 1) {
-        context.fillStyle = '#a6c5d8'
-        context.font = '17px sans-serif'
-        context.fillText('Page ' + (view.page + 1) + ' of ' + view.pages, 32, 404, 704)
+      bars.thinInstanceBufferUpdated('matrix')
+    }
+    const spotsNow = () => state.page === 'library' ? shelf.spots(canReturn(), wall?.state() ?? 'none') : spots
+    function choose(next: Spot | undefined, by: 'stick' | 'point') {
+      focus = next && { ...next, by }
+      canvas.dataset.xrTabletFocus = focus?.key ?? 'none'
+    }
+    /** The highlight, moved one step by the stick of the hand that holds the tablet. */
+    function walkFocus(way: Way | null) {
+      const all = spotsNow(), tiles = focus?.key.startsWith('tile-') ? all.filter(spot => spot.key.startsWith('tile-')) : []
+      // It begins on the page itself, under the tabs.
+      const next = !focus || !way ? all.find(spot => spot.key.startsWith('tile-') ? spot.y >= 66 : spot.y >= 150) ?? all[0] : nextSpot(tiles, focus, way) ?? nextSpot(all, focus, way)
+      if (!next) return
+      choose(next, 'stick')
+      if (next.key.startsWith('tile-')) shelf.reveal(next)
+    }
+    /** Where the highlight belongs on the page as it is drawn now. */
+    function keepFocus() {
+      if (!focus) { frame(undefined); return }
+      const all = spotsNow(), same = all.find(spot => spot.key === focus!.key) ?? nearestSpot(all, focus)
+      if (!same) { choose(undefined, 'stick'); frame(undefined); return }
+      if (same.key !== focus.key || same.x !== focus.x || same.y !== focus.y || same.width !== focus.width) choose(same, focus.by)
+      // A tile slides under the bar and off the foot of the page.
+      const top = same.key.startsWith('tile-') ? Math.max(66, same.y) : same.y, foot = Math.min(511, same.y + same.height)
+      frame(foot - top > 8 ? { x: same.x, y: top, width: same.width, height: foot - top } : undefined)
+    }
+    let fingertips: () => readonly { side: Side; at: Vector3 }[] = () => []
+    const tips: Record<Side, Tip | null> = { left: null, right: null }, tipAt = Vector3.Zero(), shellScale = Vector3.Zero()
+    function readTips(holds: Side | null) {
+      tips.left = tips.right = null
+      if (!holder || !root.isEnabled()) return
+      let turned = false
+      for (const { side, at } of fingertips()) {
+        if (side === holds) continue
+        if (!turned) { turned = true; root.computeWorldMatrix(true).invertToRef(tabletInverse); shellScale.copyFrom(root.absoluteScaling) }
+        Vector3.TransformCoordinatesToRef(at, tabletInverse, tipAt)
+        const tip = tips[side] = { x: (tipAt.x / 0.226 + 0.5) * 768, y: (0.5 - tipAt.y / 0.156) * 512, front: (screen.position.z - tipAt.z) * shellScale.x }
+        if (Math.abs(tip.front) < 0.3) canvas.dataset.xrTabletFinger = `${side} ${Math.round(tip.x)} ${Math.round(tip.y)} ${Math.round(tip.front * 1000)}`
       }
     }
-
-    function draw() {
-      canvas.dataset.xrTabletPage = state.page
-      // Before any page that covers the header, or the frame loop would ask for this again every frame.
-      drawnGallery = gallery?.inside() === true
-      const button = (label: string, x: number, y: number, width: number, height: number, active = false, disabled = false) => {
-        context.fillStyle = disabled ? '#293843' : active ? '#23796f' : '#28566a'
-        context.fillRect(x, y, width, height)
-        context.fillStyle = '#ffffff'
-        context.font = 'bold 31px sans-serif'
-        context.fillText(label, x + 20, y + height / 2 + 11, width - 40)
+    const aims: Record<Side, Point | undefined> = { left: undefined, right: undefined }
+    /** Every frame, tablet or none: whose each stick and button is now. */
+    function share() {
+      const holds = holdingHand()
+      readTips(holds)
+      for (const side of SIDES) {
+        const controller = handOf(side), own = padOf(controller?.inputSource), pad = own?.mapping === 'xr-standard' ? own : undefined
+        aims[side] = holds && side !== holds && controller ? Touch.near(tips[side]) ? tips[side]! : screenPoint(controller) : undefined
+        shares[side].step({ x: pad?.axes[2] ?? 0, y: pad?.axes[3] ?? 0, face: pad?.buttons[4]?.pressed === true, trigger: pad?.buttons[0]?.pressed === true }, side === holds ? 'holds' : aims[side] ? 'points' : 'away')
       }
-      if (state.page === 'library-player') {
-        const lib = library?.tabletSnapshot(), pin = lib?.pin
-        if (pin) {
-          lastLibraryState = JSON.stringify(lib)
-          context.fillStyle = '#102438'
-          context.fillRect(0, 0, 768, 512)
-          context.fillStyle = '#ffffff'
-          context.font = 'bold 38px sans-serif'
-          context.fillText(pin.title, 32, 61)
-          context.font = '32px sans-serif'
-          context.fillText('● '.repeat(pin.digits) + '○ '.repeat(Math.max(0, PIN_MIN - pin.digits)), 32, 113)
-          PIN_KEYS.forEach((key, i) => button(key === 'clear' ? '⌫' : key === 'submit' ? 'Confirm' : key, ...pinRect(i), false, pin.busy))
-          button('Cancel', 572, 401, 164, 75)
-          context.fillStyle = '#d3ecfe'
-          context.font = '24px sans-serif'
-          context.fillText(pin.message || 'PIN stays on this device.', 572, 201, 164)
-          shown()
-          return
-        }
+      if (!holds) for (const side of SIDES) {
+        steps[side].step({ x: 0, y: 0 }, 0)
+        // Put away from under a finger: what it had hold of is let go.
+        if (touches[side].step(null, false)) shelf.cancel()
       }
-      if (state.page === 'desktop-keys') { drawDesktopKeys(); return }
-      context.fillStyle = '#102438'
-      context.fillRect(0, 0, 768, 512)
-      if (state.page === 'guestbook') {
-        button('← Menu', 32, 18, 188, 54)
-        context.fillStyle = '#65e6cf'; context.font = 'bold 35px sans-serif'
-        context.fillText('GUESTBOOK', 240, 54, 490)
-        guestbook?.draw(context, button)
-        shown()
-        return
-      }
-      // The gallery's pages have the whole face to themselves, with one way out to the rest of the tablet.
-      if (state.page === 'gallery-tablet') {
-        lastReturn = canReturn()
-        const view = gallery?.controls.view()
-        lastGalleryState = gallery?.controls.signature() ?? ''
-        button('Menu ▸', GALLERY_EXIT.x, GALLERY_EXIT.y, GALLERY_EXIT.width, GALLERY_EXIT.height)
-        drawMic(93)
-        if (view) {
-          canvas.dataset.galleryTabletPage = view.page
-          canvas.dataset.galleryTabletScreen = gallery?.controls.screen ?? 'none'
-          drawGalleryTablet(context as unknown as CanvasRenderingContext2D, view)
-        }
-        shown()
-        return
-      }
-      // So does the library: pictures from edge to edge.
-      if (state.page === 'library') {
-        lastReturn = canReturn()
-        shelf.draw(context as unknown as CanvasRenderingContext2D, { returning: lastReturn, live: mic === 'live', screen: wall?.state() ?? 'none' }, performance.now())
-        drawnWall = wall?.state() ?? 'none'
-        const { surface } = shelf
-        canvas.dataset.tabletLibrary = JSON.stringify({ key: surface.source.key, total: surface.source.total, scroll: Math.round(surface.scroll.at) })
-        shown()
-        return
-      }
-      if (drawnGallery) button('Gallery ▸', GALLERY_HEADER.x, GALLERY_HEADER.y, GALLERY_HEADER.width, GALLERY_HEADER.height)
-      else {
-        context.fillStyle = '#65e6cf'
-        context.font = 'bold 40px sans-serif'
-        context.fillText('HOLODECK', 32, 58, 245)
-      }
-      lastReturn = canReturn()
-      if (lastReturn) button('← Back to Holodeck', ...TABLET_RETURN, true)
-      button('Desktop', DESKTOP_TABLET_ENTRY.x, DESKTOP_TABLET_ENTRY.y, DESKTOP_TABLET_ENTRY.width, DESKTOP_TABLET_ENTRY.height, state.page === 'desktop' || state.page === 'steam' || state.page === 'steam-search')
-      drawMic(79)
-      const tabButton = (label: string, x: number, active: boolean) => {
-        context.fillStyle = active ? '#23796f' : '#28566a'
-        context.fillRect(x, 85, TAB_WIDTH, 64)
-        context.fillStyle = '#ffffff'
-        context.font = 'bold 28px sans-serif'
-        const width = Math.min(TAB_WIDTH - 12, context.measureText(label).width)
-        context.fillText(label, x + (TAB_WIDTH - width) / 2, 127, TAB_WIDTH - 12)
-      }
-      TABLET_TABS.forEach(([tab, label], index) => tabButton(label, TAB_X(index), tab === 'library-player' ? state.page === tab || state.page === 'media-3d' || state.page === 'assets' || state.page === 'asset-transform' || state.page === 'vault' || state.page === 'vault-search' : state.page === tab || (tab === 'comfort' && state.page === 'fit') || (tab === 'looks' && (state.page === 'sky' || state.page === 'sky-pulse'))))
-      if (state.page === 'powers') {
-        const view = powers?.view()
-        drawnPowers = powersNow()
-        if (view) {
-          if (state.equipped) powerPictures.start(view.cards.map(card => card.id))
-          drawPowers(context as unknown as CanvasRenderingContext2D, view, powerPictures.get)
-        }
-      }
-      if (state.page === 'desktop') {
-        const controls = desktop?.snapshot()
-        lastDesktopState = desktopSignature()
-        const owner = !!controls?.available && controls.canHost && (controls.connected || !controls.sharing)
-        const live = !!controls?.control
-        context.fillStyle = '#a6c5d8'
-        context.font = '24px sans-serif'
-        context.fillText(controls?.status ?? 'Join a private room', 32, 186, 440)
-        button('Steam games ▸', STEAM_TABLET_ENTRY.x, STEAM_TABLET_ENTRY.y, STEAM_TABLET_ENTRY.width, STEAM_TABLET_ENTRY.height, false, !steam || !controls?.canHost)
-        const at = (action: DesktopTabletAction, label: string, active = false, disabled = false) => {
-          const rect = DESKTOP_TABLET_BUTTONS[action]
-          button(label, rect.x, rect.y, rect.width, rect.height, active, disabled)
-        }
-        at('desk-toggle', controls?.running || controls?.connected ? 'Stop desktop' : 'Start desktop', !!controls?.running, !owner)
-        at('desk-monitor', monitorLabel(controls?.monitor ?? 0, controls?.monitors ?? 0), false, !owner || !controls?.running || (controls?.monitors ?? 0) < 2)
-        at('desk-share', controls?.sharing ? 'Shown to the room' : 'Show to the room', !!controls?.sharing, !owner || !controls?.running)
-        at('desk-guests', 'Guests control: ' + (controls?.guestControl ? 'on' : 'off'), !!controls?.guestControl, !owner || !controls?.sharing)
-        at('desk-keys', 'Keyboard', false, !live)
-        at('desk-scroll-up', 'Scroll ▲', false, !live)
-        at('desk-scroll-down', 'Scroll ▼', false, !live)
-        at('desk-right-click', 'Right click', false, !live)
-        at('desk-escape', 'Esc', false, !live)
-        at('desk-enter', 'Enter', false, !live)
-      } else if (state.page === 'vault') {
-        drawVault(button)
-      } else if (state.page === 'vault-search') {
-        lastVaultState = vaultSignature()
-        const disabled = !vault?.snapshot().available
-        context.fillStyle = '#a6c5d8'
-        context.font = '23px sans-serif'
-        context.fillText(disabled ? 'Text entry unavailable' : vault?.searchDraft() || 'Type part of a pack name', 32, 185, 510)
-        button('← Vault', 560, 158, 176, 42)
-        MEDIA_SEARCH_ROWS.forEach((row, y) => Array.from(row).forEach((char, x) =>
-          button(char, 32 + 71 * x, 210 + 52 * y, 65, 46, false, disabled)))
-        button('Space', 32, 422, 168, 50, false, disabled)
-        button('Backspace', 208, 422, 168, 50, false, disabled)
-        button('Clear', 384, 422, 168, 50, false, disabled)
-        button('Search', 560, 422, 176, 50, false, disabled)
-      } else if (state.page === 'steam') {
-        drawSteam(button)
-      } else if (state.page === 'steam-search') {
-        lastSteamState = steamSignature()
-        const disabled = !steam?.snapshot().available
-        context.fillStyle = '#a6c5d8'
-        context.font = '23px sans-serif'
-        context.fillText(disabled ? 'Text entry unavailable' : steam?.searchDraft() || 'Type part of a game name', 32, 185, 510)
-        button('← Games', 560, 158, 176, 42)
-        MEDIA_SEARCH_ROWS.forEach((row, y) => Array.from(row).forEach((char, x) =>
-          button(char, 32 + 71 * x, 210 + 52 * y, 65, 46, false, disabled)))
-        button('Space', 32, 422, 168, 50, false, disabled)
-        button('Backspace', 208, 422, 168, 50, false, disabled)
-        button('Clear', 384, 422, 168, 50, false, disabled)
-        button('Show', 560, 422, 176, 50, false, disabled)
-      } else if (state.page === 'library-player') {
-        const lib = library?.tabletSnapshot()
-        const playing = lib?.transport
-        lastLibraryState = JSON.stringify(lib ?? null)
-        const film = media?.snapshot(), video = playing?.kind === 'video'
-        lastMediaState = menuMedia(film)
-        const press = (label: string, rect: { x: number; y: number; width: number; height: number }, active = false, disabled = false) => button(label, rect.x, rect.y, rect.width, rect.height, active, disabled)
-        if (lib?.matureAvailable) {
-          press(lib.matureEnabled ? 'Mature: on' : 'Mature: off', MENU.mature, lib.matureEnabled)
-          press(lib.pinLocked ? 'Remove PIN' : 'Set PIN', MENU.pin)
-        }
-        context.fillStyle = '#ffffff'
-        context.font = 'bold 30px sans-serif'
-        context.fillText(lib?.playing || 'Nothing playing: pick something in Library', 32, 249, 704)
-        if (playing?.duration) {
-          const { x, y, width, height } = TABLET_TIMELINE
-          const fill = Math.min(1, playing.position / playing.duration) * width
-          context.fillStyle = '#193949'; context.fillRect(x, y + height / 2 - 5, width, 10)
-          context.fillStyle = '#83e5dc'; context.fillRect(x, y + height / 2 - 5, fill, 10)
-          context.beginPath(); context.arc(x + fill, y + height / 2, 12, 0, Math.PI * 2); context.fill()
-          context.font = '22px sans-serif'
-          context.fillText(timeLabel(playing.position) + ' / ' + timeLabel(playing.duration), x, y + height + 6, width)
-        }
-        drawnVideo = video
-        // Nothing is drawn that would do nothing: the player's buttons come with something to play.
-        if (lib?.playing) {
-          press(video ? '−15 s' : playing?.book ? '−30 s' : playing?.comic ? '◂ Page' : 'Previous', MENU.previous, false, !playing?.previous)
-          press(playing?.running ? 'Pause' : 'Play', MENU.toggle, false, !playing?.toggle)
-          press(video ? '+15 s' : playing?.book ? '+30 s' : playing?.comic ? 'Page ▸' : 'Next', MENU.next, false, !playing?.next)
-          press(lib.room && !lib.roomHost ? 'Leave' : 'Stop', MENU.stop)
-        }
-        if (video) {
-          press('3D and 360° ▸', MENU.stereo)
-          press(film?.subtitleLabel || 'Subtitles', MENU.subtitles, false, !film?.subtitles)
-        } else if (film?.join || film?.enable) press(film.join ? 'Watch with the room' : 'Start the room’s film', MENU.join, true)
-        if (meshAuthorized) press('3D models ▸', { ...MENU.models, width: guestbook ? 344 : 704 })
-        if (guestbook) button('Guestbook ▸', ...GUESTBOOK_MENU)
-      } else if (state.page === 'fit') {
-        button('Hands', 32, 158, 170, 46, fitTarget === 'hands')
-        button('Tablet', 212, 158, 170, 46, fitTarget === 'tablet')
-        button('Reset', 392, 158, 164, 46)
-        button('← Back', 566, 158, 170, 46)
-        const names = { pitch: 'Tilt', yaw: 'Turn', roll: 'Twist' } as const
-        FIT_AXES.forEach((axis, row) => {
-          const y = FIT_ROW_Y(row)
-          context.fillStyle = '#ffffff'
-          context.font = 'bold 28px sans-serif'
-          context.fillText(names[axis] + ' ' + fit[fitTarget][axis] + '°', 32, y + 33, 170)
-          FIT_STEPS.forEach((step, index) => button((step > 0 ? '+' : '−') + Math.abs(step) + '°', FIT_STEP_X(index), y, FIT_STEP_WIDTH, 46))
-        })
-        button(fit.walk === 'off' ? 'Walk: off' : 'Walk: ' + fit.walk + ' stick', 32, 384, 194, 50, fit.walk !== 'off')
-        button('Speed: ' + fit.speed, 234, 384, 164, 50, false, fit.walk === 'off')
-        button('Size: ' + fit.handSize + '%', 406, 384, 144, 50)
-        button('Hands: ' + fit.handLook, 558, 384, 178, 50)
-        context.fillStyle = '#a6c5d8'
-        context.font = '22px sans-serif'
-        context.fillText((fitKept ? 'Saved on this headset as you go' : 'Could not save here; kept until you leave') +
-          (fit.walk === 'off' ? ' · both sticks teleport' : ' · ' + (fit.walk === 'left' ? 'right' : 'left') + ' stick teleports and turns'), 32, 468, 704)
-      } else if (state.page === 'comfort') {
-        button('Snap turn: ' + state.snapAngle + '°', 32, 180, 344, 76)
-        button('Fit and walking ▸', 392, 180, 344, 76)
-        button('Tablet: ' + state.tabletSize, 32, 270, 344, 50, state.tabletSize === 'large')
-        button('Haptics: ' + (state.haptics ? 'on' : 'off'), 392, 270, 344, 50, state.haptics)
-        button('Hand: ' + state.hand, 32, 330, 344, 50)
-        button('Grip: ' + state.gripPlacement, 392, 330, 344, 50)
-        drawnSorter = sorter?.available() === true
-        if (drawnSorter) button('Art Sorter ↗', 32, 400, artwork.available ? 344 : 704, 50)
-        if (artwork.available) button('Artwork collections', drawnSorter ? 392 : 32, 400, drawnSorter ? 344 : 704, 50)
-        button(drawnGallery ? 'Back to the hub' : 'Infinite Gallery ▸', 32, 458, 704, 46, drawnGallery)
-      } else if (state.page === 'asset-transform') {
-        context.fillStyle = '#a6c5d8'; context.font = '24px sans-serif'
-        context.fillText(state.selectedObject || 'Select a room asset', 32, 185, 704)
-        button('Rotate left', 32, 220, 344, 72, false, meshBusy || !hasSelectedMesh())
-        button('Rotate right', 392, 220, 344, 72, false, meshBusy || !hasSelectedMesh())
-        button('Smaller', 32, 315, 344, 72, false, meshBusy || !hasSelectedMesh())
-        button('Larger', 392, 315, 344, 72, false, meshBusy || !hasSelectedMesh())
-        button('← 3D models', 32, 435, 704, 42)
-      } else if (state.page === 'assets') {
-        const item = meshItems[meshIndex]
-        context.fillStyle = '#a6c5d8'; context.font = '24px sans-serif'
-        context.fillText(meshStatus, 32, 177, 704)
-        context.fillStyle = '#ffffff'; context.font = 'bold 30px sans-serif'
-        context.fillText(item ? (meshIndex + 1) + ' / ' + meshItems.length + ' · ' + item.title : 'No asset selected', 32, 208, 704)
-        button('Refresh assets', 32, 220, 344, 56, false, meshBusy)
-        button('Unreal vault ▸', VAULT_TABLET_ENTRY.x, VAULT_TABLET_ENTRY.y, VAULT_TABLET_ENTRY.width, VAULT_TABLET_ENTRY.height, false, !vault)
-        button('Previous', 32, 286, 344, 60, false, meshBusy || meshItems.length < 2)
-        button('Next', 392, 286, 344, 60, false, meshBusy || meshItems.length < 2)
-        button('Download & place', 32, 356, 704, 60, false, meshBusy || !item)
-        button('← Menu', 32, 435, 344, 42)
-        if (hasSelectedMesh()) button('Turn or resize ▸', 392, 435, 344, 42)
-      } else if (state.page === 'artwork') {
-        const art = artwork.snapshot
-        context.fillStyle = '#a6c5d8'
-        context.font = '24px sans-serif'
-        context.fillText(art.status, 32, 177, 704)
-        context.fillStyle = '#ffffff'
-        context.font = 'bold 32px sans-serif'
-        context.fillText(art.candidate ? art.position + ' / ' + art.count + ' · ' + art.candidate : 'No collection selected', 32, 208, 704)
-        button('Find collections', 32, 220, 704, 56, false, !art.available || art.busy)
-        button('Previous', 32, 286, 344, 60, false, art.busy || art.count < 2)
-        button('Next', 392, 286, 344, 60, false, art.busy || art.count < 2)
-        button('Select', 32, 356, 344, 60, art.selected, art.busy || !art.count)
-        button('Clear', 392, 356, 344, 60, false, art.busy || !art.count)
-        button('← Creator settings', 32, 435, 704, 42)
-      } else if (state.page === 'looks') {
-        context.fillStyle = '#a6c5d8'
-        context.font = '28px sans-serif'
-        context.fillText('Local visual style · no room changes', 32, 185, 704)
-        button(LOOKS.original.label, 32, 200, 344, 85, look === 'original')
-        button(LOOKS.vivid.label, 392, 200, 344, 85, look === 'vivid')
-        button(LOOKS.cinema.label, 32, 305, 344, 85, look === 'cinema')
-        button(LOOKS.monochrome.label, 392, 305, 344, 85, look === 'monochrome')
-        context.fillStyle = '#a6c5d8'
-        context.font = '25px sans-serif'
-        button('Equipment: ' + equipment.current.label, 32, 400, 344, 42)
-        button('Station: ' + stationLabel(station), 392, 400, 344, 42)
-        button('My avatar ▸', 32, 452, 344, 38, false, !wardrobe)
-        button('Sky and music ▸', 392, 452, 344, 38, false, !sky)
-      } else if (state.page === 'avatar-wardrobe') {
-        const view = wardrobe?.current()
-        context.fillStyle = '#d8eadc'
-        context.font = 'bold 27px sans-serif'
-        context.fillText(view?.subject && view.subject !== 'me' ? 'Dressing ' + view.name + ' · everyone sees her saved look'
-          : view?.mode === 'account' ? 'Your Kind Robots look' : view?.mode === 'browser' ? 'Your look · this browser only' : 'Connecting…', 32, 189, 704)
-        if (view?.appearance) drawAvatarWardrobe(context as unknown as CanvasRenderingContext2D, view.appearance, 74, 202, 180)
-        button('Next preset', 32, 393, 272, 52, false, !view?.ready)
-        ;(['skin', 'hair', 'outfit', 'gloves'] as const).forEach((channel, i) => {
-          const x = i % 2 === 0 ? 322 : 536, y = i < 2 ? 212 : 279
-          button(channel[0]!.toUpperCase() + channel.slice(1), x, y, 196, 55, false, !view?.ready)
-          if (view?.appearance) {
-            context.fillStyle = view.appearance[channel]
-            context.fillRect(x + 153, y + 18, 25, 20)
+    }
+    function work(now: number, seconds: number) {
+      const holds = holdingHand()
+      let pointed: Spot | undefined
+      for (const side of SIDES) {
+        const mine = shares[side].tablet, pad = handOf(side)?.inputSource.gamepad, felt = () => void pulseToolkitFeedback(state.haptics, pad)
+        const way = steps[side].step(mine, now)
+        if (side === holds) {
+          if (way) walkFocus(way)
+          if (mine.face || mine.trigger) {
+            if (!focus) walkFocus(null)
+            else {
+              // The other hand may have scrolled the tile away since: it is shown before it is opened.
+              if (focus.key.startsWith('tile-')) { shelf.reveal(focus); keepFocus() }
+              pressAt(focus.x + focus.width / 2, focus.y + focus.height / 2, felt); keepFocus()
+            }
           }
-        })
-        context.fillStyle = '#a6c5d8'
-        context.font = '20px sans-serif'
-        context.fillText(view?.status || '', 322, 333, 410)
-        button('Reload', 322, 348, 196, 48, false, !view || view.busy)
-        button('Undo edits', 536, 348, 196, 48, false, !view?.canCancel)
-        button(view?.subject && view.subject !== 'me' ? 'Save her look' : view?.mode === 'account' ? 'Save to account' : 'Save in this browser', 322, 409, 410, 48, false, !view?.canSave)
-        if (view?.subject) {
-          button('Clothes ▸', 322, 465, 196, 38, false, !view.ready)
-          button('Head & face ▸', 536, 465, 196, 38, false, !view.ready)
+          continue
         }
-        // Only the owner, signed in, can switch to dressing Serendipity or Sabrina.
-        if ((wardrobe?.subjects().length ?? 1) > 1) button('Who: ' + (view?.subject === 'me' ? 'You' : view?.name.split(' ')[0]) + ' ▸', 32, 455, 272, 38, false, !!view?.busy)
-      } else if (state.page === 'avatar-head') {
-        const view = wardrobe?.current(), head = view?.appearance?.head ?? DEFAULT_HEAD_FEATURES
-        context.fillStyle = '#d8eadc'; context.font = 'bold 27px sans-serif'
-        context.fillText('Head & face · ' + (view?.name ?? ''), 32, 189, 704)
-        if (view?.appearance) {
-          context.save(); context.beginPath(); context.rect(32, 202, 254, 227); context.clip()
-          context.translate(32, 195)
-          drawAvatarGeometry(context as unknown as CanvasRenderingContext2D, view.subject === 'me' ? 'player' : view.subject, view.appearance, .12, 254, true)
-          context.restore()
-        }
-        ;(Object.keys(HEAD_FEATURES) as HeadSlot[]).forEach((slot, i) => {
-          button(HEAD_LABELS[slot] + ': ' + head[slot], i % 2 === 0 ? 322 : 536, 212 + Math.floor(i / 2)*55, 196, 48, false, !view?.ready)
-        })
-        button('← Wardrobe', 32, 455, 224, 48)
-        button('Undo', 272, 455, 224, 48, false, !view?.canCancel)
-        button('Save look', 512, 455, 224, 48, false, !view?.canSave)
-      } else if (state.page === 'avatar-pieces') {
-        const view = wardrobe?.current(), pieces = view?.appearance?.pieces ?? DEFAULT_STARTER_PIECES
-        const ready = !!view?.ready
-        context.fillStyle = '#d8eadc'; context.font = 'bold 27px sans-serif'
-        context.fillText('Costume pieces · ' + (view?.name ?? ''), 32, 189, 704)
-        ;(['top', 'bottom', 'footwear', 'headwear'] as StarterSlot[]).forEach((slot, i) => {
-          const x = i % 2 === 0 ? 32 : 392, y = i < 2 ? 212 : 294
-          button(slot + ': ' + pieces[slot], x, y, 344, 66, false, !ready)
-        })
-        context.fillStyle = '#a6c5d8'; context.font = '20px sans-serif'
-        context.fillText(view?.status || '', 32, 398, 704)
-        button('← Wardrobe', 32, 435, 224, 48)
-        button('Undo', 272, 435, 224, 48, false, !view?.canCancel)
-        button('Save look', 512, 435, 224, 48, false, !view?.canSave)
-      } else if (state.page === 'sky') {
-        const controls = sky?.snapshot()
-        lastSkyState = JSON.stringify(controls ?? null)
-        const on = controls?.enabled === true
-        button('◀', 32, 170, 110, 60, false, !on)
-        button('▶', 626, 170, 110, 60, false, !on)
-        context.fillStyle = '#ffffff'
-        context.font = 'bold 32px sans-serif'
-        context.fillText(controls?.label ?? 'Sky unavailable', 162, 211, 444)
-        button(controls?.inRoom ? 'Follow the room sky' : 'Follow the hub sky', 32, 244, 344, 60, controls?.following, !on)
-        button(on ? 'Effects: on · turn off' : 'Effects: off · turn on', 392, 244, 344, 60, on, !controls)
-        button('Reduced effects: ' + (controls?.reduced ?? 'auto'), 32, 318, 344, 60, controls?.reduced === 'on', !on)
-        button('Pulse with sound ▸', 392, 318, 344, 60, controls?.reacting, !on)
-        context.fillStyle = '#a6c5d8'
-        context.font = '24px sans-serif'
-        context.fillText(controls?.status ?? '', 32, 424, 704)
-        button('← Looks', 32, 452, 224, 48)
-        button("Make this the room's sky", 272, 452, 464, 48, false, !controls?.canSave)
-      } else if (state.page === 'sky-pulse') {
-        const controls = sky?.snapshot()
-        lastSkyState = JSON.stringify(controls ?? null)
-        const on = controls?.enabled === true
-        const mode = controls?.pulse === 'room' ? 'room setting (' + (controls.reacting ? 'on' : 'off') + ')' : controls?.pulse ?? 'off'
-        button('Pulse with sound: ' + mode, 32, 170, 704, 60, controls?.reacting, !on)
-        button('Weaker', 32, 244, 224, 60, false, !controls?.reacting)
-        button('Stronger', 512, 244, 224, 60, false, !controls?.reacting)
-        button('Music: ' + (controls?.followMusic ? 'follows' : 'ignored'), 32, 318, 344, 60, controls?.followMusic, !on)
-        button('Films: ' + (controls?.followVideo ? 'follows' : 'ignored'), 392, 318, 344, 60, controls?.followVideo, !on)
-        button('Earlier', 32, 392, 224, 48, false, !controls?.reacting)
-        button('Later', 512, 392, 224, 48, false, !controls?.reacting)
-        context.fillStyle = '#ffffff'
-        context.font = 'bold 28px sans-serif'
-        context.fillText('Strength: ' + (controls?.strength ?? ''), 272, 284, 224)
-        context.fillText('Beat ' + (controls && controls.offsetMs > 0 ? '+' : '') + (controls?.offsetMs ?? 0) + ' ms', 272, 426, 224)
-        context.fillStyle = '#a6c5d8'
-        context.font = '22px sans-serif'
-        context.fillText(controls?.listening ?? '', 272, 482, 464)
-        button('← Sky', 32, 452, 224, 48)
-      } else if (state.page === 'media-3d') {
-        // 3D and 180°/360° formats (t-030): the file's own info is used
-        // unless the viewer picks; the pick is kept per film on this headset.
-        const controls = media?.snapshot()
-        lastMediaState = JSON.stringify(controls ?? null)
-        context.fillStyle = '#a6c5d8'
-        context.font = '22px sans-serif'
-        context.fillText(controls?.stereoStatus ?? 'Play a video to choose its 3D format', 32, 185, 704)
-        button('◀', 32, 200, 164, 65, false, !controls?.['stereo-prev'])
-        button(controls?.stereoLabel ?? '2D (off)', 212, 200, 524, 65, !!controls && controls.stereoLabel !== '2D (off)', !controls?.['stereo-next'])
-        button(controls?.stereoSwapped ? 'Eyes: swapped' : 'Eyes: normal', 32, 280, 344, 65, controls?.stereoSwapped, !controls?.['stereo-swap'])
-        button('Recenter view', 392, 280, 344, 65, false, !controls?.['stereo-recenter'])
-        button('Use the file’s own 3D info', 32, 360, 704, 65, false, !controls?.['stereo-auto'])
-        button('← Menu', 32, 435, 704, 42)
+        const scrolls = state.page === 'library' && Math.abs(mine.y) > Math.abs(mine.x)
+        if (scrolls) shelf.stick(mine.y, seconds)
+        else if (way && (way === 'left' || way === 'right' ? flipTab(way === 'right' ? 1 : -1) : turnList(way === 'down' ? 1 : -1))) { choose(undefined, 'stick'); felt() }
+        const at = aims[side]
+        if (at && mine.face) pressAt(at.x, at.y, felt)
+        touch(side, now, felt, pad?.buttons[1]?.pressed === true)
+        // The library lights its tiles itself, as it always has.
+        if (at && state.page !== 'library') pointed = spotAt(spots, at) ?? pointed
       }
-      // On the first page only: the fuller pages have buttons down to the edge.
-      if (state.page === 'library-player') {
-        context.fillStyle = '#a6c5d8'
-        context.font = '25px sans-serif'
-        context.fillText('B or Y: open or close · Grip it with the other hand: pass', 32, 505, 704)
+      if (pointed ? pointed.key !== lastPointed : lastPointed !== '') {
+        lastPointed = pointed?.key ?? ''
+        if (pointed || focus?.by === 'point') choose(pointed, 'point')
       }
-      shown()
+      keepFocus()
     }
-
+    let lastPointed = ''
+    /** A finger on the screen, as on a phone. */
+    function touch(side: Side, now: number, felt: () => void, closed: boolean) {
+      const event = touches[side].step(tips[side], closed)
+      if (!event || pulling) return
+      if (event.kind === 'down') { felt(); if (state.page === 'library') shelf.press(event.at.x, event.at.y, now); return }
+      if (event.kind === 'move') { if (state.page === 'library') shelf.move(event.at.x, event.at.y, now); return }
+      if (shelf.surface.held) {
+        if (event.kind === 'up' && state.page === 'library') shelf.release(event.at.x, event.at.y, now, canReturn()); else shelf.cancel()
+        draw()
+      } else if (event.kind === 'up' && !touches[side].slid) pressAt(event.at.x, event.at.y, () => {})
+    }
+    /** Whether this hand is close enough to take the tablet by closing on it. */
+    function within(controller: WebXRInputSource) {
+      if (!controller.grip || !holder || !root.isEnabled()) return false
+      controller.grip.computeWorldMatrix(true)
+      root.computeWorldMatrix(true).invertToRef(tabletInverse)
+      Vector3.TransformCoordinatesToRef(controller.grip.getAbsolutePosition(), tabletInverse, gripPoint)
+      // Near the face/edge of the physical shell, not a ray across the room.
+      // Local coordinates keep this aligned with the large comfort preset.
+      return Math.abs(gripPoint.x) <= 0.19 && Math.abs(gripPoint.y) <= 0.16 && Math.abs(gripPoint.z) <= 0.09
+    }
     function hide() {
       root.setEnabled(false)
       root.parent = null
@@ -844,6 +1266,8 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       heldHand = undefined
       closeArtwork()
       hide()
+      focus = undefined; lastPointed = ''; frame(undefined)
+      delete canvas.dataset.xrTabletFocus; delete canvas.dataset.xrTabletFinger
     }
 
     updateXR = () => {
@@ -862,6 +1286,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
 
     const manager = xr.baseExperience.sessionManager
     const frameObserver = manager.onXRFrameObservable.add(frame => {
+      share()
       if (xr.baseExperience.state !== WebXRState.IN_XR || !state.equipped) {
         hide()
         return
@@ -923,33 +1348,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       canvas.dataset.xrTabletHolder = controller.inputSource.handedness
       canvas.dataset.xrTool = state.equipped
       if (state.equipped !== 'tablet') return
-      if (state.page === 'powers' && performance.now() - powersCheck > 250) {
-        powersCheck = performance.now()
-        if (drawnPowers !== powersNow()) draw()
-      }
-      if (state.page === 'comfort' && drawnSorter !== (sorter?.available() === true)) draw()
-      if (drawnGallery !== (gallery?.inside() === true) && state.page !== 'desktop-keys') draw()
-      if (state.page === 'gallery-tablet' && performance.now() - galleryCheck > 250) {
-        galleryCheck = performance.now()
-        if (lastGalleryState !== (gallery?.controls.signature() ?? '')) draw()
-      }
-      if ((state.page === 'sky' || state.page === 'sky-pulse') && lastSkyState !== JSON.stringify(sky?.snapshot() ?? null)) draw()
-      if ((state.page === 'vault' || state.page === 'vault-search') && performance.now() - vaultCheck > 250) {
-        vaultCheck = performance.now()
-        if (lastVaultState !== vaultSignature()) draw()
-      }
-      if ((state.page === 'steam' || state.page === 'steam-search') && performance.now() - steamCheck > 250) {
-        steamCheck = performance.now()
-        if (lastSteamState !== steamSignature()) draw()
-      }
-      if ((state.page === 'desktop' || state.page === 'desktop-keys') && performance.now() - desktopCheck > 250) {
-        desktopCheck = performance.now()
-        if (lastDesktopState !== desktopSignature()) draw()
-      }
-      if (lastReturn !== canReturn() && state.page !== 'desktop-keys' &&
-          (state.page !== 'library-player' || !library?.tabletSnapshot().pin)) draw()
-      if (state.page === 'library') {
-        const now = performance.now()
+      watch(now => {
         if (pulling) {
           const at = screenPoint(pulling)
           if (at) shelf.move(at.x, at.y, now)
@@ -958,14 +1357,9 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
           for (const input of xr.input.controllers) if (!at && input.inputSource.targetRayMode === 'tracked-pointer') at = screenPoint(input)
           shelf.point(at?.x, at?.y)
         }
-        if (shelf.update(now) || drawnWall !== (wall?.state() ?? 'none')) draw()
-      } else if (pulling) { pulling = undefined; shelf.cancel() }
-      // Playback: compare a few times a second, not every frame.
-      if (state.page === 'library-player' && performance.now() - libraryCheck > 250) {
-        libraryCheck = performance.now()
-        if (lastLibraryState !== JSON.stringify(library?.tabletSnapshot() ?? null)) draw()
-      }
-      if (state.page === 'media-3d' ? lastMediaState !== JSON.stringify(media?.snapshot() ?? null) : state.page === 'library-player' && lastMediaState !== menuMedia(media?.snapshot())) draw()
+      })
+      if (pulling && state.page !== 'library') { pulling = undefined; shelf.cancel() }
+      work(performance.now(), scene.getEngine().getDeltaTime() / 1000)
     })
     const removed = xr.input.onControllerRemovedObservable.add(controller => {
       if (controller === pulling) { pulling = undefined; shelf.cancel() }
@@ -988,13 +1382,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         try {
           if (!event.frame.getPose(source.gripSpace, manager.referenceSpace)) return
         } catch { return }
-        closing.grip.computeWorldMatrix(true)
-        root.computeWorldMatrix(true).invertToRef(tabletInverse)
-        Vector3.TransformCoordinatesToRef(closing.grip.getAbsolutePosition(), tabletInverse, gripPoint)
-        // Near the face/edge of the physical shell, not a ray across the room.
-        // Local coordinates keep this aligned with the large comfort preset.
-        if (Math.abs(gripPoint.x) > 0.19 || Math.abs(gripPoint.y) > 0.16 ||
-            Math.abs(gripPoint.z) > 0.09) { takesHold(closing); return }
+        if (!within(closing)) { takesHold(closing); return }
         heldHand = hand
         facingChecked = false
         holder = closing
@@ -1028,15 +1416,18 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       manager.onXRSessionInit.remove(sessionObserver)
       xr.input.onControllerRemovedObservable.remove(removed)
       xr.baseExperience.onStateChangedObservable.remove(stateObserver)
-      updateXR = () => {}
+      updateXR = draw
       stow()
       delete canvas.dataset.xrGripOffset
       delete canvas.dataset.xrMic
       powerPictures.dispose()
+      placePictures.dispose()
       root.dispose()
-      texture.dispose()
+      texture = undefined; immersed = () => false
+      picture.dispose()
       display.dispose()
       body.dispose()
+      glow.dispose()
     })
 
     // Consume tablet hits before room-object placement. The holding
@@ -1084,10 +1475,16 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       putAway() { if (!state.equipped) return false; this.press(heldHand ?? state.hand); return true },
       /** Whether this controller is the hand holding the tablet right now. */
       holding(controller: WebXRInputSource) { return !!holder && root.isEnabled() && controller === holder },
-      /** The library page under this controller, for its thumbstick to scroll. */
-      libraryUnder(controller: WebXRInputSource) {
-        return state.page === 'library' && state.equipped === 'tablet' && shelf.surface.scroll.limit > 0 && (pulling === controller || screenPoint(controller)) ? shelf : undefined
-      },
+      /** The hand that has the tablet, or null while it is away. */
+      hand: holdingHand,
+      /** What this hand's stick, A or X and trigger are doing for the room: at rest while they are the tablet's. */
+      yours(side: Side) { return shares[side].yours },
+      /** Whether this hand's stick is the tablet's now, and until it comes to rest. */
+      hasStick(side: Side) { return shares[side].hasStick },
+      /** Whether this hand is at the tablet, where closing it takes the tablet across. */
+      within,
+      /** Where the first fingertips are, a glove's or a bare hand's, each frame. */
+      connectFingers(read: typeof fingertips) { fingertips = read },
       /** Whether this ray points at the tablet, so that a trigger is a press on it. */
       owns(ray: Ray) { return !!holder && root.isEnabled() && !!scene.pickWithRay(ray, mesh => mesh === screen)?.hit },
       select(controller: WebXRInputSource, ray: Ray) {
@@ -1099,184 +1496,82 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
           draw()
           return true
         }
-        if (!holder || !root.isEnabled() || controller === holder) return false
-        const hit = scene.pickWithRay(ray, mesh => mesh === screen)
-        if (!hit?.hit) return false
+        if (!holder || !root.isEnabled()) return false
+        // The trigger of the hand that has it presses what is highlighted, as it goes down (work, above).
+        if (controller === holder) return true
+        const hit = scene.pickWithRay(ray, mesh => mesh === screen), side = controller.inputSource.handedness
+        if (!hit?.hit) {
+          // A finger right at the glass has the trigger too, though the hand points past the edge.
+          const tip = side === 'left' || side === 'right' ? tips[side] : null
+          if (!tip || !Touch.near(tip)) return false
+          pressAt(tip.x, tip.y, () => void pulseToolkitFeedback(state.haptics, controller.inputSource.gamepad))
+          return true
+        }
         const uv = hit.getTextureCoordinates()
         const x = uv ? uv.x * 768 : -1
         const y = uv ? (1 - uv.y) * 512 : -1
-        if (state.page === 'guestbook') {
-          if (x >= 32 && x < 220 && y >= 18 && y < 72) { guestbook?.close(); state.page = 'library-player' }
-          else guestbook?.press(x, y)
-          sync()
-          return true
-        }
-        if (state.page === 'desktop-keys') {
-          // The keyboard covers the whole tablet face, header included.
-          const key = desktopKeyAt(softLayer, x, y)
-          if (key?.kind === 'back') { state.page = 'desktop'; armed = new Set() }
-          else if (key?.kind === 'layer') softLayer = softLayer === 'letters' ? 'symbols' : 'letters'
-          else if (key && desktop?.snapshot().control) {
-            const result = softKeyCommands(key, armed, desktop.pointer())
-            armed = result.armed
-            for (const command of result.commands) desktop.send(command)
-            void pulseToolkitFeedback(state.haptics, controller.inputSource.gamepad)
-          }
-          sync()
-          return true
-        }
-        if (state.page === 'gallery-tablet') {
-          const { x: left, y: top, width, height } = GALLERY_EXIT
-          if (x >= left && x < left + width && y >= top && y < top + height) state.page = 'library-player'
-          else if (gallery?.controls.press(x, y)) void pulseToolkitFeedback(state.haptics, controller.inputSource.gamepad)
-          sync()
-          return true
-        }
-        if (state.page === 'library') {
-          const now = performance.now()
-          shelf.press(x, y, now)
-          const pressed = shelf.release(x, y, now, canReturn())
-          if (pressed === 'return') { returnToHolodeck(); state.page = 'library-player' }
-          else if (pressed === 'menu') state.page = 'library-player'
-          else if (pressed === 'screen') wall?.toggle()
-          if (pressed) void pulseToolkitFeedback(state.haptics, controller.inputSource.gamepad)
-          sync()
-          return true
-        }
-        if (gallery?.inside() && x >= GALLERY_HEADER.x && x < GALLERY_HEADER.x + GALLERY_HEADER.width && y >= GALLERY_HEADER.y && y < GALLERY_HEADER.y + GALLERY_HEADER.height &&
-            !(state.page === 'library-player' && library?.tabletSnapshot().pin)) {
-          gallery.controls.open('home')
-          state.page = 'gallery-tablet'
-          sync()
-          return true
-        }
-        if (state.page === 'library-player' && library?.tabletSnapshot().pin) {
-          let key: MaturePinKey | undefined = x >= 572 && x < 736 && y >= 401 && y < 476 ? 'cancel' : undefined
-          PIN_KEYS.forEach((value, i) => {
-            const [left, top, width, height] = pinRect(i)
-            if (x >= left && x < left + width && y >= top && y < top + height) key = value
-          })
-          if (key) library.tabletActivate(`lib-pin-key-${key}`)
-          sync()
-          return true
-        }
-        if (isTabletReturn(x, y) && canReturn()) {
-          returnToHolodeck()
-          state.page = 'library-player'
-          sync()
-          return true
-        }
-        if (state.page === 'library-player') {
-          const [left, top, width, height] = GUESTBOOK_MENU
-          if (guestbook && x >= left && x < left + width && y >= top && y < top + height) {
-            state.page = 'guestbook'; guestbook.open(inCity()); sync(); return true
-          }
-          const fraction = scrubFraction(x, y, TABLET_TIMELINE)
-          if (fraction !== undefined) { library?.seekFraction(fraction); sync(); return true }
-        }
-        if (state.page === 'powers' && powers) {
-          const pressed = powerAt(powers.view(), x, y)
-          if (pressed) {
-            if (pressed === 'go') powers.go(); else powers.choose(pressed)
-            sync()
-            void pulseToolkitFeedback(state.haptics, controller.inputSource.gamepad)
-            return true
-          }
-        }
-        const action = uv ? tabletActionAt(state.page, uv.x * 768, (1 - uv.y) * 512, drawnVideo, drawnSorter, artwork.available, meshAuthorized, hasSelectedMesh()) : null
-        if (action === 'asset-transform') {
-          if (meshAuthorized && hasSelectedMesh()) state.page = action
-        } else if (isMeshTransformAction(action)) void transformSelectedMesh(action)
-        else if (action === 'assets') {
-          if (meshAuthorized) { state.page = 'assets'; void refreshMeshes() }
-        } else if (action === 'asset-refresh') void refreshMeshes()
-        else if (action === 'asset-prev' || action === 'asset-next') {
-          if (!meshBusy && meshItems.length) meshIndex = (meshIndex + meshItems.length + (action === 'asset-prev' ? -1 : 1)) % meshItems.length
-        } else if (action === 'asset-place') void placeMesh()
-        else if (action === 'artwork') {
-          if (artwork.available) state.page = 'artwork'
-        } else if (action === 'art-refresh') {
-          void artwork.refresh()
-        } else if (action === 'art-previous') artwork.browse(-1)
-        else if (action === 'art-next') artwork.browse(1)
-        else if (action === 'art-select') artwork.select()
-        else if (action === 'art-clear') artwork.deselect()
-        else if (isMediaSearchAction(action)) {
-          if (state.page === 'vault-search' && vault?.snapshot().available) {
-            vault.editSearch(action.slice(7) as MediaSearchKey)
-            if (action === 'search-submit') state.page = 'vault'
-          } else if (state.page === 'steam-search' && steam?.snapshot().available) {
-            steam.editSearch(action.slice(7) as MediaSearchKey)
-            if (action === 'search-submit') state.page = 'steam'
-          }
-        } else if (action === 'avatar-wardrobe') {
-          if (wardrobe) { state.page = action; wardrobe.open() }
-        } else if (action === 'avatar-pieces' || action === 'avatar-head') {
-          if (wardrobe) state.page = action
-        } else if (isAvatarAction(action)) {
-          wardrobe?.activate(action)
-        } else if (action === 'vault') {
-          if (vault && meshAuthorized) { state.page = 'vault'; vault.open() }
-        } else if (isVaultTabletAction(action)) {
-          if (action === 'vault-search') { if (vault?.snapshot().available) state.page = 'vault-search' }
-          else vault?.activate(action)
-        } else if (action === 'steam') {
-          if (steam && desktop?.snapshot().canHost) { state.page = 'steam'; steam.open() }
-        } else if (isSteamTabletAction(action)) {
-          if (action === 'steam-search') { if (steam?.snapshot().available) state.page = 'steam-search' }
-          else steam?.activate(action)
-        } else if (isDesktopTabletAction(action)) {
-          const controls = desktop?.snapshot()
-          if (action === 'desk-toggle' || action === 'desk-monitor' || action === 'desk-share' || action === 'desk-guests') desktop?.activate(action)
-          else if (controls?.control && desktop) {
-            if (action === 'desk-keys') state.page = 'desktop-keys'
-            else {
-              const key = action === 'desk-scroll-up' ? { kind: 'wheel', dy: 1 } as const : action === 'desk-scroll-down' ? { kind: 'wheel', dy: -1 } as const
-                : action === 'desk-right-click' ? { kind: 'right-click' } as const : { kind: 'key', code: action === 'desk-escape' ? 'Escape' : 'Enter' } as const
-              for (const command of softKeyCommands(key, new Set(), desktop.pointer()).commands) desktop.send(command)
-            }
-          }
-        } else if (isLibraryTabletAction(action)) {
-          library?.tabletActivate(action)
-        } else if (action === 'powers' || action === 'guestbook' || action === 'desktop' || action === 'desktop-keys' || action === 'comfort' || action === 'library' || action === 'library-player' || action === 'looks' || action === 'fit' || action === 'sky' || action === 'sky-pulse' || action === 'media-3d') state.page = action
-        else if (isLookId(action)) look = action
-        else if (action === 'equipment-style') equipment.cycle()
-        else if (action === 'station-style') chooseStation(nextStationStyle(station))
-        else if (isSkyTabletAction(action)) sky?.activate(action)
-        else if (isFitTabletAction(action)) {
-          const turn = fitTurn(action)
-          if (turn) changeFit(turnFit(fit, fitTarget, turn.axis, turn.degrees))
-          else if (action === 'fit-hands' || action === 'fit-tablet') fitTarget = action === 'fit-hands' ? 'hands' : 'tablet'
-          else if (action === 'fit-reset') changeFit(resetFit(fit, fitTarget))
-          else if (action === 'walk-stick') changeFit({ ...fit, walk: nextWalkStick(fit.walk) })
-          else if (action === 'hand-size') changeFit({ ...fit, handSize: nextHandSize(fit.handSize) })
-          else if (action === 'hand-look') changeFit({ ...fit, handLook: nextHandLook(fit.handLook) })
-          else if (fit.walk !== 'off') changeFit({ ...fit, speed: nextWalkSpeed(fit.speed) })
-          // A turned tablet re-reports whether it still faces the viewer.
-          facingChecked = false
-        }
-        else if (action === 'snap') state.cycleSnap()
-        else if (action === 'tablet-size') state.cycleTabletSize()
-        else if (action === 'haptics') state.toggleHaptics()
-        else if (action === 'grip-placement') state.cycleGripPlacement()
-        else if (action === 'tablet-hand') state.setHand(state.hand === 'left' ? 'right' : 'left')
-        else if (action === 'art-sorter') { if (sorter?.available()) sorter.launch() }
-        else if (action === 'gallery') gallery?.go()
-        else if (action === 'join') media?.activate(media.snapshot().join ? 'join' : 'enable')
-        else if (action) media?.activate(action)
-        sync()
-        if (action === 'snap' || action === 'tablet-size' || action === 'haptics' || action === 'tablet-hand' || action === 'grip-placement' || isFitTabletAction(action)) {
-          void pulseToolkitFeedback(state.haptics, controller.inputSource.gamepad)
-        }
-        // Even a blank part of the tablet consumes the click; never place
-        // an object through a private panel into the shared scene.
+        pressAt(x, y, () => void pulseToolkitFeedback(state.haptics, controller.inputSource.gamepad))
         return true
       },
     }
   }
 
+  // ----- the tablet standing on the page, beside the picture -----
+  let pagePull: number | undefined, pressed: { id: number; x: number; y: number } | undefined, watching = 0
+  const facePoint = (event: MouseEvent) => {
+    const box = face.getBoundingClientRect()
+    return { x: (event.clientX - box.left) / box.width * 768, y: (event.clientY - box.top) / box.height * 512 }
+  }
+  const watchPage = () => {
+    watching = 0
+    if (!onPage) return
+    if (!immersed()) watch(() => {})
+    // The library is pulled with a finger; everywhere else a finger may scroll the page.
+    const touch = state.page === 'library' ? 'none' : 'pan-y'
+    if (face.style.touchAction !== touch) face.style.touchAction = touch
+    watching = requestAnimationFrame(watchPage)
+  }
+  face.addEventListener('pointerdown', event => {
+    if (event.button || !event.isPrimary) return
+    const at = facePoint(event)
+    pressed = { id: event.pointerId, ...at }
+    if (state.page !== 'library') return
+    shelf.press(at.x, at.y, performance.now())
+    if (shelf.surface.held) { pagePull = event.pointerId; face.setPointerCapture(event.pointerId) }
+  })
+  face.addEventListener('pointermove', event => {
+    if (state.page !== 'library') return
+    const at = facePoint(event)
+    if (pagePull === event.pointerId) shelf.move(at.x, at.y, performance.now())
+    else if (event.pointerType === 'mouse') shelf.point(at.x, at.y)
+  })
+  face.addEventListener('pointerup', event => {
+    const from = pressed, at = facePoint(event)
+    pressed = undefined
+    if (pagePull === event.pointerId) {
+      pagePull = undefined
+      shelf.release(at.x, at.y, performance.now(), canReturn())
+      draw()
+    } else if (from?.id === event.pointerId && Math.hypot(at.x - from.x, at.y - from.y) < 40) pressAt(from.x, from.y, () => {})
+  })
+  const letGo = () => { pressed = undefined; if (pagePull !== undefined) { pagePull = undefined; shelf.cancel() } }
+  face.addEventListener('pointercancel', letGo)
+  face.addEventListener('pointerleave', () => { if (pagePull === undefined) shelf.point() })
+  face.addEventListener('wheel', event => {
+    if (state.page !== 'library') return
+    event.preventDefault()
+    shelf.wheel(event.deltaY * (event.deltaMode === 1 ? 32 : 1))
+  }, { passive: false })
+
   return {
     attach,
+    /** Whether the page has the tablet out, beside the picture. */
+    showOnPage(shown: boolean) {
+      onPage = shown
+      if (!shown) letGo()
+      sync()
+      if (shown && !watching) watching = requestAnimationFrame(watchPage)
+    },
     connectEquipmentGloves(apply: (palette: EquipmentPalette) => void) { updateGloves = apply; sync() },
     /** Told when a free hand closes, to take hold of something in the room. */
     connectHold(takes: (controller: WebXRInputSource) => void) { takesHold = takes },
@@ -1289,7 +1584,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     connectReturn(available: () => boolean, exit: () => void) { canReturn = available; returnToHolodeck = exit; sync() },
     connectGuestbook(controls: GuestbookTablet, city: () => boolean) {
       guestbook = controls; inCity = city
-      controls.connect(() => { if (state.page === 'guestbook' && state.equipped === 'tablet') updateXR() })
+      controls.connect(() => { if (state.page === 'guestbook' && inUse()) updateXR() })
     },
     connectMedia(controls: MediaTabletControls) { media = controls; sync() },
     connectMeshes(controls: NonNullable<typeof meshControls>) { meshControls = controls; if (meshRoom) void refreshMeshes() },
@@ -1300,7 +1595,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       value.listen(() => {
         const next = value.wornGloves()
         if (next !== worn) { worn = next; sync() }
-        else if ((state.page === 'avatar-wardrobe' || state.page === 'avatar-pieces' || state.page === 'avatar-head') && state.equipped === 'tablet') updateXR()
+        else if ((state.page === 'avatar-wardrobe' || state.page === 'avatar-pieces' || state.page === 'avatar-head') && inUse()) updateXR()
       })
     },
     connectLibrary(controls: LibraryTabletControls) { library = controls; shelf.connect(controls); sync() },
@@ -1308,33 +1603,34 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     connectSky(controls: SkyTabletControls) { sky = controls; sync() },
     showLibrary() { state.page = 'library'; sync() },
     connectDesktop(controls: DesktopTabletControls) { desktop = controls; sync() },
-    refreshDesktop() { if ((state.page === 'desktop' || state.page === 'desktop-keys') && state.equipped === 'tablet') updateXR() },
+    refreshDesktop() { if ((state.page === 'desktop' || state.page === 'desktop-keys') && inUse()) updateXR() },
     connectSteam(controls: SteamTabletControls) { steam = controls; sync() },
     connectVault(controls: VaultTabletControls) { vault = controls; sync() },
     /** Whether the Steam shelf is open on the tablet now. */
-    steamOpen() { return state.equipped === 'tablet' && (state.page === 'steam' || state.page === 'steam-search') },
+    steamOpen() { return inUse() && (state.page === 'steam' || state.page === 'steam-search') },
+    connectPlaces(controls: PlacesControls) { places = controls; placesPage = placesPages(controls.groups); sync() },
     connectPowers(controls: PowersControls) { powers = controls; sync() },
     connectSorter(controls: { available(): boolean; launch(): void }) { sorter = controls; sync() },
     connectGallery(controls: { inside(): boolean; go(): void; controls: GalleryTablet }) {
       gallery = controls
-      controls.controls.onChange = () => { if (state.page === 'gallery-tablet' && state.equipped === 'tablet') updateXR() }
+      controls.controls.onChange = () => { if (state.page === 'gallery-tablet' && inUse()) updateXR() }
       sync()
     },
     /** A stowed tablet comes up on the gallery's controls while in the gallery; they go back to the first tab on leaving. */
     galleryEntered(inside: boolean) {
       if (!inside && state.page === 'gallery-tablet') { state.page = 'powers'; sync() }
-      else if (inside && !state.equipped) { gallery?.controls.open('home'); state.page = 'gallery-tablet' }
+      else if (inside && !state.equipped) { gallery?.controls.open('home'); state.page = 'gallery-tablet'; sync() }
     },
     /** Pointed at a screen: its controls, on the tablet, whether or not it was up. */
     showGalleryScreen(id: string) {
       if (!gallery) return
-      state.equip('tablet')
+      if (immersed()) state.equip('tablet')
       state.page = 'gallery-tablet'
       gallery.controls.openScreen(id)
       sync()
     },
     /** Whether the gallery's controls are in hand now. */
-    galleryOpen() { return state.equipped === 'tablet' && state.page === 'gallery-tablet' },
+    galleryOpen() { return inUse() && state.page === 'gallery-tablet' },
     connectArtCollections(load: (signal: AbortSignal) => Promise<ArtCollectionChoice[]>) { loadArtCollections = load },
     setArtRoom(revision: number) { if (artwork.setRoom(revision)) { closeArtwork(); sync() } },
     setObjects(ids: readonly string[]) {
