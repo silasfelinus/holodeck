@@ -1,3 +1,4 @@
+import { createTabletShell, nearTablet, TABLET_SCREEN_Z } from './tabletShell'
 import { GUESTBOOK_MENU } from './guestbookTablet'
 import type { GuestbookTablet } from './guestbookTablet'
 import { FRIENDS_BACK, FRIENDS_MENU, drawFriends } from './friends'
@@ -1262,19 +1263,12 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
   function attach(scene: Scene, xr: WebXRDefaultExperience) {
     const root = new TransformNode('private-tool-tablet', scene)
     root.setEnabled(false)
-    const shell = MeshBuilder.CreateBox('tablet-shell', {
-      width: 0.24, height: 0.17, depth: 0.014,
-    }, scene)
-    shell.parent = root
-    shell.isPickable = false
-    const body = new StandardMaterial('tablet-body', scene)
-    body.diffuseColor = Color3.FromHexString('#263c58')
-    shell.material = body
+    const body = createTabletShell(scene, root)
     const screen = MeshBuilder.CreatePlane('tablet-display', {
       width: 0.226, height: 0.156,
     }, scene)
     screen.parent = root
-    screen.position.z = -0.008
+    screen.position.z = TABLET_SCREEN_Z
     const picture = texture = new DynamicTexture('tablet-interface', face, scene, false)
     immersed = () => xr.baseExperience.state !== WebXRState.NOT_IN_XR
     const display = new StandardMaterial('tablet-display-material', scene)
@@ -1284,6 +1278,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     screen.material = display
     let holder: WebXRInputSource | undefined
     let heldHand: Hand | undefined
+    let holdingTurn = false
     const gripRotation = Quaternion.Identity()
     const desiredRotation = Quaternion.Identity()
     const parentInverse = Quaternion.Identity()
@@ -1446,7 +1441,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       Vector3.TransformCoordinatesToRef(controller.grip.getAbsolutePosition(), tabletInverse, gripPoint)
       // Near the face/edge of the physical shell, not a ray across the room.
       // Local coordinates keep this aligned with the large comfort preset.
-      return Math.abs(gripPoint.x) <= 0.19 && Math.abs(gripPoint.y) <= 0.16 && Math.abs(gripPoint.z) <= 0.09
+      return nearTablet(gripPoint.x, gripPoint.y, gripPoint.z)
     }
     function hide() {
       root.setEnabled(false)
@@ -1457,6 +1452,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       delete canvas.dataset.xrTabletHolder
       delete canvas.dataset.xrTabletFacing
       facingChecked = false
+      holdingTurn = false
     }
     function stow() {
       state.stow()
@@ -1473,7 +1469,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       canvas.dataset.xrEquipmentShell = body.diffuseColor.toHexString().toLowerCase()
       root.scaling.setAll(TABLET_SCALE[state.tabletSize])
       Quaternion.FromArrayToRef(fitQuaternion(fit.tablet), 0, tabletFit)
-      root.position.set(...GRIP_PLACEMENTS[state.gripPlacement])
+      if (!holdingTurn) root.position.set(...GRIP_PLACEMENTS[state.gripPlacement])
       canvas.dataset.xrGripOffset = root.position.asArray().join(',')
       if (xr.teleportation) xr.teleportation.rotationAngle = state.snapAngle * Math.PI / 180
       if (!state.equipped) { heldHand = undefined; hide() }
@@ -1516,7 +1512,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       // to the viewer, not the controller's often edge-on grip axis.
       controller.grip.computeWorldMatrix(true).decompose(undefined, gripRotation)
       // A bare hand is turned every way and grips nothing: over it, a little toward the eyes, the tablet stays in reach of the other's finger.
-      if (controller.inputSource.hand) {
+      if (controller.inputSource.hand && !holdingTurn) {
         xr.baseExperience.camera.globalPosition.subtractToRef(controller.grip.getAbsolutePosition(), gripPoint).normalize().scaleInPlace(0.05)
         gripPoint.y += GRIP_PLACEMENTS[state.gripPlacement][1]
         controller.grip.getWorldMatrix().invertToRef(tabletInverse)
@@ -1524,7 +1520,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       }
       root.computeWorldMatrix(true)
       xr.baseExperience.camera.globalPosition.subtractToRef(root.getAbsolutePosition(), forward)
-      if (forward.lengthSquared() > 0.001 && Math.abs(forward.normalize().y) < 0.98) {
+      if (!holdingTurn && forward.lengthSquared() > 0.001 && Math.abs(forward.normalize().y) < 0.98) {
         Vector3.CrossToRef(Vector3.UpReadOnly, forward, right)
         right.normalize()
         Vector3.CrossToRef(forward, right, up)
@@ -1573,8 +1569,11 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
             (hand !== 'left' && hand !== 'right') ||
             source.targetRayMode !== 'tracked-pointer' || !source.gripSpace) return
         const closing = xr.input.controllers.find(input => input.inputSource === source)
-        // The hand that has the tablet is full; its grip does nothing.
-        if (!closing || (state.equipped && hand === (heldHand ?? state.hand))) return
+        if (!closing) return
+        if (state.equipped && hand === (heldHand ?? state.hand)) {
+          holdingTurn = holder === closing && root.isEnabled()
+          return
+        }
         if (!state.equipped || !closing.grip || !holder || !root.isEnabled()) { takesHold(closing); return }
         try {
           if (!event.frame.getPose(source.gripSpace, manager.referenceSpace)) return
@@ -1583,11 +1582,22 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         heldHand = hand
         facingChecked = false
         holder = closing
-        root.parent = closing.grip
+        // Keep the device where it was caught, then let the hand turn it.
+        closing.grip.computeWorldMatrix(true)
+        root.computeWorldMatrix(true)
+        root.setParent(closing.grip)
+        holdingTurn = true
         sync()
         void pulseToolkitFeedback(state.haptics, source.gamepad)
       }
+      const releaseGrip = (event: XRInputSourceEvent) => {
+        if (event.inputSource !== holder?.inputSource || !holdingTurn) return
+        holdingTurn = false
+        facingChecked = false
+        sync()
+      }
       session.addEventListener('squeezestart', squeeze)
+      session.addEventListener('squeezeend', releaseGrip)
       // The trigger going down takes hold of the pictures; its release is the select below.
       const take = (event: XRInputSourceEvent) => {
         if (state.page !== 'library' || state.equipped !== 'tablet' || pulling || event.inputSource.targetRayMode !== 'tracked-pointer') return
@@ -1603,6 +1613,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       session.addEventListener('selectend', drop)
       session.addEventListener('end', () => {
         session.removeEventListener('squeezestart', squeeze)
+        session.removeEventListener('squeezeend', releaseGrip)
         session.removeEventListener('selectstart', take)
         session.removeEventListener('selectend', drop)
         stow()
