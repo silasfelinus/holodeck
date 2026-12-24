@@ -107,9 +107,9 @@ import { GalleryTablet } from './galleryTablet'
 import { SuperfamousCity } from './superfamousCity'
 import type { CityHand } from './superfamousCity'
 import type { PowerId } from './powersTablet'
-import { FindersKeepers } from './huntRoom'
+import { FindersKeepers, ROOMS } from './huntRoom'
 import { HuntDoor } from './huntDoor'
-import type { HuntHand } from './huntRoom'
+import type { HuntHand, HuntId } from './huntRoom'
 import { ManholeRide } from './manholeRide'
 import { HOUSE, cityRound, comesIn, houseLocal, housePoint } from '../../../packages/superfamous/townHouse.ts'
 import { placeOf } from '../../../packages/superfamous/town.ts'
@@ -931,17 +931,17 @@ export async function start(onFirstFrame: () => void) {
   // Down there the match says where the eyes are: whatever the camera's own keys and mouse did is put back.
   camera.onAfterCheckInputsObservable.add(() => { if (zone === 'wizbattle' && !immersive && scene.activeCamera === camera && camera.position.z > WIZ_SPACE.south) { stopWalking(); wiz.holdEyes(camera) } })
   function leaveCity() { standAt(CITY_GATE.position, CITY_GATE.target) }
-  // Finders Keepers: a field of its own, through the haystack at Slime City Farm or from the dock.
+  // Finders Keepers: rooms of its own, through the haystack at Slime City Farm, down the plughole behind the circus, or from the dock.
   let huntHaptic: (side: 'left' | 'right', strength: number) => void = () => {}
   const hunt = new FindersKeepers(scene, canvas, HUNT_SPACE.origin, { leave: () => leaveHunt(), haptic: (side, strength) => huntHaptic(side, strength), store: storage() ?? null })
   /** Where somebody was when they left for it: leaving sets them down there again. */
   let huntFrom: { position: Vec3; target: Vec3 } | null = null
-  /** `back` is where they come out again, when that is not where they stand. */
-  function goHunt(back?: { position: Vec3; target: Vec3 }, quick = false) {
+  /** Without a room it is the one they were in last. `back` is where they come out again, when that is not where they stand. */
+  function goHunt(room?: HuntId, back?: { position: Vec3; target: Vec3 }, quick = false) {
     if (zone === 'finders-keepers') return
     const at = scene.activeCamera?.position, ahead = scene.activeCamera?.getForwardRay(1).direction
     huntFrom = back ?? (at && ahead ? { position: [at.x, at.y, at.z], target: [at.x + ahead.x * 4, at.y + ahead.y * 4, at.z + ahead.z * 4] } : null)
-    hunt.enter(zone === 'superfamous' ? 'Back to the city' : 'Back', quick)
+    hunt.enter(room, zone === 'superfamous' ? 'Back to the city' : 'Back', quick)
     const [x, y, z] = HUNT_SPACE.origin
     standAt([x, y + 1.6, z], [x, y + 1.35, z + 4])
   }
@@ -951,11 +951,12 @@ export async function start(onFirstFrame: () => void) {
     standAt(position, target, zone === 'finders-keepers' && !immersive ? 0 : Math.max(0, position[1] - eyeHeight()))
     if (immersive) faceTo(Math.atan2(target[0] - position[0], target[2] - position[2]))
   }
-  // The way in stands at the farm: walk into the haystack, or point at the hole, the poster or the button beside it.
-  const farm = city.outskirts.find(place => place.id === 'farm')!.entrance, huntDoor = new HuntDoor(scene, farm, cityPoint)
-  const throughHay = (quick = false) => goHunt({ position: cityPoint([farm.feet[0], 1.65, farm.feet[2]]), target: cityPoint(farm.look) }, quick)
-  /** True when a ray from here means the way in, and not the city's own business. */
-  const pressHay = (ray: Ray) => { const what = zone === 'superfamous' && !city.away ? huntDoor.aim(ray) : null; if (what) throughHay(what === 'start'); return !!what }
+  // The ways in stand in the city: walk into the haystack or the plughole, or point at the hole, the poster or the button beside it.
+  const huntDoors = ([['haystack', 'farm'], ['ducks', 'pond']] as const).map(([id, at]) => ({ id, door: new HuntDoor(scene, ROOMS.find(room => room.id === id)!, city.outskirts.find(place => place.id === at)!.entrance, cityPoint) }))
+  const throughDoor = (id: HuntId, quick = false) => { const { feet, look } = huntDoors.find(d => d.id === id)!.door.entrance; goHunt(id, { position: cityPoint([feet[0], 1.65, feet[2]]), target: cityPoint(look) }, quick) }
+  const huntAim = (ray: Ray) => { for (const { id, door } of huntDoors) { const what = door.aim(ray); if (what) return { id, what } } return null }
+  /** True when a ray from here means a way in, and not the city's own business. */
+  const pressHunt = (ray: Ray) => { const hit = zone === 'superfamous' && !city.away ? huntAim(ray) : null; if (hit) throughDoor(hit.id, hit.what === 'start'); return !!hit }
   camera.onAfterCheckInputsObservable.add(() => { if (!immersive && scene.activeCamera === camera && !cubeArena.active && zone === 'finders-keepers' && camera.position.z < HUNT_SPACE.north) hunt.keepIn(camera.position) })
   // On the page the camera's own small step becomes flight: the arrow and letter keys, plus these.
   const cityKeys = new Set<string>(), cityBefore = Vector3.Zero(), AHEAD_ON_PAGE = Vector3.Forward()
@@ -1455,13 +1456,13 @@ export async function start(onFirstFrame: () => void) {
     const second = (info.event as PointerEvent).button === 2
     if (second) cityLine = info.type === PointerEventTypes.POINTERDOWN && zone === 'superfamous'
     else if (info.type === PointerEventTypes.POINTERUP) city.release()
-    else if (!immersive && !cubeArena.active && zone === 'superfamous') { const hit = scene.pick(scene.pointerX, scene.pointerY), ray = scene.createPickingRay(scene.pointerX, scene.pointerY, null, scene.activeCamera); if (!games.owns(hit?.pickedMesh) && !huntDoor.aim(ray)) city.press(ray, hit) }
+    else if (!immersive && !cubeArena.active && zone === 'superfamous') { const hit = scene.pick(scene.pointerX, scene.pointerY), ray = scene.createPickingRay(scene.pointerX, scene.pointerY, null, scene.activeCamera); if (!games.owns(hit?.pickedMesh) && !huntAim(ray)) city.press(ray, hit) }
   }, PointerEventTypes.POINTERDOWN | PointerEventTypes.POINTERUP)
   // A click there may be at nothing at all: the sky is where most fire goes.
   scene.onPointerObservable.add(info => {
     if (immersive || cubeArena.active || zone !== 'superfamous' || (info.event as PointerEvent).button !== 0) return
     const hit = scene.pick(scene.pointerX, scene.pointerY)
-    if (pressHay(scene.createPickingRay(scene.pointerX, scene.pointerY, null, scene.activeCamera))) return
+    if (pressHunt(scene.createPickingRay(scene.pointerX, scene.pointerY, null, scene.activeCamera))) return
     if (!games.owns(hit?.pickedMesh) && city.pick(hit, scene.createPickingRay(scene.pointerX, scene.pointerY, null, scene.activeCamera), tapToGo) === 'gone') wentByTap()
   }, PointerEventTypes.POINTERTAP)
   scene.onPointerObservable.add(info => {
@@ -1738,8 +1739,9 @@ export async function start(onFirstFrame: () => void) {
   }
   // A private room that connects moves nobody; without one, the start is the middle of the city.
   if (startInCity && !sharedMode) goCity()
-  // A link straight to the hunt, as from its card on Kind Robots; leaving it comes out at the farm.
-  if (!sharedMode && new URLSearchParams(location.search).get('visit') === 'finders-keepers') throughHay()
+  // A link straight to a hunt, as from a card on Kind Robots; leaving it comes out at its door in the city.
+  const visit = ({ 'finders-keepers': 'haystack', 'what-the-duck': 'ducks' } as Record<string, HuntId | undefined>)[new URLSearchParams(location.search).get('visit') ?? '']
+  if (!sharedMode && visit) throughDoor(visit)
   canvas.addEventListener('pointerdown', () => canvas.focus())
   let renderedFrames = 0, opened = false
   engine.runRenderLoop(() => {
@@ -1855,7 +1857,8 @@ export async function start(onFirstFrame: () => void) {
     wasteland.update(zone === 'wasteland', here, scene.activeCamera?.getForwardRay(1).direction, engine.getDeltaTime(), immersive, !opened)
     if (couchBelow !== null) city.backdrop({ ...COUCH_ROUND, below: couchBelow }, engine.getDeltaTime())
     const local = here && zone === 'superfamous' && !ladder.riding ? city.within(here) : null
-    if (huntDoor.update(local && [local[0], local[1] - (immersive ? eyeHeight() : 1.65), local[2]], () => { hunt.prepare(); return hunt.won() })) throughHay()
+    const steps: Vec3 | null = local && [local[0], local[1] - (immersive ? eyeHeight() : 1.65), local[2]], through = huntDoors.find(({ id, door }) => door.update(steps, () => { hunt.prepare(); return hunt.won(id) }))
+    if (through) throughDoor(through.id)
     hunt.wear(immersive)
     hunt.update(zone === 'finders-keepers' && !cubeArena.active, here, scene.activeCamera?.getForwardRay(1).direction, engine.getDeltaTime() / 1000, !document.hidden && (!immersive || headsetAwake()))
     if (!immersive && zone === 'finders-keepers') hunt.pointer(scene.createPickingRay(scene.pointerX, scene.pointerY, null, scene.activeCamera), cityKeys.has('KeyE'), engine.getDeltaTime() / 1000)
@@ -1923,7 +1926,7 @@ export async function start(onFirstFrame: () => void) {
     slimeRoom.dispose()
     city.dispose()
     hunt.dispose()
-    huntDoor.dispose()
+    for (const { door } of huntDoors) door.dispose()
     games.dispose()
     cinema.dispose()
     comicStand.dispose()
@@ -2109,7 +2112,7 @@ export async function start(onFirstFrame: () => void) {
           if ((side !== 'left' && side !== 'right') || controller.inputSource.targetRayMode !== 'tracked-pointer') continue
           controller.getWorldPointerRayToRef(cityRay)
           cityRay.length = 20
-          const holds = tablet.holding(controller), aims = !!gameHands[side] || !!city.aimsAt(cityRay) || !!huntDoor.aim(cityRay)
+          const holds = tablet.holding(controller), aims = !!gameHands[side] || !!city.aimsAt(cityRay) || !!huntAim(cityRay)
           // What a grip took hold of it keeps, whatever comes in front of that hand since: opening the tablet lets nobody fall.
           const squeeze = cityGrips[side].step(pad?.buttons[1]?.pressed === true, holds || tablet.within(controller), aims)
           hands.push({ side, at: (controller.grip ?? controller.pointer).absolutePosition, point: cityRay.direction.clone(), trigger: tablet.yours(side).trigger, squeeze, busy: holds || aims || !!tablet.owns(cityRay) })
@@ -2372,7 +2375,7 @@ export async function start(onFirstFrame: () => void) {
         if (zone === 'cube-world' && (cubeRoom.pickRay(ray) || wizGate.pick(worldHit, ray.origin))) return
         if (zone === 'infinite-gallery' && galleryRoom.pickRay(ray)) return
         if (zone === 'space-couch' && spaceCouch.pickRay(ray)) return
-        if (zone === 'superfamous') { if (!pressHay(ray)) city.pickRay(ray); return }
+        if (zone === 'superfamous') { if (!pressHunt(ray)) city.pickRay(ray); return }
         if (zone === 'finders-keepers') return
         if (zone === 'wasteland') { wasteland.pickRay(ray); return }
         // Played on the trigger press (selectstart), not on its release.

@@ -125,7 +125,7 @@ test('a memo says what is really asked for', () => {
     if (pop.things.filter(t => t.wanted).length === 1) assert.ok(!/\bthem\b/i.test(order), order)
   }
   assert.equal(lower('Needle, ceremonial'), 'ceremonial needle')
-  assert.ok(remark({ outcome: 'expired', found: 2, wanted: 5, wrong: 0, cleared: 0, seconds: 180, longest: 1 }, null).startsWith('Three'))
+  assert.ok(remark({ outcome: 'expired', found: 2, wanted: 5, wrong: 0, cleared: 0, seconds: 180, longest: 1 }, null, HAYSTACK.words).startsWith('Three'))
 })
 test('nobody says the same thing twice before everything has been said', () => {
   const lines = new Lines(4), all = HAYSTACK.words.right

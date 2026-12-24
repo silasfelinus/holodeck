@@ -15,13 +15,15 @@ export const FLIGHT = {
   /** How fast a hand has to let go for it to be a throw at all. */ throw: 0.9,
   bounce: 0.38, most: 9, /** Metres past the floor's edge where things turn back. */ fence: 0.28,
 }
-export type Flying = { thing: Thing; item: HuntItem; at: Vec3; way: Vec3; turn: Turn; spin: Vec3; /** On its way to the mouth, or spat out of it. */ goes: 'in' | 'out' | null; age: number }
+export type Flying = { thing: Thing; item: HuntItem; at: Vec3; way: Vec3; turn: Turn; spin: Vec3; /** On its way to the mouth, spat out of it, over the edge, or coming back over it. */ goes: 'in' | 'out' | 'over' | 'back' | null; age: number }
 export type FlightEvent =
   | { kind: 'fed'; thing: Thing }
   | { kind: 'hit'; thing: Thing; at: Vec3; hard: number; what: 'floor' | 'slope' | 'top' | 'fence' }
   | { kind: 'settled'; thing: Thing; on: 'floor' | 'slope' | 'top' }
   /** It had come down out of reach and is on its way back. */
   | { kind: 'returned'; thing: Thing }
+  /** It went over the edge. What was asked for is on its way back; anything else is gone. */
+  | { kind: 'splash'; thing: Thing; at: Vec3; gone: boolean }
 
 const add = (a: Vec3, b: Vec3, k = 1): Vec3 => [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k]
 const dot = (a: Vec3, b: Vec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
@@ -41,6 +43,7 @@ export class Loose {
     const speed = Math.hypot(...push), k = speed > FLIGHT.most ? FLIGHT.most / speed : 1
     let way: Vec3 = [push[0] * k, push[1] * k, push[2] * k], goes: Flying['goes'] = null
     if (speed >= FLIGHT.throw) { const into = this.helped(at, way, help); if (into) { way = into; goes = 'in' } }
+    if (!goes && speed >= FLIGHT.throw && this.items.get(thing.item)!.floats && this.over(at, way)) goes = 'over'
     const one: Flying = { thing, item: this.items.get(thing.item)!, at: [...at], way, turn, spin, goes, age: 0 }
     this.flying.push(one)
     return one
@@ -61,6 +64,21 @@ export class Loose {
     const away = Math.hypot(mouth[0] - at[0], mouth[2] - at[2])
     return lob(at, mouth, Math.max(0.22, Math.min(0.85, aimed && least > help ? away / Math.max(2, flat) : when || away / 3)))
   }
+  /** Throws a thing out over the edge for good, high enough to clear whatever is in between. `where` is 0 to 1. */
+  overboard(thing: Thing, at: Vec3, turn: Turn, where: number) {
+    const { space, room } = this.pop, board = space.stance === 'walk' ? room.board.bearing : room.board.still, bearing = (board + (where < 0.5 ? 1 : -1) * (24 + where * 20)) * Math.PI / 180, far = this.edge + 1.6 + where
+    this.flying.push({ thing, item: this.items.get(thing.item)!, at: [...at], way: lob(at, [Math.sin(bearing) * far, -0.1, Math.cos(bearing) * far], 0.95), turn, spin: [5, 3, where * 8 - 4], goes: 'over', age: 0 })
+  }
+  private get edge() { return this.pop.space.stance === 'walk' ? this.pop.space.size / 2 + FLIGHT.fence : 1.75 }
+  /** Whether a throw comes down past the edge without hitting anything on its way. */
+  private over(at: Vec3, way: Vec3) {
+    for (let t = 0.03; t < 3; t += 0.03) {
+      const p: Vec3 = [at[0] + way[0] * t, at[1] + way[1] * t - FLIGHT.gravity * t * t / 2, at[2] + way[2] * t]
+      if ([...this.pop.heaps.values()].some(heap => heap.depth(p) > -0.02)) return false
+      if (p[1] < 0) return Math.max(Math.abs(p[0]), Math.abs(p[2])) > this.edge + 0.2
+    }
+    return true
+  }
   /** Out of CHOMP's mouth in a bow, to somewhere it can be picked up again. `where` is 0 to 1. */
   spit(thing: Thing, where: number, seconds = 0.8): Flying {
     const { mouth } = this.pop, to = this.landing(where, thing), from = add(mouth.at, [Math.sin(mouth.yaw) * 0.16, 0.05, Math.cos(mouth.yaw) * 0.16])
@@ -78,7 +96,7 @@ export class Loose {
     }
     // Anywhere on the ring but in front of CHOMP itself.
     const bearing = chomp + 40 + where * 280, [x, z] = ringPoint(space, bearing, 0.45), slope = [...heaps.values()].find(h => h.depth([x, 0.05, z]) > -0.02)
-    if (slope) { const b = ((bearing + 180) % 360 + 360) % 360 - 180, y = slope.top * 0.4, p = slope.point(b, y); return [p[0], y + high, p[2]] }
+    if (slope) { const b = slope.bearingAt(x, z), y = slope.top * 0.4, p = slope.point(b, y); return [p[0], y + high, p[2]] }
     return far([x, mouth.at[1], z], mouth.at) < 0.3 ? [0, high, 0] : [x, high, z]
   }
   private lying(item: HuntItem, thing: Thing) { return item.rests === 'stands' ? longOf(item, thing) : roundOf(item, thing) }
@@ -97,8 +115,18 @@ export class Loose {
     const { thing, item } = one, dt = FLIGHT.step, { space, mouth, heaps, tops } = this.pop, size = this.lying(item, thing)
     one.age += dt
     one.way[1] -= FLIGHT.gravity * dt
-    const before = one.at, at = one.at = add(one.at, one.way, dt), rate = Math.hypot(...one.spin)
+    const before = one.at
+    const at = one.at = add(one.at, one.way, dt), rate = Math.hypot(...one.spin)
     if (rate > 0.01) one.turn = after(about(unit(one.spin), rate * dt), one.turn)
+    if (one.goes === 'over') {
+      if (at[1] > -0.06) return false
+      events.push({ kind: 'splash', thing, at: [...at], gone: !thing.wanted })
+      if (!thing.wanted) return true
+      at[1] = 0; one.way = lob(at, this.landing((one.age * 7.31) % 1, thing), 0.95); one.goes = 'back'; one.age = 0
+      return false
+    }
+    // Over whatever stands round the floor, until it is nearly down.
+    if (one.goes === 'back' && one.age < 0.72) return false
     if (one.goes !== 'out' && (one.goes === 'in' || one.age > 0.03) && far(at, mouth.at) < FLIGHT.capture + (one.goes === 'in' ? 0.08 : 0)) { events.push({ kind: 'fed', thing }); return true }
     const hit = (normal: Vec3, what: 'floor' | 'slope' | 'top' | 'fence', back: number, drag: number) => {
       const into = dot(one.way, normal)
@@ -110,14 +138,14 @@ export class Loose {
       if (one.goes === 'in') one.goes = null
     }
     if (one.goes !== 'in') {
-      const edge = space.stance === 'walk' ? space.size / 2 + FLIGHT.fence : 1.75
+      const edge = this.edge
       for (const k of [0, 2] as const) if (Math.abs(at[k]) > edge) { const s = Math.sign(at[k]); at[k] = s * edge; hit(k ? [0, 0, -s] : [-s, 0, 0], 'fence', 0.4, 0.8) }
     }
     let on: 'floor' | 'slope' | 'top' | null = null
     for (const heap of heaps.values()) {
       const deep = heap.depth(at)
       if (deep > -size * 0.6) {
-        const bearing = Math.atan2(at[0], at[2]) * 180 / Math.PI, out = heap.normal(Math.max(heap.span[0], Math.min(heap.span[1], bearing)), Math.max(0.02, at[1]))
+        const out = heap.normal(heap.bearingAt(at[0], at[2]), Math.max(0.02, at[1]))
         one.at = add(at, out, Math.min(0.05, (deep + size * 0.6) * 0.5)); hit(out, 'slope', 0.12, 0.8)
         on = 'slope'
       }

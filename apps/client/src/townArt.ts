@@ -53,11 +53,21 @@ function vista(c: Ctx, place: TownPlace, cell: Cell) {
   else for (let i = 0; i < 9; i++) box((i % 3 - 1) * 0.14, (Math.floor(i / 3) - 1) * 0.13 - 0.04, 0.1, ['#ffdca3', '#5fe0e6', '#ff5fa2', '#b06cff'][i * 5 % 4]!, 1.2)
 }
 
-/** The farm and the wood have no picture on the site: what is there, seen through the gate. */
+/** A duck in a hat, up to its middle in foam. */
+function bath(c: Ctx, [x, y, w, h]: Cell) {
+  const sky = c.createLinearGradient(x, y, x, y + h); sky.addColorStop(0, '#1f5a78'); sky.addColorStop(1, '#4fc0b6'); c.fillStyle = sky; c.fillRect(x, y, w, h)
+  const m = x + w * 0.5, blob = (color: string, dx: number, dy: number, rx: number, ry: number, turn = 0) => { c.beginPath(); c.ellipse(m + dx * h, y + dy * h, rx * h, ry * h, turn, 0, 7); c.fillStyle = color; c.stroke(); c.fill() }
+  c.save(); c.translate(m - h * 0.2, y + h * 0.07); c.rotate(-0.14); c.fillStyle = '#6a3a94'; c.beginPath(); c.rect(-h * 0.1, -h * 0.12, h * 0.2, h * 0.15); c.stroke(); c.fill(); c.beginPath(); c.ellipse(0, h * 0.04, h * 0.19, h * 0.035, 0, 0, 7); c.stroke(); c.fill(); c.restore()
+  blob('#ffd42e', 0.1, 0.56, 0.36, 0.2); blob('#ffd42e', -0.18, 0.28, 0.21, 0.19); blob('#ff8a2a', -0.4, 0.33, 0.11, 0.05, 0.12); blob('#ffffff', -0.24, 0.23, 0.055, 0.07); blob('#ffffff', -0.11, 0.24, 0.045, 0.058); c.fillStyle = INK; for (const dx of [-0.255, -0.12]) { c.beginPath(); c.arc(m + dx * h, y + 0.245 * h, h * 0.024, 0, 7); c.fill() }
+  blob('#f2b01e', 0.16, 0.55, 0.16, 0.09, -0.2)
+  for (let i = 0; i < 15; i++) blob(i % 2 ? '#ffffff' : '#e6dcff', (i / 14 - 0.5) * w / h * 1.06, 0.68 + (i * 7 % 5) * 0.012, 0.1 + (i * 3 % 4) * 0.012, 0.09)
+}
+/** The farm, the wood and the pond have no picture on the site: what is there, seen through the gate. */
 function country(c: Ctx, place: TownPlace, cell: Cell) {
   const [x, y, w, h] = cell, farm = place.id === 'farm', at = (u: number, v: number): [number, number] => [x + u * w, y + v * h]
   const sky = c.createLinearGradient(x, y, x, y + h); sky.addColorStop(0, '#2a1450'); sky.addColorStop(1, farm ? '#c0507a' : '#1f6a6a'); c.fillStyle = sky; c.fillRect(x, y, w, h); c.fillStyle = farm ? '#5a3a30' : '#173f36'; c.fillRect(x, y + h * 0.6, w, h * 0.4)
   c.strokeStyle = INK; c.lineWidth = h * 0.03; c.lineJoin = 'round'
+  if (place.id === 'pond') { bath(c, cell); return }
   const draw = (color: string, path: () => void) => { c.beginPath(); path(); c.closePath(); c.fillStyle = color; c.stroke(); c.fill() }
   if (farm) {
     draw('#b02a3c', () => { c.moveTo(...at(0.08, 0.66)); c.lineTo(...at(0.08, 0.42)); c.lineTo(...at(0.19, 0.28)); c.lineTo(...at(0.3, 0.42)); c.lineTo(...at(0.3, 0.66)) })
