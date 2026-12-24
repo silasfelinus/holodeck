@@ -18,6 +18,7 @@ import { parseMeshReference } from '../../../packages/scene-protocol/mesh-catalo
 import { AvatarWardrobe } from './avatarWardrobe'
 import { wireAvatarWardrobe } from './avatarWardrobeView'
 import { CompanionFigures } from './companionFigures'
+import { mountSistersDance } from './sistersDance'
 import { CompanionTalk } from './companionTalk'
 import { createCompanionTalkCard } from './companionTalkCard'
 import { CompanionEars } from './companionEars'
@@ -1375,6 +1376,7 @@ export async function start(onFirstFrame: () => void) {
   // Both sisters stand in the hall for everyone. Who can be talked to or
   // dressed is Kind Robots' list: Sabrina only for mature-allowed accounts.
   const companionFigures = new CompanionFigures(scene, (slug, kind) => { canvas.dataset[slug + 'Figure'] = kind })
+  mountSistersDance(resonance.rack, companionFigures, canvas)
   // Talking with the sisters from inside the room: the card beside them, or
   // a trigger pull on either sister. Speech becomes words on this headset.
   const talkCard = createCompanionTalkCard(scene, action => void companionTalk.press(action))
