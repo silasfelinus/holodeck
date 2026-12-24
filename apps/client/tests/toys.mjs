@@ -1,0 +1,84 @@
+// The items of the tablet's Assets tab (Conductor holodeck/t-158): called up, fired, let go of and
+// taken up again, and a horde to try one on, with a mouse and in an emulated headset.
+import assert from 'node:assert/strict'
+import { pageOf, press, tablet } from './page-tools.mjs'
+import { until } from './city-town.mjs'
+import { TABLET_TABS, TAB_WIDTH, TAB_X } from '../src/toolkitState.ts'
+import { toySpots } from '../src/toyTablet.ts'
+
+const tab = id => ({ x: TAB_X(TABLET_TABS.findIndex(([tab]) => tab === id)), y: 85, width: TAB_WIDTH, height: 64 })
+const spot = key => toySpots({ cards: [{ id: 'superball' }], horde: {}, limit: 24, out: 1 }, false).find(spot => spot.key === key)
+const has = (page, what, test, arg, ms) => until(page, what, new Function('arg', `const toys = JSON.parse(document.querySelector('#world').dataset.toys ?? 'null'); return !!toys && (${test})(toys, arg)`), arg, ms)
+const now = page => page.evaluate(() => JSON.parse(document.querySelector('#world').dataset.toys))
+
+/** On the page, standing in the hall: the pointer shoots. */
+export async function playWithToys(page, shot = async () => {}) {
+  await tablet(page, true)
+  await press(page, tab('items'))
+  assert.equal(await pageOf(page), 'items', 'the Assets tab opens on the items')
+  await press(page, spot('item-superball'))
+  await has(page, 'the launcher in the right hand', "toys => toys.right === 'superball'")
+  await shot('tab')
+  const world = page.locator('#world'), box = await world.boundingBox(), aim = (x, y) => page.mouse.move(box.x + box.width * x, box.y + box.height * y)
+  await aim(0.5, 0.42); await page.mouse.down()
+  await has(page, 'balls in the air', 'toys => toys.balls >= 3')
+  await shot('balls')
+  await page.mouse.up()
+  await press(page, spot('horde'))
+  await has(page, 'the first of the horde', 'toys => toys.horde >= 1 && toys.foes > 0', undefined, 60000)
+  // Sweeping from side to side, as anybody would: sooner or later one is hit.
+  await page.mouse.down()
+  for (let i = 0; i < 60 && (await now(page)).score === 0; i++) { await aim(0.5 + 0.16 * Math.sin(i * 0.9), 0.5); await page.waitForTimeout(200) }
+  assert.ok((await now(page)).score > 0, 'the horde can be hit')
+  await shot('horde')
+  await page.mouse.up()
+  await press(page, spot('horde'))
+  await has(page, 'the horde called off', 'toys => toys.horde === -1')
+  await shot('board')
+  await world.focus(); await page.keyboard.press('g')
+  await has(page, 'it on the floor', "toys => toys.right === 'none' && toys.loose === 1")
+  await page.keyboard.press('g')
+  await has(page, 'it back in the hand', "toys => toys.right === 'superball' && toys.loose === 0")
+  await press(page, spot('away'))
+  await has(page, 'nothing out', "toys => toys.right === 'none' && toys.loose === 0")
+  await press(page, tab('powers')); await tablet(page, false)
+  console.log('PASS the Assets tab puts a superball launcher in the hand: it fires, hits a horde that was asked for, is put down and taken up again')
+}
+
+/** With a headset on, in the hall and with the tablet away. `window.__hands` is tablet-hands.mjs's. */
+export async function playWithToysInXR(page, shot = async () => {}) {
+  await tablet(page, true)
+  // The emulator lies over the page, so these presses are made on the face itself.
+  const tap = ({ x, y, width, height }) => page.locator('#tablet-face').evaluate((face, [x, y]) => {
+    const box = face.getBoundingClientRect(), at = { button: 0, isPrimary: true, pointerId: 1, pointerType: 'mouse', clientX: box.left + x / 768 * box.width, clientY: box.top + y / 512 * box.height }
+    for (const type of ['pointerdown', 'pointerup']) face.dispatchEvent(new PointerEvent(type, at))
+  }, [x + width / 2, y + height / 2])
+  const hold = (hand, button, value) => page.evaluate(([hand, button, value]) => window.__holodeckTestDevice.controllers[hand].updateButtonValue(button, value), [hand, button, value]), frames = count => page.evaluate(count => window.__hands.frames(count), count)
+  await page.evaluate(() => window.__hands.ready())
+  await tap(tab('items')); await tap(spot('right')); await tap(spot('item-superball'))
+  await has(page, 'the launcher in the right hand', "toys => toys.right === 'superball'")
+  await shot('xr-held')
+  await hold('right', 'trigger', 1)
+  try { await has(page, 'balls in the air', 'toys => toys.balls >= 3'); await shot('xr-balls') } finally { await hold('right', 'trigger', 0) }
+  await tap(spot('horde'))
+  await has(page, 'the first of the horde', 'toys => toys.horde >= 1 && toys.foes > 0', undefined, 60000)
+  await until(page, 'both sticks for the tablet', () => document.querySelector('#world').dataset.xrTabletBy === 'sticks')
+  await shot('xr-horde')
+  await tap(spot('horde'))
+  // The tablet in the hand that has it: it waits, and is there again afterwards.
+  await page.evaluate(() => window.__hands.button('right', 'b-button'))
+  await has(page, 'the launcher waiting', "toys => toys.right === 'superball waits'")
+  await page.evaluate(() => window.__hands.button('right', 'b-button'))
+  await has(page, 'the launcher back', "toys => toys.right === 'superball'")
+  // A hand that closes and opens lets go; one that points at it and closes has it again.
+  await hold('right', 'squeeze', 1); await frames(3); await hold('right', 'squeeze', 0)
+  await has(page, 'it on the floor', "toys => toys.right === 'none' && toys.loose === 1")
+  await page.evaluate(() => window.__holodeckTestDevice.controllers.right.quaternion.set(-Math.SQRT1_2, 0, 0, Math.SQRT1_2)); await frames(30)
+  await shot('xr-floor')
+  await hold('right', 'squeeze', 1); await frames(1); await hold('right', 'squeeze', 0)
+  await has(page, 'it taken up again', "toys => toys.right === 'superball' && toys.loose === 0")
+  await tap(spot('away')); await has(page, 'nothing out', "toys => toys.right === 'none'")
+  await tap(tab('powers')); await tablet(page, false)
+  await page.evaluate(() => window.__hands.ready())
+  console.log('PASS in an emulated headset an item comes to the chosen hand, fires, waits while that hand has the tablet, and is dropped and taken up by the grip')
+}

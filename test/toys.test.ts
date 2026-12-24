@@ -6,7 +6,8 @@ import type { HordeEvent } from '../packages/toys/horde.ts'
 import { ITEMS, ITEM_ORDER, isItem } from '../packages/toys/items.ts'
 import { CITY_SCORES_KEY, TOY_SCORES_KEY, ToyScores } from '../packages/toys/scores.ts'
 import { boxWorld, chances, long, sub, unit } from '../packages/toys/world.ts'
-import type { Vec3 } from '../packages/toys/world.ts'
+import type { Vec3, World } from '../packages/toys/world.ts'
+import { Grasp, LOOSE, Swing, fall, thrown } from '../packages/toys/hold.ts'
 import { Solids } from '../packages/superfamous/solids.ts'
 
 const DT = 1 / 72
@@ -110,4 +111,29 @@ test('the list says everything the tablet needs of each item', () => {
   assert.equal(ITEM_ORDER[0], 'superball', 'the owner: "Start with superball launcher"')
   for (const id of ITEM_ORDER) { const item = ITEMS[id]; assert.ok(isItem(id) && item.name.length <= 20 && item.line.length <= 40 && item.special.line.length <= 48 && item.every > 0, id) }
   assert.ok(!isItem('toString') && !isItem(null))
+})
+
+test('a hand that taps its grip keeps what it took, one that stays closed lets go by opening', () => {
+  const quick = new Grasp()
+  assert.equal(quick.step(true, 1, false), 'take')
+  assert.equal(quick.step(false, 1.2, true), null, 'a tap keeps it')
+  assert.equal(quick.step(true, 3, true), null)
+  assert.equal(quick.step(false, 3.1, true), 'drop', 'the next one lets go')
+  const natural = new Grasp()
+  assert.equal(natural.step(true, 1, false), 'take')
+  assert.equal(natural.step(true, 2, true), null)
+  assert.equal(natural.step(false, 4, true), 'drop')
+  assert.equal(natural.step(true, 5, false), 'take', 'an empty hand asks each time it closes')
+  assert.equal(natural.step(false, 5.1, false), null)
+})
+test('what is thrown flies, bounces and comes to rest on the floor', () => {
+  const floor: World = { trace: (from, to, radius) => { if (to[1] >= radius || to[1] >= from[1]) return null; const at = Math.max(0, (from[1] - radius) / (from[1] - to[1])); return { at, point: [from[0] + (to[0] - from[0]) * at, radius, from[2] + (to[2] - from[2]) * at], normal: [0, 1, 0] } }, under: () => 0 }
+  const swing = new Swing()
+  for (let i = 0; i < 8; i++) swing.add([0, 1.4, i * 0.05], i / 72)
+  assert.ok(Math.abs(swing.v[2] - 3.6) < 0.01, 'a hand at 3.6 metres a second')
+  const body = thrown([0, 1.4, 0], swing.v)
+  let landings = 0, seconds = 0
+  while (body.rest < 1 && seconds < 10) { if (fall(body, 1 / 72, floor)) landings++; seconds += 1 / 72 }
+  assert.ok(landings >= 2 && seconds < 5, `${landings} landings in ${seconds.toFixed(1)} s`)
+  assert.ok(body.at[2] > 1.2 && body.at[2] < 5 && Math.abs(body.at[1] - LOOSE.radius) < 0.02, body.at.join())
 })
