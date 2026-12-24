@@ -93,6 +93,20 @@ export async function fightInXR(page, friend) {
   await pull('people', PEOPLE, { page: 'hall', line: 'on', tables: 0 })
   await pull('open', OPEN, { page: 'lobby', tables: 1, people: 1 })
   await pull('bots-0', NO_BOTS, { page: 'lobby', pointed: 'bots-0' })
+  // Two pages draw the arena on one processor from here on: the other one is kept small, and leaves the mouse alone,
+  // which would take the browser's attention from the headset's page.
+  const size = friend.viewportSize(), errors = []
+  for (const [name, p] of [['headset', page], ['page', friend]]) p.on('pageerror', error => errors.push(name + ': ' + error.message))
+  await friend.setViewportSize({ width: 640, height: 400 })
+  await friend.evaluate(() => { document.querySelector('#world').requestPointerLock = () => Promise.reject(Error('Not here')) })
+  /** Both pages at once, and whether they still draw. */
+  const both = async () => JSON.stringify(await Promise.all([page, friend].map(async p => ({ ...(await told(p)).wizbattle, ...await p.evaluate(async () => {
+    let drawn = 0, on = true
+    const count = () => { drawn++; if (on) requestAnimationFrame(count) }
+    requestAnimationFrame(count); await new Promise(resolve => setTimeout(resolve, 3000)); on = false
+    return { drawn, seen: document.visibilityState, focus: document.hasFocus(), xr: window.__holodeckTestSession?.visibilityState }
+  }) }))))
+  const together = async act => { try { return await act() } catch (error) { console.error('WizBattle among people:', await both(), errors); throw error } }
   // Elsewhere in the room somebody hears of it, and one press takes them there.
   const invite = friend.locator('#wiz-invite')
   await invite.waitFor({ state: 'visible' })
@@ -100,15 +114,17 @@ export async function fightInXR(page, friend) {
   await invite.click()
   await isIn(friend, 'wizbattle')
   for (const p of [page, friend]) await says(p, { page: 'lobby', people: 2 })
-  await pull('start', EVERYBODY_IN, { mode: 'fight', among: true, box: false, phase: 'live' })
-  await says(friend, { mode: 'fight', among: true, box: false, phase: 'live', fighters: 2 })
-  const seen = async () => (await told(friend)).wizbattle.seen[0], before = await seen()
-  assert.equal(before[0], 'Robin')
-  const from = (await told(page)).wizbattle.at
-  await page.evaluate(() => { const { left, right } = window.__holodeckTestDevice.controllers; left.updateAxes('thumbstick', 0.7, -0.7); right.updateButtonValue('trigger', 1) })
-  try { await until(page, 'a few steps', from => { const { at } = JSON.parse(document.querySelector('#world').dataset.wizbattle); return Math.hypot(at[0] - from[0], at[2] - from[2]) > 1.5 }, from) }
-  finally { await page.evaluate(() => { const { left, right } = window.__holodeckTestDevice.controllers; left.updateAxes('thumbstick', 0, 0); right.updateButtonValue('trigger', 0) }) }
-  await until(friend, 'the other one running', before => { const [, x, , z] = JSON.parse(document.querySelector('#world').dataset.wizbattle).seen[0]; return Math.hypot(x - before[1], z - before[3]) > 1 }, before)
+  await together(async () => {
+    await pull('start', EVERYBODY_IN, { mode: 'fight', among: true, box: false, phase: 'live' })
+    await says(friend, { mode: 'fight', among: true, box: false, phase: 'live', fighters: 2 })
+    const seen = async () => (await told(friend)).wizbattle.seen[0], before = await seen()
+    assert.equal(before[0], 'Robin')
+    const from = (await told(page)).wizbattle.at
+    await page.evaluate(() => { const { left, right } = window.__holodeckTestDevice.controllers; left.updateAxes('thumbstick', 0.7, -0.7); right.updateButtonValue('trigger', 1) })
+    try { await until(page, 'a few steps', from => { const { at } = JSON.parse(document.querySelector('#world').dataset.wizbattle); return Math.hypot(at[0] - from[0], at[2] - from[2]) > 1.5 }, from) }
+    finally { await page.evaluate(() => { const { left, right } = window.__holodeckTestDevice.controllers; left.updateAxes('thumbstick', 0, 0); right.updateButtonValue('trigger', 0) }) }
+    await until(friend, 'the other one running', before => { const [, x, , z] = JSON.parse(document.querySelector('#world').dataset.wizbattle).seen[0]; return Math.hypot(x - before[1], z - before[3]) > 1 }, before)
+  })
   assert.equal(await page.locator('#enter').textContent(), 'Exit VR')
   // The dock still takes anybody out, in the middle of whatever it is.
   await page.evaluate(() => document.querySelector('#city-enter').click()); await isIn(page, 'superfamous')
@@ -117,6 +133,8 @@ export async function fightInXR(page, friend) {
   await says(friend, { mode: 'result', people: 1, phase: 'over' })
   await friend.locator('#world').focus(); await friend.keyboard.press('x')
   await isIn(friend, 'cube-world')
+  await friend.evaluate(() => { delete document.querySelector('#world').requestPointerLock })
+  if (size) await friend.setViewportSize(size)
   await friend.locator('#reset').click()
   await page.evaluate(() => document.querySelector('#city-enter').click()); await isIn(page, 'hub')
   console.log('PASS WizBattle among people: an emulated Quest opens a match with the trigger, a page elsewhere in the room joins it, both are in one arena and see each other, and one leaves without leaving VR')
