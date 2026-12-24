@@ -2,6 +2,7 @@
 // one mutation, into the next, and out again; then a headset steps into the gate, opens a match, and the page comes to it from
 // elsewhere in the room: two people in one arena, through the room service.
 import assert from 'node:assert/strict'
+import { goTo } from './page-tools.mjs'
 import { ringSigns } from '../../../packages/superfamous/town.ts'
 import { WIZ_SPACE, wizGatePoint } from '../src/spaceLayout.ts'
 import { BOX, boxSpot } from '../src/wizArena.ts'
@@ -59,7 +60,7 @@ export async function playWizBattle(page, shots) {
   await isIn(page, 'cube-world')
   assert.equal((await told(page)).wizbattle, null)
   // Cube World was entered from the street, and still leads back out to it.
-  await page.locator('#city-enter').click(); await isIn(page, 'superfamous')
+  await goTo(page, 'city'); await isIn(page, 'superfamous')
   console.log('PASS WizBattle: in by Cube World\'s door on Splice Avenue, a match against seven bots, out of a round, the second of three mutations, the next round, the result and out')
 }
 
@@ -71,8 +72,8 @@ export async function fightInXR(page, friend) {
   const frames = count => page.evaluate(count => new Promise(resolve => { const session = window.__holodeckTestSession, tick = () => --count > 0 ? session.requestAnimationFrame(tick) : resolve(); session.requestAnimationFrame(tick) }), count)
   const pose = async () => (await told(page)).xr
   const shift = async (x, z) => { await page.evaluate(([x, z]) => { const { position } = window.__holodeckTestDevice; position.x += x; position.z -= z }, [x, z]); await frames(4) }
-  await page.evaluate(() => { window.__holodeckTestDevice.quaternion.set(0, 0, 0, 1); document.querySelector('#city-enter').click() }); await isIn(page, 'superfamous')
-  await page.evaluate(() => document.querySelector('#city-enter').click()); await isIn(page, 'hub'); await frames(4)
+  await page.evaluate(() => { window.__holodeckTestDevice.quaternion.set(0, 0, 0, 1); document.querySelector('[data-go="city"]').click() }); await isIn(page, 'superfamous')
+  await goTo(page, 'hall'); await isIn(page, 'hub'); await frames(4)
   // What came before may have turned the tracking space: a short step says by how much.
   const a = await pose(); await shift(0.5, 0); const b = await pose(), c = (b[0] - a[0]) / 0.5, s = (b[2] - a[2]) / 0.5
   assert.ok(Math.abs(Math.hypot(c, s) - 1) < 0.05, 'the step was seen: ' + JSON.stringify([a, b]))
@@ -101,7 +102,7 @@ export async function fightInXR(page, friend) {
   // Two pages draw the arena on one processor from here on: the other one is kept small, and leaves the one mouse alone.
   const size = friend.viewportSize(), errors = []
   for (const [name, p] of [['headset', page], ['page', friend]]) p.on('pageerror', error => errors.push(name + ': ' + error.message))
-  await friend.setViewportSize({ width: 640, height: 400 })
+  await friend.setViewportSize({ width: 900, height: 560 })
   await friend.evaluate(() => { document.querySelector('#world').requestPointerLock = () => Promise.reject(Error('Not here')) })
   /** Both pages at once, and whether they still draw. */
   const both = async () => JSON.stringify(await Promise.all([page, friend].map(async p => ({ ...(await told(p)).wizbattle, ...await p.evaluate(async () => {
@@ -148,7 +149,7 @@ export async function fightInXR(page, friend) {
   if (card !== 'shown') assert.notEqual(await world.getAttribute('data-xr-help'), 'shown', 'a click of both is not a click of the left one')
   await press(STICKS[0]); assert.equal(await tool(), 'none', 'one stick is not the tablet')
   // The dock still takes anybody out, in the middle of whatever it is.
-  await page.evaluate(() => document.querySelector('#city-enter').click()); await isIn(page, 'superfamous')
+  await goTo(page, 'city'); await isIn(page, 'superfamous')
   assert.equal((await told(page)).wizbattle, null)
   // Nobody is left to fight: the match is over for the one who stayed, and theirs to begin again or leave.
   await says(friend, { mode: 'result', people: 1, phase: 'over' })
@@ -157,7 +158,7 @@ export async function fightInXR(page, friend) {
   await friend.evaluate(() => { delete document.querySelector('#world').requestPointerLock })
   if (size) await friend.setViewportSize(size)
   await friend.locator('#reset').click()
-  await page.evaluate(() => document.querySelector('#city-enter').click()); await isIn(page, 'hub')
+  await goTo(page, 'hall'); await isIn(page, 'hub')
   await until(page, 'the buttons to be the tablet again', () => document.querySelector('#world').dataset.xrTabletBy === 'buttons')
   await press(Y); assert.equal(await tool(), 'tablet', 'out of the game Y opens it again'); await press(Y)
   console.log('PASS emulated Quest walks into WizBattle, opens a match with the trigger, runs, shoots, has the tablet by both sticks and not by Y, and leaves, without leaving VR')
