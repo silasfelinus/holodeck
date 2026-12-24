@@ -1,7 +1,7 @@
 // The body of somebody who has grown (packages/superfamous/giant.ts has why the city
 // does not shrink instead): their own gloved fists as far off as a giant's arms are
 // long, a chest and boots to look down on, steps that come down on the street, and
-// a shadow that gets longer. Drawn only for whoever is large; everybody else's hands
+// a shadow that gets longer. Whoever is small has the hands only, and everybody else's
 // are the headset's own (playerHands.ts).
 import { DynamicTexture, Mesh, Quaternion, Vector3, VertexData } from '@babylonjs/core'
 import type { AbstractMesh, Scene, TransformNode } from '@babylonjs/core'
@@ -74,6 +74,12 @@ export class GiantBody {
   }
   private *all() { for (const side of ['left', 'right'] as const) { yield this.hands[side].open; yield this.hands[side].shut; yield* this.arms[side] } for (const leg of this.legs) yield* leg; yield* this.boots; yield this.chest; yield this.shadow }
   hide() { if (!this.was) return; this.was = false; for (const mesh of this.all()) mesh.setEnabled(false) }
+  /** Somebody small: a pair of hands, and the rest of them is not much to look at. */
+  small(size: number, hands: readonly GiantHand[]) {
+    this.was = true
+    for (const mesh of this.all()) if (mesh.isEnabled(false) && !hands.some(h => mesh === this.hands[h.side][h.closed ? 'shut' : 'open'])) mesh.setEnabled(false)
+    for (const hand of hands) { const mesh = this.hands[hand.side][hand.closed ? 'shut' : 'open']; if (!mesh.isEnabled(false)) mesh.setEnabled(true); mesh.position.set(...hand.at); mesh.scaling.setAll(size / MADE); mesh.rotationQuaternion = pointing(hand.way, hand.up) }
+  }
   /** `hands` without the ones that hold something of the headset's own; `eyes` and `feet` in the city's metres. */
   show(size: number, eyes: Vec3, feet: number, look: Vec3, moving: boolean, hands: readonly GiantHand[], stride: Stride, ground: boolean) {
     if (size < GIANT.shows) { this.hide(); return }

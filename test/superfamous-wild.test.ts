@@ -4,6 +4,7 @@ import { cityPlan } from '../packages/superfamous/plan.ts'
 import type { Vec3 } from '../packages/superfamous/plan.ts'
 import { Solids } from '../packages/superfamous/solids.ts'
 import { Body } from '../packages/superfamous/moves.ts'
+import { paceOf } from '../packages/superfamous/giant.ts'
 import { BLINK, CATS, Clowder, GNAT, Herd, Press, Prowl, SIZE, Stretch, blinkBeside, blinkTo, dash, dashOf } from '../packages/superfamous/wild.ts'
 
 const plan = cityPlan(), solids = new Solids(plan.solids), dt = 1 / 72, still = { walk: [0, 0, 0] as Vec3, force: [0, 0, 0] as Vec3, ropes: [], look: [0, 0, 1] as Vec3, jump: false, drag: 0, most: 40 }
@@ -30,7 +31,7 @@ test('a giant walks the avenues and is stopped by towers; someone tiny walks und
   const tiny = new Body(), small = 1 / 6
   at = [2, 1.65 * small, -4]
   for (let i = 0; i < 72 * 3; i++) at = tiny.move(solids, at, 1.65 * small, dt, { ...still, walk: [0, 0, 3.2] }, small)
-  assert.ok(Math.abs(at[2] + 4 - 3.2 * 3 / 6) < 0.3 && Math.abs(at[1] - 1.65 * small) < 0.01)
+  assert.ok(Math.abs(at[2] + 4 - 3.2 * 3 / 6 * paceOf(small)) < 0.4 && Math.abs(at[1] - 1.65 * small) < 0.01)
   at = tiny.move(solids, at, 1.65 * small, dt, { ...still, jump: true }, small)
   let top = 0
   for (let i = 0; i < 200 && !tiny.grounded; i++) { at = tiny.move(solids, at, 1.65 * small, dt, still, small); top = Math.max(top, at[1] - 1.65 * small) }

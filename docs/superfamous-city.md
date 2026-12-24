@@ -197,14 +197,16 @@ and shoot at whoever sits on a roof.
 in hand, and closed when it is let go. Only loudness is read; nothing is recorded or
 sent. Without a microphone, holding the trigger longer makes a louder shout.
 
-**Size** lifts the visitor and leaves the city alone (owner direction 2026-12-24: "Is there a reason the
+**Size** moves the visitor's eyes and leaves the city alone (owner direction 2026-12-24: "Is there a reason the
 growing effect looks like the city is shrinking instead of me growing?" There was: the city was scaled down
-about their feet). Now the eyes go up, the city keeps its size and its distance, and a giant has a body to go with
+about their feet, and the camera stayed where it was, as he worked out the same day: "the viewport shrinking or
+rising as it changes height" is what it should do). Now the eyes go up and down, the city keeps its size and its distance, and a giant has a body to go with
 it: gloved fists as large as they reach, arms, a chest, and two feet that come down one after the other, with
 a thud, dust, and cabs that hop. The way up comes in three spurts and never faster than a fast lift, slower with
 gentle comfort. A nod stays a nod, and so large a body walks slower for its length. The street's floating name
-signs are put away above somebody's own size. Nobody's eyes can go under their own floor, so for somebody tiny the city is
-still drawn larger about their feet, and moved back under them every 80 m. When the charge runs out they
+signs are put away above somebody's own size. Somebody
+tiny has their eyes 28 cm above the street, scurries, and has hands no smaller than half, since nobody can look at
+their own fingers from seven centimetres; with the tablet out they are half their height, so that it is not under the street. When the charge runs out they
 are their own size again, and nobody grows where there is no room. `giant.ts` has the numbers and the feet,
 `cityGiant.ts` the body.
 

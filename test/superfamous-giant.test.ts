@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Vec3 } from '../packages/superfamous/plan.ts'
-import { GIANT, SPURTS, Stride, bend, grow, heightOf, paceOf } from '../packages/superfamous/giant.ts'
+import { GIANT, SPURTS, Stride, bend, grow, handsOf, heightOf, paceOf } from '../packages/superfamous/giant.ts'
 import { SIZE } from '../packages/superfamous/wild.ts'
 import { TOUCH, Touch } from '../packages/superfamous/touch.ts'
 
@@ -13,17 +13,20 @@ test('growing lifts the eyes, a nod stays a nod, and nothing jumps as they pass 
   // Down on one knee: half a metre, for a giant too.
   assert.ok(Math.abs(heightOf(6, 1.7, 1.7) - heightOf(6, 1.2, 1.7) - 0.5) < 1e-9)
   assert.ok(Math.abs(heightOf(1.0001, 1.2, 1.7) - heightOf(0.9999, 1.2, 1.7)) < 1e-3)
-  assert.ok(Math.abs(heightOf(1 / 6, 1.2, 1.7) - 0.2) < 1e-9)
+  // Small eyes are near the street, whatever they duck under, and never below it.
+  assert.ok(Math.abs(heightOf(1 / 6, 1.7, 1.7) - 1.7 / 6) < 1e-9)
+  for (const tall of [1.6, 1.2, 0.6]) { const low = heightOf(1 / 6, tall, 1.7); assert.ok(low >= GIANT.low && low <= heightOf(1 / 6, tall + 0.05, 1.7) && low < 0.35) }
+  assert.ok(handsOf(6) === 6 && handsOf(1) === 1 && handsOf(1 / 6) === GIANT.hand)
 })
 
 test('up and down go no faster than a fast lift, slower still for whoever wants it gentle, and arrive', () => {
   for (const gentle of [false, true]) for (const [from, to] of [[1, SIZE.most], [SIZE.most, 1], [4, 1 / 6]] as const) {
     let size = from as number, seconds = 0, fastest = 0
-    while (size !== to && seconds < 20) { const next = grow(size, to, 1.65, dt, true, gentle); if (next > 1 && size > 1) fastest = Math.max(fastest, Math.abs(next - size) * 1.65 / dt); size = next; seconds += dt }
+    while (size !== to && seconds < 20) { const next = grow(size, to, 1.65, dt, true, gentle); if (next > 0) fastest = Math.max(fastest, Math.abs(next - size) * 1.65 / dt); size = next; seconds += dt }
     assert.equal(size, to); assert.ok(seconds < (gentle ? 4 : 2.5), seconds + ' s'); assert.ok(fastest <= (gentle ? GIANT.gentle : GIANT.rise) + 0.01, 'rose at ' + fastest)
   }
   assert.ok(SPURTS.every(([after, size], i) => !i || (after > SPURTS[i - 1]![0] && size > SPURTS[i - 1]![1])) && SPURTS.at(-1)![1] <= SIZE.most)
-  assert.ok(paceOf(6) < 0.6 && paceOf(1) === 1 && paceOf(0.2) === 1)
+  assert.ok(paceOf(6) < 0.6 && paceOf(1) === 1 && paceOf(1 / 6) > 1.5)
 })
 
 test('two feet take turns under a walking giant, come down flat, and never trail far behind', () => {
