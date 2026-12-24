@@ -1,12 +1,12 @@
 const opening = document.getElementById('room-opening')!
 const message = document.getElementById('room-opening-status')!
 const retry = document.getElementById('room-opening-retry')!
-const drawers = document.querySelector<HTMLElement>('.drawers')!
+const waiting = document.querySelectorAll<HTMLElement>('main > [inert], .drawers')
 const wardrobe = document.querySelector<HTMLButtonElement>('#wardrobe-open')!
 
 function revealRoom() {
   opening.hidden = true
-  drawers.inert = false
+  for (const part of waiting) part.inert = false
   wardrobe.disabled = false
 }
 

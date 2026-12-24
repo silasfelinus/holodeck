@@ -11,6 +11,7 @@ export async function verifyAvatarWardrobe(browser, origin, joinRoom, ownerAvata
     await a.goto(origin)
     const open = async (page, scope) => {
       await page.waitForFunction(() => document.querySelector('#wardrobe-open')?.disabled === false, undefined, { timeout: 60000 })
+      await page.locator('#more-menu > summary').click({ timeout: 60000 })
       await page.getByRole('button', { name: 'My avatar', exact: true }).click({ timeout: 60000 })
       await page.getByRole('dialog', { name: 'Make it yours' }).waitFor()
       await page.getByText(scope, { exact: true }).waitFor()
@@ -61,7 +62,7 @@ export async function verifyAvatarWardrobe(browser, origin, joinRoom, ownerAvata
     assert.equal(await b.locator('#head-iris').inputValue(), 'green')
     assert.equal(await b.locator('#head-beard').inputValue(), 'goatee')
     await close(b)
-    await a.locator('.connection > summary').click()
+    await a.locator('#more-menu > summary').click()
     await a.locator('#leave-room').click()
     await a.waitForFunction(() => document.querySelector('#world')?.dataset.roomRevision === undefined)
     await open(a, 'This browser only')

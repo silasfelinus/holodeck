@@ -53,6 +53,8 @@ export function powerAt(view: PowersView, x: number, y: number): PowerId | 'go' 
   const on = powerLayout(view.cards).cards.find(({ rect }) => within(rect, x, y))?.card
   return on && !on.hidden ? on.id : null
 }
+/** Everything there is to press, for a highlight a thumbstick moves. */
+export const powersSpots = (view: PowersView) => [...powerLayout(view.cards).cards.filter(({ card }) => !card.hidden).map(({ card, rect }) => ({ ...rect, key: card.id as string })), ...(view.works ? [] : [{ ...POWERS_GO, key: 'go' }])]
 /** Changes whenever the tab has to be drawn again. */
 export const powersSignature = (view: PowersView | undefined, pictures: number) => view ? [view.works, view.how, pictures, ...view.cards.map(card => card.id + Number(card.picked) + Number(card.hidden))].join('|') : ''
 

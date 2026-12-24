@@ -1,6 +1,7 @@
-// Alien Midwife, in the page and in an emulated headset: in by the dock, a wave back, a tickle in the right place with a
+// Alien Midwife, in the page and in an emulated headset: in by the list of places, a wave back, a tickle in the right place with a
 // real mouse, and out again; then a headset stands in the ward with both hands in it.
 import assert from 'node:assert/strict'
+import { goTo } from './page-tools.mjs'
 
 const step = page => page.evaluate(() => document.querySelector('#world').dataset.midwifeStep ?? null)
 const becomes = async (page, want, timeout = 60000) => { try { await page.waitForFunction(want => document.querySelector('#world').dataset.midwifeStep === want, want, { timeout }) } catch (error) { console.error('Alien Midwife: waiting for ' + want + ', at ' + await step(page)); const seen = await page.evaluate(() => { const told = [], w = document.querySelector('#world'); w.dispatchEvent(new CustomEvent('holodeck:midwife-peek', { detail: told })); const [g, f] = told, b = w.getBoundingClientRect(), x = b.left + (f.x + 1) / 2 * b.width, y = b.top + (1 - f.y) / 2 * b.height, e = document.elementFromPoint(x, y); return JSON.stringify({ x: f.x, y: f.y, over: f.over, down: f.down, tap: f.tap, awake: f.awake, near: g.mouse.near?.on, hint: g.hintSpot(), time: g.time, under: e?.id || e?.className, look: f.look, fov: f.fov, box: [b.width, b.height], fps: document.querySelector('#fps')?.textContent }) }); console.error('Alien Midwife sees ' + seen); throw error } }
@@ -23,26 +24,25 @@ async function face(page) {
 }
 
 export async function workAShift(page, shots) {
-  const picture = async name => { if (shots) await page.screenshot({ path: shots + '/holodeck-alien-midwife-' + name + '.png' }); console.log('PICTURE ' + name + ' ' + (await page.locator('#world').screenshot({ type: 'jpeg', quality: 40 })).toString('base64')) }
-  await page.locator('#midwife-enter').click(); await becomes(page, 'hello'); await page.waitForTimeout(600); await picture('hello')
+  const picture = async name => { if (shots) await page.screenshot({ path: shots + '/holodeck-alien-midwife-' + name + '.png' }); }
+  await goTo(page, 'alien-midwife'); await becomes(page, 'hello'); await page.waitForTimeout(600); await picture('hello')
   await click(page)
-  await becomes(page, 'open'); const t0 = Date.now(); await pictures(page, 20); console.log('TEMP a picture takes ' + (Date.now() - t0) / 20 + ' ms')
+  await becomes(page, 'open');
   // Off its hook, and held to the thing that dangles until she cannot stop laughing.
   for (let i = 0; i < 6 && (await next(page)).take; i++) await click(page)
-  const lobe = await face(page); if (lobe.take) await picture('stick'); assert.equal(lobe.take, false, 'the Tickle Stick is in hand'); await page.mouse.move(lobe.x, lobe.y, { steps: 3 }); await page.mouse.down(); await pictures(page, 10); await picture('tickle')
+  const lobe = await face(page); assert.equal(lobe.take, false, 'the Tickle Stick is in hand'); await page.mouse.move(lobe.x, lobe.y, { steps: 3 }); await page.mouse.down(); await pictures(page, 10); await picture('tickle')
   await page.waitForFunction(() => { const told = []; document.querySelector('#world').dispatchEvent(new CustomEvent('holodeck:midwife-peek', { detail: told })); return told[0].state.loose > 0 }, undefined, { timeout: 60000 }); await page.mouse.up()
   assert.equal(await page.locator('.midwife-hud').isVisible(), true)
-  await page.locator('#midwife-enter').click(); await page.waitForFunction(() => document.querySelector('#world').dataset.zone === 'hub', undefined, { timeout: 10000 }); assert.equal(await step(page), null)
+  assert.equal(await page.locator('#go-back').textContent(), '← Leave the ward'); await page.locator('#go-back').click(); await page.waitForFunction(() => document.querySelector('#world').dataset.zone === 'hub', undefined, { timeout: 10000 }); assert.equal(await step(page), null)
   assert.ok(await page.evaluate(() => JSON.parse(localStorage.getItem('holodeck.alien-midwife.v1')).shift.hello), 'the shift is kept'); assert.equal(await page.locator('.midwife-hud').isVisible(), false)
-  console.log('PASS Alien Midwife is entered from the dock, waved at, tickled with a real mouse, left, and kept')
+  console.log('PASS Alien Midwife is entered from the list of places, waved at, tickled with a real mouse, left, and kept')
 }
 /** `click` presses a button of the page without leaving the headset. */
 export async function wearTheGloves(page, click) {
-  await click('#midwife-enter'); await becomes(page, 'hello')
-  await page.waitForTimeout(1500); console.log('PICTURE worn ' + (await page.locator('#world').screenshot({ type: 'jpeg', quality: 40 })).toString('base64'))
+  await goTo(page, 'alien-midwife'); await becomes(page, 'hello')
   await page.waitForFunction(() => { const told = []; document.querySelector('#world').dispatchEvent(new CustomEvent('holodeck:midwife-peek', { detail: told })); const g = told[0]; return g.left.seen === 1 && g.right.seen === 1 && Math.hypot(g.left.at[0], g.left.at[2]) < 2 && g.left.at[1] > 0.2 && g.left.at[1] < 2.4 }, undefined, { timeout: 20000 })
   await page.waitForFunction(() => document.querySelector('#world').dataset.xrHands === '0', undefined, { timeout: 10000 })
-  await click('#midwife-enter'); await page.waitForFunction(() => document.querySelector('#world').dataset.zone === 'hub', undefined, { timeout: 10000 })
+  await click('#go-back'); await page.waitForFunction(() => document.querySelector('#world').dataset.zone === 'hub', undefined, { timeout: 10000 })
   await page.waitForFunction(() => document.querySelector('#world').dataset.xrHands === '2', undefined, { timeout: 10000 })
   console.log('PASS an emulated headset stands in the ward with both gloves of its own, and comes back out through the gate')
 }

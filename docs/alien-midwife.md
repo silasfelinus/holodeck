@@ -2,7 +2,7 @@
 
 One shift as a trainee midwife to somebody who is not from here: a puzzle comedy of about fifteen minutes, in a headset or with a mouse. The design is in Conductor's `projects/alien-midwife/`; this says how it is built.
 
-**Coming and going.** Through its own gate in the hall, to the right of the city's; from the dock; or by `?visit=alien-midwife`. The door at the back of the ward, or the dock, leads out again. A shift is kept as it goes and taken up where it was left (`holodeck.alien-midwife.v1`, on this device only).
+**Coming and going.** Through its own gate in the hall, to the right of the city's; from **Places** on the page and the tablet; or by `?visit=alien-midwife`. The door at the back of the ward, or **Leave the ward** in the dock, leads out again. A shift is kept as it goes and taken up where it was left (`holodeck.alien-midwife.v1`, on this device only).
 
 ## The game (`packages/alien-midwife/`)
 
@@ -32,6 +32,6 @@ Somebody who is stuck is helped a little more the longer nothing happens: she lo
 
 `midwifeWard.ts` gives the game its hands, eyes and pointer and puts what it answers on the screen. It has a space of its own (`MIDWIFE_SPACE`, zone `alien-midwife`). In a headset everything is within an arm of a ring 1.2 metres wide: the walking stick takes a step, the other one turns, and somebody who sits has the ward lowered to them. `midwifeGate.ts` paints the gate.
 
-**Cost.** About 250,000 triangles in 13 draws with everybody in the room. Not yet measured on a headset.
+**Cost.** About 285,000 triangles in 13 draws with everybody in the room, and a third fewer on a headset older than the Quest 3 (`roughly` in `mold.ts`). Not yet measured on a headset.
 
 **For tests and pictures.** `holodeck:midwife-peek`, sent to the canvas with an array as its detail, puts the game and its flat controls in it.

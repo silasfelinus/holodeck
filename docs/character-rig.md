@@ -78,8 +78,8 @@ targets only the requesting client's current local head position, sampled
 again after each confirmed step. It stops within the conservative personal
 space radius (at least two metres) or after the same eight-step budget;
 there is no indefinite background tracking, remote-player targeting,
-navmesh, obstacle detours or real skeleton animation yet. The flat controls hold Walk mode, Follow me and Stop
-(the Creator tablet's Objects page went by owner direction, 2026-12-22). Select a movable character, enable Walk mode
+navmesh, obstacle detours or real skeleton animation yet. The controls for Walk mode, Follow me and Stop are no longer
+offered on the page or the tablet (owner direction 2026-12-22 and 2026-12-23) and stay hidden in the page. Select a movable character, enable Walk mode
 and use the existing floor ray, or choose Follow me. Stop remains available
 while the route runs even after a revision clears the object selection.
 Choosing a different object or clearing selection cancels a route. Native
