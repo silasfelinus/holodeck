@@ -35,7 +35,7 @@ import type { Scene, WebXRDefaultExperience, WebXRInputSource } from '@babylonjs
 import { MENU, Toolkit, tabletActionAt, TABLET_SCALE, GRIP_PLACEMENTS, tabOf, pulseToolkitFeedback, TABLET_RETURN, isTabletReturn, MEDIA_SEARCH_ROWS, isMediaSearchAction, isLibraryTabletAction, TABLET_TABS, TAB_X, TAB_WIDTH } from './toolkitState'
 import { LibraryTablet } from './libraryTablet'
 import type { TabletTab, Hand, DesktopTabletControls, MediaTabletControls, MediaSearchKey, LibraryTabletControls, SkyTabletControls } from './toolkitState'
-import { isSkyTabletAction, isFitTabletAction, fitTurn, FIT_ROW_Y, FIT_STEP_X, FIT_STEP_WIDTH } from './toolkitState'
+import { isSkyTabletAction, isFitTabletAction, isEffectsPage, fitTurn, FIT_ROW_Y, FIT_STEP_X, FIT_STEP_WIDTH } from './toolkitState'
 import { FIT_AXES, FIT_STEPS, FitStore, fitLabel, fitQuaternion, nextHandLook, nextHandSize, nextWalkSpeed, nextWalkStick, resetFit, turnFit } from './xrFit'
 import type { FitTarget, XrFit } from './xrFit'
 import { padOf } from './handPads.ts'
@@ -760,7 +760,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       context.fillText(controls?.status ?? '', 32, 424, 704)
       button('← Looks', 32, 452, 224, 48)
       button("Make this the room's sky", 272, 452, 464, 48, false, !controls?.canSave)
-    } else if ((state.page === 'effects' || state.page === 'effects-saved') && effects) {
+    } else if (isEffectsPage(state.page) && effects) {
       const view = effects.view(state.page)
       drawnEffects = JSON.stringify(view)
       drawEffectBars(context, view.bars)
@@ -812,7 +812,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       if (lastGalleryState !== (gallery?.controls.signature() ?? '')) draw()
     }
     if (state.page === 'sky' && lastSkyState !== JSON.stringify(sky?.snapshot() ?? null)) draw()
-    if ((state.page === 'effects' || state.page === 'effects-saved') && performance.now() - effectsCheck > 250) {
+    if (isEffectsPage(state.page) && performance.now() - effectsCheck > 250) {
       effectsCheck = performance.now()
       if (drawnEffects !== effects?.signature(state.page)) draw()
     }
@@ -950,10 +950,10 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         return
       }
     }
-    if ((state.page === 'effects' || state.page === 'effects-saved') && effects) {
+    if (isEffectsPage(state.page) && effects) {
       const pressed = effects.press(state.page, x, y)
       if (pressed) {
-        if (pressed !== 'stay') { state.page = pressed; if (pressed === 'effects' || pressed === 'effects-saved') effects.opened(pressed) }
+        if (pressed !== 'stay') { state.page = pressed; if (isEffectsPage(pressed)) effects.opened(pressed) }
         sync()
         felt()
         return
@@ -1027,7 +1027,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       if (action === 'lib-queue') state.page = 'library'
     } else if (action === 'powers' || action === 'places' || action === 'items' || action === 'guestbook' || action === 'desktop' || action === 'desktop-keys' || action === 'comfort' || action === 'library' || action === 'library-player' || action === 'looks' || action === 'fit' || action === 'media-3d') state.page = action
     else if (action === 'sky') state.page = sky && effects && !effects.inRooms ? 'effects' : 'sky'
-    else if (action === 'effects' || action === 'effects-saved') { if (effects) state.page = action }
+    else if (isEffectsPage(action)) { if (effects) state.page = action }
     else if (isLookId(action)) look = action
     else if (action === 'equipment-style') equipment.cycle()
     else if (action === 'station-style') chooseStation(nextStationStyle(station))
@@ -1663,7 +1663,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     connectSky(controls: SkyTabletControls) { sky = controls; sync() },
     connectEffects(controls: EffectsTablet) {
       effects = controls
-      controls.onChange = () => { if ((state.page === 'effects' || state.page === 'effects-saved') && inUse()) updateXR() }
+      controls.onChange = () => { if (isEffectsPage(state.page) && inUse()) updateXR() }
       sync()
     },
     showLibrary() { state.page = 'library'; sync() },

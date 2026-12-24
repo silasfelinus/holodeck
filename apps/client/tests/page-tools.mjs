@@ -67,8 +67,31 @@ export async function musicEffects(page) {
   assert.equal(await now(), 'effects rooms none 0.4', 'the page and the tablet are the same settings')
   await press(page, spot('undo')); assert.equal(await now(), 'effects rooms rave 1')
   await press(page, spot('reset')); assert.equal(await now(), 'effects rooms none 0.6')
+  await press(page, spot('go|effects-hands')); assert.match(await now(), /^effects-hands /)
+  await press(page, pages.view('effects-hands').buttons.find(b => b.id === 'go|effects'))
   await press(page, spot('go|effects-saved')); assert.match(await now(), /^effects-saved /)
   await press(page, openTab('powers'))
+}
+/** Hands on the page (resonance-worlds t-006): both together, thrown apart, and a sweep, drawn by shaders that this browser takes; and the sandbox preset. */
+export async function motionLight(page) {
+  const world = page.locator('#world'), box = await world.boundingBox(), said = [], hear = message => { if (/motion-|Unable to compile|shader/i.test(message.text())) said.push(message.text()) }
+  const done = (at, least) => page.waitForFunction(([at, least]) => Number((document.querySelector('#world').dataset.motionDone ?? '').split(',')[at]) >= least, [at, least], { timeout: 30000 })
+  page.on('console', hear)
+  await world.focus()
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+  await page.keyboard.down('b'); await done(0, 1); await page.keyboard.up('b'); await done(1, 1)
+  await page.keyboard.down('v')
+  for (let i = 0; i < 16; i++) { await page.mouse.move(box.x + box.width * (0.5 + 0.3 * Math.sin(i)), box.y + box.height * 0.45); await settle(page, 1) }
+  await page.keyboard.up('v')
+  for (let i = 0; i < 5; i++) { await page.keyboard.press('n'); await settle(page, 2) }
+  await settle(page, 6)
+  page.off('console', hear)
+  assert.deepEqual(said, [], 'the light of hands is drawn')
+  await page.locator('#effects-panel [data-preset=sandbox]').evaluate(button => button.click())
+  assert.equal(await world.getAttribute('data-effect-preset'), 'sandbox')
+  await page.locator('#effects-panel button', { hasText: 'Undo' }).evaluate(button => button.click())
+  assert.equal(await world.getAttribute('data-effect-preset'), 'none')
+  console.log('PASS hands on the page gather light, throw it apart and draw with it; the motion sandbox can be chosen')
 }
 /** To main places and back by the tablet's Places tab. */
 export async function goByTablet(page) {

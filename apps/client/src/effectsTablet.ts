@@ -1,23 +1,25 @@
 // The music effects on the tablet (Conductor resonance-worlds t-004): two pages
 // for whichever music world somebody stands in. The first has the presets and
 // the world's controls, the second what is left of them, what is listened to,
-// and the saved profiles. Pure state and layout, like the gallery's pages: what
+// and the saved profiles. Where hands and bodies make light, a third says how
+// that looks (t-008). Pure state and layout, like the gallery's pages: what
 // is drawn and what a press hits are the same list. creatorTablet.ts draws it.
 import {
-  CONTROL_LABELS, DJ_CHOICES, DJ_LABELS, LOCOMOTIONS, LOCOMOTION_LABELS, PALETTE_CHOICES, PALETTE_LABELS, PRESETS, PRESET_IDS, ROOMS, controlsOf, isAmount, offersPreset,
+  CONTROL_LABELS, DJ_CHOICES, DJ_LABELS, HAND_COLORS, HAND_COLOR_LABELS, HAND_EFFECTS, HAND_LABELS, HAND_MIRRORS, HAND_TIMING_LABELS, LOCOMOTIONS, LOCOMOTION_LABELS, PALETTE_CHOICES, PALETTE_LABELS, PRESETS, PRESET_IDS, ROOMS,
+  controlsOf, followsMotion, isAmount, mirrorLabel, offersPreset,
 } from '../../../packages/resonance/profiles.ts'
-import type { AmountControl, Control, PresetId } from '../../../packages/resonance/profiles.ts'
+import { HAND_TIMINGS } from '../../../packages/resonance/motionTiming.ts'
+import type { AmountControl, Control, HandEffect, HandSettings, PresetId } from '../../../packages/resonance/profiles.ts'
 import type { EffectProfiles } from './effectProfiles.ts'
 import type { Rect, TabletButtonView, TabletTextView } from './galleryTablet.ts'
-import type { SkyTabletAction, SkyTabletState } from './toolkitState.ts'
+import type { EffectsPage, SkyTabletAction, SkyTabletState } from './toolkitState.ts'
 
-export type EffectsPage = 'effects' | 'effects-saved'
 export type TabletBarView = Rect & { id: string; value: number }
 export type EffectsTabletView = { buttons: TabletButtonView[]; texts: TabletTextView[]; bars: TabletBarView[] }
 /** What the sky's own settings say of listening (skyPanel.ts): they belong to the device, not to a profile. */
 export type ListeningControls = { snapshot(): SkyTabletState; activate(action: SkyTabletAction): void }
 /** Where a press leads outside these pages. */
-export type EffectsExit = 'effects' | 'effects-saved' | 'sky' | 'looks'
+export type EffectsExit = EffectsPage | 'sky' | 'looks'
 
 /** The first page has room for this many controls. */
 const FIRST = 8
@@ -25,6 +27,10 @@ const TALL = 42
 const WAY = 46
 const half = (i: number, y: number): Rect => ({ x: 32 + (i % 2) * 360, y, width: 344, height: TALL })
 const quarter = (i: number, y: number, height = TALL): Rect => ({ x: 32 + i * 180, y, width: 164, height })
+const third = (i: number, y: number): Rect => ({ x: 32 + (i % 3) * 240, y, width: 224, height: TALL })
+/** Two wide ones at the ends, and three between them. */
+const FIFTHS = [[32, 148], [188, 104], [300, 104], [412, 148], [568, 168]] as const
+const fifth = (i: number, y: number): Rect => ({ x: FIFTHS[i]![0], y, width: FIFTHS[i]![1], height: TALL })
 const FOOT = 458
 const inside = (r: Rect, x: number, y: number) => x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height
 export const percent = (value: number) => Math.round(value * 100) + '%'
@@ -34,6 +40,8 @@ const followed = (s: SkyTabletState) => s.followMusic ? s.followVideo ? 'both' :
 
 export class EffectsTablet {
   onChange: () => void = () => {}
+  /** What hands can do here, in a few words. */
+  hint: () => string = () => ''
   #profiles: EffectProfiles
   #listening: ListeningControls
   #now: () => number
@@ -58,6 +66,7 @@ export class EffectsTablet {
   /** The world's controls, first page and second. */
   #controls(page: EffectsPage): Control[] {
     const all = controlsOf(this.#profiles.world)
+    if (page === 'effects-hands') return all.filter(control => control === 'motion' || control === 'dance')
     return page === 'effects' ? all.slice(0, FIRST) : all.slice(FIRST)
   }
   signature(page: EffectsPage) { return JSON.stringify(this.view(page)) }
@@ -67,13 +76,13 @@ export class EffectsTablet {
     const button = (id: string, label: string, rect: Rect, more: Partial<TabletButtonView> = {}) => { view.buttons.push({ size: 20, align: 'center', ...rect, id, label, ...more }) }
     const text = (words: string, x: number, y: number, width: number, size = 24, more: Partial<TabletTextView> = {}) => { view.texts.push({ x, y, width, text: words, size, ...more }) }
     /** One control in half a row: minus, how much, plus; or a choice; or on and off. */
-    const place = (control: Control, rect: Rect) => {
+    const place = (control: Control | 'handSize' | 'handTrail', rect: Rect) => {
       const now = p.resolved()
       if (isAmount(control)) {
         const value = now[control], middle = { ...rect, x: rect.x + 52, width: rect.width - 104 }
         button('down|' + control, '−', { ...rect, width: 48 }, { size: 28, disabled: value <= 0 })
         view.bars.push({ ...middle, id: 'set|' + control, value })
-        text(CONTROL_LABELS[control] + '  ' + percent(value), middle.x + 10, middle.y + 28, middle.width - 20, 19, { bold: true })
+        text((control === 'handSize' || control === 'handTrail' ? HAND_LABELS[control] : CONTROL_LABELS[control as Control]) + '  ' + percent(value), middle.x + 10, middle.y + 28, middle.width - 20, 19, { bold: true })
         button('up|' + control, '+', { ...rect, x: rect.x + rect.width - 48, width: 48 }, { size: 28, disabled: value >= 1 })
         return
       }
@@ -87,10 +96,25 @@ export class EffectsTablet {
       text(notice || (opened ? opened.name + (opened.changed ? ' · changed' : '') : preset ? PRESETS[preset].label : p.canReset ? 'Your own mix' : 'Following the room\u2019s setting'), 344, 180, 392, 21, { tone: notice ? 'notice' : 'quiet' })
       PRESET_IDS.forEach((id, i) => button('preset|' + id, PRESETS[id].short, quarter(i, 194, 50), { size: 24, active: id === preset, disabled: !offersPreset(p.world, id) }))
       this.#controls(page).forEach((control, i) => place(control, half(i, 256 + Math.floor(i / 2) * 50)))
-      if (this.inRooms) button('go|sky', '← Which sky', quarter(0, FOOT)); else button('go|looks', '← Looks', quarter(0, FOOT))
+      const hands = followsMotion(p.world), foot = hands ? fifth : quarter
+      if (this.inRooms) button('go|sky', '← Which sky', foot(0, FOOT)); else button('go|looks', '← Looks', foot(0, FOOT))
+      button('undo', 'Undo', foot(1, FOOT), { disabled: !p.canUndo })
+      button('reset', 'Reset', foot(2, FOOT), { disabled: !p.canReset })
+      if (hands) button('go|effects-hands', 'Hands ▸', foot(3, FOOT))
+      button('go|effects-saved', 'Saved, more ▸', foot(hands ? 4 : 3, FOOT))
+      return view
+    }
+    if (page === 'effects-hands') {
+      const now = p.resolved(), sandbox = p.preset() === 'sandbox'
+      text('Hands', 32, 180, 100, 25, { bold: true })
+      text(notice || this.hint(), 140, 180, 596, 21, { tone: notice ? 'notice' : 'quiet' })
+      ;[...this.#controls(page), 'handSize' as const, 'handTrail' as const].forEach((control, i) => place(control, half(i, 194 + Math.floor(i / 2) * 50)))
+      const turns: [keyof HandSettings, string][] = [['handTiming', HAND_TIMING_LABELS[now.handTiming]], ['handColor', HAND_COLOR_LABELS[now.handColor]], ['handMirror', mirrorLabel(now.handMirror)]]
+      turns.forEach(([key, said], i) => button('hand|' + key, HAND_LABELS[key] + ': ' + said, third(i, 298), { size: 17 }))
+      HAND_EFFECTS.forEach((effect, i) => button('hand|' + effect, HAND_LABELS[effect] + ': ' + (now[effect] ? 'on' : 'off'), third(i, 352 + Math.floor(i / 3) * 50), { size: 18, active: now[effect] }))
+      button('go|effects', '← Effects', quarter(0, FOOT))
       button('undo', 'Undo', quarter(1, FOOT), { disabled: !p.canUndo })
-      button('reset', 'Reset', quarter(2, FOOT), { disabled: !p.canReset })
-      button('go|effects-saved', 'Saved, more ▸', quarter(3, FOOT))
+      button('preset|sandbox', 'Motion sandbox', half(1, FOOT), { active: sandbox })
       return view
     }
     const heard = this.#listening.snapshot(), controls = this.#controls(page), { opened, state, saved } = p
@@ -146,6 +170,7 @@ export class EffectsTablet {
       case 'preset': p.usePreset(arg as PresetId); break
       case 'down': case 'up': p.step(arg as AmountControl, what === 'up' ? 1 : -1); break
       case 'turn': this.#turn(arg as Control); break
+      case 'hand': this.#hand(arg as keyof HandSettings); break
       case 'undo': p.undo(); break
       case 'reset': p.reset(); break
       case 'follow': this.#follow(); break
@@ -172,6 +197,13 @@ export class EffectsTablet {
     else if (control === 'djs') this.#profiles.change({ djs: next(DJ_CHOICES, now.djs) })
     else if (control === 'locomotion') this.#profiles.change({ locomotion: next(this.#profiles.world.locomotions ?? LOCOMOTIONS, now.locomotion) })
     else if (control === 'music' || control === 'screen' || control === 'soft') this.#profiles.change({ [control]: !now[control] })
+  }
+  #hand(key: keyof HandSettings) {
+    const now = this.#profiles.resolved(), next = <T>(list: readonly T[], value: T) => list[(list.indexOf(value) + 1) % list.length]!
+    if (key === 'handTiming') this.#profiles.change({ handTiming: next(HAND_TIMINGS, now.handTiming) })
+    else if (key === 'handColor') this.#profiles.change({ handColor: next(HAND_COLORS, now.handColor) })
+    else if (key === 'handMirror') this.#profiles.change({ handMirror: next(HAND_MIRRORS, now.handMirror) })
+    else if ((HAND_EFFECTS as readonly string[]).includes(key)) this.#profiles.change({ [key]: !now[key as HandEffect] })
   }
   #follow() {
     const now = this.#listening.snapshot(), next = FOLLOWS[(FOLLOWS.indexOf(followed(now)) + 1) % FOLLOWS.length]!

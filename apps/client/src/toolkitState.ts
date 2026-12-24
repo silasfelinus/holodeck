@@ -41,7 +41,11 @@ export async function pulseToolkitFeedback(enabled: boolean, gamepad: unknown): 
     return await actuator.pulse(0.2, 25) === true
   } catch { return false }
 }
-export type TabletPage = 'powers' | 'places' | 'items' | 'guestbook' | 'desktop' | 'desktop-keys' | 'steam' | 'steam-search' | 'comfort' | 'library' | 'looks' | 'media-3d' | 'artwork' | 'library-player' | 'avatar-wardrobe' | 'avatar-pieces' | 'avatar-head' | 'sky' | 'effects' | 'effects-saved' | 'assets' | 'asset-transform' | 'fit' | 'vault' | 'vault-search' | 'gallery-tablet'
+/** The pages of the music effects (effectsTablet.ts). */
+export const EFFECTS_PAGES = ['effects', 'effects-hands', 'effects-saved'] as const
+export type EffectsPage = typeof EFFECTS_PAGES[number]
+export const isEffectsPage = (page: string | null): page is EffectsPage => (EFFECTS_PAGES as readonly string[]).includes(page as string)
+export type TabletPage = 'powers' | 'places' | 'items' | 'guestbook' | 'desktop' | 'desktop-keys' | 'steam' | 'steam-search' | 'comfort' | 'library' | 'looks' | 'media-3d' | 'artwork' | 'library-player' | 'avatar-wardrobe' | 'avatar-pieces' | 'avatar-head' | 'sky' | EffectsPage | 'assets' | 'asset-transform' | 'fit' | 'vault' | 'vault-search' | 'gallery-tablet'
 // The Holodeck Media library on the tablet: the same libraries as the desktop
 // browser, as pictures (libraryTablet.ts). These are the presses beside them.
 export type LibraryTabletAction = 'lib-up' | TransportAction | 'lib-mature' | 'lib-pin' | `lib-pin-key-${MaturePinKey}` |
@@ -113,7 +117,7 @@ export function tabOf(page: TabletPage): TabletTab | undefined {
   if (page === 'assets' || page === 'asset-transform' || page === 'vault' || page === 'vault-search') return 'items'
   if (page === 'media-3d') return 'library-player'
   if (page === 'fit') return 'comfort'
-  if (page === 'sky' || page === 'effects' || page === 'effects-saved') return 'looks'
+  if (page === 'sky' || isEffectsPage(page)) return 'looks'
   return TABLET_TABS.find(([tab]) => tab === page)?.[0]
 }
 const TAB_STEP = Math.floor(707 / TABLET_TABS.length)
@@ -204,7 +208,7 @@ export function tabletActionAt(page: TabletPage, x: number, y: number, video = f
   if (page === 'steam') return steamTabletActionAt(x, y)
   if (page === 'vault') return vaultTabletActionAt(x, y)
   // The powers, the places, the items and the music effects find their own presses (powersTablet.ts, placesTablet.ts, toyTablet.ts, effectsTablet.ts).
-  if (page === 'effects' || page === 'effects-saved') return null
+  if (isEffectsPage(page)) return null
   if (page === 'desktop-keys' || page === 'powers' || page === 'places' || page === 'items') return null
   const on = (rect: { x: number; y: number; width: number; height: number }) => inside(rect.x, rect.y, rect.width, rect.height)
   if (page === 'library-player') {
