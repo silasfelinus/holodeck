@@ -6,7 +6,7 @@
 import type { Vec3 } from './arena.ts'
 import { CUBE } from './match.ts'
 import type { Fighter, Input, Match } from './match.ts'
-import { COMBOS, WEAPONS, mutationOf, ranksOf } from './mutations.ts'
+import { COMBOS, WEAPONS, mutationOf, partsOfCombo, ranksOf } from './mutations.ts'
 import type { WeaponId } from './mutations.ts'
 import { between, dice, roll, weighted } from './random.ts'
 import type { Dice } from './random.ts'
@@ -41,7 +41,7 @@ export function choose(taken: readonly string[], offer: readonly string[], d: Di
   const ranks = ranksOf(taken)
   const best = weighted(d, offer.map((id, i) => ({ id, i })), ({ id }) => {
     let worth = 1 + (ranks.get(id) ?? 0)
-    for (const { needs } of COMBOS) if ((needs as readonly string[]).includes(id) && needs.some(n => n !== id && ranks.has(n))) worth += 3
+    for (const combo of COMBOS) { const needs = partsOfCombo(combo); if (needs.includes(id) && needs.some(n => n !== id && ranks.has(n))) worth += 3 }
     if (mutationOf(id).after) worth += 1
     return worth
   })
@@ -61,7 +61,9 @@ export function think(match: Match, me: Fighter, brain: Brain): Input {
   }
   const eyes: Vec3 = [me.at[0], me.at[1] + 1.6 * me.size, me.at[2]], build = match.build(me)
   // Look for somebody: six times a second is as often as anybody really does.
-  if ((tick + me.id * 3) % 10 === 0) {
+  // With goo in their eyes they see nobody new, lose whoever they had, and shoot at where that was.
+  const blind = tick < me.blindUntil
+  if (!blind && (tick + me.id * 3) % 10 === 0) {
     let best: Fighter | null = null, least = 34
     for (const o of state.fighters) {
       if (!o.alive || o === me || tick < o.safeUntil) continue
@@ -75,10 +77,10 @@ export function think(match: Match, me: Fighter, brain: Brain): Input {
       brain.prey = best.id; brain.seenLast = tick; brain.seenAt = [...best.at]
     } else if (tick - brain.seenLast > skill.remembers * HZ) brain.prey = -1
   }
-  const prey = brain.prey >= 0 ? match.fighter(brain.prey) : undefined, inSight = !!prey?.alive && tick - brain.seenLast <= 10
+  const prey = brain.prey >= 0 ? match.fighter(brain.prey) : undefined, inSight = !!prey?.alive && (tick - brain.seenLast <= 10 || (blind && tick - brain.seenLast < 90))
   if (tick >= brain.offUntil) {
     // The longer they have somebody in sight, the steadier they get.
-    const calm = Math.max(0.55, 1 - (tick - brain.seenSince) / (HZ * 5)), wander = skill.shake * calm
+    const calm = Math.max(0.55, 1 - (tick - brain.seenSince) / (HZ * 5)), wander = blind ? 0.5 : skill.shake * calm
     brain.offYaw = between(d, -wander, wander); brain.offPitch = between(d, -wander, wander) * 0.6
     brain.offUntil = tick + Math.round(between(d, 0.15, 0.4) * HZ)
   }
@@ -87,7 +89,7 @@ export function think(match: Match, me: Fighter, brain: Brain): Input {
   let aside = 0
   let wantYaw = me.yaw, wantPitch = 0, to: Vec3 | null = null
   if (prey?.alive && inSight) {
-    const dx = prey.at[0] - me.at[0], dz = prey.at[2] - me.at[2], far = Math.hypot(dx, dz), soon = far / (weapon.speed * build.speed) * skill.lead
+    const seen = blind ? brain.seenAt : prey.at, dx = seen[0] - me.at[0], dz = seen[2] - me.at[2], far = Math.hypot(dx, dz), soon = far / (weapon.speed * build.speed) * skill.lead
     const x = dx + prey.velocity[0] * soon, z = dz + prey.velocity[2] * soon, drop = weapon.gravity * soon * soon / 2
     const y = prey.at[1] + (weapon.blast ? 0.6 : 1.05) * prey.size - me.at[1] - 1.35 * me.size + (me.weapon === 'bowl' ? 0 : drop)
     wantYaw = Math.atan2(x, z) + brain.offYaw

@@ -128,11 +128,14 @@ void main() {
   vec3 n = normalize(vNormal), way = normalize(eye - vAt); float side = dot(n, normalize(vec3(0.35, 0.85, 0.25))) * 0.5 + 0.5, facing = clamp(dot(n, way), 0.0, 1.0);
   vec3 lit = light + vLight; float most = max(lit.r, max(lit.g, lit.b)), bright = (1.0 - exp(-most * 1.6)) * (0.45 + 0.75 * side), stroke = lump(vOwn.xy * 17.0 + vOwn.z * 9.0);
   float value = floor(bright * 3.0 + 0.55 + (stroke - 0.5) * 0.5) / 3.0;
-  vec3 c = vPaint.rgb * mix(vec3(1.0), lit / (most + 1e-4), 0.35) * (0.34 + 0.95 * value);
+  // More glow than there is means an eye, and what is over tells when it blinks: its white and its black shut together.
+  float lid = step(1.5, vPaint.a), shut = lid * step(0.94, fract(now * 0.27 + fract(vPaint.a) * 7.0)), glow = lid > 0.5 ? (vPaint.a < 2.95 ? 0.3 : 0.0) * (1.0 - shut) : vPaint.a;
+  vec3 paint = mix(vPaint.rgb, rimTone * 0.55, shut);
+  vec3 c = paint * mix(vec3(1.0), lit / (most + 1e-4), 0.35) * (0.34 + 0.95 * value);
   // Wet all over: one hard highlight, and light coming through at the edge.
   c = mix(c, vec3(1.0), step(0.965, dot(reflect(-way, n), normalize(vec3(0.3, 0.9, 0.3)))) * 0.75);
   c = mix(c, rimTone, smoothstep(0.42, 0.20, facing) * 0.55);
-  c = mix(c, vPaint.rgb * (1.05 + 0.25 * sin(now * 5.0 + vOwn.y * 8.0)), vPaint.a);
+  c = mix(c, paint * (1.05 + 0.25 * sin(now * 5.0 + vOwn.y * 8.0)), glow);
   // state: just hit, frozen, burning, and not to be touched yet.
   c = mix(c, vec3(1.0, 0.95, 0.9), state.x * 0.85);
   c = mix(c, vec3(0.62, 0.90, 1.0) * (0.5 + 0.6 * value), state.y * (0.45 + 0.35 * step(0.5, lump(vOwn.xy * 9.0))));

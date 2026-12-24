@@ -6,7 +6,7 @@
 // worked out again from there. Their shots show at once too, and turn into the
 // real ones when those arrive. Pure: no socket, no clock and no screen.
 import { HZ, Match, WIZ_VERSION } from './match.ts'
-import type { Fighter, Hole, Input, MatchState, Shot, WizEvent } from './match.ts'
+import type { Fighter, Hole, Input, MatchState, Shot, Slab, WizEvent } from './match.ts'
 import type { Vec3 } from './arena.ts'
 import { MOST_STEPS, follow, packInput, unpackInput } from './wire.ts'
 import type { PackedInput, Sight, WizTell } from './wire.ts'
@@ -60,7 +60,7 @@ export class Mirror {
   constructor({ me, arena, target, patience }: Started) {
     this.me = me
     const state: MatchState = { version: WIZ_VERSION, seed: 0, arena, target, phase: 'count', tick: 0, startsAt: 1e9, winner: null, round: 1, restUntil: 0, patience, trail: null, dice: { state: 1 }, nextId: 1,
-      fighters: [], shots: [], mines: [], turrets: [], puddles: [], holes: [], cubes: [], traps: [], jars: [], brains: {} }
+      fighters: [], shots: [], mines: [], turrets: [], puddles: [], holes: [], cubes: [], traps: [], slabs: [], late: [], jars: [], brains: {} }
     this.match = new Match(state)
     state.jars = this.match.arena.jars.map(() => 0)
   }
@@ -109,9 +109,9 @@ export class Mirror {
   }
   /** Runs something with the match as the newest word has it, not as the picture does. */
   private believe<T>(act: () => T): T {
-    const { state } = this.match, { phase, startsAt, holes } = state, { all } = this.sight!
-    state.holes = [...this.sight!.holes.values()] as unknown as Hole[]; state.phase = all.phase as MatchState['phase']; state.startsAt = all.startsAt as number
-    try { return act() } finally { state.phase = phase; state.startsAt = startsAt; state.holes = holes }
+    const { state } = this.match, { phase, startsAt, holes, slabs } = state, { all } = this.sight!
+    state.holes = [...this.sight!.holes.values()] as unknown as Hole[]; state.slabs = [...this.sight!.slabs.values()] as unknown as Slab[]; state.phase = all.phase as MatchState['phase']; state.startsAt = all.startsAt as number
+    try { return act() } finally { state.phase = phase; state.startsAt = startsAt; state.holes = holes; state.slabs = slabs }
   }
 
   /** Everything up to now: what happened, in order. `ask` is what the visitor's buttons say, once for each step their own body takes. */
@@ -165,7 +165,7 @@ export class Mirror {
     // One that left between the two: back along its way to where it was by now.
     if (b) for (const [id, row] of b.sight.shots) { const s = row as unknown as Shot; if (!a.sight.shots.has(id) && s.born <= at && !s.bounced) shots.push(ahead(s, (at - b.t) / HZ)) }
     state.shots = shots
-    for (const list of ['mines', 'turrets', 'puddles', 'holes', 'cubes', 'traps'] as const) (state[list] as unknown[]) = [...a.sight[list].values()]
+    for (const list of ['mines', 'turrets', 'puddles', 'holes', 'cubes', 'traps', 'slabs'] as const) (state[list] as unknown[]) = [...a.sight[list].values()]
   }
   /** The visitor's own steps. */
   private act(seconds: number, ask: () => Input, events: WizEvent[]) {

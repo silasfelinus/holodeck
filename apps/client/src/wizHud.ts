@@ -3,7 +3,7 @@
 // that somebody needs to know in the middle of one. Paint and hit boxes only;
 // wizBattle.ts hangs them in the air. The same ones serve the page and a headset.
 import type { Family } from '../../../packages/wizbattle/mutations.ts'
-import { COMBOS, FAMILIES, WEAPONS, buildOf, mutationOf, ranksOf } from '../../../packages/wizbattle/mutations.ts'
+import { COMBOS, FAMILIES, WEAPONS, buildOf, makes, mutationOf, ranksOf } from '../../../packages/wizbattle/mutations.ts'
 import type { WeaponId } from '../../../packages/wizbattle/mutations.ts'
 import { ARENAS } from '../../../packages/wizbattle/arena.ts'
 import { SKILLS, TARGETS } from '../../../packages/wizbattle/match.ts'
@@ -55,7 +55,7 @@ export function paintCards(c: Ctx, offer: readonly string[], taken: readonly str
     // A long line is set smaller, never cut off.
     if (rowsOf(c, m.line, w - 68) <= 3) wrap(c, m.line, x + 34, 240, w - 68, 37, 3); else { c.font = `700 26px ${PLAIN}`; wrap(c, m.line, x + 34, 236, w - 68, 29, 4) }
     // What it would set off with what they have.
-    const combo = COMBOS.find(k => (k.needs as readonly string[]).includes(id) && !ranks.has(id) && k.needs.every(n => n === id || ranks.has(n)))
+    const combo = COMBOS.find(k => !makes(k, n => ranks.has(n)) && makes(k, n => n === id || ranks.has(n)))
     slab(c, x + 28, height - 86, w - 56, 48, combo ? HOT : on ? LIME : '#d9cfb2', 5, 3)
     c.textAlign = 'center'; c.fillStyle = combo ? '#ffffff' : INK; const say = combo ? (key.includes('#') ? i + 1 + ' FOR COMBO: ' : 'COMBO: ') + combo.name : key.replace('#', String(i + 1)); fit(c, say, 28, w - 80, '900', LOUD); c.fillText(say, x + w / 2, height - 60)
   })

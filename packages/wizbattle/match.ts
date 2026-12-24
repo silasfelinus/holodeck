@@ -5,26 +5,37 @@
 // the same match from the same seed and inputs and get the same end. Everything
 // that matters is in `state`, which is plain data: it can be saved, sent and
 // taken up again in the middle of a jump. Nobody hands in a hit or a score.
-import { CEILING, DRAIN, WALL, arenaOf } from './arena.ts'
+import { CEILING, DRAIN, STEP, WALL, arenaOf } from './arena.ts'
 import type { Arena, Vec3 } from './arena.ts'
 import { think, newBrain } from './bots.ts'
 import type { Brain } from './bots.ts'
-import { BIGGEST, SMALLEST, TALLEST, WEAPONS, buildOf, mutationOf, offerFor } from './mutations.ts'
+import { DT, HZ, clamp, length, minus, partOf, plus, secs, times, unit } from './maths.ts'
+import { BIGGEST, SMALLEST, TALLEST, WEAPONS, buildOf, fireEvery, mutationOf, offerFor } from './mutations.ts'
 import type { Build, ComboId, WeaponId } from './mutations.ts'
+import { AT, PARTS, partsFor } from './parts.ts'
+import type { By, How, Parts } from './parts.ts'
 import { between, dice, roll } from './random.ts'
 import type { Dice } from './random.ts'
 
-export const WIZ_VERSION = 5
-export const HZ = 60
-export const DT = 1 / HZ
+export { DT, HZ, partOf }
+
+export const WIZ_VERSION = 6
 /** Rounds that win a match; 0 goes on until somebody leaves. */
 export const TARGETS = [5, 10, 20, 0] as const
 export type Target = typeof TARGETS[number]
 export const SKILLS = ['easy', 'normal', 'hard'] as const
 export type Skill = typeof SKILLS[number]
 export const MOST_FIGHTERS = 8
-/** Everything that is counted, so that no pile of mutations can bury a headset. */
-export const LIMITS = { shots: 200, each: 34, puddles: 16, turrets: 12, holes: 6, cubes: 12, traps: 16 } as const
+/**
+ * Everything that is counted, so that no pile of mutations can bury a headset, a
+ * line or the room service. What does not fit is never simply lost: a shot that
+ * may not split any further keeps the strength of what would have split off, few
+ * little ones are as strong as the many they stand for, and what goes off over
+ * and above so many in one step goes off in the next.
+ */
+export const LIMITS = { shots: 200, each: 34, gens: 4, booms: 7, late: 60, puddles: 28, turrets: 12, holes: 6, cubes: 12, traps: 16, slabs: 18 } as const
+/** No blast reaches further than this, whatever went off. */
+export const WIDEST = 6.5
 
 export const BODY = { radius: 0.42, height: 1.75, eyes: 1.6 } as const
 export const PACE = { run: 8.6, ground: 80, air: 28, jump: 7.4, second: 6.8, gravity: 20, spring: 13.6, dash: 25, dashFor: 0.16, dashEvery: 2.2 } as const
@@ -50,8 +61,9 @@ const GROWS = 1.8
 /** Whoever is twice as big as somebody, and big for a contestant, treads on them. */
 const TREAD = { ratio: 2, from: 1.25, damage: 34, every: 0.7 } as const
 const FLOP = { from: 6, every: 0.45 } as const
+/** Somebody in slime runs and jumps this much of what they did, and somebody in jelly comes up this fast. */
+const WADE = { pace: 0.6, jump: 0.72 } as const, RISES = 5
 const DOLL = { size: 0.62, health: 0.36, safe: 0.9 } as const
-const WEATHER = { every: [2.4, 1.5, 0.9], from: CEILING - 1, speed: 17, damage: 24 } as const
 /** A drain hanging in the air: seconds between two of them, seconds it pulls, how far off, metres a second at its middle, and then. */
 export const HOLE = { every: [6, 4.5, 3], lasts: 1.5, reach: 7, pull: 6.4, blast: 3.2, damage: 40 } as const
 const JAR = { heals: 35, every: 14, reach: 1 } as const
@@ -85,7 +97,13 @@ export type Fighter = {
   size: number; swollen: number; molts: number; shrunkUntil: number
   /** Cold hits taken, and until when they are ice. */
   cold: number; frozenUntil: number
-  popAt: number; weatherAt: number; holeAt: number; flopAt: number; troddenAt: number
+  flopAt: number; troddenAt: number
+  /** From which step on something of theirs, or something done to them, can happen again. The rules' own business: it is not sent to anybody. */
+  ready: Record<string, number>
+  /** Until when acid eats them, how strong and whose it is; until when they wade, and cannot see. */
+  acidUntil: number; acid: number; acidBy: number; slimedUntil: number; blindUntil: number
+  /** Who sent them flying last. */
+  thrownBy: number
   mineAt: number; turretAt: number; cubeAt: number; trapAt: number; plantAt: number; budAt: number[]; guardAt: number
   burnUntil: number; burnBy: number; burnRate: number; chillUntil: number; safeUntil: number
   fellAt: number
@@ -93,18 +111,30 @@ export type Fighter = {
   score: number; splats: number; falls: number; streak: number; best: number
   held: { jump: boolean; dash: boolean }
 }
-export type ShotKind = WeaponId | 'spore' | 'bud' | 'bit' | 'meteor'
+export type ShotKind = WeaponId | 'spore' | 'bud' | 'bit' | 'meteor' | 'fly'
+/** Whose hand a kind of shot counts as. */
+const REACH: Partial<Record<ShotKind, By>> = { spore: 'gun', bud: 'gun', bit: 'any', meteor: 'any', fly: 'any' }
+/** What a shot is up to: on its way, on its way back, round its owner, hanging in the air, or stuck to something. */
+export type Mode = 'fly' | 'back' | 'orbit' | 'hang' | 'stuck'
 export type Shot = {
   id: number; owner: number; kind: ShotKind; at: Vec3; velocity: Vec3
   size: number; damage: number; gravity: number; until: number; born: number
-  bounces: number; bounced: number; bounceDamage: number; bounceSpeed: number; split: number; bank: number; burst: number; homing: number; pierce: number
-  /** How much it swells a second, by how much each bounce makes it bigger, and whether it leaves a drain hanging where it ends. */
-  swell: number; snowball: number; hole: boolean; pit: boolean
-  fire: number; blast: number; puddle: number; chain: number; far: boolean; freeze: boolean; chill: number; molten: boolean; cluster: boolean
-  back: boolean; struck: number[]
+  /** What it is made of (parts.ts). This stays as it was when the shot left; what is used up is counted below. */
+  parts: Parts
+  blast: number; bounces: number; bounced: number; pierce: number; split: number; branch: number; trips: number
+  /** How many shots it comes out of, one after another; 0 is out of a hand. */
+  gen: number
+  /** Metres a second it goes when nothing keeps it. */
+  pace: number
+  mode: Mode; modeUntil: number
+  struck: number[]
   /** The step of its owner's that let it go, for whoever plays from a distance; 0 for anybody and anything else. */
   n: number
 }
+/** What goes into a shot that its owner's build does not say. */
+export type ShotOf = { size: number; damage: number; gravity: number; life: number; bounces: number; pierce: number; blast: number; fire: boolean; quiet?: boolean; gen?: number; nth?: number; more?: Parts; pace?: number }
+/** What something does to whoever it touches, however it came to touch them. */
+export type Load = Pick<Parts, 'fire' | 'chill' | 'acid' | 'slime' | 'gas'>
 export type Mine = { id: number; owner: number; at: Vec3; armsAt: number; goesAt: number }
 export type Turret = { id: number; owner: number; at: Vec3; yaw: number; health: number; until: number; shotAt: number; prey: number; sawAt: number }
 /** It pulls until it goes. */
@@ -112,23 +142,31 @@ export type Hole = { id: number; owner: number; at: Vec3; opened: number; until:
 /** It slides after the nearest of the others, and goes off when it is touched or shot. */
 export type Cube = { id: number; owner: number; at: Vec3; yaw: number; armsAt: number; goesAt: number; until: number }
 /** `normal` is up for one on a floor. `line` is how far one on a wall can feel, and `bitAt` when it last bit. */
-export type Trap = { id: number; owner: number; at: Vec3; normal: Vec3; line: number; armsAt: number; bitAt: number; health: number }
+export type Trap = { id: number; owner: number; at: Vec3; normal: Vec3; line: number; armsAt: number; bitAt: number; health: number; bites: number; /** The small ones that shots grow are counted apart, and do not keep. */ small: boolean; until: number }
 /** Everything that is planted with the one button. */
 export type Planted = 'turret' | 'cube' | 'mine' | 'trap'
-export type Puddle = { id: number; owner: number; at: Vec3; size: number; until: number }
+/** Somewhere that something lies or hangs about: fire, acid or slime on a floor, or a cloud `tall` metres high. */
+export type Puddle = { id: number; owner: number; at: Vec3; size: number; until: number; tall: number; load: Load }
+/** Jelly that has set: `at` is the middle of its top, and it is `thick` metres down from there. It holds whoever is on it, and lifts whoever is in it. */
+export type Slab = { id: number; owner: number; at: Vec3; size: number; thick: number; born: number; until: number; slime: number; spring: boolean }
+/** How wide it has spread by now. */
+export const slabWide = (s: Pick<Slab, 'size' | 'born' | 'until'>, tick: number) => s.size * Math.min(1, 0.35 + (tick - s.born) / 70, Math.max(0, (s.until - tick) / 30))
+type Boom = { at: Vec3; size: number; damage: number; by: number; cause: Cause; not: readonly number[]; load: Load; puddle: number }
 
-export type Cause = 'shot' | 'blast' | 'mine' | 'fire' | 'chain' | 'pop' | 'flop' | 'tread' | 'hole' | 'meteor' | 'turret' | 'bud' | 'cube' | 'trap' | 'flood'
+export type Cause = 'shot' | 'blast' | 'mine' | 'fire' | 'chain' | 'pop' | 'flop' | 'tread' | 'hole' | 'meteor' | 'turret' | 'bud' | 'cube' | 'trap' | 'acid' | 'gas' | 'slam' | 'flood'
 /** What happened in a step, for eyes and ears. The rules never read these. */
 export type WizEvent =
   | { type: 'shot'; by: number; kind: ShotKind; at: Vec3; way: Vec3; fire: boolean; n?: number }
   | { type: 'bounce'; at: Vec3; normal: Vec3; kind: ShotKind; by: number; fire: boolean; bounced: number; size: number }
   | { type: 'splat'; at: Vec3; normal: Vec3; kind: ShotKind; by: number; size: number }
-  | { type: 'boom'; at: Vec3; size: number; by: number; cause: Cause }
+  | { type: 'boom'; at: Vec3; size: number; by: number; cause: Cause; /** What was in it, if that shows. */ of?: keyof Load }
   | { type: 'hit'; who: number; by: number; at: Vec3; amount: number; cause: Cause }
   | { type: 'plates'; who: number; at: Vec3 }
   | { type: 'shrunk'; who: number; by: number; at: Vec3 } | { type: 'frozen'; who: number; by: number; at: Vec3 } | { type: 'molt'; who: number; by: number; at: Vec3 } | { type: 'tread'; who: number; by: number; at: Vec3 }
   | { type: 'hole'; by: number; at: Vec3 } | { type: 'burst'; at: Vec3; by: number; fire: boolean }
   | { type: 'guard'; who: number; at: Vec3 }
+  | { type: 'slam'; who: number; at: Vec3 } | { type: 'knock'; who: number; by: number; at: Vec3; way: Vec3 } | { type: 'blind'; who: number; by: number; at: Vec3 } | { type: 'warp'; who: number; by: number; from: Vec3; to: Vec3 }
+  | { type: 'hatch'; by: number; at: Vec3 } | { type: 'slab'; by: number; at: Vec3; size: number } | { type: 'cloud'; by: number; at: Vec3; size: number; of: keyof Load }
   | { type: 'chain'; from: Vec3; to: Vec3; by: number }
   | { type: 'fall'; who: number; by: number | null; cause: Cause; at: Vec3 }
   | { type: 'offer'; who: number; offer: string[] }
@@ -155,23 +193,16 @@ export type MatchState = {
   /** Where everybody up stood after each of the last steps (id, x, y, z), oldest first; null when nobody plays from a distance. */
   trail: [number, number, number, number][][] | null
   dice: Dice; nextId: number
-  fighters: Fighter[]; shots: Shot[]; mines: Mine[]; turrets: Turret[]; puddles: Puddle[]; holes: Hole[]; cubes: Cube[]; traps: Trap[]
+  fighters: Fighter[]; shots: Shot[]; mines: Mine[]; turrets: Turret[]; puddles: Puddle[]; holes: Hole[]; cubes: Cube[]; traps: Trap[]; slabs: Slab[]
+  /** What goes off in the next steps, because this one had enough. */
+  late: Boom[]
   jars: number[]; brains: Record<number, Brain>
 }
 
-const secs = (seconds: number) => Math.round(seconds * HZ)
-const length = (v: Vec3) => Math.hypot(v[0], v[1], v[2])
-const plus = (a: Vec3, b: Vec3, k = 1): Vec3 => [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k]
-const minus = (a: Vec3, b: Vec3): Vec3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
-const unit = (v: Vec3): Vec3 => { const l = length(v) || 1; return [v[0] / l, v[1] / l, v[2] / l] }
-const clamp = (v: number, low: number, high: number) => v < low ? low : v > high ? high : v
 const number = (v: unknown, low: number, high: number) => typeof v === 'number' && Number.isFinite(v) ? clamp(v, low, high) : 0
 
 /** The furthest back, in steps, that anybody's shot is tried against where the others were. */
 export const REWIND = 12
-/** A point on somebody, this high up on somebody of the usual size. */
-export const partOf = (f: Pick<Fighter, 'at' | 'size'>, up: number): Vec3 => [f.at[0], f.at[1] + up * f.size, f.at[2]]
-
 /** Seconds between two mines of somebody's, and between two turrets. */
 const everyTurret = (build: Build) => TURRET.every / (1 + 0.6 * build.overtime)
 /** Seconds between two of a kind. */
@@ -205,13 +236,17 @@ export class Match {
   events: WizEvent[] = []
   /** What happened between steps (somebody ended it, or left): told with the next one. */
   private readonly between: WizEvent[] = []
+  /** How much has gone off in this step. */
+  private booms = 0
+  /** Where what comes down from the ceiling comes from. */
+  readonly sky = CEILING - 1
   private readonly builds = new Map<number, { key: number; build: Build }>()
   /** How far behind whoever is acting sees the others, and the shots that left like that in this step. */
   private behind = 0
   private stepOf = 0
   private readonly delayed: { shot: Shot; late: number }[] = []
   /** Working out what will come of somebody's own buttons, before the room service has said so: nothing is hurt, lit or split. */
-  private guessing = false
+  guessing = false
 
   constructor(from: MatchSetup | MatchState) {
     if ('version' in from) {
@@ -226,7 +261,7 @@ export class Match {
     this.state = {
       version: WIZ_VERSION, seed: from.seed, arena: from.arena, target: from.target,
       phase: 'count', tick: 0, startsAt: secs(from.countdown ?? 3), winner: null, round: 1, restUntil: 0, patience: from.patience ?? 0, trail: from.distant ? [] : null, dice: dice(from.seed), nextId: 1,
-      fighters: [], shots: [], mines: [], turrets: [], puddles: [], holes: [], cubes: [], traps: [], jars: this.arena.jars.map(() => 0), brains: {},
+      fighters: [], shots: [], mines: [], turrets: [], puddles: [], holes: [], cubes: [], traps: [], slabs: [], late: [], jars: this.arena.jars.map(() => 0), brains: {},
     }
     for (const f of from.fighters) this.join(f.name, f.kind, f.skill, f.coat)
   }
@@ -241,7 +276,7 @@ export class Match {
     const fighter: Fighter = {
       id, name: String(name).slice(0, 24), kind, skill, coat: coat ?? state.fighters.length, here: true, taken: [], offer: [], weapon: 'gel',
       at: [0, 0, 0], velocity: [0, 0, 0], yaw: 0, pitch: 0, aim: [0, 0, 1], grounded: true, jumps: 0, alive: false, health: 0, plates: 0,
-      hurtAt: -9999, hurtBy: -1, nemesis: -1, shotAt: 0, shots: 0, heldFor: 0, dashAt: 0, dashUntil: 0, dashWay: [0, 1], size: 1, swollen: 0, molts: 0, shrunkUntil: 0, cold: 0, frozenUntil: -9999, popAt: 0, weatherAt: 0, holeAt: 0, flopAt: 0, troddenAt: 0, mineAt: 0, turretAt: 0, cubeAt: 0, trapAt: 0, plantAt: 0, budAt: [0, 0, 0], guardAt: 0,
+      hurtAt: -9999, hurtBy: -1, nemesis: -1, shotAt: 0, shots: 0, heldFor: 0, dashAt: 0, dashUntil: 0, dashWay: [0, 1], size: 1, swollen: 0, molts: 0, shrunkUntil: 0, cold: 0, frozenUntil: -9999, ready: {}, acidUntil: 0, acid: 0, acidBy: -1, slimedUntil: 0, blindUntil: 0, thrownBy: -1, flopAt: 0, troddenAt: 0, mineAt: 0, turretAt: 0, cubeAt: 0, trapAt: 0, plantAt: 0, budAt: [0, 0, 0], guardAt: 0,
       burnUntil: 0, burnBy: -1, burnRate: 0, chillUntil: 0, safeUntil: 0, fellAt: 0, score: 0, splats: 0, falls: 0, streak: 0, best: 0, held: { jump: false, dash: false },
     }
     if (level) {
@@ -265,6 +300,8 @@ export class Match {
     state.turrets = state.turrets.filter(t => t.owner !== id)
     state.puddles = state.puddles.filter(p => p.owner !== id)
     state.holes = state.holes.filter(h => h.owner !== id)
+    state.slabs = state.slabs.filter(s => s.owner !== id)
+    state.late = state.late.filter(b => b.by !== id)
     if (state.phase !== 'over' && state.fighters.filter(o => o.here).length < 2) this.finish()
     this.judge(this.between)
   }
@@ -337,10 +374,12 @@ export class Match {
       all.forEach((raw, i) => { if (i) shift(f, -1); this.act(f, cleanInput(raw, f.size), live) })
       this.mend(f)
     }
+    this.booms = 0
+    for (const b of state.late.splice(0, LIMITS.booms)) this.explode(b.at, b.size, b.damage, b.by, b.cause, b.not, b.load, b.puddle)
     this.catchUp()
     for (const shot of [...state.shots]) this.fly(shot)
     state.shots = state.shots.filter(s => s.until > state.tick)
-    this.runMines(); this.runCubes(); this.runTraps(); this.runTurrets(); this.runBuds(); this.runFires(); this.runHoles(); this.tread()
+    this.runMines(); this.runCubes(); this.runTraps(); this.runTurrets(); this.runBuds(); this.runFires(); this.runSlabs(); this.runHoles(); this.tread()
     if (state.phase === 'live') this.flood()
     if (state.phase === 'won' && state.tick >= state.restUntil && !state.fighters.some(f => f.here && f.offer.length)) this.nextRound()
     if (state.trail) {
@@ -428,7 +467,7 @@ export class Match {
   private nextRound() {
     const { state } = this
     state.round++; state.phase = 'count'; state.startsAt = state.tick + secs(ROUND.ready)
-    state.shots = []; state.mines = []; state.turrets = []; state.puddles = []; state.holes = []; state.cubes = []; state.traps = []; state.jars = state.jars.map(() => 0)
+    state.shots = []; state.mines = []; state.turrets = []; state.puddles = []; state.holes = []; state.cubes = []; state.traps = []; state.slabs = []; state.late = []; state.jars = state.jars.map(() => 0)
     for (const f of state.fighters) { f.alive = false; f.streak = 0 }
     for (const f of state.fighters) if (f.here) this.bringBack(f)
   }
@@ -466,7 +505,7 @@ export class Match {
     const build = this.build(f)
     f.at = [...best]; f.velocity = [0, 0, 0]; f.grounded = true; f.jumps = 0
     f.yaw = view
-    f.swollen = 0; f.molts = 0; f.shrunkUntil = 0; f.cold = 0; f.frozenUntil = -9999; f.size = build.scale; f.popAt = f.weatherAt = f.holeAt = f.flopAt = f.troddenAt = 0
+    f.swollen = 0; f.molts = 0; f.shrunkUntil = 0; f.cold = 0; f.frozenUntil = -9999; f.size = build.scale; f.flopAt = f.troddenAt = 0; f.ready = {}; f.acid = f.acidUntil = f.slimedUntil = f.blindUntil = 0
     f.alive = true; f.health = build.health; f.plates = build.plates
     f.burnUntil = f.chillUntil = 0; f.dashAt = f.dashUntil = f.shotAt = f.mineAt = f.turretAt = f.cubeAt = f.trapAt = f.plantAt = f.guardAt = state.tick
     f.hurtBy = -1; f.hurtAt = -9999; f.heldFor = 0
@@ -484,13 +523,13 @@ export class Match {
       f.dashUntil = tick + secs(PACE.dashFor)
       f.dashAt = tick + secs(PACE.dashEvery * build.dash)
       this.events.push({ type: 'dash', who: f.id, at: [...f.at], way: [...f.dashWay] })
-      if (build.trail) this.explode(plus(f.at, [0, 0.5, 0]), 1.9 * build.blast, 16 + 12 * build.trail, f.id, 'blast', [f.id], 1, 0)
+      if (build.trail) this.explode(plus(f.at, [0, 0.5, 0]), 1.9 * build.blast, 16 + 12 * build.trail, f.id, 'blast', [f.id], { fire: 1 }, 0)
     }
     if (tick < f.dashUntil) {
       v[0] = f.dashWay[0] * PACE.dash; v[2] = f.dashWay[1] * PACE.dash; v[1] = Math.max(v[1], 0)
-      if (build.trail && tick % 3 === 0) this.burnFloor(f, f.at, 0.9, 1.6 + build.trail)
+      if (build.trail && tick % 3 === 0) this.soak(f, f.at, 0.9, 1.6 + build.trail, { fire: 1 })
     } else {
-      const run = ice ? 0 : PACE.run * build.pace * (tick < f.chillUntil ? 0.5 : 1) * (tick < f.shrunkUntil ? SHRUNK.pace : 1), want: [number, number] = live ? [input.move[0] * run, input.move[1] * run] : [0, 0]
+      const run = ice ? 0 : PACE.run * build.pace * (tick < f.chillUntil ? 0.5 : 1) * (tick < f.shrunkUntil ? SHRUNK.pace : 1) * (tick < f.slimedUntil ? WADE.pace : 1), want: [number, number] = live ? [input.move[0] * run, input.move[1] * run] : [0, 0]
       const dx = want[0] - v[0], dz = want[1] - v[2], gap = Math.hypot(dx, dz), most = (f.grounded ? PACE.ground : PACE.air) * DT
       const k = gap > most ? most / gap : 1
       v[0] += dx * k; v[2] += dz * k
@@ -499,12 +538,14 @@ export class Match {
       this.events.push({ type: 'jump', who: f.id, at: [...f.at], again: !f.grounded })
       // Off a ledge without a jump, the first one is spent.
       if (!f.grounded && f.jumps === 0) f.jumps = 1
-      if (f.grounded || f.jumps < build.jumps) { v[1] = (f.grounded ? PACE.jump : PACE.second) * (1 + 0.09 * (build.jumps - 1)); f.jumps++; f.grounded = false }
+      if (f.grounded || f.jumps < build.jumps) { v[1] = (f.grounded ? PACE.jump : PACE.second) * (1 + 0.09 * (build.jumps - 1)) * (tick < f.slimedUntil ? WADE.jump : 1); f.jumps++; f.grounded = false }
     }
+    const fast = Math.hypot(v[0], v[2])
     for (const [dx, dz] of [[v[0] * DT, v[2] * DT], input.nudge] as const) {
       if (dx && !arena.blocked(f.at[0] + dx, f.at[2], BODY.radius, f.at[1])) f.at[0] += dx; else if (dx) v[0] = 0
       if (dz && !arena.blocked(f.at[0], f.at[2] + dz, BODY.radius, f.at[1])) f.at[2] += dz; else if (dz) v[2] = 0
     }
+    if (!this.guessing && tick < (f.ready.thrown ?? 0) && fast > 10 && Math.hypot(v[0], v[2]) < fast * 0.6) { f.ready.thrown = 0; this.events.push({ type: 'slam', who: f.id, at: partOf(f, 1) }); this.hurt(f, Math.min(34, fast * 1.5), f.thrownBy, 'slam', partOf(f, 1)); if (!f.alive) return }
     const from: Vec3 = [...f.at]
     if (arena.wrap(f.at)) this.events.push({ type: 'drain', who: f.id, from, to: [...f.at] })
     if (!f.grounded) v[1] -= PACE.gravity * DT
@@ -512,23 +553,35 @@ export class Match {
     // The vault is high; the mouth of a drain is not.
     const top = Math.max(0, (arena.isDrain(arena.column(f.at[0]), arena.row(f.at[2])) ? DRAIN + 0.1 : CEILING) - BODY.height * Math.max(1, f.size))
     if (f.at[1] > top) { f.at[1] = top; v[1] = Math.min(v[1], 0) }
-    const floor = arena.floor(f.at[0], f.at[2], BODY.radius, f.at[1])
+    // Whoever is in the middle of a jelly comes up through it.
+    const jelly = this.jellied(f)
+    if (jelly && f.at[1] < jelly.at[1] - STEP) { v[1] = Math.max(v[1], RISES); f.grounded = false }
+    const floor = this.ground(f.at[0], f.at[2], BODY.radius, f.at[1])
     if (f.at[1] <= floor || (f.grounded && f.at[1] - floor < 0.05)) {
       f.at[1] = floor
       if (build.flop && live && v[1] < -FLOP.from && tick >= f.flopAt) this.flop(f, -v[1])
+      const thrown = live && jelly?.spring && jelly.owner === f.id && v[1] < -2.5
       if (v[1] <= 0) { v[1] = 0; f.grounded = true; f.jumps = 0 }
-      if (live && arena.mark(arena.column(f.at[0]), arena.row(f.at[2])) === 'o') {
-        v[1] = PACE.spring; f.grounded = false; f.jumps = 1
+      if (thrown || (live && !jelly && arena.mark(arena.column(f.at[0]), arena.row(f.at[2])) === 'o')) {
+        v[1] = thrown ? PACE.spring * 0.9 : PACE.spring; f.grounded = false; f.jumps = 1
         this.events.push({ type: 'spring', who: f.id, at: [...f.at] })
       }
     } else f.grounded = false
   }
+  /** What somebody would stand on here: the maze, or jelly that has set on it. */
+  ground(x: number, z: number, radius: number, feet: number) {
+    let floor = this.arena.floor(x, z, radius, feet)
+    for (const s of this.state.slabs) if (s.at[1] > floor && s.at[1] <= feet + STEP && Math.hypot(x - s.at[0], z - s.at[2]) < slabWide(s, this.state.tick) + radius * 0.4) floor = s.at[1]
+    return floor
+  }
+  /** The jelly somebody is in or on, if any. */
+  private jellied(f: Fighter) { return this.state.slabs.find(s => f.at[1] < s.at[1] + 0.08 && f.at[1] > s.at[1] - s.thick - 0.1 && Math.hypot(f.at[0] - s.at[0], f.at[2] - s.at[2]) < slabWide(s, this.state.tick)) }
   /** Somebody comes down on their belly: worse from higher up, and worse the more of them there is. */
   private flop(f: Fighter, speed: number) {
     const { state } = this, build = this.build(f), hard = Math.min(9, speed - FLOP.from)
     if (state.phase !== 'live') return
     f.flopAt = state.tick + secs(FLOP.every)
-    this.explode(plus(f.at, [0, 0.3, 0]), (2.9 + 0.28 * hard) * (0.6 + 0.4 * f.size) * (build.combos.includes('kaiju-landing') ? 2 : 1) * build.blast, (32 + 5 * hard) * (0.7 + 0.3 * build.flop) * (0.5 + 0.5 * f.size), f.id, 'flop', [f.id], 0, 0)
+    this.explode(plus(f.at, [0, 0.3, 0]), (2.9 + 0.28 * hard) * (0.6 + 0.4 * f.size) * (1 + build.flopWide) * build.blast, (32 + 5 * hard) * (0.7 + 0.3 * build.flop) * (0.5 + 0.5 * f.size), f.id, 'flop', [f.id], {}, 0)
   }
   /** The big ones tread on the small ones. */
   private tread() {
@@ -541,7 +594,7 @@ export class Match {
         if (Math.hypot(f.at[0] - o.at[0], f.at[2] - o.at[2]) > BODY.radius * (f.size + o.size) + 0.15 || Math.abs(f.at[1] - o.at[1]) > 1) continue
         o.troddenAt = state.tick + secs(TREAD.every)
         this.events.push({ type: 'tread', who: o.id, by: f.id, at: partOf(o, 0.5) })
-        this.hurt(o, this.build(f).combos.includes('fee-fi-fo') && state.tick < o.shrunkUntil ? 999 : TREAD.damage * f.size, f.id, 'tread', partOf(o, 0.9))
+        this.hurt(o, this.build(f).crush && state.tick < o.shrunkUntil ? 999 : TREAD.damage * f.size, f.id, 'tread', partOf(o, 0.9))
       }
     }
   }
@@ -549,6 +602,7 @@ export class Match {
   private mend(f: Fighter) {
     const { state, arena } = this, build = this.build(f), rested = (state.tick - f.hurtAt) * DT, full = this.full(f)
     if (tickBurns(f, state.tick)) this.hurt(f, f.burnRate * DT, f.burnBy, 'fire', partOf(f, 1))
+    if (state.tick < f.acidUntil) { f.plates = Math.max(0, f.plates - 16 * f.acid * DT); this.hurt(f, (2 + 2 * f.acid) * DT, f.acidBy, 'acid', partOf(f, 1)) }
     if (!f.alive) return
     if (rested > 6) f.health = Math.min(Math.max(full, f.health), f.health + 4 * DT)
     if (rested > 0.7 && build.nurse && build.buds) f.health = Math.min(Math.max(full, f.health), f.health + build.nurse * build.buds * DT)
@@ -569,48 +623,93 @@ export class Match {
     if (!input.fire) { f.heldFor = Math.max(0, f.heldFor - 2); return }
     f.heldFor = Math.min(secs(2.5), f.heldFor + 1)
     if (state.tick < f.shotAt) return
-    const build = this.build(f), weapon = WEAPONS[f.weapon], brass = build.combos.includes('brass-section') ? 1 + 0.45 * f.heldFor / secs(2.5) : 1
+    const build = this.build(f), weapon = WEAPONS[f.weapon], brass = 1 + build.brass * f.heldFor / secs(2.5)
     f.shotAt = state.tick + Math.max(2, Math.round(HZ / (weapon.rate * build.rate * brass)))
     f.safeUntil = Math.min(f.safeUntil, state.tick)
     f.shots++
-    const fire = build.fireEvery > 0 && f.shots % build.fireEvery === 0
+    const every = fireEvery(build), fire = every > 0 && f.shots % every === 0
     // Out of the hand, unless the hand is through a wall.
     const chest = partOf(f, 1.3), hand = plus(f.at, input.muzzle), gap = minus(hand, chest), far = length(gap)
     const from = far > 0.01 && this.arena.trace(chest, unit(gap), far).hit ? chest : hand
     const scatter = f.weapon === 'scatter', count = weapon.pellets + build.pellets * (scatter ? 2 : 1), aim = input.aim, yaw = Math.atan2(aim[0], aim[2]), flat = Math.hypot(aim[0], aim[2])
-    const hole = build.hole > 0 && state.tick >= f.holeAt
-    if (hole) f.holeAt = state.tick + secs(HOLE.every[build.hole - 1]!)
     for (let i = 0; i < count; i++) {
-      const fan = scatter ? 0 : (i - (count - 1) / 2) * (f.weapon === 'needle' ? 0.05 : 0.075), loose = weapon.spread
+      // The one in the middle first: it has what only one of them gets.
+      const place = i === 0 ? count >> 1 : i <= count >> 1 ? i - 1 : i
+      const fan = scatter ? 0 : (place - (count - 1) / 2) * (f.weapon === 'needle' ? 0.05 : 0.075), loose = weapon.spread
       const turn = yaw + fan + between(state.dice, -loose, loose), up = aim[1] + between(state.dice, -loose, loose)
       const way = unit([Math.sin(turn) * flat, up, Math.cos(turn) * flat])
       this.launch(f, f.weapon, from, way, weapon.speed * build.speed, {
         size: weapon.size * build.size, damage: weapon.damage * build.damage, gravity: weapon.gravity, life: weapon.life + build.bounces * 0.35,
-        bounces: weapon.bounces + build.bounces, pierce: weapon.pierce + build.pierce, blast: weapon.blast * build.blast, fire, quiet: i > 0, hole: hole && i === count >> 1,
+        bounces: weapon.bounces + build.bounces, pierce: weapon.pierce + build.pierce, blast: weapon.blast * build.blast, fire, quiet: i > 0, nth: i, more: weapon.gives,
       })
     }
     // A heavy shot is felt.
     if (f.weapon === 'glob' || f.weapon === 'rail' || f.weapon === 'bowl' || scatter) { f.velocity[0] -= aim[0] * 2.4; f.velocity[2] -= aim[2] * 2.4 }
   }
-  private launch(f: Fighter, kind: ShotKind, at: Vec3, way: Vec3, speed: number, shot: { size: number; damage: number; gravity: number; life: number; bounces: number; pierce: number; blast: number; fire: boolean; quiet?: boolean; hole?: boolean }) {
-    const { state } = this, build = this.build(f), small = kind === 'bit' || kind === 'meteor', rubber = build.bounces > 0 && !small
+  /** How many more shots somebody can have in the air: as many as anybody, and no more than their share. */
+  private room(owner: number) {
+    const { state } = this
+    let mine = 0, others = 0, here = 0
+    for (const s of state.shots) if (s.until > state.tick) { if (s.owner === owner) mine++; else others++ }
+    for (const f of state.fighters) if (f.here) here++
+    return Math.min(Math.min(LIMITS.each, Math.floor(LIMITS.shots / Math.max(1, here))) - mine, LIMITS.shots - mine - others)
+  }
+  /** Lets go of one shot of somebody's, with everything of theirs in it. */
+  launch(f: Fighter, kind: ShotKind, at: Vec3, way: Vec3, speed: number, shot: ShotOf) {
+    const { state } = this, build = this.build(f), by = REACH[kind] ?? 'hand', nth = shot.nth ?? 0
     // A giant's shots are a giant's.
-    const size = Math.min(BIGGEST, (shot.fire ? Math.max(shot.size, 0.32) : shot.size) * (small || kind === 'spore' ? 1 : f.size)), weak = state.tick < f.shrunkUntil ? SHRUNK.damage : 1
+    const size = Math.min(BIGGEST, (shot.fire ? Math.max(shot.size, 0.32) : shot.size) * (by === 'any' || kind === 'spore' ? 1 : f.size)), weak = state.tick < f.shrunkUntil ? SHRUNK.damage : 1
     if (shot.fire) speed *= 0.86
-    const mine = state.shots.filter(s => s.owner === f.id)
-    if (mine.length >= LIMITS.each) mine[0]!.until = 0
-    if (state.shots.length >= LIMITS.shots) state.shots.shift()
-    state.shots.push({
-      id: state.nextId++, owner: f.id, kind, at: [...at], velocity: [way[0] * speed, way[1] * speed, way[2] * speed],
-      size, damage: (shot.fire ? shot.damage * 1.15 : shot.damage) * weak, gravity: shot.gravity, until: state.tick + secs(shot.life), born: state.tick,
-      bounces: shot.bounces, bounced: 0, bounceDamage: build.bounceDamage, bounceSpeed: build.bounceSpeed, split: rubber ? build.split : 0, bank: rubber ? build.bank : 0, burst: rubber || kind === 'bowl' ? build.burst : 0, homing: small ? 0 : build.homing, pierce: shot.pierce,
-      swell: small ? 0 : build.swell, snowball: rubber && build.combos.includes('wrecking-ball') ? 0.33 : 0, hole: shot.hole ?? false, pit: build.combos.includes('ball-pit'),
-      fire: shot.fire ? build.burn : 0, blast: shot.fire ? Math.max(shot.blast, 1.7 * build.blast) : shot.blast, puddle: kind === 'bowl' && build.combos.includes('gutter-fire') ? 2.2 + build.puddle : shot.fire || kind === 'glob' || kind === 'meteor' ? build.puddle : 0,
-      chain: build.chain, far: kind === 'bud' && build.combos.includes('tesla-choir'), freeze: build.combos.includes('slush-fund'), chill: build.chill,
-      molten: shot.fire && build.combos.includes('molten-superballs'), cluster: build.combos.includes('cluster-headache'), back: false, struck: [], n: this.stepOf,
-    })
-    if (this.behind > 1) this.delayed.push({ shot: state.shots[state.shots.length - 1]!, late: this.behind })
+    if (this.room(f.id) <= 0) {
+      // The least of their own makes room: one that came out of another, or else the oldest.
+      let least: Shot | undefined
+      for (const s of state.shots) if (s.owner === f.id && s.until > state.tick && (!least || s.gen > least.gen)) least = s
+      if (!least) return
+      least.until = 0; state.shots.splice(state.shots.indexOf(least), 1)
+    }
+    const parts = partsFor(build, by, shot.fire, shot.more), burns = shot.fire || kind === 'glob' || kind === 'meteor'
+    for (const [id, amount] of Object.entries(shot.more ?? {}) as [keyof Parts, number][]) if (build[id] && by === 'hand') parts[id] = Math.min(PARTS[id].most, build[id] + amount)
+    if (kind === 'bowl' && build.gutter) parts.puddle = build.gutter + build.puddle; else if (!burns) delete parts.puddle
+    const s: Shot = {
+      id: state.nextId++, owner: f.id, kind, at: [...at], velocity: times(way, speed),
+      size, damage: (shot.fire ? shot.damage * 1.15 : shot.damage) * weak, gravity: shot.gravity, until: state.tick + secs(shot.life), born: state.tick, parts,
+      blast: shot.fire ? Math.max(shot.blast, 1.7 * build.blast) : shot.blast, bounces: shot.bounces, bounced: 0, pierce: shot.pierce, split: 0, branch: 0, trips: 0,
+      gen: shot.gen ?? 0, pace: shot.pace ?? speed, mode: 'fly', modeUntil: 0, struck: [], n: this.stepOf,
+    }
+    for (const [id, { leave }] of AT.leave) if (parts[id]) leave!(this, s, f, parts[id]!, nth)
+    s.size = Math.min(BIGGEST, s.size); s.blast = Math.min(WIDEST, s.blast)
+    state.shots.push(s)
+    if (this.behind > 1) this.delayed.push({ shot: s, late: this.behind })
     if (!shot.quiet) this.events.push({ type: 'shot', by: f.id, kind, at: [...at], way: [...way], fire: shot.fire, ...(this.stepOf ? { n: this.stepOf } : {}) })
+  }
+  /** Lets go of a handful: as many as there is room for, each worth as many more as there is not. At the most so many shots come out of one another. */
+  brood(owner: Fighter, count: number, gen: number, make: (i: number, share: number) => void) {
+    if (this.guessing) return
+    const fits = gen > LIMITS.gens ? 1 : Math.max(1, Math.min(count, this.room(owner.id)))
+    for (let i = 0; i < fits; i++) make(i, count / fits)
+  }
+  /** Another one like it, going some other way. Where there is no room for one, the first keeps what it would have been; false then. */
+  twin(s: Shot, velocity: Vec3, share: number): boolean {
+    const { state } = this
+    if (this.guessing) return false
+    if (s.gen >= LIMITS.gens || this.room(s.owner) <= 0) { s.damage *= 1 + 0.6 * share; this.swell(s, 1.12, 1); return false }
+    s.gen++
+    const twin: Shot = { ...s, id: state.nextId++, at: [...s.at], velocity, damage: s.damage * share, struck: [...s.struck], n: 0 }
+    if (s.parts.fire && !s.parts.cluster) { const { fire, molten, puddle, ...rest } = s.parts; twin.parts = rest; if (s.kind !== 'glob' && !rest.fuse) twin.blast = 0 }
+    state.shots.push(twin)
+    return true
+  }
+  /** One more of a shot that is just leaving, different in so many ways, if there is room for one. */
+  another(s: Shot, but: Partial<Shot>) {
+    if (this.guessing || this.room(s.owner) <= 1) return
+    this.state.shots.push({ ...s, at: [...s.at], velocity: [...s.velocity], struck: [], n: 0, ...but, id: this.state.nextId++ })
+  }
+  /** Makes a shot this much bigger and this much worse; what it blows up grows along, by less. */
+  swell(s: Shot, bigger: number, worse: number) {
+    if (s.size >= BIGGEST) return
+    const was = s.size
+    s.size = Math.min(BIGGEST, s.size * bigger); s.damage *= worse
+    if (s.blast) s.blast = Math.min(WIDEST, s.blast * Math.sqrt(s.size / was))
   }
 
   /** Whoever is nearest to a point, not its owner, and in sight. */
@@ -628,106 +727,151 @@ export class Match {
     if (s.until <= state.tick) return
     const owner = this.fighter(s.owner)
     if (!owner) { s.until = 0; return }
-    if (s.kind === 'boomer' && !s.back && state.tick - s.born > secs(0.55)) { s.back = true; s.struck = [] }
-    let speed = length(s.velocity)
-    if (s.back) {
+    for (const [id, { fly }] of AT.fly) if (s.parts[id]) { fly!(this, s, owner, s.parts[id]!); if (s.until <= state.tick) return }
+    if (s.mode === 'stuck') return
+    if (s.mode === 'back') {
       const home = minus(partOf(owner, 1.2), s.at), far = length(home)
-      if (far < 0.9 || !owner.alive) { s.until = 0; return }
-      s.velocity = plus([0, 0, 0], unit(home), 30)
-    } else if (s.homing && state.tick % 2 === 0) {
-      const prey = this.nearest(s.at, s.owner, 13, s.struck)
-      if (prey) this.lean(s, prey, s.homing * 0.055)
-    }
-    s.velocity[1] -= s.gravity * DT
-    speed = length(s.velocity)
-    if (s.swell && s.size < BIGGEST) { s.size = Math.min(BIGGEST, s.size * (1 + s.swell * DT)); s.damage *= 1 + 0.35 * s.swell * DT }
-    if (s.puddle && s.kind === 'bowl' && (state.tick - s.born) % 6 === 0) this.burnFloor(owner, s.at, 1, s.puddle)
+      if (!owner.alive) { s.until = 0; return }
+      if (far < 0.9 + s.size * 0.4) {
+        // Caught, and thrown again if there is another throw in it.
+        if (s.trips <= 0) { s.until = 0; return }
+        s.mode = 'fly'; s.born = state.tick; s.struck = []; s.velocity = times(owner.aim, s.pace)
+      } else s.velocity = times(unit(home), Math.max(s.pace, 24))
+    } else if (s.mode === 'fly') s.velocity[1] -= s.gravity * DT
+    if (s.parts.puddle && s.kind === 'bowl' && (state.tick - s.born) % 6 === 0) this.soak(owner, s.at, 1, s.parts.puddle, { fire: 1 })
+    let go = s.velocity
+    if (s.mode === 'fly') for (const [id, { drift }] of AT.drift) if (s.parts[id]) go = plus(go, drift!(this, s, s.parts[id]!))
     // A big ball meets a wall with its side, not with its middle.
-    const wide = s.size > 0.3 ? s.size * 0.36 : 0
-    const steps = Math.max(1, Math.ceil(speed * DT / 0.3)), k = DT / steps
+    const wide = s.size > 0.3 ? s.size * 0.36 : 0, free = s.mode === 'back' || s.mode === 'orbit'
+    const steps = s.mode === 'orbit' ? 1 : Math.max(1, Math.ceil(length(go) * DT / 0.3)), k = DT / steps
     for (let n = 0; n < steps && s.until > state.tick; n++) {
-      for (const axis of [0, 1, 2] as const) {
+      if (s.mode !== 'orbit') for (const axis of [0, 1, 2] as const) {
         const before = s.at[axis]
-        s.at[axis] += s.velocity[axis]! * k
+        s.at[axis] += go[axis]! * k
         arena.wrap(s.at)
-        if (s.back) continue
+        if (free) continue
         const edge: Vec3 = [...s.at]
         // (Out through a drain it goes by its middle, or it would never fit.)
-        if (wide && Math.abs(edge[axis] + Math.sign(s.velocity[axis]!) * wide) < (axis === 0 ? arena.width / 2 : axis === 2 ? arena.depth / 2 : 99)) edge[axis] += s.velocity[axis]! > 0 ? wide : -wide
+        if (wide && Math.abs(edge[axis] + Math.sign(go[axis]!) * wide) < (axis === 0 ? arena.width / 2 : axis === 2 ? arena.depth / 2 : 99)) edge[axis] += go[axis]! > 0 ? wide : -wide
         if (!arena.solid(...edge)) continue
         s.at[axis] = before
+        // Only brushed, on its way round: its own way does not lead into the wall.
+        if (go !== s.velocity && go[axis]! * s.velocity[axis]! <= 0) continue
         const normal: Vec3 = [0, 0, 0]
-        normal[axis] = s.velocity[axis]! > 0 ? -1 : 1
-        if (this.meets(s, axis, normal)) return
+        normal[axis] = go[axis]! > 0 ? -1 : 1
+        if (this.meets(s, owner, axis, normal)) return
+        if (go !== s.velocity) go = s.velocity
       }
       if (this.strikes(s, owner)) return
     }
+    if (s.until - 1 <= state.tick) this.over(s, owner, 'time', [0, 0, 0])
   }
   /** Turns a shot some of the way toward somebody, at the speed it has. */
-  private lean(s: Shot, prey: Fighter, share: number) {
+  lean(s: Shot, prey: Fighter, share: number) {
     const speed = length(s.velocity), want = unit(minus(partOf(prey, 1.1), s.at)), now = unit(s.velocity)
     if (now[0] * want[0] + now[1] * want[1] + now[2] * want[2] < 0.2 && share < 0.3) return
     s.velocity = plus([0, 0, 0], unit(plus(now, minus(want, now), Math.min(1, share))), speed)
   }
-  /** A shot meets the maze. True when that is the end of it. */
-  private meets(s: Shot, axis: 0 | 1 | 2, normal: Vec3): boolean {
-    const { state } = this
-    if (s.kind === 'boomer') { s.back = true; s.struck = []; this.events.push({ type: 'bounce', at: [...s.at], normal, kind: s.kind, by: s.owner, fire: false, bounced: 1, size: s.size }); return false }
+  /** A shot meets the maze. True when that is the end of its way. */
+  private meets(s: Shot, owner: Fighter, axis: 0 | 1 | 2, normal: Vec3): boolean {
+    const { state } = this, { parts } = s
     // A bowling ball lies on the floor and rolls: only walls count.
     if (s.kind === 'bowl' && axis === 1 && normal[1] > 0) { s.velocity[1] = 0; return false }
-    if (s.bounces <= 0) {
-      s.until = 0
-      if (s.blast > 0) this.explode(s.at, s.blast, s.damage, s.owner, s.kind === 'glob' || s.fire ? 'blast' : 'shot', [], s.fire, s.puddle)
-      else this.events.push({ type: 'splat', at: [...s.at], normal, kind: s.kind, by: s.owner, size: s.size })
-      this.spent(s, normal)
-      return true
-    }
+    if (s.bounces <= 0) { this.over(s, owner, 'wall', normal); return true }
     s.velocity[axis] *= s.gravity > 6 ? -0.72 : -1
     s.bounces--; s.bounced++
-    s.damage *= 1 + s.bounceDamage
-    if (s.snowball) s.size = Math.min(BIGGEST, s.size * (1 + s.snowball))
+    if (parts.hunt) return false
+    s.damage *= 1 + (parts.bounceDamage ?? 0)
+    if (parts.snowball) this.swell(s, 1 + parts.snowball, 1)
     // It is a new ball after every wall, for whoever it has hit before.
     if (s.kind === 'bowl') s.struck = []
-    const faster = Math.min(1 + s.bounceSpeed, 78 / (length(s.velocity) || 1))
-    if (s.bounceSpeed && faster > 1) s.velocity = plus([0, 0, 0], s.velocity, faster)
-    this.events.push({ type: 'bounce', at: [...s.at], normal, kind: s.kind, by: s.owner, fire: s.fire > 0, bounced: s.bounced, size: s.size })
-    if (s.molten) this.explode(s.at, s.blast * 0.8, s.damage * 0.6, s.owner, 'blast', [], s.fire, 0)
+    const faster = Math.min(1 + (parts.bounceSpeed ?? 0), 78 / (length(s.velocity) || 1))
+    if (parts.bounceSpeed && faster > 1) { s.velocity = times(s.velocity, faster); s.pace = Math.min(78, s.pace * faster) }
+    this.events.push({ type: 'bounce', at: [...s.at], normal, kind: s.kind, by: s.owner, fire: !!parts.fire, bounced: s.bounced, size: s.size })
+    if (parts.molten) this.explode(s.at, s.blast * 0.8, s.damage * 0.6, s.owner, 'blast', [], parts, 0)
     if (s.split > 0 && !this.guessing) {
       s.split--
       const side = roll(state.dice) < 0.5 ? -1 : 1
-      for (let n = 0; n < (s.pit ? 2 : 1); n++) {
-        const mine = state.shots.filter(o => o.owner === s.owner && o.until > state.tick).length
-        if (mine >= LIMITS.each || state.shots.length >= LIMITS.shots) break
-        const turn = between(state.dice, 0.25, 0.6) * (n ? n % 2 ? -side : side : side), [x, y, z] = s.velocity, c = Math.cos(turn), q = Math.sin(turn)
-        const twin: Shot = { ...s, id: state.nextId++, at: [...s.at], velocity: [x * c + z * q, y, z * c - x * q], damage: s.damage * (s.pit ? 1 : 0.8), struck: [...s.struck], hole: false }
-        if (s.fire && !s.cluster) { twin.fire = 0; twin.molten = false; twin.puddle = 0; if (s.kind !== 'glob') twin.blast = 0 }
+      for (let n = 0; n < (parts.pit ? 2 : 1); n++) {
+        const turn = between(state.dice, 0.25, 0.6) * (n % 2 ? -side : side), [x, y, z] = s.velocity, c = Math.cos(turn), q = Math.sin(turn), way: Vec3 = [x * c + z * q, y, z * c - x * q]
         // The twin must not set out into the wall it came from.
-        if (Math.sign(twin.velocity[axis]) !== normal[axis] && twin.velocity[axis] !== 0) twin.velocity[axis] *= -1
-        state.shots.push(twin)
+        if (Math.sign(way[axis]) !== normal[axis] && way[axis] !== 0) way[axis] *= -1
+        if (!this.twin(s, way, parts.pit ? 1 : 0.8)) break
       }
     }
-    if (s.bank) { const prey = this.nearest(s.at, s.owner, 18, s.struck); if (prey) this.lean(s, prey, 0.3 + 0.3 * s.bank) }
+    if (parts.bank) { const prey = this.nearest(s.at, s.owner, 18, s.struck); if (prey) this.lean(s, prey, 0.3 + 0.3 * parts.bank) }
     return false
   }
-  /** What a shot leaves where it ends: a handful of little ones, or a drain. */
-  private spent(s: Shot, normal: Vec3) {
-    const { state } = this, owner = this.fighter(s.owner)
+  /** A shot has come to the end of its way, unless a part of it has other plans. */
+  private over(s: Shot, owner: Fighter, how: How, normal: Vec3) {
+    for (const [id, { stay }] of AT.stay) if (s.parts[id] && stay!(this, s, owner, s.parts[id]!, how, normal)) return
+    if (how === 'wall' || (how === 'time' && s.parts.fuse)) {
+      if (s.blast > 0) this.explode(s.at, s.blast, s.damage, s.owner, s.kind === 'glob' || s.parts.fire || s.parts.fuse ? 'blast' : 'shot', [], s.parts, s.parts.puddle ?? 0)
+      else this.events.push({ type: 'splat', at: [...s.at], normal, kind: s.kind, by: s.owner, size: s.size })
+    }
+    this.finishOff(s, how, normal)
+  }
+  /** The end of it, and what it leaves. */
+  finishOff(s: Shot, how: How, normal: Vec3) { s.until = 0; this.leaves(s, how, normal) }
+  /** What a shot leaves where it ends, or turns: a handful of little ones, a drain, a cloud, something with teeth. */
+  leaves(s: Shot, how: How, normal: Vec3) {
+    const owner = this.fighter(s.owner)
     if (!owner || this.guessing) return
-    if (s.hole) {
-      s.hole = false
-      if (state.holes.length >= LIMITS.holes) state.holes.shift()
-      const at = plus(s.at, normal, 0.7)
-      at[1] = Math.max(at[1], this.arena.floor(at[0], at[2], 0.1, at[1]) + 0.9)
-      state.holes.push({ id: state.nextId++, owner: s.owner, at, opened: state.tick, until: state.tick + secs(HOLE.lasts) })
-      this.events.push({ type: 'hole', by: s.owner, at: [...at] })
+    for (const [id, { end }] of AT.end) if (s.parts[id]) end!(this, s, owner, s.parts[id]!, how, normal)
+  }
+  /** Opens a drain in the air. */
+  drain(owner: Fighter, from: Vec3, normal: Vec3) {
+    const { state } = this
+    if (state.holes.length >= LIMITS.holes) state.holes.shift()
+    const at = plus(from, normal, 0.7)
+    at[1] = Math.max(at[1], this.arena.floor(at[0], at[2], 0.1, at[1]) + 0.9)
+    state.holes.push({ id: state.nextId++, owner: owner.id, at, opened: state.tick, until: state.tick + secs(HOLE.lasts) })
+    this.events.push({ type: 'hole', by: owner.id, at: [...at] })
+  }
+  /** Puts somebody down somewhere else, not far off, where they fit. */
+  elsewhere(o: Fighter, far: number, by: number) {
+    const { state, arena } = this, from: Vec3 = [...o.at]
+    if (this.guessing || state.phase !== 'live') return
+    for (let i = 0; i < 24; i++) {
+      const turn = roll(state.dice) * Math.PI * 2, out = far * between(state.dice, 0.7, 1.3), c = arena.column(from[0] + Math.sin(turn) * out), r = arena.row(from[2] + Math.cos(turn) * out)
+      if (c < 1 || r < 1 || c >= arena.columns - 1 || r >= arena.rows - 1 || arena.height(c, r) >= WALL || arena.mark(c, r) === 'o') continue
+      const to = arena.middle(c, r)
+      if (Math.hypot(to[0] - from[0], to[2] - from[2]) < 3) continue
+      o.at = to; o.velocity[1] = Math.max(0, o.velocity[1]); o.dashUntil = Math.min(o.dashUntil, state.tick)
+      this.events.push({ type: 'warp', who: o.id, by, from, to: [...to] })
+      return
     }
-    if (!s.burst || state.phase !== 'live') return
-    const hot = s.fire > 0 && this.build(owner).combos.includes('fireworks'), from = plus(s.at, normal, 0.15)
-    this.events.push({ type: 'burst', at: from, by: s.owner, fire: hot })
-    for (let i = 0; i < s.burst; i++) {
-      const turn = (i + roll(state.dice)) / s.burst * Math.PI * 2, way = unit(plus([Math.sin(turn), between(state.dice, 0.1, 0.9), Math.cos(turn)], normal, 1.2))
-      this.launch(owner, 'bit', from, way, 15, { size: clamp(s.size * 0.6, 0.16, 0.5), damage: 5 + s.damage * 0.12, gravity: 9, life: 1.3, bounces: 2, pierce: 0, blast: hot ? 1.4 : 0, fire: hot, quiet: true })
-    }
+  }
+  /** Moves something that lies about, as far as there is room for it. */
+  shove(thing: { at: Vec3 }, step: Vec3) {
+    const { arena } = this, { at } = thing
+    if (step[0] && !arena.blocked(at[0] + step[0], at[2], 0.3, at[1])) at[0] += step[0]
+    if (step[2] && !arena.blocked(at[0], at[2] + step[2], 0.3, at[1])) at[2] += step[2]
+    arena.wrap(at)
+    at[1] = arena.floor(at[0], at[2], 0.2, at[1])
+  }
+  /** Grows a little mouth where a shot landed. */
+  bitingAt(owner: Fighter, from: Vec3, wall: Vec3, most: number, bites: number) {
+    const { state, arena } = this, floor = arena.floor(from[0], from[2], 0.05, from[1]), side = !wall[1] && from[1] - floor < 2.2
+    const mine = state.traps.filter(t => t.owner === owner.id && t.small)
+    if (mine.length >= most) state.traps.splice(state.traps.indexOf(mine[0]!), 1)
+    if (state.traps.length >= LIMITS.traps || state.traps.filter(t => t.small).length >= LIMITS.traps * 0.6) return
+    const at: Vec3 = side ? [from[0], clamp(from[1], floor + 0.45, floor + 1.25), from[2]] : [from[0], floor, from[2]], normal: Vec3 = side ? [...wall] : [0, 1, 0]
+    state.traps.push({ id: state.nextId++, owner: owner.id, at, normal, line: side ? Math.min(3, arena.trace(plus(at, normal, 0.05), normal, 3).distance + 0.1) : 0, armsAt: state.tick + secs(0.5), bitAt: -9999, health: 15, bites, small: true, until: state.tick + secs(12) })
+    this.events.push({ type: 'trap', by: owner.id, at: [...at], normal: [...normal] })
+  }
+  /** Lays jelly where a shot landed: a step on a floor, a ledge on a wall. More of it on what is there already makes that higher and wider. */
+  lay(owner: Fighter, from: Vec3, wall: Vec3, size: number, seconds: number, most: number, slime: number, spring: number) {
+    const { state, arena } = this, floor = arena.floor(from[0], from[2], 0.05, from[1]), low = !!wall[1] || from[1] - floor < 0.5
+    size = Math.min(3.4, size)
+    const until = state.tick + secs(seconds), near = state.slabs.find(s => s.owner === owner.id && Math.hypot(s.at[0] - from[0], s.at[2] - from[2]) < s.size && Math.abs(s.at[1] - from[1]) < 0.9)
+    if (near) { near.until = until; near.size = Math.min(3.4, near.size + 0.25); if (low && near.thick < 2.1) { near.at = [near.at[0], near.at[1] + 0.3, near.at[2]]; near.thick += 0.3 } this.events.push({ type: 'slab', by: owner.id, at: [...near.at], size: near.size }); return }
+    const mine = state.slabs.filter(s => s.owner === owner.id)
+    if (mine.length >= most) state.slabs.splice(state.slabs.indexOf(mine[0]!), 1)
+    if (state.slabs.length >= LIMITS.slabs) state.slabs.shift()
+    const at: Vec3 = low ? [from[0], floor + 0.34, from[2]] : [from[0] + wall[0] * size * 0.55, from[1], from[2] + wall[2] * size * 0.55]
+    state.slabs.push({ id: state.nextId++, owner: owner.id, at, size, thick: low ? 0.34 : 0.5, born: state.tick, until, slime, spring: spring > 0 })
+    this.events.push({ type: 'slab', by: owner.id, at: [...at], size })
   }
   /** A shot meets somebody, or something they planted. True when that is the end of it. */
   private strikes(s: Shot, owner: Fighter): boolean {
@@ -739,27 +883,23 @@ export class Match {
       if ((s.at[0] - o.at[0]) ** 2 + (s.at[1] - y) ** 2 + (s.at[2] - o.at[2]) ** 2 > reach * reach) continue
       s.struck.push(o.id)
       const cause: Cause = s.kind === 'spore' ? 'turret' : s.kind === 'bud' ? 'bud' : s.kind === 'meteor' ? 'meteor' : 'shot', dealt = this.hurt(o, s.damage, s.owner, cause, s.at)
-      const push = unit(s.velocity)
-      o.velocity[0] += push[0] * Math.min(6, s.damage * 0.1); o.velocity[2] += push[2] * Math.min(6, s.damage * 0.1)
+      const push = unit(s.velocity), hard = s.mode === 'stuck' ? 0 : Math.min(6, s.damage * 0.1)
+      o.velocity[0] += push[0] * hard; o.velocity[2] += push[2] * hard
       if (dealt > 0) {
-        if (s.chill && o.alive) {
-          if (state.tick >= o.chillUntil) o.cold = 0
-          o.chillUntil = Math.max(o.chillUntil, state.tick + secs(s.chill))
-          if (state.tick >= o.frozenUntil + secs(ICE.again) && ++o.cold > ICE.hits - Math.round(s.chill / 1.4)) { o.cold = 0; o.frozenUntil = state.tick + secs(ICE.lasts); this.events.push({ type: 'frozen', who: o.id, by: s.owner, at: partOf(o, 1) }) }
-        }
-        if (s.fire) this.ignite(o, s)
-        if (s.chain) this.jumpOn(s, o)
-        if (s.kind !== 'meteor') this.after(owner, o, s)
+        this.afflict(o, s.parts, s.owner)
+        for (const [id, { hit }] of AT.hit) if (s.parts[id]) hit!(this, s, owner, s.parts[id]!, o)
       }
-      if (s.blast > 0) { this.explode(s.at, s.blast, s.damage * 0.7, s.owner, cause === 'meteor' ? 'meteor' : 'blast', [o.id], s.fire, s.puddle); s.until = 0; this.spent(s, [0, 0, 0]); return true }
-      if (s.pierce-- <= 0) { s.until = 0; this.spent(s, [0, 0, 0]); return true }
+      if (s.blast > 0) this.explode(s.at, s.blast, s.damage * 0.7, s.owner, cause === 'meteor' ? 'meteor' : 'blast', [o.id], s.parts, s.parts.puddle ?? 0)
+      else if (s.pierce-- > 0) continue
+      this.over(s, owner, 'body', [0, 0, 0])
+      return s.until <= state.tick
     }
     for (const t of state.turrets) {
       if (t.owner === s.owner || s.struck.includes(t.id) || length(minus(s.at, plus(t.at, [0, 0.55, 0]))) > 0.5 + s.size / 2) continue
       s.struck.push(t.id)
       t.health -= s.damage
       this.events.push({ type: 'splat', at: [...s.at], normal: [0, 1, 0], kind: s.kind, by: s.owner, size: s.size })
-      if (s.blast > 0) this.explode(s.at, s.blast, s.damage * 0.7, s.owner, 'blast', [], s.fire, s.puddle)
+      if (s.blast > 0) this.explode(s.at, s.blast, s.damage * 0.7, s.owner, 'blast', [], s.parts, s.parts.puddle ?? 0)
       if (s.blast > 0 || s.pierce-- <= 0) { s.until = 0; return true }
     }
     // Jelly goes off whoever shoots it. Its owner's shots go through it, until there is somebody beside it worth it.
@@ -769,61 +909,56 @@ export class Match {
       s.struck.push(t.id)
       t.health -= s.damage
       this.events.push({ type: 'splat', at: [...s.at], normal: [...t.normal], kind: s.kind, by: s.owner, size: s.size })
-      if (s.blast > 0) this.explode(s.at, s.blast, s.damage * 0.7, s.owner, 'blast', [], s.fire, s.puddle)
+      if (s.blast > 0) this.explode(s.at, s.blast, s.damage * 0.7, s.owner, 'blast', [], s.parts, s.parts.puddle ?? 0)
       if (s.blast > 0 || s.pierce-- <= 0) { s.until = 0; return true }
     }
     // A mine that is shot goes off, whoever is by.
     for (const m of state.mines) if (m.owner !== s.owner && !m.goesAt && length(minus(s.at, plus(m.at, [0, 0.1, 0]))) < 0.32 + s.size / 2) { m.goesAt = state.tick + 2; s.until = 0; return true }
     return false
   }
-  /** Everything else that a shot of somebody's does to whoever it hits. */
-  private after(owner: Fighter, o: Fighter, s: Shot) {
-    const { state } = this, build = this.build(owner)
-    if (build.shrink && o.alive) {
-      if (state.tick >= o.shrunkUntil) this.events.push({ type: 'shrunk', who: o.id, by: owner.id, at: partOf(o, 1) })
-      o.shrunkUntil = Math.max(o.shrunkUntil, state.tick + secs(build.shrink))
-    }
-    if (build.pop && !s.blast && state.tick >= owner.popAt) {
-      owner.popAt = state.tick + secs(0.15)
-      this.explode(s.at, 1 + 0.3 * build.pop, 4 + 4 * build.pop, owner.id, 'pop', [owner.id], 0, 0)
-    }
-    if (build.weather && s.kind !== 'bit' && state.tick >= owner.weatherAt && state.phase === 'live') {
-      owner.weatherAt = state.tick + secs(WEATHER.every[build.weather - 1]!)
-      const x = o.at[0] + o.velocity[0] * 0.3, z = o.at[2] + o.velocity[2] * 0.3, clear = !this.arena.solid(x, 1.2, z)
-      this.launch(owner, 'meteor', [clear ? x : o.at[0], WEATHER.from, clear ? z : o.at[2]], [0, -1, 0], WEATHER.speed, { size: 0.95 + 0.15 * build.weather, damage: WEATHER.damage, gravity: 6, life: 1.4, bounces: 0, pierce: 0, blast: 2.3 * build.blast, fire: true })
-    }
-  }
-  private ignite(o: Fighter, s: { fire: number; owner: number }) {
+  /** What is in something gets to work on whoever it touched. */
+  afflict(o: Fighter, load: Load, by: number) {
     const { tick } = this.state
-    o.burnUntil = tick + secs(1.6); o.burnBy = s.owner; o.burnRate = 4 + 3 * s.fire
+    if (!o.alive || tick < o.safeUntil) return
+    if (load.fire) { o.burnUntil = tick + secs(1.6); o.burnBy = by; o.burnRate = 4 + 3 * load.fire }
+    if (load.chill) {
+      if (tick >= o.chillUntil) o.cold = 0
+      o.chillUntil = Math.max(o.chillUntil, tick + secs(load.chill))
+      if (tick >= o.frozenUntil + secs(ICE.again) && ++o.cold > ICE.hits - Math.round(load.chill / 1.4)) { o.cold = 0; o.frozenUntil = tick + secs(ICE.lasts); this.events.push({ type: 'frozen', who: o.id, by, at: partOf(o, 1) }) }
+    }
+    if (load.acid) { o.acid = tick < o.acidUntil ? Math.max(o.acid, load.acid) : load.acid; o.acidUntil = tick + secs(2 + load.acid); o.acidBy = by }
+    if (load.slime) o.slimedUntil = Math.max(o.slimedUntil, tick + secs(0.7 + 0.5 * load.slime))
   }
-  private jumpOn(s: Shot, from: Fighter) {
+  jumpOn(s: Shot, chain: number, from: Fighter) {
     const hit = [from.id]
     let at: Vec3 = partOf(from, 1.1), damage = s.damage * 0.55
-    for (let i = 0; i < s.chain; i++) {
-      const next = this.nearest(at, s.owner, s.far ? 13 : 7.5, hit)
+    for (let i = 0; i < chain; i++) {
+      const next = this.nearest(at, s.owner, s.kind === 'bud' && s.parts.far ? 13 : 7.5, hit)
       if (!next) {
         // Nobody else about: it goes round and bites the same one again.
-        if (!i && from.alive) { this.events.push({ type: 'chain', from: plus(at, [between(this.state.dice, -1, 1), 1.2, between(this.state.dice, -1, 1)]), to: at, by: s.owner }); this.hurt(from, damage * (0.6 + 0.2 * s.chain), s.owner, 'chain', at) }
+        if (!i && from.alive) { this.events.push({ type: 'chain', from: plus(at, [between(this.state.dice, -1, 1), 1.2, between(this.state.dice, -1, 1)]), to: at, by: s.owner }); this.hurt(from, damage * (0.6 + 0.2 * chain), s.owner, 'chain', at) }
         return
       }
       const to = partOf(next, 1.1)
       this.events.push({ type: 'chain', from: at, to, by: s.owner })
-      if (this.hurt(next, damage, s.owner, 'chain', to) && s.freeze) next.chillUntil = Math.max(next.chillUntil, this.state.tick + secs(1.2))
+      if (this.hurt(next, damage, s.owner, 'chain', to) && s.parts.freeze) next.chillUntil = Math.max(next.chillUntil, this.state.tick + secs(1.2))
       hit.push(next.id); at = to; damage *= 0.8
     }
   }
 
-  private explode(at: Vec3, size: number, damage: number, by: number, cause: Cause, not: readonly number[], fire: number, puddle: number) {
+  explode(at: Vec3, size: number, damage: number, by: number, cause: Cause, not: readonly number[], load: Load, puddle: number) {
     const { state, arena } = this, middle: Vec3 = [...at]
     if (this.guessing) return
-    this.events.push({ type: 'boom', at: middle, size, by, cause })
+    const { fire, chill, acid, slime } = load, of = fire ? 'fire' : chill ? 'chill' : acid ? 'acid' : slime ? 'slime' : undefined
+    if (++this.booms > LIMITS.booms && state.late.length < LIMITS.late) { state.late.push({ at: middle, size, damage, by, cause, not: [...not], load: { ...(fire ? { fire } : {}), ...(chill ? { chill } : {}), ...(acid ? { acid } : {}), ...(slime ? { slime } : {}) }, puddle }); return }
+    size = Math.min(WIDEST, size)
+    this.events.push({ type: 'boom', at: middle, size, by, cause, ...(of ? { of } : {}) })
     for (const o of state.fighters) {
       if (!o.alive || not.includes(o.id)) continue
       const chest = partOf(o, 0.95), way = minus(chest, middle), far = Math.max(0, length(way) - BODY.radius * o.size)
       if (far > size || !arena.sees(plus(middle, unit(way), 0.05), chest)) continue
       const share = 1 - 0.55 * far / size, own = o.id === by, push = unit(way)
-      if (this.hurt(o, damage * share * (own ? 0.3 : 1), by, cause, middle) && fire && !own && o.alive) this.ignite(o, { fire, owner: by })
+      if (this.hurt(o, damage * share * (own ? 0.3 : 1), by, cause, middle) && !own && of) this.afflict(o, load, by)
       if (state.tick < o.safeUntil && !own) continue
       o.velocity[0] += push[0] * 7 * share; o.velocity[2] += push[2] * 7 * share; o.velocity[1] = Math.max(o.velocity[1], (own ? 6.5 : 3.5) * share); o.grounded = false
     }
@@ -831,13 +966,15 @@ export class Match {
     for (const m of state.mines) if (!m.goesAt && m.owner !== by && length(minus(m.at, middle)) < size) m.goesAt = state.tick + 6
     for (const c of state.cubes) if (!c.goesAt && c.owner !== by && this.boxed(c, middle, size)) c.goesAt = state.tick + 8
     for (const t of state.traps) if (t.owner !== by && length(minus(t.at, middle)) < size + 0.2) t.health -= damage * 0.8
-    if (puddle > 0) this.burnFloor(this.fighter(by), middle, 1.4, puddle)
+    // Flies, gum and whatever hangs about in the air do not survive it either.
+    for (const s of state.shots) if (s.owner !== by && (s.kind === 'fly' || s.mode === 'stuck' || s.mode === 'hang') && length(minus(s.at, middle)) < size) s.until = Math.min(s.until, state.tick)
+    if (puddle > 0) this.soak(this.fighter(by), middle, 1.4, puddle, { fire: 1 })
     if (cause === 'meteor') this.strike(middle, by)
   }
   /** Lightning out of what came down from the ceiling. */
   private strike(at: Vec3, by: number) {
     const owner = this.fighter(by)
-    if (!owner || !this.build(owner).combos.includes('thunderhead')) return
+    if (!owner || !this.build(owner).thunder) return
     const hit: number[] = []
     for (let i = 0; i < 1 + this.build(owner).chain; i++) {
       const next = this.nearest(plus(at, [0, 0.5, 0]), by, 11, hit)
@@ -847,40 +984,43 @@ export class Match {
       this.hurt(next, 16, by, 'chain', partOf(next, 1.1))
     }
   }
-  private burnFloor(f: Fighter | undefined, at: Vec3, size: number, seconds: number) {
+  /** Leaves something lying where it does what it does to whoever is in it; `tall` is a cloud, and hangs where it is. */
+  soak(f: Fighter | undefined, at: Vec3, size: number, seconds: number, load: Load, tall = 0) {
     const { state, arena } = this
     if (!f || this.guessing) return
-    const floor = arena.floor(at[0], at[2], 0.1, at[1])
-    if (at[1] - floor > 1.3) return
-    const near = state.puddles.find(p => p.owner === f.id && Math.hypot(p.at[0] - at[0], p.at[2] - at[2]) < size * 0.5 && Math.abs(p.at[1] - floor) < 0.3)
-    if (near) { near.until = Math.max(near.until, state.tick + secs(seconds)); return }
+    const floor = arena.floor(at[0], at[2], 0.1, at[1]), low = tall ? Math.max(floor, at[1] - tall * 0.6) : floor
+    if (!tall && at[1] - floor > 1.3) return
+    const kind = Object.keys(load).join(), until = state.tick + secs(seconds)
+    const near = state.puddles.find(p => p.owner === f.id && p.tall === tall && Math.hypot(p.at[0] - at[0], p.at[2] - at[2]) < size * 0.5 && Math.abs(p.at[1] - low) < 0.3 + tall * 0.3 && Object.keys(p.load).join() === kind)
+    if (near) { near.until = Math.max(near.until, until); return }
     if (state.puddles.length >= LIMITS.puddles) state.puddles.shift()
-    state.puddles.push({ id: state.nextId++, owner: f.id, at: [at[0], floor, at[2]], size, until: state.tick + secs(seconds) })
+    state.puddles.push({ id: state.nextId++, owner: f.id, at: [at[0], low, at[2]], size, until, tall, load: { ...load } })
+    if (tall) this.events.push({ type: 'cloud', by: f.id, at: [at[0], low + tall / 2, at[2]], size, of: Object.keys(load)[0] as keyof Load })
   }
 
   /** What really got through, after everything they have to say about it. */
-  private hurt(o: Fighter, amount: number, by: number, cause: Cause, at: Vec3): number {
+  hurt(o: Fighter, amount: number, by: number, cause: Cause, at: Vec3): number {
     const { state } = this, build = this.build(o), from = this.fighter(by)
     if (!o.alive || amount <= 0 || state.phase !== 'live' || state.tick < o.safeUntil || (build.phase && state.tick < o.dashUntil)) return 0
     if (from && from !== o) {
-      const { grudge, spurt, leech, combos } = this.build(from)
+      const { grudge, spurt, leech, overheal } = this.build(from)
       if (grudge && this.foe(from) === o) amount *= 1 + grudge
-      if (build.guard && build.buds && cause !== 'fire' && state.tick >= o.guardAt) {
+      if (build.guard && build.buds && cause !== 'fire' && cause !== 'acid' && cause !== 'gas' && state.tick >= o.guardAt) {
         o.guardAt = state.tick + secs(6 / build.guard)
         this.events.push({ type: 'guard', who: o.id, at: [...at] })
         return 0
       }
       o.hurtBy = by
       // Whoever has grown this round has that much more to get through.
-      amount *= (state.tick < o.shrunkUntil ? SHRUNK.takes : 1) * (state.tick < o.frozenUntil ? ICE.takes : 1) / (1 + o.swollen)
+      amount *= (state.tick < o.shrunkUntil ? SHRUNK.takes : 1) * (state.tick < o.frozenUntil ? ICE.takes : 1) * (state.tick < o.acidUntil ? 1 + 0.15 * o.acid : 1) / (1 + o.swollen)
       const dealt = Math.min(amount, Math.max(0, o.health + o.plates))
       if (from.alive) {
         if (spurt) from.swollen = Math.min(1.2, from.swollen + dealt * spurt)
-        if (leech) from.health = Math.max(from.health, Math.min(this.full(from) * (combos.includes('all-you-can-eat') ? 1.6 : 1), from.health + dealt * leech))
+        if (leech) from.health = Math.max(from.health, Math.min(this.full(from) * (1 + overheal), from.health + dealt * leech))
       }
     }
     o.hurtAt = state.tick
-    const soaked = Math.min(o.plates, amount), slow = cause === 'fire' || cause === 'flood'
+    const soaked = Math.min(o.plates, amount), slow = cause === 'fire' || cause === 'acid' || cause === 'gas' || cause === 'flood'
     if (soaked > 0) { o.plates -= soaked; if (!slow) this.events.push({ type: 'plates', who: o.id, at: [...at] }) }
     o.health -= amount - soaked
     if (!slow || state.tick % 20 === 0) this.events.push({ type: 'hit', who: o.id, by, at: [...at], amount: slow ? amount * 20 : amount, cause })
@@ -892,7 +1032,7 @@ export class Match {
     // Not out yet: what is left of them splits, and a smaller one climbs out.
     if (o.molts < build.dolls && cause !== 'flood') {
       o.molts++; o.swollen = 0; o.health = this.full(o); o.plates = 0
-      o.safeUntil = state.tick + secs(DOLL.safe); o.burnUntil = o.chillUntil = o.shrunkUntil = 0; o.frozenUntil = Math.min(o.frozenUntil, state.tick); o.dashAt = state.tick
+      o.safeUntil = state.tick + secs(DOLL.safe); o.burnUntil = o.chillUntil = o.shrunkUntil = o.acidUntil = o.slimedUntil = o.blindUntil = 0; o.frozenUntil = Math.min(o.frozenUntil, state.tick); o.dashAt = state.tick
       this.events.push({ type: 'molt', who: o.id, by: by?.id ?? o.id, at: partOf(o, 0.9) })
       return
     }
@@ -901,14 +1041,14 @@ export class Match {
     if (by?.here) {
       by.splats++; by.streak++; by.best = Math.max(by.best, by.streak)
       o.nemesis = by.id
-      if (this.build(by).combos.includes('flea-circus')) by.dashAt = state.tick
+      if (this.build(by).dashBack) by.dashAt = state.tick
     }
     this.events.push({ type: 'fall', who: o.id, by: by?.here ? by.id : null, cause, at: partOf(o, 0.9) })
     o.offer = offerFor(o.taken, state.dice)
     this.events.push({ type: 'offer', who: o.id, offer: [...o.offer] })
     // Judged before they go off: the last of the others takes nobody along.
     this.judge(this.events)
-    if (by?.alive && this.build(by).pop) this.explode(partOf(o, 0.9), 2.4 + 0.5 * this.build(by).pop, 26 + 12 * this.build(by).pop, by.id, 'pop', [by.id, o.id], 0, 0)
+    if (by?.alive && this.build(by).pop) this.explode(partOf(o, 0.9), 2.4 + 0.5 * this.build(by).pop, 26 + 12 * this.build(by).pop, by.id, 'pop', [by.id, o.id], {}, 0)
   }
 
   /**
@@ -937,8 +1077,9 @@ export class Match {
     if (!next || tick < next.at || tick < f.plantAt) return
     f.plantAt = tick + secs(PLANTS)
     // One more than somebody may have out: the oldest makes room.
-    const room = <T extends { owner: number }>(list: T[], most: number, all: number) => {
-      const own = list.filter(o => o.owner === f.id)
+    const room = <T extends { owner: number; small?: boolean }>(list: T[], most: number, all: number) => {
+      const own = list.filter(o => o.owner === f.id && !o.small), little = list.findIndex(o => o.small)
+      if (list.length >= all && little >= 0) list.splice(little, 1)
       if (own.length >= most) list.splice(list.indexOf(own[0]!), 1)
       return list.length < all
     }
@@ -958,7 +1099,7 @@ export class Match {
       f.trapAt = tick + secs(TRAP.every)
       if (!room(state.traps, build.traps, LIMITS.traps)) return
       const { at, normal, line } = this.trapAt(f, muzzle)
-      state.traps.push({ id: state.nextId++, owner: f.id, at, normal, line, armsAt: tick + secs(TRAP.arm), bitAt: -9999, health: TRAP.health })
+      state.traps.push({ id: state.nextId++, owner: f.id, at, normal, line, armsAt: tick + secs(TRAP.arm), bitAt: -9999, health: TRAP.health, bites: TRAP.damage, small: false, until: 0 })
       this.events.push({ type: 'trap', by: f.id, at: [...at], normal: [...normal] })
     } else {
       f.mineAt = tick + secs(MINE.every)
@@ -994,11 +1135,11 @@ export class Match {
         if (tick < c.goesAt) continue
         state.cubes.splice(state.cubes.indexOf(c), 1)
         const build = this.build(owner), at = plus(c.at, [0, CUBE.tall / 2, 0])
-        this.explode(at, CUBE.blast * build.blast, CUBE.damage + 12 * (build.cubes - 2), c.owner, 'cube', [c.owner], 0, build.puddle)
-        if (build.combos.includes('bouncy-castle') && state.phase === 'live') for (let i = 0; i < 10; i++) {
-          const turn = (i + roll(state.dice)) / 10 * Math.PI * 2
-          this.launch(owner, 'bit', at, unit([Math.sin(turn), between(state.dice, 0.1, 0.7), Math.cos(turn)]), 17, { size: 0.42, damage: 15, gravity: 10, life: 3, bounces: 4, pierce: 0, blast: 0, fire: false, quiet: true })
-        }
+        this.explode(at, CUBE.blast * build.blast, CUBE.damage + 12 * (build.cubes - 2), c.owner, 'cube', [c.owner], build.puddle ? { fire: 1 } : {}, build.puddle)
+        if (build.cubeBalls && state.phase === 'live') this.brood(owner, build.cubeBalls, 1, (i, share) => {
+          const turn = (i + roll(state.dice)) / build.cubeBalls * Math.PI * 2
+          this.launch(owner, 'bit', at, unit([Math.sin(turn), between(state.dice, 0.1, 0.7), Math.cos(turn)]), 17, { size: 0.42 * Math.cbrt(share), damage: 15 * share, gravity: 10, life: 3, bounces: 4, pierce: 0, blast: 0, fire: false, quiet: true, gen: 1 })
+        })
         continue
       }
       if (tick < c.armsAt || state.phase !== 'live') continue
@@ -1029,7 +1170,7 @@ export class Match {
   }
   private runTraps() {
     const { state } = this, { tick } = state
-    state.traps = state.traps.filter(t => { const gone = t.health <= 0 || !this.fighter(t.owner); if (gone) this.events.push({ type: 'wilt', at: plus(t.at, [0, -0.5, 0]) }); return !gone })
+    state.traps = state.traps.filter(t => { const gone = t.health <= 0 || !this.fighter(t.owner) || (t.until > 0 && state.tick >= t.until); if (gone) this.events.push({ type: 'wilt', at: plus(t.at, [0, -0.5, 0]) }); return !gone })
     if (state.phase !== 'live') return
     for (const t of state.traps) {
       if (tick < t.armsAt || tick < t.bitAt + secs(TRAP.chews)) continue
@@ -1038,10 +1179,10 @@ export class Match {
       t.bitAt = tick
       const build = this.build(owner), [x, y, z] = t.normal, bitten = partOf(o, y ? 0.3 : 0.95)
       this.events.push({ type: 'bite', by: t.owner, who: o.id, at: bitten, normal: [...t.normal] })
-      this.hurt(o, TRAP.damage, t.owner, 'trap', bitten)
-      if (o.alive) { o.velocity[0] += x * TRAP.across; o.velocity[2] += z * TRAP.across; o.velocity[1] = Math.max(o.velocity[1], y ? TRAP.up : 4); o.grounded = false; o.dashUntil = Math.min(o.dashUntil, tick) }
-      if (build.combos.includes('dragon-breath')) this.explode(plus(t.at, t.normal, 0.9), 2.4 * build.blast, 24, t.owner, 'trap', [o.id, owner.id], 2, 2.5 + build.puddle)
-      if (build.combos.includes('dragon-breath') && o.alive) this.ignite(o, { fire: 2, owner: t.owner })
+      this.hurt(o, t.bites, t.owner, 'trap', bitten)
+      if (o.alive && t.small) o.velocity[1] = Math.max(o.velocity[1], 3); else if (o.alive) { o.velocity[0] += x * TRAP.across; o.velocity[2] += z * TRAP.across; o.velocity[1] = Math.max(o.velocity[1], y ? TRAP.up : 4); o.grounded = false; o.dashUntil = Math.min(o.dashUntil, tick) }
+      if (build.trapFire && !t.small) this.explode(plus(t.at, t.normal, 0.9), 2.4 * build.blast, 24, t.owner, 'trap', [o.id, owner.id], { fire: 2 }, 2.5 + build.puddle)
+      if (build.trapFire && o.alive) this.afflict(o, { fire: t.small ? 1 : 2 }, t.owner)
     }
   }
   private runMines() {
@@ -1057,12 +1198,12 @@ export class Match {
       state.mines.splice(state.mines.indexOf(m), 1)
       const owner = this.fighter(m.owner)
       if (!owner) continue
-      const build = this.build(owner), at = plus(m.at, [0, 0.35, 0]), hot = build.combos.includes('hot-feet')
-      this.explode(at, MINE.blast * build.blast, MINE.damage, m.owner, 'mine', [], hot ? 1 : 0, hot ? 2.5 + build.puddle : 0)
-      for (let i = 0; i < build.cluster; i++) {
-        const turn = (i + roll(state.dice)) / build.cluster * Math.PI * 2
-        this.launch(owner, 'bit', at, unit([Math.sin(turn) * 0.8, 1, Math.cos(turn) * 0.8]), 8, { size: 0.26, damage: 30, gravity: 14, life: 2.4, bounces: 1, pierce: 0, blast: 1.9 * build.blast, fire: false, quiet: true })
-      }
+      const build = this.build(owner), at = plus(m.at, [0, 0.35, 0]), hot = !!build.mineFire
+      this.explode(at, MINE.blast * build.blast, MINE.damage, m.owner, 'mine', [], hot ? { fire: 1 } : {}, hot ? 2.5 + build.puddle : 0)
+      if (build.mineBits) this.brood(owner, build.mineBits, 1, (i, share) => {
+        const turn = (i + roll(state.dice)) / build.mineBits * Math.PI * 2
+        this.launch(owner, 'bit', at, unit([Math.sin(turn) * 0.8, 1, Math.cos(turn) * 0.8]), 8, { size: 0.26 * Math.cbrt(share), damage: 30 * share, gravity: 14, life: 2.4, bounces: 1, pierce: 0, blast: 1.9 * build.blast, fire: false, quiet: true, gen: 1 })
+      })
     }
   }
   private runTurrets() {
@@ -1080,8 +1221,8 @@ export class Match {
       if (state.tick < t.shotAt || state.tick - t.sawAt < secs(TURRET.notices)) continue
       t.shotAt = state.tick + Math.round(HZ / (TURRET.rate * (1 + 0.5 * build.overtime)))
       const loose = 0.035, aimed = unit([aim[0] + between(state.dice, -loose, loose), aim[1] + between(state.dice, -loose, loose), aim[2] + between(state.dice, -loose, loose)])
-      const fire = build.fireEvery > 0 && roll(state.dice) < 1 / build.fireEvery
-      this.launch(owner, 'spore', plus(eye, aimed, 0.45), aimed, speed, { size: 0.16 * Math.sqrt(build.size), damage: TURRET.damage * build.damage * (0.75 + 0.25 * build.turrets), gravity: 0, life: 1.4, bounces: build.bounces + (build.combos.includes('pinball-garden') ? 2 : 0), pierce: 0, blast: 0, fire })
+      const every = fireEvery(build), fire = every > 0 && roll(state.dice) < 1 / every
+      this.launch(owner, 'spore', plus(eye, aimed, 0.45), aimed, speed, { size: 0.16 * Math.sqrt(build.size), damage: TURRET.damage * build.damage * (0.75 + 0.25 * build.turrets), gravity: 0, life: 1.4, bounces: build.bounces + build.turretBounces, pierce: 0, blast: 0, fire })
     }
   }
   private runBuds() {
@@ -1108,8 +1249,8 @@ export class Match {
       if (state.tick >= h.until || !owner) {
         state.holes.splice(state.holes.indexOf(h), 1)
         if (!owner) continue
-        const build = this.build(owner), hot = build.combos.includes('volcano')
-        this.explode(h.at, HOLE.blast * build.blast, (HOLE.damage + 8 * build.hole) * (hot ? 2 : 1), h.owner, 'hole', [h.owner], hot ? 2 : 0, hot ? 2.5 + build.puddle : 0)
+        const build = this.build(owner), hot = !!build.volcano
+        this.explode(h.at, HOLE.blast * build.blast, (HOLE.damage + 8 * build.hole) * (hot ? 2 : 1), h.owner, 'hole', [h.owner], hot ? { fire: 2 } : {}, hot ? 2.5 + build.puddle : 0)
         continue
       }
       for (const o of state.fighters) this.pull(h, o)
@@ -1130,9 +1271,24 @@ export class Match {
   private runFires() {
     const { state } = this
     state.puddles = state.puddles.filter(p => p.until > state.tick)
+    if (state.phase !== 'live') return
     for (const p of state.puddles) for (const o of state.fighters) {
-      if (o.alive && o.id !== p.owner && Math.hypot(o.at[0] - p.at[0], o.at[2] - p.at[2]) < p.size + 0.2 && Math.abs(o.at[1] - p.at[1]) < 0.6 && state.tick >= o.safeUntil) { o.burnUntil = Math.max(o.burnUntil, state.tick + 12); o.burnBy = p.owner; o.burnRate = Math.max(o.burnRate, 13) }
+      if (!o.alive || o.id === p.owner || state.tick < o.safeUntil || Math.hypot(o.at[0] - p.at[0], o.at[2] - p.at[2]) > p.size + 0.2) continue
+      if (p.tall ? o.at[1] > p.at[1] + p.tall || o.at[1] + BODY.height * o.size < p.at[1] : Math.abs(o.at[1] - p.at[1]) >= 0.6) continue
+      const { fire, chill, acid, slime, gas } = p.load, { tick } = state
+      if (fire) { o.burnUntil = Math.max(o.burnUntil, tick + 12); o.burnBy = p.owner; o.burnRate = Math.max(o.burnRate, 13) }
+      if (chill) o.chillUntil = Math.max(o.chillUntil, tick + 20)
+      if (acid) { o.acid = tick < o.acidUntil ? Math.max(o.acid, acid) : acid; o.acidUntil = Math.max(o.acidUntil, tick + 30); o.acidBy = p.owner }
+      if (slime) o.slimedUntil = Math.max(o.slimedUntil, tick + 14)
+      if (gas) this.hurt(o, 9 * gas * DT, p.owner, 'gas', partOf(o, 1.2))
     }
+  }
+  /** Jelly holds on to whoever stands in it and did not lay it, if there is slime in it. */
+  private runSlabs() {
+    const { state } = this
+    if (!state.slabs.length) return
+    state.slabs = state.slabs.filter(s => s.until > state.tick)
+    for (const f of state.fighters) { const on = f.alive ? this.jellied(f) : undefined; if (on?.owner === f.id) f.health = Math.min(Math.max(this.full(f), f.health), f.health + 7 * DT); if (on?.slime && on.owner !== f.id) f.slimedUntil = Math.max(f.slimedUntil, state.tick + secs(0.25 + 0.15 * on.slime)) }
   }
 }
 const shift = (f: Fighter, by: number) => { f.dashAt += by; f.dashUntil += by; f.shotAt += by }

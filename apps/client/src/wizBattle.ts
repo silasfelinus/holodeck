@@ -10,7 +10,7 @@ import { DynamicTexture, Mesh, MeshBuilder, Quaternion, Texture, TransformNode, 
 import type { Camera, Node, Scene, ShaderMaterial } from '@babylonjs/core'
 import { arenaOf } from '../../../packages/wizbattle/arena.ts'
 import type { Vec3 } from '../../../packages/wizbattle/arena.ts'
-import { BODY, DT, HOLE, HZ, Match, PACE, TRAP, budAt, everyPlant, partOf, still } from '../../../packages/wizbattle/match.ts'
+import { BODY, DT, HOLE, HZ, Match, PACE, TRAP, budAt, everyPlant, partOf, slabWide, still } from '../../../packages/wizbattle/match.ts'
 import type { Fighter, Input, Planted, Shot, WizEvent } from '../../../packages/wizbattle/match.ts'
 import { FAMILIES, PLANTABLE, comboOf, mutationOf } from '../../../packages/wizbattle/mutations.ts'
 import type { WeaponId } from '../../../packages/wizbattle/mutations.ts'
@@ -22,13 +22,14 @@ import { WIZ_SPACE } from './spaceLayout'
 import { BOX, boxSpot, castArena, lightAt, rgb } from './wizArena'
 import type { Cast, Lamp, Poster, Rgb } from './wizArena'
 import { WizAudio } from './wizAudio'
-import { coatOf, growBody, growCube, growOwnArm, growTrap, growTurret } from './wizBodies'
+import { coatOf, growBody, growCube, growOwnArm, growSlab, growTrap, growTurret } from './wizBodies'
 import type { Flesh } from './wizBodies'
 import { WizFx } from './wizFx'
 import type { Word } from './wizFx'
 import { CARDS, CONSOLE, HUD, POSTER_SHEET, QUIT, SHOUT, TAG, TIP, buttonAt, keptTable, paintCards, paintHall, paintHud, paintLobby, paintPosters, paintQuit, paintResult, paintSetup, paintShout, paintTag, paintTip, parseSetup } from './wizHud'
 import type { ConsolePage, Setup } from './wizHud'
 import { WizLink } from './wizLink'
+import { BALLS, CYAN, EMBER, GOLD, LIME, LOADS, PINK, RED, VIOLET, WHITE, drawPuddle, drawShot } from './wizShots'
 import { bodyMaterial, paperMaterial, solidMaterial, veilMaterial } from './wizShaders'
 
 /** What to press for whatever does nothing by itself: said the first time somebody grows one. In a headset first, then on the page. */
@@ -52,8 +53,6 @@ export type WizHost = {
   gentle(): boolean
 }
 const SETUP_KEY = 'holodeck.wizbattle.v2', TABLE_KEY = 'holodeck.wizbattle.table.v1'
-const LIME: Rgb = [0.72, 1, 0.16], PINK: Rgb = [1, 0.30, 0.66], EMBER: Rgb = [1, 0.50, 0.12], CYAN: Rgb = [0.35, 0.95, 1], GOLD: Rgb = [1, 0.82, 0.25], WHITE: Rgb = [1, 1, 1], RED: Rgb = [1, 0.22, 0.25]
-const BALLS: readonly Rgb[] = [[1, 0.31, 0.62], [1, 0.82, 0.22], [0.30, 0.90, 0.95], [0.62, 0.40, 1], [1, 0.48, 0.2], [0.68, 0.95, 0.2]]
 const lerp = (a: number, b: number, k: number) => a + (b - a) * k
 const lerp3 = (a: Vec3, b: Vec3, k: number): Vec3 => [lerp(a[0], b[0], k), lerp(a[1], b[1], k), lerp(a[2], b[2], k)]
 const turnTo = (a: number, b: number, k: number) => a + Math.atan2(Math.sin(b - a), Math.cos(b - a)) * k
@@ -667,7 +666,7 @@ export class WizBattle {
           if (e.by === me && this.immersive) for (const side of ['left', 'right'] as const) this.host.haptic(side, 0.8)
           break
         }
-        const hot = e.cause !== 'shot' && e.cause !== 'mine' && e.cause !== 'cube', tone = e.cause === 'mine' ? LIME : e.cause === 'cube' ? this.toneOf(e.by, 'gel') : e.cause === 'pop' ? PINK : e.cause === 'hole' ? CYAN : EMBER
+        const hot = e.of ? e.of === 'fire' : e.cause !== 'shot' && e.cause !== 'mine' && e.cause !== 'cube', tone = e.of ? LOADS[e.of] : e.cause === 'mine' ? LIME : e.cause === 'cube' ? this.toneOf(e.by, 'gel') : e.cause === 'pop' ? PINK : e.cause === 'hole' ? CYAN : EMBER
         fx.boom(e.at, e.size, tone, hot); audio.boom(e.at, e.size)
         const word: Word | null = e.cause === 'mine' || e.cause === 'cube' ? 'SPLORCH!' : e.cause === 'pop' || e.cause === 'hole' ? 'KA-BLAM!' : e.cause === 'meteor' ? 'FWOOSH!' : null
         if (e.cause === 'cube') { fx.lumps(e.at, tone, [1, 1, 1], 1.5); fx.spray('goo', e.at, 26, tone, 11, 0.2, 1, [0, 0.4, 0]) }
@@ -678,12 +677,27 @@ export class WizBattle {
       case 'hit': {
         const f = this.match.fighter(e.who)!, tone = rgb(coatOf(f.coat).skin), figure = this.figures.get(e.who)
         if (figure) figure.hurt = 1
-        if (e.cause !== 'fire' && e.cause !== 'flood') { if (e.cause !== 'chain') fx.smack(e.at, tone, e.amount); if (e.amount > 30 && e.cause !== 'trap' && e.cause !== 'cube') fx.word(e.amount > 90 ? 'STRIKE!' : e.amount > 55 ? 'SPLORCH!' : 'GLOOP!', [e.at[0], e.at[1] + 0.6, e.at[2]], Math.min(0.95, 0.45 + e.amount * 0.004)) }
+        if (e.cause !== 'fire' && e.cause !== 'flood' && e.cause !== 'acid' && e.cause !== 'gas') { if (e.cause !== 'chain') fx.smack(e.at, tone, e.amount); if (e.amount > 30 && e.cause !== 'trap' && e.cause !== 'cube') fx.word(e.amount > 90 ? 'STRIKE!' : e.amount > 55 ? 'SPLORCH!' : 'GLOOP!', [e.at[0], e.at[1] + 0.6, e.at[2]], Math.min(0.95, 0.45 + e.amount * 0.004)) }
         if (e.by === me && e.who !== me) { this.hits++; this.marked = { until: this.seconds + 0.12, fell: false }; audio.hit(true, e.amount) }
-        if (e.who === me) { this.veiled.close = Math.max(this.veiled.close, Math.min(0.5, 0.16 + e.amount * 0.008)); this.veiled.tone = e.cause === 'fire' ? EMBER : e.cause === 'flood' ? LIME : RED; if (e.cause !== 'fire') audio.hit(false, e.amount); if (this.immersive) for (const side of ['left', 'right'] as const) this.host.haptic(side, 0.7) }
+        if (e.who === me) { this.veiled.close = Math.max(this.veiled.close, Math.min(0.5, 0.16 + e.amount * 0.008)); this.veiled.tone = e.cause === 'fire' ? EMBER : e.cause === 'flood' || e.cause === 'acid' || e.cause === 'gas' ? LIME : RED; if (e.cause !== 'fire') audio.hit(false, e.amount); if (this.immersive) for (const side of ['left', 'right'] as const) this.host.haptic(side, 0.7) }
         break
       }
       case 'plates': fx.spray('streak', e.at, 5, [0.8, 0.85, 1], 7, 0.03, 0.25, null, { long: 0.05 }); break
+      case 'knock': fx.ring(e.at, RED, 1.7, 0.22, e.way); fx.spray('streak', e.at, 9, WHITE, 13, 0.05, 0.3, e.way, { long: 0.1, falls: 3 }); audio.burst(e.at); if (this.immersive && (e.who === me || e.by === me)) for (const side of ['left', 'right'] as const) this.host.haptic(side, e.who === me ? 1 : 0.3); break
+      case 'slam': fx.word('KRAK!', [e.at[0], e.at[1] + 0.8, e.at[2]], 0.85); fx.ring(e.at, GOLD, 2.2, 0.25, null); fx.puff(e.at, [0.7, 0.66, 0.78], 0.6, 0.45); audio.tread(e.at); break
+      case 'blind': fx.word('SPLORCH!', [e.at[0], e.at[1] + 0.7, e.at[2]], 0.6); fx.spray('goo', e.at, 12, GOLD, 5, 0.1, 0.6); audio.splat(e.at); break
+      case 'warp': {
+        const was = this.before.get(e.who), tall = this.match.fighter(e.who)?.size ?? 1
+        if (was) was.at = [...e.to]
+        for (const at of [e.from, e.to]) { const mid: Vec3 = [at[0], at[1] + tall, at[2]]; fx.ring(mid, VIOLET, 2.4, 0.35, null); fx.ring([at[0], at[1] + 0.06, at[2]], CYAN, 2, 0.4); fx.spray('star', mid, 7, VIOLET, 5, 0.14, 0.45); fx.flash(mid, [1.6, 0.8, 2.4], 5, 0.3) }
+        fx.word('YOINK!', [e.from[0], e.from[1] + 1.8 * tall, e.from[2]], 0.75); audio.drain(e.who === me ? e.to : e.from)
+        // Shut before it moves and open after: nobody in a headset should see the maze slide.
+        if (e.who === me) { this.headWas = null; this.veiled = { close: this.immersive ? 1 : 0.7, want: 0, tone: VIOLET }; this.say('WHERE AM I', 'Somewhere else. That was the idea.', '#c06cff', 1.1) }
+        break
+      }
+      case 'hatch': fx.spray('goo', e.at, 5, GOLD, 4, 0.07, 0.4); fx.ring(e.at, GOLD, 0.8, 0.2, null); audio.burst(e.at); break
+      case 'slab': fx.ring([e.at[0], e.at[1] + 0.05, e.at[2]], this.toneOf(e.by, 'gel'), e.size * 1.6, 0.35); fx.spray('goo', e.at, 8, this.toneOf(e.by, 'gel'), 5, 0.1, 0.55, [0, 0.7, 0]); audio.ooze(e.at, true); break
+      case 'cloud': fx.puff(e.at, LOADS[e.of], e.size * 0.6, 0.5); break
       case 'guard': fx.ring(e.at, CYAN, 1.3, 0.35, null); fx.word('YOINK!', [e.at[0], e.at[1] + 0.5, e.at[2]], 0.5); audio.guard(e.at); break
       case 'shrunk': { const at: Vec3 = [e.at[0], e.at[1] + 0.7, e.at[2]]; fx.word('SHRINK!', at, 0.7); for (let i = 0; i < 3; i++) fx.ring([e.at[0], e.at[1] - 0.5 + i * 0.5, e.at[2]], [0.8, 0.45, 1], 1.5 - i * 0.3, 0.3 + i * 0.08); fx.puff(e.at, [0.8, 0.55, 1], 0.6, 0.5); audio.shrunk(e.who === me ? null : e.at); if (e.who === me) this.veiled = { close: this.host.gentle() ? 0.9 : 0.45, want: 0, tone: [0.75, 0.4, 1] }; break }
       case 'frozen': fx.word('KRAK!', [e.at[0], e.at[1] + 0.8, e.at[2]], 0.8); fx.spray('star', e.at, 9, [0.7, 0.93, 1], 5, 0.16, 0.6); fx.ring(e.at, [0.7, 0.93, 1], 1.8, 0.35, null); fx.flash(e.at, [0.9, 1.6, 2], 5, 0.3); audio.frozen(e.at); if (e.who === me) this.veiled = { close: 0.4, want: 0, tone: [0.6, 0.9, 1] }; break
@@ -773,7 +787,7 @@ export class WizBattle {
     this.audio.fall(e.at, e.by === me && e.who !== me, e.who === me)
     if (this.mode !== 'fight') return
     if (e.who === this.watched) this.watched = e.by ?? -1
-    this.news(e.by === null ? this.name(e.who) + (e.who === me ? ' did that to yourself' : ' did that alone') : `${this.name(e.by)} ${{ shot: 'splattered', blast: 'blew up', mine: 'out-mined', fire: 'cooked', chain: 'short-circuited', pop: 'popped', flop: 'landed on', tread: 'trod on', hole: 'flushed', meteor: 'dropped the ceiling on', flood: 'left the drain to', turret: 'out-gardened', bud: 'set a friend on', cube: 'jellied', trap: 'fed the wall' }[e.cause]} ${e.who === me ? 'you' : this.name(e.who)}`, e.by === me || e.who === me)
+    this.news(e.by === null ? this.name(e.who) + (e.who === me ? ' did that to yourself' : ' did that alone') : `${this.name(e.by)} ${{ shot: 'splattered', blast: 'blew up', mine: 'out-mined', fire: 'cooked', chain: 'short-circuited', pop: 'popped', flop: 'landed on', tread: 'trod on', hole: 'flushed', meteor: 'dropped the ceiling on', flood: 'left the drain to', turret: 'out-gardened', bud: 'set a friend on', cube: 'jellied', trap: 'fed the wall', acid: 'dissolved', gas: 'breathed on', slam: 'introduced a wall to' }[e.cause]} ${e.who === me ? 'you' : this.name(e.who)}`, e.by === me || e.who === me)
     if (e.by === me && e.who !== me) { this.marked = { until: this.seconds + 0.35, fell: true }; const { streak } = this.fighter!; if (streak >= 3) this.say(['TRIPLE SPLAT', 'RAMPANT', 'UNINSURABLE', 'A PUBLIC HAZARD'][Math.min(3, streak - 3)]!, streak + ' this round', '#ffd23f', 1.3) }
     else if (this.fighter?.alive && this.match.lit && this.match.state.fighters.filter(o => o.alive).length === 2) this.say('TWO LEFT', 'The lights are on you both', '#ffd23f', 1.2)
     if (e.who === me) { this.fallen = this.seconds; this.watched = e.by ?? -1; this.veiled = { close: 0.3, want: 1, tone } }
@@ -845,7 +859,8 @@ export class WizBattle {
     this.audio.play(seconds, match.state.target && top ? top.score / match.state.target : 0.3, this.mode === 'fight' && !paused && this.endedAt < 0)
     for (const f of match.state.fighters) this.drawFighter(f, k, eye, seconds, top)
     this.drawPlanted(eye, seconds)
-    for (const s of match.state.shots) if (s.until > match.state.tick) this.drawShot(s, k)
+    const busy = match.state.shots.length > (this.immersive ? 55 : 80)
+    for (const s of match.state.shots) if (s.until > match.state.tick) { if (s.kind === 'meteor') this.drawMeteor(s, k); else drawShot(fx, s, k, match.state.tick, now, this.toneOf(s.owner, s.kind), s.owner === this.me, busy) }
     this.drawPlaces(now)
     this.drawOwn(camera, eye, seconds)
     this.drawBox(eye)
@@ -855,6 +870,9 @@ export class WizBattle {
     const { veiled } = this
     veiled.close += (veiled.want - veiled.close) * (1 - Math.exp(-seconds / (veiled.want ? 0.22 : 0.16)))
     if (this.fallen < 0 || this.inBox) veiled.want = 0
+    // Goo in the eyes runs down from the edges. The middle stays open: this is a nuisance, and never the dark.
+    const self = this.fighter
+    if (self?.alive && !this.inBox && match.state.tick < self.blindUntil) { veiled.want = this.host.gentle() ? 0.42 : 0.62; veiled.tone = GOLD }
     const on = veiled.close > 0.02
     this.veil.setEnabled(on)
     if (on) { this.veil.parent = camera; this.veilPaint.setFloat('close', veiled.close); this.veilPaint.setFloat('now', now); this.veilPaint.setVector4('tone', { x: veiled.tone[0], y: veiled.tone[1], z: veiled.tone[2], w: 1 } as never) }
@@ -896,6 +914,9 @@ export class WizBattle {
     figure.paint(this.seconds, eye, Math.min(1, speed / 7), f.pitch, f.id * 2, [figure.hurt, tick < f.frozenUntil ? 1.2 : tick < f.chillUntil ? 1 : 0, burning ? 1 : 0, safe ? 1 : 0], rgb(coatOf(f.coat).trunks), fx)
     if (burning && Math.random() < seconds * 26) fx.spray('flame', [at[0], at[1] + 0.4 + Math.random(), at[2]], 1, EMBER, 1, 0.2, 0.4, [0, 1, 0], { falls: -3 })
     if (tick < f.frozenUntil) for (let i = 0; i < 5; i++) { const t = i * 1.26 + f.id; fx.draw('star', [at[0] + Math.sin(t) * 0.5 * size, at[1] + (0.25 + i * 0.32) * size, at[2] + Math.cos(t) * 0.5 * size], 0.22 * size, [0.72, 0.94, 1], 0.95, null, false, t) }
+    if (tick < f.acidUntil && Math.random() < seconds * 14) fx.spray('goo', [at[0], at[1] + (0.5 + Math.random()) * size, at[2]], 1, LOADS.acid, 1.4, 0.09, 0.5, [0, 0.6, 0])
+    if (tick < f.slimedUntil) fx.draw('splat', [at[0], at[1] + 0.03, at[2]], 0.75 * size, LOADS.slime, 0.9, [0, 1, 0], true, f.id, 0, 0.3)
+    if (tick < f.blindUntil) for (let i = 0; i < 3; i++) { const t = f.yaw + (i - 1) * 0.55; fx.draw('goo', [at[0] + Math.sin(t) * 0.27 * size, at[1] + (1.55 + 0.05 * i) * size, at[2] + Math.cos(t) * 0.27 * size], (0.17 - 0.02 * i) * size, GOLD, 1, null, false, i) }
     if (f.swollen > 0.15) fx.draw('glow', [at[0], at[1] + size, at[2]], 1.5 * size, [0.7, 0.4, 1], Math.min(0.5, f.swollen * 0.5))
     if (match.lit && this.mode === 'fight') { fx.draw('streak', [at[0], 8.7, at[2]], 1.15, GOLD, 0.5, [0, 0.02 - 8.7, 0]); fx.draw('ring', [at[0], at[1] + 0.05, at[2]], 1.15, GOLD, 0.8, [0, 1, 0], true, 0, 0.25) }
     // A crown for whoever is ahead, so that everybody knows whom to blame.
@@ -915,7 +936,7 @@ export class WizBattle {
     tag.mesh.rotation.set(-Math.atan2(dy, Math.hypot(dx, dz)), Math.atan2(dx, dz), 0)
   }
   /** The figure for something planted. One that is gone is grown again for the next. */
-  private plantedAs(kind: Planted, id: number, at: Vec3, up: number) {
+  private plantedAs(kind: Planted | 'slab', id: number, at: Vec3, up: number) {
     const key = kind + id
     let known = this.planted.get(key)
     if (known) return known
@@ -962,9 +983,9 @@ export class WizBattle {
       there.add('trap' + t.id)
       figure.show(true); figure.grow('trap' + owner.coat, () => growTrap(owner.coat))
       // Shut the moment it bites, then it chews, and only a mouth that is wide open will bite again.
-      const age = (state.tick - t.bitAt) * DT, shut = age < TRAP.chews ? age < 0.5 ? 1 : 0.55 + 0.25 * Math.sin(age * 16) : 0, open = age < TRAP.chews ? 0 : Math.min(1, (age - TRAP.chews) * 3), gape = 1 + 0.06 * Math.sin(now * 3 + t.id), wide = (flat ? 1.45 : 1.05) * up * lerp(0.62, gape, open)
+      const age = (state.tick - t.bitAt) * DT, shut = age < TRAP.chews ? age < 0.5 ? 1 : 0.55 + 0.25 * Math.sin(age * 16) : 0, open = age < TRAP.chews ? 0 : Math.min(1, (age - TRAP.chews) * 3), gape = 1 + 0.06 * Math.sin(now * 3 + t.id), wide = (flat ? 1.45 : 1.05) * (t.small ? 0.55 : 1) * up * lerp(0.62, gape, open)
       if (!flat) { figure.yaw = Math.atan2(x, z); figure.root.rotation.set(Math.PI / 2, figure.yaw, 0) } else if (now === seen) { figure.yaw = owner.yaw + Math.PI; figure.root.rotation.set(0, figure.yaw, 0) }
-      figure.root.position.set(t.at[0], t.at[1], t.at[2]); figure.root.scaling.set(wide, up * (1 + 0.7 * shut) * (flat ? 1.3 : 1), wide * lerp(1, 0.45, shut))
+      figure.root.position.set(t.at[0], t.at[1], t.at[2]); figure.root.scaling.set(wide, up * (t.small ? 0.6 : 1) * (1 + 0.7 * shut) * (flat ? 1.3 : 1), wide * lerp(1, 0.45, shut))
       figure.paint(now, eye, 0.1, 0, t.id, [age < 0.15 ? 1 : 0, 0, 0, 0], rgb(coatOf(owner.coat).trunks), fx)
       const ready = state.tick >= t.armsAt && open >= 1
       // What it feels with: a thread right across the lane, or the edge of what it can reach.
@@ -972,28 +993,26 @@ export class WizBattle {
       if (ready && flat) fx.draw('ring', [t.at[0], t.at[1] + 0.04, t.at[2]], TRAP.gape, owner.id === this.me ? LIME : PINK, 0.3, [0, 1, 0], true, 0, 0.5)
       if (owner.id === this.me && !flat) fx.draw('mark', [t.at[0] + x * 0.03, t.at[1], t.at[2] + z * 0.03], 0.62, LIME, 0.7, t.normal, true)
     }
+    for (const b of state.slabs) {
+      const owner = match.fighter(b.owner)!, { figure, seen, at } = this.plantedAs('slab', b.id, b.at, 0.2), age = now - seen, wide = slabWide(b, state.tick + (this.mirror ? this.mirror.fraction : 1))
+      there.add('slab' + b.id)
+      figure.show(true); figure.grow('slab' + owner.coat + b.spring, () => growSlab(owner.coat, b.spring))
+      // It lands, wobbles, and rises when there is more of it.
+      at[1] += (b.at[1] - at[1]) * (1 - Math.exp(-seconds * 9))
+      const wobble = 1 + 0.3 * Math.exp(-age * 4) * Math.sin(age * 22), thick = Math.max(0.2, b.thick) * wobble
+      figure.root.position.set(b.at[0], at[1], b.at[2]); figure.root.rotation.set(0, b.id, 0); figure.root.scaling.set(wide / Math.sqrt(wobble), thick, wide / Math.sqrt(wobble))
+      figure.paint(now, eye, 0.1, 0, b.id, [0, 0, 0, 0], owner.id === this.me ? LIME : rgb(coatOf(owner.coat).trunks), fx)
+      if (b.slime && owner.id !== this.me) fx.draw('ring', [b.at[0], at[1] + 0.05, b.at[2]], wide * 0.95, LOADS.slime, 0.5, [0, 1, 0], true, 0, 0.6)
+      if (owner.id === this.me) yours([b.at[0], at[1] + 0.03, b.at[2]], Math.min(0.9, wide * 0.6))
+    }
     for (const [key, known] of this.planted) if (!there.has(key) && known.seen >= 0) { known.figure.show(false); known.seen = -1 }
     // Where a trap would go, while that is what the button plants next: this is how a wall gets one.
     const f = this.fighter, next = f?.alive && !this.inBox && this.mode === 'fight' && state.phase === 'live' ? match.plants(f) : null
     if (f && next?.kind === 'trap' && state.tick >= next.at) { const { at, normal } = match.trapAt(f, this.input.muzzle); fx.draw('ring', [at[0] + normal[0] * 0.04, at[1] + normal[1] * 0.04, at[2] + normal[2] * 0.04], 0.36 + 0.04 * Math.sin(now * 8), LIME, 0.55, normal, true, 0, 0.5) }
   }
-  private drawShot(s: Shot, k: number) {
-    const { fx } = this, back = (1 - k) * DT, at: Vec3 = [s.at[0] - s.velocity[0] * back, s.at[1] - s.velocity[1] * back, s.at[2] - s.velocity[2] * back], speed = Math.hypot(...s.velocity) || 1, age = (this.match.state.tick - s.born) * DT
-    const rubber = s.bounceDamage > 0 || s.kind === 'bowl', tone = s.fire ? EMBER : rubber && s.kind !== 'rail' ? BALLS[s.id % BALLS.length]! : this.toneOf(s.owner, s.kind), size = Math.max(0.06, s.size * (s.size > 0.4 ? 0.53 : 0.62)), busy = this.match.state.shots.length > 80
-    if (s.kind === 'meteor') { this.drawMeteor(s, at); return }
-    const long = Math.min(age * speed, s.kind === 'rail' ? 7 : 0.4 + speed * (s.fire ? 0.05 : 0.035)), tail: Vec3 = [-s.velocity[0] / speed * long, -s.velocity[1] / speed * long, -s.velocity[2] / speed * long], end: Vec3 = [at[0] + tail[0], at[1] + tail[1], at[2] + tail[2]]
-    if (long > 0.1) fx.draw('streak', end, size * (s.fire ? 1.25 : 0.95), tone, s.kind === 'rail' ? 1.4 : 0.85, [-tail[0], -tail[1], -tail[2]])
-    fx.draw('glow', at, Math.min(size * (s.fire ? 5.5 : 3.6), size + 0.8), tone, s.fire ? 0.8 : 0.45)
-    // A ball that has been round a few walls drags all of its colours after it.
-    if (rubber && !busy) for (let i = 1; i <= Math.min(3, 1 + s.bounced); i++) { const k = Math.min(age, 0.028 * i), c = BALLS[(s.id + i) % BALLS.length]!; fx.draw('ball', [at[0] - s.velocity[0] * k, at[1] - s.velocity[1] * k, at[2] - s.velocity[2] * k], size * (1 - 0.2 * i), s.fire ? EMBER : c, 0.75 - 0.17 * i) }
-    if (s.fire) { fx.draw('flame', at, size * 2.3, tone, 1, null, false, 0, 0.1, (s.id % 13) / 13); if (Math.random() < 0.5) fx.puff(at, [0.4, 0.3, 0.42], size * 0.7, 0.35, [0, 0.6, 0]) }
-    else if (s.kind === 'boomer') { const t = this.seconds * 22; for (const e of [-1, 0, 1]) fx.draw('goo', [at[0] + Math.cos(t) * e * 0.2, at[1], at[2] + Math.sin(t) * e * 0.2], 0.13, tone) }
-    else if (s.kind === 'needle' || s.kind === 'rail') fx.draw('goo', at, size * 0.8, WHITE)
-    else fx.draw(rubber ? 'ball' : 'goo', at, size * (rubber && size < 0.25 ? 1.25 : 1), tone, 1, null, false, this.seconds * 9 + s.id)
-  }
   /** Something on its way down from the ceiling, and a ring on the floor where that will be. */
-  private drawMeteor(s: Shot, at: Vec3) {
-    const { fx } = this, floor = this.arena.floor(at[0], at[2], 0.1, at[1]), left = Math.max(0, at[1] - floor) / 8, size = s.size * 0.53
+  private drawMeteor(s: Shot, k: number) {
+    const { fx } = this, back = (1 - k) * DT, at: Vec3 = [s.at[0] - s.velocity[0] * back, s.at[1] - s.velocity[1] * back, s.at[2] - s.velocity[2] * back], floor = this.arena.floor(at[0], at[2], 0.1, at[1]), left = Math.max(0, at[1] - floor) / 8, size = s.size * 0.53
     fx.draw('streak', [at[0], at[1] + 3.2, at[2]], size * 1.5, EMBER, 1, [0, -3.2, 0]); fx.draw('glow', at, size + 1, EMBER, 0.9); fx.draw('flame', [at[0], at[1] + size * 0.5, at[2]], size * 1.9, EMBER, 1, null, false, 0, 0.1, (s.id % 13) / 13); fx.draw('ball', at, size, [0.5, 0.2, 0.16])
     fx.draw('ring', [at[0], floor + 0.05, at[2]], 0.5 + 1.7 * left, RED, 1, [0, 1, 0], true, 0, 0.3); fx.draw('mark', [at[0], floor + 0.04, at[2]], 0.6, RED, 1, [0, 1, 0], true)
   }
@@ -1008,11 +1027,7 @@ export class WizBattle {
       // Whose it is should never be a question of colour alone: yours has a ring round it.
       if (m.owner === this.me) fx.draw('mark', [x, y + 0.03, z], 0.62, LIME, 0.9, [0, 1, 0], true)
     }
-    for (const p of state.puddles) {
-      const left = (p.until - state.tick) * DT, size = p.size * Math.min(1, left * 2)
-      fx.draw('glow', [p.at[0], p.at[1] + 0.05, p.at[2]], size * 1.7, EMBER, 0.8, [0, 1, 0], true)
-      for (let i = 0; i < 6; i++) { const t = i * 2.4 + p.id, r = size * (0.15 + 0.13 * i), lick = 0.5 + 0.5 * Math.sin(now * 9 + i * 1.7 + p.id); fx.draw('flame', [p.at[0] + Math.sin(t) * r, p.at[1] + 0.16 + lick * 0.12, p.at[2] + Math.cos(t) * r], 0.3 + lick * 0.13, EMBER, 1, null, false, 0, 0.15, (i * 0.17 + p.id * 0.31) % 1) }
-    }
+    for (const p of state.puddles) drawPuddle(fx, p, state.tick, now, this.immersive)
     for (const h of state.holes) {
       // It turns, it drinks, and it shuts just before it goes.
       const age = (state.tick - h.opened) * DT, wide = Math.min(1, age * 5) * Math.min(1, (h.until - state.tick) * DT * 5), [x, y, z] = h.at
