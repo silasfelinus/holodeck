@@ -34,6 +34,8 @@ import type { SpeedResult } from '../../../packages/gallery-core/speedTest.ts'
 import { BOARD, BOARD_BUTTONS, FLEET_PRESETS, boardActionAt, fleetPreset, nextSoundFocus } from './galleryBoardLayout'
 import type { BoardAction } from './galleryBoardLayout'
 import { GalleryEnvironmentView } from './galleryEnvironment'
+import { loadGalleryModels } from './galleryModels'
+import { PIECES, model, modelsVersion } from '../../../packages/gallery-core/models.ts'
 import { GalleryDressing } from './galleryDressing'
 import type { FrameSetting } from '../../../packages/gallery-core/frames.ts'
 import { dreamStage, wallReach, wallStage } from '../../../packages/gallery-core/stage.ts'
@@ -164,6 +166,7 @@ export class GalleryRoom {
   #dressing: GalleryDressing
   #staged = ''
   #museum?: MuseumView
+  #fetchingModels = false
   /** Museum: the visitor's feet, gallery-local. On the flat page this is where they stand; in a headset, where the head last was. */
   #at = { x: MUSEUM_ARRIVAL[0], z: MUSEUM_ARRIVAL[2], feet: 0 }
   /** Museum: the hall the lectern and the way home stand in. */
@@ -552,7 +555,7 @@ export class GalleryRoom {
   #furnish() {
     if (!this.#built) return
     const c = this.#config, { furnishing } = c.performance, wall = !this.dreaming && !this.inMuseum, floor = wall && floorShown(c), wanted = this.dreaming || floor
-    const key = wanted ? JSON.stringify([c.layout, c.environment, furnishing, this.dreaming ? [this.#placed.farthest, this.#perches.map(p => p.position)] : [c.wall, this.#placed.radius, wallReach(this.#wallStage())]]) : ''
+    const key = wanted ? JSON.stringify([c.layout, c.environment, furnishing, modelsVersion(), this.dreaming ? [this.#placed.farthest, this.#perches.map(p => p.position)] : [c.wall, this.#placed.radius, wallReach(this.#wallStage())]]) : ''
     if (key === this.#staged) return
     this.#staged = key
     const mirrored = floor && furnishing === 'full'
@@ -653,6 +656,15 @@ export class GalleryRoom {
     return museum
   }
 
+  /** The trees, sculptures and whale approved in Kind Robots take the places of the ones made in code. */
+  async #loadModels() {
+    if (this.#fetchingModels) return
+    this.#fetchingModels = true
+    try {
+      if (await loadGalleryModels(this.#scene) && this.#built) { this.#furnish(); this.#museum?.refresh(); this.#environment.refresh() }
+      this.#canvas.dataset.galleryModels = PIECES.filter(p => model(p)).join(' ')
+    } finally { this.#fetchingModels = false }
+  }
   /** The environment, and everything that takes its colours. */
   #dress() {
     this.#environment.show(this.#config.environment)
@@ -811,7 +823,7 @@ export class GalleryRoom {
       if (inside && camera) this.#at = { x: camera.x - GALLERY_SPACE.origin[0], z: camera.z - GALLERY_SPACE.origin[2], feet: camera.y - (immersive ? this.#travel.eyes() : BODY.eye) }
       this.meter.clear(); this.#keeper.reset(); this.#showEdges()
       if (!inside) { this.speed.stop('left'); this.#releaseAll() }
-      else { if (!this.#built) this.#build(); this.#plannedAt = -Infinity; void this.#loadSaved() }
+      else { if (!this.#built) this.#build(); this.#plannedAt = -Infinity; void this.#loadSaved(); void this.#loadModels() }
       this.#changed()
       this.#immersive = immersive
       this.#greet()
