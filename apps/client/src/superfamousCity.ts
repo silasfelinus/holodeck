@@ -638,6 +638,11 @@ export class SuperfamousCity {
   private houseShut = false
   /** Eyes in the city's own metres, for whoever is in it at their own size. */
   within(eyes: Vector3): Vec3 | null { return this.inside && this.built && !this.away ? this.local(eyes) : null }
+  /** How fast they go up just now, and whether they stand on something. */
+  get rising() { return this.body.speed[1] }
+  get onFeet() { return this.body.grounded }
+  /** Up from here this fast, as off a trampoline (toyBox.ts), and so far aside a second. */
+  launch(up: number, x: number, z: number) { this.body.speed = [x, up, z]; this.body.grounded = false; this.aloft = this.moored = false; this.springing = null }
   /** Somebody else is moving the visitor: they stay where they are put. */
   carriedOff() { this.body.still(); this.letGo(); this.stood = null; this.springing = this.next = null; this.deck.hide() }
   /** How far from the way down to Slime City they are. */

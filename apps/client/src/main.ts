@@ -1,3 +1,7 @@
+import { boxWorld } from '../../../packages/toys/world.ts'
+import { ToyBox } from './toyBox'
+import type { ToyHand } from './toyBox'
+import { MeshWorld } from './toyWorlds'
 import { WalkingCamera } from './walkingCamera'
 import { blink, floorUnder, lookByTouch } from './flatCamera'
 import { HERE, placeGroups } from './placesList'
@@ -990,6 +994,7 @@ export async function start(onFirstFrame: () => void) {
   const powerButtons = new PowerButtons(element('power-move'), element('power-big'), cityKeys, () => !immersive && zone === 'superfamous' && city.isBuilt ? city.buttons : null, () => { city.bigPower(); canvas.focus() })
   canvas.addEventListener('contextmenu', event => { if (zone === 'superfamous') event.preventDefault() })
   canvas.addEventListener('keydown', event => {
+    if (!event.repeat && !immersive && toys.key(event.code)) return
     cityKeys.add(event.code)
     if (zone === 'wasteland' && (event.code === 'KeyC' || event.code === 'KeyR')) wasteland.key(event.code === 'KeyC' ? 'duck' : 'load', true)
     if (zone !== 'superfamous') return
@@ -1271,6 +1276,7 @@ export async function start(onFirstFrame: () => void) {
   toolkit.connectGuestbook(guestbookTablet, () => zone === 'superfamous')
   const connection = new RoomConnection(renderShared, state => {
     guestbookTablet.setAvailable(state === 'connected')
+    toys.joined(state === 'connected' ? body => connection.toyScores(body) : null)
     guestbook.setAvailable(state === 'connected')
     wardrobe.setMode(state === 'connected' ? 'account' : state === 'connecting' || state === 'reconnecting' ? 'connecting' : 'browser')
     voice.setAvailable(state === 'connected')
@@ -1480,8 +1486,52 @@ export async function start(onFirstFrame: () => void) {
   let xrAvailable = false
   // The flat practice game: from the More menu in, and by its own button in the dock out.
   element<HTMLButtonElement>('cube-practice').addEventListener('click', () => element<HTMLButtonElement>('cube-enter').click())
+  // The items of the tablet's Assets tab (toyBox.ts): on the page the pointer shoots while there is one in the hand.
+  const toys = new ToyBox(scene, canvas, storage(), matchMedia('(prefers-reduced-motion: reduce)').matches), toyRooms = new MeshWorld(scene, mesh => floors.includes(mesh as (typeof floors)[number])), cityToys = boxWorld(city.solids, CITY_SPACE.origin)
+  toolkit.connectToys(toys)
+  /** From an armed press until the next one: that click is the item's, and nothing behind it answers. */
+  let toyClick = false
+  /** What an item can bounce off here, or null where a place has toys of its own. */
+  function toyWorld(here: Vector3, floor: number) {
+    if (cubeArena.active || ladder.riding || zone === 'wizbattle' || zone === 'finders-keepers' || (zone === 'wasteland' && wasteland.armed) || (zone === 'space-couch' && spaceCouch.inPlay)) return null
+    if (zone === 'superfamous') return city.within(here) ? cityToys : null
+    toyRooms.look(here, floor, performance.now() / 1000)
+    return toyRooms
+  }
+  /** Off a trampoline in a room, where nobody has any weight otherwise: how high they are, and how fast they still go up. */
+  const hop = { up: 0, high: 0, zone: zone as SpaceZone }
+  function hopOn(eyes: { position: Vector3 }, seconds: number) {
+    // Sent somewhere else in the middle of one: they stand where they were put.
+    if (hop.zone !== zone) { hop.zone = zone; hop.high = hop.up = 0 }
+    if (!hop.high && hop.up <= 0) return
+    const dt = Math.min(0.05, seconds), over: Vec3 = [eyes.position.x, eyes.position.y, eyes.position.z]
+    hop.up -= 9 * dt
+    let step = Math.max(-hop.high, hop.up * dt)
+    if (step > 0 && toyRooms.trace(over, [over[0], over[1] + step + 0.2, over[2]], 0.1)) step = hop.up = 0
+    hop.high += step; eyes.position.y += step
+    if (hop.high <= 1e-4) hop.high = hop.up = 0
+  }
+  const toyWay = Vector3.Forward(), toyRight = Vector3.Right(), TO_RIGHT = Vector3.Right()
+  function updateToys(here: Vector3 | undefined, seconds: number) {
+    const eyes = scene.activeCamera
+    if (!here || !eyes) return
+    eyes.getDirectionToRef(AHEAD_ON_PAGE, toyWay); eyes.getDirectionToRef(TO_RIGHT, toyRight)
+    if (zone === 'superfamous') { hop.high = hop.up = 0; hop.zone = zone } else hopOn(eyes, seconds)
+    const inCity = zone === 'superfamous', tall = immersive ? eyeHeight() : 1.65, floor = inCity ? 0 : Math.round((here.y - hop.high - tall) * 10) / 10
+    if (!immersive) { const ray = scene.createPickingRay(scene.pointerX, scene.pointerY, null, eyes); toys.pointer = { from: ray.origin, way: ray.direction } }
+    toys.update(seconds, { eyes: here, way: toyWay, right: toyRight, tall, floor, world: toyWorld(here, floor), camera: eyes, immersive,
+      rising: inCity ? city.rising : hop.up, grounded: inCity ? city.onFeet : !hop.high && hop.up <= 0,
+      // The roofs are in the city; a room is for a hop.
+      jump: (up, x, z) => { if (inCity) city.launch(up, x, z); else hop.up = Math.min(8.4, up) } })
+  }
+  scene.onPointerObservable.add(info => {
+    if (info.type === PointerEventTypes.POINTERDOWN) toyClick = !immersive && !cubeArena.active && toys.armed && (info.event as PointerEvent).button === 0
+    toys.firing = toyClick && info.type === PointerEventTypes.POINTERDOWN
+  }, PointerEventTypes.POINTERDOWN | PointerEventTypes.POINTERUP)
+  for (const over of ['pointerup', 'pointercancel', 'blur'] as const) window.addEventListener(over, () => { toys.firing = false })
   // Stone and ice work for as long as the page's button is held.
   scene.onPointerObservable.add(info => {
+    if (toyClick) return
     const second = (info.event as PointerEvent).button === 2
     if (second) cityLine = info.type === PointerEventTypes.POINTERDOWN && zone === 'superfamous'
     else if (info.type === PointerEventTypes.POINTERUP) city.release()
@@ -1489,14 +1539,14 @@ export async function start(onFirstFrame: () => void) {
   }, PointerEventTypes.POINTERDOWN | PointerEventTypes.POINTERUP)
   // A click there may be at nothing at all: the sky is where most fire goes.
   scene.onPointerObservable.add(info => {
-    if (immersive || cubeArena.active || zone !== 'superfamous' || (info.event as PointerEvent).button !== 0) return
+    if (toyClick || immersive || cubeArena.active || zone !== 'superfamous' || (info.event as PointerEvent).button !== 0) return
     const hit = scene.pick(scene.pointerX, scene.pointerY)
     if (pressHunt(scene.createPickingRay(scene.pointerX, scene.pointerY, null, scene.activeCamera))) return
     if (!games.owns(hit?.pickedMesh) && city.pick(hit, scene.createPickingRay(scene.pointerX, scene.pointerY, null, scene.activeCamera), tapToGo) === 'gone') wentByTap()
   }, PointerEventTypes.POINTERTAP)
   scene.onPointerObservable.add(info => {
     if (!immersive && !cubeArena.active && zone === 'finders-keepers' && (info.event as PointerEvent).button === 0) hunt.tap(scene.createPickingRay(scene.pointerX, scene.pointerY, null, scene.activeCamera))
-    if (immersive || cubeArena.active || zone !== 'wasteland' || (info.event as PointerEvent).button !== 0) return
+    if (toyClick || immersive || cubeArena.active || zone !== 'wasteland' || (info.event as PointerEvent).button !== 0) return
     if (!games.owns(scene.pick(scene.pointerX, scene.pointerY)?.pickedMesh) && !wasteland.press(scene.createPickingRay(scene.pointerX, scene.pointerY, null, scene.activeCamera))) tapGround()
   }, PointerEventTypes.POINTERTAP)
   // The wheel scrolls the poster wall under the mouse.
@@ -1509,7 +1559,7 @@ export async function start(onFirstFrame: () => void) {
     // In the headset the trigger's own ray has already pressed it (select, below). Babylon's click comes as well when a pinch
     // turns into a pull, and when a hand or controller that ever pressed anything is put away: neither is a press.
     if (immersive || (info.event as PointerEvent).pointerType === 'xr') return
-    if (cubeArena.active || zone === 'wizbattle' || games.owns(info.pickInfo?.pickedMesh) || comicStand.pick(info.pickInfo) || desktopScreen.pick(info.pickInfo) || posterWall.pick(info.pickInfo) || jukebox.pick(info.pickInfo)) return
+    if (toyClick || cubeArena.active || zone === 'wizbattle' || games.owns(info.pickInfo?.pickedMesh) || comicStand.pick(info.pickInfo) || desktopScreen.pick(info.pickInfo) || posterWall.pick(info.pickInfo) || jukebox.pick(info.pickInfo)) return
     // A desktop click that only focuses the canvas from across the hall must not open a door.
     if (zone === 'hub' && dressingMirror.pick(info.pickInfo, camera.position, HUB_CLICK_REACH)) {
       element<HTMLButtonElement>('wardrobe-open').click()
@@ -1902,6 +1952,7 @@ export async function start(onFirstFrame: () => void) {
     const way = zone === 'finders-keepers' ? '← Leave the hunt' : zone === 'infinite-gallery' ? '← Leave the gallery' : ''
     powerButtons.update()
     if (goBack.textContent !== way) { goBack.textContent = way; goBack.hidden = !way }
+    updateToys(here, engine.getDeltaTime() / 1000)
     resonance.update(engine.getDeltaTime())
     roomSky.update(engine.getDeltaTime(), engine.getFps(), immersive)
     scene.render()
@@ -1974,6 +2025,7 @@ export async function start(onFirstFrame: () => void) {
     desktopScreen.dispose()
     posterWall.dispose()
     jukebox.dispose()
+    toys.dispose()
     resonance.dispose()
     roomSky.dispose()
     engine.dispose()
@@ -2054,13 +2106,29 @@ export async function start(onFirstFrame: () => void) {
         if (side && inside) features.attachFeature(WebXRFeatureName.TELEPORTATION)
       } catch { /* the choice still applies the next time Holodeck opens */ }
     }
-    const tablet = toolkit.attach(scene, xr)
+    // Heard before anybody else's: the trigger and the grip of a hand with an item in it are the item's, unless it is at the tablet.
+    xr.baseExperience.sessionManager.onXRSessionInit.add(session => {
+      const toyPress = (event: XRInputSourceEvent) => {
+        const controller = xr.input.controllers.find(input => input.inputSource === event.inputSource), side = event.inputSource.handedness
+        if (!controller || !(toys.holds(side) || (event.type === 'squeezestart' && toys.reaches(side)))) return
+        const ray = new Ray(Vector3.Zero(), Vector3.Forward(), 20)
+        controller.getWorldPointerRayToRef(ray)
+        if (event.type === 'squeezestart' ? !toolTablet.within(controller) : !toolTablet.owns(ray)) event.stopImmediatePropagation()
+      }
+      for (const kind of ['selectstart', 'select', 'selectend', 'squeezestart'] as const) session.addEventListener(kind, toyPress)
+    })
+    const toolTablet = toolkit.attach(scene, xr)
+    // For everybody else a hand with an item in it is as full as the one with the tablet.
+    const tablet: typeof toolTablet = { ...toolTablet,
+      holding: controller => toys.holds(controller.inputSource.handedness) || toolTablet.holding(controller),
+      yours: side => toys.holds(side) ? { ...toolTablet.yours(side), trigger: false, face: false } : toolTablet.yours(side),
+    }
     // Where a game is on, both sticks clicked together are the tablet, and B and Y only put it away. A new game says
     // `inPlay` and is added here. Steam's game keys are not: there the clicks belong to the game on the PC.
     const gamesHere: Partial<Record<SpaceZone, { readonly inPlay: boolean }>> = {
       wizbattle: wiz, superfamous: city, 'finders-keepers': hunt, 'space-couch': spaceCouch, 'band-stage': bandRoom, wasteland: { get inPlay() { return wasteland.armed } },
     }
-    const inGame = () => !!gamesHere[zone]?.inPlay || games.inPlay
+    const inGame = () => !!gamesHere[zone]?.inPlay || games.inPlay || toys.inPlay
     /** What the thumbsticks did this frame, and whether both of them are the tablet now. */
     let sticks = { left: false, right: false, both: false }, sticksOpen = false
     const help = attachXRHelp(scene, xr, canvas, () => sticks.left, () => ({ game: sticksOpen, build: build.note + (build.date ? ' · ' + build.date.slice(0, 16).replace('T', ' ') : ''),
@@ -2093,6 +2161,22 @@ export async function start(onFirstFrame: () => void) {
       // Whose sticks move you: as chosen, or the free hand's alone while the other has the tablet (tabletInput.ts).
       let moves: Movement = movement(walking.walk, null)
       const movesFrame = manager.onXRFrameObservable.add(() => { moves = movement(walking.walk, tablet.hand()) })
+      // The hands, for the items in them: they lie where the controllers are, as the wasteland's guns do.
+      const toyRay = new Ray(Vector3.Zero(), Vector3.Forward(), 20), toyPads = new Set<AbstractMesh>()
+      const toyFrame = manager.onXRFrameObservable.add(() => {
+        const hands: ToyHand[] = []
+        if (immersive && !cubeArena.active && session.visibilityState === 'visible') for (const controller of xr.input.controllers) {
+          const side = controller.inputSource.handedness, pad = padOf(controller.inputSource), shown = controller.motionController?.rootMesh
+          if ((side !== 'left' && side !== 'right') || controller.inputSource.targetRayMode !== 'tracked-pointer') continue
+          controller.getWorldPointerRayToRef(toyRay)
+          toyRay.length = 20
+          const { trigger, face } = toolTablet.yours(side), holds = toys.holds(side)
+          controller.pointer.computeWorldMatrix(true)
+          hands.push({ side, at: (controller.grip ?? controller.pointer).absolutePosition, turn: controller.pointer.absoluteRotationQuaternion, way: toyRay.direction.clone(), closed: pad?.buttons[1]?.pressed === true, trigger: trigger && !toolTablet.owns(toyRay), face, tablet: toolTablet.holding(controller) })
+          if (shown && holds && !toyPads.has(shown)) { shown.setEnabled(false); toyPads.add(shown) } else if (shown && !holds && toyPads.delete(shown)) shown.setEnabled(true)
+        }
+        toys.headset(hands)
+      })
       /** The walking stick now. The one that also turns goes only forward and back. */
       const walkStick = () => { const { x, y } = moves.walk ? tablet.yours(moves.walk) : { x: 0, y: 0 }; return { x: moves.turns ? 0 : x, y } }
       const snap = new SnapTurn()
@@ -2444,7 +2528,7 @@ export async function start(onFirstFrame: () => void) {
         const side = event.inputSource.handedness
         if (side === 'left' || side === 'right') bandRoom.release(side)
       }
-      cityHaptic = wizHaptic = (side, strength) => bandHaptic(side, strength)
+      cityHaptic = wizHaptic = toys.buzz = (side, strength) => bandHaptic(side, strength)
       session.addEventListener('selectstart', bandPress)
       session.addEventListener('selectend', bandRelease)
       bandHaptic = (side, strength) => {
@@ -2529,7 +2613,7 @@ export async function start(onFirstFrame: () => void) {
           if (!controller || (side !== 'left' && side !== 'right')) return { press: true, pull: false }
           controller.getWorldPointerRayToRef(pinchRay)
           pinchRay.length = 20
-          if (tablet.owns(pinchRay) || zone === 'finders-keepers' || (zone === 'wasteland' && wasteland.armed)) return { press: true, pull: false }
+          if (tablet.owns(pinchRay) || toys.holds(side) || zone === 'finders-keepers' || (zone === 'wasteland' && wasteland.armed)) return { press: true, pull: false }
           if (zone === 'superfamous' || zone === 'wizbattle') return { press: side !== moves.walk, pull: side === moves.walk }
           const pulls = !!gameHands[side] || comicStand.holding(side) || comicStand.under(pinchRay) || (zone === 'band-stage' && bandRoom.hitsRay(pinchRay))
           const hit = pulls ? null : scene.pickWithRay(pinchRay)
@@ -2584,7 +2668,7 @@ export async function start(onFirstFrame: () => void) {
         manager.onXRFrameObservable.remove(wasteFrame); wasteland.holdHands([])
         manager.onXRFrameObservable.remove(cityFrame)
         manager.onXRFrameObservable.remove(wizFrame)
-        cityHaptic = () => {}
+        cityHaptic = toys.buzz = () => {}
         manager.onXRFrameObservable.remove(libraryFrame)
         session.removeEventListener('selectstart', wallTake)
         session.removeEventListener('selectend', wallDrop)
@@ -2596,6 +2680,7 @@ export async function start(onFirstFrame: () => void) {
         comicStand.drop()
         libraryStick = undefined
         manager.onXRFrameObservable.remove(movesFrame)
+        manager.onXRFrameObservable.remove(toyFrame); toys.leave()
         tablet.connectFingers(() => [])
         teleportNow = () => movement(walking.walk, null).teleport
         setTeleport(teleportNow(), false)
