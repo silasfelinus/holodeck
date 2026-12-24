@@ -14,11 +14,16 @@ import { cornerSpots } from '../src/tabletCorner.ts'
 import { TABLET_TABS, TAB_WIDTH, TAB_X } from '../src/toolkitState.ts'
 
 export const settle = (page, frames = 3) => page.evaluate(frames => new Promise(resolve => { const tick = () => --frames > 0 ? requestAnimationFrame(tick) : resolve(); requestAnimationFrame(tick) }), frames)
-/** Opens or closes one of the page's side panels, and waits for the picture beside it to have its new shape. */
+/** Pages whose tablet only came out for a sheet that a check opened. */
+const lent = new WeakSet()
+/** Opens or closes one of the tablet's sheets, and waits for the picture beside it to have its new shape. A sheet brings the tablet out; one that was away goes away again with it. */
 export async function show(page, id, open = true) {
+  const button = page.locator('#flat-tablet-toggle'), out = await button.getAttribute('aria-expanded') === 'true'
+  if (open && !out) lent.add(page)
   // Moving a shared object is no longer offered on the page; its controls are still how these checks do it.
   await page.locator(id).evaluate((panel, open) => { if (panel.id === 'flat-arrange') panel.hidden = !open; panel.open = open }, open)
   await settle(page)
+  if (!open && lent.delete(page) && out) { await button.evaluate(button => button.click()); await settle(page) }
 }
 /** Presses a button of the page wherever it lies: most of them are on a page of the tablet's now, one of which is open at a time. */
 export async function tap(page, selector) {

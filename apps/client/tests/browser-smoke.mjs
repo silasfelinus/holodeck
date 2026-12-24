@@ -328,6 +328,7 @@ try {
     if (bearer === 'mock.jwt.owner') await page.locator('#art-sorter:not([hidden])').waitFor({ state: 'attached' })
     else assert.equal(await page.locator('#art-sorter').evaluate(button => button.hidden), true)
     assert.equal(await page.locator('#connection').isVisible(), false, 'the sign-in screen makes way once somebody is in')
+    await show(page, '#account-panel', false)
   }
 
   browser = await chromium.launch({
@@ -777,7 +778,7 @@ try {
   await galleryBecomes('galleryArrangement', 'spiral')
   // Its own heading closes a panel; the picture grows, and publishes where things are in it anew.
   await page.locator('#gallery-panel > summary').click()
-  await show(page, '#gallery-panel', false)
+  await tablet(page, false)
   const [lightX, lightY] = (await gallery('perch-point')).split(',').map(Number)
   await canvas.click({ position: { x: lightX, y: lightY } })
   await galleryBecomes('galleryPerch', 'right')
@@ -2529,6 +2530,7 @@ try {
   await quest3Page.locator('#session-token').fill('mock.jwt.viewer')
   await quest3Page.getByRole('button', { name: 'Join room', exact: true }).click()
   await quest3Page.waitForFunction(() => document.querySelector('#world')?.dataset.roomRevision === '6')
+  await show(quest3Page, '#account-panel', false)
   assert.equal(await quest3Page.locator('#session-token').inputValue(), '')
   await quest3Page.waitForFunction(() => !document.querySelector('#enter')?.disabled)
   await quest3Page.locator('#enter').click()
