@@ -50,12 +50,14 @@ beyond 20 m, plain shapes of the same size stand in.
 
 ## Music
 
-What the sea does with a song is in [how the ocean hears the music](abyssal-music.md). In silence a slow light goes round
-the pillars. Hands leave light in the water as they do in the rooms, slower to go ([hands and bodies](motion-magic.md));
-nobody leaves footprints or a lit floor there. What hands do to the sea itself is t-011. The sounds of the sea and of the
-pieces are made in the page (`abyssSound.ts`), and the sea all but stops when music plays.
+Five effects are on the [Resonance Engine](resonance-engine.md)'s registry while somebody is inside (`packages/abyssal/effects.ts`):
+bass leans everything over in one swell, jellyfish come into time with a sure beat, each pillar and organ pipe lights
+for its own note, the gardens take the chord's colours, and high sounds glitter in the plankton. They change what is
+drawn already and add no drawing. In silence a slow light goes round the pillars. The rest of the twelve, with hand
+trails, are t-010. The sounds of the sea and of the pieces are made in the page (`abyssSound.ts`), and the sea all but
+stops when music plays.
 
-[Effect profiles](effect-profiles.md) steer it: bass, motion, particles, creatures, movement and colors.
+[Effect profiles](effect-profiles.md) steer it: bass, particles, creatures, movement and colors.
 
 ## What it may cost
 

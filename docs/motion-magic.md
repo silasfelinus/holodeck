@@ -32,8 +32,8 @@ works that out from the poses it is sent anyway: nothing more is sent, and nothi
 
 ## Where, and where not
 
-Wherever `motion` is among a world's `controls` ([effect profiles](effect-profiles.md)): the rooms and the Abyssal
-Symphony, where there is no floor to light. It rests where hands have other
+Wherever `motion` is among a world's `controls` ([effect profiles](effect-profiles.md)): the rooms for now.
+The Abyssal Symphony gets it with resonance-worlds t-011; it has no floor to light. It rests where hands have other
 work: the city, WizBattle, the hunts, the ward, the Band Stage, an armed walk in the desert, any game that is on, while a film sounds
 or the PC's picture shows. One hand rests by itself while it holds or works the tablet, holds an item or a comic, is at a game table, or pulls
 as a stick, and for a third of a second after.

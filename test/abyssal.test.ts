@@ -43,7 +43,7 @@ test('the sanctuary is a place of its own, and on the Places list by its own nam
   assert.ok((ROOMS as readonly string[]).includes('abyssal'))
   assert.equal(placeGroups()[0]!.places.find(p => p.id === 'abyssal')?.name, 'The Abyssal Symphony')
   assert.equal(worldAt('abyssal').id, 'abyssal')
-  assert.deepEqual(controlsOf(worldAt('abyssal')), ['intensity', 'bass', 'motion', 'particles', 'creatures', 'movement', 'palette', 'music', 'soft'])
+  assert.deepEqual(controlsOf(worldAt('abyssal')), ['intensity', 'bass', 'particles', 'creatures', 'movement', 'palette', 'music', 'soft'])
 })
 
 test('in through the ring where the drains end, still walking, and out of it again', () => {
