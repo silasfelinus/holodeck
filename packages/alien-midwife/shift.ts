@@ -7,10 +7,10 @@ import type { SheetId } from './sheets.ts'
 import type { Tool } from './tools.ts'
 
 /** What is left to do, in the order a shift usually goes. Some of it can be done early. */
-export const STEPS = ['hello', 'open', 'drain', 'wake', 'hold', 'egg', 'scale', 'brood', 'cradle', 'tune', 'twist', 'tickle', 'punch', 'thief', 'call', 'gather', 'heart', 'spark', 'load', 'levers', 'key', 'pour', 'party'] as const
+export const STEPS = ['hello', 'open', 'drain', 'wake', 'hold', 'egg', 'scale', 'brood', 'cradle', 'tune', 'twist', 'tickle', 'punch', 'thief', 'call', 'mallet', 'bonk', 'gather', 'heart', 'spark', 'load', 'levers', 'key', 'pour', 'burp', 'party'] as const
 export type Step = typeof STEPS[number]
 /** The page of the chart that shows a step. */
-export const PAGE_OF: Record<Step, SheetId> = { hello: 'open', open: 'open', drain: 'egg', wake: 'egg', hold: 'egg', egg: 'egg', scale: 'pouch', brood: 'pouch', cradle: 'hatch', tune: 'hatch', twist: 'hatch', tickle: 'hatch', punch: 'hatch', thief: 'round-up', call: 'round-up', gather: 'round-up', heart: 'remix', spark: 'remix', load: 'remix', levers: 'remix', key: 'return', pour: 'return', party: 'return' }
+export const PAGE_OF: Record<Step, SheetId> = { hello: 'open', open: 'open', drain: 'egg', wake: 'egg', hold: 'egg', egg: 'egg', scale: 'pouch', brood: 'pouch', cradle: 'hatch', tune: 'hatch', twist: 'hatch', tickle: 'hatch', punch: 'hatch', thief: 'round-up', call: 'round-up', mallet: 'amok', bonk: 'amok', gather: 'amok', heart: 'remix', spark: 'remix', load: 'remix', levers: 'remix', key: 'return', pour: 'return', burp: 'return', party: 'return' }
 export const BABIES = 12
 /** The tile that rings hollow. */
 export const HOLLOW = 2
@@ -20,7 +20,7 @@ export type Target =
   | 'pouch' | 'rib' | 'nose' | 'key' | 'dennis' | 'dennis-hand' | 'egg' | 'tray' | 'crevice' | 'baby' | 'jar' | 'jar-lid' | 'jar-body'
   | 'tile' | 'fuse' | 'socket' | 'machine' | 'lever' | 'jug' | 'chart' | 'horn' | 'monitor' | 'door' | 'junk' | 'window'
 export type Verb = 'prod' | 'pull' | 'tickle' | 'punch' | 'squeeze' | 'turn' | 'zap' | 'suck' | 'blow' | 'grab' | 'put'
-export type Act = { verb: Verb; on: Target; /** Which rib, tile, lever or baby. */ index?: number; with?: Tool | 'hand' | 'egg' | 'fuse' | 'jug' | 'jar' | 'baby' | 'junk' | 'dennis'; /** The Stimulator's, 1 to 3. */ setting?: number; /** Seconds of it, for what takes a while. */ dt?: number; by?: string }
+export type Act = { verb: Verb; on: Target; /** Which rib, tile or lever. */ index?: number; /** Which baby, and whether it is out cold. */ baby?: number; asleep?: boolean; with?: Tool | 'hand' | 'egg' | 'fuse' | 'jug' | 'jar' | 'baby' | 'junk' | 'dennis' | 'hose'; /** The Stimulator's, 1 to 3. */ setting?: number; /** Seconds of it, for what takes a while. */ dt?: number; by?: string }
 
 export type EggAt = 'deep' | 'out' | 'pouch' | 'hatched'
 export type State = {
@@ -39,10 +39,12 @@ export type State = {
   /** The Speculator, upside down on the tray. */
   cradle: boolean; onTray: boolean; tuned: boolean; twisted: number; tickled: number
   thief: 'none' | 'hiding' | 'loose' | 'caught'; called: boolean
+  /** The Lullaby has been handed over, and how many it has put to sleep that are not in the vessel yet. */
+  mallet: boolean; asleep: number
   inJar: number; lid: boolean; gathered: boolean
   tile: boolean; fuse: 'wall' | 'out' | 'in'; power: boolean
   inMachine: number; levers: [string | null, string | null]; blend: number
-  unlocked: number; poured: number; done: boolean
+  unlocked: number; poured: number; /** What was poured has settled, loudly. */ burped: boolean; done: boolean
   /** What the brood is like, by how it was kept: what was done to it most while it ripened. */
   kept: { tickle: number; punch: number; music: number }
   found: string[]
@@ -53,8 +55,8 @@ export type Mood = 'giggly' | 'rowdy' | 'musical' | 'sweet'
 
 export const fresh = (seed = 1): State => ({
   version: 1, seed, time: 0, since: 0, hello: false, loose: 0, giggle: 0, pried: false, cranks: 0, opened: false, goo: 3, sac: 0, pouchGoo: 0, lit: false, drum: false, gland: null, held: false,
-  egg: 'deep', tugs: 0, ripe: 0, notes: [], ladder: 0, scale: false, cradle: false, onTray: false, tuned: false, twisted: 0, tickled: 0, thief: 'none', called: false, inJar: 0, lid: true, gathered: false,
-  tile: false, fuse: 'wall', power: false, inMachine: 0, levers: [null, null], blend: 0, unlocked: 0, poured: 0, done: false, kept: { tickle: 0, punch: 0, music: 0 }, found: [], spent: {},
+  egg: 'deep', tugs: 0, ripe: 0, notes: [], ladder: 0, scale: false, cradle: false, onTray: false, tuned: false, twisted: 0, tickled: 0, thief: 'none', called: false, mallet: false, asleep: 0, inJar: 0, lid: true, gathered: false,
+  tile: false, fuse: 'wall', power: false, inMachine: 0, levers: [null, null], blend: 0, unlocked: 0, poured: 0, burped: false, done: false, kept: { tickle: 0, punch: 0, music: 0 }, found: [], spent: {},
 })
 /** Seconds that Dennis takes, and that the machine does. */
 export const RIPE = 22, BLEND = 9, POUR = 3.2
@@ -71,14 +73,14 @@ export class Shift {
     if (s.egg !== 'hatched') return !(s.cradle && s.onTray) ? 'cradle' : !s.tuned ? 'tune' : s.twisted < 1 ? 'twist' : s.tickled < 1 ? 'tickle' : 'punch'
     if (s.thief !== 'caught') return 'thief'
     if (!s.called) return 'call'
-    if (!s.gathered) return 'gather'
+    if (!s.gathered) return s.inJar >= BABIES ? 'gather' : !s.mallet ? 'mallet' : s.asleep + s.inJar < BABIES ? 'bonk' : 'gather'
     if (s.fuse !== 'in') return 'heart'
     if (!s.power) return 'spark'
     if (s.inMachine < BABIES) return 'load'
     if (s.blend <= 0) return 'levers'
     if (s.unlocked < 1) return 'key'
     if (s.poured < 1) return 'pour'
-    return 'party'
+    return s.burped || s.done ? 'party' : 'burp'
   }
   get done() { return this.s.done }
   get mood(): Mood { const { tickle, punch, music } = this.s.kept, most = Math.max(tickle, punch, music); return most < 0.6 ? 'sweet' : most === music ? 'musical' : most === tickle ? 'giggly' : 'rowdy' }
@@ -106,6 +108,8 @@ export class Shift {
   private answer(a: Act): string {
     const s = this.s, dt = a.dt ?? 0.25, hand = !a.with || a.with === 'hand'
     if (!s.hello && a.on !== 'door') { if (['mother', 'greeting', 'belly', 'dennis', 'dennis-hand'].includes(a.on)) { s.hello = true; return 'hello' } }
+    // Full to the brim. One good pat, anywhere she is round, and everything settles.
+    if (s.poured >= 1 && !s.done && a.verb === 'punch' && ['belly', 'mother', 'hatch', 'drum', 'lobe', 'lantern', 'bloom'].includes(a.on)) { s.burped = s.done = true; return 'mother-burps' }
     switch (a.on) {
       case 'greeting': return 'high-five'
       case 'lobe':
@@ -124,10 +128,10 @@ export class Shift {
         if (a.verb === 'zap') { if ((a.setting ?? 1) > 1) return a.setting === 2 ? 'lantern-raspberry' : 'lantern-balloons'; if (s.lit) return 'lantern-hums'; s.lit = true; return 'lantern-lights' }
         return a.verb === 'punch' ? 'lantern-rings' : a.verb === 'tickle' ? 'lantern-flickers' : 'lantern-asleep'
       case 'bloom':
-        if (s.unlocked >= 1) { if (a.with === 'jug' && s.blend >= 1) { s.poured = Math.min(1, s.poured + dt / POUR); if (s.poured === 1) { s.done = true; return 'poured' } return 'pouring' } return a.with && !hand ? 'bloom-spits' : 'bloom-sighs' }
+        if (s.unlocked >= 1) { if (a.with === 'jug' && s.blend >= 1 && s.poured < 1) { s.poured = Math.min(1, s.poured + dt / POUR); return s.poured === 1 ? 'poured' : 'pouring' } return a.with && !hand ? 'bloom-spits' : 'bloom-sighs' }
         if (a.with === 'dennis') { s.unlocked = Math.min(1, s.unlocked + dt / 1.1); return s.unlocked === 1 ? 'bloom-opens' : 'bloom-turning' }
         return a.with === 'jug' ? 'bloom-locked' : a.verb === 'tickle' ? 'bloom-sneezes' : 'bloom-locked'
-      case 'belly': case 'mother': return a.verb === 'tickle' ? 'mother-laughs' : a.verb === 'punch' ? 'mother-unmoved' : a.verb === 'zap' ? 'mother-hair' : a.verb === 'suck' ? 'mother-kiss' : a.verb === 'blow' ? 'mother-ripples' : 'mother-pats'
+      case 'belly': case 'mother': return a.verb === 'tickle' ? 'mother-laughs' : a.verb === 'punch' ? a.with === 'lullaby' ? 'mother-glares' : 'mother-unmoved' : a.verb === 'zap' ? 'mother-hair' : a.verb === 'suck' ? 'mother-kiss' : a.verb === 'blow' ? 'mother-ripples' : 'mother-pats'
       case 'pouch': return this.pouch(a)
       case 'rib': return 'rib'
       case 'nose': return s.thief === 'none' || s.thief === 'caught' && !s.called ? 'honk' : 'honk-calls'
@@ -143,10 +147,13 @@ export class Shift {
         if (s.thief !== 'hiding') return a.verb === 'blow' ? 'dust' : 'crevice-dark'
         if (a.verb === 'tickle' || a.verb === 'blow') { s.thief = 'loose'; return a.verb === 'blow' ? 'thief-blown' : 'thief-lured' }
         return a.verb === 'punch' ? 'thief-knocks-back' : 'thief-giggles'
-      case 'baby': return a.verb === 'tickle' ? 'baby-squeaks' : a.verb === 'punch' ? 'baby-bounces' : a.verb === 'zap' ? 'baby-buzzes' : a.verb === 'blow' ? 'baby-tumbles' : 'baby-stares'
+      case 'baby':
+        if (a.with === 'lullaby' && a.verb === 'punch') { if (a.asleep || !s.called || s.gathered) return 'baby-bounces'; s.asleep = Math.min(BABIES - s.inJar, s.asleep + 1); return 'baby-sleeps' }
+        if (a.verb === 'suck') return a.asleep ? 'baby-sucked' : 'baby-slips'
+        return a.verb === 'tickle' ? 'baby-squeaks' : a.verb === 'punch' ? 'baby-bounces' : a.verb === 'zap' ? 'baby-buzzes' : a.verb === 'blow' ? 'baby-tumbles' : 'baby-stares'
       case 'jar-lid': if (s.gathered) return 'jar-content'; if (a.verb === 'tickle' || a.verb === 'zap' || a.verb === 'suck' || a.verb === 'blow') return 'jar-rattles'; s.lid = !s.lid; return this.gather() ?? (s.lid ? 'lid-shuts' : 'lid-opens')
       case 'jar':
-        if (a.with === 'baby') { s.lid = false; s.inJar = Math.min(BABIES, s.inJar + 1); if (s.thief === 'loose') s.thief = 'caught'; return 'baby-in' }
+        if (a.with === 'baby' || a.with === 'hose') { if (a.with === 'baby') s.lid = false; s.inJar = Math.min(BABIES, s.inJar + 1); if (a.asleep) s.asleep = Math.max(0, s.asleep - 1); if (s.thief === 'loose') s.thief = 'caught'; return 'baby-in' }
         return 'jar-rattles'
       case 'jar-body': return 'jar-rattles'
       case 'tile':
@@ -220,7 +227,9 @@ export class Shift {
     return 'egg-hysterics'
   }
   /** All of them in, and the lid on. */
-  gather(): string | null { const s = this.s; if (!s.gathered && s.called && s.inJar >= BABIES && s.lid) { s.gathered = true; return 'gathered' } return null }
+  gather(): string | null { const s = this.s; if (!s.gathered && s.called && s.inJar >= BABIES && s.lid) { s.gathered = true; s.asleep = 0; return 'gathered' } return null }
+  /** Somebody has the Lullaby at last. */
+  arm() { const s = this.s; if (!s.mallet) { s.mallet = true; s.since = 0 } }
   /** One gets out while nobody is looking. */
   escape(): boolean { const s = this.s; if (s.gathered || s.lid || s.inJar < 1 || s.thief !== 'caught') return false; s.inJar--; return true }
   /** One hops from the vessel into the machine. */
@@ -268,6 +277,7 @@ export function restore(raw: unknown): State | null {
   s.found = s.found.filter(x => typeof x === 'string').slice(0, 60); s.notes = []; s.gland = null; s.held = false; s.levers = [null, null]
   s.inJar = Math.max(0, Math.min(BABIES, Math.round(s.inJar))); s.inMachine = Math.max(0, Math.min(BABIES, Math.round(s.inMachine)))
   if (s.blend > 0 && s.blend < 1) s.blend = 0
+  s.asleep = s.gathered ? 0 : Math.max(0, Math.min(BABIES - s.inJar, Math.round(s.asleep))); s.done ||= s.burped
   if (s.egg === 'pouch' && s.ripe >= 1) s.egg = 'out'
   s.onTray = s.onTray && s.cradle
   return s

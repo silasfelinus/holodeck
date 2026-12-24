@@ -17,6 +17,8 @@ const BEFORE: Stroke[] = [[[-0.8, 0.55], [0.8, 0.55]], [[0, 0.3], [0, -0.7]], [[
 const INSERT: Stroke[] = [arc(0, -0.35, 0.5, 200, 340), [[0, 0.95], [0, -0.3]], [[-0.28, 0.02], [0, -0.3], [0.28, 0.02]], HOOK]
 const RIGHT: Stroke[] = [arc(0, 0.25, 0.6, 200, 340), [[-0.35, 0.55], [-0.35, 0.8]], [[0.35, 0.55], [0.35, 0.8]]]
 const GROW: Stroke[] = [arc(0, -0.65, 0.22, 0, 360), arc(0, 0.2, 0.62, 0, 360, 18)]
+/** A lid that has come down, with its lashes. */
+const SLEEP: Stroke[] = [arc(0, 0.35, 0.75, 205, 335), [[-0.42, -0.28], [-0.6, -0.72]], [[0, -0.4], [0, -0.9]], [[0.42, -0.28], [0.6, -0.72]]]
 
 export const WORDS = {
   open: OPEN, shut: flip(OPEN),
@@ -24,6 +26,7 @@ export const WORDS = {
   insert: INSERT, extract: flip(INSERT),
   right: RIGHT, wrong: flip(RIGHT),
   grow: GROW, shrink: flip(GROW),
+  sleep: SLEEP, wake: flip(SLEEP),
   being: [ring()],
   /** A ring with three stalks. */
   mother: [ring(0, -0.25, 0.55), [[-0.35, 0.18], [-0.55, 0.75]], [[0, 0.3], [0, 0.9]], [[0.35, 0.18], [0.55, 0.75]]],
@@ -48,7 +51,7 @@ export const WORDS = {
 } as const satisfies Record<string, readonly Stroke[]>
 export type Word = keyof typeof WORDS
 /** Pairs that mean each other's opposite. */
-export const OPPOSITES: readonly (readonly [Word, Word])[] = [['open', 'shut'], ['before', 'after'], ['insert', 'extract'], ['right', 'wrong'], ['grow', 'shrink']]
+export const OPPOSITES: readonly (readonly [Word, Word])[] = [['open', 'shut'], ['before', 'after'], ['insert', 'extract'], ['right', 'wrong'], ['grow', 'shrink'], ['sleep', 'wake']]
 
 /** A number up to eight, as dots in a clump of its own. */
 export function dots(n: number): (readonly [number, number])[] {

@@ -6,8 +6,8 @@ import { about, add, clamp, euler, mix, still, times, turn } from './math.ts'
 import type { Quat, Vec3 } from './math.ts'
 
 /** Everything about an instrument that moves, each from 0 to 1 unless it says otherwise. */
-export type Works = { /** Speculator: how far its lobes stand open. */ open: number; crank: number; /** Stimulator: 1 to 3, and how hard it is at it. */ setting: number; zap: number; /** Tickle Stick. */ flutter: number; /** Encourager: how far out its fist is, in metres. */ reach: number; /** Grabulator: shut or not, and how far out. */ claw: number; long: number; /** Extractoplasm: how full, how squeezed, and which way it blows. */ sac: number; squeeze: number; blow: number; /** Resonator: a bulb each. */ keys: number[] }
-export const idle = (): Works => ({ open: 0, crank: 0, setting: 1, zap: 0, flutter: 0, reach: 0.07, claw: 0, long: 0.27, sac: 0, squeeze: 0, blow: 0, keys: KEYS.map(() => 0) })
+export type Works = { /** Speculator: how far its lobes stand open. */ open: number; crank: number; /** Stimulator: 1 to 3, and how hard it is at it. */ setting: number; zap: number; /** Tickle Stick. */ flutter: number; /** Encourager: how far out its fist is, in metres. */ reach: number; /** Grabulator: shut or not, and how far out. */ claw: number; long: number; /** Extractoplasm: how full, how squeezed, and which way it blows. */ sac: number; squeeze: number; blow: number; /** Resonator: a bulb each. */ keys: number[]; /** Lullaby: how far its neck is stretched, in metres, how flat its pillow is, and which way the cap hangs. */ neck: number; flat: number; flop: number }
+export const idle = (): Works => ({ open: 0, crank: 0, setting: 1, zap: 0, flutter: 0, reach: 0.07, claw: 0, long: 0.27, sac: 0, squeeze: 0, blow: 0, keys: KEYS.map(() => 0), neck: 0.24, flat: 0, flop: 0 })
 
 export function placeTool(s: Sheet, tool: Tool, at: Vec3, q: Quat, w: Works, time: number, size = 1) {
   const put = (part: number, o: Readonly<Vec3>, r: Readonly<Quat> = still, z: number | Vec3 = 1) => s.put(part, add(at, turn(q, [o[0] * size, o[1] * size, o[2] * size])), times(q, r), typeof z === 'number' ? z * size : [z[0] * size, z[1] * size, z[2] * size])
@@ -26,8 +26,13 @@ export function placeTool(s: Sheet, tool: Tool, at: Vec3, q: Quat, w: Works, tim
     for (let i = 0; i < 3; i++) { const round = about([0, 0, 1], i * Math.PI * 2 / 3 + 0.3 * w.claw); put(T.claw + i, add([0, 0.03, 0.04 + l], turn(round, [0, 0.010, 0])), times(round, about([1, 0, 0], mix(-0.22, 0.42, w.claw)))) }
   } else if (tool === 'extractoplasm') {
     put(T.extractoplasm, [0, 0, 0]); const k = w.squeeze; put(T.bulb, [0, 0, 0], still, [1 + k * 0.12, 1 - k * 0.45, 1 + k * 0.12]); put(T.sac, [0.022, 0.10, -0.012], still, 0.35 + clamp(w.sac, 0, 3) * 0.24 + 0.03 * Math.sin(time * 3)).tint(T.sac, w.sac > 0 ? [1, 1, 1] : [0.5, 0.6, 0.5], w.sac > 0 ? 0.2 : -0.3)
+  } else if (tool === 'lullaby') {
+    // It breathes, and now and then it smacks its lips.
+    const l = w.neck, puff = 1 + 0.025 * Math.sin(time * 1.7), k = clamp(w.flat, -0.4, 0.6), head: Vec3 = [0, 0.062, 0.08 + l], tip = euler(0.05 * Math.sin(time * 1.7), 0, 0.03 * Math.sin(time * 0.9))
+    put(T.lullaby, [0, 0, 0]); put(T.neck, [0, 0.03, 0.08], still, [1, 1, Math.max(0.02, l)]); put(T.pillow, head, tip, [puff * (1 + k * 0.5), puff * (1 - k), puff * (1 + k * 0.5)])
+    put(T.cap, add(head, turn(tip, [0, 0.088 * puff * (1 - k), 0])), times(tip, euler(0.10 + w.flop * 0.5, 0, -0.10 + 0.10 * Math.sin(time * 1.7 + 1) + w.flop)), 1)
   } else {
     put(T.resonator, [0, 0, 0]); KEYS.forEach((k, i) => { const p = w.keys[i]!; put(T.key + i, add(k, [0, 0, 0.012 * p]), still, 1 - 0.18 * p); s.tint(T.key + i, [1, 1, 1], p * 0.6) })
   }
 }
-export const hideTool = (s: Sheet, tool: Tool) => { const i = TOOLS.indexOf(tool), from = [T.speculator, T.stimulator, T.tickle, T.encourager, T.grabulator, T.extractoplasm, T.resonator][i]!, until = [T.stimulator, T.tickle, T.encourager, T.grabulator, T.extractoplasm, T.resonator, T.count][i]!; for (let p = from; p < until; p++) s.hide(p) }
+export const hideTool = (s: Sheet, tool: Tool) => { const i = TOOLS.indexOf(tool), from = [T.speculator, T.stimulator, T.tickle, T.encourager, T.grabulator, T.extractoplasm, T.resonator, T.lullaby][i]!, until = [T.stimulator, T.tickle, T.encourager, T.grabulator, T.extractoplasm, T.resonator, T.lullaby, T.hose][i]!; for (let p = from; p < until; p++) s.hide(p) }

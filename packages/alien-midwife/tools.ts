@@ -5,8 +5,8 @@ import type { Lump } from './mold.ts'
 import type { Vec3 } from './math.ts'
 
 /** What they are called, by whoever has to ask for one. */
-export const NAMES = { speculator: 'Speculator', stimulator: 'Stimulator', tickle: 'Tickle Stick', encourager: 'Percussive Encourager', grabulator: 'Grabulator', extractoplasm: 'Extractoplasm', resonator: 'Resonator' } as const
-export const TOOLS = ['speculator', 'stimulator', 'tickle', 'encourager', 'grabulator', 'extractoplasm', 'resonator'] as const
+export const NAMES = { speculator: 'Speculator', stimulator: 'Stimulator', tickle: 'Tickle Stick', encourager: 'Percussive Encourager', grabulator: 'Grabulator', extractoplasm: 'Extractoplasm', resonator: 'Resonator', lullaby: 'Lullaby' } as const
+export const TOOLS = ['speculator', 'stimulator', 'tickle', 'encourager', 'grabulator', 'extractoplasm', 'resonator', 'lullaby'] as const
 export type Tool = typeof TOOLS[number]
 /** Moving parts, all in one mesh. */
 export const T = {
@@ -16,7 +16,10 @@ export const T = {
   encourager: 11, bellows: 12, fist: 13,
   grabulator: 14, spine: 15, claw: 16,
   extractoplasm: 19, bulb: 20, sac: 21,
-  resonator: 22, key: 23, count: 31,
+  resonator: 22, key: 23,
+  lullaby: 31, neck: 32, pillow: 33, cap: 34,
+  /** From the Extractoplasm to the vessel, and what goes along it. */
+  hose: 35, lump: 36, count: 38,
 } as const
 const HORN = '#f0dcae', BRASS = '#d9a441', RED = '#e2455a', TEAL = '#2aa79f', PLUM = '#7a3f8f', LILAC = '#b98cff', CREAM = '#fff0cf', INKY = '#2b2140', MINT = '#9fe6cf', ORANGE = '#ff9a3c'
 const hard = (l: Lump): Lump => ({ flesh: 0, shine: 0.7, give: 0, ...l }), soft = (l: Lump): Lump => ({ flesh: 0.7, shine: 0.7, give: 0, ...l })
@@ -24,7 +27,7 @@ const hard = (l: Lump): Lump => ({ flesh: 0, shine: 0.7, give: 0, ...l }), soft 
 /** Where the eight bulbs of the Resonator sit, lowest first: round the outside of its shell. */
 export const KEYS: readonly Vec3[] = Array.from({ length: 8 }, (_, i): Vec3 => { const a = -0.55 + i * 0.44, r = 0.128 - i * 0.004; return [-Math.cos(a) * r, 0.045 + Math.sin(a) * r, -0.028] })
 /** The far end of each, in its own metres: what touches. */
-export const TIP: Record<Tool, Vec3> = { speculator: [0, 0.03, 0.30], stimulator: [0, 0.075, 0.30], tickle: [0, 0.02, 0.33], encourager: [0, 0.03, 0.29], grabulator: [0, 0.03, 0.42], extractoplasm: [0, 0.03, 0.30], resonator: [0, 0.05, 0.12] }
+export const TIP: Record<Tool, Vec3> = { speculator: [0, 0.03, 0.30], stimulator: [0, 0.075, 0.30], tickle: [0, 0.02, 0.33], encourager: [0, 0.03, 0.29], grabulator: [0, 0.03, 0.42], extractoplasm: [0, 0.03, 0.30], resonator: [0, 0.05, 0.12], lullaby: [0, 0.03, 0.34] }
 
 export function tools(): Mold {
   const m = new Mold()
@@ -46,7 +49,7 @@ export function tools(): Mold {
   for (let i = 0; i < 26; i++) {
     const layer = i % 2, a = i * 2.39996, wide = 0.030 + 0.055 * ((i * 7) % 26) / 26, long = 0.13 + 0.05 * ((i * 11) % 13) / 13, c = Math.cos(a), s = Math.sin(a), pts: Vec3[] = []
     for (let k = 0; k <= 5; k++) { const t = k / 5; pts.push([c * wide * Math.pow(t, 0.7) * 1.25, s * wide * Math.pow(t, 0.7) * 1.25, long * t * (1 - 0.25 * t * wide * 10)]) }
-    m.pipe(pts, [0.005, 0.007, 0.009, 0.010, 0.012, 0.009], { color: layer ? '#ff86c8' : i % 4 ? '#ffd45c' : '#8af0e0', sides: 5, shine: 0.6, give: 0.6, flesh: 0.2, ink: i % 3 === 0 })
+    m.pipe(pts, [0.005, 0.007, 0.009, 0.010, 0.012, 0.009], { color: layer ? '#ff86c8' : i % 4 ? '#ffd45c' : '#8af0e0', sides: 4, shine: 0.6, give: 0.6, flesh: 0.2, ink: i % 3 === 0 })
   }
   m.on(T.plumeEye).ball([0, 0, 0], 0.025, { color: '#fff6e6', shine: 1, sides: 12 }).ball([0, 0, 0], 0.0258, { color: '#2a6ad8', axis: [0, 0, -1], from: 0, until: 0.24, sides: 10, ink: false }).ball([0, 0, 0], 0.0264, { color: '#140a1e', axis: [0, 0, -1], from: 0, until: 0.13, sides: 8, ink: false })
 
@@ -78,5 +81,27 @@ export function tools(): Mold {
     // Each has as many warts as its number.
     for (let k = 0; k <= i; k++) { const ring = i < 5 ? i + 1 : k < 1 + (i > 6 ? 1 : 0) ? 1 + (i > 6 ? 1 : 0) : i + 1 - (1 + (i > 6 ? 1 : 0)), inner = i >= 5 && k < 1 + (i > 6 ? 1 : 0), r = i === 0 ? 0 : inner ? (i > 6 ? 0.0042 : 0) : i < 2 ? 0.006 : i < 5 ? 0.0095 : 0.0135, a = k / ring * Math.PI * 2 + (inner ? 0.4 : 0); m.ball([Math.cos(a) * r, Math.sin(a) * r, -Math.sqrt(Math.max(0, size * size - r * r)) * 0.9], 0.0033, { color: '#2b1030', sides: 5, ink: false }) }
   })
+
+  // ---- The Lullaby: a pillow that has been asleep for years, on a stick that has not.
+  const QUILT = ['#9f7cf5', '#ffd27a', '#55c0ee', '#ff86bb']
+  m.on(T.lullaby).pipe([[0, -0.115, -0.055], [0, -0.06, -0.035], [0, -0.005, -0.005], [0, 0.03, 0.045], [0, 0.03, 0.085]], [0.019, 0.024, 0.021, 0.022, 0.017], { color: '#5a4aa8', sides: 7, shine: 0.7 }).ball([0, -0.128, -0.062], 0.026, { color: '#ffe06a', sides: 10, shine: 0.9 })
+  for (const t of [0.25, 0.5, 0.75]) m.lathe([0, -0.115 + t * 0.12, -0.055 + t * 0.055], [[0.0245, -0.004], [0.028, 0], [0.0245, 0.004]], { color: '#ffe06a', axis: [0, 0.9, 0.42], sides: 10, ink: false })
+  // A metre long as far as it knows; stretched to fit.
+  m.on(T.neck).lathe([0, 0, 0], [[0.016, 0], [0.019, 0.1], [0.014, 0.2], [0.019, 0.35], [0.014, 0.5], [0.019, 0.65], [0.014, 0.8], [0.018, 0.92], [0.016, 1]], { color: '#8a74d8', axis: [0, 0, 1], sides: 9, shine: 0.6 })
+  // The pillow: patches, stitched together by somebody with too many hands, and buttoned.
+  m.on(T.pillow)
+  const patches: Lump[] = []; for (let row = 0; row < 3; row++) for (let i = 0; i < 6; i++) { const a = (i + (row % 2 ? 0.5 : 0)) / 6 * Math.PI * 2 + Math.PI / 6, r = row === 1 ? 0.050 : 0.043; patches.push({ at: [Math.sin(a) * r, (row - 1) * 0.056, Math.cos(a) * r], r: [0.036, 0.035, 0.036], color: QUILT[(i + row * 2) % 4]!, k: 0.012, flesh: 0.5, shine: 0.2, give: 0 }) }
+  m.soft([...patches, { at: [0, -0.06, 0], to: [0, 0.06, 0], r: 0.046, color: QUILT[0]!, k: 0.012, flesh: 0.5, shine: 0.2, give: 0 }], 0.0165)
+  for (const y of [-1, 1]) for (let i = 0; i < 6; i++) { const a = i / 6 * Math.PI * 2; m.ball([Math.sin(a) * 0.073, y * 0.028, Math.cos(a) * 0.073], 0.007, { color: '#ffe06a', sides: 6, shine: 1, ink: false }) }
+  // Its face, on the side that whoever holds it sees.
+  m.ball([0, 0.022, -0.056], [0.047, 0.050, 0.034], { color: '#ffe3ea', sides: 11, flesh: 0.6, shine: 0.3 })
+  for (const x of [-1, 1]) m.pipe([[x * 0.032, 0.040, -0.086], [x * 0.026, 0.031, -0.091], [x * 0.017, 0.029, -0.0935], [x * 0.009, 0.036, -0.0935]], 0.0028, { color: INKY, sides: 5, ink: false }).ball([x * 0.030, 0.014, -0.087], [0.009, 0.006, 0.004], { color: '#ff8fb0', sides: 7, ink: false })
+  m.ball([0, 0.000, -0.0885], [0.0085, 0.0095, 0.004], { color: '#8a2a55', sides: 8, ink: false }).ball([0, 0.021, -0.0925], [0.007, 0.006, 0.006], { color: '#ffb0c4', sides: 7, ink: false })
+  m.on(T.cap).lathe([0, 0, 0], [[0.056, -0.004], [0.066, 0.004], [0.064, 0.020], [0.054, 0.026]], { color: '#fffaf0', sides: 16, flesh: 0.5, lobes: [9, 0.06] }).pipe([[0, 0.014, 0], [0.004, 0.050, 0.002], [0.030, 0.082, 0.0], [0.075, 0.080, -0.006], [0.105, 0.045, -0.012]], [0.052, 0.044, 0.030, 0.018, 0.010], { color: '#4a6ad8', sides: 8, flesh: 0.5, shine: 0.3 }).ball([0.112, 0.026, -0.014], 0.020, { color: '#fffaf0', sides: 9, flesh: 0.6 })
+  for (const [x, y, z] of [[-0.022, 0.058, -0.036], [0.030, 0.052, -0.036], [0.052, 0.098, -0.020]] as const) m.ball([x, y, z], [0.007, 0.007, 0.005], { color: '#ffe06a', sides: 5, glow: 0.4, ink: false })
+
+  // ---- What the Extractoplasm is joined to the vessel by, once there is something to put in it.
+  m.on(T.hose).hose([0.024, 0.024], { color: '#3fb8ae', bands: ['#1f8f88', 15], shine: 0.8, sides: 7, rows: 30, ink: false })
+  for (let i = 0; i < 2; i++) m.on(T.lump + i).ball([0, 0, 0], [0.058, 0.058, 0.058], { color: '#5fd0c4', sides: 12, shine: 0.9, flesh: 0.8 })
   return m
 }
