@@ -987,6 +987,15 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       if (x >= left && x < left + width && y >= top && y < top + height) { state.page = 'library-player'; sync(); felt(); return }
       if (friends.press(x, y)) { sync(); felt(); return }
     }
+    if (state.page === 'controls') {
+      const pressed = controlsPages.press(controlsNow(), x, y)
+      if (pressed) {
+        if (pressed === 'back') state.page = 'comfort'
+        sync()
+        felt()
+        return
+      }
+    }
     if (state.page === 'powers' && powers) {
       const pressed = powerAt(powers.view(), x, y)
       if (pressed) {
@@ -1001,15 +1010,6 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       if (pressed) {
         if ('go' in pressed) places.go(pressed.go)
         else placesOpen = (placesOpen + pressed.turn + placesPage.length) % placesPage.length
-        sync()
-        felt()
-        return
-      }
-    }
-    if (state.page === 'controls') {
-      const pressed = controlsPages.press(controlsNow(), x, y)
-      if (pressed) {
-        if (pressed === 'back') state.page = 'comfort'
         sync()
         felt()
         return
@@ -1096,8 +1096,8 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     } else if (action === 'powers' || action === 'places' || action === 'items' || action === 'guestbook' || action === 'desktop' || action === 'desktop-keys' || action === 'comfort' || action === 'library' || action === 'library-player' || action === 'looks' || action === 'fit' || action === 'media-3d') state.page = action
     else if (action === 'sky') state.page = sky && effects && !effects.inRooms ? 'effects' : 'sky'
     else if (action === 'effects' || action === 'effects-saved') { if (effects) state.page = action }
-    else if (action === 'controls') { controlsPages.open(); state.page = action }
     else if (isLookId(action)) look = action
+    else if (action === 'controls') { controlsPages.open(); state.page = action }
     else if (action === 'equipment-style') equipment.cycle()
     else if (action === 'station-style') chooseStation(nextStationStyle(station))
     else if (isSkyTabletAction(action)) sky?.activate(action)

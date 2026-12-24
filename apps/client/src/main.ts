@@ -1055,7 +1055,7 @@ export async function start(onFirstFrame: () => void) {
   canvas.addEventListener('keydown', event => {
     if (!event.repeat && !immersive && toys.key(event.code)) return
     cityKeys.add(event.code)
-    if (zone === 'wasteland') wasteKeys()
+    if (zone === 'wasteland' && (event.code === 'KeyC' || event.code === 'KeyR')) wasteland.key(event.code === 'KeyC' ? 'duck' : 'load', true)
     if (zone !== 'superfamous') return
     if (event.code === 'Space') event.preventDefault()
     if (event.repeat || event.ctrlKey || event.metaKey || event.altKey) return
@@ -1076,8 +1076,7 @@ export async function start(onFirstFrame: () => void) {
     const next = cards[(at + 1) % cards.length]
     if (next) city.choosePower(next.id)
   }
-  const wasteKeys = () => { wasteland.key('duck', holds(cityKeys, 'guns', 'duck')); wasteland.key('load', holds(cityKeys, 'guns', 'load')) }
-  window.addEventListener('keyup', event => { cityKeys.delete(event.code); wasteKeys() })
+  window.addEventListener('keyup', event => { cityKeys.delete(event.code); if (event.code === 'KeyC') wasteland.key('duck', false); if (event.code === 'KeyR') wasteland.key('load', false) })
   window.addEventListener('blur', () => { cityKeys.clear(); wasteland.key('duck', false); wasteland.key('load', false) })
   /** The Space Couch's house in the city: where its door is, how the city lies round the room, and whether the door is open. */
   const HOUSE_DOOR = cityPoint([HOUSE.door[0], HOUSE.floor, HOUSE.door[2]]), COUCH_ROUND = cityRound(COUCH_DOOR.at, COUCH_DOOR.yaw)

@@ -117,11 +117,11 @@ export const TABLET_TABS = [['powers', 'Powers'], ['places', 'Places'], ['items'
 export type TabletTab = typeof TABLET_TABS[number][0]
 /** The tab a page belongs under, or undefined for the desktop's pages and the wardrobe. */
 export function tabOf(page: TabletPage | 'controls'): TabletTab | undefined {
+  if (page === 'controls') return 'comfort'
   if (page === 'assets' || page === 'asset-transform' || page === 'vault' || page === 'vault-search') return 'items'
   if (page === 'media-3d' || page === 'friends') return 'library-player'
   if (page === 'fit') return 'comfort'
   if (page === 'sky' || page === 'effects' || page === 'effects-saved') return 'looks'
-  if (page === 'controls') return 'comfort'
   return TABLET_TABS.find(([tab]) => tab === page)?.[0]
 }
 const TAB_STEP = Math.floor(707 / TABLET_TABS.length)
