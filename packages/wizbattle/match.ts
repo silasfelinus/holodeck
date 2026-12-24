@@ -5,7 +5,7 @@
 // the same match from the same seed and inputs and get the same end. Everything
 // that matters is in `state`, which is plain data: it can be saved, sent and
 // taken up again in the middle of a jump. Nobody hands in a hit or a score.
-import { CEILING, DRAIN, arenaOf } from './arena.ts'
+import { CEILING, DRAIN, WALL, arenaOf } from './arena.ts'
 import type { Arena, Vec3 } from './arena.ts'
 import { think, newBrain } from './bots.ts'
 import type { Brain } from './bots.ts'
@@ -14,7 +14,7 @@ import type { Build, ComboId, WeaponId } from './mutations.ts'
 import { between, dice, roll } from './random.ts'
 import type { Dice } from './random.ts'
 
-export const WIZ_VERSION = 4
+export const WIZ_VERSION = 5
 export const HZ = 60
 export const DT = 1 / HZ
 /** Rounds that win a match; 0 goes on until somebody leaves. */
@@ -24,7 +24,7 @@ export const SKILLS = ['easy', 'normal', 'hard'] as const
 export type Skill = typeof SKILLS[number]
 export const MOST_FIGHTERS = 8
 /** Everything that is counted, so that no pile of mutations can bury a headset. */
-export const LIMITS = { shots: 200, each: 34, puddles: 16, turrets: 12, holes: 6 } as const
+export const LIMITS = { shots: 200, each: 34, puddles: 16, turrets: 12, holes: 6, cubes: 12, traps: 16 } as const
 
 export const BODY = { radius: 0.42, height: 1.75, eyes: 1.6 } as const
 export const PACE = { run: 8.6, ground: 80, air: 28, jump: 7.4, second: 6.8, gravity: 20, spring: 13.6, dash: 25, dashFor: 0.16, dashEvery: 2.2 } as const
@@ -34,6 +34,12 @@ export const ROUND = { rest: 2.4, ready: 1.6, safe: 0.6 } as const
 export const FLOOD = { after: 50, hurts: 2, more: 1.2 } as const
 const MINE = { every: 1.1, arm: 0.6, reach: 2, fuse: 0.24, blast: 3, damage: 65 } as const
 const TURRET = { every: 4, health: 50, lasts: 18, reach: 18, rate: 2.8, damage: 7, notices: 0.45 } as const
+/** A cube of jelly: seconds between two, metres a second it slides, how wide and how low it is, how long it keeps, and what comes of it. */
+export const CUBE = { every: 3.6, arm: 0.5, pace: 2.5, wide: 1.2, tall: 1, lasts: 24, fuse: 0.16, blast: 3.6, damage: 80 } as const
+/** A mouth on a floor or a wall: how near a wall has to be to take one, how far its line reaches, how wide a floor one gapes, seconds it chews before it bites again, and how hard it throws. */
+export const TRAP = { every: 1.6, arm: 0.6, near: 3.2, line: 8, gape: 1.15, chews: 3, health: 40, damage: 40, up: 12.5, across: 13 } as const
+/** Between any two things that one held button plants. */
+const PLANTS = 0.35
 const BUD = { rate: 1.5, damage: 6, reach: 16 } as const
 /** Somebody shrunk is this much of themselves, and deals, runs and takes this much of what they did. */
 const SHRUNK = { size: 0.5, damage: 0.55, pace: 0.85, takes: 1.35 } as const
@@ -80,7 +86,7 @@ export type Fighter = {
   /** Cold hits taken, and until when they are ice. */
   cold: number; frozenUntil: number
   popAt: number; weatherAt: number; holeAt: number; flopAt: number; troddenAt: number
-  mineAt: number; turretAt: number; budAt: number[]; guardAt: number
+  mineAt: number; turretAt: number; cubeAt: number; trapAt: number; plantAt: number; budAt: number[]; guardAt: number
   burnUntil: number; burnBy: number; burnRate: number; chillUntil: number; safeUntil: number
   fellAt: number
   /** Rounds won; then everybody they ever splattered, how many of those this round, and their best round. */
@@ -103,9 +109,15 @@ export type Mine = { id: number; owner: number; at: Vec3; armsAt: number; goesAt
 export type Turret = { id: number; owner: number; at: Vec3; yaw: number; health: number; until: number; shotAt: number; prey: number; sawAt: number }
 /** It pulls until it goes. */
 export type Hole = { id: number; owner: number; at: Vec3; opened: number; until: number }
+/** It slides after the nearest of the others, and goes off when it is touched or shot. */
+export type Cube = { id: number; owner: number; at: Vec3; yaw: number; armsAt: number; goesAt: number; until: number }
+/** `normal` is up for one on a floor. `line` is how far one on a wall can feel, and `bitAt` when it last bit. */
+export type Trap = { id: number; owner: number; at: Vec3; normal: Vec3; line: number; armsAt: number; bitAt: number; health: number }
+/** Everything that is planted with the one button. */
+export type Planted = 'turret' | 'cube' | 'mine' | 'trap'
 export type Puddle = { id: number; owner: number; at: Vec3; size: number; until: number }
 
-export type Cause = 'shot' | 'blast' | 'mine' | 'fire' | 'chain' | 'pop' | 'flop' | 'tread' | 'hole' | 'meteor' | 'turret' | 'bud' | 'flood'
+export type Cause = 'shot' | 'blast' | 'mine' | 'fire' | 'chain' | 'pop' | 'flop' | 'tread' | 'hole' | 'meteor' | 'turret' | 'bud' | 'cube' | 'trap' | 'flood'
 /** What happened in a step, for eyes and ears. The rules never read these. */
 export type WizEvent =
   | { type: 'shot'; by: number; kind: ShotKind; at: Vec3; way: Vec3; fire: boolean; n?: number }
@@ -124,6 +136,7 @@ export type WizEvent =
   | { type: 'combo'; who: number; id: ComboId }
   | { type: 'back'; who: number; at: Vec3 }
   | { type: 'mine'; by: number; at: Vec3 } | { type: 'armed'; at: Vec3 } | { type: 'turret'; by: number; at: Vec3 } | { type: 'wilt'; at: Vec3 }
+  | { type: 'cube'; by: number; at: Vec3 } | { type: 'trap'; by: number; at: Vec3; normal: Vec3 } | { type: 'bite'; by: number; who: number; at: Vec3; normal: Vec3 }
   | { type: 'jump'; who: number; at: Vec3; again: boolean } | { type: 'spring'; who: number; at: Vec3 } | { type: 'dash'; who: number; at: Vec3; way: [number, number] } | { type: 'drain'; who: number; from: Vec3; to: Vec3 }
   | { type: 'jar'; who: number; at: Vec3 }
   | { type: 'round'; n: number; winner: number } | { type: 'flood' }
@@ -142,7 +155,7 @@ export type MatchState = {
   /** Where everybody up stood after each of the last steps (id, x, y, z), oldest first; null when nobody plays from a distance. */
   trail: [number, number, number, number][][] | null
   dice: Dice; nextId: number
-  fighters: Fighter[]; shots: Shot[]; mines: Mine[]; turrets: Turret[]; puddles: Puddle[]; holes: Hole[]
+  fighters: Fighter[]; shots: Shot[]; mines: Mine[]; turrets: Turret[]; puddles: Puddle[]; holes: Hole[]; cubes: Cube[]; traps: Trap[]
   jars: number[]; brains: Record<number, Brain>
 }
 
@@ -160,7 +173,9 @@ export const REWIND = 12
 export const partOf = (f: Pick<Fighter, 'at' | 'size'>, up: number): Vec3 => [f.at[0], f.at[1] + up * f.size, f.at[2]]
 
 /** Seconds between two mines of somebody's, and between two turrets. */
-export const everyMine = () => MINE.every, everyTurret = (build: Build) => TURRET.every / (1 + 0.6 * build.overtime)
+const everyTurret = (build: Build) => TURRET.every / (1 + 0.6 * build.overtime)
+/** Seconds between two of a kind. */
+export const everyPlant = (kind: Planted, build: Build) => kind === 'turret' ? everyTurret(build) : kind === 'cube' ? CUBE.every : kind === 'trap' ? TRAP.every : MINE.every
 
 /** Whatever was sent, as something the rules can trust: nobody runs, reaches or walks further than a body can. */
 export function cleanInput(raw: Input, size = 1): Input {
@@ -211,7 +226,7 @@ export class Match {
     this.state = {
       version: WIZ_VERSION, seed: from.seed, arena: from.arena, target: from.target,
       phase: 'count', tick: 0, startsAt: secs(from.countdown ?? 3), winner: null, round: 1, restUntil: 0, patience: from.patience ?? 0, trail: from.distant ? [] : null, dice: dice(from.seed), nextId: 1,
-      fighters: [], shots: [], mines: [], turrets: [], puddles: [], holes: [], jars: this.arena.jars.map(() => 0), brains: {},
+      fighters: [], shots: [], mines: [], turrets: [], puddles: [], holes: [], cubes: [], traps: [], jars: this.arena.jars.map(() => 0), brains: {},
     }
     for (const f of from.fighters) this.join(f.name, f.kind, f.skill, f.coat)
   }
@@ -226,7 +241,7 @@ export class Match {
     const fighter: Fighter = {
       id, name: String(name).slice(0, 24), kind, skill, coat: coat ?? state.fighters.length, here: true, taken: [], offer: [], weapon: 'gel',
       at: [0, 0, 0], velocity: [0, 0, 0], yaw: 0, pitch: 0, aim: [0, 0, 1], grounded: true, jumps: 0, alive: false, health: 0, plates: 0,
-      hurtAt: -9999, hurtBy: -1, nemesis: -1, shotAt: 0, shots: 0, heldFor: 0, dashAt: 0, dashUntil: 0, dashWay: [0, 1], size: 1, swollen: 0, molts: 0, shrunkUntil: 0, cold: 0, frozenUntil: -9999, popAt: 0, weatherAt: 0, holeAt: 0, flopAt: 0, troddenAt: 0, mineAt: 0, turretAt: 0, budAt: [0, 0, 0], guardAt: 0,
+      hurtAt: -9999, hurtBy: -1, nemesis: -1, shotAt: 0, shots: 0, heldFor: 0, dashAt: 0, dashUntil: 0, dashWay: [0, 1], size: 1, swollen: 0, molts: 0, shrunkUntil: 0, cold: 0, frozenUntil: -9999, popAt: 0, weatherAt: 0, holeAt: 0, flopAt: 0, troddenAt: 0, mineAt: 0, turretAt: 0, cubeAt: 0, trapAt: 0, plantAt: 0, budAt: [0, 0, 0], guardAt: 0,
       burnUntil: 0, burnBy: -1, burnRate: 0, chillUntil: 0, safeUntil: 0, fellAt: 0, score: 0, splats: 0, falls: 0, streak: 0, best: 0, held: { jump: false, dash: false },
     }
     if (level) {
@@ -325,7 +340,7 @@ export class Match {
     this.catchUp()
     for (const shot of [...state.shots]) this.fly(shot)
     state.shots = state.shots.filter(s => s.until > state.tick)
-    this.runMines(); this.runTurrets(); this.runBuds(); this.runFires(); this.runHoles(); this.tread()
+    this.runMines(); this.runCubes(); this.runTraps(); this.runTurrets(); this.runBuds(); this.runFires(); this.runHoles(); this.tread()
     if (state.phase === 'live') this.flood()
     if (state.phase === 'won' && state.tick >= state.restUntil && !state.fighters.some(f => f.here && f.offer.length)) this.nextRound()
     if (state.trail) {
@@ -347,7 +362,7 @@ export class Match {
     this.stepOf = input.n ?? 0
     this.shoot(f, input)
     this.behind = this.stepOf = 0
-    if (input.deploy && !this.guessing) this.deploy(f)
+    if (input.deploy && !this.guessing) this.deploy(f, input.muzzle)
   }
   /** Shots of people who play from a distance fly their first steps among the others as their owner saw them, and are then where everybody else's are. */
   private catchUp() {
@@ -413,7 +428,7 @@ export class Match {
   private nextRound() {
     const { state } = this
     state.round++; state.phase = 'count'; state.startsAt = state.tick + secs(ROUND.ready)
-    state.shots = []; state.mines = []; state.turrets = []; state.puddles = []; state.holes = []; state.jars = state.jars.map(() => 0)
+    state.shots = []; state.mines = []; state.turrets = []; state.puddles = []; state.holes = []; state.cubes = []; state.traps = []; state.jars = state.jars.map(() => 0)
     for (const f of state.fighters) { f.alive = false; f.streak = 0 }
     for (const f of state.fighters) if (f.here) this.bringBack(f)
   }
@@ -453,7 +468,7 @@ export class Match {
     f.yaw = view
     f.swollen = 0; f.molts = 0; f.shrunkUntil = 0; f.cold = 0; f.frozenUntil = -9999; f.size = build.scale; f.popAt = f.weatherAt = f.holeAt = f.flopAt = f.troddenAt = 0
     f.alive = true; f.health = build.health; f.plates = build.plates
-    f.burnUntil = f.chillUntil = 0; f.dashAt = f.dashUntil = f.shotAt = f.mineAt = f.turretAt = f.guardAt = state.tick
+    f.burnUntil = f.chillUntil = 0; f.dashAt = f.dashUntil = f.shotAt = f.mineAt = f.turretAt = f.cubeAt = f.trapAt = f.plantAt = f.guardAt = state.tick
     f.hurtBy = -1; f.hurtAt = -9999; f.heldFor = 0
     f.safeUntil = Math.max(state.tick, state.startsAt) + secs(ROUND.safe)
     this.events.push({ type: 'back', who: f.id, at: [...best] })
@@ -747,6 +762,16 @@ export class Match {
       if (s.blast > 0) this.explode(s.at, s.blast, s.damage * 0.7, s.owner, 'blast', [], s.fire, s.puddle)
       if (s.blast > 0 || s.pierce-- <= 0) { s.until = 0; return true }
     }
+    // Jelly goes off whoever shoots it. Its owner's shots go through it, until there is somebody beside it worth it.
+    for (const c of state.cubes) if (!c.goesAt && this.boxed(c, s.at, s.size / 2) && (c.owner !== s.owner || (state.tick >= c.armsAt && this.nearest(plus(c.at, [0, 0.6, 0]), c.owner, CUBE.blast * 0.8)))) { c.goesAt = state.tick + 2; s.until = 0; return true }
+    for (const t of state.traps) {
+      if (t.owner === s.owner || s.struck.includes(t.id) || length(minus(s.at, plus(t.at, t.normal, 0.15))) > 0.45 + s.size / 2) continue
+      s.struck.push(t.id)
+      t.health -= s.damage
+      this.events.push({ type: 'splat', at: [...s.at], normal: [...t.normal], kind: s.kind, by: s.owner, size: s.size })
+      if (s.blast > 0) this.explode(s.at, s.blast, s.damage * 0.7, s.owner, 'blast', [], s.fire, s.puddle)
+      if (s.blast > 0 || s.pierce-- <= 0) { s.until = 0; return true }
+    }
     // A mine that is shot goes off, whoever is by.
     for (const m of state.mines) if (m.owner !== s.owner && !m.goesAt && length(minus(s.at, plus(m.at, [0, 0.1, 0]))) < 0.32 + s.size / 2) { m.goesAt = state.tick + 2; s.until = 0; return true }
     return false
@@ -804,6 +829,8 @@ export class Match {
     }
     for (const t of state.turrets) if (t.owner !== by && length(minus(t.at, middle)) < size + 0.4) t.health -= damage * 0.8
     for (const m of state.mines) if (!m.goesAt && m.owner !== by && length(minus(m.at, middle)) < size) m.goesAt = state.tick + 6
+    for (const c of state.cubes) if (!c.goesAt && c.owner !== by && this.boxed(c, middle, size)) c.goesAt = state.tick + 8
+    for (const t of state.traps) if (t.owner !== by && length(minus(t.at, middle)) < size + 0.2) t.health -= damage * 0.8
     if (puddle > 0) this.burnFloor(this.fighter(by), middle, 1.4, puddle)
     if (cause === 'meteor') this.strike(middle, by)
   }
@@ -884,28 +911,137 @@ export class Match {
     if (by?.alive && this.build(by).pop) this.explode(partOf(o, 0.9), 2.4 + 0.5 * this.build(by).pop, 26 + 12 * this.build(by).pop, by.id, 'pop', [by.id, o.id], 0, 0)
   }
 
+  /**
+   * What the one button plants next, and from which step on: of all that somebody
+   * has grown, whatever has been ready longest. So several take turns, holding the
+   * button plants them all, and a page can say beforehand which it will be.
+   */
+  plants(f: Fighter): { kind: Planted; at: number } | null {
+    const build = this.build(f), all: { kind: Planted; at: number }[] = []
+    if (build.cubes) all.push({ kind: 'cube', at: f.cubeAt })
+    if (build.turrets) all.push({ kind: 'turret', at: f.turretAt })
+    if (build.traps) all.push({ kind: 'trap', at: f.trapAt })
+    if (build.mines) all.push({ kind: 'mine', at: f.mineAt })
+    return all.length ? all.reduce((a, b) => b.at < a.at ? b : a) : null
+  }
+  /** Somewhere to put something down, an arm's length ahead or else where somebody stands. */
+  private ahead(f: Fighter, far: number, wide: number): Vec3 {
+    const { arena } = this, at = plus(f.at, [Math.sin(f.yaw) * far, 0, Math.cos(f.yaw) * far])
+    const free = !arena.blocked(at[0], at[2], wide, f.at[1]) && Math.abs(at[0]) < arena.width / 2 && Math.abs(at[2]) < arena.depth / 2, spot: Vec3 = free ? at : [...f.at]
+    spot[1] = arena.floor(spot[0], spot[2], 0.2, f.at[1])
+    return spot
+  }
   /** The one button that plants whatever somebody grows. */
-  private deploy(f: Fighter) {
-    const { state, arena } = this, build = this.build(f)
-    if (build.turrets && state.tick >= f.turretAt) {
-      const ahead = plus(f.at, [Math.sin(f.yaw) * 1.1, 0, Math.cos(f.yaw) * 1.1]), free = !arena.blocked(ahead[0], ahead[2], 0.35, f.at[1]) && Math.abs(ahead[0]) < arena.width / 2 && Math.abs(ahead[2]) < arena.depth / 2
-      const at: Vec3 = free ? ahead : [...f.at]
-      at[1] = arena.floor(at[0], at[2], 0.2, f.at[1])
-      const own = state.turrets.filter(t => t.owner === f.id)
-      if (own.length >= build.turrets) state.turrets.splice(state.turrets.indexOf(own[0]!), 1)
-      if (state.turrets.length < LIMITS.turrets) {
-        state.turrets.push({ id: state.nextId++, owner: f.id, at, yaw: f.yaw, health: TURRET.health * (1 + 0.5 * build.overtime), until: state.tick + secs(TURRET.lasts + 9 * build.overtime), shotAt: state.tick + secs(0.7), prey: -1, sawAt: 0 })
-        f.turretAt = state.tick + secs(everyTurret(build))
-        f.mineAt = Math.max(f.mineAt, state.tick + secs(0.3))
-        this.events.push({ type: 'turret', by: f.id, at: [...at] })
-      }
+  private deploy(f: Fighter, muzzle: Vec3) {
+    const { state } = this, build = this.build(f), next = this.plants(f), { tick } = state
+    if (!next || tick < next.at || tick < f.plantAt) return
+    f.plantAt = tick + secs(PLANTS)
+    // One more than somebody may have out: the oldest makes room.
+    const room = <T extends { owner: number }>(list: T[], most: number, all: number) => {
+      const own = list.filter(o => o.owner === f.id)
+      if (own.length >= most) list.splice(list.indexOf(own[0]!), 1)
+      return list.length < all
     }
-    if (build.mines && state.tick >= f.mineAt && f.grounded) {
-      const own = state.mines.filter(m => m.owner === f.id)
-      if (own.length >= build.mines) state.mines.splice(state.mines.indexOf(own[0]!), 1)
-      state.mines.push({ id: state.nextId++, owner: f.id, at: [...f.at], armsAt: state.tick + secs(MINE.arm), goesAt: 0 })
-      f.mineAt = state.tick + secs(MINE.every)
-      this.events.push({ type: 'mine', by: f.id, at: [...f.at] })
+    if (next.kind === 'turret') {
+      f.turretAt = tick + secs(everyTurret(build))
+      if (!room(state.turrets, build.turrets, LIMITS.turrets)) return
+      const at = this.ahead(f, 1.1, 0.35)
+      state.turrets.push({ id: state.nextId++, owner: f.id, at, yaw: f.yaw, health: TURRET.health * (1 + 0.5 * build.overtime), until: tick + secs(TURRET.lasts + 9 * build.overtime), shotAt: tick + secs(0.7), prey: -1, sawAt: 0 })
+      this.events.push({ type: 'turret', by: f.id, at: [...at] })
+    } else if (next.kind === 'cube') {
+      f.cubeAt = tick + secs(CUBE.every)
+      if (!room(state.cubes, build.cubes, LIMITS.cubes)) return
+      const at = this.ahead(f, 1.7, 0.5)
+      state.cubes.push({ id: state.nextId++, owner: f.id, at, yaw: f.yaw, armsAt: tick + secs(CUBE.arm), goesAt: 0, until: tick + secs(CUBE.lasts) })
+      this.events.push({ type: 'cube', by: f.id, at: [...at] })
+    } else if (next.kind === 'trap') {
+      f.trapAt = tick + secs(TRAP.every)
+      if (!room(state.traps, build.traps, LIMITS.traps)) return
+      const { at, normal, line } = this.trapAt(f, muzzle)
+      state.traps.push({ id: state.nextId++, owner: f.id, at, normal, line, armsAt: tick + secs(TRAP.arm), bitAt: -9999, health: TRAP.health })
+      this.events.push({ type: 'trap', by: f.id, at: [...at], normal: [...normal] })
+    } else {
+      f.mineAt = tick + secs(MINE.every)
+      room(state.mines, build.mines, Infinity)
+      const at: Vec3 = [f.at[0], this.arena.floor(f.at[0], f.at[2], 0.2, f.at[1]), f.at[2]]
+      state.mines.push({ id: state.nextId++, owner: f.id, at, armsAt: tick + secs(MINE.arm), goesAt: 0 })
+      this.events.push({ type: 'mine', by: f.id, at: [...at] })
+    }
+  }
+  /** Where a trap would go just now: on the wall somebody points at, if that is close by, and otherwise on the floor ahead. */
+  trapAt(f: Fighter, muzzle: Vec3): Pick<Trap, 'at' | 'normal' | 'line'> {
+    const { arena } = this, hit = arena.trace(plus(f.at, muzzle), f.aim, TRAP.near)
+    if (!hit.hit || hit.normal[1] || arena.solid(...plus(f.at, muzzle))) return { at: this.ahead(f, 1.2, 0.4), normal: [0, 1, 0], line: 0 }
+    // Right up against it: a line is only followed a hand's breadth at a time.
+    for (let i = 0; i < 12 && !arena.solid(...plus(hit.at, hit.normal, -0.02)); i++) hit.at = plus(hit.at, hit.normal, -0.02)
+    const floor = arena.floor(hit.at[0], hit.at[2], 0.05, f.at[1]), at: Vec3 = [hit.at[0], clamp(hit.at[1], floor + 0.45, floor + 1.25), hit.at[2]]
+    // Not on the thin air over a ledge.
+    if (!arena.solid(...plus(at, hit.normal, -0.3))) at[1] = floor + 0.45
+    return { at, normal: hit.normal, line: arena.trace(plus(at, hit.normal, 0.05), hit.normal, TRAP.line).distance + 0.1 }
+  }
+  /** Whether something this big around a point is in a cube of jelly. */
+  private boxed(c: Cube, at: Vec3, size: number) {
+    const x = Math.max(0, Math.abs(at[0] - c.at[0]) - CUBE.wide / 2), y = Math.max(0, Math.abs(at[1] - c.at[1] - CUBE.tall / 2) - CUBE.tall / 2), z = Math.max(0, Math.abs(at[2] - c.at[2]) - CUBE.wide / 2)
+    return x * x + y * y + z * z < size * size + 1e-4
+  }
+  private runCubes() {
+    const { state, arena } = this, { tick } = state
+    for (const c of [...state.cubes]) {
+      const owner = this.fighter(c.owner)
+      if (!owner) { state.cubes.splice(state.cubes.indexOf(c), 1); continue }
+      if (!c.goesAt && tick >= c.until) c.goesAt = tick
+      if (c.goesAt) {
+        if (tick < c.goesAt) continue
+        state.cubes.splice(state.cubes.indexOf(c), 1)
+        const build = this.build(owner), at = plus(c.at, [0, CUBE.tall / 2, 0])
+        this.explode(at, CUBE.blast * build.blast, CUBE.damage + 12 * (build.cubes - 2), c.owner, 'cube', [c.owner], 0, build.puddle)
+        if (build.combos.includes('bouncy-castle') && state.phase === 'live') for (let i = 0; i < 10; i++) {
+          const turn = (i + roll(state.dice)) / 10 * Math.PI * 2
+          this.launch(owner, 'bit', at, unit([Math.sin(turn), between(state.dice, 0.1, 0.7), Math.cos(turn)]), 17, { size: 0.42, damage: 15, gravity: 10, life: 3, bounces: 4, pierce: 0, blast: 0, fire: false, quiet: true })
+        }
+        continue
+      }
+      if (tick < c.armsAt || state.phase !== 'live') continue
+      let prey: Fighter | undefined, least = Infinity
+      for (const o of state.fighters) {
+        if (!o.alive || o.id === c.owner || tick < o.safeUntil) continue
+        const [x, , z] = arena.apart(c.at, o.at), far = Math.hypot(x, z)
+        if (far < least) { least = far; prey = o }
+      }
+      if (!prey) continue
+      if (least < CUBE.wide / 2 + BODY.radius * prey.size + 0.12 && prey.at[1] < c.at[1] + CUBE.tall + 0.1 && prey.at[1] + BODY.height * prey.size > c.at[1]) { c.goesAt = tick + secs(CUBE.fuse); this.events.push({ type: 'armed', at: plus(c.at, [0, 0.5, 0]) }); continue }
+      // Down the middle of the lanes, over the ledges, and through the drains.
+      const to = arena.toward(c.at, prey.at) ?? plus(c.at, arena.apart(c.at, prey.at)), x = to[0] - c.at[0], z = to[2] - c.at[2], far = Math.hypot(x, z)
+      if (far < 0.05) continue
+      const go = Math.min(far, CUBE.pace * DT), next: Vec3 = [c.at[0] + x / far * go, c.at[1], c.at[2] + z / far * go]
+      arena.wrap(next)
+      const floor = arena.height(arena.column(next[0]), arena.row(next[2]))
+      if (floor < WALL) { next[1] += clamp(floor - next[1], -6 * DT, 4 * DT); c.at = next }
+      c.yaw = Math.atan2(x, z)
+    }
+  }
+  /** Whether somebody is in the way of a trap: over the mouth of one on a floor, or across the line of one on a wall. Whoever jumps high enough is not. */
+  private trips(t: Trap, o: Fighter) {
+    const { at, normal, line } = t, wide = BODY.radius * o.size
+    if (normal[1]) return Math.hypot(o.at[0] - at[0], o.at[2] - at[2]) < TRAP.gape + wide * 0.5 && o.at[1] - at[1] < 0.8 && o.at[1] - at[1] > -0.5
+    const along = (o.at[0] - at[0]) * normal[0] + (o.at[2] - at[2]) * normal[2], beside = Math.abs((o.at[0] - at[0]) * normal[2] - (o.at[2] - at[2]) * normal[0])
+    return along > -wide && along < line + wide && beside < wide + 0.12 && o.at[1] < at[1] + 0.05 && o.at[1] + BODY.height * o.size > at[1]
+  }
+  private runTraps() {
+    const { state } = this, { tick } = state
+    state.traps = state.traps.filter(t => { const gone = t.health <= 0 || !this.fighter(t.owner); if (gone) this.events.push({ type: 'wilt', at: plus(t.at, [0, -0.5, 0]) }); return !gone })
+    if (state.phase !== 'live') return
+    for (const t of state.traps) {
+      if (tick < t.armsAt || tick < t.bitAt + secs(TRAP.chews)) continue
+      const owner = this.fighter(t.owner)!, o = state.fighters.find(o => o.alive && o.id !== t.owner && tick >= o.safeUntil && this.trips(t, o))
+      if (!o) continue
+      t.bitAt = tick
+      const build = this.build(owner), [x, y, z] = t.normal, bitten = partOf(o, y ? 0.3 : 0.95)
+      this.events.push({ type: 'bite', by: t.owner, who: o.id, at: bitten, normal: [...t.normal] })
+      this.hurt(o, TRAP.damage, t.owner, 'trap', bitten)
+      if (o.alive) { o.velocity[0] += x * TRAP.across; o.velocity[2] += z * TRAP.across; o.velocity[1] = Math.max(o.velocity[1], y ? TRAP.up : 4); o.grounded = false; o.dashUntil = Math.min(o.dashUntil, tick) }
+      if (build.combos.includes('dragon-breath')) this.explode(plus(t.at, t.normal, 0.9), 2.4 * build.blast, 24, t.owner, 'trap', [o.id, owner.id], 2, 2.5 + build.puddle)
+      if (build.combos.includes('dragon-breath') && o.alive) this.ignite(o, { fire: 2, owner: t.owner })
     }
   }
   private runMines() {
