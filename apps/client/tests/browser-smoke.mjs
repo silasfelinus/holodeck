@@ -651,7 +651,7 @@ try {
   console.log('PASS Slime City opens from the hall and stands without its files')
   await goTo(page, 'infinite-gallery')
   await page.waitForFunction(() => document.querySelector('#world')?.dataset.zone === 'infinite-gallery', undefined, { timeout: 10000 })
-  await page.waitForFunction(() => document.querySelector('#world')?.dataset.galleryBoard === 'drawn' && !!document.querySelector('#world')?.dataset.galleryNextPoint, undefined, { timeout: 10000 })
+  await page.waitForFunction(() => document.querySelector('#world')?.dataset.galleryPlaced === '36', undefined, { timeout: 10000 })
   assert.equal(await canvas.getAttribute('data-gallery-screens'), '36')
   assert.equal(await canvas.getAttribute('data-gallery-placed'), '36')
   assert.equal(await canvas.getAttribute('data-gallery-unplaced'), '0')
@@ -663,6 +663,7 @@ try {
   assert.equal(await canvas.getAttribute('data-gallery-board-at'), 'away')
   await page.setViewportSize({ width: 1900, height: 560 })
   await tablet(page, true)
+  await page.waitForFunction(() => document.querySelector('#world')?.dataset.galleryBoard === 'drawn' && !!document.querySelector('#world')?.dataset.galleryNextPoint, undefined, { timeout: 10000 })
   assert.notEqual(await canvas.getAttribute('data-gallery-board-at'), 'away')
   assert.equal(await canvas.getAttribute('data-xr-tablet-page'), 'gallery-tablet')
   // The drawing viewport can change when the tablet is restored. Let the
