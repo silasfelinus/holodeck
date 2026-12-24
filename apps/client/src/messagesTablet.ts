@@ -72,6 +72,9 @@ export function messagesAt(m: Messages, x: number, y: number): MessagesPress | '
   return !on ? null : on.off || m.busy ? 'off' : on.press
 }
 
+/** The same for the hand that holds the tablet, which goes from one to the next with its stick (tabletInput.ts). */
+export const messagesSpots = (m: Messages) => messagesButtons(m).filter(b => !b.off).map(({ x, y, width, height, press }) => ({ x, y, width, height, key: typeof press === 'string' ? press : 'person' in press ? 'person-' + press.person.kind + press.person.id : JSON.stringify(press) }))
+
 const SHADE: Record<Tone, string> = { plain: '#28566a', on: '#23796f', go: '#2c7a4b', record: '#a63a3a', quiet: '#1d2c38' }
 const GLOW = ['#7a4fa3', '#a3694f', '#4f7fa3', '#5b8f4f', '#a34f78', '#4f9a94']
 

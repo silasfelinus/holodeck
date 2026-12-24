@@ -63,11 +63,11 @@ import { MANHOLE, cutShaft } from '../../../packages/superfamous/manhole.ts'
 import type { Cut } from '../../../packages/superfamous/manhole.ts'
 import { shaftMesh } from './manholeRide'
 
-/** One tracked hand this frame, in world metres. `busy` is a hand holding the tablet or pointing at something that answers a trigger. */
+/** One tracked hand this frame, in world metres. `busy` is a hand holding the tablet or pointing at something that answers a trigger; `squeeze` is a grip that has hold of nothing else. */
 export type CityHand = { side: 'left' | 'right'; at: Vector3; point: Vector3; squeeze: boolean; trigger: boolean; busy: boolean }
 export type CityStick = { x: number; y: number }
 /** A on the right controller jumps; X on the left opens the powers with a tap and uses the big one when held. */
-export type CityButtons = { a: boolean; deck: boolean; big: boolean }
+export type CityButtons = { a: boolean; deck: boolean; big: boolean; /** The hand that has the tablet out. */ tablet: 'left' | 'right' | null }
 export type CityKeys = { up: boolean; down: boolean; fast: boolean; line: boolean }
 /** `admin` is whether this visitor may switch the hidden powers on. */
 /** `face` turns the visitor to a heading, and `enter` takes them through the door of a room. */
@@ -701,7 +701,7 @@ export class SuperfamousCity {
     this.resize(here, tall, seconds, !!both)
     const points: Vec3[] = [], pulls = [], facing: Vec3 = [look.x, look.y, look.z], free = this.size === 1, high = tall * this.size
     for (const hand of hands) {
-      const { side } = hand, held = hand.squeeze && !hand.busy, at = this.local(hand.at), way: Vec3 = [hand.point.x, hand.point.y, hand.point.z]
+      const { side } = hand, held = hand.squeeze, at = this.local(hand.at), way: Vec3 = [hand.point.x, hand.point.y, hand.point.z]
       if (held) points.push(way)
       if (this.move === 'soar' && held) { const pull = reachOf([head.x, head.y, head.z], [hand.at.x, hand.at.y, hand.at.z]); if (pull) pulls.push(pull) }
       if (this.move === 'jet' && held) { this.exhaust(at, way); this.travel.haptic(side, 0.18) }
@@ -718,11 +718,32 @@ export class SuperfamousCity {
     } else {
       const walk = stickWish(stick, [look.x, 0, look.z], run ? top : stickSpeed * 1.6), calm = gentle ? 0.55 : 1
       const jet = free && this.move === 'jet'
-      this.travelTo(here, high, seconds, { walk, force: jet ? thrust(points) : [0, 0, 0], hover: this.hover(jet, points.length > 0, jump, 0), ropes: this.held(), look: facing, jump, drag: this.move === 'jet' ? JET.drag : this.springing ? 0 : SWING.drag, most: this.springing ? 90 : (this.move === 'jet' ? JET.most : SWING.most) * calm })
+      this.travelTo(here, high, seconds, { walk, force: jet ? thrust(points) : [0, 0, 0], hover: this.moor(here, high, buttons.tablet, points.length > 0, jump) ?? this.hover(jet, points.length > 0, jump, 0), ropes: this.held(), look: facing, jump, drag: this.move === 'jet' ? JET.drag : this.springing ? 0 : SWING.drag, most: this.springing ? 90 : (this.move === 'jet' ? JET.most : SWING.most) * calm })
     }
     this.stood = [...here]
     head.set(...this.out(here))
     for (const hand of hands) this.palm(hand, here, look, here[1] - high)
+  }
+  private moored = false
+  private unmoored = false
+  /** Held in the air by the tablet being out. */
+  get hangs() { return this.moored && !this.unmoored }
+  /** In a race on the terrace the stick goes sideways, and turning is no use. */
+  get sidesteps() { return !!this.race }
+  /** The tablet is out, high up: they hang where they are while they use it, unless a grip carries them. `drop` lets go of the sky. */
+  private moor(here: Vec3, high: number, out: 'left' | 'right' | null, carried: boolean, drop: boolean) {
+    if (!out || this.body.grounded) this.moored = this.unmoored = false
+    else if (carried || this.springing) this.moored = this.unmoored = false
+    else if (drop) this.unmoored = true
+    else if (!this.moored && !this.unmoored) {
+      const feet = here[1] - high
+      // Not for a hop off the kerb.
+      this.moored = feet - this.solids.under(here[0], here[2], feet) > 2
+      if (this.moored) this.say(`Hanging here while the tablet is out. ${out === 'left' ? 'A' : 'X'} lets you drop.`, 3)
+    }
+    const { hangs } = this
+    if (hangs !== (this.canvas.dataset.superfamousMoored === 'true')) this.canvas.dataset.superfamousMoored = String(hangs)
+    return hangs ? { rise: 0 } : null
   }
   /** Hands off the jetpack, high up: hanging there, if that is wanted. `drop` lets go of the sky. */
   private hover(jet: boolean, firing: boolean, drop: boolean, rise: number) {

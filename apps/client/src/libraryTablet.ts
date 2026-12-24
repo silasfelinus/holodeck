@@ -9,6 +9,7 @@ import { drawPicture, drawRibbon, drawStrip, drawerOf, fitText, roundBox, wrapTe
 import { timeLabel } from './mediaTransport'
 import { LIBRARY_BOOK, libraryBookAt, LIBRARY_MODEL, LIBRARY_PICTURE, LIBRARY_STYLE, LIBRARY_VIEW, libraryBar, libraryBarAt, libraryModelAt, listCorner, onListCorner, onRemoveCorner, removeCorner } from './libraryTabletLayout'
 import type { LibraryBarAction } from './libraryTabletLayout'
+import type { Spot } from './tabletInput'
 
 type Ctx = CanvasRenderingContext2D
 const FACE = 'system-ui, sans-serif'
@@ -88,6 +89,28 @@ export class LibraryTablet {
     return null
   }
   cancel() { this.surface.cancel(); this.point() }
+
+  /** What can be pressed here, for a highlight a thumbstick moves. The tiles go a row past what shows, so it can walk on. */
+  spots(returning: boolean, screen: LibraryTabletFace['screen']): Spot[] {
+    const state = this.#controls?.tabletSnapshot(), out: Spot[] = []
+    for (const { action, rect } of libraryBar(returning, !!state?.up || !!state?.model || !!state?.book)) if (action !== 'screen' || screen !== 'none') out.push({ ...rect, key: 'bar-' + action })
+    if (state?.model) {
+      out.push({ ...LIBRARY_MODEL.place, key: 'place' })
+      if (state.model.shown) out.push({ ...LIBRARY_MODEL.remove, key: 'remove' })
+      if (state.model.clip) out.push({ ...LIBRARY_MODEL.clip, key: 'clip' })
+    } else if (state?.book) {
+      for (const [action, rect] of LIBRARY_BOOK.buttons) if (state.book.chapters || !/chapter/.test(action)) out.push({ ...rect, key: action })
+    } else if (state?.available && this.surface.grid.total) {
+      const { first, last } = this.surface.near(1)
+      for (let index = first; index <= last; index++) out.push({ ...this.surface.rect(index), key: 'tile-' + index })
+    }
+    return out
+  }
+  /** Scrolls just far enough that a tile shows whole. */
+  reveal({ y, height }: { y: number; height: number }) {
+    const edge = LIBRARY_STYLE.pad, above = y - LIBRARY_VIEW.y - edge, below = y + height + edge - LIBRARY_VIEW.y - LIBRARY_VIEW.height
+    if (above < 0 || below > 0) this.wheel(above < 0 ? above : Math.min(above, below))
+  }
 
   draw(ctx: Ctx, face: LibraryTabletFace, now: number) {
     const controls = this.#controls, state = controls?.tabletSnapshot()

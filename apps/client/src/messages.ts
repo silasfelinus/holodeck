@@ -153,6 +153,8 @@ export class Messages {
     const picked = this.open?.responder
     return !picked ? 'the usual model' : this.responders?.find(row => row.model === picked)?.label ?? picked
   }
+  /** Whether what is open has more above or below. */
+  get scrolls() { return this.view === 'thread' || (this.view === 'list' && this.pages > 1) || this.view === 'people' || (this.view === 'responders' && this.answers.length > RESPONDERS_SHOWN) }
   get most() { return 'note' in this.target ? NOTE_MAX : TEXT_MAX }
   get lastReply(): MessageLine | undefined { return this.open?.lines.filter(line => line.from === 'them').at(-1) }
   get failed() { const last = this.open?.lines.filter(line => line.from !== 'aside').at(-1); return !!last?.failed && last.from === 'me' }

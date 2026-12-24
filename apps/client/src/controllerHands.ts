@@ -34,6 +34,8 @@ type Piece = { joint: Joint | null; local: Matrix }
 type Hand = { root: TransformNode; fingers: Finger[]; joints: Joint[]; parts: { mesh: Mesh; pieces: Piece[]; matrices: Float32Array }[]; curled: string }
 /** The middle of the glove's cuff, in the hand root's own space (fingers along +Z). */
 const WRIST = new Vector3(0, 0, -0.045)
+/** The end of the first finger, from its last joint. */
+const INDEX_TIP = new Vector3(0, 0, 0.033)
 
 export function attachControllerHands(
   scene: Scene,
@@ -243,6 +245,16 @@ export function attachControllerHands(
         if ((side !== 'left' && side !== 'right') || !hand.root.isEnabled()) continue
         hand.root.computeWorldMatrix(true)
         found[side] = Vector3.TransformCoordinates(WRIST, hand.root.getWorldMatrix())
+      }
+      return found
+    },
+    /** Where each tracked glove's first fingertip is in the world, for touching the tablet. */
+    fingertips() {
+      const found: { side: 'left' | 'right'; at: Vector3 }[] = []
+      for (const [controller, hand] of hands) {
+        const side = controller.inputSource.handedness, tip = hand.fingers[0]?.joints[1]
+        if ((side !== 'left' && side !== 'right') || !tip || !hand.root.isEnabled()) continue
+        found.push({ side, at: Vector3.TransformCoordinates(Vector3.TransformCoordinates(INDEX_TIP, tip.matrix), hand.root.computeWorldMatrix(true)) })
       }
       return found
     },

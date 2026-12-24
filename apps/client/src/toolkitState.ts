@@ -108,10 +108,18 @@ export function isFitTabletAction(action: unknown): action is FitTabletAction {
 export const TABLET_TABS = [['powers', 'Powers'], ['places', 'Places'], ['library-player', 'Menu'], ['library', 'Library'], ['gallery-tablet', 'Gallery'], ['looks', 'Looks'], ['comfort', 'Comfort']] as const
 /** Administrators have Messages too (messages.ts); the row then holds one more, a little narrower. */
 export const ADMIN_TABS = [...TABLET_TABS.slice(0, 2), ['messages', 'Messages'], ...TABLET_TABS.slice(2)] as const
-export const tabletTabs = (admin: boolean): readonly (readonly [TabletPage, string])[] => admin ? ADMIN_TABS : TABLET_TABS
+export type TabletTab = typeof ADMIN_TABS[number][0]
+export const tabletTabs = (admin: boolean): readonly (readonly [TabletTab, string])[] => admin ? ADMIN_TABS : TABLET_TABS
 export const TAB_X = (index: number, count: number = TABLET_TABS.length) => 32 + index * Math.floor(707 / count)
 export const tabWidth = (count: number) => Math.floor(707 / count) - 3
 export const TAB_WIDTH = tabWidth(TABLET_TABS.length)
+/** The tab a page belongs under, or undefined for the desktop's pages and the wardrobe. */
+export function tabOf(page: TabletPage): TabletTab | undefined {
+  if (page === 'media-3d' || page === 'assets' || page === 'asset-transform' || page === 'vault' || page === 'vault-search') return 'library-player'
+  if (page === 'fit') return 'comfort'
+  if (page === 'sky' || page === 'sky-pulse') return 'looks'
+  return ADMIN_TABS.find(([tab]) => tab === page)?.[0]
+}
 /**
  * The Menu page (owner direction 2026-12-22): the mature switch, what is playing now, and the way to the room's
  * 3D models. Shared media, personal music and room objects are run from the flat page.

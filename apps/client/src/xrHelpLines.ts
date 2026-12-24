@@ -13,6 +13,7 @@ export function helpLines(status: HelpStatus): { text: string; tone: 'title' | '
   const lines: { text: string; tone: 'title' | 'body' | 'warn' | 'dim' }[] = [
     { text: 'HOLODECK CONTROLS', tone: 'title' },
     { text: 'B or Y: open or close the tablet in that hand · hold it: talk', tone: 'body' },
+    { text: 'Tablet out: that hand\'s stick and trigger work it · the other hand points or moves you', tone: 'body' },
     { text: 'Grip: take the tablet across, turn a comic by its edge or carry it', tone: 'body' },
     { text: 'Trigger: press buttons (Library, Media, Looks > Station)', tone: 'body' },
     { text: (walk ? (walk === 'left' ? 'Left' : 'Right') + ' stick: walk · ' : '') + stick + ' forward: aim, let go to teleport', tone: 'body' },
