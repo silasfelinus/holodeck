@@ -1,0 +1,489 @@
+// The items that do something, out of the tablet's Assets tab and into a hand (Conductor
+// holodeck/t-158). Whatever it is, it is held, carried, dropped, thrown and picked up the
+// same way here; what its trigger does is its own (toyStage.ts). Also the optional horde
+// that a weapon can be tried on, and what each weapon's best was. Every visitor has their
+// own: nobody else in the room sees them yet.
+import { Matrix, Quaternion, TransformNode, Vector3 } from '@babylonjs/core'
+import type { Camera, Scene } from '@babylonjs/core'
+import { SUPERBALL_LIMIT_CHOICES } from '../../../packages/cube-world/superballs.ts'
+import { Grasp, LOOSE, Swing, fall, thrown } from '../../../packages/toys/hold.ts'
+import type { Body } from '../../../packages/toys/hold.ts'
+import { HORDE } from '../../../packages/toys/horde.ts'
+import type { HordeEvent } from '../../../packages/toys/horde.ts'
+import { ITEMS, ITEM_ORDER, SIDES, SPECIAL, isItem } from '../../../packages/toys/items.ts'
+import type { ItemId, Side } from '../../../packages/toys/items.ts'
+import type { Row } from '../../../packages/toys/scores.ts'
+import { ToyScores, boardsOf } from '../../../packages/toys/scores.ts'
+import { SPRING, height, lands, overPad, spring, sprung, steady } from '../../../packages/toys/springs.ts'
+import type { Pad } from '../../../packages/toys/springs.ts'
+import type { Vec3, World } from '../../../packages/toys/world.ts'
+import type { Shape } from '../../../packages/toys/shapes.ts'
+import { ToyBalls } from './toyBalls'
+import { ToyCats } from './toyCats'
+import { Crowd, ToyPaint } from './toyClay'
+import { ToyFx, rgb } from './toyFx'
+import { ToyHorde } from './toyHorde'
+import { ToyLaser } from './toyLaser'
+import { ToyPlate, nth } from './toyPlate'
+import type { PlateView } from './toyPlate'
+import { ToySound } from './toySound'
+import { ToySprings } from './toySprings'
+import type { Grip, Play, Stage } from './toyStage'
+import { toyRow } from './toyTablet'
+import type { ToyAction, ToyView } from './toyTablet'
+
+export type ToyHand = {
+  side: Side; at: Vector3; turn: Quaternion; way: Vector3
+  /** The grip, the trigger, and A or X. */
+  closed: boolean; trigger: boolean; face: boolean
+  /** This hand has the tablet: what else it holds waits. */
+  tablet: boolean
+}
+export type ToyScene = {
+  eyes: Vector3; way: Vector3; right: Vector3
+  /** How high their eyes are over their own floor. */
+  tall: number
+  /** What there is to bounce off; null where a place has toys of its own. */
+  world: World | null
+  floor: number
+  /** How fast they go up, whether they stand on something, and what sends them up. */
+  rising: number; grounded: boolean; /** `x` and `z`: aside, in metres a second. */ jump(up: number, x: number, z: number): void
+  camera: Camera | null; immersive: boolean
+}
+/** The page has no hands: what its pointer and keys ask for. */
+export type ToyPointer = { from: Vector3; way: Vector3 } | null
+type Held = { id: ItemId; shown: boolean; grow: number; cool: number; kick: number; warm: number; charge: number; help: number; frame: Matrix; at: Vector3; turn: Quaternion; way: Vec3 }
+type Loose = Body & { id: ItemId; charge: number; turn: Quaternion; axis: Vector3; /** A trampoline that has come to rest, this far open. */ pad: Pad | null; open: number; mega: boolean }
+type Store = Pick<Storage, 'getItem' | 'setItem'>
+type Kit = { root: TransformNode; paint: ToyPaint; fx: ToyFx; plate: ToyPlate; horde: ToyHorde; plays: Record<ItemId, Play>; balls: ToyBalls }
+
+const KEY = 'holodeck.toys.v1', MOST: Partial<Record<Shape, number>> = { rubber: 48, 'cat-coat': 20, 'cat-face': 20, disco: 4 }, SOON = 0.25
+const kick = Quaternion.Identity(), posed = Quaternion.Identity(), size = Vector3.One(), place = Vector3.Zero(), matrix = new Matrix(), lying = Quaternion.RotationYawPitchRoll(0, 0, Math.PI * 0.42)
+const vec = (v: Vector3): Vec3 => [v.x, v.y, v.z]
+
+export class ToyBox implements Stage {
+  world: World = { trace: () => null, under: () => 0 }
+  /** What `world` was made of. */
+  private bare: World | null = null
+  readonly pads: Pad[] = []
+  private readonly homes = new Map<ItemId, Vec3>()
+  private feet: Vec3 | null = null
+  private fell = 0
+  private bouncedAt = -9
+  /** From the first bounce until they stand still again: from how high, how high it went, and how many. */
+  private flight: { from: number; most: number; peak: number; bounces: number } | null = null
+  private pad = 1
+  now = 0
+  private side: Side = 'right'
+  /** The card that is open on the tablet. */
+  private chosen: ItemId = ITEM_ORDER[0]!
+  private readonly hands: Record<Side, Held | null> = { left: null, right: null }
+  private readonly seen: Partial<Record<Side, ToyHand>> = {}
+  private readonly grasps = { left: new Grasp(), right: new Grasp() }
+  private readonly swings = { left: new Swing(), right: new Swing() }
+  private readonly pressed = { left: false, right: false }
+  private readonly loose: Loose[] = []
+  private readonly scores: ToyScores
+  private readonly crowds = new Map<Shape, Crowd>()
+  private kit: Kit | null = null
+  readonly sound = new ToySound()
+  /** Put on by the headset: a buzz in this hand. */
+  buzz: (side: Side, strength: number) => void = () => {}
+  private inHeadset = false
+  private away = false
+  private limit: number
+  private last: { id: ItemId; score: number; wave: number; place: number | null; until: number; run: string } | null = null
+  /** The room's boards, while one is joined that keeps them. */
+  private room: { ask(body: object): Promise<unknown>; boards: Record<ItemId, Row[]> | null } | null = null
+  private scenery: ToyScene | null = null
+  private told = ''
+  private toldAt = 0
+  private turnOf: Side = 'right'
+  private shotAt = -9
+  pointer: ToyPointer = null
+  firing = false
+
+  constructor(private readonly scene: Scene, private readonly canvas: HTMLCanvasElement, private readonly store: Store | undefined, private readonly still: boolean) {
+    this.scores = new ToyScores(store)
+    const kept = ((): { side?: unknown; limit?: unknown } | null => { try { return JSON.parse(store?.getItem(KEY) ?? 'null') } catch { return null } })()
+    if (kept?.side === 'left') this.side = 'left'
+    this.limit = SUPERBALL_LIMIT_CHOICES.find(one => one === kept?.limit) ?? 24
+  }
+  private keep() { try { this.store?.setItem(KEY, JSON.stringify({ side: this.side, limit: this.limit })) } catch { /* kept for this visit */ } }
+  /** Everything it takes to show one, made when the first is called up. */
+  private open(): Kit {
+    if (this.kit) return this.kit
+    const { scene } = this, root = new TransformNode('toys', scene), fx = new ToyFx(scene, this.still), balls = new ToyBalls(this)
+    balls.balls.setLimit(this.limit)
+    return this.kit = { root, paint: new ToyPaint(scene), fx, plate: new ToyPlate(scene), horde: new ToyHorde(this), balls, plays: { superball: balls, laser: new ToyLaser(this), cat: new ToyCats(this), trampoline: new ToySprings(this) } }
+  }
+  // ----- what the items are given -----
+  get fx(): ToyFx { return this.open().fx }
+  crowd(name: Shape): Crowd {
+    let one = this.crowds.get(name)
+    if (!one) { const { root, paint } = this.open(); this.crowds.set(name, one = new Crowd(this.scene, root, paint, name, MOST[name] ?? 16)); one.begin() }
+    return one
+  }
+  targets() { return this.kit?.horde.rules.targets() ?? [] }
+  hurt(by: ItemId, target: number, power: number, way: Vec3, trick: number, _at: Vec3) {
+    const { horde } = this.open(), events = horde.hurt(by, target, power, way, trick)
+    for (const side of SIDES) { const held = this.hands[side]; if (held?.id === by) held.charge += events.some(event => event.kind === 'done') ? SPECIAL.kill : SPECIAL.hit }
+    this.heard(events)
+  }
+  haptic(side: Side, strength: number) { this.buzz(side, strength) }
+  home(id: ItemId) { return this.homes.get(id) ?? null }
+  get floor() { const { scenery } = this; return scenery ? scenery.eyes.y - scenery.tall : 0 }
+  toss(side: Side, speed: number, charged: boolean) {
+    const held = this.hands[side]
+    if (!held) return
+    this.drop(side)
+    const one = this.loose.at(-1)
+    if (one?.id === held.id) { Object.assign(one, thrown(one.at, [held.way[0] * speed, held.way[1] * speed + 1.4, held.way[2] * speed])); one.mega = charged; one.charge = charged ? 0 : held.charge }
+  }
+
+  // ----- the tablet -----
+  /** Into a hand, out of nowhere. The same again puts it back there. */
+  call(id: ItemId, side: Side = this.side) {
+    const { sound } = this
+    this.open(); this.chosen = id
+    if (this.hands[side]?.id === id) { this.vanish(side); return }
+    this.hands[side] = this.fresh(id); this.grasps[side].forget(this.seen[side]?.closed)
+    if (!this.inHeadset) sound.poof(null)
+  }
+  private fresh(id: ItemId, charge = 0.5): Held { return { id, shown: false, grow: 0, cool: SOON, kick: 0, warm: 0, charge, help: 8, frame: new Matrix(), at: Vector3.Zero(), turn: Quaternion.Identity(), way: [0, 0, 1] } }
+  private vanish(side: Side) {
+    const held = this.hands[side]
+    if (!held) return
+    if (held.shown) { this.fx.poof(vec(held.at), rgb(ITEMS[held.id].color)); this.sound.away(vec(held.at)) }
+    this.hands[side] = null
+  }
+  private clearAll() {
+    for (const side of SIDES) this.vanish(side)
+    for (const one of this.loose) this.fx.poof(one.at, rgb(ITEMS[one.id].color))
+    this.loose.length = this.pads.length = 0; this.stopHorde()
+    if (this.kit) for (const id of ITEM_ORDER) this.kit.plays[id].clear()
+  }
+  /** In a room its boards are the ones that count; the device keeps its own as well. */
+  joined(ask: ((body: object) => Promise<unknown>) | null) { this.room = ask && { ask, boards: null }; if (ask) void this.ask({ action: 'read' }) }
+  private askedAt = 0
+  private async ask(body: object) { const { room } = this; this.askedAt = performance.now(); try { const boards = boardsOf(await room?.ask(body)); if (room && boards) room.boards = boards } catch { /* a room without boards, or a score in the same breath: the device's own stand */ } }
+  private share() { const { last } = this; if (last && last.score > 0 && this.room?.boards) void this.ask({ action: 'add', item: last.id, run: last.run, row: { who: this.scores.who, score: last.score, wave: Math.max(1, last.wave) } }) }
+  private startHorde() {
+    const { horde } = this.open(), id = ITEMS[this.chosen].weapon ? this.chosen : null, eyes = this.scenery
+    if (!id || !eyes?.world) return
+    if (!SIDES.some(side => this.hands[side]?.id === id)) this.call(id)
+    horde.weapon = id; this.last = null
+    horde.rules.start(Date.now() >>> 0, Math.atan2(eyes.way.x, eyes.way.z))
+  }
+  private stopHorde() { const { horde } = this.kit ?? {}; if (horde?.rules.on) { horde.scatter(); this.heard(horde.rules.stop()) } }
+  private heard(events: readonly HordeEvent[]) { for (const event of events) if (event.kind === 'over') this.scored(this.kit!.horde.weapon, event.score, event.wave) }
+  /** Onto its board, if it is good enough. */
+  private scored(id: ItemId, score: number, wave: number) {
+    const place = score > 0 ? this.scores.add(id, score, Math.max(1, wave)) : null
+    this.last = { id, score, wave, place, until: this.now + 9, run: crypto.randomUUID() }; this.share()
+    this.sound.over(place === 1)
+  }
+  view(): ToyView {
+    // Somebody else may have been better since.
+    if (this.room?.boards && performance.now() - this.askedAt > 20_000) void this.ask({ action: 'read' })
+    const rules = this.kit?.horde.rules, item = ITEMS[this.chosen]
+    return {
+      cards: ITEM_ORDER.map(id => ({ id, name: ITEMS[id].name, color: ITEMS[id].color, chosen: id === this.chosen, hands: SIDES.filter(side => this.hands[side]?.id === id) })),
+      name: item.name, line: item.line, special: item.special, side: this.side, headset: this.inHeadset, away: this.away,
+      horde: item.weapon ? { on: !!rules?.on, wave: rules?.on ? rules.wave : 0, score: rules?.on ? rules.score : 0 } : null,
+      board: { kind: item.board, room: !!this.room?.boards, rows: (this.room?.boards?.[this.chosen] ?? this.scores.best(this.chosen)).slice(0, 5) }, who: this.scores.who, fresh: this.latest(),
+      limit: this.chosen === 'superball' ? this.limit : null, out: this.loose.length + SIDES.filter(side => this.hands[side]).length,
+    }
+  }
+  /** Which row of the board that shows was just made. */
+  private latest() { const { last } = this, rows = last && this.room?.boards?.[last.id]; if (!last || last.id !== this.chosen) return null; if (!rows) return last.place; const at = rows.findIndex(row => row.score === last.score && row.who === this.scores.who); return at < 0 ? null : at + 1 }
+  press(action: ToyAction) {
+    if (action === 'left' || action === 'right') { this.side = action; this.keep() }
+    else if (action === 'away') this.clearAll()
+    else if (action === 'horde') { if (this.kit?.horde.rules.on) this.stopHorde(); else this.startHorde() }
+    else if (action === 'limit') { const list = SUPERBALL_LIMIT_CHOICES as readonly number[]; this.limit = list[(list.indexOf(this.limit) + 1) % list.length]!; this.kit?.balls.balls.setLimit(this.limit); this.keep() }
+    else if (typeof action === 'object') { this.scores.letter(action.letter, this.last?.place ? { id: this.last.id, place: this.last.place } : undefined); this.share() }
+    else if (isItem(action)) this.call(action)
+  }
+
+  // ----- the hands -----
+  /** Whether this hand is full: it then moves nobody and presses nothing. */
+  holds(side: string) { return (side === 'left' || side === 'right') && !!this.hands[side]?.shown }
+  /** Whether the page's pointer shoots. */
+  get armed() { return !this.inHeadset && !this.away && SIDES.some(side => this.hands[side]) }
+  /** Whether a horde is on: a game, for whoever asks. */
+  /** Whether a trigger has just been an item's: the click that Babylon makes of it is nobody else's. */
+  get shot() { return this.now - this.shotAt < 0.7 }
+  get inPlay() { return !!this.kit?.horde.rules.on }
+  /** What this hand would take hold of if it closed now. */
+  reaches(side: string): boolean { const hand = side === 'left' || side === 'right' ? this.seen[side] : undefined; return !!hand && !this.hands[hand.side] && !hand.tablet && !!this.nearest(hand) }
+  private nearest(hand: ToyHand): Loose | null {
+    let best: Loose | null = null, least = Infinity
+    for (const one of this.loose) {
+      const x = one.at[0] - hand.at.x, y = one.at[1] - hand.at.y, z = one.at[2] - hand.at.z, far = Math.hypot(x, y, z), along = (x * hand.way.x + y * hand.way.y + z * hand.way.z) / (far || 1)
+      const worth = far < LOOSE.reach + (one.pad ? SPRING.wide * 0.6 : 0) ? far : far < LOOSE.far && along > 0.975 ? 1 + far + (1 - along) * 40 : Infinity
+      if (worth < least) { least = worth; best = one }
+    }
+    return best
+  }
+  /** Every tracked frame. */
+  headset(hands: readonly ToyHand[]) {
+    this.inHeadset = true
+    for (const side of SIDES) {
+      const hand = hands.find(one => one.side === side)
+      if (!hand) { delete this.seen[side]; this.swings[side].clear(); continue }
+      this.seen[side] = hand; this.swings[side].add(vec(hand.at), this.now)
+      if (this.away || hand.tablet) { this.grasps[side].forget(hand.closed); continue }
+      const act = this.grasps[side].step(hand.closed, this.now, !!this.hands[side])
+      if (act === 'take') this.take(side, hand)
+      else if (act === 'drop') this.drop(side)
+    }
+  }
+  leave() { this.inHeadset = false; for (const side of SIDES) { delete this.seen[side]; this.grasps[side].forget(); this.pressed[side] = false } }
+  private take(side: Side, hand: ToyHand) {
+    const one = this.nearest(hand)
+    if (!one) return
+    this.lift(one)
+    this.hands[side] = { ...this.fresh(one.id, one.charge), grow: 0.5, help: 0 }; this.chosen = one.id
+    this.fx.poof(one.at, rgb(ITEMS[one.id].color), 0.08); this.sound.thud(vec(hand.at), 0.4); this.haptic(side, 0.6)
+  }
+  /** Off the floor; a trampoline folds up as it goes. */
+  private lift(one: Loose) { this.loose.splice(this.loose.indexOf(one), 1); if (one.pad) this.pads.splice(this.pads.indexOf(one.pad), 1) }
+  /** Let go of: it flies with the hand. On the page it is tossed a step ahead. */
+  private drop(side: Side) {
+    const held = this.hands[side]
+    if (!held) return
+    this.hands[side] = null
+    if (!held.shown) return
+    const v = this.inHeadset ? this.swings[side].v : [held.way[0] * 2.6, 1.6, held.way[2] * 2.6] as Vec3, body = thrown(vec(held.at), v)
+    this.loose.push({ ...body, id: held.id, charge: held.charge, turn: held.turn.clone(), axis: new Vector3(v[2], 0.2, -v[0]).normalize(), pad: null, open: 0, mega: false })
+    if (this.loose.length > LOOSE.most) { const old = this.loose[0]!; this.fx.poof(old.at, [1, 1, 1]); this.lift(old) }
+    this.haptic(side, 0.3)
+  }
+  /** The page's keys. False when it is not for these. */
+  key(code: string): boolean {
+    if (this.away || this.inHeadset || (code !== 'KeyG' && code !== 'KeyT')) return false
+    if (code === 'KeyG') this.dropOrTake(); else this.special()
+    return true
+  }
+  /** Puts down, or takes up again what lies nearest. */
+  private dropOrTake() {
+    const side = SIDES.find(one => this.hands[one])
+    if (side) { this.drop(side); return }
+    const { scenery } = this
+    if (!scenery || this.away) return
+    let best: Loose | null = null, least = 5
+    for (const one of this.loose) { const far = Math.hypot(one.at[0] - scenery.eyes.x, one.at[1] - scenery.eyes.y, one.at[2] - scenery.eyes.z); if (far < least) { least = far; best = one } }
+    if (!best) return
+    this.lift(best); this.hands[this.side] = { ...this.fresh(best.id, best.charge), grow: 0.4 }; this.chosen = best.id; this.sound.thud(null, 0.4)
+  }
+  private special(side = SIDES.find(one => this.hands[one])) {
+    const held = side && this.hands[side]
+    if (!side || !held?.shown) return
+    if (held.charge < 1) { this.sound.empty(vec(held.at)); return }
+    if (!this.kit!.plays[held.id].special(this.grip(side, held))) { this.sound.empty(vec(held.at)); return }
+    held.charge = 0; held.kick = 1.6; held.help = Math.min(held.help, 1)
+  }
+  private grip(side: Side, held: Held): Grip { return { side, frame: held.frame, at: held.at, turn: held.turn, way: held.way, carried: this.inHeadset ? this.swings[side].v : [0, 0, 0], kick: held.kick, warm: held.warm } }
+
+  // ----- each frame -----
+  update(seconds: number, scenery: ToyScene) {
+    const dt = Math.min(0.1, Math.max(0, seconds))
+    this.now += dt; this.scenery = scenery
+    const { kit } = this, away = !scenery.world
+    if (away !== this.away) { this.away = away; if (away) this.leavePlace() }
+    if (!kit) return
+    const idle = !SIDES.some(side => this.hands[side]) && !this.loose.length && !kit.horde.busy && !this.last && !ITEM_ORDER.some(id => kit.plays[id].busy)
+    if (scenery.world && scenery.world !== this.bare) { this.bare = scenery.world; this.world = sprung(scenery.world, () => this.pads, pad => { if (pad.press < 0.3) this.sound.sproing(pad.at, 0.1); pad.press = Math.max(pad.press, 0.45) }) }
+    kit.fx.stand(scenery.floor)
+    kit.fx.begin(dt); this.sound.listen(vec(scenery.eyes), vec(scenery.right))
+    for (const crowd of this.crowds.values()) crowd.begin()
+    if (idle) this.sound.rest()
+    this.homes.clear()
+    if (!away) {
+      this.bounce(dt, scenery)
+      this.hold(dt, scenery)
+      this.wherever()
+      for (const id of ITEM_ORDER) kit.plays[id].step(dt)
+      const { rules } = kit.horde
+      if (rules.on) { const events = rules.step(dt, vec(scenery.eyes), scenery.tall, this.world); this.flingFoes(scenery.eyes); kit.horde.tell(events); this.heard(events) }
+      this.drawLoose(dt, scenery)
+      kit.horde.draw(dt)
+      for (const id of ITEM_ORDER) kit.plays[id].drawAll()
+    }
+    this.plate(scenery)
+    kit.paint.look(scenery.camera?.globalPosition ?? scenery.eyes)
+    for (const crowd of this.crowds.values()) crowd.end()
+    kit.fx.end(scenery.camera?.globalPosition ?? scenery.eyes, vec(scenery.way))
+    this.tell()
+  }
+  /** Somewhere with toys of its own: what is held waits until they come out again. */
+  private leavePlace() {
+    this.stopHorde(); this.kit?.horde.clear()
+    if (this.kit) for (const id of ITEM_ORDER) this.kit.plays[id].clear()
+    for (const side of SIDES) { const held = this.hands[side]; if (held) { held.shown = false; held.grow = 0 } }
+  }
+  /** Where each item is, for whatever comes back to it: in a hand before on the floor. */
+  private wherever() {
+    for (const one of this.loose) this.homes.set(one.id, one.at)
+    for (const side of SIDES) { const held = this.hands[side]; if (held?.shown) this.homes.set(held.id, vec(held.at)) }
+  }
+  /** Whoever comes down on a trampoline goes up again, its owner first. */
+  private bounce(dt: number, scenery: ToyScene) {
+    const { eyes, tall, rising, grounded } = scenery, feet: Vec3 = [eyes.x, eyes.y - tall, eyes.z], was = this.feet ?? feet, { fx } = this.kit!
+    this.feet = feet
+    // Not bounced but sent somewhere.
+    if (Math.hypot(feet[0] - was[0], feet[1] - was[1], feet[2] - was[2]) > 5) { this.flight = null; this.fell = 0; return }
+    // The street may have stopped them a moment before the canvas does.
+    this.fell = Math.max(-rising, this.fell - dt * 60)
+    const pad = this.now - this.bouncedAt > 0.2 ? lands(this.pads, feet, was, -rising) : null
+    if (pad) {
+      const up = spring(this.fell, pad.mega), top = pad.at[1] + SPRING.high, hard = up / SPRING.most, p = fx.local([pad.at[0], top, pad.at[2]])
+      // The way they ran is left behind, so that whoever does nothing comes down on it again:
+      // over to a roof is what the stick is for.
+      const { x, z } = steady(pad, feet, up); scenery.jump(up, x, z); this.bouncedAt = this.now; this.fell = 0; pad.press = 1; pad.mega = false
+      this.flight ??= { from: top, most: 0, peak: 0, bounces: 0 }
+      this.flight.most = Math.max(this.flight.most, height(up)); this.flight.bounces++
+      this.sound.sproing(null, hard); for (const side of SIDES) this.haptic(side, 0.4 + 0.6 * Math.min(1, hard))
+      fx.air.ring(p, [1, 0.85, 0.35], 1.6 + 2.5 * hard, 0.45); fx.air.spray('star', p, 5, [1, 0.5, 0.75], 4 + 6 * hard, 0.05, 0.6, [0, 0.8, 0], { spin: 5 })
+      if (hard > 0.45) fx.word('SPROING!', [pad.at[0], top + 0.9, pad.at[2]], 0.45)
+      return
+    }
+    const { flight } = this
+    if (!flight) return
+    // What a jetpack adds is not the trampoline's.
+    flight.peak = Math.max(flight.peak, Math.min(flight.most + 0.5, feet[1] - flight.from))
+    if (!grounded || this.now - this.bouncedAt < 0.3) return
+    this.flight = null
+    if (flight.bounces > 1 || flight.peak > 3) this.scored('trampoline', Math.round(flight.peak * 100), flight.bounces)
+  }
+  /** Those on their feet who walk onto a trampoline are not on them for long. */
+  private flingFoes(eyes: Vector3) {
+    const { rules } = this.kit!.horde
+    for (const pad of this.pads) for (const foe of rules.foes) {
+      if (!overPad(pad, foe.at[0], foe.at[2], -0.15) || foe.at[1] > pad.at[1] + 0.5) continue
+      const x = foe.at[0] - eyes.x, z = foe.at[2] - eyes.z, far = Math.hypot(x, z) || 1
+      if (rules.fling(foe.id, 7.5 + Math.random() * 3, [x / far * 3, 0, z / far * 3])) { pad.press = 1; this.sound.sproing(pad.at, 0.4); this.kit!.fx.word('SPROING!', [pad.at[0], pad.at[1] + 1.2, pad.at[2]], 0.3) }
+    }
+  }
+  private hold(dt: number, scenery: ToyScene) {
+    const { kit } = this, { camera } = scenery
+    for (const side of SIDES) {
+      const held = this.hands[side], hand = this.seen[side]
+      if (!held) { this.pressed[side] = false; continue }
+      const item = ITEMS[held.id], here = this.inHeadset ? !!hand && !hand.tablet : !!camera
+      if (!here) { held.shown = false; held.grow = 0; continue }
+      const s = side === 'left' ? -1 : 1
+      if (this.inHeadset) { held.at.copyFrom(hand!.at); held.turn.copyFrom(hand!.turn); held.way = vec(hand!.way) }
+      else {
+        const down = Math.tan(camera!.fov / 2), look = camera!.absoluteRotation
+        place.copyFromFloats(s * (0.1 + 0.42 * down), -0.12 - 0.4 * down, 0.78).applyRotationQuaternionInPlace(look)
+        held.at.copyFrom(camera!.globalPosition).addInPlace(place)
+        look.multiplyToRef(Quaternion.RotationYawPitchRollToRef(-s * 0.12, -0.08, -s * 0.05, posed), held.turn)
+        held.way = this.aim(held.at)
+      }
+      if (!held.shown) { held.shown = true; held.cool = SOON; if (this.inHeadset) { this.sound.poof(vec(held.at)); this.haptic(side, 0.7) } kit!.fx.poof(vec(held.at), rgb(item.color), 0.12) }
+      held.grow = Math.min(1, held.grow + dt * 5); held.cool -= dt; held.kick = Math.max(0, held.kick - dt * 7); held.warm = Math.max(0, held.warm - dt * 0.4); held.help = Math.max(0, held.help - dt)
+      const was = held.charge; held.charge = Math.min(1, held.charge + dt / SPECIAL.waits)
+      if (was < 1 && held.charge >= 1) { this.sound.charged(vec(held.at)); this.haptic(side, 0.4) }
+      // Pops up too big, and the shot pushes it back and up.
+      const grown = held.grow < 1 ? held.grow * (1 + 0.6 * Math.sin(held.grow * Math.PI)) : 1, back = held.kick * held.kick
+      Quaternion.RotationYawPitchRollToRef(0, -0.3 * Math.min(1, back), 0, kick)
+      held.turn.multiplyToRef(kick, posed); size.setAll(Math.max(0.01, grown))
+      place.copyFromFloats(0, 0, -0.045 * back).applyRotationQuaternionInPlace(held.turn).addInPlace(held.at)
+      Matrix.ComposeToRef(size, posed, place, held.frame)
+      const turn = this.inHeadset ? hand!.trigger : this.firing && (this.turnOf === side || !this.hands[side === 'left' ? 'right' : 'left'])
+      if (turn && held.cool <= 0) {
+        held.cool = item.every; this.shotAt = this.now; held.kick = Math.max(held.kick, 0.75); held.warm = Math.min(1, held.warm + 0.09); held.help = Math.min(held.help, 2)
+        kit!.plays[held.id].fire(this.grip(side, held)); this.turnOf = side === 'left' ? 'right' : 'left'
+      }
+      const face = this.inHeadset && hand!.face
+      if (face && !this.pressed[side]) this.special(side)
+      this.pressed[side] = face
+      kit!.plays[held.id].draw(held.frame, held.kick, held.warm, held.charge >= 1, 0)
+    }
+  }
+  /** On the page: from the barrel to whatever the pointer is on. */
+  private aim(from: Vector3): Vec3 {
+    const { pointer, scenery } = this, start = pointer?.from ?? scenery!.eyes, way = pointer?.way ?? scenery!.way
+    let far = 40
+    const a = vec(start), hit = this.world.trace(a, [a[0] + way.x * 40, a[1] + way.y * 40, a[2] + way.z * 40], 0.02)
+    if (hit) far = Math.max(2, hit.at * 40)
+    for (const { at, radius } of this.targets()) { const x = at[0] - a[0], y = at[1] - a[1], z = at[2] - a[2], along = x * way.x + y * way.y + z * way.z; if (along > 1 && along < far && x * x + y * y + z * z - along * along < radius * radius * 1.7) far = along }
+    const x = start.x + way.x * far - from.x, y = start.y + way.y * far - from.y, z = start.z + way.z * far - from.z, l = Math.hypot(x, y, z) || 1
+    return [x / l, y / l, z / l]
+  }
+  private drawLoose(dt: number, { eyes }: ToyScene) {
+    const kit = this.kit!
+    for (let i = this.loose.length - 1; i >= 0; i--) {
+      const one = this.loose[i]!, far = Math.hypot(one.at[0] - eyes.x, one.at[1] - eyes.y, one.at[2] - eyes.z)
+      if (one.at[1] < eyes.y - 120) { this.loose.splice(i, 1); continue }
+      if (far > 60) continue
+      if (fall(one, dt, this.world)) { this.sound.thud(one.at, one.squash); kit.fx.air.puff(kit.fx.local([one.at[0], one.at[1] - LOOSE.radius, one.at[2]]), [0.8, 0.75, 0.7], 0.07, 0.35) }
+      const upright = one.id === 'trampoline'
+      if (upright && one.rest >= 1 && !one.pad) {
+        one.pad = { id: this.pad++, at: [one.at[0], one.at[1] - LOOSE.radius, one.at[2]], press: 1, mega: one.mega }; this.pads.push(one.pad)
+        this.sound.sproing(one.at, 0.6); kit.fx.word('SPROING!', [one.at[0], one.at[1] + 0.9, one.at[2]], 0.35); kit.fx.air.ring(kit.fx.local(one.pad.at), [1, 0.9, 0.8], 2.6, 0.4)
+      }
+      if (one.pad) one.open = Math.min(1, one.open + dt * 2.6)
+      if (one.rest < 1 && one.spin) Quaternion.RotationAxis(one.axis, one.spin * dt * 5).multiplyToRef(one.turn, one.turn)
+      else { const yaw = one.turn.toEulerAngles().y; Quaternion.SlerpToRef(one.turn, Quaternion.RotationYawPitchRollToRef(yaw, 0, 0, posed).multiplyInPlace(lying), Math.min(1, dt * 9), one.turn) }
+      size.copyFromFloats(1 + 0.25 * one.squash, 1 - 0.4 * one.squash, 1 + 0.25 * one.squash); place.copyFromFloats(one.at[0], one.at[1] - 0.05, one.at[2])
+      Matrix.ComposeToRef(size, one.turn, place, matrix)
+      const wanted = SIDES.some(side => { const hand = this.seen[side]; return !!hand && !this.hands[side] && !hand.tablet && this.nearest(hand) === one })
+      kit.plays[one.id].draw(matrix, 0, 0, false, wanted ? 0.22 + 0.12 * Math.sin(this.now * 8) : 0, one.pad, one.open)
+      if (wanted) kit.fx.air.draw('ring', kit.fx.local(one.at), 0.26, [1, 0.85, 0.35], 1, null, false, this.now, 0.3)
+    }
+  }
+  private plate({ camera }: ToyScene) {
+    const kit = this.kit!, { rules } = kit.horde, over = this.last && this.now < this.last.until ? this.last : null
+    if (this.last && this.now >= this.last.until + 60) this.last = null
+    const side = SIDES.find(one => this.hands[one]?.shown && (!rules.on || this.hands[one]!.id === kit.horde.weapon)) ?? SIDES.find(one => this.hands[one]?.shown), held = side ? this.hands[side]! : null
+    if (this.away || !camera || (!held && !over && !rules.on)) { kit.plate.show(null, place, null); return }
+    const id = held?.id ?? kit.horde.weapon, item = ITEMS[id]
+    const view: PlateView = {
+      name: item.name, color: item.color, special: held ? { name: item.special.name, charge: held.charge } : null,
+      horde: rules.on ? { hearts: rules.hearts, most: HORDE.hearts, wave: rules.wave, score: rules.score, combo: rules.combo } : null,
+      over: over && this.verdict(over),
+      help: !rules.on && held && held.help > 0 ? id === 'trampoline' ? [(this.inHeadset ? 'Trigger: throw it down · A or X: ' : 'Click: throw it down · T: ') + item.special.name, 'Then walk onto it, and take it up again'] : this.inHeadset ? ['Trigger: fire · A or X: ' + item.special.name, 'Close and open your hand: drop or throw'] : ['Click: fire · T: ' + item.special.name, 'G: put it down or take it up'] : null,
+    }
+    if (!view.horde && !view.over && !view.help && !(held && held.charge < 1)) { kit.plate.show(null, place, null); return }
+    if (this.inHeadset && held) {
+      // Over the weapon, and a little toward the middle of what they see.
+      const eye = camera.globalPosition, ahead = this.scenery!.way, far = Vector3.Distance(eye, held.at)
+      place.copyFrom(held.at); place.y += 0.3
+      place.x += (eye.x + ahead.x * far - place.x) * 0.4; place.z += (eye.z + ahead.z * far - place.z) * 0.4
+      kit.plate.show(view, place, camera, over ? 1 : 0.62)
+    }
+    else {
+      const down = Math.tan(camera.fov / 2), far = this.inHeadset ? 1.4 : 0.9
+      place.copyFromFloats(0, this.inHeadset ? -0.2 : -down * far * 0.76, far).applyRotationQuaternionInPlace(camera.absoluteRotation).addInPlace(camera.globalPosition)
+      kit.plate.show(view, place, camera, this.inHeadset ? 1.6 : over ? 1.3 * down / 0.42 : down / 0.42)
+    }
+  }
+  private verdict({ id, score, wave, place }: NonNullable<ToyBox['last']>): PlateView['over'] {
+    const { board } = ITEMS[id], { much, how } = toyRow(board, { score, wave })
+    return { title: place ? nth(place) : board === 'height' ? 'Back on the ground' : this.kit!.horde.rules.hearts > 0 ? 'Called off' : 'They had you for lunch', good: !!place, much, how: `${board === 'horde' ? 'Wave ' + wave : how} · ${this.scores.who}` }
+  }
+  /** Where in the picture the one of the horde nearest its middle is, from its top left corner. */
+  private spotted(): [number, number] | null {
+    const camera = this.scenery?.camera, foes = this.kit!.horde.rules.targets()
+    if (this.inHeadset || !camera || !foes.length) return null
+    const all = foes.map(foe => { const at = Vector3.TransformCoordinates(new Vector3(...foe.at), camera.getViewMatrix()); return { ahead: at.z * (this.scene.useRightHandedSystem ? -1 : 1), on: Vector3.TransformCoordinates(at, camera.getProjectionMatrix()) } })
+    const best = all.filter(one => one.ahead > 0.3).sort((a, b) => Math.abs(a.on.x) - Math.abs(b.on.x))[0]
+    return best ? [Math.round(50 + best.on.x * 50) / 100, Math.round(50 - best.on.y * 50) / 100] : null
+  }
+  /** For whoever looks from outside, as the browser check does. */
+  private tell() {
+    if (this.now - this.toldAt < 0.2) return
+    this.toldAt = this.now
+    const rules = this.kit!.horde.rules, name = (side: Side) => this.hands[side] ? this.hands[side]!.id + (this.hands[side]!.shown ? '' : ' waits') : 'none'
+    const now = JSON.stringify({ left: name('left'), right: name('right'), loose: this.loose.length, balls: this.kit!.balls.balls.list.length, horde: rules.on ? rules.wave : -1, foes: rules.foes.length, score: rules.score, seen: this.spotted(), cats: 9 - (this.kit!.plays.cat as ToyCats).cats.in, pads: this.pads.length, up: this.flight ? Math.round(this.flight.peak * 10) / 10 : 0 })
+    if (now !== this.told) this.canvas.dataset.toys = this.told = now
+  }
+  dispose() {
+    for (const crowd of this.crowds.values()) crowd.dispose()
+    if (this.kit) { this.kit.plate.dispose(); this.kit.fx.dispose(); this.kit.paint.dispose(); this.kit.root.dispose() }
+    this.sound.dispose()
+  }
+}

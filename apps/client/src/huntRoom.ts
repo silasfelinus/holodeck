@@ -7,20 +7,28 @@ import type { Camera, Ray, Scene, ShaderMaterial } from '@babylonjs/core'
 import type { HuntItem, HuntRoom, Shape, Vec3 } from '../../../packages/finders-keepers/contract.ts'
 import type { RunResult } from '../../../packages/finders-keepers/contract.ts'
 import { HUNT_VERSION, describe } from '../../../packages/finders-keepers/contract.ts'
-import { FLIGHT, Loose, lob } from '../../../packages/finders-keepers/loose.ts'
-import { ends, over, populate, roundOf, takeOut } from '../../../packages/finders-keepers/place.ts'
+import { FLIGHT, lob } from '../../../packages/finders-keepers/loose.ts'
+import { ends, over, populate, roundOf } from '../../../packages/finders-keepers/place.ts'
 import type { Population, Thing } from '../../../packages/finders-keepers/place.ts'
-import { Run, better, medalFor } from '../../../packages/finders-keepers/run.ts'
-import { DUCKS } from '../../../packages/finders-keepers/rooms/ducks.ts'
+import { counts, endedOf, jobOf, pointsFor } from '../../../packages/finders-keepers/records.ts'
+import type { BoardKind, Filed, Job, RecordRow } from '../../../packages/finders-keepers/records.ts'
+import { better, medalFor } from '../../../packages/finders-keepers/run.ts'
+import { ROOMS } from '../../../packages/finders-keepers/rooms/index.ts'
+import type { HuntId } from '../../../packages/finders-keepers/rooms/index.ts'
 import { HAYSTACK } from '../../../packages/finders-keepers/rooms/haystack.ts'
 import { freshSeed } from '../../../packages/finders-keepers/seed.ts'
 import { build, empty } from '../../../packages/finders-keepers/shape.ts'
 import type { Geometry } from '../../../packages/finders-keepers/shape.ts'
-import { SIZES, STANCES, clearHalf, facing, fetches, playSpace, sizeWithin, squareIn } from '../../../packages/finders-keepers/space.ts'
+import { Shift } from '../../../packages/finders-keepers/shift.ts'
+import type { Bump, Fed, Happening } from '../../../packages/finders-keepers/shift.ts'
+import { SIZES, STANCES, clearHalf, facing, fetches, playSpace, sizeWithin, squareIn, walks } from '../../../packages/finders-keepers/space.ts'
 import type { Ground, PlaySpace, Stance } from '../../../packages/finders-keepers/space.ts'
 import { CHOMP, LESSONS, LESSON_ORDER, Lines, briefing, fill, lower, numberWord, remark } from '../../../packages/finders-keepers/words.ts'
+import { inRange } from '../../../packages/finders-keepers/wire.ts'
+import type { HuntSend, HuntTell, Pose, Spot, TableView } from '../../../packages/finders-keepers/wire.ts'
+import type { Turn } from '../../../packages/finders-keepers/turn.ts'
 import { Batch } from './huntBatch'
-import { BOARD, BUBBLE, CARD, CLOCK, MAT, SIGNS, paintBoard, paintBubble, paintCard, paintClock, paintMat, paintSigns, under } from './huntBoard'
+import { BOARD, BOARD_NAMES, BUBBLE, CARD, CLOCK, MAT, SIGNS, paintBoard, paintBubble, paintCard, paintClock, paintMat, paintSigns, under } from './huntBoard'
 import type { BoardView, Button, OrderView, Row, Settings } from './huntBoard'
 import { Chomp } from './huntChomp'
 import { easel } from './huntFarm'
@@ -28,11 +36,12 @@ import { setFor } from './huntSets'
 import type { HuntSet } from './huntSets'
 import { HuntPaint } from './huntShaders'
 import { huntMesh, skinSheet } from './huntFlock'
+import { HuntLink } from './huntLink'
+import { Partner } from './huntPartner'
 import { HuntSound } from './huntSound'
 
-/** Every location, in the order the Department lists them. */
-export const ROOMS = [HAYSTACK, DUCKS] as const
-export type HuntId = typeof ROOMS[number]['id']
+export { ROOMS }
+export type { HuntId }
 
 export type HuntSide = 'left' | 'right'
 /** One hand of a headset, as it is this frame. */
@@ -43,6 +52,10 @@ export type HuntPlayer = {
   /** The headset's own play boundary in the world, where there is one. */
   ground(): Ground | null
 }
+/** Places, seconds apart, at which others are told where somebody's hands are. */
+const TOLD = 1 / 18
+type Told<T extends HuntTell['type']> = Extract<HuntTell, { type: T }>
+const ORDINAL = ['th', 'st', 'nd', 'rd'], nth = (n: number) => n + (ORDINAL[n % 100 > 10 && n % 100 < 14 ? 0 : n % 10] ?? 'th')
 type Held = { thing: Thing; off: Vector3; turn: Quaternion; by: 'grip' | 'trigger' | 'mouse'; since: number; first: Quaternion; read: boolean; coming: number }
 type Hand = { held: Held | null; near: Thing | null; grip: boolean; trigger: boolean; poked: boolean; trail: { at: Vector3; turn: Quaternion; t: number }[]; sorry: number }
 /** `under`: the plainer mesh for copies that lie beneath others. `worn`: what some have on, by trait and option. */
@@ -66,7 +79,7 @@ export class FindersKeepers {
   private room: HuntRoom = HAYSTACK
   private items = new Map<string, HuntItem>()
   private readonly models = new Map<string, Geometry>()
-  private readonly do_: { leave(): void; haptic(side: HuntSide, strength: number): void; store: Storage | null }
+  private readonly do_: { leave(): void; /** Moves whoever is on a page this far. */ step(x: number, z: number): void; haptic(side: HuntSide, strength: number): void; store: Storage | null }
   player: HuntPlayer | null = null
   private saved: Saved = { settings: {}, best: {} }
   private settings: Settings = { size: 2, stance: 'walk', crouch: true, sound: true, music: true }
@@ -91,8 +104,31 @@ export class FindersKeepers {
   private flecks: { at: Vector3; way: Vector3; turn: number; spin: number; age: number; long: number; color: Vec3; size: number }[] = []
   // What is going on.
   private pop: Population | null = null
-  private loose: Loose | null = null
-  private run: Run | null = null
+  /** What goes on: run here for one, and for two a mirror of what the room service runs. */
+  private shift: Shift | null = null
+  private get run() { return this.shift?.run ?? null }
+  private get loose() { return this.shift?.loose ?? null }
+  // Hunting with somebody else, and the records: both need the Holodeck room.
+  readonly link = new HuntLink()
+  private get table() { return this.link.table }
+  private get me() { return this.table?.you ?? 1 }
+  private get other() { return this.table?.people.find(p => p.id !== this.me) ?? null }
+  private partner!: Partner
+  /** The hunt this visitor was asked to, until they are in it. */
+  private seek: string | null = null
+  /** Which room of the table has been laid out here, and what was last done here to each thing in it. */
+  private round = 0; private deeds = 0
+  private readonly mine = new Map<number, number>()
+  /** Where the colleague's hands have what they carry. */
+  private readonly carried = new Map<number, { at: Vector3; turn: Quaternion }>()
+  private toldIn = 0
+  private readonly gloves: Record<HuntSide, Spot | null> = { left: null, right: null }
+  /** What was sent back, and why. */
+  private readonly refused = new Map<number, Fed>()
+  /** What CHOMP was given and when, for whoever checks it afterwards. */
+  private receipt: [number, number][] = []
+  private filing: { state: 'no' | 'sent' | 'done'; filed: Filed | null } = { state: 'no', filed: null }
+  private records: { job: Job; board: BoardKind; rows: RecordRow[] | null; of: number; listed: boolean } | null = null
   private challenge = HAYSTACK.challenges[0]!
   private seed = 1
   private page: BoardView['page'] = 'memo'
@@ -102,14 +138,11 @@ export class FindersKeepers {
   private stale = true
   private hold = false
   private lesson = 0
-  private fresh = new Set<number>()
   private readonly slip = new Map<number, Vector3>()
   private gone: { thing: Thing; age: number }[] = []
-  private readonly waste = new Map<number, number>()
   private later: { at: number; do: () => void }[] = []
   private report: Extract<BoardView, { page: 'report' }> | null = null
   private said = { text: '', until: 0 }
-  private hayEaten = 0
   private hungry = 20
   /** Seconds until something that is alive says so, and how still it holds itself just now. */
   private quack = 6; private shy = 0
@@ -134,7 +167,7 @@ export class FindersKeepers {
     try { const raw = JSON.parse(actions.store?.getItem(KEY) ?? '{}') as Partial<Saved>; this.saved = { settings: raw.settings ?? {}, best: raw.best ?? {} } } catch { /* a fresh start */ }
     const s = this.saved.settings
     this.settings = { size: SIZES.find(n => n === s.size) ?? 2, stance: STANCES.find(n => n === s.stance) ?? 'walk', crouch: s.crouch !== false, sound: s.sound !== false, music: s.music !== false }
-    this.listen()
+    this.listen(); this.dial()
     this.captions.className = 'hunt-caption'; this.captions.hidden = true; this.captions.setAttribute('role', 'status'); canvas.parentElement?.append(this.captions)
     // For tests and pictures.
     canvas.addEventListener('holodeck:hunt-peek', event => {
@@ -172,18 +205,19 @@ export class FindersKeepers {
     const card = this.sheet('card', CARD.width, CARD.height, CARD.wide); this.card = card.mesh; this.cardPaint = card.paint; this.card.setEnabled(false)
     this.bits = this.mesh('bits', [{ form: 'box', at: [0, 0, 0], size: [1, 0.12, 0.42], color: 'tint', bare: true }], paint.things)
     this.bits.thinInstanceSetBuffer('matrix', this.bitMatrices, 16, false); this.bits.thinInstanceSetBuffer('paint', this.bitPaint, 4, false); this.bits.thinInstanceCount = 0; this.bits.alwaysSelectAsActiveMesh = true
+    this.partner = new Partner({ mesh: (name, shapes) => this.mesh(name, shapes, paint.near), sheet: (...a) => this.sheet(...a) })
     this.move(this.room)
   }
   /** Puts up another location where this one stands: only one is ever there. */
   private move(room: HuntRoom) {
     this.letGoOfAll(); this.quiet()
     this.scenery?.dispose(); this.signs?.dispose(false, true); if (this.scenery) this.chomp.root.dispose(); this.pop = null
-    this.room = room; this.items = new Map(room.items.map(item => [item.id, item])); this.sound.tune = room.tune
+    this.shift = null; this.room = room; this.items = new Map(room.items.map(item => [item.id, item])); this.sound.tune = room.tune
     const { paint, scene, root } = this
     this.scenery = setFor({ scene, root, paint, room, mesh: (...a) => this.mesh(...a), solid: (...a) => this.solid(...a), skins: () => this.skins() })
     this.chomp = new Chomp(scene, (name, shapes) => this.mesh(name, shapes, paint.near), root, room.costume)
     this.signs = this.notices()
-    this.open(room.challenges.find(c => !this.saved.best[this.key(c.id)]) ?? room.challenges[0]!)
+    if (!this.table) this.open(room.challenges.find(c => !this.saved.best[this.key(c.id)]) ?? room.challenges[0]!)
   }
   /** What copies of one kind have painted on them, on one sheet. */
   private skins() { return this.sheetOfSkins ??= skinSheet(this.scene) }
@@ -251,21 +285,31 @@ export class FindersKeepers {
     if (!this.inHeadset) return playSpace({ stance: 'walk', size: 2, eye: EYES })
     return playSpace({ ...this.settings, eye: this.tall })
   }
-  /** Fills the room for an assignment and puts its memo up. */
-  open(challenge = this.challenge, seed = freshSeed()) {
+  /** Fills the room for an assignment and puts its memo up; with a colleague, asks for that. */
+  open(challenge = this.challenge, seed?: number, room = this.room) {
+    if (this.table) { this.link.say({ type: 'job', job: { room: room.id, job: challenge.id }, seed: seed ?? null }); return }
     this.prepare(); this.letGoOfAll()
-    this.challenge = challenge; this.seed = seed
-    const before = this.pop?.space, pop = this.pop = populate(this.room, challenge, this.space(), seed), at = pop.space
-    this.loose = new Loose(pop); this.lines = new Lines(seed); this.run = new Run({ answers: pop.things.filter(t => t.wanted).map(t => String(t.id)), window: challenge.window, mistakes: challenge.mistakes })
-    this.lesson = 0; this.hayEaten = 0; this.hungry = 24; this.lastWhole = -1; this.report = null; this.hold = false; this.sound.hurry = false
-    this.fresh.clear(); this.slip.clear(); this.gone = []; this.waste.clear(); this.later = []; this.spots = pop.things.filter(t => t.wanted).map(t => t.id)
+    this.challenge = challenge; this.seed = seed ?? freshSeed()
+    this.lay(new Shift(populate(this.room, challenge, this.space(), this.seed)))
+  }
+  /** Sets out what a hunt is played with. */
+  private lay(shift: Shift) {
+    const before = this.pop?.space, { pop } = shift, at = pop.space
+    this.shift = shift; this.pop = pop; this.lines = new Lines(this.seed)
+    shift.onLift = thing => this.lifted(thing)
+    this.lesson = 0; this.hungry = 24; this.lastWhole = -1; this.report = null; this.hold = false; this.sound.hurry = false; this.seeing = false
+    this.slip.clear(); this.gone = []; this.later = []; this.refused.clear(); this.carried.clear(); this.mine.clear(); this.receipt = []; this.filing = { state: 'no', filed: null }; this.spots = pop.things.filter(t => t.wanted).map(t => t.id)
     if (!before || before.size !== at.size || before.eye !== at.eye || before.stance !== at.stance || before.crouch !== at.crouch) this.furnish(pop)
     this.stock(pop); this.chomp.filled(0); this.chomp.feel('idle'); this.show('memo'); this.quiet()
   }
   private show(page: BoardView['page']) { this.page = page; this.hot = null; this.stale = true }
   private start() {
-    if (!this.run || this.run.phase !== 'ready') return
-    this.run.start(); this.show('manifest'); this.sound.stamp()
+    if (this.run?.phase !== 'ready') return
+    if (this.table) this.link.say({ type: 'start' }); else { this.shift!.start(); this.catchUp() }
+  }
+  private began() {
+    if (!this.table) this.link.say({ type: 'alone' })
+    if (this.page === 'memo' || this.page === 'crew') this.show('manifest'); this.sound.stamp()
     if (this.challenge.lessons) this.teach(); else this.say(fill(this.lines.next(this.room.words.orders), { n: '', what: '' }))
   }
   private teach() {
@@ -288,37 +332,68 @@ export class FindersKeepers {
   private readonly captions = document.createElement('div')
   private caption(text: string) { this.captions.textContent = text && !this.inHeadset && this.inside ? CHOMP.name + ': ' + text : ''; this.captions.hidden = !this.captions.textContent }
 
-  private fed(thing: Thing) {
-    const { run, pop } = this, item = this.items.get(thing.item)!, side = sideOf(pop?.mouth.at[0] ?? 0)
-    if (!run || !pop) return
-    if (run.phase === 'ready') this.start()
-    if (run.outcome) { this.loose!.spit(thing, Math.random()); this.chomp.feel('spit'); return }
+  // ---- What happens, whoever did it
+
+  /** What the hunt has come to since it was last asked, when it is run here. */
+  private catchUp() { for (const h of this.shift?.drain() ?? []) this.happens(h) }
+  /** Does something with a hand here at once and, with a colleague, says so. False when it cannot be done. */
+  private act(id: number, done: boolean, message: { type: 'take'; how: 'reach' | 'point' } | { type: 'fling' } | { type: 'feed' } | { type: 'let'; at: Vec3; turn: Turn; push: Vec3; spin: Vec3; help: number } | { type: 'over'; at: Vec3; turn: Turn }) {
+    if (!done) return false
+    if (this.table) { this.mine.set(id, ++this.deeds); this.link.say({ ...message, round: this.round, n: this.deeds, id } as HuntSend) } else this.catchUp()
+    return true
+  }
+  private happens(h: Happening) {
+    const thing = 'id' in h ? this.pop!.things[h.id]! : null, item = thing && this.items.get(thing.item)!, who = 'who' in h ? h.who : null
+    if (thing) {
+      this.touch(thing)
+      // Something else has become of what a hand here still held: a colleague has it, or it has flown.
+      if (h.kind !== 'took' || who !== this.me) for (const hand of Object.values(this.hands)) if (hand.held?.thing === thing) hand.held = null
+      if (h.kind !== 'took') this.carried.delete(thing.id)
+    }
+    if (h.kind === 'start') this.began()
+    if (h.kind === 'hold') { this.hold = h.on; this.stale = true; if (h.on) for (const hand of Object.values(this.hands)) hand.held = null }
+    if (h.kind === 'took' && who !== this.me) { this.slip.delete(thing!.id); this.voice(thing!, 0.35); this.learned('grab') }
+    // Taken after all, when the hand that wanted it had been told otherwise.
+    if (h.kind === 'took' && who === this.me && this.shift!.mirror && !Object.values(this.hands).some(hand => hand.held?.thing === thing)) this.put(thing!)
+    if (h.kind === 'fed') this.fed(thing!, item!, h.verdict, h.who, h.sneeze)
+    if (h.kind === 'flew' && h.why === 'let' && Math.hypot(...h.flight.way) > 1.4) this.sound.whoosh()
+    if (h.kind === 'flew' && h.why === 'spat') this.spat(thing!, item!)
+    if (h.kind === 'poof') { this.scatter(v3(thing!.at), [0.95, 0.75, 0.3], 5, 0.8); this.sound.poof() }
+    if (h.kind === 'splash') { this.sound.splash(sideOf(h.at[0])); this.scatter(v3(h.at), [0.7, 0.95, 0.95], 14, 2.2); if (h.gone) this.stale = true; else this.say('It came back. Things that are wanted do that.') }
+    if (h.kind === 'returned' && !item!.cover && this.time > this.said.until) this.say(this.lines.next(CHOMP.returned))
+  }
+  private fed(thing: Thing, item: HuntItem, verdict: Fed, who: number | null, sneeze: boolean) {
+    const { run, pop } = this, side = sideOf(pop!.mouth.at[0]), own = who === null || who === this.me
+    if (verdict === 'full') { this.refused.set(thing.id, verdict); return }
     if (item.alive && thing.wanted) this.sound.stamp(); else this.sound.chomp(side)
-    this.buzz(0.7)
-    if (item.cover) {
-      this.swallow(thing); this.chomp.feel('chew'); this.hayEaten++
-      if (this.hayEaten % 5 === 0) this.sneeze(); else this.say(this.lines.next(this.room.words.cover))
+    if (own) this.buzz(0.7)
+    if (!item.cover && !this.challenge.lessons) this.receipt.push([Math.round(run!.seconds * 1000) / 1000, thing.id])
+    if (verdict === 'cover') {
+      this.swallow(thing); this.chomp.feel('chew')
+      if (sneeze) this.sneeze(); else this.say(this.lines.next(this.room.words.cover))
       this.hungry = 18
       return
     }
-    if (this.challenge.lessons && !thing.wanted) { this.refuse(thing, item); this.learned('wrong'); return }
-    const verdict = run.answer(String(thing.id))
-    if (verdict === 'right') {
-      this.swallow(thing); this.chomp.feel(item.alive ? 'proud' : 'chew'); this.sound.right(run.streak, side); if (item.pile) this.wait(0.3, () => this.squeak(thing, 0.9, true))
-      if (item.alive) { this.say('A real one! I did not chew. It is being walked to a pond. Hand in wing.', 5); this.scenery!.freed(item) }
-      this.chomp.filled(run.found.size / run.wanted); this.hungry = 18; this.stale = true
-      const left = run.wanted - run.found.size
-      if (run.outcome) { if (item.alive) { this.seeing = true; this.wait(3.4, () => this.finish()) } else this.finish(); return }
-      this.wait(0.55, () => this.say(left === 1 ? this.lines.next(CHOMP.last) : run.streak > 1 && run.streak % 2 === 0 ? this.lines.nth(this.room.words.streak ?? CHOMP.streak, run.streak - 2) : fill(this.lines.next(this.room.words.right), { n: numberWord(left) })))
-    } else { this.refuse(thing, item); this.stale = true; if (run.outcome) { this.seeing = true; this.wait(1.1, () => this.finish()) } }
+    if (verdict !== 'right') {
+      this.chomp.feel('chew'); this.refused.set(thing.id, verdict); this.stale = true
+      if (verdict === 'lesson') this.learned('wrong')
+      if (run!.outcome) { this.seeing = true; this.wait(1.1, () => this.finish()) }
+      return
+    }
+    this.swallow(thing); this.chomp.feel(item.alive ? 'proud' : 'chew'); this.sound.right(run!.streak, side); if (item.pile) this.wait(0.3, () => this.squeak(thing, 0.9, true))
+    if (item.alive) { this.say('A real one! I did not chew. It is being walked to a pond. Hand in wing.', 5); this.scenery!.freed(item) }
+    this.chomp.filled(run!.found.size / run!.wanted); this.hungry = 18; this.stale = true
+    const left = run!.wanted - run!.found.size
+    if (run!.outcome) { if (item.alive) { this.seeing = true; this.wait(3.4, () => this.finish()) } else this.finish(); return }
+    const lent = this.halves && this.table!.people.find(p => p.id === who)?.kit !== thing.order % 2
+    this.wait(0.55, () => this.say(left === 1 ? this.lines.next(CHOMP.last) : lent ? this.lines.next(CHOMP.lent) : run!.streak > 1 && run!.streak % 2 === 0 ? this.lines.nth(this.room.words.streak ?? CHOMP.streak, run!.streak - 2) : fill(this.lines.next(this.room.words.right), { n: numberWord(left) })))
   }
-  /** Tastes it, thinks about it, sends it back. */
-  private refuse(thing: Thing, item: HuntItem) {
-    this.chomp.feel('chew'); this.gone.push({ thing, age: -9 }); this.hide(thing)
-    this.wait(0.45, () => {
-      this.gone = this.gone.filter(g => g.thing !== thing); this.loose!.spit(thing, Math.random()); this.touch(thing); this.chomp.feel('spit'); this.sound.wrong(sideOf(this.pop!.mouth.at[0])); this.voice(thing, 0.8)
-      this.say(item.refusal ?? this.nearly(thing, item) ?? this.lines.next(CHOMP.wrong)); this.hungry = 20
-    })
+  /** Tasted, thought about, and sent back. */
+  private spat(thing: Thing, item: HuntItem) {
+    const why = this.refused.get(thing.id); this.refused.delete(thing.id)
+    this.chomp.feel('spit')
+    if (why === 'full') return
+    this.sound.wrong(sideOf(this.pop!.mouth.at[0])); this.voice(thing, 0.8); this.say(item.refusal ?? this.nearly(thing, item) ?? this.lines.next(CHOMP.wrong)); this.hungry = 20
   }
   /** What was wrong with something that is one of the pile: the one thing that kept it from being right, if it was only one. */
   private nearly(thing: Thing, item: HuntItem): string | undefined {
@@ -352,15 +427,8 @@ export class FindersKeepers {
   }
   private sneeze() {
     this.chomp.feel('sneeze'); this.sound.sneeze(sideOf(this.pop!.mouth.at[0])); this.say(this.lines.next(CHOMP.sneeze), 3)
-    this.wait(1.05, () => {
-      const { pop, loose } = this
-      if (!pop || !loose) return
-      this.buzz(1)
-      // Whatever hay lies loosest goes up in the air.
-      const tops = pop.things.filter(t => t.cover && t.cell >= 0 && !over(pop.things, t).length).sort((a, b) => a.id * 7919 % 97 - b.id * 7919 % 97).slice(0, 14)
-      for (const thing of tops) { const [x, , z] = thing.at; takeOut(pop, thing); loose.let(thing, thing.at, thing.turn, [-x * 1.4 - 1.2, 2.2 + (thing.id % 5) * 0.3, -z * 1.3 + (thing.id % 3 - 1)], [5, 3, -4], 0); this.touch(thing) }
-      this.scatter(this.chomp.mouth.subtract(this.origin), [0.95, 0.75, 0.3], 40, 3.4)
-    })
+    // What it blows up in the air is the hunt's own business.
+    this.wait(1.05, () => { this.buzz(1); this.scatter(this.chomp.mouth.subtract(this.origin), [0.95, 0.75, 0.3], 40, 3.4) })
   }
   /** It is over, but something is still being said or seen before the report comes up. */
   private seeing = false
@@ -369,10 +437,13 @@ export class FindersKeepers {
     const { run, pop } = this
     if (!run || !pop || this.report) return
     const outcome = run.outcome ?? 'left', { classification, window } = this.challenge, medal = medalFor({ classification, outcome, found: run.found.size, wrong: run.wrong, seconds: run.seconds, window })
-    const own = this.key(this.challenge.id), now = { medal, found: run.found.size, seconds: Math.round(run.seconds * 10) / 10, seed: this.seed }, was = this.saved.best[own] ?? null, record = outcome === 'complete' && better(now, was)
+    const own = this.key(this.challenge.id), now = { medal, found: run.found.size, seconds: Math.round(run.seconds * 10) / 10, seed: this.seed }, was = this.saved.best[own] ?? null, record = !this.other && outcome === 'complete' && better(now, was)
+    const ended = endedOf(run), worth = counts(ended)
+    if (worth && !this.table) this.filing.state = this.link.say({ type: 'file', receipt: { room: this.room.id, job: this.challenge.id, seed: this.seed, space: pop.space, device: this.inHeadset ? 'headset' : 'page', seconds: Math.round(run.seconds * 1000) / 1000, outcome: ended.outcome as 'complete' | 'expired', fed: this.receipt } }) ? 'sent' : 'no'
+    else if (worth && this.filing.state === 'no') this.filing.state = 'sent'
     if (record) { this.saved.best[own] = now; this.save() }
     const at = this.room.challenges.indexOf(this.challenge), next = outcome === 'complete' ? this.room.challenges[at + 1]?.id ?? null : null
-    this.report = { page: 'report', settings: this.settings, floor: '', leave: '', row: this.row(this.challenge), incident: briefing(pop).incident, outcome, medal, record: record && !!was, found: run.found.size, wanted: run.wanted, wrong: run.wrong, cleared: this.room.words.cleared, gone: run.cleared, seconds: run.seconds, longest: run.longest, remark: remark({ outcome, found: run.found.size, wanted: run.wanted, wrong: run.wrong, cleared: run.cleared, seconds: run.seconds, longest: run.longest }, medal, this.room.words), next }
+    this.report = { page: 'report', settings: this.settings, floor: '', leave: '', partner: null, points: window === null ? null : worth ? pointsFor(ended) : 0, filed: '', row: this.row(this.challenge), incident: briefing(pop).incident, outcome, medal, record: record && !!was, found: run.found.size, wanted: run.wanted, wrong: run.wrong, cleared: this.room.words.cleared, gone: run.cleared, seconds: run.seconds, longest: run.longest, remark: remark({ outcome, found: run.found.size, wanted: run.wanted, wrong: run.wrong, cleared: run.cleared, seconds: run.seconds, longest: run.longest }, medal, this.room.words), next }
     const result: RunResult = { version: HUNT_VERSION, room: this.room.id, challenge: this.challenge.id, seed: this.seed, space: { size: pop.space.size, stance: pop.space.stance, device: this.inHeadset ? 'headset' : 'page' }, outcome, found: run.found.size, wanted: run.wanted, wrong: run.wrong, cleared: run.cleared, longest: run.longest, seconds: run.seconds, window, medal }
     globalThis.dispatchEvent(new CustomEvent('holodeck:hunt-result', { detail: result }))
     this.sound.hurry = false; this.stale = true
@@ -386,43 +457,179 @@ export class FindersKeepers {
   /** What a button on the board does. */
   press(id: string) {
     this.sound.button(); this.stale = true
-    const [what, which] = id.split(':') as [string, string | undefined], again = () => { this.save(); this.open(this.challenge, this.seed); this.show('floor') }
+    const [what, which] = id.split(':') as [string, string | undefined], again = () => { this.save(); if (this.table) this.link.say({ type: 'floor', space: this.space(), device: this.device }); else this.open(this.challenge, this.seed); this.show('floor') }
+    const running = this.run?.phase === 'running'
     if (what === 'open') this.open(this.room.challenges.find(c => c.id === which)!)
-    else if (what === 'site') { const room = ROOMS.find(x => x.id === which); if (room && room !== this.room) { this.move(room); this.show('bureau') } }
+    else if (what === 'site') { const room = ROOMS.find(x => x.id === which); if (room && room !== this.room) { if (this.table) this.open(room.challenges[0]!, undefined, room); else { this.move(room); this.show('bureau') } } }
     else if (what === 'bureau') { this.letGoOfAll(); this.show('bureau') }
     else if (what === 'floor') this.show('floor')
-    else if (what === 'done') { this.saved.settings.fit = true; this.save(); this.open(this.challenge) }
+    else if (what === 'done') { this.saved.settings.fit = true; this.save(); if (this.table) this.show(running ? 'manifest' : 'memo'); else if (!this.seek) this.open(this.challenge); else this.show('crew') }
     else if (what === 'start') this.start()
     else if (what === 'again') this.open(this.challenge)
     else if (what === 'next') this.open(this.room.challenges.find(c => c.id === this.report?.next) ?? this.challenge)
-    else if (what === 'pause') { this.hold = !this.hold; if (this.hold) this.letGoOfAll() }
-    else if (what === 'quit') { this.run?.end('left'); this.finish() }
+    else if (what === 'pause') { if (this.table) this.link.say({ type: 'hold', on: !this.hold }); else { this.hold = !this.hold; if (this.hold) this.letGoOfAll() } }
+    else if (what === 'quit') { if (this.table) this.link.say({ type: 'quit' }); else { this.shift?.end('left'); this.catchUp() } }
     else if (what === 'sound' || what === 'music') { this.settings[what] = !this.settings[what]; this.save(); this.listen() }
     else if (what === 'leave') this.do_.leave()
     else if (what === 'stance') { this.settings.stance = which as Stance; this.tall = this.eyes.y; again() }
     else if (what === 'size') { this.settings.size = Number(which); again() }
     else if (what === 'crouch') { this.settings.crouch = which === 'on'; again() }
     else if (what === 'centre') { this.centre(false); again() }
+    // Back to whatever there is to do.
+    else if (what === 'job') this.show(this.report ? 'report' : running ? 'manifest' : 'memo')
+    else if (what === 'crew') { this.seek = null; this.link.refusal = null; this.link.again(); this.show('crew') }
+    else if (what === 'retry') this.link.again()
+    else if (what === 'together') this.link.say({ type: 'open', job: { room: this.room.id, job: this.challenge.id }, seed: this.seed, space: this.space(), device: this.device })
+    else if (what === 'join') this.join(which!)
+    else if (what === 'apart') this.link.say({ type: 'leave' })
+    else if (what === 'lists') this.link.say({ type: 'lists', lists: which === 'each' ? 'each' : 'one' })
+    else if (what === 'records') this.look(this.challenge.window === null ? this.room.challenges.find(c => c.window !== null)!.id : this.challenge.id, this.other ? 'pair' : this.device)
+    else if (what === 'board') this.look(this.records!.job.job, which as BoardKind)
+    else if (what === 'turn') { const all = ROOMS.flatMap(room => room.challenges.filter(c => c.window !== null).map(c => ({ room: room.id, job: c.id }))), at = all.findIndex(j => j.room === this.records!.job.room && j.job === this.records!.job.job), next = all[(at + 1) % all.length]!; this.look(next.job, this.records!.board, next.room) }
+    else if (what === 'listed') { this.link.say({ type: 'listed', on: which === 'on' }); this.look(this.records!.job.job, this.records!.board, this.records!.job.room) }
+    else if (what === 'seed') {
+      // The very room somebody else was in.
+      const { job, rows } = this.records!, row = rows?.[Number(which)], found = jobOf(job)
+      if (row && found && !running) { if (!this.table && found.room !== this.room) this.move(found.room); this.open(found.challenge, row.seed, found.room) }
+    }
   }
+  private get device() { return this.inHeadset ? 'headset' as const : 'page' as const }
+  /** Asks for a board, and shows it when it is there. */
+  private look(job: string, board: BoardKind, room: string = this.records && this.page === 'records' ? this.records.job.room : this.room.id) {
+    this.records = { job: { room, job }, board, rows: null, of: 0, listed: this.records?.listed ?? true }
+    this.link.say({ type: 'records', job: this.records.job, board }); this.show('records')
+  }
+
+  // ---- With somebody else
+
+  /** What comes in on the line. */
+  private dial() {
+    const { link } = this
+    link.onNews = () => { this.stale = true }
+    link.onUp = () => {
+      // Not before they stand on their floor: how large it is goes along.
+      if (this.seek && this.inside && !this.landing) { const table = this.seek; this.seek = null; link.say({ type: 'join', table, space: this.space(), device: this.device }) }
+      if (this.page === 'records' && this.records && !this.records.rows) link.say({ type: 'records', job: this.records.job, board: this.records.board })
+    }
+    link.onTable = table => this.seated(table)
+    link.onGone = () => {
+      this.partner?.be(null); this.round = this.crowd = 0; this.carried.clear()
+      // On their own again: a room of the same kind, that is run here.
+      if (this.built) { this.letGoOfAll(); this.shift = null; this.open(this.challenge, this.seed) }
+    }
+    link.onState = told => this.become(told)
+    link.onDid = told => this.hear(told)
+    link.onThem = ({ id, pose }) => {
+      if (id === this.me) return
+      this.partner.see(pose)
+      for (const [thing, at, turn] of pose.carries) this.carried.set(thing, { at: new Vector3(...at), turn: new Quaternion(...turn) })
+    }
+    link.onFiled = filed => { this.filing = { state: 'done', filed }; this.stale = true }
+    link.onRecords = ({ job, board, rows, of, listed }) => { const now = this.records; if (now && now.job.job === job.job && now.board === board) { this.records = { job, board, rows, of, listed }; this.stale = true } }
+  }
+  private crowd = 0
+  private seated(table: TableView) {
+    this.prepare()
+    const other = table.people.find(p => p.id !== table.you) ?? null
+    this.partner.be(other)
+    if (table.people.length > this.crowd && this.crowd) this.say(this.lines.next(CHOMP.joined)); else if (table.people.length < this.crowd) this.say(this.lines.next(CHOMP.left))
+    this.crowd = table.people.length
+    // On a page both would stand on the same spot: each takes a step to their own side, as far from the board as the other.
+    if (other && !this.inHeadset && Math.hypot(this.eyes.x, this.eyes.z) < 0.2) {
+      const [x, , z] = this.pop!.board.at, k = (table.people.find(p => p.id === table.you)!.kit ? 0.5 : -0.5) / Math.hypot(x, z)
+      this.do_.step(z * k, -x * k)
+    }
+  }
+  /** The room as the service has it: a new one, or this one after something was missed. */
+  private become({ round, state }: Told<'state'>) {
+    const { table } = this, job = table && jobOf(table)
+    if (!table || !job || round !== table.round) return
+    for (const h of Object.values(this.hands)) { h.held = null; h.near = null }
+    const fresh = round !== this.round
+    if (fresh) {
+      if (job.room !== this.room) this.move(job.room)
+      this.round = round; this.challenge = job.challenge; this.seed = table.seed
+    }
+    const shift = fresh ? new Shift(populate(job.room, job.challenge, table.space, table.seed), { mirror: true }) : this.shift!, waiting = fresh && this.page === 'crew' && table.people.length < 2
+    shift.become(state); this.mine.clear()
+    if (fresh) {
+      const floor = this.page === 'floor'
+      this.lay(shift)
+      if (floor || waiting) this.show(floor ? 'floor' : 'crew'); else if (state.phase === 'running') this.show('manifest')
+    } else { this.refused.clear(); this.gone = []; this.carried.clear(); for (const thing of shift.pop.things) this.touch(thing) }
+    this.hold = state.paused; this.stale = true
+    // It began while the line was down.
+    if (state.phase === 'running' && (this.page === 'memo' || this.page === 'crew')) this.show('manifest')
+    // Whatever the service has in a hand here is in none any more.
+    for (const [id, who] of state.held) if (who === table.you) this.put(shift.pop.things[id]!)
+  }
+  /** Lets go of something that is in no hand here, where it is. */
+  private put(thing: Thing) { const at: Vec3 = [...thing.at], { turn } = thing, none: Vec3 = [0, 0, 0]; this.act(thing.id, this.shift!.let(this.me, thing.id, at, turn, none, none, 0), { type: 'let', at, turn, push: none, spin: none, help: 0 }) }
+  private hear({ round, ack, tally, did }: Told<'did'>) {
+    const { shift } = this
+    if (!shift?.mirror || round !== this.round) return
+    // What a hand here has done since is newer than what is said about that thing, and its own throws are in the air already.
+    const news = did.filter(h => !('id' in h) || (ack >= (this.mine.get(h.id) ?? 0) && !(h.kind === 'flew' && h.why === 'let' && h.who === this.me)))
+    for (const h of news) shift.told(h)
+    shift.reckon(tally)
+    for (const h of news) this.happens(h)
+  }
+  /** Goes to a hunt somebody else has opened: at once, or as soon as there is a line. */
+  join(table: string) {
+    if (this.table || this.link.state !== 'on' || !this.inside || this.landing) { this.seek = table; this.link.again(); if (this.built) this.show('crew'); return }
+    this.link.say({ type: 'join', table, space: this.space(), device: this.device })
+  }
+  /** Tells the other where this one's head and hands are. */
+  private wave(dt: number) {
+    if (!this.other || (this.toldIn -= dt) > 0) return
+    this.toldIn = TOLD
+    const { ahead } = this, head = Quaternion.RotationYawPitchRoll(Math.atan2(ahead.x, ahead.z), -Math.asin(Math.max(-1, Math.min(1, ahead.y))), 0), held = Object.values(this.hands).flatMap(h => h.held ?? [])
+    const spot = (at: Vector3, q: Quaternion): Spot => [inRange(tuple(at)).map(n => Math.round(n * 1000) / 1000) as Vec3, [q.x, q.y, q.z, q.w].map(n => Math.round(n * 1e4) / 1e4) as Turn]
+    const mouse = this.hands.mouse.held, pose: Pose = { head: spot(this.eyes, head), left: this.inHeadset ? this.gloves.left : null, right: this.inHeadset ? this.gloves.right : mouse ? spot(v3(mouse.thing.at), head) : null, carries: held.map(({ thing }) => { const [at, turn] = spot(v3(thing.at), new Quaternion(...thing.turn)); return [thing.id, at, turn] }) }
+    this.link.say({ type: 'me', pose })
+  }
+  /** Each has half of the lines, when they want it so and there is more than one. */
+  private get halves() { return this.table?.lists === 'each' && this.table.people.length > 1 && (this.pop?.orders.length ?? 0) > 1 }
   private row(c: HuntRoom['challenges'][number]): Row { const best = this.saved.best[this.key(c.id)]; return { id: c.id, name: c.name, line: c.line, classification: c.classification, medal: best?.medal ?? null, best: best?.seconds ?? null, window: c.window } }
   private orders(): OrderView[] {
     const { pop, run } = this
     if (!pop) return []
     return pop.orders.map((o, i) => {
-      const item = this.items.get(o.item)!, tint = Math.max(0, item.tints?.findIndex(t => t.name === o.tint) ?? 0), found = pop.things.filter(t => t.order === i && run?.found.has(String(t.id))).length, asked = o.want?.traits
+      const item = this.items.get(o.item)!, tint = Math.max(0, item.tints?.findIndex(t => t.name === o.tint) ?? 0), mark = (t: Thing) => this.table?.people.find(p => p.id === this.shift!.found.get(t.id))?.kit ?? 0, got = pop.things.filter(t => t.order === i && run?.found.has(String(t.id))), asked = o.want?.traits
       // Whatever is not asked for is drawn as plain as can be, and said to be any.
       const open = item.traits && o.want ? [...(o.tint ? [] : ['color']), ...(asked?.coat ? [] : ['pattern']), ...(asked?.face ? [] : ['mood'])] : []
-      return { item, tint: o.tint || !o.want ? tint : -1, traits: item.traits?.map(t => Math.max(0, t.options.findIndex(x => x.id === asked?.[t.id]))) ?? [], name: o.want ? o.name : lower(o.name).replace(/^./, c => c.toUpperCase()), note: open.length ? 'Any ' + open.join(', any ') : '', count: o.count, found }
-    })
+      return { item, tint: o.tint || !o.want ? tint : -1, traits: item.traits?.map(t => Math.max(0, t.options.findIndex(x => x.id === asked?.[t.id]))) ?? [], name: o.want ? o.name : lower(o.name).replace(/^./, c => c.toUpperCase()), note: open.length ? 'Any ' + open.join(', any ') : '', count: o.count, found: got.length, by: got.map(mark) }
+    }).filter((_, i) => !this.halves || i % 2 === this.table!.people.find(p => p.id === this.me)!.kit)
   }
   private view(): BoardView {
     const { settings, pop, run } = this, space = pop!.space
-    const base = { cleared: this.room.words.cleared, settings, floor: !this.inHeadset ? '' : space.stance === 'walk' ? space.size + ' x ' + space.size + ' m, walking' : space.stance === 'sit' ? 'sitting' : 'standing still', leave: this.leaveLabel }
+    const base = { cleared: this.room.words.cleared, partner: this.other ? this.other.name + (this.other.here ? '' : ' (away)') : null, settings, floor: !this.inHeadset ? '' : space.stance === 'walk' ? space.size + ' x ' + space.size + ' m, walking' : space.stance === 'sit' ? 'sitting' : 'standing still', leave: this.leaveLabel }
     if (this.page === 'bureau') return { ...base, page: 'bureau', name: this.room.name, sites: ROOMS.map(({ id, name }) => ({ id, name, on: id === this.room.id })), rows: this.room.challenges.map(c => this.row(c)) }
     if (this.page === 'floor') { const ground = this.player?.ground(), most = ground ? sizeWithin(squareIn(ground)?.size ?? 0) ?? 0 : SIZES[2]; return { ...base, page: 'floor', sizes: SIZES.map(size => ({ size, fits: !this.inHeadset || size <= most })), headset: this.inHeadset } }
-    if (this.page === 'report' && this.report) return { ...this.report, ...base }
+    if (this.page === 'report' && this.report) return { ...this.report, ...base, filed: this.filedSays() }
+    if (this.page === 'crew') return { ...base, page: 'crew', name: this.challenge.name, hitch: this.hitch(), people: this.table?.people.map(p => ({ name: p.name, kit: p.kit, you: p.id === this.me, here: p.here })) ?? null, lists: this.table?.lists ?? 'one', splits: pop!.orders.length > 1, tables: this.link.tables.map(t => ({ id: t.id, host: t.host, job: jobOf(t)!.challenge.name, full: t.full })) }
+    if (this.page === 'records' && this.records) { const { job, board, rows, of, listed } = this.records, found = jobOf(job)!; return { ...base, page: 'records', name: found.room.name + '. ' + found.challenge.name, board, rows, of, listed, hitch: rows ? null : this.hitch(true)?.text ?? null, plays: this.run?.phase !== 'running' } }
     if (this.page === 'manifest') return { ...base, page: 'manifest', row: this.row(this.challenge), orders: this.orders(), wrong: run!.wrong, chances: run!.chances, gone: run!.cleared, paused: this.hold }
     return { ...base, page: 'memo', row: this.row(this.challenge), ...briefing(pop!), orders: this.orders(), mistakes: this.challenge.mistakes }
+  }
+
+  /** Why there is nobody to hunt with, in words. */
+  private hitch(records = false): { text: string; again: boolean } | null {
+    const { state, refusal } = this.link, what = records ? 'The records are kept in your Holodeck room. ' : 'For two you both need to be in the same Holodeck room. '
+    if (state === 'out') return { text: what + 'Sign in and join it on the page. This job will wait.', again: false }
+    if (state === 'refused') return { text: 'The room does not know you just now. Join it again on the page.', again: true }
+    if (state === 'old') return { text: 'Holodeck has been updated since this page was opened. Load it again.', again: false }
+    if (state !== 'on') return { text: this.seek ? 'On the way to your colleague.' : 'Calling the room. It is on hold. We know the tune.', again: false }
+    if (records) return null
+    return refusal === 'gone' ? { text: 'That hunt is over. They left a note. It says "Thursday".', again: false } : refusal === 'full' ? { text: 'There are two of them already. Any more and it is a meeting.', again: false } : refusal === 'busy' ? { text: 'Too many hunts are going on. Try again when somebody has finished.', again: false } : null
+  }
+  private filedSays(): string {
+    const { state, filed } = this.filing, report = this.report!
+    if (report.points === null) return ''
+    if (report.outcome === 'left' || report.outcome === 'struck-out' || !report.found) return 'Only finished hunts, and time running out on you, go on file.'
+    if (state === 'sent') return 'Being filed.'
+    if (state === 'no') return this.link.state === 'on' ? 'Not on file: it began before the room was joined.' : 'Not on file: join your Holodeck room to be on the records.'
+    return filed ? (filed.best ? '' : 'Not your best. ') + nth(filed.rank) + ' of ' + filed.of + ' on the ' + BOARD_NAMES[filed.board] + ' board' + (filed.best ? ', and your best yet.' : '.') : 'Not on file.'
   }
 
   // ---- Coming, going and standing in the right place
@@ -444,7 +651,9 @@ export class FindersKeepers {
   }
   private arrive() {
     if (this.inHeadset) this.centre(true)
+    if (this.table) { this.link.say({ type: 'floor', space: this.space(), device: this.device }); if (this.inHeadset && !this.player?.ground() && !this.saved.settings.fit) this.show('floor'); return }
     this.open(this.challenge)
+    if (this.seek) { this.quick = false; if (this.inHeadset && !this.player?.ground() && !this.saved.settings.fit) this.show('floor'); else this.show('crew'); if (this.link.state === 'on') this.link.onUp(); return }
     // Without a boundary to go by, somebody has to say where the middle is, once.
     if (this.inHeadset && !this.player?.ground() && !this.saved.settings.fit) this.show('floor')
     else if (this.quick) this.start()
@@ -470,7 +679,7 @@ export class FindersKeepers {
     player.move(-look, [x, 0, z], [o[0] - x, 0, o[2] - z])
   }
   /** The headset's own floor has moved under it. */
-  recentred() { if (this.inside && this.inHeadset) { this.letGoOfAll(); this.centre(true); if (this.run?.phase === 'running') this.hold = true; this.stale = true } }
+  recentred() { if (this.inside && this.inHeadset) { this.letGoOfAll(); this.centre(true); if (this.run?.phase === 'running' && !this.table) this.hold = true; this.stale = true } }
   /** Keeps eyes on a page inside the square. */
   keepIn(position: Vector3) {
     const most = clearHalf(playSpace({ size: 2 })) + 0.12
@@ -481,15 +690,23 @@ export class FindersKeepers {
 
   private buzz(strength: number) { if (this.inHeadset) for (const side of ['left', 'right'] as const) this.do_.haptic(side, strength) }
   private touch(thing: Thing) { this.moved.add(thing) }
-  private hide(thing: Thing) { this.touch(thing) }
   private letGoOfAll() { for (const h of Object.values(this.hands)) { if (h.held) this.release(h, Vector3.Zero(), 0); h.near = null } }
-  private free(thing: Thing) { return !this.fresh.has(thing.id) && !this.gone.some(g => g.thing === thing) && !Object.values(this.hands).some(h => h.held?.thing === thing) }
+  /** `reach`: with a hand, which can also take it from a colleague. */
+  private free(thing: Thing, reach = false) { const holder = this.shift!.held.get(thing.id); return this.shift!.free(thing, reach && holder !== this.me ? holder : undefined) }
+  /** Something is about to leave its column: what lies on it comes down, and what lay under it is drawn as well as anything. */
+  private lifted(thing: Thing) {
+    const heap = this.pop!.heaps.get(thing.zone)
+    if (heap && thing.cell >= 0) for (const other of this.pop!.things) if (other !== thing && other.cell === thing.cell && other.zone === thing.zone) {
+      this.touch(other)
+      if (other.layer > thing.layer) { const a = other.at, b = heap.spot(other.cell, other.layer - 1); this.slip.set(other.id, new Vector3(a[0] - b[0], a[1] - b[1], a[2] - b[2])) }
+    }
+  }
   /** The thing nearest a palm, by its whole length and not its middle. Cover gives way to what it covers. */
   private nearest(at: Vector3, most: number): Thing | null {
     let best: Thing | null = null, least = most
     for (const thing of this.pop?.things ?? []) {
       const [x, y, z] = thing.at
-      if (Math.abs(x - at.x) + Math.abs(y - at.y) + Math.abs(z - at.z) > 1.1 || !this.free(thing) || this.loose!.flying.some(f => f.thing === thing && f.goes === 'in')) continue
+      if (Math.abs(x - at.x) + Math.abs(y - at.y) + Math.abs(z - at.z) > 1.1 || !this.free(thing, true)) continue
       const item = this.items.get(thing.item)!, [a, b] = ends(item, thing), d = alongTo(at, a, b) - roundOf(item, thing) + (item.cover ? 0.035 : 0)
       if (d < least) { least = d; best = thing }
     }
@@ -521,41 +738,34 @@ export class FindersKeepers {
     for (const [up, r] of [[0.05, 0.42], [0.6, 0.3], [-0.5, 0.36]] as const) { const to = new Vector3(x, y + up, z).subtractInPlace(origin), along = Vector3.Dot(to, ahead); if (along > 0 && to.subtract(ahead.scale(along)).length() < r) return true }
     return false
   }
+  /** With a colleague, or on the clock: no time to be asked to anything else. */
+  get takesPart() { return this.inside && (!!this.table || this.inPlay) }
   /** The clock runs, or is only held. */
   get inPlay() { return this.run?.phase === 'running' }
   private get playing() { return !!this.run && this.run.phase !== 'over' && !this.hold && (this.page === 'memo' || this.page === 'manifest') }
 
+  /** Whether somebody here gets at things with a ray. */
+  private get rays() { return this.inHeadset && !walks(this.space(), this.pop!.space) }
   private take(h: Hand, thing: Thing, by: Held['by'], at: Vector3, turn: Quaternion, coming = 0) {
-    const { pop, loose } = this, item = this.items.get(thing.item)!
-    if (!pop || !loose) return
-    if (this.run?.phase === 'ready') this.start()
-    const flying = loose.flying.findIndex(f => f.thing === thing)
-    if (flying >= 0) { thing.at = [...loose.flying[flying]!.at]; thing.turn = loose.flying[flying]!.turn; loose.flying.splice(flying, 1) }
-    const cell = thing.cell, first = thing.cell >= 0, zone = thing.zone
-    for (const moved of takeOut(pop, thing)) { this.slip.set(moved.id, this.fall(moved)); this.touch(moved) }
-    // What lay under it is on top now, and drawn as well as anything.
-    if (item.pile || item.alive) for (const other of pop.things) if (first && other.cell === cell && other.zone === zone) this.touch(other)
-    this.waste.delete(thing.id); this.slip.delete(thing.id)
+    const { shift } = this, item = this.items.get(thing.item)!, how = coming ? 'point' as const : 'reach' as const
+    if (!shift || !this.act(thing.id, shift.take(this.me, thing.id, how), { type: 'take', how })) return
+    this.slip.delete(thing.id); this.carried.delete(thing.id)
     const inverse = turn.invert(), own = new Quaternion(...thing.turn), off = v3(thing.at).subtract(at).applyRotationQuaternion(inverse)
     // What is fetched ends up in the palm, across it; what is grabbed stays as it was grabbed.
     h.held = { thing, by, off: coming ? new Vector3(0, 0, 0.05) : off, turn: inverse.multiply(own), since: 0, first: turn.clone(), read: false, coming }
     if (coming) this.slip.set(thing.id, v3(thing.at).subtract(at))
     h.near = null; h.trail = []; this.touch(thing)
-    if (item.cover) { if (first) this.run!.clear(); if (cell >= 0 && by !== 'mouse') this.armful(at, thing) } else { this.run!.stirred(); this.learned('grab') }
+    if (!item.cover) this.learned('grab')
     this.voice(thing, 0.6); this.sound.grab()
   }
-  /** A hand never takes just one handful of hay. */
-  private armful(at: Vector3, but: Thing) {
-    const { pop, loose } = this, more = pop!.things.filter(t => t.cover && t !== but && t.cell >= 0 && this.free(t) && !over(pop!.things, t).length && Math.hypot(t.at[0] - at.x, t.at[1] - at.y, t.at[2] - at.z) < 0.2).slice(0, 1)
-    for (const thing of more) { takeOut(pop!, thing); this.run!.clear(); loose!.let(thing, thing.at, thing.turn, [-thing.at[0] * 0.9, 1.5, -thing.at[2] * 0.9], [4, 2, -3], 0); this.touch(thing) }
-  }
-  private fall(thing: Thing) { const heap = this.pop!.heaps.get(thing.zone)!, a = heap.spot(thing.cell, thing.layer + 1), b = thing.at; return new Vector3(a[0] - b[0], a[1] - b[1], a[2] - b[2]) }
   private release(h: Hand, push: Vector3, help: number, spin = Vector3.Zero()) {
-    const held = h.held
-    if (!held || !this.loose) { h.held = null; return }
-    h.held = null; this.slip.delete(held.thing.id)
-    this.loose.let(held.thing, held.thing.at, held.thing.turn, tuple(push), tuple(spin), help); this.touch(held.thing)
-    if (push.length() > 1.4) this.sound.whoosh()
+    const { held } = h, { shift } = this
+    h.held = null
+    if (!held || !shift) return
+    const { thing } = held, at: Vec3 = [...thing.at], way = inRange(tuple(push), 30), turns = inRange(tuple(spin), 30)
+    this.slip.delete(thing.id); this.touch(thing)
+    this.act(thing.id, shift.let(this.me, thing.id, at, thing.turn, way, turns, help), { type: 'let', at, turn: thing.turn, push: way, spin: turns, help })
+    if (this.table && push.length() > 1.4) this.sound.whoosh()
   }
   /** How a hand was moving as it let go: the fastest it went for a twentieth of a second just before, since fingers open a little after the throw. */
   private swing(h: Hand): { push: Vector3; spin: Vector3 } {
@@ -576,10 +786,10 @@ export class FindersKeepers {
     const held = h.held!, { thing } = held
     held.since += dt; held.coming = Math.max(0, held.coming - dt)
     const p = at.add(held.off.applyRotationQuaternion(turn)), q = turn.multiply(held.turn)
-    thing.at = tuple(p); thing.turn = [q.x, q.y, q.z, q.w]; this.touch(thing)
+    thing.at = inRange(tuple(p)); thing.turn = [q.x, q.y, q.z, q.w]; this.touch(thing)
     const mouth = this.pop!.mouth.at, item = this.items.get(thing.item)!, [a, b] = ends(item, thing)
     // Close enough to its teeth is given, whether or not a hand has let go.
-    if (held.since > 0.15 && alongTo(v3(mouth), a, b) < 0.13 + roundOf(item, thing) * 0.5) { h.held = null; this.slip.delete(thing.id); this.fed(thing); return true }
+    if (held.since > 0.15 && alongTo(v3(mouth), a, b) < 0.13 + roundOf(item, thing) * 0.5) { h.held = null; this.slip.delete(thing.id); this.touch(thing); this.act(thing.id, this.shift!.feed(this.me, thing.id), { type: 'feed' }); return true }
     return false
   }
   private readCard(held: Held | null) {
@@ -597,6 +807,8 @@ export class FindersKeepers {
     let hot: string | null = null, read: Held | null = null
     for (const side of ['left', 'right'] as const) {
       const h = this.hands[side], now = hands.find(x => x.side === side)
+      // A controller that lies somewhere else is not a hand to show.
+      this.gloves[side] = now && Vector3.Distance(now.at.subtract(this.origin), this.eyes) < 2 ? [tuple(now.at.subtract(this.origin)).map(n => Math.round(n * 1000) / 1000) as Vec3, [now.turn.x, now.turn.y, now.turn.z, now.turn.w].map(n => Math.round(n * 1e4) / 1e4) as Turn] : null
       if (!now) { if (h.held) this.release(h, Vector3.Zero(), 0); h.near = null; h.grip = h.trigger = false; continue }
       const at = now.at.subtract(this.origin), origin = now.origin.subtract(this.origin), tip = now.tip.subtract(this.origin), grip = now.grip && !now.busy, trigger = now.trigger && !now.busy
       const squeezed = grip && !h.grip, pulled = trigger && !h.trigger
@@ -605,7 +817,7 @@ export class FindersKeepers {
       if (h.held) {
         const open = h.held.by === 'grip' ? !grip : !trigger
         if (this.carry(h, at, now.turn, dt)) { h.sorry = 2.5; this.do_.haptic(side, 0.8); continue }
-        if (open) { const { push, spin } = this.swing(h); this.release(h, push, FLIGHT.helped * (fetches(this.pop.space) ? 1.2 : 1), spin); h.trail = []; continue }
+        if (open) { const { push, spin } = this.swing(h); this.release(h, push, FLIGHT.helped * (this.rays ? 1.2 : 1), spin); h.trail = []; continue }
         if (h.held.by === 'grip' && pulled && this.items.get(h.held.thing.item)!.sound === 'squeak') { this.squeak(h.held.thing, 1); this.do_.haptic(side, 0.7) }
         // Turned over, or held up to be read.
         const held = h.held, angle = 2 * Math.acos(Math.min(1, Math.abs(Quaternion.Dot(now.turn, held.first)))), close = Vector3.Distance(v3(held.thing.at), this.eyes)
@@ -620,7 +832,7 @@ export class FindersKeepers {
       if (id && pulled) { this.do_.haptic(side, 0.4); this.press(id); continue }
       if (!this.playing || now.busy) { h.near = null; continue }
       const was = h.near
-      h.near = this.nearest(at, REACH) ?? (fetches(this.pop.space) && !id ? this.aimed(origin, now.ahead) : null)
+      h.near = this.nearest(at, REACH) ?? (this.rays && !id ? this.aimed(origin, now.ahead) : null)
       if (h.near && h.near !== was) this.do_.haptic(side, 0.12)
       const mouth = v3(this.pop.mouth.at), inMouth = Vector3.Distance(at, mouth) < 0.17
       h.sorry = Math.max(0, h.sorry - dt)
@@ -630,7 +842,7 @@ export class FindersKeepers {
     }
     this.readCard(read); this.warm(hot)
     // A turn of the stick, for somebody who stays put.
-    if (this.pop.space.stance !== 'walk' && this.player) {
+    if (this.settings.stance !== 'walk' && this.player) {
       if (Math.abs(stick) > 0.7 && !this.snapped) { this.snapped = true; const a = Math.sign(stick) * Math.PI / 6; this.player.move(a, tuple(this.eyes.add(this.origin)), [0, 0, 0]) }
       if (Math.abs(stick) < 0.35) this.snapped = false
     }
@@ -638,6 +850,8 @@ export class FindersKeepers {
   private warm(hot: string | null) { if (hot !== this.hot) { this.hot = hot; this.stale = true } }
 
   private turning = false
+  /** Which way a mouse points at the board or a thing. */
+  private past: Vector3 | null = null
   /** A page's mouse, once a frame: `ray` where it points, `turn` while a thing is looked at more closely. */
   pointer(ray: Ray | null, turning: boolean, dt: number) {
     if (!this.inside || !this.pop || this.inHeadset) return
@@ -645,6 +859,7 @@ export class FindersKeepers {
     const land = ray ? this.boardAt(origin, ahead) : null, hot = land ? under(this.buttons, land.x, land.y) : null
     this.warm(hot)
     h.near = ray && !land && this.playing && !h.held ? this.aimed(origin, ahead, 0.012) : null
+    this.past = land || h.near ? ahead : null
     let read: Held | null = null
     if (h.held) {
       const right = Vector3.Cross(Vector3.UpReadOnly as Vector3, this.ahead).normalize(), held = h.held, item = this.items.get(held.thing.item)!, long = item.long * held.thing.scale
@@ -678,20 +893,12 @@ export class FindersKeepers {
     else if (this.atChomp(origin, ahead)) { this.say(this.lines.next(h.sorry > 0 ? CHOMP.empty : CHOMP.hand)); this.chomp.feel('shut') }
   }
   private overboard(h: Hand) {
-    const { thing } = h.held!; h.held = null; this.slip.delete(thing.id)
-    this.loose!.overboard(thing, thing.at, thing.turn, (thing.id * 0.618) % 1); this.touch(thing); this.sound.whoosh()
+    const { thing } = h.held!, at: Vec3 = [...thing.at]; h.held = null; this.slip.delete(thing.id); this.touch(thing)
+    if (this.act(thing.id, this.shift!.overboard(this.me, thing.id, at, thing.turn), { type: 'over', at, turn: thing.turn })) this.sound.whoosh()
   }
   private grabbed(h: Hand, thing: Thing) {
     // With a mouse, hay is only ever in the way: it is flung aside at once.
-    if (this.items.get(thing.item)!.cover) {
-      if (this.run?.phase === 'ready') this.start()
-      const [x, , z] = thing.at, side = thing.id % 2 ? 1 : -1, flying = this.loose!.flying.findIndex(f => f.thing === thing)
-      if (flying >= 0) return
-      for (const moved of takeOut(this.pop!, thing)) { this.slip.set(moved.id, this.fall(moved)); this.touch(moved) }
-      this.run!.clear(); this.loose!.let(thing, thing.at, thing.turn, [-x * 0.8 + side * 1.3, 2.3, -z * 0.9], [5, 2, side * 5], 0); this.touch(thing); this.sound.thing('rustle')
-      this.armful(v3(thing.at), thing)
-      return
-    }
+    if (this.items.get(thing.item)!.cover) { if (this.act(thing.id, this.shift!.fling(thing.id), { type: 'fling' })) this.sound.thing('rustle'); return }
     this.take(h, thing, 'mouse', this.eyes.clone(), Quaternion.Identity(), 0.16)
   }
 
@@ -700,7 +907,7 @@ export class FindersKeepers {
   /** `eyes` and `ahead` are the player's, in the world. */
   update(inside: boolean, eyes: Vector3 | undefined, ahead: Vector3 | undefined, dt: number, awake = true) {
     if (inside !== this.inside) {
-      this.inside = inside
+      this.inside = inside; this.link.want(inside)
       if (inside) this.prepare(); else if (this.built) this.letGoOfAll()
       this.root.setEnabled(inside); if (!inside && this.built) this.quiet(); this.canvas.dataset.hunt = inside ? 'in' : 'out'; if (!inside) this.canvas.style.cursor = ''
       // On a page the job is all round: a wider look than the rest of the Holodeck's.
@@ -712,38 +919,36 @@ export class FindersKeepers {
     }
     if (this.landing > 0) { this.tall = 0; if (--this.landing === 0) { this.tall = this.eyes.y; this.arrive() } }
     else if (inside && eyes) this.tall = Math.max(eyes.y - this.origin.y, this.tall - Math.min(0.1, dt) * 0.004)
-    const { run, pop, loose } = this
+    const { run, pop, shift } = this
     this.sound.update(inside && awake, run?.phase === 'running' && !this.hold)
-    if (!inside || !run || !pop || !loose) return
+    if (!inside || !run || !pop || !shift) return
     if (eyes) eyes.subtractToRef(this.origin, this.eyes)
     if (ahead) this.ahead.copyFrom(ahead)
-    run.paused = this.hold || !awake || this.page !== 'manifest'
+    // Alone, the clock waits for whoever looks something up. Two of them have to agree on a break.
+    if (!shift.mirror) run.paused = this.hold || !awake || this.page !== 'manifest'
     if (!awake) return
     dt = Math.min(0.1, dt); this.time += dt; this.paint.tick(this.time)
-    run.tick(dt)
+    for (const bump of shift.advance(dt)) this.bumped(bump)
+    if (!shift.mirror) this.catchUp()
     if (run.phase === 'over' && !this.report && !this.seeing) this.finish()
-    for (const event of loose.step(dt)) this.happened(event)
-    for (const flying of loose.flying) { flying.thing.at = [...flying.at]; flying.thing.turn = flying.turn; this.touch(flying.thing) }
+    for (const flying of shift.loose.flying) { flying.thing.at = [...flying.at]; flying.thing.turn = flying.turn; this.touch(flying.thing) }
     const due = this.later.filter(l => l.at <= this.time); if (due.length) { this.later = this.later.filter(l => l.at > this.time); for (const l of due) l.do() }
     for (const [id, off] of this.slip) { off.scaleInPlace(Math.exp(-14 * dt)); if (off.lengthSquared() < 1e-6) this.slip.delete(id); this.touch(pop.things[id]!) }
-    for (const [id, left] of this.waste) { if (left - dt > 0) this.waste.set(id, left - dt); else { this.waste.delete(id); const thing = pop.things[id]!; this.fresh.add(id); this.touch(thing); this.scatter(v3(thing.at), [0.95, 0.75, 0.3], 5, 0.8); this.sound.poof() } }
-    for (const g of this.gone) if (g.age >= 0) { g.age += dt; this.touch(g.thing) }
+    for (const [id, to] of this.carried) {
+      const thing = pop.things[id]!, k = 1 - Math.exp(-18 * dt), q = new Quaternion(...thing.turn)
+      if (shift.held.get(id) !== this.other?.id) continue
+      thing.at = tuple(Vector3.Lerp(v3(thing.at), to.at, k)); Quaternion.SlerpToRef(q, to.turn, k, q); thing.turn = [q.x, q.y, q.z, q.w]; this.touch(thing)
+    }
+    this.partner.update(dt, this.eyes, this.past); this.wave(dt)
+    for (const g of this.gone) { g.age += dt; this.touch(g.thing) }
     for (const [id, age] of this.squish) { if (age > 0.3) this.squish.delete(id); else this.squish.set(id, age + dt); this.touch(pop.things[id]!) }
     this.living(dt)
-    this.gone = this.gone.filter(g => { if (g.age > 0.3) { this.fresh.add(g.thing.id); return false } return true })
+    this.gone = this.gone.filter(g => g.age <= 0.3)
     this.draw(); this.fly(dt); this.life(dt); this.talk(dt); this.tock(); this.write()
   }
-  private happened(event: ReturnType<Loose['step']>[number]) {
+  private bumped(event: Bump) {
     const item = this.items.get(event.thing.item)!
-    this.touch(event.thing)
-    if (event.kind === 'fed') this.fed(event.thing)
-    if (event.kind === 'hit') { if (item.pile) this.voice(event.thing, 0.25 + event.hard * 0.5); else this.sound.thing((event.what === 'slope' && !this.room.items.some(i => i.pile)) || item.cover ? 'rustle' : item.sound, 0.3 + event.hard * 0.7, sideOf(event.at[0])) }
-    if (event.kind === 'splash') {
-      this.sound.splash(sideOf(event.at[0])); this.scatter(v3(event.at), [0.7, 0.95, 0.95], 14, 2.2)
-      if (event.gone) { this.fresh.add(event.thing.id); this.run!.clear(); this.stale = true } else this.say('It came back. Things that are wanted do that.')
-    }
-    if (event.kind === 'settled' && item.cover) this.waste.set(event.thing.id, 1.6)
-    if (event.kind === 'returned' && !item.cover && this.time > this.said.until) this.say(this.lines.next(CHOMP.returned))
+    if (item.pile) this.voice(event.thing, 0.25 + event.hard * 0.5); else this.sound.thing((event.what === 'slope' && !this.room.items.some(i => i.pile)) || item.cover ? 'rustle' : item.sound, 0.3 + event.hard * 0.7, sideOf(event.at[0]))
   }
   /** Writes down where every copy of whatever moved is now. */
   private readonly m = new Matrix(); private readonly q = new Quaternion(); private readonly s = new Vector3(); private readonly p = new Vector3()
@@ -757,9 +962,9 @@ export class FindersKeepers {
     for (const kind of this.kinds.values()) { kind.fine.flush(); kind.under?.flush(); for (const batch of kind.worn.values()) batch.flush() }
   }
   private place(thing: Thing) {
-    const kind = this.kinds.get(thing.item)!, { item, fine, under, worn, tints } = kind, g = this.gone.find(x => x.thing === thing), k = g ? g.age < 0 ? 0 : Math.max(0, 1 - g.age / 0.26) : 1
+    const kind = this.kinds.get(thing.item)!, { item, fine, under, worn, tints } = kind, g = this.gone.find(x => x.thing === thing), k = g ? Math.max(0, 1 - g.age / 0.26) : 1
     const on = (item.traits ?? []).flatMap((_, i) => worn.get(i + '/' + thing.traits[i]) ?? [])
-    if (k === 0 || this.fresh.has(thing.id)) { fine.drop(thing.id); under?.drop(thing.id); for (const batch of on) batch.drop(thing.id); return }
+    if (k === 0 || (!g && (this.shift!.out.has(thing.id) || this.shift!.chewing.has(thing.id)))) { fine.drop(thing.id); under?.drop(thing.id); for (const batch of on) batch.drop(thing.id); return }
     const off = this.slip.get(thing.id), pressed = this.squish.get(thing.id), flat = pressed === undefined ? 0 : Math.sin(Math.min(1, pressed / 0.3) * Math.PI) * 0.3
     this.p.set(...thing.at); if (off) this.p.addInPlace(off)
     if (g) Vector3.LerpToRef(this.p, v3(this.pop!.mouth.at), 1 - k, this.p)
@@ -775,7 +980,7 @@ export class FindersKeepers {
     const { pop, run } = this
     for (const thing of pop!.things) {
       const item = this.items.get(thing.item)!
-      if (!item.alive || this.fresh.has(thing.id)) continue
+      if (!item.alive || this.shift!.out.has(thing.id)) continue
       const to = v3(thing.at).subtractInPlace(this.eyes), far = to.length() || 1, watched = Vector3.Dot(to, this.ahead) / far > 0.94
       this.shy += ((watched ? 1 : 0) - this.shy) * (1 - Math.exp(-6 * dt)); this.touch(thing)
       if (run!.live && (this.quack -= dt) < 0) { this.quack = 6.5 + Math.random() * 4; const right = this.ahead.z * to.x - this.ahead.x * to.z; this.squish.set(thing.id, 0); this.sound.thing('quack', 0.55 / Math.max(0.7, far), Math.max(-0.8, Math.min(0.8, right / far))) }
@@ -829,7 +1034,7 @@ export class FindersKeepers {
     if (this.page === 'manifest' && this.time - this.wrote > 3 && this.shownCleared !== this.run!.cleared) this.stale = true
     if (this.stale) { this.stale = false; this.wrote = this.time; this.shownCleared = this.run!.cleared; this.buttons = paintBoard(this.ctx(this.boardPaint), this.view(), this.hot); this.boardPaint.update() }
     const d = this.canvas.dataset, run = this.run!
-    d.huntPage = this.page; d.huntPhase = run.phase; d.huntFound = run.found.size + '/' + run.wanted; d.huntWrong = String(run.wrong); d.huntJob = this.challenge.id; d.huntRoom = this.room.id; d.huntSpace = this.pop!.space.stance + ' ' + this.pop!.space.size
+    d.huntPage = this.page; d.huntPhase = run.phase; d.huntFound = run.found.size + '/' + run.wanted; d.huntWrong = String(run.wrong); d.huntJob = this.challenge.id; d.huntRoom = this.room.id; d.huntSpace = this.pop!.space.stance + ' ' + this.pop!.space.size; d.huntWith = this.other ? this.other.name + (this.other.here ? '' : ' (away)') : ''; d.huntLine = this.link.state
   }
   private shownCleared = -1
 
@@ -837,11 +1042,11 @@ export class FindersKeepers {
   peek() {
     const at = (p: Vec3) => tuple(v3(p).addInPlace(this.origin)), high = BOARD.wide * BOARD.height / BOARD.width
     return {
-      held: Object.entries(this.hands).flatMap(([side, h]) => h.held ? [{ side, item: h.held.thing.item, at: at(h.held.thing.at) }] : []), flying: this.loose?.flying.map(f => ({ item: f.item.id, at: at(f.at), goes: f.goes })) ?? [], drawn: { meshes: this.scene.getActiveMeshes().length, triangles: Math.round(this.scene.getActiveIndices() / 3) }, page: this.page, wanted: this.spots.filter(id => !this.run?.found.has(String(id))).map(id => ({ id, at: at(this.pop!.things[id]!.at), under: over(this.pop!.things, this.pop!.things[id]!).map(t => at(t.at)) })), hay: this.pop?.things.filter(t => t.cover && this.free(t) && !over(this.pop!.things, t).length).map(t => at(t.at)) ?? [], others: this.pop?.things.filter(t => !t.wanted && !t.cover && this.free(t)).map(t => ({ item: t.item, at: at(t.at) })) ?? [], mouth: this.pop ? at(this.pop.mouth.at) : null,
+      held: Object.entries(this.hands).flatMap(([side, h]) => h.held ? [{ side, id: h.held.thing.id, item: h.held.thing.item, at: at(h.held.thing.at) }] : []), flying: this.loose?.flying.map(f => ({ item: f.item.id, at: at(f.at), goes: f.goes })) ?? [], drawn: { meshes: this.scene.getActiveMeshes().length, triangles: Math.round(this.scene.getActiveIndices() / 3) }, page: this.page, wanted: this.spots.filter(id => !this.run?.found.has(String(id))).map(id => ({ id, at: at(this.pop!.things[id]!.at), under: over(this.pop!.things, this.pop!.things[id]!).map(t => at(t.at)) })), hay: this.pop?.things.filter(t => t.cover && this.free(t) && !over(this.pop!.things, t).length).map(t => at(t.at)) ?? [], others: this.pop?.things.filter(t => !t.wanted && !t.cover && this.free(t)).map(t => ({ item: t.item, at: at(t.at) })) ?? [], mouth: this.pop ? at(this.pop.mouth.at) : null, eyes: at(tuple(this.eyes)), colleague: this.partner?.at ? at(tuple(this.partner.at)) : null,
       buttons: Object.fromEntries(this.buttons.map(b => [b.id, tuple(Vector3.TransformCoordinates(new Vector3(((b.x + b.w / 2) / BOARD.width - 0.5) * BOARD.wide, (0.5 - (b.y + b.h / 2) / BOARD.height) * high, 0), this.board.computeWorldMatrix(true)))])),
     }
   }
-  dispose() { this.captions.remove(); this.sheetOfSkins?.dispose(); this.sound.dispose(); this.root.dispose(false, true); this.paint.dispose() }
+  dispose() { this.link.signOut(); this.captions.remove(); this.partner?.dispose(); this.sheetOfSkins?.dispose(); this.sound.dispose(); this.root.dispose(false, true); this.paint.dispose() }
 }
 /** Metres from a point to a length. */
 function alongTo(p: Vector3, a: Vec3, b: Vec3) {
