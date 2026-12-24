@@ -139,7 +139,9 @@ export async function playWizBattle(page, shots) {
   await onlyTheBattle(page)
   // In third person, as was set; one key goes through their own eyes and back.
   await says(page, { third: true }); await picture('third-person')
-  await page.keyboard.press('v'); await says(page, { third: false }); await picture('fight'); await page.keyboard.press('v'); await says(page, { third: true })
+  await page.keyboard.press('v'); await says(page, { third: false, sees: 'first' }); await picture('fight')
+  // Which way is chosen, not whose back is in view: a slow computer gives the seven time to knock them out in between, and then there is none.
+  await page.keyboard.press('v'); await says(page, { sees: 'third' })
   // Letting go stops it and brings the page back; one press and there is only the battle again.
   await page.keyboard.press('Escape'); await says(page, { paused: true, view: 'paused' }); await page.locator('.topbar').waitFor({ state: 'visible' })
   // The browser may only now hand over the mouse that was asked for before: a pause stays one all the same.
