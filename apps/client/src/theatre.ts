@@ -342,7 +342,8 @@ export class Theatre {
   press(ray: Ray): boolean {
     if (!this.hits(ray)) return false
     this.pressed++
-    if (this.showing === 'card') this.host.library(); else this.host.toggle()
+    // A film that is only between two pictures, as while it loads or starts again, is still the film.
+    if (this.showing === 'card' && !this.lastFilm) this.host.library(); else this.host.toggle()
     return true
   }
   /** While aiming, keep the screen from becoming a motion-magic target. */
