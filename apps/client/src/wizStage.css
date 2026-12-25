@@ -60,7 +60,9 @@ html[data-wizbattle-view='battle'] #world:focus-visible { outline: none; }
 .wiz-touch__button.is-down { filter: brightness(1.35); opacity: 1; }
 .wiz-touch__button.is-fire { width: calc(var(--u) * 1.5); height: calc(var(--u) * 1.5); right: clamp(0px, calc((var(--right) - .75) * var(--u)), calc(100% - var(--u) * 1.5)); bottom: clamp(0px, calc((var(--up) - .75) * var(--u)), calc(100% - var(--u) * 1.5)); background: #ff3fa0b8; }
 .wiz-touch__button.is-plant { background: linear-gradient(0deg, #9fe01cd0 calc(var(--ready, 1) * 100%), #24163399 0); }
-.wiz-touch__button.is-weapon, .wiz-touch__button.is-jump { background: #4a3560b8; }
+.wiz-touch__button.is-weapon { background: #4a3560b8; }
+.wiz-touch__button.is-jump { background: linear-gradient(0deg, #6a4a90b8 calc(var(--ready, 1) * 100%), #24163399 0); }
+.wiz-touch__button.is-tongue { background: linear-gradient(0deg, #ff5f95d0 calc(var(--ready, 1) * 100%), #24163399 0); }
 .wiz-touch__ring { position: absolute; left: 6.2rem; top: calc(100% - 6.4rem); width: 7.4rem; height: 7.4rem; translate: -50% -50%; display: grid; place-items: center; border: 3px solid #ffffff59; border-radius: 50%; background: #1206222e; pointer-events: none; opacity: .55; }
 .wiz-touch__ring.is-held { opacity: 1; }
 .wiz-touch__knob { width: 3.1rem; height: 3.1rem; border: 3px solid #120a1c; border-radius: 50%; background: #c8ff3ac0; }
