@@ -424,7 +424,11 @@ try {
   // preceding game or tool holds the shared canvas input.
   // Playwright's separate headless shell can leave native pointer lock without
   // a grant or error event. Exercise this native feature in full Chromium.
-  const mouseBrowser = await chromium.launch({ channel: 'chromium', args: ['--enable-unsafe-swiftshader', '--use-angle=swiftshader'] })
+  const mouseBrowser = await chromium.launch({
+    channel: 'chromium',
+    env: { ...process.env, HOME: scratch },
+    args: ['--enable-unsafe-swiftshader', '--use-angle=swiftshader'],
+  })
   try {
     const mouseLook = await mouseBrowser.newPage({ viewport: { width: 1250, height: 850 } })
     await mouseLook.goto(origin + '/?start=hall')
