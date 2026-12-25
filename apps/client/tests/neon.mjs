@@ -37,6 +37,8 @@ export async function clubInXR(page) {
   const [bx, , bz] = boothPoint([0, 0, 6]); await step(page, bx - x, bz - z); await settle(page, 6)
   await askSerendipityDown(page, CLUB.origin, boothPoint)
   await step(page, x - bx, z - bz); await settle(page, 4)
-  await goTo(page, 'hall'); await isIn(page, 'hub')
+  await goTo(page, 'hall'); await isIn(page, 'hub'); await settle(page, 6)
+  const [from] = await eyesIn(page, [0, 0, 0]); await step(page, 0.4, 0); await settle(page, 6); const went = (await eyesIn(page, [0, 0, 0]))[0] - from; await step(page, -0.4, 0); await settle(page, 4)
+  assert.ok(Math.abs(went - 0.4) < 0.05, 'a step east is still a step east: ' + went)
   console.log('PASS emulated Quest has the lucky cat of Neon Neko Underground beckon by trigger, and asks Serendipity down from her decks')
 }
