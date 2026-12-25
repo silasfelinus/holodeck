@@ -8,7 +8,7 @@ import { goByTabletInXR, goTo, layoutOfThePage, motionLight, musicEffects, press
 import { workTheTabletInXR } from './tablet-hands.mjs'
 import { flyByGamepad, playByGamepad } from './gamepad.mjs'
 import { playWithToys } from './toys.mjs'
-import { downThePlughole, visitTheHouseInXR, walkTheTown } from './city-town.mjs'
+import { downThePlughole, until, visitTheHouseInXR, walkTheTown } from './city-town.mjs'
 import { useBareHands } from './bare-hands.mjs'
 import { fightInXR, playWizBattle } from './wizbattle.mjs'
 import { wearTheGloves, workAShift } from './alien-midwife.mjs'
@@ -422,9 +422,11 @@ try {
   // Isolated authoring renderer, not a shared room or an XR acceptance claim.
   // Exercise the native lock in an unarmed desktop room, not while a
   // preceding game or tool holds the shared canvas input.
-  const mouseContext = await browser.newContext({ viewport: { width: 1250, height: 850 } })
+  // Playwright's separate headless shell can leave native pointer lock without
+  // a grant or error event. Exercise this native feature in full Chromium.
+  const mouseBrowser = await chromium.launch({ channel: 'chromium', args: ['--enable-unsafe-swiftshader', '--use-angle=swiftshader'] })
   try {
-    const mouseLook = await mouseContext.newPage()
+    const mouseLook = await mouseBrowser.newPage({ viewport: { width: 1250, height: 850 } })
     await mouseLook.goto(origin + '/?start=hall')
     await mouseLook.bringToFront()
     const canvas = mouseLook.locator('#world')
@@ -456,7 +458,8 @@ try {
     try {
       assert.equal(await mouseLook.evaluate(() => window.__lookLockProbe.attempts), 0, 'a press alone does not request lock')
       await mouseLook.mouse.move(cx + 35, cy, { steps: 4 })
-      await mouseLook.waitForFunction(() => !!window.__lookLockProbe.outcome)
+      await until(mouseLook, 'a native pointer-lock request after the drag threshold', () => window.__lookLockProbe.attempts === 1)
+      await until(mouseLook, 'the browser grants or refuses the pending pointer lock', () => !!window.__lookLockProbe.outcome)
       const probe = await mouseLook.evaluate(() => ({ ...window.__lookLockProbe, locked: document.pointerLockElement?.id }))
       assert.equal(probe.attempts, 1, 'the real drag requests native pointer lock once')
       assert.equal(probe.before, false)
@@ -469,7 +472,7 @@ try {
     } finally { await mouseLook.mouse.up() }
     await mouseLook.waitForFunction(() => document.pointerLockElement === null)
     console.log('PASS desktop drag turns; native lock ' + (outcome === 'granted' ? 'locks and releases' : 'was refused by the browser, unlocked drag remains usable'))
-  } finally { await mouseContext.close() }
+  } finally { await mouseBrowser.close() }
   await verifyArcade(context, origin)
   const preview = await context.newPage()
   const previewErrors = []
