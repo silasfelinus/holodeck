@@ -10,6 +10,8 @@ import type { Arena, Vec3 } from './arena.ts'
 import { think, newBrain } from './bots.ts'
 import type { Brain } from './bots.ts'
 import { DT, HZ, clamp, length, minus, partOf, plus, secs, times, unit } from './maths.ts'
+import { LEAP, blink, burn, crouch, dig, dive, exhaust, headFirst, kickOff, lick, rebound, reel, rest, runEchoes, spring, unearth, BURROW } from './moves.ts'
+import type { Echo } from './moves.ts'
 import { BIGGEST, CART, SMALLEST, TALLEST, WEAPONS, buildOf, fireEvery, mutationOf, offerFor } from './mutations.ts'
 import type { Build, ComboId, WeaponId } from './mutations.ts'
 import { AT, PARTS, partsFor } from './parts.ts'
@@ -19,7 +21,7 @@ import type { Dice } from './random.ts'
 
 export { DT, HZ, partOf }
 
-export const WIZ_VERSION = 6
+export const WIZ_VERSION = 7
 /** Rounds that win a match; 0 goes on until somebody leaves. */
 export const TARGETS = [5, 10, 20, 0] as const
 export type Target = typeof TARGETS[number]
@@ -33,7 +35,7 @@ export const MOST_FIGHTERS = 8
  * little ones are as strong as the many they stand for, and what goes off over
  * and above so many in one step goes off in the next.
  */
-export const LIMITS = { shots: 200, each: 34, gens: 4, booms: 7, late: 60, puddles: 28, turrets: 12, holes: 6, cubes: 12, traps: 16, slabs: 18 } as const
+export const LIMITS = { shots: 200, each: 34, gens: 4, booms: 7, late: 60, puddles: 28, turrets: 12, holes: 6, cubes: 12, traps: 16, slabs: 18, echoes: 12 } as const
 /** No blast reaches further than this, whatever went off. */
 export const WIDEST = 6.5
 
@@ -74,7 +76,7 @@ const JAR = { heals: 35, every: 14, reach: 1 } as const
 export type Input = {
   move: [number, number]; yaw: number; pitch: number
   aim: Vec3; muzzle: Vec3
-  fire: boolean; jump: boolean; dash: boolean; deploy: boolean
+  fire: boolean; jump: boolean; dash: boolean; deploy: boolean; tongue: boolean
   weapon: WeaponId | null
   /** Which of the three offered mutations, once they are out. */
   pick: number | null
@@ -85,7 +87,7 @@ export type Input = {
   /** Which of this person's steps it is, so that their page knows a shot of theirs again when it comes back. */
   n?: number
 }
-export const still = (yaw = 0): Input => ({ move: [0, 0], yaw, pitch: 0, aim: [Math.sin(yaw), 0, Math.cos(yaw)], muzzle: [0, 1.4, 0], fire: false, jump: false, dash: false, deploy: false, weapon: null, pick: null, nudge: [0, 0] })
+export const still = (yaw = 0): Input => ({ move: [0, 0], yaw, pitch: 0, aim: [Math.sin(yaw), 0, Math.cos(yaw)], muzzle: [0, 1.4, 0], fire: false, jump: false, dash: false, deploy: false, tongue: false, weapon: null, pick: null, nudge: [0, 0] })
 
 export type Fighter = {
   id: number; name: string; kind: 'human' | 'bot'; skill: Skill; coat: number; here: boolean
@@ -115,7 +117,17 @@ export type Fighter = {
   fellAt: number
   /** Rounds won; then everybody they ever splattered, how many of those this round, and their best round. */
   score: number; splats: number; falls: number; streak: number; best: number
-  held: { jump: boolean; dash: boolean }
+  held: { jump: boolean; dash: boolean; tongue: boolean }
+  /** Steps that the jump and the dash have been held for, as far as that matters to anything. */
+  jumpFor: number; dashFor: number
+  /** Steps somebody has crouched for a leap, and how many bounces are left in the one they are in; -1 on nobody's way anywhere. */
+  charge: number; leap: number
+  /** Steps of fuel left, and whether it burns. */
+  fuel: number; jet: boolean
+  /** Until when they are under the floor at the most, 0 for whoever is on it, and from when they can dig in again. */
+  under: number; diveAt: number
+  /** What their tongue holds on to and until when, from when it is ready again, and whose has hold of them. */
+  tongue: { at: Vec3; until: number } | null; tongueAt: number; hauled: { by: number; until: number } | null
   /** Real steps that have not been walked off yet, in metres. */
   walked: number
 }
@@ -161,7 +173,7 @@ export type Slab = { id: number; owner: number; at: Vec3; size: number; thick: n
 export const slabWide = (s: Pick<Slab, 'size' | 'born' | 'until'>, tick: number) => s.size * Math.min(1, 0.35 + (tick - s.born) / 70, Math.max(0, (s.until - tick) / 30))
 type Boom = { at: Vec3; size: number; damage: number; by: number; cause: Cause; not: readonly number[]; load: Load; puddle: number }
 
-export type Cause = 'shot' | 'blast' | 'mine' | 'fire' | 'chain' | 'pop' | 'flop' | 'tread' | 'hole' | 'meteor' | 'turret' | 'bud' | 'cube' | 'trap' | 'acid' | 'gas' | 'slam' | 'flood'
+export type Cause = 'shot' | 'blast' | 'mine' | 'fire' | 'chain' | 'pop' | 'flop' | 'tread' | 'hole' | 'meteor' | 'turret' | 'bud' | 'cube' | 'trap' | 'acid' | 'gas' | 'slam' | 'flood' | 'jet' | 'leap' | 'burrow' | 'tongue' | 'echo'
 /** What happened in a step, for eyes and ears. The rules never read these. */
 export type WizEvent =
   | { type: 'shot'; by: number; kind: ShotKind; at: Vec3; way: Vec3; fire: boolean; n?: number }
@@ -183,7 +195,11 @@ export type WizEvent =
   | { type: 'back'; who: number; at: Vec3 }
   | { type: 'mine'; by: number; at: Vec3 } | { type: 'armed'; at: Vec3 } | { type: 'turret'; by: number; at: Vec3 } | { type: 'wilt'; at: Vec3 }
   | { type: 'cube'; by: number; at: Vec3 } | { type: 'trap'; by: number; at: Vec3; normal: Vec3 } | { type: 'bite'; by: number; who: number; at: Vec3; normal: Vec3 }
-  | { type: 'jump'; who: number; at: Vec3; again: boolean } | { type: 'spring'; who: number; at: Vec3 } | { type: 'dash'; who: number; at: Vec3; way: [number, number] } | { type: 'drain'; who: number; from: Vec3; to: Vec3 }
+  /** Ways to get about (moves.ts): off a floor or a wall, off a head, up by fire, down, up again by themselves and by somebody else, a tongue and whoever it got, and a step through nothing. */
+  | { type: 'bound'; who: number; at: Vec3; normal: Vec3 } | { type: 'stomp'; who: number; by: number; at: Vec3 } | { type: 'ignite'; who: number; at: Vec3 }
+  | { type: 'dive'; who: number; at: Vec3 } | { type: 'surface'; who: number; at: Vec3 } | { type: 'unearth'; who: number; by: number; at: Vec3 }
+  | { type: 'tongue'; who: number; from: Vec3; to: Vec3; got: boolean } | { type: 'lick'; who: number; by: number; at: Vec3 } | { type: 'blink'; who: number; from: Vec3; to: Vec3 }
+  | { type: 'jump'; who: number; at: Vec3; again: boolean; /** How much of a leap it is. */ power?: number } | { type: 'spring'; who: number; at: Vec3 } | { type: 'dash'; who: number; at: Vec3; way: [number, number] } | { type: 'drain'; who: number; from: Vec3; to: Vec3 }
   | { type: 'jar'; who: number; at: Vec3 } | { type: 'clang'; who: number; at: Vec3 }
   | { type: 'round'; n: number; winner: number } | { type: 'flood' }
   | { type: 'go' } | { type: 'over'; winner: number | null }
@@ -203,7 +219,7 @@ export type MatchState = {
   /** Where everybody up stood after each of the last steps (id, x, y, z), oldest first; null when nobody plays from a distance. */
   trail: [number, number, number, number][][] | null
   dice: Dice; nextId: number
-  fighters: Fighter[]; shots: Shot[]; mines: Mine[]; turrets: Turret[]; puddles: Puddle[]; holes: Hole[]; cubes: Cube[]; traps: Trap[]; slabs: Slab[]
+  fighters: Fighter[]; shots: Shot[]; mines: Mine[]; turrets: Turret[]; puddles: Puddle[]; holes: Hole[]; cubes: Cube[]; traps: Trap[]; slabs: Slab[]; echoes: Echo[]
   /** What goes off in the next steps, because this one had enough. */
   late: Boom[]
   jars: number[]; brains: Record<number, Brain>
@@ -231,7 +247,7 @@ export function cleanInput(raw: Input, size = 1): Input {
   const arm = Math.max(1, size), muzzle: Vec3 = [number(raw.muzzle?.[0], -arm, arm), number(raw.muzzle?.[1], 0.1, 2.3 * arm), number(raw.muzzle?.[2], -arm, arm)]
   return {
     move: [mx, mz], yaw, pitch: number(raw.pitch, -1.55, 1.55), aim, muzzle,
-    fire: raw.fire === true, jump: raw.jump === true, dash: raw.dash === true, deploy: raw.deploy === true,
+    fire: raw.fire === true, jump: raw.jump === true, dash: raw.dash === true, deploy: raw.deploy === true, tongue: raw.tongue === true,
     weapon: typeof raw.weapon === 'string' && raw.weapon in WEAPONS ? raw.weapon : null,
     pick: raw.pick === 0 || raw.pick === 1 || raw.pick === 2 ? raw.pick : null,
     nudge: [number(raw.nudge?.[0], -0.1, 0.1), number(raw.nudge?.[1], -0.1, 0.1)],
@@ -241,7 +257,7 @@ export function cleanInput(raw: Input, size = 1): Input {
 }
 
 /** What does its work bit by bit, wherever somebody stands. */
-const SLOW: ReadonlySet<Cause> = new Set(['fire', 'acid', 'gas', 'flood'])
+const SLOW: ReadonlySet<Cause> = new Set(['fire', 'acid', 'gas', 'flood', 'jet'])
 /** What is left of somebody's way when they push a cart that points along `yaw`: most of it ahead, less back, hardly any aside. */
 export function pushed(yaw: number, [x, z]: readonly [number, number], quick = 1): [number, number] {
   const s = Math.sin(yaw), c = Math.cos(yaw), along = x * s + z * c, aside = x * c - z * s, a = Math.min(1, (along > 0 ? CART.ahead : CART.back) * quick) * along, b = Math.min(1, CART.side * quick) * aside
@@ -280,7 +296,7 @@ export class Match {
     this.state = {
       version: WIZ_VERSION, seed: from.seed, arena: from.arena, target: from.target,
       phase: 'count', tick: 0, startsAt: secs(from.countdown ?? 3), winner: null, round: 1, restUntil: 0, patience: from.patience ?? 0, trail: from.distant ? [] : null, dice: dice(from.seed), nextId: 1,
-      fighters: [], shots: [], mines: [], turrets: [], puddles: [], holes: [], cubes: [], traps: [], slabs: [], late: [], jars: this.arena.jars.map(() => 0), brains: {}, ...(from.sandbox ? { sandbox: true } : {}),
+      fighters: [], shots: [], mines: [], turrets: [], puddles: [], holes: [], cubes: [], traps: [], slabs: [], echoes: [], late: [], jars: this.arena.jars.map(() => 0), brains: {}, ...(from.sandbox ? { sandbox: true } : {}),
     }
     for (const f of from.fighters) this.join(f.name, f.kind, f.skill, f.coat)
   }
@@ -296,7 +312,8 @@ export class Match {
       id, name: String(name).slice(0, 24), kind, skill, coat: coat ?? state.fighters.length, here: true, taken: [], offer: [], weapon: 'gel',
       at: [0, 0, 0], velocity: [0, 0, 0], yaw: 0, pitch: 0, aim: [0, 0, 1], grounded: true, jumps: 0, alive: false, health: 0, plates: 0,
       hurtAt: -9999, hurtBy: -1, nemesis: -1, shotAt: 0, shots: 0, heldFor: 0, dashAt: 0, dashUntil: 0, dashWay: [0, 1], size: 1, swollen: 0, molts: 0, shrunkUntil: 0, cold: 0, frozenUntil: -9999, ready: {}, acidUntil: 0, acid: 0, acidBy: -1, slimedUntil: 0, blindUntil: 0, thrownBy: -1, cartYaw: null, cartTurn: 0, cartLeft: null, flopAt: 0, troddenAt: 0, mineAt: 0, turretAt: 0, cubeAt: 0, trapAt: 0, plantAt: 0, budAt: [0, 0, 0], guardAt: 0,
-      burnUntil: 0, burnBy: -1, burnRate: 0, chillUntil: 0, safeUntil: 0, fellAt: 0, score: 0, splats: 0, falls: 0, streak: 0, best: 0, held: { jump: false, dash: false }, walked: 0,
+      burnUntil: 0, burnBy: -1, burnRate: 0, chillUntil: 0, safeUntil: 0, fellAt: 0, score: 0, splats: 0, falls: 0, streak: 0, best: 0, held: { jump: false, dash: false, tongue: false }, walked: 0,
+      jumpFor: 0, dashFor: 0, charge: 0, leap: -1, fuel: 0, jet: false, under: 0, diveAt: 0, tongue: null, tongueAt: 0, hauled: null,
     }
     if (level) {
       const grown = state.fighters.filter(f => f.here).map(f => f.taken.length).sort((a, b) => a - b), many = grown[Math.floor((grown.length - 1) / 2)] ?? 0
@@ -320,6 +337,7 @@ export class Match {
     state.puddles = state.puddles.filter(p => p.owner !== id)
     state.holes = state.holes.filter(h => h.owner !== id)
     state.slabs = state.slabs.filter(s => s.owner !== id)
+    state.echoes = state.echoes.filter(e => e.owner !== id)
     state.late = state.late.filter(b => b.by !== id)
     if (state.phase !== 'over' && state.fighters.filter(o => o.here).length < 2) this.finish()
     this.judge(this.between)
@@ -398,7 +416,7 @@ export class Match {
     this.catchUp()
     for (const shot of [...state.shots]) this.fly(shot)
     state.shots = state.shots.filter(s => s.until > state.tick)
-    this.runMines(); this.runCubes(); this.runTraps(); this.runTurrets(); this.runBuds(); this.runFires(); this.runSlabs(); this.runHoles(); this.tread()
+    this.runMines(); this.runCubes(); this.runTraps(); this.runTurrets(); this.runBuds(); this.runFires(); this.runSlabs(); this.runHoles(); this.tread(); runEchoes(this)
     if (state.phase === 'live') this.flood()
     if (state.phase === 'won' && state.tick >= state.restUntil && !state.fighters.some(f => f.here && f.offer.length)) this.nextRound()
     if (state.trail) {
@@ -416,7 +434,9 @@ export class Match {
     const wants = this.wants(f)
     f.size = Math.round((f.size + clamp(wants - f.size, -GROWS * DT, GROWS * DT)) * 1e4) / 1e4
     this.move(f, input, state.phase !== 'count' || live)
-    if (!live) return
+    if (!live || !f.alive) return
+    // Down there is nothing to shoot at, nowhere to plant and no room for a gun.
+    if (f.under) { f.heldFor = 0; return }
     this.behind = state.trail ? input.late ?? 0 : 0
     this.stepOf = input.n ?? 0
     this.shoot(f, input)
@@ -522,7 +542,7 @@ export class Match {
   /** Nothing lies, flies or hangs about any more. */
   sweep() {
     const { state } = this
-    state.shots = []; state.mines = []; state.turrets = []; state.puddles = []; state.holes = []; state.cubes = []; state.traps = []; state.slabs = []; state.late = []; state.jars = state.jars.map(() => 0)
+    state.shots = []; state.mines = []; state.turrets = []; state.puddles = []; state.holes = []; state.cubes = []; state.traps = []; state.slabs = []; state.echoes = []; state.late = []; state.jars = state.jars.map(() => 0)
   }
   /** Somebody is at once whatever this list of mutations makes of them, and as healthy as that can be. Only the Laboratory does this. */
   become(f: Fighter, taken: readonly string[]) {
@@ -574,38 +594,56 @@ export class Match {
     f.alive = true; f.health = build.health; f.plates = build.plates
     f.burnUntil = f.chillUntil = 0; f.dashAt = f.dashUntil = f.shotAt = f.mineAt = f.turretAt = f.cubeAt = f.trapAt = f.plantAt = f.guardAt = state.tick
     f.hurtBy = -1; f.hurtAt = -9999; f.heldFor = 0; f.cartYaw = f.cartLeft = null; f.cartTurn = 0; f.walked = 0
+    rest(f, build); f.diveAt = f.tongueAt = state.tick
     f.safeUntil = Math.max(state.tick, state.startsAt) + secs(ROUND.safe)
     this.events.push({ type: 'back', who: f.id, at: [...best] })
   }
 
   private move(f: Fighter, input: Input, live: boolean) {
-    const { arena, state: { tick } } = this, build = this.build(f), v = f.velocity
-    const ice = tick < f.frozenUntil, jump = input.jump && !f.held.jump && !ice, dash = input.dash && !f.held.dash && !ice
-    f.held.jump = input.jump; f.held.dash = input.dash
-    if (live && dash && tick >= f.dashAt) {
+    const { arena, state: { tick } } = this, build = this.build(f)
+    const ice = tick < f.frozenUntil, jump = input.jump && !f.held.jump && !ice, dash = input.dash && !f.held.dash && !ice, tongue = input.tongue && !f.held.tongue && !ice
+    f.held.jump = input.jump; f.held.dash = input.dash; f.held.tongue = input.tongue
+    f.jumpFor = input.jump ? Math.min(60, f.jumpFor + 1) : 0; f.dashFor = input.dash ? Math.min(60, f.dashFor + 1) : 0
+    if (f.under) { dig(this, f, input, build, live); return }
+    if (live && build.burrow && f.dashFor > BURROW.after && f.grounded && tick >= f.diveAt && !ice && !f.hauled) { dive(this, f, build); return }
+    if (live && build.tongue && tongue && tick >= f.tongueAt && !f.hauled) { lick(this, f, build); if (!f.alive) return }
+    // On somebody's tongue, one's own or not, that is all there is to it.
+    const reeled = (f.tongue || f.hauled) && (live && !ice ? reel(this, f, jump) : (f.tongue = f.hauled = null)), v = f.velocity
+    if (live && dash && !reeled && tick >= f.dashAt) {
       const push = Math.hypot(input.move[0], input.move[1])
       // Whoever pushes a cart goes where the cart goes.
       f.dashWay = f.cartYaw !== null ? [Math.sin(f.cartYaw), Math.cos(f.cartYaw)] : push > 0.2 ? [input.move[0] / push, input.move[1] / push] : [Math.sin(f.yaw), Math.cos(f.yaw)]
-      f.dashUntil = tick + secs(PACE.dashFor)
+      if (!build.blink) f.dashUntil = tick + secs(PACE.dashFor)
       f.dashAt = tick + secs(PACE.dashEvery * build.dash)
-      this.events.push({ type: 'dash', who: f.id, at: [...f.at], way: [...f.dashWay] })
+      if (!build.blink) this.events.push({ type: 'dash', who: f.id, at: [...f.at], way: [...f.dashWay] })
       if (build.trail) this.explode(plus(f.at, [0, 0.5, 0]), 1.9 * build.blast, 16 + 12 * build.trail, f.id, 'blast', [f.id], { fire: 1 }, 0)
+      if (build.blink) blink(this, f, build)
     }
-    if (tick < f.dashUntil) {
+    if (reeled) { /* It goes where the tongue goes. */ } else if (tick < f.dashUntil) {
       v[0] = f.dashWay[0] * PACE.dash; v[2] = f.dashWay[1] * PACE.dash; v[1] = Math.max(v[1], 0)
       if (build.trail && tick % 3 === 0) this.soak(f, f.at, 0.9, 1.6 + build.trail, { fire: 1 })
     } else {
       const run = ice ? 0 : PACE.run * build.pace * (tick < f.chillUntil ? 0.5 : 1) * (tick < f.shrunkUntil ? SHRUNK.pace : 1) * (tick < f.slimedUntil ? WADE.pace : 1), go = f.cartYaw === null ? input.move : pushed(f.cartYaw, input.move, 1 + build.steer), want: [number, number] = live ? [go[0] * run, go[1] * run] : [0, 0]
+      if (f.charge) { want[0] *= LEAP.crouch; want[1] *= LEAP.crouch }
+      // In a leap somebody steers, and never brakes: what speed they have they keep.
+      const flown = f.leap >= 0 && live, wish = Math.hypot(...want), had = Math.hypot(v[0], v[2])
+      if (flown) { const k = wish > 0.5 ? Math.max(wish, had) / wish : 0; want[0] = k ? want[0] * k : v[0]; want[1] = k ? want[1] * k : v[2] }
       const dx = want[0] - v[0], dz = want[1] - v[2], gap = Math.hypot(dx, dz), most = (f.cartYaw !== null ? CART.push * (1 + build.steer) : f.grounded ? PACE.ground : PACE.air) * DT
       const k = gap > most ? most / gap : 1
       v[0] += dx * k; v[2] += dz * k
     }
-    if (live && jump && (f.grounded || f.jumps < build.jumps)) {
-      this.events.push({ type: 'jump', who: f.id, at: [...f.at], again: !f.grounded })
+    // Whoever has the legs for it goes down while the button is, and up when it is let go.
+    const legs = build.leap > 0 && f.cartYaw === null, power = legs ? crouch(f, input, live && !ice && !reeled) : null, hop = live && !reeled && !ice && (power !== null || (jump && !(legs && f.grounded)))
+    if (hop && (f.grounded || power !== null || f.jumps < build.jumps)) {
+      if (power !== null) f.grounded = true
+      this.events.push({ type: 'jump', who: f.id, at: [...f.at], again: !f.grounded, ...(power ? { power: Math.round(power * 100) / 100 } : {}) })
       // Off a ledge without a jump, the first one is spent.
       if (!f.grounded && f.jumps === 0) f.jumps = 1
       if (f.grounded || f.jumps < build.jumps) { v[1] = (f.grounded ? PACE.jump : PACE.second) * (1 + 0.09 * (build.jumps - 1)) * (tick < f.slimedUntil ? WADE.jump : 1) * (f.cartYaw !== null ? CART.jump : 1); f.jumps++; f.grounded = false }
+      if (power) spring(f, input, build, power)
     }
+    burn(this, f, input, build, live && !reeled && !ice)
+    const across = v[0], along = v[2]
     const fast = Math.hypot(v[0], v[2])
     // However somebody plays, nobody gets about faster than legs do: real steps are on top of the stick, and there is an end to them.
     const far = Math.hypot(...input.nudge), part = far ? Math.min(1, Math.max(0, PACE.lunge - f.walked) / far) : 0
@@ -614,11 +652,14 @@ export class Match {
       if (dx && !arena.blocked(f.at[0] + dx, f.at[2], BODY.radius, f.at[1])) f.at[0] += dx; else if (dx) v[0] = 0
       if (dz && !arena.blocked(f.at[0], f.at[2] + dz, BODY.radius, f.at[1])) f.at[2] += dz; else if (dz) v[2] = 0
     }
+    // Off a wall again, for whoever is in a leap: the one they went at harder.
+    if (f.leap > 0 && live && !f.grounded) { const x = v[0] === 0 && across !== 0 ? across : 0, z = v[2] === 0 && along !== 0 ? along : 0; if (x || z) kickOff(this, f, Math.abs(x) >= Math.abs(z) ? 0 : 2, Math.abs(x) >= Math.abs(z) ? x : z) }
     if (!this.guessing && tick < (f.ready.thrown ?? 0) && fast > 10 && Math.hypot(v[0], v[2]) < fast * 0.6) { f.ready.thrown = 0; this.events.push({ type: 'slam', who: f.id, at: partOf(f, 1) }); this.hurt(f, Math.min(34, fast * 1.5), f.thrownBy, 'slam', partOf(f, 1)); if (!f.alive) return }
     const from: Vec3 = [...f.at]
     if (arena.wrap(f.at)) this.events.push({ type: 'drain', who: f.id, from, to: [...f.at] })
-    if (!f.grounded) v[1] -= PACE.gravity * DT
+    if (!f.grounded && !reeled) v[1] -= PACE.gravity * DT
     f.at[1] += v[1] * DT
+    headFirst(this, f, build)
     // The vault is high; the mouth of a drain is not.
     const top = Math.max(0, (arena.isDrain(arena.column(f.at[0]), arena.row(f.at[2])) ? DRAIN + 0.1 : CEILING) - BODY.height * Math.max(1, f.size))
     if (f.at[1] > top) { f.at[1] = top; v[1] = Math.min(v[1], 0) }
@@ -629,13 +670,14 @@ export class Match {
     if (f.at[1] <= floor || (f.grounded && f.at[1] - floor < 0.05)) {
       f.at[1] = floor
       if (build.flop && live && v[1] < -FLOP.from && tick >= f.flopAt) this.flop(f, -v[1])
-      const thrown = live && jelly?.spring && jelly.owner === f.id && v[1] < -2.5
-      if (v[1] <= 0) { v[1] = 0; f.grounded = true; f.jumps = 0 }
+      const landed = -v[1], thrown = live && jelly?.spring && jelly.owner === f.id && v[1] < -2.5
+      if (v[1] <= 0 && !(live && !thrown && rebound(this, f, input, landed))) { v[1] = 0; f.grounded = true; f.jumps = 0; f.leap = -1 }
       if (thrown || (live && !jelly && arena.mark(arena.column(f.at[0]), arena.row(f.at[2])) === 'o')) {
         v[1] = thrown ? PACE.spring * 0.9 : PACE.spring; f.grounded = false; f.jumps = 1
         this.events.push({ type: 'spring', who: f.id, at: [...f.at] })
       }
     } else f.grounded = false
+    if (f.jet) exhaust(this, f, build)
   }
   /** What somebody would stand on here: the maze, or jelly that has set on it. */
   ground(x: number, z: number, radius: number, feet: number) {
@@ -650,16 +692,16 @@ export class Match {
     const { state } = this, build = this.build(f), hard = Math.min(9, speed - FLOP.from)
     if (state.phase !== 'live') return
     f.flopAt = state.tick + secs(FLOP.every)
-    this.explode(plus(f.at, [0, 0.3, 0]), (2.9 + 0.28 * hard) * (0.6 + 0.4 * f.size) * (1 + build.flopWide) * build.blast, (32 + 5 * hard) * (0.7 + 0.3 * build.flop) * (0.5 + 0.5 * f.size), f.id, 'flop', [f.id], {}, 0)
+    this.explode(plus(f.at, [0, 0.3, 0]), (2.9 + 0.28 * hard) * (build.artillery && f.leap >= 0 ? 1.3 : 1) * (0.6 + 0.4 * f.size) * (1 + build.flopWide) * build.blast, (32 + 5 * hard) * (0.7 + 0.3 * build.flop) * (0.5 + 0.5 * f.size), f.id, 'flop', [f.id], {}, 0)
   }
   /** The big ones tread on the small ones. */
   private tread() {
     const { state } = this
     if (state.phase !== 'live') return
     for (const f of state.fighters) {
-      if (!f.alive || f.size < TREAD.from) continue
+      if (!f.alive || f.under || f.size < TREAD.from) continue
       for (const o of state.fighters) {
-        if (!o.alive || o === f || state.tick < o.troddenAt || state.tick < o.safeUntil || f.size < o.size * TREAD.ratio) continue
+        if (!o.alive || o === f || o.under || state.tick < o.troddenAt || state.tick < o.safeUntil || f.size < o.size * TREAD.ratio) continue
         if (Math.hypot(f.at[0] - o.at[0], f.at[2] - o.at[2]) > BODY.radius * (f.size + o.size) + 0.15 || Math.abs(f.at[1] - o.at[1]) > 1) continue
         o.troddenAt = state.tick + secs(TREAD.every)
         this.events.push({ type: 'tread', who: o.id, by: f.id, at: partOf(o, 0.5) })
@@ -789,7 +831,7 @@ export class Match {
   nearest(at: Vec3, owner: number, reach: number, not: readonly number[] = []): Fighter | null {
     let best: Fighter | null = null, least = reach
     for (const o of this.state.fighters) {
-      if (!o.alive || o.id === owner || not.includes(o.id) || this.state.tick < o.safeUntil) continue
+      if (!o.alive || o.id === owner || o.under || not.includes(o.id) || this.state.tick < o.safeUntil) continue
       const chest = partOf(o, 1.1), far = length(minus(chest, at))
       if (far < least && this.arena.sees(at, chest)) { least = far; best = o }
     }
@@ -952,7 +994,8 @@ export class Match {
     if (this.guessing) return false
     for (const o of state.fighters) {
       if (!o.alive || o.id === s.owner || s.struck.includes(o.id) || state.tick < o.safeUntil) continue
-      const scale = o.size, y = clamp(s.at[1], o.at[1] + 0.35 * scale, o.at[1] + 1.4 * scale), reach = BODY.radius * scale + s.size / 2 + 0.05
+      // Of somebody under the floor there is a heap of earth on it, and that is what to shoot at.
+      const scale = o.size, y = o.under ? o.at[1] + 0.12 : clamp(s.at[1], o.at[1] + 0.35 * scale, o.at[1] + 1.4 * scale), reach = (o.under ? BURROW.mound : BODY.radius * scale) + s.size / 2 + 0.05
       if ((s.at[0] - o.at[0]) ** 2 + (s.at[1] - y) ** 2 + (s.at[2] - o.at[2]) ** 2 > reach * reach) continue
       s.struck.push(o.id)
       const cause: Cause = s.kind === 'spore' ? 'turret' : s.kind === 'bud' ? 'bud' : s.kind === 'meteor' ? 'meteor' : 'shot', dealt = this.hurt(o, s.damage, s.owner, cause, s.at)
@@ -1034,7 +1077,7 @@ export class Match {
     this.events.push({ type: 'boom', at: middle, size, by, cause, ...(of ? { of } : {}) })
     for (const o of state.fighters) {
       if (!o.alive || not.includes(o.id)) continue
-      const chest = partOf(o, 0.95), way = minus(chest, middle), far = Math.max(0, length(way) - BODY.radius * o.size)
+      const chest: Vec3 = o.under ? plus(o.at, [0, 0.3, 0]) : partOf(o, 0.95), way = minus(chest, middle), far = Math.max(0, length(way) - BODY.radius * o.size)
       if (far > size || !arena.sees(plus(middle, unit(way), 0.05), chest)) continue
       const share = 1 - 0.55 * far / size, own = o.id === by, push = unit(way)
       if (this.hurt(o, damage * share * (own ? 0.3 : 1), by, cause, middle) && !own && of) this.afflict(o, load, by)
@@ -1081,10 +1124,12 @@ export class Match {
   hurt(o: Fighter, amount: number, by: number, cause: Cause, at: Vec3): number {
     const { state } = this, build = this.build(o), from = this.fighter(by)
     if (!o.alive || amount <= 0 || state.phase !== 'live' || state.tick < o.safeUntil || (build.phase && state.tick < o.dashUntil)) return 0
+    // What lies or hangs about does not get through a floor. Whatever hits one does.
+    if (o.under && SLOW.has(cause) && cause !== 'flood') return 0
     if (from && from !== o) {
       const { grudge, spurt, leech, overheal } = this.build(from)
       if (grudge && this.foe(from) === o) amount *= 1 + grudge
-      if (build.guard && build.buds && cause !== 'fire' && cause !== 'acid' && cause !== 'gas' && state.tick >= o.guardAt) {
+      if (build.guard && build.buds && !SLOW.has(cause) && state.tick >= o.guardAt) {
         o.guardAt = state.tick + secs(6 / build.guard)
         this.events.push({ type: 'guard', who: o.id, at: [...at] })
         return 0
@@ -1108,11 +1153,13 @@ export class Match {
     if (soaked > 0) { o.plates -= soaked; if (!slow) this.events.push({ type: 'plates', who: o.id, at: [...at] }) }
     o.health -= amount - soaked
     if (!slow || state.tick % 20 === 0) this.events.push({ type: 'hit', who: o.id, by, at: [...at], amount: slow ? amount * 20 : amount, cause })
+    if (o.under && cause !== 'flood') unearth(this, o, by)
     if (o.health <= 0) this.fall(o, cause)
     return amount
   }
   private fall(o: Fighter, cause: Cause) {
     const { state } = this, build = this.build(o), by = o.hurtBy !== o.id ? this.fighter(o.hurtBy) : undefined
+    rest(o)
     // Not out yet: what is left of them splits, and a smaller one climbs out.
     if (o.molts < build.dolls && cause !== 'flood') {
       o.molts++; o.swollen = 0; o.health = this.full(o); o.plates = 0
@@ -1195,6 +1242,20 @@ export class Match {
       this.events.push({ type: 'mine', by: f.id, at: [...at] })
     }
   }
+  /** Comes up with somebody who has dug their way there: one more than the button gives, as long as they may have another. */
+  plantTurret(f: Fighter, at: Vec3) {
+    const { state } = this, build = this.build(f), own = state.turrets.filter(t => t.owner === f.id)
+    if (own.length >= build.turrets) state.turrets.splice(state.turrets.indexOf(own[0]!), 1)
+    if (state.turrets.length >= LIMITS.turrets) return
+    state.turrets.push({ id: state.nextId++, owner: f.id, at: [...at], yaw: f.yaw, health: TURRET.health * (1 + 0.5 * build.overtime), until: state.tick + secs(TURRET.lasts + 9 * build.overtime), shotAt: state.tick + secs(0.5), prey: -1, sawAt: 0 })
+    this.events.push({ type: 'turret', by: f.id, at: [...at] })
+  }
+  /** Now and then, for each owner: whether it is time again, and if so not for another so many seconds. */
+  due(f: Fighter, what: string, every: number) {
+    if (this.state.tick < (f.ready[what] ?? 0)) return false
+    f.ready[what] = this.state.tick + secs(every)
+    return true
+  }
   /** Where a trap would go just now: on the wall somebody points at, if that is close by, and otherwise on the floor ahead. */
   trapAt(f: Fighter, muzzle: Vec3): Pick<Trap, 'at' | 'normal' | 'line'> {
     const { arena } = this, hit = arena.trace(plus(f.at, muzzle), f.aim, TRAP.near)
@@ -1231,7 +1292,7 @@ export class Match {
       if (tick < c.armsAt || state.phase !== 'live') continue
       let prey: Fighter | undefined, least = Infinity
       for (const o of state.fighters) {
-        if (!o.alive || o.id === c.owner || tick < o.safeUntil) continue
+        if (!o.alive || o.id === c.owner || o.under || tick < o.safeUntil) continue
         const [x, , z] = arena.apart(c.at, o.at), far = Math.hypot(x, z)
         if (far < least) { least = far; prey = o }
       }
@@ -1250,6 +1311,7 @@ export class Match {
   /** Whether somebody is in the way of a trap: over the mouth of one on a floor, or across the line of one on a wall. Whoever jumps high enough is not. */
   private trips(t: Trap, o: Fighter) {
     const { at, normal, line } = t, wide = BODY.radius * o.size
+    if (o.under && !normal[1]) return false
     if (normal[1]) return Math.hypot(o.at[0] - at[0], o.at[2] - at[2]) < TRAP.gape + wide * 0.5 && o.at[1] - at[1] < 0.8 && o.at[1] - at[1] > -0.5
     const along = (o.at[0] - at[0]) * normal[0] + (o.at[2] - at[2]) * normal[2], beside = Math.abs((o.at[0] - at[0]) * normal[2] - (o.at[2] - at[2]) * normal[0])
     return along > -wide && along < line + wide && beside < wide + 0.12 && o.at[1] < at[1] + 0.05 && o.at[1] + BODY.height * o.size > at[1]
@@ -1345,7 +1407,7 @@ export class Match {
   /** One step nearer to a drain that hangs open, for whoever is near it. */
   private pull(h: Hole, o: Fighter) {
     const { state, arena } = this
-    if (!o.alive || o.id === h.owner || state.tick < o.safeUntil) return
+    if (!o.alive || o.id === h.owner || o.under || state.tick < o.safeUntil) return
     const way = arena.apart(o.at, h.at), far = Math.hypot(way[0], way[2])
     if (far > HOLE.reach || far < 0.3 || !arena.sees(h.at, partOf(o, 1))) return
     const go = Math.min(far, HOLE.pull * (1 - 0.6 * far / HOLE.reach) * DT), dx = way[0] / far * go, dz = way[2] / far * go
@@ -1359,7 +1421,7 @@ export class Match {
     state.puddles = state.puddles.filter(p => p.until > state.tick)
     if (state.phase !== 'live') return
     for (const p of state.puddles) for (const o of state.fighters) {
-      if (!o.alive || o.id === p.owner || state.tick < o.safeUntil || Math.hypot(o.at[0] - p.at[0], o.at[2] - p.at[2]) > p.size + 0.2) continue
+      if (!o.alive || o.id === p.owner || o.under || state.tick < o.safeUntil || Math.hypot(o.at[0] - p.at[0], o.at[2] - p.at[2]) > p.size + 0.2) continue
       if (p.tall ? o.at[1] > p.at[1] + p.tall || o.at[1] + BODY.height * o.size < p.at[1] : Math.abs(o.at[1] - p.at[1]) >= 0.6) continue
       const { fire, chill, acid, slime, gas } = p.load, { tick } = state
       if (fire) { o.burnUntil = Math.max(o.burnUntil, tick + 12); o.burnBy = p.owner; o.burnRate = Math.max(o.burnRate, 13) }
@@ -1377,7 +1439,7 @@ export class Match {
     for (const f of state.fighters) { const on = f.alive ? this.jellied(f) : undefined; if (on?.owner === f.id) f.health = Math.min(Math.max(this.full(f), f.health), f.health + 7 * DT); if (on?.slime && on.owner !== f.id) f.slimedUntil = Math.max(f.slimedUntil, state.tick + secs(0.25 + 0.15 * on.slime)) }
   }
 }
-const shift = (f: Fighter, by: number) => { f.dashAt += by; f.dashUntil += by; f.shotAt += by }
+const shift = (f: Fighter, by: number) => { f.dashAt += by; f.dashUntil += by; f.shotAt += by; f.diveAt += by; f.tongueAt += by; if (f.under) f.under += by; if (f.tongue) f.tongue.until += by; if (f.hauled) f.hauled.until += by }
 const tickBurns = (f: Fighter, tick: number) => { if (tick >= f.burnUntil) { f.burnRate = 0; return false } return true }
 /** Where a buddy hangs about: round its owner, a little above the shoulder. */
 export function budAt(f: Pick<Fighter, 'at' | 'id' | 'size'>, index: number, count: number, tick: number): Vec3 {

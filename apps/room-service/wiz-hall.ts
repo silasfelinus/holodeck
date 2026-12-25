@@ -310,7 +310,7 @@ export class WizHall implements LiveHall {
       const steps = this.take(p, f.yaw, state.tick + 1)
       inputs.set(f.id, steps)
       if (table.rewardMatch && state.phase === 'live' && p.line) {
-        const used = steps.filter(step => step.n !== undefined && (step.fire || step.jump || step.dash || step.deploy ||
+        const used = steps.filter(step => step.n !== undefined && (step.fire || step.jump || step.dash || step.deploy || step.tongue ||
           Math.hypot(...step.move) >= 0.2 || Math.hypot(...step.nudge) >= 0.02)).length
         if (used) table.activeSteps.set(p.actorId, (table.activeSteps.get(p.actorId) ?? 0) + used)
       }

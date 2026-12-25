@@ -42,7 +42,7 @@ export function slab(c: Ctx, x: number, y: number, w: number, h: number, fill: s
 export const drips = (c: Ctx, x: number, y: number, w: number, color: string) => { c.fillStyle = color; for (let i = 0; i < w / 34; i++) { const h = 10 + ((i * 37) % 29); c.beginPath(); c.roundRect(x + i * 34 + 4, y - 4, 22, h, 11); c.fill() } }
 
 /** What a card is about, said again for anybody who cannot tell the colours apart. */
-export const SIGN: Readonly<Record<Family, string>> = { rubber: '●', cinder: '▲', spore: '♣', bud: '♥', body: '■', splice: '✚', weapon: '➤' }
+export const SIGN: Readonly<Record<Family, string>> = { rubber: '●', cinder: '▲', spore: '♣', bud: '♥', body: '■', move: '»', splice: '✚', weapon: '➤' }
 export function paintCards(c: Ctx, offer: readonly string[], taken: readonly string[], pointed: number | null, key: string, marks: readonly string[] = ['1', '2', '3']) {
   const { width, height, each } = CARDS, ranks = ranksOf(taken)
   c.clearRect(0, 0, width, height)
