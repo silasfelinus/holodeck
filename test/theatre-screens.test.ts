@@ -14,7 +14,7 @@ const WIDE = 16 / 9, SEA = ABYSSAL.screens!
 
 test('in every world with screens, each hangs clear of the ground with nothing before it, whatever its shape and size', () => {
   const worlds = EFFECT_WORLDS.filter(w => w.screens)
-  assert.deepEqual(worlds.map(w => w.id), ['abyssal'], 'a new world comes with its own way of being looked at here')
+  assert.deepEqual(worlds.map(w => w.id), ['abyssal', 'neon'], 'a new world comes with its own way of being looked at: the club’s is in neon-life.test.ts')
   for (const world of worlds) assert.ok(world.controls.includes('screen'), world.id)
   for (const spot of SEA.spots) for (const shape of spot.shapes) for (const screenSize of [0, 0.6, 1]) for (const aspect of [WIDE, 4 / 3, 2.39]) {
     const poses = hangScreens(spot, { screenShape: shape, screenSize }, aspect, ground), name = [spot.id, shape, screenSize].join(' ')

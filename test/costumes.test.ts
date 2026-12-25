@@ -6,6 +6,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { SEA_COSTUME } from '../packages/abyssal/costumes.ts'
+import { NEON_COSTUME } from '../packages/neon/costumes.ts'
 import { clothOf } from '../apps/client/src/sisterDye.ts'
 import { DANCE_BONES, DESK, DanceRig, Residency, Troupe, atEase, height } from '../packages/choreography/index.ts'
 import type { Held, Pose, Slug } from '../packages/choreography/index.ts'
@@ -25,6 +26,9 @@ const BODIES = Object.fromEntries(Object.entries(read('sister-bodies.json') as R
   const { girth, ...limbs } = Object.fromEntries(Object.entries(b.tubes).map(([name, t]) => [name, new Tube(t.from, t.to, t.rows, t.sides, t.radii.map(r => r / 1000))]))
   return [slug, { at: b.at, belt: b.belt, boots: b.boots, limbs, girth, crown: () => b.crown } as unknown as Body]
 })) as Record<Slug, Body>
+
+/** Every world's costumes go through all of this. */
+const COSTUMES = Object.entries({ sea: SEA_COSTUME, neon: NEON_COSTUME })
 
 const matrix = (q: Quat, at: Vec): number[] => [...turned(q, [1, 0, 0]), 0, ...turned(q, [0, 1, 0]), 0, ...turned(q, [0, 0, 1]), 0, ...at, 1]
 /** Her bones as the client has them: from where each was in her file to where it is in the world. */
@@ -68,9 +72,9 @@ function sound(what: string, w: Worst) {
   assert.ok(w.fast < 16, 'flung: ' + all)
 }
 
-for (const [fps, seed, seconds] of [[72, 1, 40], [90, 2, 30], [24, 3, 50]] as const) test(`cloth keeps out of her and in one piece through a wild song at ${fps} frames a second`, () => {
+for (const [world, COSTUME] of COSTUMES) for (const [fps, seed, seconds] of [[72, 1, 40], [90, 2, 30], [24, 3, 50]] as const) test(`${world}: cloth keeps out of her and in one piece through a wild song at ${fps} frames a second`, () => {
   const troupe = new Troupe(seed); troupe.settings.intensity = 1
-  const worn = BOTH.map(slug => ({ slug, garment: tailored(SEA_COSTUME[slug], BODIES[slug]), bones: new Bones(slug), worst: start() }))
+  const worn = BOTH.map(slug => ({ slug, garment: tailored(COSTUME[slug], BODIES[slug]), bones: new Bones(slug), worst: start() }))
   for (let f = 0; f < seconds * fps; f++) {
     const t = f / fps
     troupe.update(music(t * 124 / 60, { events: f === 22 * fps || f === 34 * fps ? ['drop'] : f === 12 * fps ? ['section'] : [] }), true, 1000 / fps)
@@ -80,9 +84,9 @@ for (const [fps, seed, seconds] of [[72, 1, 40], [90, 2, 30], [24, 3, 50]] as co
   for (const { slug, worst } of worn) sound(slug, worst)
 })
 
-test('an evening at the booth: on the way up the ramp, behind the desk and down to dance', () => {
+for (const [world, COSTUME] of COSTUMES) test(world + ': an evening at the booth: on the way up the ramp, behind the desk and down to dance', () => {
   const fps = 72, troupe = new Troupe(5), residency = new Residency(troupe, 5), wall: Wall = { x: 0, z: DESK.near - 0.005, nx: 0, nz: -1 }
-  const worn = BOTH.map(slug => ({ slug, garment: tailored(SEA_COSTUME[slug], BODIES[slug]), bones: new Bones(slug), worst: start(), inDesk: 0 }))
+  const worn = BOTH.map(slug => ({ slug, garment: tailored(COSTUME[slug], BODIES[slug]), bones: new Bones(slug), worst: start(), inDesk: 0 }))
   for (const { slug, bones } of worn) residency.residents[slug].leg = bones.size
   for (let f = 0; f < 60 * fps; f++) {
     const t = f / fps, now = music(t * 124 / 60, { active: t > 4 ? 1 : 0, calm: t > 4 ? 0 : 1, beatSure: t > 4 ? 0.9 : 0 })
@@ -100,9 +104,9 @@ test('an evening at the booth: on the way up the ramp, behind the desk and down 
   for (const { slug, worst, inDesk } of worn) { sound(slug, worst); assert.ok(inDesk < 0.05, `${slug}: ${inDesk.toFixed(3)} m into the desk`) }
 })
 
-test('a jump to another place, a long pause and a still pose leave it hanging as it was cut', () => {
+for (const [world, COSTUME] of COSTUMES) test(world + ': a jump to another place, a long pause and a still pose leave it hanging as it was cut', () => {
   for (const slug of BOTH) {
-    const garment = tailored(SEA_COSTUME[slug], BODIES[slug]), bones = new Bones(slug), { cloth } = garment, pose = atEase(), go = (seconds: number, x: number) => { const { seats, bulk } = bones.at(pose, [], x, 0, 0, 0); cloth.update(seconds, seats, bulk, 1, 0) }
+    const garment = tailored(COSTUME[slug], BODIES[slug]), bones = new Bones(slug), { cloth } = garment, pose = atEase(), go = (seconds: number, x: number) => { const { seats, bulk } = bones.at(pose, [], x, 0, 0, 0); cloth.update(seconds, seats, bulk, 1, 0) }
     for (let f = 0; f < 200; f++) go(1 / 72, 0)
     go(1 / 72, 40); assert.ok(cloth.stretch(1) < 1.3, 'she was put down elsewhere, and it came along')
     go(30, 40.2); go(0, 40.2); go(NaN, 40.2)
@@ -113,9 +117,9 @@ test('a jump to another place, a long pause and a still pose leave it hanging as
   }
 })
 
-test('each costume is one light mesh in her own colours', () => {
+for (const [world, COSTUME] of COSTUMES) test(world + ': each costume is one light mesh in her own colours', () => {
   for (const slug of BOTH) {
-    const outfit = SEA_COSTUME[slug], garment = tailored(outfit, BODIES[slug]), { positions, normals, colors, own, indices } = garment.mesh, points = positions.length / 3
+    const outfit = COSTUME[slug], garment = tailored(outfit, BODIES[slug]), { positions, normals, colors, own, indices } = garment.mesh, points = positions.length / 3
     assert.equal(outfit.suit, COMPANION_DEFAULTS[slug].outfit); assert.equal(outfit.trim, COMPANION_DEFAULTS[slug].gloves)
     assert.ok(indices.length / 3 <= COSTUME_BUDGET.triangles && garment.cloth.size <= COSTUME_BUDGET.points, `${slug}: ${indices.length / 3} triangles, ${garment.cloth.size} points`)
     assert.ok(points < 65536 && normals.length === points * 3 && colors.length === points * 4 && own.length === points * 3)
@@ -155,5 +159,5 @@ test('a pattern covers the cloth and only the cloth, and says what shines', () =
   assert.deepEqual(at(24, 16), [59, 152, 152, 0], 'trim stays as it was painted, and is dark'); assert.deepEqual(at(0, 0), [95, 53, 119, 0], 'and so does what no cloth is under')
   assert.ok(rests > 2, 'it stops for breath')
   // Both real patterns have an answer everywhere on her.
-  for (const slug of BOTH) { const ink = { r: 0, g: 0, b: 0, glow: 0 }, body = BODIES[slug], spot = {} as Spot; let shines = 0; for (let y = 0.15; y < 1.5; y += 0.0037) for (let a = 0; a < 6.3; a += 0.11) { SEA_COSTUME[slug].pattern!(spotOn(body, [Math.sin(a) * 0.2, y, Math.cos(a) * 0.15], spot), ink); assert.ok([ink.r, ink.g, ink.b, ink.glow].every(v => v >= 0 && v <= 256), `${slug} at ${y}: ${JSON.stringify(ink)}`); if (ink.glow > 40) shines++ } assert.ok(shines > 20) }
+  for (const [, COSTUME] of COSTUMES) for (const slug of BOTH) { const ink = { r: 0, g: 0, b: 0, glow: 0 }, body = BODIES[slug], spot = {} as Spot; let shines = 0; for (let y = 0.15; y < 1.5; y += 0.0037) for (let a = 0; a < 6.3; a += 0.11) { COSTUME[slug].pattern!(spotOn(body, [Math.sin(a) * 0.2, y, Math.cos(a) * 0.15], spot), ink); assert.ok([ink.r, ink.g, ink.b, ink.glow].every(v => v >= 0 && v <= 256), `${slug} at ${y}: ${JSON.stringify(ink)}`); if (ink.glow > 40) shines++ } assert.ok(shines > 20) }
 })

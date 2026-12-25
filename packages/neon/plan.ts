@@ -41,7 +41,7 @@ export const BASKET: Vec3 = [2.35, 0, -7.35]
 export const CLUB_SCREENS: WorldScreens = {
   frame: 'cosmic-void',
   spots: [
-    { id: 'stage', label: 'Over the booth', at: [0, 5.35, 9.5], eyes: [0, 1.65, -3.5], widest: 7.4, shapes: ['one', 'three', 'round'], ring: { middle: [0, 5.1, -0.5], radius: 9.6 } },
+    { id: 'stage', label: 'Over the booth', at: [0, 5.35, 9.5], eyes: [0, 1.65, -3.5], widest: 7.4, shapes: ['one', 'three', 'round'], ring: { middle: [0, 5.6, -0.5], radius: 9.3 } },
     { id: 'city', label: 'Over the city', at: [0, 13.6, 25], eyes: [0, 1.65, -5], widest: 21, shapes: ['one', 'three'] },
   ],
 }

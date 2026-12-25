@@ -8,6 +8,7 @@ import type { Palette } from './color.ts'
 import { HAND_TIMINGS } from './motionTiming.ts'
 import type { HandTiming } from './motionTiming.ts'
 import { ABYSS_SCREENS } from '../abyssal/screens.ts'
+import { CLUB_SCREENS } from '../neon/plan.ts'
 import { DEFAULT_SCREENS, SCREEN_AFTERS, SCREEN_SHAPES, isScreenSpot } from './screenSettings.ts'
 import type { ScreenSettings, WorldScreens } from './screenSettings.ts'
 
@@ -144,7 +145,10 @@ export const FAERIE: EffectWorld = {
   id: 'faerie', label: 'The Faerie Frequency', zones: ['faerie'], own: { music: true, intensity: .68 },
   controls: ['bass', 'palette'],
 }
-const NEON: EffectWorld = { id: 'neon', label: 'Neon Neko Underground', zones: ['neon'], own: { music: true, intensity: .67 }, controls: ['bass', 'palette'] }
+export const NEON: EffectWorld = {
+  id: 'neon', label: 'Neon Neko Underground', zones: ['neon'], own: { music: true, intensity: .67 },
+  controls: ['bass', 'motion', 'particles', 'creatures', 'movement', 'dance', 'palette', 'djs', 'screen'], screens: CLUB_SCREENS,
+}
 export const EFFECT_WORLDS: readonly EffectWorld[] = [ROOMS, ABYSSAL, FAERIE, NEON]
 export function worldAt(zone: string, worlds: readonly EffectWorld[] = EFFECT_WORLDS): EffectWorld { return worlds.find(w => w.zones.includes(zone)) ?? ROOMS }
 const EVERYWHERE: readonly Control[] = ['intensity', 'music', 'soft']

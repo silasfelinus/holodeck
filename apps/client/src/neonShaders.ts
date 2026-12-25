@@ -42,6 +42,8 @@ const STAND = `precision highp float;
 varying vec3 vP; varying vec3 vN; varying vec4 vC; varying vec2 vO; uniform float bright;
 ${AIR}${SHOW}
 void main() {
+  // Lines of light overhead go out where they would lie over a film.
+  if (vO.y > 5.5 && goneForShow(vP, eye, gl_FragCoord.xy)) discard;
   vec3 n = normalize(vN), way = vP - eye; float far = length(way); vec3 v = -way / max(far, 0.001); float rim = 1.0 - max(0.0, dot(n, v));
   // Light from the city ahead, from the floor below, and a little from everywhere.
   vec3 light = vec3(0.34, 0.30, 0.46) + vec3(0.62, 0.24, 0.52) * max(0.0, dot(n, normalize(vec3(-0.45, 0.35, 0.8)))) + vec3(0.14, 0.46, 0.58) * max(0.0, dot(n, normalize(vec3(0.75, 0.3, -0.5)))) + songTone * 0.16 * max(0.0, -n.y + 0.35);

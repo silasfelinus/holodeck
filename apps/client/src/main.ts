@@ -164,6 +164,8 @@ import { AbyssalSymphony } from './abyssal'
 import { FaerieGlen } from './faerieGlen'
 import { NeonClub, neonPlaque } from './neonClub'
 import { CLUB, CLUB_DOOR, crossesClubDoor } from '../../../packages/neon/club.ts'
+import { NEON_COSTUME } from '../../../packages/neon/costumes.ts'
+import { BOOTH as CLUB_BOOTH } from '../../../packages/neon/plan.ts'
 import { GLEN, WOOD_GATE } from '../../../packages/faerie/glen.ts'
 import { AbyssGate } from './abyssGate'
 import { SLUICE } from '../../../packages/superfamous/sluice.ts'
@@ -1059,7 +1061,7 @@ export async function start(onFirstFrame: () => void) {
     const look = cityPoint([x + 4, 1.65, z])
     city.prepare(); standAt(spot, look); if (immersive) faceTo(Math.PI / 2)
   }
-  const neon = new NeonClub(scene, mediaBrowser.desk, mediaBrowser.pictures, backToChimera)
+  const neon = new NeonClub(scene, mediaBrowser.desk, mediaBrowser.pictures, backToChimera, { haptic: (side, strength) => cityHaptic(side, strength), canvas })
   floors.push(neon.floor)
   const [neonX, , neonZ] = CLUB_DOOR.at
   const neonPaint = new StandardMaterial('chimera-neon-entry', scene)
@@ -1078,10 +1080,13 @@ export async function start(onFirstFrame: () => void) {
     standAt([x + CLUB.origin[0], y, z + CLUB.origin[2]], [CLUB.origin[0], 1.65, CLUB.origin[2] + 8], 0)
     if (immersive) faceTo(0)
   }
+  /** The decks when a ray is on them, then a sister, then what the club has of its own, then a screen. */
+  const pressClub = (ray: Ray) => (!neon.player.aim(ray) && clubDjs.press(ray)) || neon.press(ray) || theatre.press(ray)
   function crossNeon(here: Vector3) {
     const local = zone === 'superfamous' && !ladder.riding ? city.within(here) : null
     if (crossesClubDoor(clubWas, local)) { clubWas = null; stopRiding(); goNeon(); return }
     clubWas = local
+    if (local && Math.hypot(local[0] - CLUB_DOOR.at[0], local[2] - CLUB_DOOR.at[2]) < 24) neon.prepare()
     if (zone === 'neon' && Math.hypot(here.x - CLUB.origin[0], here.z - CLUB.origin[2]) > 26) backToChimera()
   }
   function goAbyss() { const { position, target, floor } = abyss.arrival(); abyss.arrived(); standAt(position, target, floor); if (immersive) faceTo(Math.atan2(target[0] - position[0], target[2] - position[2])) }
@@ -1461,7 +1466,7 @@ export async function start(onFirstFrame: () => void) {
   const modernQuest = isModernQuest(navigator.userAgent)
   const chooseVideo = () => { if (immersive || tabletOut()) toolkit.showLibrary(true); else if (mediaBrowserAvailable) void mediaBrowser.open(); else { toolkit.showLibrary(); takeTablet() } }
   const theatre = new Theatre(scene, canvas, { toggle: () => mediaBrowser.quickAction('toggle'), library: chooseVideo, change: patch => effects.change(patch) })
-  const theatreAt = (): Vec3 => zone === 'abyssal' ? ABYSS_SPACE.origin : [0, 0, 0]
+  const theatreAt = (): Vec3 => zone === 'abyssal' ? ABYSS_SPACE.origin : zone === 'neon' ? [...CLUB.origin] : [0, 0, 0]
   const screenHere = () => { const eyes = scene.activeCamera; if (eyes) theatre.bring(effects.world, theatreAt(), eyes.globalPosition, eyes.getDirection(Vector3.Forward())) }
   const playOn = new PlayOn()
   mediaBrowser.followsFilm = seconds => theatre.playsFilm && seconds <= MUSIC_VIDEO && effects.resolved().screenAfter !== 'stop'
@@ -1682,6 +1687,9 @@ export async function start(onFirstFrame: () => void) {
   const { troupe } = mountSistersDance(resonance.rack, companionFigures, canvas)
   // They also have a booth at the bottom of the sea (resonance-worlds t-014).
   const djs = new ResidentDjs({ at: new Vector3(...abyss.point(SEA_BOOTH.at)), yaw: SEA_BOOTH.yaw, desk: () => abyss.desk, costume: SEA_COSTUME }, companionFigures, troupe, canvas)
+  // And one over the roofs of the city (t-022).
+  const clubDjs = new ResidentDjs({ at: new Vector3(CLUB.origin[0] + CLUB_BOOTH.at[0], CLUB.origin[1] + CLUB_BOOTH.at[1], CLUB.origin[2] + CLUB_BOOTH.at[2]), yaw: CLUB_BOOTH.yaw, desk: () => neon.desk, costume: NEON_COSTUME }, companionFigures, troupe, canvas)
+  const residents: { zone: SpaceZone; djs: ResidentDjs }[] = [{ zone: 'abyssal', djs }, { zone: 'neon', djs: clubDjs }]
   const mature = () => !!connection.companions.companions()?.some(c => c.slug === 'sabrina')
   // Talking with the sisters from inside the room: the card beside them, or
   // a trigger pull on either sister. Speech becomes words on this headset.
@@ -1991,7 +1999,7 @@ export async function start(onFirstFrame: () => void) {
     if (zone === 'space-couch' && spaceCouch.pick(info.pickInfo)) return
     if (zone === 'superfamous' || zone === 'finders-keepers') return
     if (zone === 'band-stage' && bandRoom.pick(info.pickInfo)) return
-    if (zone === 'neon' && !immersive && neon.press(scene.createPickingRay(scene.pointerX, scene.pointerY, null, scene.activeCamera))) return
+    if (zone === 'neon' && !immersive && pressClub(scene.createPickingRay(scene.pointerX, scene.pointerY, null, scene.activeCamera))) return
     if (zone === 'faerie' && !immersive && faerie.press(scene.createPickingRay(scene.pointerX, scene.pointerY, null, scene.activeCamera))) return
     if (zone !== 'wasteland' && zone !== 'abyssal' && !tapGround()) handlePlacementPick(info.pickInfo)
   }, PointerEventTypes.POINTERPICK)
@@ -2386,7 +2394,7 @@ export async function start(onFirstFrame: () => void) {
     if (zone === 'cube-world') wiz.prepare()
     for (const mouth of [wizGate, labDoor]) mouth.update(zone === 'cube-world', here, engine.getDeltaTime())
     // Every pixel of the arena is painted by sums, so in a headset the corners of the eye get fewer of them.
-    const spare = immersive && (zone === 'wizbattle' || (zone === 'abyssal' && !modernQuest)) && !!headset?.isFixedFoveationSupported
+    const spare = immersive && (zone === 'wizbattle' || ((zone === 'abyssal' || zone === 'neon') && !modernQuest)) && !!headset?.isFixedFoveationSupported
     if (spare !== (wizEdges !== undefined) && headset) { if (spare) { wizEdges = headset.fixedFoveation ?? 0; headset.fixedFoveation = 1 } else { if (immersive) headset.fixedFoveation = wizEdges!; wizEdges = undefined } }
     if (zone === 'wizbattle' && !immersive) wiz.desktop(Math.min(engine.getDeltaTime(), 100) / 1000)
     wiz.update(zone === 'wizbattle', scene.activeCamera, engine.getDeltaTime(), immersive, eyeHeight())
@@ -2430,9 +2438,13 @@ export async function start(onFirstFrame: () => void) {
       ground: zone === 'abyssal' ? seaFloor : undefined, deltaMs: engine.getDeltaTime() })
     theatre.listen(resonance.rack)
     if (zone === 'abyssal') abyss.show(theatre.lamp)
+    if (zone === 'neon') neon.show(theatre.lamp)
     faerie.update(zone === 'faerie', resonance.rack, here, engine.getDeltaTime())
-    neon.update(zone === 'neon', resonance.rack, here, engine.getDeltaTime())
-    abyss.listen(resonance.rack, zone === 'abyssal'); djs.listen(resonance.rack, zone === 'abyssal', mature); djs.update(here, engine.getDeltaTime())
+    neon.update(zone === 'neon', resonance.rack, here, engine.getDeltaTime(), scene.activeCamera?.getForwardRay(1).direction)
+    abyss.listen(resonance.rack, zone === 'abyssal')
+    // Whoever leaves a booth changes back first: they are the same two sisters.
+    for (const on of [false, true]) for (const one of residents) if ((one.zone === zone) === on) one.djs.listen(resonance.rack, on, mature)
+    for (const one of residents) one.djs.update(here, engine.getDeltaTime())
     if (!immersive && zone === 'abyssal') {
       const ray = fingers.matches ? null : scene.createPickingRay(scene.pointerX, scene.pointerY, null, scene.activeCamera)
       const claimed = abyss.aim(ray) || (ray !== null && theatre.hits(ray))
@@ -2489,7 +2501,7 @@ export async function start(onFirstFrame: () => void) {
     canvas.dataset.cameraYaw = camera.rotation.y.toFixed(4)
     canvas.dataset.cameraPitch = camera.rotation.x.toFixed(4)
     // The card over the page goes once there is something behind it: the hall at once, the city when it stands (or it has had long enough).
-    if (!opened && ((zone !== 'superfamous' || city.isBuilt) && (zone !== 'wasteland' || wasteland.isBuilt) && (zone !== 'abyssal' || abyss.isBuilt) || performance.now() > 25000)) { opened = true; onFirstFrame() }
+    if (!opened && ((zone !== 'superfamous' || city.isBuilt) && (zone !== 'wasteland' || wasteland.isBuilt) && (zone !== 'abyssal' || abyss.isBuilt) && (zone !== 'neon' || neon.isBuilt) || performance.now() > 25000)) { opened = true; onFirstFrame() }
     if (renderedFrames < 10) {
       canvas.dataset.renderedFrames = String(++renderedFrames)
     }
@@ -3052,7 +3064,7 @@ export async function start(onFirstFrame: () => void) {
         if (zone === 'superfamous') { if (!pressHunt(ray)) city.pickRay(ray); return }
         if (zone === 'finders-keepers') return
         if (zone === 'faerie') { faerie.press(ray); return }
-        if (zone === 'neon') { neon.press(ray); return }
+        if (zone === 'neon') { if (pressClub(ray)) void pulseToolkitFeedback(canvas.dataset.toolHaptics === 'true', event.inputSource.gamepad); return }
         if (zone === 'wasteland') { wasteland.pickRay(ray); return }
         if (zone === 'abyssal') {
           const side = event.inputSource.handedness
