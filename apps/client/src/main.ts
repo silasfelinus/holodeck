@@ -42,6 +42,7 @@ import {
   Color4,
   Engine,
   HemisphericLight,
+  DynamicTexture,
   MeshBuilder,
   PointLight,
   PointerEventTypes,
@@ -158,6 +159,8 @@ import { CityPictures } from './cityPictures'
 import { CitySet } from './citySet'
 import { Wasteland } from './wasteland'
 import { AbyssalSymphony } from './abyssal'
+import { FaerieGlen } from './faerieGlen'
+import { GLEN, WOOD_GATE } from '../../../packages/faerie/glen.ts'
 import { AbyssGate } from './abyssGate'
 import { SLUICE } from '../../../packages/superfamous/sluice.ts'
 import { SEA_COSTUME } from '../../../packages/abyssal/costumes.ts'
@@ -546,6 +549,7 @@ export async function start(onFirstFrame: () => void) {
     camera.rotationQuaternion = null
     if (!pose && startAt === 'wasteland') goWasteland()
     else if (!pose && startAt === 'abyssal') goAbyss()
+    else if (!pose && startAt === 'faerie') goFaerie()
     else if (!pose && startInCity) goCity()
     else if (!pose) {
       camera.position.set(...HUB_SPAWN.position)
@@ -601,7 +605,7 @@ export async function start(onFirstFrame: () => void) {
     roomSky.setRoom(zone === 'media-room' ? current : null)
     const environment = zone === 'media-room' ? current?.scene.environment : undefined
     // A gallery environment brings its own panorama and tints this light; everywhere else it is plain.
-    roomSky.cover(zone === 'space-couch' || zone === 'superfamous' || zone === 'wizbattle' || zone === 'wasteland' || zone === 'abyssal' || zone === 'finders-keepers' || zone === 'alien-midwife' || (zone === 'infinite-gallery' && galleryRoom.config.environment !== 'void'))
+    roomSky.cover(zone === 'faerie' || zone === 'space-couch' || zone === 'superfamous' || zone === 'wizbattle' || zone === 'wasteland' || zone === 'abyssal' || zone === 'finders-keepers' || zone === 'alien-midwife' || (zone === 'infinite-gallery' && galleryRoom.config.environment !== 'void'))
     ambient.diffuse = Color3.White(); ambient.groundColor = Color3.Black()
     if (environment) {
       const bg = Color3.FromHexString(environment.background)
@@ -635,6 +639,9 @@ export async function start(onFirstFrame: () => void) {
       // And the desert its own dusk.
       scene.clearColor = new Color4(0.5, 0.17, 0.11, 1)
       ambient.intensity = 0.9
+    } else if (zone === 'faerie') {
+      scene.clearColor = new Color4(0.033, 0.056, 0.052, 1)
+      ambient.diffuse = Color3.FromHexString('#bfe7cf'); ambient.intensity = .9
     } else if (zone === 'abyssal') {
       // The sea, as far as anybody can see.
       scene.clearColor = new Color4(0.012, 0.085, 0.17, 1)
@@ -990,6 +997,49 @@ export async function start(onFirstFrame: () => void) {
   const abyss = new AbyssalSymphony(scene, canvas, { haptic: (side, strength) => cityHaptic(side, strength), music: mediaBrowser, put: (eyes, look, floor) => { standAt(eyes, look, floor); if (immersive) faceTo(Math.atan2(look[0] - eyes[0], look[2] - eyes[2])) } })
   const sluiceGate = new AbyssGate(scene, 0, SLUICE, city.root)
   floors.push(abyss.floor)
+  const backToWood = () => {
+    const [x, , z] = WOOD_GATE.at
+    const spot = cityPoint([x + 3.5, 1.65, z])
+    const look = cityPoint([x + 6, 1.65, z - 1])
+    city.prepare(); standAt(spot, look); if (immersive) faceTo(Math.atan2(look[0] - spot[0], look[2] - spot[2]))
+  }
+  const faerie = new FaerieGlen(scene, mediaBrowser.desk, mediaBrowser.pictures, backToWood)
+  floors.push(faerie.floor)
+  const greenGate = MeshBuilder.CreateTorus('entrance-faerie-frequency', { diameter: 2.8, thickness: .16, tessellation: 28 }, scene)
+  greenGate.parent = city.root
+  greenGate.position.set(WOOD_GATE.at[0], 1.48, WOOD_GATE.at[2])
+  greenGate.rotation.x = Math.PI / 2
+  const gatePaint = new StandardMaterial('faerie-gate-jade', scene)
+  gatePaint.diffuseColor = Color3.FromHexString('#8fe9aa')
+  gatePaint.emissiveColor = Color3.FromHexString('#397a56')
+  greenGate.material = gatePaint
+  greenGate.isPickable = false
+  const faerieSign = MeshBuilder.CreatePlane('faerie-entrance-sign', { width: 3, height: .48 }, scene)
+  faerieSign.parent = city.root
+  faerieSign.position.set(WOOD_GATE.at[0], 3.23, WOOD_GATE.at[2])
+  const plaque = new DynamicTexture('faerie-entrance-lettering', { width: 640, height: 96 }, scene, false)
+  const lettering = plaque.getContext() as unknown as CanvasRenderingContext2D
+  lettering.fillStyle = '#1b2921'; lettering.fillRect(0, 0, 640, 96)
+  lettering.strokeStyle = '#8fe9aa'; lettering.lineWidth = 5; lettering.strokeRect(3, 3, 634, 90)
+  lettering.font = 'bold 48px Georgia'; lettering.textAlign = 'center'; lettering.textBaseline = 'middle'
+  lettering.fillStyle = '#ffefd3'; lettering.fillText('The Faerie Frequency', 320, 50); plaque.update()
+  const plaquePaint = new StandardMaterial('faerie-entrance-paint', scene)
+  plaquePaint.disableLighting = true; plaquePaint.backFaceCulling = false
+  plaquePaint.emissiveColor = Color3.White(); plaquePaint.emissiveTexture = plaque
+  faerieSign.material = plaquePaint; faerieSign.isPickable = false
+  let woodWas = Infinity
+  function goFaerie() {
+    const [x, y, z] = GLEN.arrival
+    standAt([GLEN.origin[0] + x, y, GLEN.origin[2] + z], [GLEN.origin[0], 1.65, GLEN.origin[2] + 2], GLEN.floor)
+    if (immersive) faceTo(0)
+  }
+  function crossFaerie(here: Vector3) {
+    const local = zone === 'superfamous' && !ladder.riding ? city.within(here) : null
+    const now = local ? Math.hypot(local[0] - WOOD_GATE.at[0], local[2] - WOOD_GATE.at[2]) : Infinity
+    const last = woodWas; woodWas = now
+    if (local && local[1] < 3 && now < 1.22 && last >= 1.22 && last < 3.5) { stopRiding(); goFaerie() }
+    if (zone === 'faerie' && Math.hypot(here.x - GLEN.origin[0], here.z - GLEN.origin[2]) > 34) backToWood()
+  }
   function goAbyss() { const { position, target, floor } = abyss.arrival(); abyss.arrived(); standAt(position, target, floor); if (immersive) faceTo(Math.atan2(target[0] - position[0], target[2] - position[2])) }
   /** The same for the sluice as for the tear: into the ring of water, and out of the other one. */
   let wetAt: { zone: SpaceZone; at: Vec3 } | null = null
@@ -1175,6 +1225,7 @@ export async function start(onFirstFrame: () => void) {
     else if (id === 'space-couch') land(couchPoint([0, 1.65, COUCH_ENTRY_DEPTH]), couchPoint([0, 1.4, COUCH_ENTRY_DEPTH + 4]))
     else if (id === 'zuzu-wasteland') goWasteland()
     else if (id === 'abyssal') goAbyss()
+    else if (id === 'faerie') goFaerie()
     // Leaving the gallery leads back to the city or the hall, whichever they came from.
     else if (id === 'infinite-gallery') goGallery()
     else if (place?.door.kind === 'room') enterRoom(place)
@@ -1870,7 +1921,7 @@ export async function start(onFirstFrame: () => void) {
   scene.onPointerObservable.add(info => {
     if (immersive || cubeArena.active) return
     const event = info.event as WheelEvent
-    if (posterWall.wheel(scene.pick(scene.pointerX, scene.pointerY), event.deltaY * (event.deltaMode === 1 ? 32 : 1.4)) || [jukebox, abyss.player].some(player => player.wheel(scene.createPickingRay(scene.pointerX, scene.pointerY, null, scene.activeCamera), event.deltaY, performance.now()))) event.preventDefault()
+    if (posterWall.wheel(scene.pick(scene.pointerX, scene.pointerY), event.deltaY * (event.deltaMode === 1 ? 32 : 1.4)) || [jukebox, abyss.player, faerie.player].some(player => player.wheel(scene.createPickingRay(scene.pointerX, scene.pointerY, null, scene.activeCamera), event.deltaY, performance.now()))) event.preventDefault()
   }, PointerEventTypes.POINTERWHEEL)
   scene.onPointerObservable.add(info => {
     // In the headset the trigger's own ray has already pressed it (select, below). Babylon's click comes as well when a pinch
@@ -1889,6 +1940,7 @@ export async function start(onFirstFrame: () => void) {
     if (zone === 'space-couch' && spaceCouch.pick(info.pickInfo)) return
     if (zone === 'superfamous' || zone === 'finders-keepers') return
     if (zone === 'band-stage' && bandRoom.pick(info.pickInfo)) return
+    if (zone === 'faerie' && !immersive && faerie.press(scene.createPickingRay(scene.pointerX, scene.pointerY, null, scene.activeCamera))) return
     if (zone !== 'wasteland' && zone !== 'abyssal' && !tapGround()) handlePlacementPick(info.pickInfo)
   }, PointerEventTypes.POINTERPICK)
   function joinRoom(service: string, roomId: string, bearer: string) {
@@ -2269,7 +2321,7 @@ export async function start(onFirstFrame: () => void) {
       const out = spaceCouch.outToStreet(here)
       if (out) { const at = cityPoint(housePoint(out)); carryTurned([at[0], here.y, at[2]], -COUCH_ROUND.turn) }
     }
-    if (here && !cubeArena.active) { crossTheTear(here); crossTheSluice(here) }
+    if (here && !cubeArena.active) { crossTheTear(here); crossTheSluice(here); crossFaerie(here) }
     let nextZone = here ? spaceZone([here.x, here.y, here.z]) : zone
     // The doorway of a room entered from the city's street is that street's, not the hall's.
     if (nextZone === 'hub' && cityDoor && cityDoor.door.kind === 'room' && cityDoor.door.room === zone) { toStreet(cityDoor); if (here) nextZone = spaceZone([here.x, here.y, here.z]) }
@@ -2325,6 +2377,7 @@ export async function start(onFirstFrame: () => void) {
       ground: zone === 'abyssal' ? seaFloor : undefined, deltaMs: engine.getDeltaTime() })
     theatre.listen(resonance.rack)
     if (zone === 'abyssal') abyss.show(theatre.lamp)
+    faerie.update(zone === 'faerie', resonance.rack, here, engine.getDeltaTime())
     abyss.listen(resonance.rack, zone === 'abyssal'); djs.listen(resonance.rack, zone === 'abyssal', mature); djs.update(here, engine.getDeltaTime())
     if (!immersive && zone === 'abyssal') {
       const ray = fingers.matches ? null : scene.createPickingRay(scene.pointerX, scene.pointerY, null, scene.activeCamera)
@@ -2941,6 +2994,7 @@ export async function start(onFirstFrame: () => void) {
         if (zone === 'space-couch' && spaceCouch.pickRay(ray)) return
         if (zone === 'superfamous') { if (!pressHunt(ray)) city.pickRay(ray); return }
         if (zone === 'finders-keepers') return
+        if (zone === 'faerie') { faerie.press(ray); return }
         if (zone === 'wasteland') { wasteland.pickRay(ray); return }
         if (zone === 'abyssal') {
           const side = event.inputSource.handedness
