@@ -1440,7 +1440,7 @@ export async function start(onFirstFrame: () => void) {
     const eyes = scene.activeCamera, here = eyes?.position
     if (!eyes || !here || handsTaken()) return null
     const ahead = eyes.getDirection(AHEAD_ON_PAGE), flies = zone === 'abyssal' || zone === 'infinite-gallery' && galleryRoom.movement !== 'walk'
-    const body = { eyes: [here.x, here.y, here.z] as Vec3, yaw: Math.atan2(ahead.x, ahead.z), floor: flies ? null : Math.round((here.y - hop.high - (immersive ? eyeHeight() : 1.65)) * 10) / 10 }
+    const body = { eyes: [here.x, here.y, here.z] as Vec3, yaw: Math.atan2(ahead.x, ahead.z), floor: zone === 'abyssal' ? abyss.flatFloor(here) : flies ? null : Math.round((here.y - hop.high - (immersive ? eyeHeight() : 1.65)) * 10) / 10 }
     let me: BodySample
     if (immersive) me = { ...body, left: null, right: null, ...headsetHands?.() }
     else {
@@ -1960,7 +1960,6 @@ export async function start(onFirstFrame: () => void) {
     if (toyClick || immersive || cubeArena.active || (zone !== 'wasteland' && zone !== 'abyssal') || (info.event as PointerEvent).button !== 0) return
     if (zone === 'abyssal') {
       const ray = scene.createPickingRay(scene.pointerX, scene.pointerY, null, scene.activeCamera)
-      if (cityKeys.has('KeyZ')) return
       if ((abyss.player.aim(ray) || !djs.press(ray)) && !abyss.press(ray) && !theatre.press(ray)) {
         if ((info.event as PointerEvent).shiftKey) abyss.pointSchool(ray); else tapGround()
       }
@@ -2435,8 +2434,7 @@ export async function start(onFirstFrame: () => void) {
     abyss.listen(resonance.rack, zone === 'abyssal'); djs.listen(resonance.rack, zone === 'abyssal', mature); djs.update(here, engine.getDeltaTime())
     if (!immersive && zone === 'abyssal') {
       const ray = fingers.matches ? null : scene.createPickingRay(scene.pointerX, scene.pointerY, null, scene.activeCamera)
-      const claimed = abyss.aim(ray) || (ray !== null && theatre.hits(ray))
-      abyss.pointerMagic(!claimed && document.activeElement === canvas && cityKeys.has('KeyZ') ? ray : null, cityKeys.has('ShiftLeft') || cityKeys.has('ShiftRight'))
+      abyss.aim(ray)
     }
     abyss.update(zone === 'abyssal', here, scene.activeCamera?.getForwardRay(1).direction, engine.getDeltaTime(), immersive, !opened, modernQuest, immersive ? headset?.currentFrameRate : undefined)
     // The sisters stand in this light, and under the coral moon there is less of it.
@@ -2848,10 +2846,7 @@ export async function start(onFirstFrame: () => void) {
       const seaRay = new Ray(Vector3.Zero(), Vector3.Forward(), 20)
       const seaFrame = manager.onXRFrameObservable.add(() => {
         if (!immersive || cubeArena.active || session.visibilityState !== 'visible' || zone !== 'abyssal') return
-        const sources = [...session.inputSources]
-        abyss.touch(playerHands.fingertips().filter(tip => tip.side !== tablet.hand()).map(tip => ({
-          ...tip, closed: padOf(sources.find(source => source.handedness === tip.side))?.buttons[1]?.pressed === true,
-        })))
+        abyss.touch(playerHands.fingertips().filter(tip => tip.side !== tablet.hand()), xr.baseExperience.camera.position)
         const aims = xr.input.controllers.some(controller => { if (controller.inputSource.targetRayMode !== 'tracked-pointer' || tablet.holding(controller)) return false; controller.getWorldPointerRayToRef(seaRay); return !tablet.owns(seaRay) && abyss.aim(seaRay) })
         if (!aims) abyss.aim(null)
       })

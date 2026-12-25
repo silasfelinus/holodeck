@@ -135,10 +135,10 @@ export const ROOMS: EffectWorld = {
   id: 'rooms', label: 'Skies and rooms', zones: [], own: { music: true, intensity: 0.6 },
   controls: ['bass', 'motion', 'movement', 'dance', 'palette'],
 }
-/** The Abyssal Symphony (packages/abyssal). Hands leave trails there with resonance-worlds t-010, and not before. */
+/** The Abyssal Symphony (packages/abyssal). */
 export const ABYSSAL: EffectWorld = {
   id: 'abyssal', label: 'The Abyssal Symphony', zones: ['abyssal'], own: { music: true, intensity: 0.75 },
-  controls: ['bass', 'particles', 'creatures', 'movement', 'palette', 'djs', 'screen'], screens: ABYSS_SCREENS,
+  controls: ['bass', 'motion', 'particles', 'creatures', 'movement', 'dance', 'palette', 'djs', 'screen'], screens: ABYSS_SCREENS,
 }
 export const FAERIE: EffectWorld = {
   id: 'faerie', label: 'The Faerie Frequency', zones: ['faerie'], own: { music: true, intensity: .68 },
