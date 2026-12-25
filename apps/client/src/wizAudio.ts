@@ -88,6 +88,18 @@ export class WizAudio {
   combo() { for (const [i, f] of [392, 494, 587, 784, 988, 1175].entries()) this.note(null, f, i === 5 ? 1.1 : 0.22, 0.17, 'sawtooth', 1, i * 0.08) }
   spring(where: Vec3) { this.note(where, 140, 0.4, 0.4, 'triangle', 4) }
   jump(where: Vec3) { this.note(where, 210, 0.12, 0.13, 'sine', 1.7) }
+  /** Off a floor, a wall or a head. */
+  bound(where: Where) { this.note(where, 170, 0.26, 0.34, 'triangle', 3.2); this.hiss(where, 0.1, 900, 260, 0.2) }
+  /** A crouch, let go of: the more of it, the lower it starts. */
+  leap(where: Where, power: number) { this.note(where, 190 - 90 * power, 0.3 + 0.2 * power, 0.3, 'triangle', 3.4); this.hiss(where, 0.3, 500, 2600, 0.16 + 0.2 * power) }
+  wound(where: Where) { this.note(where, 620, 0.09, 0.16, 'square', 1.25) }
+  ignite(where: Where) { this.hiss(where, 0.4, 400, 5200, 0.42); this.note(where, 90, 0.35, 0.4, 'sawtooth', 1.8) }
+  /** One tenth of a second of jet, over and over; and whose backside it is should not be in doubt. */
+  jet(where: Where) { this.hiss(where, 0.16, 1500, 900, where ? 0.2 : 0.13); this.note(where, 72 + Math.random() * 26, 0.13, where ? 0.16 : 0.1, 'sawtooth', 0.85) }
+  /** Earth on the move; `out` is somebody going in or being dug up. */
+  dig(where: Where, out = false) { this.hiss(where, out ? 0.4 : 0.2, out ? 700 : 380, 90, out ? 0.5 : 0.24); this.note(where, out ? 80 : 48, out ? 0.3 : 0.16, out ? 0.4 : 0.22, 'sine', 0.7) }
+  tongue(where: Where, got: boolean) { this.note(where, 260, 0.16, 0.3, 'sine', 2.6); if (got) { this.hiss(where, 0.12, 1400, 300, 0.3, 0.05); this.note(where, 520, 0.2, 0.24, 'triangle', 0.4, 0.06) } }
+  blink(where: Where) { this.note(where, 1300, 0.12, 0.2, 'sine', 0.3); this.note(where, 420, 0.16, 0.2, 'triangle', 2.8, 0.06) }
   dash(where: Vec3) { this.hiss(where, 0.24, 700, 4200, 0.3) }
   drain(where: Vec3) { this.note(where, 700, 0.4, 0.26, 'sine', 0.15); this.hiss(where, 0.4, 2200, 200, 0.26) }
   plant(where: Vec3) { this.note(where, 180, 0.2, 0.24, 'triangle', 1.6); this.hiss(where, 0.1, 800, 200, 0.2) }

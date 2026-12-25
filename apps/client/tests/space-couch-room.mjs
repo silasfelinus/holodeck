@@ -129,7 +129,8 @@ export async function rideTheCouchInXR(page) {
   const press = (right, up, ahead) => page.evaluate(async ([right, up, ahead]) => {
     const device = window.__holodeckTestDevice, controller = device.controllers.right, wait = ms => new Promise(resolve => setTimeout(resolve, ms))
     const yaw = -Math.atan2(right, ahead) / 2, pitch = Math.atan2(up, Math.hypot(right, ahead)) / 2
-    controller.position.set(device.position.x, device.position.y, device.position.z)
+    const far = Math.hypot(right, up, ahead) / 0.1
+    controller.position.set(device.position.x + right / far, device.position.y + up / far, device.position.z - ahead / far)
     controller.quaternion.set(Math.cos(yaw) * Math.sin(pitch), Math.sin(yaw) * Math.cos(pitch), -Math.sin(yaw) * Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch))
     await wait(400)
     controller.updateButtonValue('trigger', 1)

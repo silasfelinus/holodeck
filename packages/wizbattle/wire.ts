@@ -5,16 +5,17 @@
 // along, so a new mutation, or one that is gone, needs nothing in this file.
 // Pure, and used by both ends, so they agree on what a message is.
 import { CART, COMBOS, MUTATIONS, WEAPONS } from './mutations.ts'
+import { MOVES } from './moves.ts'
 import { FLOOD, PACE, ROUND, SKILLS, TARGETS, WIZ_VERSION, still } from './match.ts'
 import type { Input, Match, Skill, Target, WizEvent } from './match.ts'
 import type { WeaponId } from './mutations.ts'
 
 /** Counted up whenever a message here changes its shape. */
-const SPEECH = 2
+const SPEECH = 3
 /** Both ends must play by the same rules: a page from before an update is told to load again. */
 export const RULES = (() => {
   let h = 2166136261
-  for (const c of JSON.stringify([WIZ_VERSION, SPEECH, MUTATIONS, WEAPONS, COMBOS, PACE, ROUND, FLOOD, CART])) h = Math.imul(h ^ c.charCodeAt(0), 16777619)
+  for (const c of JSON.stringify([WIZ_VERSION, SPEECH, MUTATIONS, WEAPONS, COMBOS, PACE, ROUND, FLOOD, CART, MOVES])) h = Math.imul(h ^ c.charCodeAt(0), 16777619)
   return WIZ_VERSION + '-' + (h >>> 0).toString(36)
 })()
 
@@ -94,17 +95,17 @@ const near = (v: number, k: number) => Math.max(-20000, Math.min(20000, Math.rou
 export type PackedInput = number[]
 export function packInput(i: Input): PackedInput {
   return [near(i.move[0], 100), near(i.move[1], 100), near(Math.atan2(Math.sin(i.yaw), Math.cos(i.yaw)), 5000), near(i.pitch, 5000), ...i.aim.map(v => near(v, 5000)), ...i.muzzle.map(v => near(v, 1000)),
-    (i.fire ? 1 : 0) | (i.jump ? 2 : 0) | (i.dash ? 4 : 0) | (i.deploy ? 8 : 0), i.weapon ? WEAPON_IDS.indexOf(i.weapon) + 1 : 0, near(i.nudge[0], 5000), near(i.nudge[1], 5000)]
+    (i.fire ? 1 : 0) | (i.jump ? 2 : 0) | (i.dash ? 4 : 0) | (i.deploy ? 8 : 0) | (i.tongue ? 16 : 0), i.weapon ? WEAPON_IDS.indexOf(i.weapon) + 1 : 0, near(i.nudge[0], 5000), near(i.nudge[1], 5000)]
 }
 export function unpackInput(row: unknown): Input {
   if (!Array.isArray(row) || row.length !== 14 || row.some(v => typeof v !== 'number' || !Number.isInteger(v) || Math.abs(v) > 20000)) throw Error('Invalid WizBattle input')
   const [mx, mz, yaw, pitch, ax, ay, az, ux, uy, uz, held, weapon, nx, nz] = row as number[]
   return { ...still(), move: [mx! / 100, mz! / 100], yaw: yaw! / 5000, pitch: pitch! / 5000, aim: [ax! / 5000, ay! / 5000, az! / 5000], muzzle: [ux! / 1000, uy! / 1000, uz! / 1000],
-    fire: !!(held! & 1), jump: !!(held! & 2), dash: !!(held! & 4), deploy: !!(held! & 8), weapon: WEAPON_IDS[weapon! - 1] ?? null, nudge: [nx! / 5000, nz! / 5000] }
+    fire: !!(held! & 1), jump: !!(held! & 2), dash: !!(held! & 4), deploy: !!(held! & 8), tongue: !!(held! & 16), weapon: WEAPON_IDS[weapon! - 1] ?? null, nudge: [nx! / 5000, nz! / 5000] }
 }
 
 // --- What has changed ------------------------------------------------------------
-const LISTS = ['fighters', 'shots', 'mines', 'turrets', 'puddles', 'holes', 'cubes', 'traps', 'slabs'] as const
+const LISTS = ['fighters', 'shots', 'mines', 'turrets', 'puddles', 'holes', 'cubes', 'traps', 'slabs', 'echoes'] as const
 type ListName = typeof LISTS[number]
 type Row = Record<string, unknown>
 /** Everything of a match that may be seen, in whole thousandths. The dice, the seed and what the bots are thinking stay with the room service. */

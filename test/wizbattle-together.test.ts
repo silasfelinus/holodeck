@@ -221,6 +221,32 @@ test('a pushcart is on its owner\'s page where it is in the match', () => {
   assert.ok(Math.abs(ada.me!.cartYaw! - truth.cartYaw!) < 0.01 && Math.abs(truth.cartYaw! - 1) < 0.02)
 })
 
+test('whoever flies, leaps, digs, licks or blinks does so at once on their own page, and is there in the match too', () => {
+  const each: [string, (step: number) => Partial<Input>, string[]][] = [
+    ['rocket-butt', step => ({ jump: step % 160 < 100 }), ['ignite']],
+    ['frog-legs', step => ({ jump: step % 170 < 34 }), ['jump', 'bound']],
+    ['burrow', step => ({ dash: step % 300 < 110 }), ['dive', 'surface']],
+    ['grapple-tongue', step => ({ tongue: step % 200 < 4 }), ['tongue']],
+    ['blink', step => ({ dash: step % 150 < 4 }), ['blink']],
+  ]
+  for (const [id, does, told] of each) {
+    const { world, pages, table } = together([['Ada', { slow: 60, uneven: 10, stuck: 0 }], ['Bobby']], { bots: 0, target: 0 }), [ada, bobby] = pages as [Page, Page]
+    pages[0]!.send({ type: 'start' }); world.run(4500)
+    const match = table().match!, truth = match.fighter(ada.mirror!.me)!
+    truth.taken.push(id)
+    world.run(1500); ada.events.length = bobby.events.length = 0
+    let step = 0, worst = 0
+    ada.play = () => { const yaw = ++step / 90; return { ...still(yaw), aim: [Math.sin(yaw) * 0.94, 0.34, Math.cos(yaw) * 0.94], move: [Math.sin(yaw), Math.cos(yaw)], ...does(step) } }
+    world.run(20_000, () => { match.state.startsAt = match.state.tick; for (const f of match.state.fighters) f.health = 100; worst = Math.max(worst, Math.hypot(...(ada.mirror as unknown as { slip: number[] }).slip)); return false })
+    ada.play = () => still(1)
+    world.run(4000)
+    assert.ok(worst < 0.4, id + ' was put right by ' + worst)
+    assert.ok(Math.hypot(...ada.me!.at.map((v, i) => v - truth.at[i]!)) < 0.02, id + ' ends where it ended')
+    // Told once on either page, and as often on the one as on the other.
+    for (const type of told) { const [mine, theirs] = [ada, bobby].map(p => p.events.filter(e => e.type === type && 'who' in e && e.who === truth.id).length) as [number, number]; assert.ok(theirs >= 3 && Math.abs(mine - theirs) <= 1, `${id} ${type}: ${mine} and ${theirs}`) }
+  }
+})
+
 test('with the wildest powers up, everybody is still where they seem and as big as they seem', () => {
   const { world, pages, table } = together([['Ada', FAR], ['Bobby', NEAR]], { bots: 6, target: 0, patience: 10 })
   for (const p of pages) p.play = cunning('hard')

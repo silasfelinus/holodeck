@@ -50,6 +50,7 @@ export const STARTERS: readonly { name: string; line: string; taken: readonly st
   { name: 'Kaiju Season', line: 'Twice the height, a belly to match, and an extra jump to land it from.', taken: times(['gigantigoo', 3], ['belly-flop', 2], ['growth-spurt', 2], ['frog-legs', 2], ['bowling-gland', 1]) },
   { name: 'Bad Forecast', line: 'Hit one of them and the ceiling comes down, on fire, with lightning in it.', taken: times(['bad-weather', 3], ['static-sac', 3], ['plughole', 2], ['cinder-gland', 2], ['needle-gland', 1]) },
   { name: 'Gone Fishing', line: 'Plant everything, sit down, and let it work.', taken: times(['spore-turret', 3], ['gelatinous-cube', 3], ['mouth-trap', 3], ['mine-clutch', 3], ['buddy-bud', 3], ['overtime', 2], ['rubber-riot', 2]) },
+  { name: 'No Fixed Address', line: 'Fly, leap, dig, lick and blink, and bomb the place on your way.', taken: times(['rocket-butt', 2], ['frog-legs', 2], ['burrow', 2], ['grapple-tongue', 2], ['blink', 2], ['mine-clutch', 2], ['belly-flop', 1], ['spore-turret', 1]) },
   { name: 'All of It', line: 'Every mutation there is, as far as it goes. You were warned.', taken: everything() },
 ]
 
