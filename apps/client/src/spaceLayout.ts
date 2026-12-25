@@ -16,7 +16,7 @@ import type { HubMaterial, HubPart } from './launchHubLayout.ts'
 import { SLIME } from './slimeCityLayout.ts'
 
 import { CLUB } from '../../../packages/neon/club.ts'
-import { GLEN } from '../../../packages/faerie/glen.ts'
+import { GLEN } from '../../../packages/faerie/plan.ts'
 import { DREAM } from '../../../packages/dream-theatre/plan.ts'
 
 type Vec3 = [number, number, number]

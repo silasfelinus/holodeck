@@ -1,57 +1,22 @@
-# Faerie Frequency: hands and the Fairy Gathering
+# The Faerie Frequency: what hands do (Conductor resonance-worlds t-017)
 
-The glen should feel like it notices you, without asking for a particular
-gesture, a high reach, or a loud sound. This is the next interactive pass
-for Conductor resonance-worlds/t-017. It is not part of the Christmas build.
+The glen notices you. Nothing has to be reached for above the head or at the feet, nothing is timed, and nobody fails at anything.
+All of it works with no music, and everything also answers a trigger or a click from further off (`aimAt`, `packages/faerie/hands.ts`),
+so one hand is enough and so is a chair.
 
-## Six interactions
+| Where | What to try | What answers | From further off |
+| --- | --- | --- | --- |
+| Bellflowers | Cup a hand round one | It opens and shines; when the hand goes, its glow drifts up | Point and press |
+| The twelve mushrooms by the way in | Draw a hand along the caps | Each lights and sounds its own note, C to B: they are a scale | Point and press |
+| The pool | A hand on the water, or walk on it: it carries you | Rings, from the hand and from every step | Point and press |
+| The arch | A sweep of the hand under it | Blossom comes loose, with the lanterns ringing | |
+| The Ancient Oak | Throw both arms open before it | Light climbs it and it opens its eyes and looks at you | Press its face, or **Wake the oak** at the altar |
+| Anywhere | Point, and hold it | Fireflies and three of the fairies come to the finger | |
+| Anywhere | Keep still for a few seconds | Moths settle within reach; when you move they go, and come again | |
 
-| Where | What to try | What answers |
-| --- | --- | --- |
-| Entrance arch | Trace a short curve or hold trigger while tracing | A soft ribbon follows the path and fades behind you. |
-| Bellflower beds | Cup one hand or hold trigger over a closed bloom | One local flower opens; letting go releases its glow. |
-| Mushroom trail | Brush across two or more caps | Caps light in sweep order, without needing fast movement. |
-| Luminous pool | Lower a hand or aim and press at the surface | A low, expanding ring disturbs the reflected canopy. |
-| Moth clearing | Stay still and hold an open palm or trigger | A moth settles nearby; movement lets it go, no failure timer. |
-| Ancient oak | Open both hands, or choose Wake the Oak on the altar | Light travels up its trunk and wakes the canopy. |
+Ribbons, sparks and footprints from hands and dancing work here as in the hub ([motion](motion-magic.md)), and are turned up and down in the same place.
 
-Use the existing motion recognizer and spectral inputs. Choose one target per
-gesture; a crystal, tablet control, or opening doorway wins over scenery.
-Bound every trail and burst, clear it on leaving, and keep input local in
-this pass. The interaction is readable with no music, and never starts a
-new track. Every interaction has a one-hand/controller fallback; don't
-make the player reach toward their feet or rotate the camera unexpectedly.
+On the page: click for what a trigger does, or hold `V` for a hand and `B` for both, as everywhere.
 
-## Three events
-
-- **Fairy Gathering:** a quiet convergence at the central clearing. A few
-  wisps arrive first; hold still or press Gather at the altar to see the
-  full scene. One opt-in trigger per visit; exiting cancels it.
-- **Lantern Migration:** far-tree lights travel between trunks on a broad
-  phrase rise, not on an individual beat. Gentle fades at the edges.
-- **The Grove Wakes:** the oak casts a slow canopy-wide wash on a sustained
-  crescendo. With reduced flashing, all hard pulses are replaced by fades.
-
-Start with local event state and a common cooldown; don't add a second
-scheduler or claim synchronization until t-024. Quiet mode preserves each
-interaction and event without bursts or rapid contrast changes.
-
-## Booth and the sisters
-
-Put the booth near the oak sideways to the arrival sightline, leaving the
-route to the altar and the return plaque clear. Reuse the existing sisters'
-rigs and DJ behavior, with distinct woodland palettes and readable
-silhouettes. Keep the existing music player as the only transport. Booth
-controls open it and do not widen media access. The optional theater uses
-the existing screen system, not a second player.
-
-## Acceptance and playtest
-
-Test each interaction once with music stopped; then repeat with an
-authorized track and verify that the music changes its look, not its
-availability. Check seated reach, trigger and hand input, single-handed
-use, accidental presses on nearby doors, and reduced-flashing mode. Verify
-events do not stack indefinitely and clean up on exit. Exercise entry and
-exit on desktop and both Quest emulator profiles. On physical hardware
-record frame timing and comfort separately for Quest 2 and Quest 3; device
-emulation does not establish a performance budget.
+What comes first when things overlap: the tablet, the altar's player, a sister, a board or a seat, then flowers, caps, the pool and the
+oak, and last a theatre screen. Hands on the glen stay on this client; nothing here is sent to a room (that is t-024).
