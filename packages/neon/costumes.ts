@@ -58,7 +58,7 @@ const netrunner: Pattern = ({ p, leg, turn, out, boot }, ink) => {
   // Dark at her hips and lighter toward her shoulders and her boots, with a weave of small hexagons in it.
   const y = p[1], deep = smooth(0.45, 0.75, y) * smooth(1.25, 0.95, y), u = turn * out / 0.017, v = y / 0.0147, row = Math.floor(v), cell = Math.hypot(rest(u + (row & 1 ? 0.5 : 0)) - 0.5, (rest(v) - 0.5) * 0.86), weave = smooth(0.47, 0.40, cell)
   ink.r = 88 - 26 * deep + 7 * weave; ink.g = 48 - 16 * deep + 6 * weave; ink.b = 122 - 24 * deep + 12 * weave; ink.glow = 0
-  circuits(ink, y, turn, out, leg ? [0.55, 1.15, 1.75, 2.6] : [0.75, 1.35, 2.3], 0.0030, 0.088, 0.016, (k, h) => { const f = 0.5 + 0.5 * Math.sin(h * 7 + k * 1.9); return [70 + 175 * f, 235 - 125 * f, 230 - 10 * f] })
+  circuits(ink, y, turn, out, leg ? [0.12, 0.62, 1.1, 1.8, 2.6] : [0.75, 1.35, 2.3], 0.0030, 0.088, 0.016, (k, h) => { const f = 0.5 + 0.5 * Math.sin(h * 7 + k * 1.9); return [70 + 175 * f, 235 - 125 * f, 230 - 10 * f] })
   // A line of arrows down the outside of each leg.
   if (leg) { const across = Math.abs(turn - 1.45) * out, step = 0.05, lit = smooth(0.0045, 0.0025, Math.abs(rest((y + across * 0.9) / step) - 0.5) * step) * smooth(0.021, 0.018, across); ink.r += (90 - ink.r) * lit; ink.g += (245 - ink.g) * lit; ink.b += (235 - ink.b) * lit; ink.glow = Math.max(ink.glow, 225 * lit) }
 }
@@ -70,7 +70,7 @@ const serendipity: Outfit = {
     t.drape({ seat: 'Belt', columns, rows, closed: true,
       at: (c, r) => { const k = r / (rows - 1), angle = c / columns * TAU, behind = 0.5 - 0.5 * Math.cos(angle); return round(body, angle, top - LONG * (1 + 0.16 * behind) * k, 0.011 + (0.045 + 0.022 * Math.abs(Math.cos(angle)) + 0.035 * behind) * k ** 0.8 + (c % 2 ? 0.011 : -0.005) * smooth(0, 0.4, k)) },
       hold: r => [0, 24, 15, 10, 8][r]!,
-      paint: (c, r) => r === 0 ? TEAL : r === rows - 1 ? blend(AQUA, PINK, 0.5 - 0.5 * Math.cos(c / columns * TAU * 3)) : holo(c / columns * 3 + r * 0.14 + (c % 2 ? 0.16 : 0), c % 2 ? 0.34 : 0.16),
+      paint: (c, r) => r === 0 ? TEAL : r === rows - 1 ? blend(AQUA, PINK, 0.5 - 0.5 * Math.cos(c / columns * TAU * 3)) : blend(holo(c / columns * 3 + r * 0.14, c % 2 ? 0.42 : 0.1), VIOLET, c % 2 ? 0 : 0.45),
       solid: (_c, r) => [1, 0.94, 0.86, 0.82, 0.96][r]! })
     tail(t, [[0, 0, 0], [0, -0.05, -0.10], [0.02, -0.12, -0.22], [0.06, -0.06, -0.33], [0.09, 0.09, -0.36], [0.10, 0.22, -0.30], [0.13, 0.31, -0.33]], k => 0.021 - 0.006 * k, k => 30 - 21 * k, k => k > 0.8 ? AQUA : k > 0.72 ? VIOLET : [0.27, 0.16, 0.42, 0.05])
     // The stone in her buckle is a paw.
@@ -84,16 +84,17 @@ const serendipity: Outfit = {
       const arm = limbOf(t, side, 'Arm'), fore = limbOf(t, side, 'Forearm'), cap = arm.point(0.06, 0, 0), high = Math.max(arm.from[1], cap[1])
       // On each shoulder a small equalizer: five bars, higher toward the middle.
       const bars = new Maker(); bars.at()
-      for (let i = 0; i < 5; i++) { const z = (i - 2) * 0.021, tall = [0.030, 0.050, 0.066, 0.046, 0.028][i]!, x = arm.from[0] + s * 0.030; for (let k = 0; k * 0.0125 < tall; k++) bars.block([0.026, 0.0095, 0.016], [x, high + 0.034 + k * 0.0125, arm.from[2] + z], () => blend(AQUA, PINK, k * 0.0125 / 0.066), [1, k / 6]) }
-      bars.block([0.052, 0.012, 0.118], [arm.from[0] + s * 0.030, high + 0.022, arm.from[2]], () => [0.20, 0.13, 0.32, 0.04], [1, 0]); t.wear(armOf(side), bars.s)
+      for (let i = 0; i < 5; i++) { const z = (i - 2) * 0.021, tall = [0.030, 0.050, 0.066, 0.046, 0.028][i]!, x = arm.from[0] + s * 0.052; for (let k = 0; k * 0.0125 < tall; k++) bars.block([0.026, 0.0095, 0.016], [x, high + 0.032 + k * 0.0125, arm.from[2] + z], () => blend(AQUA, PINK, k * 0.0125 / 0.066), [1, k / 6]) }
+      bars.block([0.052, 0.012, 0.118], [arm.from[0] + s * 0.052, high + 0.020, arm.from[2]], () => [0.20, 0.13, 0.32, 0.04], [1, 0]); t.wear(armOf(side), bars.s)
       t.wear(armOf(side), band(arm, 0.46, 0.55, 0.005, r => r === 2 || r === 3 ? TEAL : AQUA)); t.wear(foreOf(side), band(fore, 0.62, 0.93, 0.008, r => r === 1 || r === 4 ? AQUA : r === 2 || r === 3 ? NIGHT : TEAL))
       // On the back of each cuff, keys to play on.
       const keys = new Maker(); keys.at(); for (let i = 0; i < 8; i++) keys.ball(fore.point(0.70 + 0.05 * (i >> 1), (i & 1 ? 0.16 : -0.16) + 1.55 * s, 0.009), [0.0062, 0.0062, 0.0062], 6, 4, () => i % 3 ? AQUA : PINK, () => [1, i / 8]); t.wear(foreOf(side), keys.s)
     }
     // Headphones over all of her curls: an arch that follows them, a cup on either side, and a cat's ears on top.
     const z = -0.005, reach = headphones(body, z), arch: Vec3[] = Array.from({ length: 15 }, (_, i) => { const u = i / 14 * 2 - 1, x = Math.sin(u * Math.PI / 2) * reach; return [x, body.crown(x * 0.96, z) + 0.008 - 0.055 * Math.abs(u) ** 6, z] })
+    arch.unshift([-reach - 0.004, arch[0]![1] - 0.032, z]); arch.push([reach + 0.004, arch[arch.length - 1]![1] - 0.032, z])
     const phones = new Maker(); phones.at().tube(arch, () => 0.0095, 6, k => Math.abs(k - 0.5) < 0.46 ? TEAL : AQUA, () => [1, 0], false)
-    for (const s of [-1, 1]) { const at: Vec3 = [s * (reach + 0.006), arch[0]![1] - 0.035, z]; phones.at(at, 0, s * Math.PI / 2).lathe([[0.004, -0.018], [0.040, -0.014], [0.044, 0], [0.040, 0.014], [0.030, 0.019], [0.027, 0.0165], [0.004, 0.0165]], 16, r => r === 4 || r === 3 ? AQUA : r > 4 ? PINK : VIOLET, r => [1, r / 6]) }
+    for (const s of [-1, 1]) { const at: Vec3 = [s * (reach + 0.006), arch[0]![1] - 0.012, z]; phones.at(at, 0, s * Math.PI / 2).lathe([[0.004, -0.018], [0.040, -0.014], [0.044, 0], [0.040, 0.014], [0.030, 0.019], [0.027, 0.0165], [0.004, 0.0165]], 16, r => r === 4 || r === 3 ? AQUA : r > 4 ? PINK : VIOLET, r => [1, r / 6]) }
     phones.at(); t.wear('Head', phones.s)
     catEars(t, { x: 0.068, z, high: 0.102, wide: 0.042, out: 0.22, skin: [0.32, 0.19, 0.52, 0.06], inside: [0.95, 0.45, 0.82, 0.5], edge: AQUA })
   },
@@ -122,9 +123,9 @@ const sabrina: Outfit = {
     const { body } = t, { belt } = body, top = belt - 0.026, columns = 29, rows = 9, from = 0.95
     // The coat-tail: open in front, short on her right, and down to her left calf in one long slant.
     const angle = (c: number) => from + (TAU - 2 * from) * c / (columns - 1), behind = (c: number) => smooth(0, 1, 1 - Math.abs(angle(c) - Math.PI) / (Math.PI - from)), seam = (c: number) => c % 7 === 0
-    const long = (c: number) => { const k = c / (columns - 1); return Math.min(0.28 + 0.52 * Math.sin(Math.PI * Math.min(1, k * 0.8 + 0.2)) ** 1.5 * (1 - 0.45 * k), belt - 0.026 - body.boots * 0.55) }
+    const long = (c: number) => { const k = c / (columns - 1); return Math.min(0.23 + 0.56 * behind(c) ** 0.85 * (1.08 - 0.5 * k), belt - 0.026 - body.boots * 0.55) }
     t.drape({ seat: 'Belt', columns, rows,
-      at: (c, r) => { const k = r / (rows - 1), y = top - long(c) * k, p = round(body, angle(c), Math.max(y, body.girth.from[1] + 0.1), 0.012 + (0.016 + 0.13 * behind(c)) * k ** 1.15 + (c % 2 ? 0.007 : -0.003) * k); return [p[0], y, p[2]] },
+      at: (c, r) => { const k = r / (rows - 1), y = top - long(c) * k, p = round(body, angle(c), Math.max(y, body.girth.from[1] + 0.1), 0.012 + (0.012 + 0.15 * behind(c) ** 1.4) * k ** 1.15 + (c % 2 ? 0.007 : -0.003) * k); return [p[0], y, p[2]] },
       hold: r => [0, 26, 18, 12, 8, 6, 4.6, 3.8, 3.2][r]!,
       paint: (c, r) => { const k = r / (rows - 1), edge = c === 0 || c === columns - 1; return r === rows - 1 ? FIRE : edge || seam(c) ? blend(GOLD, FIRE, 0.25 + 0.6 * k) : r === rows - 2 ? GOLD : blend(blend(COAL, WINE, 0.5 + 0.5 * Math.cos(c * 0.9)), CRIMSON, 0.45 * smooth(0.45, 0.9, k)) } })
     tail(t, [[0, 0, 0], [-0.02, -0.02, -0.12], [-0.07, -0.08, -0.25], [-0.15, -0.07, -0.36], [-0.21, 0.07, -0.40], [-0.20, 0.21, -0.36], [-0.14, 0.28, -0.38]], k => 0.0175 - 0.005 * k, k => 32 - 22 * k, k => k > 0.9 ? FIRE : Math.abs(k - 0.7) < 0.04 || Math.abs(k - 0.5) < 0.04 ? GOLD : COAL)
@@ -141,10 +142,11 @@ const sabrina: Outfit = {
     }
     // On one shoulder only: a fan of blades that open as an old cinema's front does, with light along each.
     const arm = body.limbs.leftArm, cap: Vec3 = [arm.from[0] + 0.012, Math.max(arm.from[1], arm.point(0.06, 0, 0)[1]) + 0.004, arm.from[2] - 0.004]
-    for (const [rise, size] of [[0.55, 1], [0.95, 0.74]] as const) t.wear('LeftArm', fin({ rays: 7, rows: 4, base: u => [cap[0] + 0.012, cap[1] + 0.012 * (rise - 0.5), cap[2] + (u - 0.5) * 0.085], way: u => [Math.cos(rise), Math.sin(rise), (u - 0.5) * 1.9], long: () => 0.118 * size, between: 0.86, paint: (k, ray) => ray ? blend(GOLD, FIRE, k) : blend(COAL, WINE, k) }))
+    for (const [rise, size] of [[0.12, 1], [0.55, 0.78]] as const) t.wear('LeftArm', fin({ rays: 7, rows: 4, base: u => [cap[0] + 0.030, cap[1] + 0.012 * rise, cap[2] + (u - 0.5) * 0.085], way: u => [Math.cos(rise), Math.sin(rise), (u - 0.5) * 1.9], long: () => 0.118 * size, between: 0.86, paint: (k, ray) => ray ? blend(GOLD, FIRE, k) : blend(COAL, WINE, k) }))
     // A visor that she has pushed up into her hair: a bowed pane of ember light, with a line of gold round it.
-    const lens = (x: number, k: number): Vec3 => { const z = 0.064 - 0.034 * k - 0.016 * (x / 0.1) ** 2; return [x, Math.max(body.crown(x, z), body.crown(x, z - 0.02), body.crown(0, z) - 0.05) + 0.011 + 0.010 * (1 - k), z] }
-    t.wear('Head', sheet({ columns: 13, rows: 5, at: (c, r) => lens((c / 12 - 0.5) * 0.2, r / 4), paint: (c, r) => c === 0 || c === 12 || r === 0 || r === 4 ? GOLD : blend(CRIMSON, FIRE, 0.5 + 0.5 * Math.sin(c * 0.8 + r)), solid: (c, r) => c === 0 || c === 12 || r === 0 || r === 4 ? 1 : 0.86 }))
+    const brow = body.crown(0, 0), front = (h: number) => { let z = 0.02; while (z < 0.17 && Math.min(body.crown(0.02, z + 0.006), body.crown(-0.02, z + 0.006)) > h) z += 0.006; return z }
+    const lens = (x: number, k: number): Vec3 => { const bow = (x / 0.1) ** 2, h = brow - 0.054 + 0.066 * (k - 0.5) * (1 - 0.55 * bow * bow); return [x * 1.12, h - 0.012 * bow, front(h) + 0.014 - 0.045 * bow] }
+    t.wear('Head', sheet({ columns: 13, rows: 5, at: (c, r) => lens((c / 12 - 0.5) * 0.2, r / 4), paint: (c, r) => c === 0 || c === 12 || r === 0 || r === 4 ? GOLD : blend([0.5, 0.05, 0.12, 0.35], [1, 0.45, 0.28, 0.6], smooth(0.25, 0, Math.abs((c + r * 1.4) / 13 - 0.55))), solid: (c, r) => c === 0 || c === 12 || r === 0 || r === 4 ? 1 : 0.86 }))
     catEars(t, { x: 0.072, z: -0.03, high: 0.115, wide: 0.043, out: 0.16, skin: COAL, inside: [0.62, 0.12, 0.20, 0.25], edge: FIRE })
   },
 }
