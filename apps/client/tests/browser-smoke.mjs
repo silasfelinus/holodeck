@@ -1553,6 +1553,8 @@ try {
   await xrPage.unroute(photoListing)
   if (shots) await xrPage.screenshot({ path: join(shots, 'holodeck-media-photos.png') })
   // The image's first pixels must come from the granted derivative endpoint.
+  const firstSlide = await xrPage.locator('.media-tile--photo .media-tile__title').first().textContent()
+  assert.ok(['blue', 'red'].includes(firstSlide), 'the first slide is a photo fixture')
   const neighborWarmed = xrPage.waitForResponse(response => response.url().endsWith('/preview-warm') && response.request().method() === 'POST')
   await xrPage.locator('.media-tile--photo').first().click()
   await xrPage.waitForFunction(() => document.querySelector('#world')?.dataset.cinemaVisible === 'true' &&
@@ -1600,7 +1602,13 @@ try {
   await xrPage.locator('#media-browser-stop').click()
   await xrPage.waitForFunction(() => document.querySelector('#media-browser-now')?.hidden === true)
   await xrPage.locator('.media-browser__tab', { hasText: 'Recent' }).click()
-  await xrPage.waitForFunction(() => document.querySelectorAll('#media-browser-grid .media-tile').length === 3)
+  // Theatre autoplay opens a second film. A slideshow still has one history
+  // entry, for its starting photo rather than every slide it advances to.
+  const recentFixtures = [firstSlide, 'motion', 'silence', 'zz-legacy'].sort()
+  await xrPage.waitForFunction(wanted => {
+    const titles = [...document.querySelectorAll('#media-browser-grid .media-tile__title')].map(row => row.textContent).sort()
+    return titles.length === wanted.length && titles.every((title, index) => title === wanted[index])
+  }, recentFixtures)
   await xrPage.locator('#media-browser-close').click()
   assert.equal(await page.locator('#shared-media-join').isDisabled(), true)
   console.log('PASS Holodeck Media browser plays films, photo slideshows and music privately, with Recent')
@@ -1611,7 +1619,10 @@ try {
     assert.ok(Number.isFinite(x) && Number.isFinite(y), 'Poster wall ' + spot + ' is in view: ' + JSON.stringify(await wall()))
     await xrPage.locator('#world').click({ position: { x, y } })
   }
-  await xrPage.waitForFunction(() => { const w = JSON.parse(document.querySelector('#world')?.dataset.posterWall ?? 'null'); return w?.library === 'Recent' && w.tiles.length === 3 && !w.docked })
+  await xrPage.waitForFunction(wanted => {
+    const w = JSON.parse(document.querySelector('#world')?.dataset.posterWall ?? 'null'), tiles = w?.tiles.slice().sort()
+    return w?.library === 'Recent' && !w.docked && tiles.length === wanted.length && tiles.every((title, index) => title === wanted[index])
+  }, recentFixtures)
   if (shots) { await xrPage.waitForTimeout(600); await xrPage.screenshot({ path: join(shots, 'poster-wall-recent.png') }) }
   // Back to the front page, one large picture per category, and into Photos.
   await wallClick('up')
