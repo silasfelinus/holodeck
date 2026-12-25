@@ -3113,7 +3113,7 @@ export async function start(onFirstFrame: () => void) {
         if (zone === 'finders-keepers') return
         if (zone === 'faerie') { faerie.press(ray); return }
         if (zone === 'dream-theatre') { if (dream.press(ray, true) || theatre.press(ray)) void pulseToolkitFeedback(canvas.dataset.toolHaptics === 'true', event.inputSource.gamepad); return }
-          const side = event.inputSource.handedness
+        if (zone === 'neon') { if (pressClub(ray)) void pulseToolkitFeedback(canvas.dataset.toolHaptics === 'true', event.inputSource.gamepad); return }
         if (zone === 'wasteland') { wasteland.pickRay(ray); return }
         if (zone === 'abyssal') {
           const side = event.inputSource.handedness
