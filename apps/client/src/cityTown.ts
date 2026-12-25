@@ -42,10 +42,11 @@ export class CityTown {
   /** The real game, at whichever front they are. */
   surface: GameSurface | null = null
   cabinetSurface: GameSurface | null = null
+  cabinetOrigin: () => string = () => ''
   private at: TownPlace | null = null
   private pilot: ArcadePilot | null = null
   private pilotAttempt = 0
-  private fact: number | null = null
+
   private ring: Mesh | null = null
   private frame: Mesh | null = null
   private readonly home: Record<'roof' | 'shut' | 'ajar', Mesh[]> = { roof: [], shut: [], ajar: [] }
@@ -164,12 +165,6 @@ export class CityTown {
   private attend(here: Vec3, away: boolean) {
     const { surface } = this
     if (!surface) return
-    if (this.fact !== surface.games.client.cabinetAccountKey) {
-      this.pilotAttempt++
-      if (this.pilot) { this.pilot.hide(); this.pilot.dispose(); this.pilot = null }
-      if (this.at?.id === 'arcade') this.open(this.at)
-      else this.fact = surface.games.client.cabinetAccountKey
-    }
     const far = (id: string) => { const screen = this.plan.screens.find(s => s.place === id)!, dx = here[0] - screen.at[0], dz = here[2] - screen.at[2]; return dx * Math.sin(screen.yaw) + dz * Math.cos(screen.yaw) < 0 ? Infinity : Math.hypot(dx, here[1] - screen.at[1], dz) }
     const now = this.at ? far(this.at.id) : Infinity
     if (!this.at || (now > 9 && !(surface.playing && now < 14))) {
@@ -190,7 +185,6 @@ export class CityTown {
     this.pilot?.hide()
     surface.root.setEnabled(!!place)
     this.poster?.image?.close(); this.poster = null
-    this.fact = surface.games.client.cabinetAccountKey
     if (!place || place.door.kind !== 'game') return
     const { at: [x, y, z], yaw } = this.plan.screens.find(s => s.place === place.id)!
     surface.root.position.set(x + Math.sin(yaw) * 0.02, y, z + Math.cos(yaw) * 0.02)
@@ -198,9 +192,8 @@ export class CityTown {
     surface.root.rotation.set(0, yaw + Math.PI, 0)
     this.poster = { id: place.id, image: null }
     surface.show(place.door.game as GameId, (c, card) => this.card(c as unknown as Ctx, place, card))
-    if (place.id === 'arcade' && this.cabinetSurface && surface.games.client.cabinetAccountKey) {
+    if (place.id === 'arcade' && this.cabinetSurface) {
       const cabinet = this.cabinetSurface
-      this.fact = surface.games.client.cabinetAccountKey
       const attempt = ++this.pilotAttempt
       const show = (pilot: ArcadePilot) => {
         if (this.at !== place || attempt !== this.pilotAttempt) return
@@ -209,7 +202,7 @@ export class CityTown {
       }
       if (this.pilot) show(this.pilot)
       else {
-        const pilot = new ArcadePilot(this.host.scene, cabinet)
+        const pilot = new ArcadePilot(this.host.scene, cabinet, this.cabinetOrigin())
         void pilot.load().then(ok => {
           if (!ok || attempt !== this.pilotAttempt || this.at !== place) { pilot.dispose(); return }
           this.pilot = pilot; show(pilot)

@@ -94,7 +94,7 @@ import { parseVaultQueueRequest } from '../../packages/scene-protocol/vault.ts'
 import { parseSteamCoverRequest, parseSteamLaunchRequest, parseSteamQuitRequest } from '../../packages/scene-protocol/steam.ts'
 
 import { CabinetUnavailable, parseCabinetPart } from './arcade-cabinet.ts'
-import type { arcadeCabinetHost } from './arcade-cabinet.ts'
+import type { arcadeCabinetHost, publicArcadeCabinetHost } from './arcade-cabinet.ts'
 
 const LIMIT = 1024 * 1024
 type Options = {
@@ -106,6 +106,7 @@ type Options = {
   mediaOrigins?: readonly string[]
   identity: IdentityAdapter
   cabinet?: ReturnType<typeof arcadeCabinetHost>
+  publicCabinet?: ReturnType<typeof publicArcadeCabinetHost>
   tls?: { key: Buffer; cert: Buffer }
   ticketMs?: number
   sessionMs?: number
@@ -235,6 +236,7 @@ export function createRoomService(options: Options) {
   const hostLeft = new Map<string, number>()
   let guestRequests = 0
   let avatarAccountRequests = 0, messageRequests = 0
+  let publicCabinetRequests = 0
   const playback = options.media ? new PlaybackSessions(options.media, options.mediaIdentity ?? options.identity, Date.now, sharedPlaybackScope, options.audioConverter, options.videoStreamer, options.photoPreviews) : undefined
   const playlists = options.media ? new PlaylistStore(options.root) : undefined
   const musicPreferences = options.media ? new MusicPreferenceStore(options.root) : undefined
@@ -794,6 +796,29 @@ export function createRoomService(options: Options) {
     const origin = req.headers.origin
     if (req.method === 'GET' && url === '/health') {
       respond(res, closing ? 503 : 200, { ok: !closing, protocol: 1 })
+      return
+    }
+    const visualPrefix = '/games/arcade-cabinet/visual/'
+    if (url.startsWith(visualPrefix) && !closing) {
+      const part = parseCabinetPart(url.slice(visualPrefix.length))
+      if (!part || !options.publicCabinet) { respond(res, 404, { error: 'unavailable' }); return }
+      if (origin && !origins.has(origin)) { respond(res, 403, { error: 'forbidden' }); return }
+      if (origin) res.setHeader('Access-Control-Allow-Origin', origin)
+      res.setHeader('Vary', 'Origin')
+      if (req.method !== 'GET') { respond(res, 405, { error: 'invalid' }); return }
+      if (publicCabinetRequests >= 4) { respond(res, 503, { error: 'busy' }); return }
+      publicCabinetRequests++
+      try {
+        const { bytes, contentType } = await options.publicCabinet(part)
+        res.writeHead(200, {
+          'Cache-Control': 'public, max-age=600', 'Content-Type': contentType,
+          'Content-Length': bytes.byteLength, 'X-Content-Type-Options': 'nosniff',
+        })
+        res.end(bytes)
+      } catch (error) {
+        if (!res.destroyed && !res.headersSent)
+          respond(res, error instanceof CabinetUnavailable ? error.status : 502, { error: 'unavailable' })
+      } finally { publicCabinetRequests-- }
       return
     }
     if (!origin || !(origins.has(origin) || (options.media && mediaOrigins.has(origin) && mediaOnlyPath.test(url)))) {

@@ -1407,6 +1407,7 @@ export async function start(onFirstFrame: () => void) {
   const arcadeCabinet = games.add({ name: 'dune-arcade-cabinet', game: 'arcade-dune-digger-dash', width: .41 })
   arcadeCabinet.root.parent = city.root; arcadeCabinet.root.setEnabled(false)
   city.town.cabinetSurface = arcadeCabinet
+  city.town.cabinetOrigin = () => serviceOrigin(endpoint.value || defaultEndpoint(storage(), __HOLODECK_ROOM_SERVICE__, location, __HOLODECK_PUBLIC_HOSTS__))
   // And one for Zuzu's games, at whichever of their places is nearest.
   const wasteGame = games.add({ name: 'wasteland-screen', game: 'zuzu-showdown', width: 3 })
   wasteGame.root.parent = wasteland.root; wasteGame.root.setEnabled(false)

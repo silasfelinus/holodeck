@@ -26,3 +26,14 @@ game slug, or image ID from a browser. If the asset is missing or the user
 is not authorized, the usual storefront remains available.
 
 This is a one-cabinet pilot, not completion of the full 39-cabinet hall.
+
+## Public cabinet visuals
+
+The owner approved publication of the finished shell and painted panels only.
+The same digest-pinned private storage file serves the exact public shell URL;
+no storage directory is public. Left and right come from the curated Kind Robots
+cabinet-art endpoints, without forwarding account credentials. This stays a
+one-cabinet pilot. An unsigned visitor can see it; starting a game still uses
+exactly the existing game-session sign-in and access checks. Roll out the Kind
+Robots image endpoints first and verify both return WebP before rolling out the
+Holodeck display change.
