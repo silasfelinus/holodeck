@@ -1,0 +1,28 @@
+// Where the speed test puts somebody in each music world (Conductor resonance-worlds
+// t-025), in that world's own metres: in front of the booth, with as much of the place
+// behind the sisters as there is to see, because that is the view a headset has to
+// carry. A world in EFFECT_WORLDS that is not here fails test/world-speed.test.ts.
+import { boothPoint as seaBooth, under } from '../abyssal/plan.ts'
+import { boothPoint as glenBooth } from '../faerie/plan.ts'
+import { boothPoint as clubBooth } from '../neon/plan.ts'
+
+type Vec3 = [number, number, number]
+export type SpeedSpot = {
+  /** The floor they stand on, and what they look at. */
+  feet: Vec3; look: Vec3
+  /** Its largest rare event, and how old it is when there is most of it. */
+  event: { id: string; age: number }
+  /** It thins out by itself when frames come late (abyssal's DetailKeeper), so that its amounts can be tried one by one. */
+  detail: boolean
+}
+const EYES = 1.65
+/** So many metres out from the desk, looking at whoever plays. */
+function before(booth: (p: Vec3) => Vec3, far: number, floor: (x: number, z: number) => number = () => 0): Pick<SpeedSpot, 'feet' | 'look'> {
+  const [x, , z] = booth([0, 0, far]), at = booth([0, 1.3, 0]), y = floor(x, z)
+  return { feet: [x, y, z], look: [at[0], Math.max(at[1], y + EYES - 0.35), at[2]] }
+}
+export const SPEED_SPOTS: Readonly<Record<string, SpeedSpot>> = {
+  abyssal: { ...before(seaBooth, 9, (x, z) => under(x, z, 1)), event: { id: 'abyss-leviathan', age: 22 }, detail: true },
+  faerie: { ...before(glenBooth, 9), event: { id: 'faerie-gathering', age: 40 }, detail: true },
+  neon: { ...before(clubBooth, 9), event: { id: 'neon-cat-god', age: 24 }, detail: false },
+}

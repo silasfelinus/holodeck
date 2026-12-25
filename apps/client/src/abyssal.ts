@@ -77,6 +77,10 @@ export class AbyssalSymphony {
   private seconds = 0
   private level = -1
   private keeper = new DetailKeeper()
+  /** The speed test holds the detail here, 0 to 3; null leaves it to the frames. */
+  hold: number | null = null
+  /** What this device was tested to begin with (worldStart.ts). */
+  begins: () => number | undefined = () => undefined
   private worn = false
   private tall = STANDS
   private seated: Vec3 | null = null
@@ -494,9 +498,9 @@ export class AbyssalSymphony {
     if (!inside || !eyes) return
     if (!this.built) { const until = performance.now() + (covered ? 250 : 12); do this.prepare(); while (!this.built && performance.now() < until); if (!this.built) return }
     const dt = Math.min(0.1, deltaMs / 1000), { paint, sea, scene } = this
-    if (immersive !== this.worn) { this.worn = immersive; this.keeper = new DetailKeeper(abyssalStartingDetail(immersive, modernQuest, matchMedia('(pointer: coarse)').matches)); this.arrived() }
-    if (!document.hidden) this.keeper.frame(deltaMs, 1000 / (immersive && Number.isFinite(hz) && hz > 0 ? hz : immersive ? 72 : 60))
-    this.detail(this.keeper.level)
+    if (immersive !== this.worn) { this.worn = immersive; this.keeper = new DetailKeeper(this.begins() ?? abyssalStartingDetail(immersive, modernQuest, matchMedia('(pointer: coarse)').matches)); this.arrived() }
+    if (!document.hidden && this.hold === null) this.keeper.frame(deltaMs, 1000 / (immersive && Number.isFinite(hz) && hz > 0 ? hz : immersive ? 72 : 60))
+    this.detail(this.hold ?? this.keeper.level)
     // Whoever asked their device for less motion gets a sea that hardly moves, and swims in it as before.
     this.seconds += dt * this.wish.pace * (this.calm ? 0.3 : 1)
     const now = this.seconds, wide = scene.activeCamera?.getWorldMatrix()

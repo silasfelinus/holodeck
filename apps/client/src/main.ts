@@ -114,7 +114,17 @@ import { createSkyPanel } from './skyPanel'
 import { EffectProfiles, skyProfiles } from './effectProfiles'
 import { EffectsTablet } from './effectsTablet'
 import { createEffectsPanel } from './effectsPanel'
-import { worldAt } from '../../../packages/resonance/profiles'
+import { djsFor, worldAt } from '../../../packages/resonance/profiles'
+import { SPEED_WORLDS, suggestedStart } from '../../../packages/resonance/worldSpeed.ts'
+import type { WorldSpeedResult } from '../../../packages/resonance/worldSpeed.ts'
+import { SPEED_SPOTS } from '../../../packages/resonance/speedSpots.ts'
+import { DEVICE_STARTS, WORLD_START_KEY, parseWorldStart } from '../../../packages/resonance/worldStart.ts'
+import { WorldSpeedTest } from './worldSpeedTest'
+import { WorldSpeedCard } from './worldSpeedCard'
+import { cardView } from './worldSpeedWords'
+import type { CardButton } from './worldSpeedWords'
+import { createWorldSpeedPanel } from './worldSpeedPanel'
+import { rareCalendar } from './rareCalendar'
 import { createRoomResonance } from './roomResonance'
 import { Theatre } from './theatre'
 import { MUSIC_VIDEO, PlayOn } from '../../../packages/resonance/screens.ts'
@@ -878,7 +888,7 @@ export async function start(onFirstFrame: () => void) {
     const available = !!sharedMedia.catalogAccess()
     element<HTMLButtonElement>('media-browser-open').hidden = !available
     if (available !== mediaBrowserAvailable) {
-      mediaBrowserAvailable = available; mediaBrowser.setAvailable(available); guestMedia.setPrivateRoom(available)
+      mediaBrowserAvailable = available; if (available) void worldSpeed?.share(); mediaBrowser.setAvailable(available); guestMedia.setPrivateRoom(available)
       galleryMedia.forgetPools(); galleryMedia.forgetNames(); galleryRoom.refreshMedia(); galleryPanel.accessChanged(); galleryTablet.accessChanged(); city.artChanged()
     }
   }, 500)
@@ -888,6 +898,19 @@ export async function start(onFirstFrame: () => void) {
   let headsetEdges: number | undefined
   /** The rate the headset had before the gallery asked for its own. */
   let headsetPace: number | undefined
+  /** What this is, and how many frames a second and how many pixels it shows. */
+  const display = () => {
+    const agent = navigator.userAgent, device: WorldSpeedResult['device'] = /Quest 2/.test(agent) ? 'quest2' : /Quest 3/.test(agent) ? 'quest3' : /OculusBrowser/.test(agent) ? 'headset' : 'desktop', layer = immersive ? headset?.session?.renderState?.baseLayer : undefined
+    return { device: immersive && device === 'desktop' ? 'headset' as const : device, immersive, ...(immersive && headset?.currentFrameRate ? { rate: headset.currentFrameRate } : {}),
+      pixels: (layer ? [Math.round(layer.framebufferWidth / 2), layer.framebufferHeight] : [engine.getRenderWidth(), engine.getRenderHeight()]) as [number, number], build: build.sha }
+  }
+  /** Asks the headset for so many frames a second, or gives it back the rate it had. */
+  const askPace = (rate: number | null) => {
+    const session = immersive ? headset?.session : undefined, ask = rate ?? headsetPace
+    if (!session?.updateTargetFrameRate || !ask || session.frameRate === ask || !session.supportedFrameRates?.includes(ask)) return
+    headsetPace = rate === null ? undefined : headsetPace ?? session.frameRate
+    session.updateTargetFrameRate(ask).catch(() => { /* the headset keeps its own */ })
+  }
   const galleryMedia = new GalleryMedia(() => sharedMedia.catalogAccess(), maturity)
   const galleryRoom = new GalleryRoom(scene, canvas, galleryMedia, {
     leave: () => leaveGallery(),
@@ -900,22 +923,13 @@ export async function start(onFirstFrame: () => void) {
     look: () => { if (zone === 'infinite-gallery') applyEnvironment() },
     screen: id => { if (immersive || tabletOut()) toolkit.showGalleryScreen(id); else { galleryPanel.openScreen(id); sidePanels.show('gallery-panel') } },
     eyes: () => eyeHeight(),
-    display: () => {
-      const agent = navigator.userAgent, device = /Quest 2/.test(agent) ? 'quest2' : /Quest 3/.test(agent) ? 'quest3' : /OculusBrowser/.test(agent) ? 'headset' : 'desktop', layer = immersive ? headset?.session?.renderState?.baseLayer : undefined
-      return { device: immersive && device === 'desktop' ? 'headset' : device, immersive, ...(immersive && headset?.currentFrameRate ? { rate: headset.currentFrameRate } : {}),
-        pixels: layer ? [Math.round(layer.framebufferWidth / 2), layer.framebufferHeight] : [engine.getRenderWidth(), engine.getRenderHeight()], build: build.sha }
-    },
+    display,
     edges: amount => {
       if (!immersive || !headset?.isFixedFoveationSupported || (amount === null && headsetEdges === undefined)) return
       headsetEdges ??= headset.fixedFoveation ?? 0
       headset.fixedFoveation = amount ?? headsetEdges
     },
-    pace: rate => {
-      const session = immersive ? headset?.session : undefined, ask = rate ?? headsetPace
-      if (!session?.updateTargetFrameRate || !ask || session.frameRate === ask || !session.supportedFrameRates?.includes(ask)) return
-      headsetPace = rate === null ? undefined : headsetPace ?? session.frameRate
-      session.updateTargetFrameRate(ask).catch(() => { /* the headset keeps its own */ })
-    },
+    pace: askPace,
   })
   floors.push(galleryRoom.floor)
   camera.onAfterCheckInputsObservable.add(() => { if (!immersive) { galleryRoom.hold(camera.position, false); spaceCouch.hold(camera.position); wasteland.hold(camera.position) } })
@@ -1450,11 +1464,15 @@ export async function start(onFirstFrame: () => void) {
   let headsetHands: (() => Pick<BodySample, 'left' | 'right'>) | null = null
   /** Where hands have other work: powers, a game, instruments, a film, the PC. */
   const handsTaken = () => ['superfamous', 'wizbattle', 'finders-keepers', 'alien-midwife', 'band-stage'].includes(zone) || cubeArena.active || ladder.riding || wasteland.armed || spaceCouch.inPlay || games.inPlay || toys.inPlay || sharedMedia.sounding || desktopScreen.showing
+  /** The music worlds' speed test (resonance-worlds t-025), once everything it goes to is here. */
+  let worldSpeed: WorldSpeedTest | undefined
   function bodySamples(deltaMs: number): MotionSamples | null {
     const eyes = scene.activeCamera, here = eyes?.position
-    if (!eyes || !here || handsTaken()) return null
+    if (!eyes || !here || (handsTaken() && !worldSpeed?.running)) return null
     const ahead = eyes.getDirection(AHEAD_ON_PAGE), flies = zone === 'abyssal' || zone === 'infinite-gallery' && galleryRoom.movement !== 'walk'
     const body = { eyes: [here.x, here.y, here.z] as Vec3, yaw: Math.atan2(ahead.x, ahead.z), floor: zone === 'abyssal' ? abyss.flatFloor(here) : flies ? null : Math.round((here.y - hop.high - (immersive ? eyeHeight() : 1.65)) * 10) / 10 }
+    const tested = worldSpeed?.body(body.eyes, body.yaw, body.floor)
+    if (tested) return { me: tested }
     let me: BodySample
     if (immersive) me = { ...body, left: null, right: null, ...headsetHands?.() }
     else {
@@ -1485,7 +1503,7 @@ export async function start(onFirstFrame: () => void) {
     music: () => player.heard(),
     video: document.querySelector<HTMLVideoElement>('#shared-media-video'),
     roomAnalyser: () => sharedMedia.roomAnalyser(), videoPiece: () => sharedMedia.piece, trims: [hub, cinema.station],
-    band: () => bandRoom.isPlaying ? bandRoom.pulseSource() : null, motion: bodySamples, haptic: (side, strength) => cityHaptic(side, strength), onStage: () => theatre.playsFilm, hush: () => theatre.hush })
+    band: () => bandRoom.isPlaying ? bandRoom.pulseSource() : null, motion: bodySamples, haptic: (side, strength) => cityHaptic(side, strength), onStage: () => theatre.playsFilm, hush: () => theatre.hush, test: () => worldSpeed?.heard ?? null })
   const skyPanel = createSkyPanel(roomSky, spec => connection.requestSky(spec), () => resonance.status(), () => effects.followRoom())
   toolkit.connectSky(skyPanel)
   const motionHint = () => handsTaken() ? MOTION_HINTS.away : immersive ? MOTION_HINTS.headset : bindings.words(stands(), MOTION_HINTS.desk)
@@ -1704,6 +1722,89 @@ export async function start(onFirstFrame: () => void) {
   /** The booth in this world, if it has one, answers a press. */
   const pressDjs = (ray: Ray) => residents.some(at => at.zone === zone && at.djs.press(ray))
   const mature = () => !!connection.companions.companions()?.some(c => c.slug === 'sabrina')
+  // How fast the music worlds are here (resonance-worlds t-025): one press takes somebody through all of them, and says what to turn down.
+  const speedPlaces: Record<string, { world: { readonly isBuilt: boolean; hold?: number | null; begins?: () => number | undefined }; origin: readonly number[]; rare: () => { director: { running: { age: number } | null; end(): void } } | undefined; show(id: string): void }> = {
+    abyssal: { world: abyss, origin: ABYSS_SPACE.origin, rare: () => abyss.wonders?.sea, show: id => abyss.wonders?.show(id as never) },
+    faerie: { world: faerie, origin: GLEN.origin, rare: () => faerie.wonders, show: id => faerie.wonders.show(id as never) },
+    neon: { world: neon, origin: CLUB.origin, rare: () => neon.wonders, show: id => neon.wonders.show(id as never) },
+  }
+  const speedCard = new WorldSpeedCard(scene), aheadNow = () => scene.activeCamera?.getDirection(AHEAD_ON_PAGE) ?? AHEAD_ON_PAGE.clone()
+  const onBooth = (id: string) => { const { origin } = speedPlaces[id]!, { feet, look } = SPEED_SPOTS[id]!, at = (p: readonly number[], up = 0): Vec3 => [origin[0]! + p[0]!, origin[1]! + p[1]! + up, origin[2]! + p[2]!]; return { eyes: at(feet, immersive ? eyeHeight() : 1.65), look: at(look), floor: origin[1]! + feet[1] } }
+  /** What a device begins with in the music worlds: what its own test held, or that of another of its kind. */
+  let worldStart = (() => { try { return parseWorldStart(JSON.parse(storage()?.getItem(WORLD_START_KEY) ?? 'null')) } catch { return null } })() ?? DEVICE_STARTS[display().device] ?? null
+  for (const [id, { world }] of Object.entries(speedPlaces)) if ('begins' in world) world.begins = () => immersive ? worldStart?.detail[id] : undefined
+  const softCorners = () => worldSpeed!.running ? worldSpeed!.corners : worldStart ? worldStart.corners.includes(effects.world.id) : (zone === 'abyssal' || zone === 'neon') && !modernQuest
+  /** The rate the music worlds asked the headset for. */
+  let worldPace: number | null = null
+  function keepWorldPace() {
+    const ask = immersive && !worldSpeed!.running && SPEED_WORLDS.includes(effects.world) ? worldStart?.rate ?? null : null
+    if (ask !== worldPace) askPace(worldPace = ask)
+  }
+  worldSpeed = new WorldSpeedTest({
+    meter: galleryRoom.meter,
+    refuses: () => cubeArena.active || ladder.riding || ['wizbattle', 'finders-keepers', 'alien-midwife'].includes(zone) || spaceCouch.inPlay || games.inPlay || bandRoom.isPlaying || sharedMedia.insideCinema || galleryRoom.speed.running ? 'Leave the game, the band or the film first, and then start it again.' : null,
+    leave: () => {
+      const eyes = scene.activeCamera!.globalPosition.clone(), way = aheadNow(), from = zone, floor = eyes.y - (immersive ? eyeHeight() : 1.65)
+      wizStow()
+      rareCalendar.testing = true
+      return () => { if (from === 'abyssal') abyss.arrived(); standAt([eyes.x, eyes.y, eyes.z], [eyes.x + way.x, eyes.y + way.y, eyes.z + way.z], floor); if (immersive) faceTo(Math.atan2(way.x, way.z)); speedCard.stand(eyes, way, true) }
+    },
+    place: id => {
+      const { eyes, look, floor } = onBooth(id), way = new Vector3(look[0] - eyes[0], look[1] - eyes[1], look[2] - eyes[2])
+      if (id === 'abyssal') abyss.arrived()
+      standAt(eyes, look, floor); if (immersive) faceTo(Math.atan2(way.x, way.z))
+      speedCard.stand(new Vector3(...eyes), way, false)
+    },
+    inside: id => effects.world.id === id, built: id => speedPlaces[id]!.world.isBuilt,
+    sisters: () => {
+      const wanted = djsFor(effects.resolved(), mature()).length, on = Object.values(residents.find(at => at.zone === zone)?.djs.residency.residents ?? {}).filter(r => r.place !== 'away')
+      return { wanted, there: wanted ? on.filter(r => r.place === 'floor' ? r.walker.arrived : r.working).length : on.length }
+    },
+    show: (step, settings, detail) => { effects.trial(step?.world ?? null, settings); for (const { world } of Object.values(speedPlaces)) if ('hold' in world) world.hold = detail; if (!step) rareCalendar.testing = false },
+    event: id => {
+      if (!id) { for (const { rare } of Object.values(speedPlaces)) { const { director } = rare() ?? {}; if (director?.running) director.end() } return }
+      const { id: event, age } = SPEED_SPOTS[id]!.event; speedPlaces[id]!.show(event)
+      const running = speedPlaces[id]!.rare()?.director.running; if (running) running.age = age
+    },
+    rate: ask => { const session = headset?.session; if (session?.supportedFrameRates?.includes(ask)) session.updateTargetFrameRate?.(ask).catch(() => { /* the headset keeps its own */ }) },
+    facing: id => { const { look } = onBooth(id), here = scene.activeCamera!.globalPosition, way = new Vector3(look[0] - here.x, 0, look[2] - here.z).normalize(), ahead = aheadNow(); return way.x * ahead.x + way.z * ahead.z > 0.64 },
+    soft: () => effects.settings().soft, reduced: () => { const { visible, reduced } = roomSky.resolved(); return reduced || !visible },
+    device: () => { const { device: name, ...rest } = display(); return { ...rest, name, corners: !!headset?.isFixedFoveationSupported, rates: [...headset?.session?.supportedFrameRates ?? []] } },
+    access: () => sharedMedia.catalogAccess(),
+  })
+  effects.onTouched = () => worldSpeed!.stop()
+  /** Somebody came by a link that asks for it: the card offers it, and in a headset it begins by itself. */
+  let speedOffered = new URLSearchParams(location.search).get('speed-test') === 'music', speedWornAt = 0, speedUsed: WorldSpeedResult | null = null
+  function pressSpeedTest(id: CardButton) {
+    if (id !== 'use') speedOffered = false
+    if (id === 'start' || id === 'again') { if (!speedCard.shown) speedCard.stand(scene.activeCamera!.globalPosition, aheadNow(), false); void worldSpeed!.start() }
+    else if (id === 'stop') worldSpeed!.stop()
+    else if (id === 'done') worldSpeed!.close()
+    else {
+      const { result } = worldSpeed!.view, start = result && suggestedStart(result)
+      if (!start) return
+      worldStart = start; speedUsed = result
+      try { storage()?.setItem(WORLD_START_KEY, JSON.stringify(start)) } catch { /* for this visit only */ }
+    }
+    showSpeedCard()
+  }
+  const showSpeedPanel = createWorldSpeedPanel(element('effects-panel'), worldSpeed, id => pressSpeedTest(id))
+  function showSpeedCard() {
+    const view = cardView(worldSpeed!, speedOffered, speedUsed)
+    if (view && !speedCard.shown && !worldSpeed!.running) speedCard.stand(scene.activeCamera!.globalPosition, aheadNow(), true)
+    speedCard.show(view); showSpeedPanel()
+    canvas.dataset.worldSpeed = worldSpeed!.view.step?.id ?? worldSpeed!.view.state
+  }
+  worldSpeed.onChange = showSpeedCard
+  effectsTablet.speedTest = () => pressSpeedTest('start')
+  /** True when a ray met the card, whatever was under it. */
+  const pressSpeedCard = (ray: Ray) => { const hit = speedCard.press(ray); if (hit && hit !== 'card') pressSpeedTest(hit); return !!hit }
+  scene.onPointerObservable.add((info, state) => {
+    if (immersive || !speedCard.shown || (info.event as PointerEvent).button !== 0) return
+    const ray = scene.createPickingRay(scene.pointerX, scene.pointerY, null, scene.activeCamera)
+    // The pick comes before the tap of the same click, and is only kept from everybody else.
+    if (info.type === PointerEventTypes.POINTERTAP ? pressSpeedCard(ray) : speedCard.press(ray)) state.skipNextObservers = true
+  }, PointerEventTypes.POINTERTAP | PointerEventTypes.POINTERPICK, true)
   // Talking with the sisters from inside the room: the card beside them, or
   // a trigger pull on either sister. Speech becomes words on this headset.
   const talkCard = createCompanionTalkCard(scene, action => void companionTalk.press(action))
@@ -2410,7 +2511,7 @@ export async function start(onFirstFrame: () => void) {
     if (zone === 'cube-world') wiz.prepare()
     for (const mouth of [wizGate, labDoor]) mouth.update(zone === 'cube-world', here, engine.getDeltaTime())
     // Every pixel of the arena is painted by sums, so in a headset the corners of the eye get fewer of them.
-    const spare = immersive && (zone === 'wizbattle' || ((zone === 'abyssal' || zone === 'neon') && !modernQuest)) && !!headset?.isFixedFoveationSupported
+    const spare = immersive && (zone === 'wizbattle' || softCorners()) && !!headset?.isFixedFoveationSupported
     if (spare !== (wizEdges !== undefined) && headset) { if (spare) { wizEdges = headset.fixedFoveation ?? 0; headset.fixedFoveation = 1 } else { if (immersive) headset.fixedFoveation = wizEdges!; wizEdges = undefined } }
     if (zone === 'wizbattle' && !immersive) wiz.desktop(Math.min(engine.getDeltaTime(), 100) / 1000)
     wiz.update(zone === 'wizbattle', scene.activeCamera, engine.getDeltaTime(), immersive, eyeHeight())
@@ -2429,6 +2530,7 @@ export async function start(onFirstFrame: () => void) {
     drawList.hide(slimeRoom.sealed ? slimeRoom.beyond : null)
     boardGame.active = zone === 'superfamous' && !!here && !city.away && Vector3.DistanceSquared(here, boardGame.mesh.getAbsolutePosition()) < 9
     games.update(engine.getDeltaTime(), immersive)
+    keepWorldPace()
     galleryRoom.update(zone === 'infinite-gallery', here, engine.getFps(), engine.getDeltaTime(), immersive)
     galleryRoom.outline((toolkit.galleryOpen() ? galleryTablet.screen : null) ?? (immersive ? null : galleryPanel.screen()))
     // Its first pieces are made while someone takes the last steps to its gate.
@@ -2501,7 +2603,13 @@ export async function start(onFirstFrame: () => void) {
     player.hold('band', bandRoom.isPlaying)
     player.duck(!!current && voice.speechActive(), performance.now())
     ownMusic.playing = player.playing
-    galleryRoom.rendered(frameStarted, immersive ? headset?.currentTimestamp : undefined)
+    worldSpeed!.frame(galleryRoom.rendered(frameStarted, immersive ? headset?.currentTimestamp : undefined))
+    if (speedOffered) {
+      if (!speedCard.shown && opened) showSpeedCard()
+      // A few seconds to put the headset right, and to read what it is about to do.
+      speedWornAt = immersive ? speedWornAt || performance.now() : 0
+      if (speedWornAt && performance.now() - speedWornAt > 5000) pressSpeedTest('start')
+    }
     if (current) {
       const tracked = xrPose?.()
       const pose: PlayerPose = tracked ?? {
@@ -3062,6 +3170,7 @@ export async function start(onFirstFrame: () => void) {
         const ray = new Ray(Vector3.Zero(), Vector3.Forward(), 20)
         controller.getWorldPointerRayToRef(ray)
         ray.length = 20
+        if (!tablet.owns(ray) && pressSpeedCard(ray)) return
         if (tablet.select(controller, ray) || wizInvite.pickRay(ray) || huntInvite.pickRay(ray) || arrivals.pickRay(ray) || zone === 'wizbattle' || zone === 'alien-midwife') return
         const worldHit = scene.pickWithRay(ray)
         // Pressed as it went down, by the frame above.
@@ -3121,7 +3230,8 @@ export async function start(onFirstFrame: () => void) {
         const side = event.inputSource.handedness
         if (side === 'left' || side === 'right') bandRoom.release(side)
       }
-      cityHaptic = wizHaptic = toys.buzz = (side, strength) => bandHaptic(side, strength)
+      wizHaptic = toys.buzz = (side, strength) => bandHaptic(side, strength)
+      cityHaptic = (side, strength) => { if (!worldSpeed?.running) bandHaptic(side, strength) }
       session.addEventListener('selectstart', bandPress)
       session.addEventListener('selectend', bandRelease)
       bandHaptic = (side, strength) => {

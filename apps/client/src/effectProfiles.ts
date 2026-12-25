@@ -58,6 +58,10 @@ export class EffectProfiles {
   #undo = new Map<string, { settings: EffectSettings; opened?: Opened; own: boolean }[]>()
   #gesture: { key: string; at: number } = { key: '', at: -Infinity }
   #listeners = new Set<() => void>()
+  /** Settings that stand in for one world's own while something tries them out (the speed test). They are neither kept nor sent. */
+  #trial: { world: string; settings: EffectSettings } | null = null
+  /** Somebody changed something themselves in the middle of a trial, which is over then. */
+  onTouched: () => void = () => {}
   #credentials: Credentials | null = null
   #timer: ReturnType<typeof setTimeout> | undefined
   /** One request at a time, in order. */
@@ -86,7 +90,7 @@ export class EffectProfiles {
   get world() { return this.#world }
   /** The place somebody stands in. */
   enter(world: EffectWorld) { if (world.id !== this.#world.id) { this.#world = world; this.#gesture.key = ''; this.#tell() } }
-  settings(world = this.#world.id): EffectSettings { return { ...(this.#local.current[world] ?? DEFAULT_SETTINGS), ...this.#mine } }
+  settings(world = this.#world.id): EffectSettings { return this.#trial?.world === world ? this.#trial.settings : { ...(this.#local.current[world] ?? DEFAULT_SETTINGS), ...this.#mine } }
   /** Reduced flashing and how often rare events come are for a person, not a place: so in one world is so in all, one they have never been to included. */
   get #mine() { return mineOf(Object.values(this.#local.current)) }
   resolved(): ResolvedSettings { return resolveSettings(this.settings(), this.#own(this.#world)) }
@@ -96,11 +100,15 @@ export class EffectProfiles {
     const opened = this.#local.opened[this.#world.id], saved = opened && this.#saved.find(p => p.id === opened.id)
     return saved ? { id: saved.id, name: saved.name, changed: !sameSettings({ ...saved.settings, ...this.#mine }, this.settings()) } : null
   }
+  trial(world: string | null, settings?: EffectSettings | null) { this.#trial = world && settings ? { world, settings } : null; this.#tell() }
+  /** Before anything here is changed by hand: it is the person's own settings that change. */
+  #touched() { if (this.#trial) { this.#trial = null; this.onTouched() } }
   subscribe(listener: () => void) { this.#listeners.add(listener); return () => { this.#listeners.delete(listener) } }
 
   // ----- changing it -----
   /** One control. `gesture` names it, so a pulled slider is one step to undo. */
   change(patch: Partial<EffectSettings>, gesture = Object.keys(patch).join()) {
+    this.#touched()
     const next = parseSettings({ ...this.settings(), ...patch })
     if (sameSettings(next, this.settings())) return
     const now = this.#now()
@@ -110,19 +118,22 @@ export class EffectProfiles {
   }
   /** A press on plus or minus, from what shows now. */
   step(control: AmountControl, direction: 1 | -1) {
+    this.#touched()
     const now = this.resolved()[control], at = Math.round(now / AMOUNT_STEP * 1000) / 1000
     this.change({ [control]: Math.max(0, Math.min(1, (direction > 0 ? Math.floor(at) + 1 : Math.ceil(at) - 1) * AMOUNT_STEP)) })
   }
   usePreset(id: PresetId) {
+    this.#touched()
     if (offersPreset(this.#world, id)) this.#replace(withPreset(this.settings(), id))
   }
   /** Back to where everybody begins. Reduced flashing stays on for somebody who asked for it, and rare events as seldom. */
-  reset() { this.#replace({ ...DEFAULT_SETTINGS, ...this.#mine }) }
+  reset() { this.#touched(); this.#replace({ ...DEFAULT_SETTINGS, ...this.#mine }) }
   get canReset() { return !sameSettings(this.settings(), { ...DEFAULT_SETTINGS, ...this.#mine }) }
   /** Go by what the room is set to again, after its owner made this the room's own. */
   followRoom() { const rooms = this.settings(ROOMS.id); if (rooms.music !== null || rooms.intensity !== null) this.#set(ROOMS.id, { ...rooms, music: null, intensity: null }) }
   get canUndo() { return !!this.#undo.get(this.#world.id)?.length }
   undo() {
+    this.#touched()
     const last = this.#undo.get(this.#world.id)?.pop()
     if (!last) return
     this.#gesture.key = ''
@@ -162,6 +173,7 @@ export class EffectProfiles {
   get state(): AccountState { return this.#state }
   get full() { return this.#saved.length >= MAX_SAVED_PROFILES }
   open(id: string) {
+    this.#touched()
     const profile = this.#saved.find(p => p.id === id)
     // What is this person's own stays as they have it.
     if (profile) this.#replace({ ...profile.settings, ...this.#mine }, { id: profile.id, name: profile.name })
@@ -174,6 +186,7 @@ export class EffectProfiles {
     return name
   }
   async saveAs(value: string) {
+    this.#touched()
     const name = profileName(value)
     if (this.full) throw Error('No room for more: delete one first')
     if (this.#saved.some(p => p.name.toLowerCase() === name.toLowerCase())) throw Error('There is one called ' + name + ' already')
@@ -186,6 +199,7 @@ export class EffectProfiles {
     this.#tell()
   }
   async save() {
+    this.#touched()
     const opened = this.opened, settings: EffectSettings = this.resolved()
     if (!opened) throw Error('Open a saved profile first')
     await this.#edit(list => list.some(p => p.id === opened.id) ? list.map(p => p.id === opened.id ? { ...p, settings } : p) : [...list, { id: opened.id, name: opened.name, settings }])
