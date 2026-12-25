@@ -23,6 +23,7 @@ import { Shift } from '../../../packages/finders-keepers/shift.ts'
 import type { Bump, Fed, Happening } from '../../../packages/finders-keepers/shift.ts'
 import { SIZES, STANCES, clearHalf, facing, fetches, playSpace, sizeWithin, squareIn, walks } from '../../../packages/finders-keepers/space.ts'
 import type { Ground, PlaySpace, Stance } from '../../../packages/finders-keepers/space.ts'
+import { bindings } from './rebind'
 import { CHOMP, LESSONS, LESSON_ORDER, Lines, briefing, fill, lower, numberWord, remark } from '../../../packages/finders-keepers/words.ts'
 import { inRange } from '../../../packages/finders-keepers/wire.ts'
 import type { HuntSend, HuntTell, Pose, Spot, TableView } from '../../../packages/finders-keepers/wire.ts'
@@ -314,7 +315,7 @@ export class FindersKeepers {
   }
   private teach() {
     const step = LESSON_ORDER[this.lesson]
-    if (this.challenge.lessons && step && this.run?.phase === 'running') this.say(LESSONS[step][this.inHeadset ? 'hands' : 'page'], 600)
+    if (this.challenge.lessons && step && this.run?.phase === 'running') this.say(this.inHeadset ? LESSONS[step].hands : bindings.words('hunt', LESSONS[step].page), 600)
   }
   private learned(step: typeof LESSON_ORDER[number]) {
     if (!this.challenge.lessons || this.run?.phase !== 'running') return

@@ -6,6 +6,9 @@
 // passes input in, and never decides anything about it. A match against bots
 // runs here and is the visitor's own; one among people runs on the room service,
 // and a Mirror (packages/wizbattle/mirror.ts) stands in for it.
+import { padLabel } from './controls'
+import type { PadPart } from './controls'
+import { bindings } from './rebind'
 import { Color3, DynamicTexture, Mesh, MeshBuilder, Quaternion, StandardMaterial, Texture, TransformNode, Vector3, VertexData } from '@babylonjs/core'
 import type { Camera, Node, Scene, ShaderMaterial } from '@babylonjs/core'
 import { arenaOf } from '../../../packages/wizbattle/arena.ts'
@@ -1736,7 +1739,8 @@ export class WizBattle {
     if (on) {
       this.feed = this.feed.filter(n => n.until > this.seconds)
       const build = match.build(fighter), { tick } = match.state, ready = (at: number, every: number) => Math.round(Math.max(0, Math.min(1, 1 - (at - tick) / (every * HZ))) * 12) / 12, all = match.standings(), leader = all.find(f => f !== fighter) ?? null, { hold } = this, key = (a: Action) => keyName(options.keys[a])
-      const press = hold === 'headset' ? { dash: 'GRIP', plant: 'X', tongue: 'B', look: '' } : hold === 'pad' ? { dash: 'B', plant: 'X', tongue: 'LB', look: 'A' } : hold === 'touch' ? { dash: '', plant: '', tongue: '', look: 'Tap' } : { dash: key('dash'), plant: key('plant'), tongue: key('tongue'), look: 'Click' }
+      const button = (standard: PadPart) => padLabel('xbox', bindings.at('wizbattle', 'pad', standard) as PadPart)
+      const press = hold === 'headset' ? { dash: 'GRIP', plant: 'X', tongue: 'B', look: '' } : hold === 'pad' ? { dash: button('b'), plant: button('x'), tongue: button('lb'), look: 'A' } : hold === 'touch' ? { dash: '', plant: '', tongue: '', look: 'Tap' } : { dash: key('dash'), plant: key('plant'), tongue: key('tongue'), look: 'Click' }
       const dash = dashing(fighter, build, tick, { dash: ready(fighter.dashAt, PACE.dashEvery * build.dash), dig: ready(fighter.diveAt, BURROW.every), left: Math.round(Math.max(0, Math.min(1, (fighter.under - tick) / HZ / (BURROW.lasts + BURROW.more * (build.burrow - 1)))) * 12) / 12 })
       const status: Status = { health: Math.ceil(fighter.health), most: match.full(fighter), plates: Math.ceil(fighter.plates), weapon: fighter.weapon, weapons: build.weapons, dash: dash.ready, dashes: dash.label, tongue: build.tongue ? ready(fighter.tongueAt, tongueEvery(build)) : null, fuel: build.jet ? Math.round(fighter.fuel / fuelOf(build) * 24) / 24 : null, plant: this.planter(fighter, ready), press, bare: hold === 'touch', lab: this.meter(), guard: !!(build.guard && build.buds) && tick >= fighter.guardAt,
         round: match.state.round, left: match.state.fighters.filter(f => f.alive).length, watching: this.watching ? this.name(this.watched) : null, waiting: this.mirror && match.state.phase === 'won' && !fighter.offer.length ? match.state.fighters.filter(f => f.here && f.kind === 'human' && f.offer.length).map(f => f.name).join(', ') || null : null, score: fighter.score, place: all.indexOf(fighter) + 1, of: all.length, leader: leader && { name: leader.name, score: leader.score, coat: leader.coat }, coat: fighter.coat, seconds: Math.floor(match.seconds), feed: this.feed, taken: fighter.taken }

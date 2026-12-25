@@ -61,6 +61,7 @@ import type { Messages } from './messages'
 import type { MessageFaces } from './messageFaces'
 import { ControlsPages, controlsSpots, drawControls } from './controlsMap'
 import type { ControlsNow } from './controlsMap'
+import type { Device } from './rebind'
 import { drawToys, toyAt, toySpots } from './toyTablet'
 import type { ToyControls } from './toyTablet'
 import type { ItemId } from '../../../packages/toys/items.ts'
@@ -1050,6 +1051,8 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       const pressed = controlsPages.press(controlsNow(), x, y)
       if (pressed) {
         if (pressed === 'back') state.page = 'comfort'
+        // The next key goes to the tablet and to nothing in the picture.
+        else if (controlsPages.asks(controlsNow()) && !immersed()) face.focus({ preventScroll: true })
         sync()
         felt()
         return
@@ -1783,6 +1786,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
   }, true)
   const letGo = () => { pressed = undefined; if (pagePull !== undefined) { pagePull = undefined; shelf.cancel() } }
   face.addEventListener('pointercancel', letGo)
+  face.addEventListener('blur', () => { if (controlsPages.drop()) sync() })
   face.addEventListener('pointerleave', () => { if (pagePull === undefined) shelf.point() })
   face.addEventListener('wheel', event => {
     if (state.page !== 'library') return
@@ -1855,6 +1859,9 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     showControls() { controlsPages.open(); state.page = 'controls'; sync() },
     /** The tablet on the page, worked by keys or a gamepad (tabletKeys.ts). */
     byKeys: { face, page: () => state.page, spots: () => state.page === 'library' ? shelf.spots(canReturn(), wall?.state() ?? 'none') : spots, press: (x: number, y: number) => pressAt(x, y, () => {}), tab: flipTab, list: turnList,
+      
+      /** Whether a key, a button or a stick is waited for by the page of the controls, and what it was. */
+      asks: () => state.page === 'controls' && inUse() && document.activeElement === face ? controlsPages.asks(controlsNow()) : null, take: (device: Device, what: string | null) => { controlsPages.take(controlsNow(), device, what); sync() },
       reveal: (at: Spot) => shelf.reveal(at), scroll: (tilt: number, seconds: number) => { if (state.page === 'library') shelf.stick(tilt, seconds) } },
     connectPowers(controls: PowersControls) { powers = controls; sync() },
     connectAccount(controls: AccountControls) { account = controls; sync() },
