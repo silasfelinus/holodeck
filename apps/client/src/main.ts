@@ -191,6 +191,7 @@ import { SlimeRoom } from './slimeRoom'
 import { actOf, holds, keysOf } from './controls'
 import type { PlaceId } from './controls'
 import { PadPlay } from './padPlay'
+import { bindings } from './rebind'
 import { TabletKeys } from './tabletKeys'
 import { DrawList } from './drawList'
 import type { SpaceZone } from './spaceLayout'
@@ -1237,7 +1238,7 @@ export async function start(onFirstFrame: () => void) {
       city.desktop(camera.position, cityBefore, camera.getDirection(AHEAD_ON_PAGE), { up: holds(cityKeys, 'city', 'up'), down: holds(cityKeys, 'city', 'down'), fast: holds(cityKeys, 'city', 'fast'), line: holds(cityKeys, 'city', 'line') || cityLine }, engine.getDeltaTime() / 1000)
     }
     if (!immersive && scene.activeCamera === camera && !cubeArena.active && abyss.isInside && spaceZone([camera.position.x, camera.position.y, camera.position.z]) === 'abyssal')
-      abyss.desktop(camera.position, cityBefore, camera.getDirection(AHEAD_ON_PAGE), { up: cityKeys.has('Space') || cityKeys.has('KeyE'), down: cityKeys.has('KeyC') || cityKeys.has('KeyQ'), fast: cityKeys.has('ShiftLeft') || cityKeys.has('ShiftRight') }, engine.getDeltaTime() / 1000, comfort.value === 'gentle')
+      abyss.desktop(camera.position, cityBefore, camera.getDirection(AHEAD_ON_PAGE), { up: holds(cityKeys, 'abyss', 'up'), down: holds(cityKeys, 'abyss', 'down'), fast: holds(cityKeys, 'abyss', 'fast') }, engine.getDeltaTime() / 1000, comfort.value === 'gentle')
     cityBefore.copyFrom(camera.position)
   })
   // Going to a place from the page's Places list or the tablet's Places tab, and the page's tap on the ground (owner direction 2026-12-23).
@@ -1315,6 +1316,7 @@ export async function start(onFirstFrame: () => void) {
     if (games.hasKeys || (immersive && games.inPlay)) return 'screen'
     if (zone === 'superfamous') return 'city'
     if (zone === 'wizbattle') return 'wizbattle'
+    if (zone === 'abyssal') return 'abyss'
     if (zone === 'space-couch' && spaceCouch.seated) return 'couch'
     if (zone === 'finders-keepers') return 'hunt'
     if (zone === 'alien-midwife') return 'ward'
@@ -1343,6 +1345,7 @@ export async function start(onFirstFrame: () => void) {
     },
   }
   const wardEyes = { turn: (yaw: number, tilt: number) => ward.look(yaw, tilt), walk: () => {} }
+  let typingOnPc = false
   const play = new PadPlay(canvas, toolkit.byKeys.face, element('aim-ring'), {
     place: () => toolkitKeys.on ? 'tablet' : stands(),
     // The ward has eyes of its own, and holds the camera to them.
@@ -1357,6 +1360,7 @@ export async function start(onFirstFrame: () => void) {
       return true
     },
     tablet: toolkitKeys,
+    asks: toolkit.byKeys.asks, take: toolkit.byKeys.take, typing: () => typingOnPc,
   })
   for (const button of document.querySelectorAll<HTMLButtonElement>('[data-controls]')) button.addEventListener('click', showControls)
   toolkit.connectControls(() => ({ place: toyInHand() ? 'toys' : stands(), used: immersive ? 'motion' : play.used, pad: play.pad?.kind ?? null, stranger: play.stranger, bare: (canvas.dataset.bareHands ?? 'none') !== 'none' }))
@@ -1474,7 +1478,7 @@ export async function start(onFirstFrame: () => void) {
     band: () => bandRoom.isPlaying ? bandRoom.pulseSource() : null, motion: bodySamples, haptic: (side, strength) => cityHaptic(side, strength), onStage: () => theatre.playsFilm, hush: () => theatre.hush })
   const skyPanel = createSkyPanel(roomSky, spec => connection.requestSky(spec), () => resonance.status(), () => effects.followRoom())
   toolkit.connectSky(skyPanel)
-  const motionHint = () => handsTaken() ? MOTION_HINTS.away : immersive ? MOTION_HINTS.headset : MOTION_HINTS.desk
+  const motionHint = () => handsTaken() ? MOTION_HINTS.away : immersive ? MOTION_HINTS.headset : bindings.words(stands(), MOTION_HINTS.desk)
   const effectsTablet = new EffectsTablet(effects, skyPanel)
   effectsTablet.hint = motionHint
   effectsTablet.screenHere = screenHere
@@ -1483,6 +1487,7 @@ export async function start(onFirstFrame: () => void) {
   // Virtual PC desktop (t-096): private to the signed-in admin unless they show it to the room.
   const desktop = new DesktopClient()
   const desktopScreen = new DesktopScreen(scene, canvas, desktop, focused => {
+    typingOnPc = focused
     if (focused) camera.detachControl()
     else if (!cubeArena.active) camera.attachControl(canvas, true)
   })

@@ -4,6 +4,7 @@
 // presses and sticks into its steps. The couch never moves in the scene; the
 // room, the ground and the planets move round it, so whoever sits on it keeps
 // a steady floor under them. Local only: nothing is sent to a room.
+import { bindings } from './rebind'
 import { Color3, Color4, Constants, DynamicTexture, Matrix, Mesh, MeshBuilder, Ray, StandardMaterial, TransformNode, Vector3, VertexData } from '@babylonjs/core'
 import type { AbstractMesh, InstancedMesh, PickingInfo, Scene } from '@babylonjs/core'
 import { COUCH, CONSOLE, ENTRY_Z, EXIT_Z, LID, RIDER, ROOM, STAND, TV, buttonMesh, couchGlow, couchMesh, floorMesh, housingMesh, lidMesh, roofMesh, roomMesh, roomSolids } from '../../../packages/space-couch/room.ts'
@@ -1085,7 +1086,7 @@ export class SpaceCouchRoom {
         this.#drawn.fightAt = now; this.#drawn.card = 'fight'
         const c = Math.cos(-yaw), n = Math.sin(-yaw), boss = fight.foes.find(f => f.boss)
         const blips = fight.foes.map(f => { const x = f.at[0] - at[0], z = f.at[2] - at[2]; return { x: x * c + z * n, z: z * c - x * n, boss: f.boss } })
-        drawFight(ctx, width, height, { left: fight.foes.length, boss: boss ? boss.health / FOE.boss : null, shield: fight.shield, most: fight.most, blips, hurt: this.#hurt > 0.1, how: this.#hands ? 'a trigger for each arm' : 'mouse, or hold F' }); texture.update()
+        drawFight(ctx, width, height, { left: fight.foes.length, boss: boss ? boss.health / FOE.boss : null, shield: fight.shield, most: fight.most, blips, hurt: this.#hurt > 0.1, how: this.#hands ? 'a trigger for each arm' : bindings.words('couch', 'mouse, or hold F') }); texture.update()
       }
     } else if (flying && race) {
       const ahead = race.hoop >= Math.floor(race.rival), key = 'race' + race.hoop + ahead

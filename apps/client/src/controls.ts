@@ -48,7 +48,7 @@ export type Row = {
   /** Nothing for the pad to send: the sticks are read as they are. */
   stick?: 'walk' | 'look'
 }
-export type PlaceId = 'walk' | 'tablet' | 'toys' | 'city' | 'wizbattle' | 'couch' | 'guns' | 'hunt' | 'ward' | 'cube' | 'stage' | 'screen'
+export type PlaceId = 'walk' | 'tablet' | 'toys' | 'city' | 'abyss' | 'wizbattle' | 'couch' | 'guns' | 'hunt' | 'ward' | 'cube' | 'stage' | 'screen'
 export type Place = { id: PlaceId; name: string; rows: readonly Row[]
   /** One line under the picture, where a scheme has something of its own to know. */
   note?: Partial<Record<Scheme | 'bare', string>>
@@ -135,6 +135,18 @@ export const PLACES: readonly Place[] = [
     { act: 'turn', does: 'Turn', motion: ['turn-stick'] },
     tablet, controls,
   ], note: { motion: 'The button on your left wrist is the big power too. In a game, both sticks clicked: tablet.', bare: 'The button on your left wrist is the big power too.', touch: 'The powers are on the tablet’s first tab.' } },
+  { id: 'abyss', name: 'Abyssal Symphony', rows: [
+    { ...walk, does: 'Swim' }, look,
+    { act: 'up', does: 'Up', keys: ['Space', 'KeyE'], pad: ['a'], motion: ['right-lower'] },
+    { act: 'down', does: 'Down', keys: ['KeyC', 'KeyQ'], pad: ['b'] },
+    { act: 'fast', does: 'Hold: faster', keys: ['ShiftLeft', 'ShiftRight'], pad: ['lb'] },
+    { act: 'press', does: 'Press, open, go there', say: { motion: 'Press, call a school' }, keys: ['Enter'], mouse: 'left', pad: ['rt'], touch: 'tap', motion: ['left-trigger', 'right-trigger'], aims: 'left' },
+    { act: 'teleport', does: 'Ahead: teleport · sideways: turn', motion: ['turn-stick'] },
+    tablet,
+    { act: 'play', does: 'Play or pause', say: { motion: 'Play, pause · twice: next' }, keys: ['KeyK'], pad: ['x'], motion: ['left-lower'] },
+    { act: 'next', does: 'Next song', keys: ['KeyL'], pad: ['right'] },
+    { ...leave, pad: ['down'] }, ...toy, ...magic, controls,
+  ], note: { keys: 'Enter presses what the ring in the middle is on.', motion: 'Sweep a hand to draw light. Hold both together to gather plankton.', bare: 'Sweep a hand to draw light. Hold both together to gather plankton.' } },
   { id: 'wizbattle', name: 'WizBattle', own: true, pulls: 'walk', rows: [
     { ...walk, does: 'Run', touch: 'left' }, { ...look, does: 'Aim', touch: 'right' },
     { act: 'fire', does: 'Shoot', say: { touch: 'Shoot, jump, dash, plant, tongue, weapon' }, keys: ['KeyF'], mouse: 'left', pad: ['rt'], touch: 'shown', motion: ['left-trigger', 'right-trigger'] },
@@ -274,14 +286,14 @@ export const words = (row: Row, scheme: Scheme | 'bare') => row.say?.[scheme] ??
 
 /** A key as it is printed on a keyboard. */
 export function keyName(code: string): string {
-  const named: Record<string, string> = { Space: 'Space', ShiftLeft: 'Shift', ShiftRight: 'Shift', Enter: 'Enter', Escape: 'Esc', Backspace: '⌫', Slash: '/', Comma: ',', Period: '.', BracketLeft: '[', BracketRight: ']', Minus: '-', Equal: '=', Backslash: '\\', PageUp: 'PgUp', PageDown: 'PgDn', ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→' }
+  const named: Record<string, string> = { Space: 'Space', Tab: 'Tab', Semicolon: ';', Quote: '’', ShiftLeft: 'Shift', ShiftRight: 'Shift', Enter: 'Enter', Escape: 'Esc', Backspace: '⌫', Slash: '/', Comma: ',', Period: '.', BracketLeft: '[', BracketRight: ']', Minus: '-', Equal: '=', Backslash: '\\', PageUp: 'PgUp', PageDown: 'PgDn', ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→' }
   return named[code] ?? code.replace(/^(?:Key|Digit)/, '')
 }
 /** A row's keys in a few characters: W A S D, 1 to 8. */
 export function keyNames(codes: readonly string[]): string[] {
-  const names = [...new Set(codes.map(keyName))], digits = codes.filter(code => /^Digit[1-9]$/.test(code))
-  if (digits.length > 3) return ['1–' + digits.length, ...names.filter(name => !/^[1-9]$/.test(name))]
-  if (codes.length > 4 && codes.includes('ArrowUp')) return [...names.filter(name => !/[←-↓]/.test(name)), 'Arrows']
+  const names = [...new Set(codes.map(keyName))], row = [1, 2, 3, 4, 5, 6, 7, 8, 9].findIndex(digit => !codes.includes('Digit' + digit)), digits = row < 0 ? 9 : row
+  if (digits > 3) return ['1–' + digits, ...names.filter(name => !(/^[1-9]$/.test(name) && Number(name) <= digits))]
+  if (codes.length > 4 && ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].every(arrow => codes.includes(arrow))) return [...names.filter(name => !/[←-↓]/.test(name)), 'Arrows']
   return names
 }
 

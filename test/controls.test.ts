@@ -7,6 +7,8 @@ import type { ControlsNow } from '../apps/client/src/controlsMap.ts'
 import { PadPlay, PadReader, sendsOf, stickOf } from '../apps/client/src/padPlay.ts'
 import type { PadLike, PadNow } from '../apps/client/src/padPlay.ts'
 import { PAD_BUTTONS } from '../apps/client/src/controls.ts'
+import { Bindings, REBIND_KEY, parseMoves } from '../apps/client/src/rebind.ts'
+import { WizPadReader } from '../apps/client/src/wizPad.ts'
 import { TabletKeys } from '../apps/client/src/tabletKeys.ts'
 
 const HANDS = { walk: 'left', tablet: 'left' } as const
@@ -153,7 +155,7 @@ test('the page is turned by its buttons, and what there is to press lies apart',
 // ----- played -----
 class Key extends Event { code: string; key: string; repeat: boolean; ctrlKey = false; metaKey = false; altKey = false; constructor(type: string, of: { code: string; key?: string; repeat?: boolean; cancelable?: boolean }) { super(type, { cancelable: true }); this.code = of.code; this.key = of.key ?? ''; this.repeat = of.repeat ?? false } }
 class Press extends Event { button: number; clientX: number; pointerType = 'mouse'; constructor(type: string, of: { button: number; clientX: number }) { super(type); this.button = of.button; this.clientX = of.clientX } }
-function stage(t: test.TestContext) {
+function stage(t: test.TestContext, bindings = new Bindings(), more: { asks?(): 'keys' | 'pad' | 'stick' | null; take?(device: 'keys' | 'pad', what: string | null): void } = {}) {
   const pads: (PadLike | null)[] = [], world = Object.assign(new EventTarget(), { dataset: {} as Record<string, string>, getBoundingClientRect: () => ({ left: 100, top: 0, width: 800, height: 600 }) }), face = new EventTarget(), windowed = new EventTarget(), ring = { hidden: true }
   const put = (name: string, value: unknown) => { const was = Object.getOwnPropertyDescriptor(globalThis, name); Object.defineProperty(globalThis, name, { value, configurable: true, writable: true }); t.after(() => { if (was) Object.defineProperty(globalThis, name, was); else delete (globalThis as Record<string, unknown>)[name] }) }
   put('KeyboardEvent', Key); put('PointerEvent', Press); put('window', windowed); put('matchMedia', () => ({ matches: false })); put('navigator', { getGamepads: () => pads })
@@ -165,7 +167,8 @@ function stage(t: test.TestContext) {
     place: () => at.place, eyes: () => ({ turn: (yaw, tilt) => { eyes.yaw += yaw; eyes.tilt += tilt }, walk: (side, ahead) => { eyes.walked = [side, ahead] } }),
     act: name => { acts.push(name); return true },
     tablet: { step: way => tablet.push('step ' + way), press: () => tablet.push('press'), tab: by => tablet.push('tab ' + by), scroll: () => {}, list: by => tablet.push('list ' + by), leave: () => { tablet.push('leave'); at.place = 'walk' } },
-  })
+    ...more,
+  }, bindings)
   const take = (list: string[]) => list.splice(0), type = (target: EventTarget, code: string, up = false) => { const event = Object.assign(new Key(up ? 'keyup' : 'keydown', { code }), { mine: true }); target.dispatchEvent(event); return event }
   return { pads, play, at, told, acts, tablet, eyes, ring, take, world, face, windowed, type, frame: (away = false) => play.step(1 / 60, away) }
 }
@@ -218,4 +221,128 @@ test('the highlight on the page\'s tablet goes where a thumbstick\'s would, and 
   spots = [{ x: 210, y: 210, width: 80, height: 40, key: 'new' }]; keys.update(true); assert.equal(face.dataset.on, 'new')
   keys.update(false); assert.equal(mark.hidden, true, 'a mouse needs no mark')
   delete (globalThis as { document?: unknown }).document
+})
+
+// ----- changed -----
+const shelf = () => { const kept = new Map<string, string>(); return { kept, getItem: (key: string) => kept.get(key) ?? null, setItem: (key: string, value: string) => { kept.set(key, value) } } }
+test('a change is a trade: nothing is ever on two keys, and nothing on none', () => {
+  const store = shelf(), mine = new Bindings(store)
+  assert.deepEqual(mine.map(placeMap('city')), placeMap('city'))
+  const moved = mine.move('city', 'keys', 'Space', 'KeyB')!
+  assert.equal(moved.other!.row.act, 'big'); assert.equal(mine.means('city', 'keys', 'KeyB'), 'Space'); assert.equal(mine.means('city', 'keys', 'Space'), 'KeyB'); assert.equal(mine.means('walk', 'keys', 'KeyB'), 'KeyB', 'nowhere else')
+  mine.move('city', 'keys', 'Space', 'KeyJ')
+  assert.equal(mine.row('city', 'keys', 'KeyB'), undefined, 'let go of, for something else'); assert.equal(mine.at('city', 'keys', 'KeyB'), 'Space')
+  // A few hundred changes, anyhow: every place still has everything it had, once.
+  let seed = 7
+  const any = <T,>(list: readonly T[]) => list[(seed = seed * 48271 % 2147483647) % list.length]!
+  for (let i = 0; i < 600; i++) {
+    const device = any(['keys', 'pad'] as const), place = any(PLACES), what = any(place.rows.flatMap(row => [...row[device] ?? []]).concat('KeyA')), to = any(device === 'keys' ? BOARD_KEYS : [...Object.keys(PAD_BUTTONS), 'ls', 'rs'])
+    mine.move(place.id, device, what, to)
+  }
+  for (const place of PLACES) for (const device of ['keys', 'pad'] as const) {
+    const before = place.rows.flatMap(row => [...row[device] ?? []]), after = mine.map(place).rows.flatMap(row => [...row[device] ?? []])
+    assert.equal(after.length, before.length); assert.equal(new Set(after).size, after.length, `${place.name} ${device}: ${after}`)
+    before.forEach((what, i) => assert.equal(mine.means(place.id, device, after[i]!), what))
+    if (device === 'pad') for (const row of mine.map(place).rows) for (const part of row.pad ?? []) assert.equal(part === 'ls' || part === 'rs', !!placeMap(place.id).rows.find(({ act }) => act === row.act)!.pad!.some(own => own === 'ls' || own === 'rs') && (part === 'ls' || part === 'rs'))
+  }
+  // Kept on the device, and back again.
+  const again = new Bindings(store)
+  for (const place of PLACES) assert.deepEqual(again.map(place), mine.map(place))
+  again.reset('city', 'keys'); assert.equal(again.changed('city', 'keys'), false); assert.equal(again.any('keys'), true); again.reset(null, 'keys'); again.reset(null, 'pad')
+  for (const place of PLACES) assert.equal(new Bindings(store).map(place), place, 'the standard ones')
+})
+test('what cannot be is left alone: a key of the browser\'s own, a stick for a button, and a game with keys of its own', () => {
+  const mine = new Bindings()
+  for (const [place, device, what, to] of [['city', 'keys', 'Space', 'Escape'], ['city', 'keys', 'Space', 'ControlLeft'], ['city', 'keys', 'Space', 'F5'], ['couch', 'keys', 'Escape', 'KeyJ'], ['city', 'pad', 'a', 'rs'], ['city', 'pad', 'ls', 'a'], ['city', 'keys', 'KeyJ', 'KeyU'], ['wizbattle', 'keys', 'KeyF', 'KeyJ'], ['screen', 'keys', 'Enter', 'KeyJ']] as const) assert.equal(mine.move(place, device, what, to), null, `${place} ${what} ${to}`)
+  assert.equal(mine.any('keys') || mine.any('pad'), false)
+  // What was kept by hand: only trades that hold.
+  const kept = parseMoves({ keys: { city: { Space: 'KeyB', KeyB: 'Space' }, walk: { KeyM: 'KeyJ' }, guns: { KeyC: 'Escape', Escape: 'KeyC' }, toys: { KeyT: 'KeyG', KeyG: 'KeyT' }, hunt: 7 }, pad: { city: { a: 'ls', ls: 'a' }, walk: { a: 'b', b: 'x', x: 'a' } } })
+  assert.deepEqual([...kept.keys.keys()], ['city']); assert.deepEqual([...kept.pad.keys()], ['walk'])
+  for (const raw of [null, 3, 'x', [], { keys: [] }]) assert.equal(parseMoves(raw).keys.size, 0)
+  assert.equal(new Bindings({ getItem: () => '{', setItem: () => { throw new Error('full') } }).move('city', 'keys', 'Space', 'KeyJ')!.to, 'KeyJ', 'for this visit')
+})
+test('what is the same everywhere goes along, but takes nothing of another place\'s own', () => {
+  const mine = new Bindings(), moved = mine.move('walk', 'keys', 'KeyM', 'KeyJ')!
+  assert.ok(moved.along >= 5); assert.equal(mine.at('city', 'keys', 'KeyM'), 'KeyJ'); assert.equal(mine.means('tablet', 'keys', 'KeyJ'), 'KeyM', 'and puts it away again'); assert.equal(mine.at('toys', 'keys', 'KeyM'), 'KeyJ')
+  assert.equal(mine.at('stage', 'keys', 'KeyM'), 'KeyM', 'J strikes there')
+  mine.move('toys', 'keys', 'KeyW', 'KeyI')
+  assert.equal(mine.at('walk', 'keys', 'KeyW'), 'KeyI'); assert.equal(mine.at('couch', 'keys', 'KeyW'), 'KeyI'); assert.equal(mine.at('ward', 'keys', 'KeyW'), 'KeyI')
+  assert.equal(mine.words('guns', 'Hold C to get down, R to load. A gun. I say WASD.'), 'Hold C to get down, R to load. A gun. I say IASD.')
+  mine.move('guns', 'keys', 'KeyC', 'ShiftLeft'); assert.equal(mine.words('guns', 'Hold C to get down.'), 'Hold Shift to get down.'); assert.equal(mine.words('city', 'Hold C'), 'Hold C')
+})
+test('a changed key is the standard one to whatever listens, down and up', t => {
+  const mine = new Bindings(), { at, told, take, tablet, acts, world, face, windowed, frame } = stage(t, mine)
+  // As a page would: the window first, then what it is pressed on, unless the window kept it.
+  const key = (target: EventTarget, code: string, up = false, more = {}) => { const event = Object.assign(new Key(up ? 'keyup' : 'keydown', { code }), more); Object.defineProperty(event, 'target', { value: target, configurable: true }); windowed.dispatchEvent(event); if (event.defaultPrevented) return false; const plain = Object.assign(new Key(up ? 'keyup' : 'keydown', { code }), { mine: true }); target.dispatchEvent(plain); return true }
+  at.place = 'city'; mine.move('city', 'keys', 'Space', 'KeyJ'); frame()
+  const heard: Key[] = []; world.addEventListener('keydown', event => heard.push(event as Key))
+  key(world, 'KeyJ'); assert.deepEqual(take(told), ['down Space']); assert.equal(heard.at(-1)!.key, ' '); assert.equal((heard.at(-1) as unknown as { keyCode: number }).keyCode, 32)
+  mine.reset(null, 'keys'); key(world, 'KeyJ', true); assert.deepEqual(take(told), ['up Space'], 'let go as it was pressed, whatever has changed since')
+  mine.move('city', 'keys', 'KeyW', 'KeyI'); key(world, 'KeyI'); assert.equal((heard.at(-1) as unknown as { keyCode: number }).keyCode, 87, 'the camera walks by the numbers'); key(world, 'KeyI', true); take(told)
+  assert.equal(key(world, 'KeyI', false, { ctrlKey: true }), true, 'a shortcut is left alone'); assert.equal(key(Object.assign(new EventTarget(), { tagName: 'INPUT' }), 'KeyI'), true, 'and so is writing')
+  at.place = 'walk'; mine.move('walk', 'keys', 'KeyM', 'Tab'); take(acts); key(world, 'Tab'); assert.deepEqual(take(acts), ['tablet'])
+  at.place = 'tablet'; key(face, 'Tab'); assert.deepEqual(tablet, ['leave'])
+})
+test('a changed button or stick does the other\'s work, on the page and in WizBattle', t => {
+  const mine = new Bindings(), { pads, at, told, eyes, take, frame } = stage(t, mine), pad = plugged(0)
+  pads[0] = pad; at.place = 'city'; mine.move('city', 'pad', 'a', 'y'); frame()
+  const push = (button: PadButton, down: boolean) => { pad.buttons[PAD_BUTTONS[button]]!.pressed = down; frame() }
+  push('y', true); assert.deepEqual(take(told), ['down Space']); push('y', false); push('a', true); push('a', false); assert.deepEqual(take(told), ['up Space', 'down KeyB', 'up KeyB'])
+  assert.ok(mine.move('city', 'pad', 'ls', 'rs')!.along > 3)
+  pad.axes.splice(0, 4, 0, 0, 0, -1); frame(); assert.deepEqual(eyes.walked.map(v => v + 0), [0, 1], 'the right stick walks')
+  const wiz = new WizPadReader(mine), one = plugged(0)
+  assert.equal(mine.at('wizbattle', 'pad', 'ls'), 'rs'); mine.move('wizbattle', 'pad', 'rt', 'rb')
+  one.axes.splice(0, 4, 0, 0, 1, 0); one.buttons[PAD_BUTTONS.rb]!.pressed = true
+  const read = wiz.read([one])!; assert.equal(read.move[0], 1); assert.equal(read.look[0], 0); assert.equal(read.fire, true); assert.equal(read.plant, false)
+  one.buttons[PAD_BUTTONS.rb]!.pressed = false; one.buttons[PAD_BUTTONS.x]!.pressed = true; assert.equal(wiz.read([one])!.card, 0, 'a card stays with its own button')
+})
+test('the next key, button or stick is the one, and it does nothing else', t => {
+  const asked = { now: null as 'keys' | 'pad' | 'stick' | null }, taken: string[] = [], { pads, at, windowed, told, tablet, frame, take, face } = stage(t, new Bindings(), { asks: () => asked.now, take: (device, what) => { taken.push(device + ' ' + what); asked.now = null } }), pad = plugged(0)
+  pads[0] = pad; at.place = 'tablet'; frame()
+  const push = (button: PadButton, down: boolean) => { pad.buttons[PAD_BUTTONS[button]]!.pressed = down; frame() }, key = (code: string) => { const event = new Key('keydown', { code }); Object.defineProperty(event, 'target', { value: face }); windowed.dispatchEvent(event); return event.defaultPrevented }
+  push('a', true); assert.deepEqual(take(tablet), ['press']); asked.now = 'pad'; frame(); assert.deepEqual(taken, [], 'the press that asked is not the answer'); push('a', false)
+  push('b', true); assert.deepEqual(take(taken), ['pad b']); frame(); push('b', false); assert.deepEqual(take(tablet), [], 'and it put nothing away')
+  asked.now = 'stick'; push('x', true); push('x', false); assert.deepEqual(taken, []); pad.axes[0] = 1; frame(); assert.deepEqual(take(taken), ['pad ls']); pad.axes[0] = 0; frame()
+  asked.now = 'keys'; assert.equal(key('KeyJ'), true); assert.deepEqual(take(taken), ['keys KeyJ']); asked.now = 'pad'; assert.equal(key('KeyJ'), false); assert.equal(key('Escape'), true); assert.deepEqual(take(taken), ['pad null'])
+  assert.deepEqual(take(told), [])
+})
+test('the page gives a control another key: chosen, pressed, shown, and put back', () => {
+  const mine = new Bindings(), pages = new ControlsPages(mine), press = (now: ControlsNow, key: string) => { const spot = controlsSpots(pages.view(now)).find(spot => spot.key === key); assert.ok(spot, key); return pages.press(now, spot.x + spot.width / 2, spot.y + spot.height / 2) }, has = (now: ControlsNow, key: string) => controlsSpots(pages.view(now)).some(spot => spot.key === key)
+  const city: ControlsNow = { ...NOW, place: 'city', used: 'keys' }, says = (now: ControlsNow) => pages.view(now).change?.say
+  assert.equal(has(city, 'row-up'), false); press(city, 'change'); assert.equal(pages.asks(city), null); assert.equal(has(city, 'reset'), false)
+  press(city, 'row-up'); assert.equal(pages.asks(city), 'keys'); assert.equal(says(city), 'Jump is on Space. Press the new key, or tap it on the picture.')
+  press(city, 'row-up'); assert.match(says(city)!, /^Jump is on E\./, 'pressed again, its other key'); press(city, 'row-up')
+  pages.take(city, 'keys', 'F5'); assert.equal(says(city), 'That key can’t be used for that. Press another key.'); assert.equal(pages.asks(city), 'keys')
+  pages.take(city, 'keys', 'KeyB'); assert.equal(says(city), 'Jump is on B now. Big power took Space.'); assert.equal(pages.asks(city), null)
+  press(city, 'part-KeyB'); assert.match(says(city)!, /^Jump is on B\./); press(city, 'part-KeyJ'); assert.equal(says(city), 'Jump is on J now.', 'by the picture alone')
+  press(city, 'row-up'); assert.ok(pages.drop()); assert.equal(pages.asks(city), null); assert.equal(pages.drop(), false)
+  press(city, 'row-walk'); assert.match(says(city)!, /^Walk and steer: ahead is on W/)
+  press(city, 'place+1'); assert.equal(pages.asks(city), null); assert.ok(pages.view(city).change, 'goes on in the next place'); press(city, 'place-1')
+  press(city, 'reset'); assert.equal(mine.changed('city', 'keys'), false)
+  const pad: ControlsNow = { ...NOW, place: 'city' }
+  press(pad, 'scheme-pad'); press(pad, 'row-look'); assert.equal(pages.asks(pad), 'stick'); pages.take(pad, 'pad', 'ls'); assert.match(says(pad)!, /^Look round is on the left stick now, in other places too\. Walk and steer took the right stick\./)
+  press(pad, 'reset'); assert.match(says(pad)!, /here/); assert.equal(mine.any('pad'), true); press(pad, 'reset'); assert.equal(mine.any('pad'), false)
+  press(pad, 'change'); assert.equal(pages.view(pad).change, null); press(pad, 'scheme-touch'); assert.equal(has(pad, 'change'), false)
+  for (const place of ['wizbattle', 'screen'] as const) { pages.open(); assert.equal(has({ ...city, place }, 'change'), false, place); assert.equal(has({ ...pad, place }, 'change'), true, place) }
+})
+test('while something is changed every map still fits, and what there is to press lies apart', () => {
+  const mine = new Bindings()
+  for (const [what, to] of [['a', 'left'], ['lt', 'down'], ['y', 'l'], ['rb', 'up']] as const) mine.move('city', 'pad', what, to)
+  for (const place of PLACES) for (const used of ['keys', 'mouse', 'pad'] as const) for (const pad of used === 'pad' ? PAD_KINDS : ['xbox'] as const) {
+    const now = { ...NOW, place: place.id, used, pad }, pages = new ControlsPages(mine), name = `${place.name} ${used} ${pad}`, change = controlsSpots(pages.view(now)).find(spot => spot.key === 'change')
+    if (!change) { assert.ok(used !== 'pad' && (place.id === 'wizbattle' || place.id === 'screen'), name); continue }
+    pages.press(now, change.x + 5, change.y + 5)
+    const pick = controlsSpots(pages.view(now)).find(spot => spot.key.startsWith('row-'))!
+    for (const picked of [false, true]) {
+      if (picked) pages.press(now, pick.x + 5, pick.y + 5)
+      const view = pages.view(now), spots = controlsSpots(view), { c, said } = paper()
+      for (const [i, a] of spots.entries()) {
+        assert.ok(a.x >= 32 && a.x + a.width <= 736.5 && a.y >= 150 && a.y + a.height <= 512, `${name}: ${a.key}`)
+        for (const b of spots.slice(i + 1)) assert.ok(a.x + a.width <= b.x + 0.01 || b.x + b.width <= a.x + 0.01 || a.y + a.height <= b.y + 0.01 || b.y + b.height <= a.y + 0.01, `${name}: ${a.key} and ${b.key}`)
+      }
+      drawControls(c, view)
+      for (const { text, x, y } of said) assert.ok(x >= 30 && x <= 740 && y >= 150 && y <= 508, `${name}: "${text}" at ${x}, ${y}`)
+      assert.ok(said.some(({ text }) => text === view.change!.say), name)
+    }
+  }
 })
