@@ -30,13 +30,24 @@ west slope, and at the edge of the drop-off.
 
 ## Motion magic
 
-- Sweep an open hand to draw a trail. A fast straight push sends a ring through the water; tracing a circle draws a vortex.
-- Hold a fist or the free controller's grip briefly to gather plankton. The hand holding the tablet does not paint the sea.
-- Point at open water and press the trigger to lead one school. Objects and music controls still get first choice of a press.
-- Stay still for three seconds and nearby small jellyfish drift closer. They give you room again when you move.
-- On desktop, focus the scene and hold **Z** to paint with the mouse; add **Shift** to gather plankton. **Shift-click** on open water calls a school without moving you.
+Hands do here what they do in every world ([hands and bodies](motion-magic.md)), and the sea answers. A ribbon of light in the
+colour of the note at that place follows a sweeping hand; sparks, a lattice, a spiral, guide lights, and, on the flat floor of
+the hall, tiles underfoot and footprints. Beside those:
 
-Reduced motion and low detail limit the visual effects. The interactions also work in silence and do not add audio.
+| Movement | The sea | At a desk |
+| --- | --- | --- |
+| Both hands held together | Plankton streams to them from all round, more the longer they are held | Hold **B** |
+| Thrown apart | It bursts from them, and a shell of light goes through what drifts | Let go of **B** |
+| A circle | Some of the plankton turns in a whirl beyond the hand for eleven seconds; drawn again it grows | Hold **V** and draw one |
+| A push straight away from the chest | A ring of plankton runs ahead and widens | |
+| A finger that points | The nearest school goes where it leads | Hold **V** and keep still |
+| The trigger on open water | A school comes there | **Shift-click** |
+| Three seconds without moving | Small jellyfish drift closer, and give room again at the next move | The same |
+
+`packages/abyssal/seaHands.ts` hears the shared recogniser through the effect rack; `handMagic.ts` beside it knows the push and the
+stillness, which only this world has. All of it is the plankton that is there already (`handPull` to `handTone` in `abyssShaders.ts`), so it adds no
+drawing; the ribbons and the rest are at most four draws while they show. Motion sensitivity, each effect's own switch, Particles, reduced
+flashing and the **Motion sandbox** preset all apply. A press on something that can be used always comes first, and it all works in silence.
 
 ## What is there
 
@@ -51,7 +62,7 @@ beyond 20 m, plain shapes of the same size stand in.
 
 | Piece | Does now |
 | --- | --- |
-| Seashell console, middle of the hall | Is the [music player](music-player.md) ([in a world](world-player.md)): its three crystals are back, play and on, the cover lies in its hollow, and the rest rises over it as a sheet of light for whoever is within 3 m, sits on the steps or presses the shell |
+| Seashell console, middle of the hall | Is the [music player](music-player.md) ([in a world](world-player.md)): its three crystals are back, play and on, the cover lies in its hollow, and the rest rises over it as a sheet of light for whoever is within 3 m, sits on the steps or presses the shell. It comes down by up to 42 cm for somebody who sits or is small |
 | Giant clam | Opens on its pearl, and shuts |
 | Conch | Calls; the pillar of A answers, and whatever is [rare here](abyssal-wonders.md) is sure to come at the next moment in the music that suits it |
 | Singing coral | Five tubes, a pentatonic run. Each lights the pillar of its note |
@@ -66,14 +77,10 @@ and 71,000 triangles where they are in view, which is over the budget below with
 
 ## Music
 
-Five effects are on the [Resonance Engine](resonance-engine.md)'s registry while somebody is inside (`packages/abyssal/effects.ts`):
-bass leans everything over in one swell, jellyfish come into time with a sure beat, each pillar and organ pipe lights
-for its own note, the gardens take the chord's colours, and high sounds glitter in the plankton. They change what is
-drawn already and add no drawing. In silence a slow light goes round the pillars. The rest of the twelve, with hand
-trails, are t-010. The sounds of the sea and of the pieces are made in the page (`abyssSound.ts`), and the sea all but
-stops when music plays.
+What the sea does with a song is in [how the ocean hears the music](abyssal-music.md). In silence a slow light goes round the
+pillars. The sounds of the sea and of the pieces are made in the page (`abyssSound.ts`), and the sea all but stops when music plays.
 
-[Effect profiles](effect-profiles.md) steer it: bass, particles, creatures, movement, colors and who the resident DJ is.
+[Effect profiles](effect-profiles.md) steer it: bass, motion, particles, creatures, movement, the dance floor, colors and who the resident DJ is.
 A [theatre screen](theatre-screens.md) can hang in the hall, over the deep or by the temple.
 
 ## What it may cost
