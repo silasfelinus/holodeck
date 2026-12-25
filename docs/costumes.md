@@ -14,12 +14,15 @@ They change while nobody sees it, and are in their own clothes again in the hall
 | A pattern on her suit | `packages/costumes/pattern.ts` |
 | On her bones, drawn and lit | `apps/client/src/sisterCostume.ts` |
 | The Abyssal Symphony's two | `packages/abyssal/costumes.ts` |
+| The Faerie Frequency's two | `packages/faerie/costumes.ts` |
 
 **The medusa** (Serendipity): the bell of a jellyfish for a skirt, with tentacles and frilled arms; the rainbow bars of a
 comb jelly down her sides; two small bells on her shoulders; teal cuffs with pearls; and a little jellyfish with eyes that has
 moved in on her curls, on the side where the silver streak is not.
 **The siren** (Sabrina): scales edged in gold that thin out above her belt; the fins of a fighting fish for a train, open in front;
 the long burgundy gloves with gold bands of her settled look, now with fins; a scallop for a clasp, a choker, and a crown of coral and pearls.
+
+**The bellflower** (Serendipity) and **the autumn queen** (Sabrina) are in [the Faerie Frequency](faerie-frequency.md).
 
 Everything is made in code from numbers. No model was bought or generated, and nothing is downloaded.
 
@@ -44,7 +47,7 @@ Everything is made in code from numbers. No model was bought or generated, and n
    - `strand({ ... })` for ribbons, tassels, vines: from a place on a seat, or from a point that `drape` answered with.
    - The fourth number of a colour is its own light, which rises with the beat.
 7. **Hand it over**: `costume` in the world's `new ResidentDjs({ at, yaw, desk, costume }, ...)` in `main.ts`.
-8. **Test it**: add the costume to `test/costumes.test.ts`, where `SEA_COSTUME` is. It dances in it on both real bodies and checks
+8. **Test it**: add the costume to `COSTUMES` in `test/costumes.test.ts`. It dances in it on both real bodies and checks
    that cloth stays out of her, in one piece, out of the desk and out of her face, and what it costs (`COSTUME_BUDGET`: one draw,
    6,000 triangles, 420 points of cloth for each sister).
 9. **Look at it**: standing, from behind, at the desk and dancing, with the smallest and the largest sliders and with a bald head.
