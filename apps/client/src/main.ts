@@ -1016,7 +1016,8 @@ export async function start(onFirstFrame: () => void) {
   const backToWood = () => {
     const [x, , z] = WOOD_GATE.at
     const spot = cityPoint([x + 3.5, 1.65, z])
-    const look = cityPoint([x + 6, 1.65, z - 1])
+    // With their back to the ring: a few steps backwards and they are in the glen again.
+    const look = cityPoint([x + 6, 1.65, z])
     city.prepare(); standAt(spot, look); if (immersive) faceTo(Math.atan2(look[0] - spot[0], look[2] - spot[2]))
   }
   const faerie = new FaerieGlen(scene, canvas, { desk: mediaBrowser.desk, pictures: mediaBrowser.pictures, leave: backToWood, use: id => effects.usePreset(id), preset: () => effects.preset(),
@@ -1068,8 +1069,8 @@ export async function start(onFirstFrame: () => void) {
   floors.push(neon.floor)
   const [neonX, , neonZ] = CLUB_DOOR.at
   const neonPaint = new StandardMaterial('chimera-neon-entry', scene)
-  neonPaint.diffuseColor = Color3.FromHexString('#c967a6')
-  neonPaint.emissiveColor = Color3.FromHexString('#9c4483')
+  neonPaint.disableLighting = true
+  neonPaint.emissiveColor = Color3.FromHexString('#ff5cb8')
   const neonDoors = [[0, 1.52, -.94, .19, 3.04, .24], [0, 1.52, .94, .19, 3.04, .24], [0, 3.04, 0, .22, .19, 2.13]] as const
   for (const [x, y, z, width, height, depth] of neonDoors) {
     const post = MeshBuilder.CreateBox('chimera-neon-door', { width, height, depth }, scene)
@@ -1090,7 +1091,8 @@ export async function start(onFirstFrame: () => void) {
     if (crossesClubDoor(clubWas, local)) { clubWas = null; stopRiding(); goNeon(); return }
     clubWas = local
     if (local && Math.hypot(local[0] - CLUB_DOOR.at[0], local[2] - CLUB_DOOR.at[2]) < 24) neon.prepare()
-    if (zone === 'neon' && Math.hypot(here.x - CLUB.origin[0], here.z - CLUB.origin[2]) > 26) backToChimera()
+    // Over the edge of the roof is the street. Whoever has just gone somewhere else from in here is not over the edge.
+    if (zone === 'neon' && spaceZone([here.x, here.y, here.z]) === 'neon' && Math.hypot(here.x - CLUB.origin[0], here.z - CLUB.origin[2]) > 26) backToChimera()
   }
   function goAbyss() { const { position, target, floor } = abyss.arrival(); abyss.arrived(); standAt(position, target, floor); if (immersive) faceTo(Math.atan2(target[0] - position[0], target[2] - position[2])) }
   /** The same for the sluice as for the tear: into the ring of water, and out of the other one. */
