@@ -39,7 +39,8 @@ export async function anEveningAtTheTheatre(page, shots) {
   // Back to the street by the button, in by its own doorway, and out of the doors backwards.
   assert.equal(await back.textContent(), 'Back to Fuse Street'); await back.evaluate(button => button.click()); await isIn(page, 'superfamous'); await byItsFront(page)
   if (shots) { await page.waitForTimeout(2500); await page.screenshot({ path: shots + '/holodeck-dream-theatre-front.png' }) }
-  await world.focus(); await stepInto(page, 'w', 'dream-theatre'); await inside(page)
+  // They come out with their back to it.
+  await world.focus(); await stepInto(page, 's', 'dream-theatre'); await inside(page)
   await stepInto(page, 's', 'superfamous'); await byItsFront(page)
   console.log('PASS the Dream Theatre: in from the Places list, down on the sofa and up again, the hi-fi, and out and in by its doors on Fuse Street')
 }
