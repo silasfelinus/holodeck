@@ -145,9 +145,9 @@ export async function rideTheCouchInXR(page) {
   await page.waitForTimeout(700)
   const cushion = couchPoint([COUCH[0] + RIDER.x, RIDER.eyes, COUCH[2] + RIDER.z]), seated = async () => Math.hypot(...(await pose()).map((v, i) => v - cushion[i]))
   assert.ok(await seated() < 0.1, 'the headset is on the cushion: ' + JSON.stringify([await pose(), cushion]))
-  // Sitting is no game yet; flying is, and then both sticks clicked together are the tablet.
+  // The same tablet shortcut stays available sitting or flying.
   const tabletBy = by => page.waitForFunction(by => document.querySelector('#world').dataset.xrTabletBy === by, by, { timeout: 20000 })
-  await tabletBy('buttons')
+  await tabletBy('left-chord')
   // From here the emulated head faces the TV, so everything on the couch is simply right, up and ahead of it.
   const part = ([x, y, z]) => [x - RIDER.x, y - RIDER.eyes, z - RIDER.z]
   await press(...part(CONSOLE.launch))
@@ -157,7 +157,7 @@ export async function rideTheCouchInXR(page) {
   await until(page, 'couchMode', 'ascent', 20000)
   await press(...part(CONSOLE.side))
   await until(page, 'couchMode', 'flight')
-  await tabletBy('sticks')
+  await tabletBy('left-chord')
   const from = (await state(page)).couchAt
   await page.evaluate(() => window.__holodeckTestDevice.controllers.left.updateAxes('thumbstick', 0, -1))
   try { await page.waitForFunction(from => { const [x, , z] = document.querySelector('#world').dataset.couchAt.split(',').map(Number), [a, , b] = from.split(',').map(Number); return Math.hypot(x - a, z - b) > 3 }, from, { timeout: 45000 }) }

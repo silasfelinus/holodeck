@@ -176,9 +176,10 @@ Which power is in which slot, and which hand uses a slot, are the two tables in
 fifteen games with their best scores, the tablet, and for a signed-in Kind Robots
 admin **All powers**, which switches the hidden one on without marking it found and
 keeps the big power charged (on to begin with, while powers are being tested). X also calls off a game, except in a fight, which waits while
-you choose another power. B or Y brings the
-tablet here as everywhere, in a game [both sticks clicked together](toolkit-comfort.md#in-a-game), and so does its tile on the deck; X no longer plays or
-skips media. R on the page starts Rush Hour. The five best scores of each game are kept
+you choose another power. In VR, right trigger attacks, left trigger uses the
+utility power, and grip uses the movement power. Tap B for your big power or
+use the left wrist meter; holding B is for voice, not powers. Y + L3 together
+opens or stows the left-hand tablet. The deck also has a tablet tile. R on the page starts Rush Hour. The five best scores of each game are kept
 on the device with three letters each, arcade style.
 
 ## Places to fight

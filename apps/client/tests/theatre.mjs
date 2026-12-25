@@ -1,3 +1,4 @@
+import { tabletChord } from './tablet-chord.mjs'
 // The theatre screen in the Abyssal Symphony (Conductor resonance-worlds t-020): switched on,
 // hung three wide and off again from the tablet; a film on it that a press pauses and that a
 // music video follows; and the trigger in an emulated headset.
@@ -129,17 +130,7 @@ export async function screenInXR(page, eyes) {
   if (showing === 'card') {
     await until(page, 'the library', () => document.querySelector('#world').dataset.xrTabletPage === 'library')
     if (!alreadyHeld) {
-      await page.evaluate(async () => {
-        const side = document.querySelector('#world').dataset.xrTabletHolder
-        if (side !== 'left' && side !== 'right') throw new Error('The Library tablet has no controller holder')
-        const controller = window.__holodeckTestDevice.controllers[side]
-        const session = window.__holodeckTestSession
-        const button = side === 'left' ? 'y-button' : 'b-button'
-        const frames = async () => { for (let i = 0; i < 3; i++) await new Promise(resolve => session.requestAnimationFrame(resolve)) }
-        controller.updateButtonValue(button, 1)
-        try { await frames() } finally { controller.updateButtonValue(button, 0) }
-        await frames()
-      })
+      await tabletChord(page)
       await until(page, 'the theatre tablet stowed again', () => document.querySelector('#world').dataset.xrTool === 'none')
     }
   }

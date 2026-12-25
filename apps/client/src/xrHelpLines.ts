@@ -6,12 +6,12 @@ export type HelpStatus = {
   walk?: 'left' | 'right' | 'off'
   /** The controllers are down and the headset follows the hands. */
   bare?: boolean
-  /** A game is on, and both sticks are the tablet. */
-  game?: boolean
+  /** Slime City powers replace media shortcuts. */
+  powers?: boolean
   controllers: { left: boolean; right: boolean }; teleport: { left: boolean; right: boolean }
 }
 type Line = { text: string; tone: 'title' | 'body' | 'warn' | 'dim' }
-export const TABLET_HINT = 'Tablet: click both sticks together'
+export const TABLET_HINT = 'Tablet: press Y + left-stick click together'
 export function helpLines(status: HelpStatus): Line[] {
   const mark = (ok: boolean) => ok ? 'yes' : 'no'
   const walk = status.walk === 'left' || status.walk === 'right' ? status.walk : null
@@ -35,15 +35,14 @@ export function helpLines(status: HelpStatus): Line[] {
   ]
   const lines: Line[] = [
     { text: 'HOLODECK CONTROLS', tone: 'title' },
-    ...(status.game
-      ? [{ text: 'In a game, both sticks clicked together: open or close the tablet', tone: 'body' as const }, { text: 'B or Y held: talk · a tap opens nothing until the game is over', tone: 'body' as const }]
-      : [{ text: 'B or Y: open or close the tablet in that hand · hold it: talk', tone: 'body' as const }, { text: 'In a game: click both sticks together for the tablet', tone: 'body' as const }]),
+    { text: TABLET_HINT, tone: 'body' },
+    { text: 'Hold B or Y: talk after joining voice', tone: 'body' },
     { text: 'Tablet out: that hand\'s stick and trigger work it · the other hand points or moves you', tone: 'body' },
     { text: 'Grip: take the tablet across, turn a comic by its edge or carry it', tone: 'body' },
-    { text: 'Trigger: press buttons (Library, Looks > Station, Settings > Controls)', tone: 'body' },
+    { text: status.powers ? 'Right trigger: attack | left trigger: utility (unless pointing at a button)' : 'Trigger: press buttons (Library, Looks > Station, Settings > Controls)', tone: 'body' },
     { text: (walk ? (walk === 'left' ? 'Left' : 'Right') + ' stick: walk · ' : '') + stick + ' forward: aim, let go to teleport', tone: 'body' },
     { text: stick + ' left or right: turn · Tablet > Settings > Fit and walking', tone: 'body' },
-    { text: 'Left X: play or pause · twice: next one', tone: 'body' },
+    { text: status.powers ? 'X: powers menu | tap B: big power | grip: movement power' : 'Left X: play or pause · twice: next one', tone: 'body' },
     // Photosensitivity note (t-105); kept small so the card still fits its 640 px texture.
     { text: 'Skies move and can pulse with sound · Tablet > Looks > Sky turns them down or off', tone: 'dim' },
     { text: 'Click the left thumbstick to show or hide this card, or the Infinite Gallery\'s board in there', tone: 'dim' },

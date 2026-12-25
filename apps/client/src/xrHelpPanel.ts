@@ -78,7 +78,7 @@ export function attachXRHelp(scene: Scene, xr: WebXRDefaultExperience, canvas: H
   }
   function hide() { plane.setEnabled(false); card.hide(); canvas.dataset.xrHelp = 'hidden' }
 
-  // A tap on B or Y in a game opens nothing, and this says what does. It goes along, low in view, as whoever plays runs on.
+  // A tap on Y alone opens nothing, and this says what does. It goes along, low in view, as whoever plays runs on.
   const HINT = { seconds: 2.5, width: 0.62, height: 0.09 }
   const note = MeshBuilder.CreatePlane('xr-help-hint', { width: HINT.width, height: HINT.height }, scene)
   note.isPickable = false; note.renderingGroupId = 2; note.setEnabled(false)
