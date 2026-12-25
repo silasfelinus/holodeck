@@ -2734,9 +2734,11 @@ export async function start(onFirstFrame: () => void) {
           const pad = padOf(source), button = pad?.mapping === 'xr-standard' ? pad.buttons[5] : undefined
           const ready = immersive && session.visibilityState === 'visible' && !!button
           const { tap, held } = upper[side].step(ready ? button.pressed : null, now, talks)
+          // In WizBattle B is the tongue of whoever has grown one, and nothing else.
+          if (side === 'right' && zone === 'wizbattle' && wiz.licks && !tablet.hand()) continue
           if (tap && !sticksOpen) tablet.press(side)
           else if (tap && !tablet.putAway()) help.hint()
-          if (ready && (source!.hand || source!.profiles.some(profile => profile.startsWith('oculus-touch') || profile.startsWith('meta-quest-touch'))) && !(side === 'right' && zone === 'wizbattle' && wiz.licks)) talk = !!talk || held
+          if (ready && (source!.hand || source!.profiles.some(profile => profile.startsWith('oculus-touch') || profile.startsWith('meta-quest-touch')))) talk = !!talk || held
         }
         voice.updateXRVoice(immersive, talk)
         tablet.setMicStatus(immersive && !!current && session.visibilityState === 'visible' ? voice.microphoneState() : null)
