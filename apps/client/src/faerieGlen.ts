@@ -18,6 +18,7 @@ import { acornFolk, bellflower, clump, eye, fern, floor, flyer, oak, things, tra
 import type { Shape } from '../../../packages/faerie/shapes.ts'
 import { GlenWonders } from '../../../packages/faerie/wonders.ts'
 import type { GlenWonderId } from '../../../packages/faerie/wonders.ts'
+import { rareCalendar } from './rareCalendar'
 import { noteColor } from '../../../packages/resonance/color.ts'
 import type { Palette, Rgb } from '../../../packages/resonance/color.ts'
 import type { EffectFrame, EffectRack } from '../../../packages/resonance/effects.ts'
@@ -76,7 +77,7 @@ export class FaerieGlen {
   readonly player: WorldPlayer
   readonly sound = new FaerieSound()
   readonly hands = new GlenHands()
-  readonly wonders = new GlenWonders()
+  readonly wonders = new GlenWonders(undefined, rareCalendar)
   readonly heard = new GlenHearing()
   /** What the sisters' hands move at their booth, once it stands. */
   desk: BoothDesk | null = null
@@ -399,12 +400,12 @@ export class FaerieGlen {
   private perch = 0
   /** The acorn folk, when it is their night. */
   private walk() {
-    const { folk, lanterns } = this.wonders.now, there = folk >= 0 && lanterns > 0.01, { halo } = this, m = new Matrix(), q = new Quaternion(), size = new Vector3()
+    const { folk, lanterns, sway: rocks } = this.wonders.now, there = folk >= 0 && lanterns > 0.01, { halo } = this, m = new Matrix(), q = new Quaternion(), size = new Vector3()
     if (this.folk.mesh.isEnabled(false) !== there) this.folk.mesh.setEnabled(there)
     for (let i = 0; i < FOLK; i++) {
       const h = (FAIRIES + i) * 4
       if (!there) { halo.at[h + 3] = 0; continue }
-      const w = folkAt(i, folk), big = (0.95 + 0.28 * Math.sin(i * 2.9)) * w.there, sway = 0.09 * Math.sin(w.step * Math.PI)
+      const w = folkAt(i, folk), big = (0.95 + 0.28 * Math.sin(i * 2.9)) * w.there, sway = 0.09 * rocks * Math.sin(w.step * Math.PI)
       Quaternion.RotationYawPitchRollToRef(w.yaw, 0, sway, q); Matrix.ComposeToRef(size.setAll(big), q, new Vector3(...w.at), m); m.copyToArray(this.folk.matrices, i * 16); this.folk.tint.set([1, 0.92 + 0.08 * Math.sin(i), 0.92, -1], i * 4)
       const s = Math.sin(w.yaw), c = Math.cos(w.yaw), lx = 0.145 * big, lz = -0.21 * big
       halo.at.splice(h, 4, w.at[0] + lx * c + lz * s, w.at[1] + 0.42 * big, w.at[2] - lx * s + lz * c, 0.30 * lanterns * w.there); halo.tone.splice(h, 4, 1, 0.70, 0.32, 0.8)

@@ -34,6 +34,8 @@ export type Course = { to: Vec3; side: number }
 const OVER = 11.5, LOWEST = 14.5, HIGHEST = 37
 /** It comes to whoever is there, as far as the hall and the water before it go. */
 export const courseTo = (eyes: Vec3, seed: number): Course => ({ to: [Math.max(-9, Math.min(9, eyes[0])), Math.max(LOWEST, Math.min(HIGHEST, eyes[1] + OVER)), Math.max(-12, Math.min(26, eyes[2]))], side: seed < 0.5 ? -1 : 1 })
+/** For whoever asked for a calmer sea it goes by at a distance, on the side of the hall away from them and as high as the light: nothing that large passes overhead. */
+export const besideTo = (eyes: Vec3, seed: number): Course => { const side = eyes[0] > 3 ? -1 : eyes[0] < -3 ? 1 : seed < 0.5 ? -1 : 1; return { to: [side * 34, 26, Math.max(-12, Math.min(26, eyes[2]))], side } }
 /** Where its back is when so many metres are still to go. */
 export function wayAt({ to, side }: Course, d: number): Vec3 {
   // Up out of the dark, over the arch, level over them, and on up over the southern ridge.

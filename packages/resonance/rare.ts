@@ -1,11 +1,16 @@
-// Rare events (Conductor resonance-worlds t-012): something large that happens in a world
+// Rare events (Conductor resonance-worlds t-012, t-023): something large that happens in a world
 // now and then, when the music gives it a reason, and never on order. An event says in data
 // which moment in the music it waits for, how likely it is then, how long it lasts and how
 // long nothing like it comes again; the director listens, draws lots and keeps the time.
+// Every world has a director for its own events, and all of them share one calendar
+// (rareCalendar.ts) and one person's choice of how often (rarity.ts).
 // Pure, like the rest of the engine: a world draws what the director says is going on.
 import type { Resonance, ResonanceEvent } from './engine.ts'
 import { SIGNALS } from './effects.ts'
-import type { Signal } from './effects.ts'
+import type { EffectProfile, Signal } from './effects.ts'
+import { RareCalendar } from './rareCalendar.ts'
+import { RARITY } from './rarity.ts'
+import type { Rarity } from './rarity.ts'
 
 /** Signals between two bounds, held for so many seconds in one go. */
 export type Held = { least?: Partial<Record<Signal, number>>; most?: Partial<Record<Signal, number>>; seconds: number }
@@ -54,7 +59,14 @@ const LUCK = 0.08, MOST = 0.9
 /** How long an invitation stands. */
 const INVITED = 300
 
-export type Running = { readonly id: string; /** Seconds since it began. */ age: number; readonly lasts: number; /** 0 to 1, its own for this once: which side it comes from and the like. */ readonly seed: number }
+/** What somebody wants of rare events just now. `rarity` null: none at all, not even called, because effects are off. `gentle`: in their calmer version. */
+export type RareWish = { rarity: Rarity | null; gentle: boolean }
+const USUAL: RareWish = { rarity: 'sometimes', gentle: false }
+/** Reduced effects stop everything else in a world; rare events still come then, gently, as they do with reduced flashing. */
+export const rareWish = ({ reacting, reduced, strength, settings }: EffectProfile): RareWish => ({ rarity: reacting || (reduced && strength > 0) ? settings.rare : null, gentle: settings.soft || !!reduced })
+
+export type Running = { readonly id: string; /** Seconds since it began. */ age: number; readonly lasts: number; /** 0 to 1, its own for this once: which side it comes from and the like. */ readonly seed: number
+  /** Somebody asked for this one. */ readonly called: boolean; /** It came in its calmer version, and stays so. */ readonly gentle: boolean }
 class Watch {
   held = 0
   /** Seconds since `after` was last fulfilled. */
@@ -80,7 +92,7 @@ class Watch {
     return this.taken = true
   }
 }
-type Seat = { spec: RareSpec; watches: Watch[]; /** On the director's clock. */ ended: number; drawn: number; missed: number }
+type Seat = { spec: RareSpec; watches: Watch[]; /** On the calendar's clock. */ drawn: number; missed: number }
 
 export class RareDirector {
   /** What is going on, if anything: only ever one at a time. */
@@ -89,51 +101,63 @@ export class RareDirector {
   readonly came: Record<string, number> = {}
   private readonly seats: Seat[]
   private readonly random: () => number
-  /** Seconds that somebody was here, and that there was music. It stands still while they are away, so a cooldown outlasts a short visit elsewhere. */
-  private clock = 0
+  readonly calendar: RareCalendar
+  private wish: RareWish = USUAL
+  /** Seconds of music heard here. */
   private music = 0
-  private free = 0
   private invited = -Infinity
-  constructor(specs: readonly RareSpec[], random: () => number = Math.random) { this.seats = specs.map(spec => ({ spec: defineRare(spec), watches: spec.moments.map(m => new Watch(m)), ended: -Infinity, drawn: -Infinity, missed: 0 })); this.random = random }
+  constructor(specs: readonly RareSpec[], random: () => number = Math.random, calendar = new RareCalendar()) { this.seats = specs.map(spec => ({ spec: defineRare(spec), watches: spec.moments.map(m => new Watch(m)), drawn: -Infinity, missed: 0 })); this.random = random; this.calendar = calendar }
 
   /**
-   * Once a frame. `often`: 0 never, 0.5 as declared, 1 twice as likely. `can`: whether that one may come at all just now.
+   * Once a frame, with the sound as the engine hears it: reduced flashing takes drops out of what an
+   * effect may show, and not out of what an event may wait for. `can`: whether that one may come at all just now.
    * Answers the event that begins on this frame, if one does.
    */
-  update(sound: Resonance, deltaMs: number, often = 0.5, can: (id: string) => boolean = () => true): Running | null {
+  update(sound: Resonance, deltaMs: number, wish: RareWish = USUAL, can: (id: string) => boolean = () => true): Running | null {
     const dt = Math.max(0, Math.min(0.25, deltaMs / 1000))
-    this.clock += dt; if (sound.active > 0.5) this.music += dt
+    this.wish = wish
+    this.calendar.tick(sound, dt); if (sound.active > 0.5) this.music += dt
     const { running } = this
     if (running) { running.age += dt; if (running.age >= running.lasts) this.end() }
     let begins: Seat | null = null
     // Everything goes on listening, whatever is going on, or what went before a moment would be missed.
-    for (const seat of this.seats) { let now = false; for (const watch of seat.watches) if (watch.hear(sound, dt)) now = true; if (now && !begins && this.draws(seat, often, can)) begins = seat }
-    return begins ? this.begin(begins.spec.id) : null
+    for (const seat of this.seats) { let now = false; for (const watch of seat.watches) if (watch.hear(sound, dt)) now = true; if (now && !begins && this.draws(seat, can)) begins = seat }
+    return begins ? this.begin(begins.spec.id, this.random(), 0, this.asked) : null
   }
-  private draws(seat: Seat, often: number, can: (id: string) => boolean): boolean {
-    const { spec } = seat, asked = this.clock - this.invited < INVITED
-    if (this.running || often <= 0 || !can(spec.id) || this.clock < this.free || this.clock - seat.ended < spec.cooldown) return false
-    if (!asked && (this.music < SETTLE || this.clock - seat.drawn < DRAW_EVERY)) return false
-    seat.drawn = this.clock
-    if (asked || this.random() < Math.min(MOST, (spec.chance + seat.missed * LUCK) * Math.min(2, often * 2))) return true
+  private get asked() { return this.calendar.clock - this.invited < INVITED }
+  private draws(seat: Seat, can: (id: string) => boolean): boolean {
+    const { spec } = seat, { calendar, asked, wish: { rarity } } = this
+    if (this.running || !rarity || !can(spec.id)) return false
+    const { luck, wait } = RARITY[rarity]
+    // Never means never by itself: whoever calls still gets an answer.
+    if ((!luck && !asked) || calendar.sinceAny < REST * wait || calendar.since(spec.id) < spec.cooldown * wait || calendar.taken) return false
+    if (!asked && (this.music < SETTLE || calendar.clock - seat.drawn < DRAW_EVERY)) return false
+    seat.drawn = calendar.clock
+    if (asked || this.random() < Math.min(MOST, (spec.chance + seat.missed * LUCK) * luck)) return true
     seat.missed++
     return false
   }
+  /** Whether what is going on is still wanted: 1, or 0 for somebody who has turned effects off, chosen never, or asked for less since it began. Worlds let it fade. */
+  get wanted(): 0 | 1 {
+    const { running, wish: { rarity, gentle } } = this
+    return running && rarity && (rarity !== 'never' || running.called) && (running.gentle || !gentle) ? 1 : 0
+  }
+  /** Whether one that began now would be the calmer version. */
+  get gentle() { return this.running?.gentle ?? this.wish.gentle }
   /** Somebody called: the next moment that would do is the one, unless nothing may come yet. */
-  invite() { this.invited = this.clock }
-  /** Begins one now, whatever the music does: for a visit that joins one under way, and for tests. */
-  begin(id: string, seed = this.random(), age = 0): Running | null {
+  invite() { this.invited = this.calendar.clock }
+  /** Begins one now, whatever the music does: for somebody who asked, for a visit that joins one under way, and for tests. */
+  begin(id: string, seed = this.random(), age = 0, called = true, gentle = this.wish.gentle): Running | null {
     const seat = this.seats.find(s => s.spec.id === id)
     if (!seat) return null
     if (this.running) this.end()
     seat.missed = 0; this.invited = -Infinity; this.came[id] = (this.came[id] ?? 0) + 1
-    return this.running = { id, age, lasts: seat.spec.lasts, seed }
+    this.calendar.begins(id, seat.spec.lasts - age)
+    return this.running = { id, age, lasts: seat.spec.lasts, seed, called, gentle }
   }
   /** It is over, or whoever watched it has left. */
   end() {
-    const seat = this.seats.find(s => s.spec.id === this.running?.id)
-    if (seat) seat.ended = this.clock
-    if (this.running) this.free = this.clock + REST
+    if (this.running) this.calendar.ends(this.running.id)
     this.running = null
   }
 }

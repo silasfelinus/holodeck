@@ -9,7 +9,7 @@ import type { Vec3 } from '../packages/abyssal/plan.ts'
 import { CORAL_MOON, GREAT_SPIRAL, LEVIATHAN, RARE_IN_THE_SEA, SeaWonders, WONDERS, strandAt } from '../packages/abyssal/wonders.ts'
 import type { WonderId } from '../packages/abyssal/wonders.ts'
 import { CAREFUL_EVERY_MS, EffectRack, FULL_PROFILE, REST, RareDirector, ResonanceEngine, SETTLE, SILENCE, defineRare } from '../packages/resonance/index.ts'
-import type { EffectProfile, Resonance, ResonanceEvent } from '../packages/resonance/index.ts'
+import type { EffectProfile, Rarity, Resonance, ResonanceEvent } from '../packages/resonance/index.ts'
 import { seeded } from '../packages/space-couch/sculpt.ts'
 import { RATE, carefulAt, hat, kick, play, quickAt, silence } from './fixtures/music.ts'
 
@@ -28,9 +28,9 @@ const song = (kind: number): Part[] => [
 ][kind % 4]!
 /** Eleven songs, about forty minutes. */
 const ALBUM = [0, 1, 2, 3, 0, 0, 3, 1, 2, 1, 0].map(song)
-function album(random: () => number, often?: number) {
+function album(random: () => number, rarity: Rarity = 'sometimes') {
   const director = new RareDirector(WONDERS, random), came: { id: string; at: number; song: number }[] = []; let now = 0
-  ALBUM.forEach((parts, i) => hear(parts, (sound, ms) => { now += ms / 1000; const began = director.update(sound, ms, often); if (began) came.push({ id: began.id, at: now, song: i }) }))
+  ALBUM.forEach((parts, i) => hear(parts, (sound, ms) => { now += ms / 1000; const began = director.update(sound, ms, { rarity, gentle: false }); if (began) came.push({ id: began.id, at: now, song: i }) }))
   return { came, long: now }
 }
 
@@ -64,8 +64,8 @@ test('each waits for its own moment in the music', () => {
   assert.equal(first({ seconds: 60, sound: { intensity: 0.5, beatSure: 0.6, noteSure: 0.5 } }), null, 'nothing for a song that just goes on')
   // Not in the first minute, and not at all for somebody who wants none.
   const early = new RareDirector(WONDERS, always); hear([{ seconds: 20, sound: rise, ends: 'crescendo' }], (s, ms) => assert.equal(early.update(s, ms), null))
-  const never = new RareDirector(WONDERS, always); hear(ALBUM[1]!, (s, ms) => assert.equal(never.update(s, ms, 0), null))
-  assert.ok(album(seeded(5), 1).came.length >= album(seeded(5), 0.1).came.length)
+  const never = new RareDirector(WONDERS, always); hear(ALBUM[1]!, (s, ms) => assert.equal(never.update(s, ms, { rarity: 'never', gentle: false }), null))
+  const off = new RareDirector(WONDERS, always); off.invite(); hear(ALBUM[1]!, (s, ms) => assert.equal(off.update(s, ms, { rarity: null, gentle: false }), null, 'effects off: not even called'))
 })
 
 test('luck: a moment that passes makes the next likelier, a call makes it certain, and neither hurries a cooldown', () => {
@@ -135,7 +135,7 @@ test('it is one whole mesh, and there is room for it on a Quest 2', () => {
 
 test('the great spiral winds inside the pillars and over the lintels', () => {
   for (let school = 0; school < 3; school++) for (let i = 0; i <= 100; i++) for (const aside of [-1.6, 0, 1.6]) for (const now of [0, 11, 40]) {
-    const [x, y, z] = strandAt(school, i / 100, now, aside); assert.ok(y > 3.3 && y < WATERS.ceiling)
+    const [x, y, z] = strandAt(school, i / 100, now * 0.24, aside); assert.ok(y > 3.3 && y < WATERS.ceiling)
     if (y < 8.4) for (const p of PILLARS) assert.ok(Math.hypot(p.at[0] - x, p.at[2] - z) > 0.8, `in a pillar at ${[x, y, z]}`)
   }
 })
@@ -143,11 +143,11 @@ test('the great spiral winds inside the pillars and over the lintels', () => {
 function sea(profile: EffectProfile = FULL_PROFILE) { const rack = new EffectRack(), wonders = new SeaWonders(() => 0); wonders.mount(rack, () => [0, 1.2, -3.4]); return { wonders, rack, run: (seconds: number, see: (age: number) => void = () => {}, p = profile) => { for (let t = 0; t < seconds; t += 0.05) { rack.update({ ...on, beat: 1, intensity: 1, home: 9 }, p, 50); see(t) } } } }
 test('each comes and goes softly, and the sea is as it was afterwards', () => {
   for (const { id, lasts } of WONDERS) {
-    const { wonders, run } = sea(), rest = JSON.stringify({ ...wonders.now, pulse: 0, run: 0 }), voices: boolean[] = []; let before = { ...wonders.now }, most = 0
+    const { wonders, run } = sea(), rest = JSON.stringify({ ...wonders.now, pulse: 0, run: 0, turned: 0 }), voices: boolean[] = []; let before = { ...wonders.now }, most = 0
     run(1); wonders.onVoice = (_, going) => voices.push(going); wonders.show(id as WonderId, [0, 1.2, -3.4])
     // Nothing that fills the view may change by a tenth of itself in a tenth of a second, let alone flash.
     run(lasts + 1, () => { for (const key of ['night', 'spiral', 'whale', 'snow', 'pearls', 'flee'] as const) { assert.ok(Math.abs(wonders.now[key] - before[key]) < 0.05, `${key} jumps`); most = Math.max(most, wonders.now[key]) } before = { ...wonders.now } })
-    assert.ok(most > 0.95, id); assert.equal(wonders.on, null); assert.equal(JSON.stringify({ ...wonders.now, pulse: 0, run: 0 }), rest); assert.deepEqual(voices, id === LEVIATHAN.id ? [false, true] : [])
+    assert.ok(most > 0.95, id); assert.equal(wonders.on, null); assert.equal(JSON.stringify({ ...wonders.now, pulse: 0, run: 0, turned: 0 }), rest); assert.deepEqual(voices, id === LEVIATHAN.id ? [false, true] : [])
   }
 })
 test('whoever turns the effects off, wants no creatures or leaves is left alone', () => {

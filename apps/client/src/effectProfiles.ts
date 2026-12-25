@@ -5,7 +5,7 @@
 // the desk agree. The tablet (effectsTablet.ts) and the page (effectsPanel.ts)
 // are its controls; roomResonance.ts hands the settings to the effects.
 import {
-  DEFAULT_SETTINGS, MAX_PROFILE_NAME, MAX_SAVED_PROFILES, PRESETS, ROOMS, offersPreset, parseProfileUpdate, parseSettings, parseShelf, presetOf, profileName, resolveSettings, sameSettings, withPreset,
+  DEFAULT_SETTINGS, MAX_PROFILE_NAME, MAX_SAVED_PROFILES, PRESETS, ROOMS, mineOf, offersPreset, parseProfileUpdate, parseSettings, parseShelf, presetOf, profileName, resolveSettings, sameSettings, withPreset,
 } from '../../../packages/resonance/profiles.ts'
 import type { AmountControl, EffectSettings, EffectWorld, PresetId, ProfileShelf, ResolvedSettings, SavedProfile } from '../../../packages/resonance/profiles.ts'
 import type { RoomSky } from './roomSky.ts'
@@ -54,7 +54,8 @@ export class EffectProfiles {
   #saved: SavedProfile[] = []
   #revision = 0
   #state: AccountState = 'signed-out'
-  #undo = new Map<string, { settings: EffectSettings; opened?: Opened }[]>()
+  /** `own`: that step changed what belongs to the person, so undoing it does too. */
+  #undo = new Map<string, { settings: EffectSettings; opened?: Opened; own: boolean }[]>()
   #gesture: { key: string; at: number } = { key: '', at: -Infinity }
   #listeners = new Set<() => void>()
   #credentials: Credentials | null = null
@@ -85,15 +86,15 @@ export class EffectProfiles {
   get world() { return this.#world }
   /** The place somebody stands in. */
   enter(world: EffectWorld) { if (world.id !== this.#world.id) { this.#world = world; this.#gesture.key = ''; this.#tell() } }
-  settings(world = this.#world.id): EffectSettings { return { ...(this.#local.current[world] ?? DEFAULT_SETTINGS), soft: this.#soft } }
-  /** Reduced flashing is for a person, not a place: on in one world is on in all, one they have never been to included. */
-  get #soft() { return Object.values(this.#local.current).some(s => s.soft) }
+  settings(world = this.#world.id): EffectSettings { return { ...(this.#local.current[world] ?? DEFAULT_SETTINGS), ...this.#mine } }
+  /** Reduced flashing and how often rare events come are for a person, not a place: so in one world is so in all, one they have never been to included. */
+  get #mine() { return mineOf(Object.values(this.#local.current)) }
   resolved(): ResolvedSettings { return resolveSettings(this.settings(), this.#own(this.#world)) }
   preset(): PresetId | null { return presetOf(this.resolved()) }
   /** The saved profile this world was opened from, and whether it has changed since. */
   get opened(): (Opened & { changed: boolean }) | null {
     const opened = this.#local.opened[this.#world.id], saved = opened && this.#saved.find(p => p.id === opened.id)
-    return saved ? { id: saved.id, name: saved.name, changed: !sameSettings({ ...saved.settings, soft: this.#soft }, this.settings()) } : null
+    return saved ? { id: saved.id, name: saved.name, changed: !sameSettings({ ...saved.settings, ...this.#mine }, this.settings()) } : null
   }
   subscribe(listener: () => void) { this.#listeners.add(listener); return () => { this.#listeners.delete(listener) } }
 
@@ -103,7 +104,7 @@ export class EffectProfiles {
     const next = parseSettings({ ...this.settings(), ...patch })
     if (sameSettings(next, this.settings())) return
     const now = this.#now()
-    if (gesture !== this.#gesture.key || now - this.#gesture.at > ONE_GESTURE_MS) this.#remember()
+    if (gesture !== this.#gesture.key || now - this.#gesture.at > ONE_GESTURE_MS) this.#remember(next.soft !== this.settings().soft || next.rare !== this.settings().rare)
     this.#gesture = { key: gesture, at: now }
     this.#set(this.#world.id, next)
   }
@@ -115,9 +116,9 @@ export class EffectProfiles {
   usePreset(id: PresetId) {
     if (offersPreset(this.#world, id)) this.#replace(withPreset(this.settings(), id))
   }
-  /** Back to where everybody begins. Reduced flashing stays on for somebody who asked for it. */
-  reset() { this.#replace({ ...DEFAULT_SETTINGS, soft: this.#soft }) }
-  get canReset() { return !sameSettings(this.settings(), { ...DEFAULT_SETTINGS, soft: this.#soft }) }
+  /** Back to where everybody begins. Reduced flashing stays on for somebody who asked for it, and rare events as seldom. */
+  reset() { this.#replace({ ...DEFAULT_SETTINGS, ...this.#mine }) }
+  get canReset() { return !sameSettings(this.settings(), { ...DEFAULT_SETTINGS, ...this.#mine }) }
   /** Go by what the room is set to again, after its owner made this the room's own. */
   followRoom() { const rooms = this.settings(ROOMS.id); if (rooms.music !== null || rooms.intensity !== null) this.#set(ROOMS.id, { ...rooms, music: null, intensity: null }) }
   get canUndo() { return !!this.#undo.get(this.#world.id)?.length }
@@ -126,7 +127,7 @@ export class EffectProfiles {
     if (!last) return
     this.#gesture.key = ''
     this.#link(last.opened)
-    this.#set(this.#world.id, last.settings)
+    this.#set(this.#world.id, last.own ? last.settings : { ...last.settings, ...this.#mine })
   }
   /** Another whole look; it no longer counts as the saved profile that was open. */
   #replace(settings: EffectSettings, opened?: Opened) {
@@ -137,15 +138,15 @@ export class EffectProfiles {
     this.#set(this.#world.id, settings)
   }
   #link(opened?: Opened) { if (opened) this.#local.opened[this.#world.id] = opened; else delete this.#local.opened[this.#world.id] }
-  #remember() {
+  #remember(own = false) {
     const list = this.#undo.get(this.#world.id) ?? []
-    list.push({ settings: this.settings(), opened: this.#local.opened[this.#world.id] })
+    list.push({ settings: this.settings(), opened: this.#local.opened[this.#world.id], own })
     if (list.length > UNDO_DEPTH) list.shift()
     this.#undo.set(this.#world.id, list)
   }
   #set(world: string, settings: EffectSettings) {
-    const { current, unsent } = this.#local, changed = [world]
-    if (settings.soft !== this.#soft) for (const [id, other] of Object.entries(current)) if (id !== world) { current[id] = { ...other, soft: settings.soft }; changed.push(id) }
+    const { current, unsent } = this.#local, changed = [world], { soft, rare } = settings
+    for (const [id, other] of Object.entries(current)) if (id !== world && (other.soft !== soft || other.rare !== rare)) { current[id] = { ...other, soft, rare }; changed.push(id) }
     current[world] = settings
     for (const id of changed) if (!unsent.includes(id)) unsent.push(id)
     this.#keep()
@@ -162,8 +163,8 @@ export class EffectProfiles {
   get full() { return this.#saved.length >= MAX_SAVED_PROFILES }
   open(id: string) {
     const profile = this.#saved.find(p => p.id === id)
-    // Reduced flashing stays as this person has it.
-    if (profile) this.#replace({ ...profile.settings, soft: this.#soft }, { id: profile.id, name: profile.name })
+    // What is this person's own stays as they have it.
+    if (profile) this.#replace({ ...profile.settings, ...this.#mine }, { id: profile.id, name: profile.name })
   }
   /** A name nobody has to type: the preset it began from, or the world. */
   suggestName() {

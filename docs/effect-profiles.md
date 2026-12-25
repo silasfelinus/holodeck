@@ -27,7 +27,7 @@ saved under a name. Each music world has one current set for each person.
 | Full psychedelic rave | 100% | 100% | 90% | 100% | 100% | 90% | 100% | rainbow | both |
 | Motion sandbox | 80% | 80% | 100% | 80% | 40% | 30% | 100% | rainbow | nobody, and no reaction to sound |
 
-A preset leaves four things as they are: getting about, the theatre screen and how it hangs, reduced flashing and what somebody's [hands make](motion-magic.md). Movement
+A preset leaves five things as they are: getting about, the theatre screen and how it hangs, how often [rare events](rare-events.md) come, reduced flashing and what somebody's [hands make](motion-magic.md). Movement
 50% is a world's own pace, 100% twice that. Somebody who has chosen nothing gets Immersive listening, as strong
 as the room or the world is set to; **Reset** goes back there.
 
@@ -49,6 +49,7 @@ The world's effects read the rest from their frame:
 - `paletteFor(profile.settings, OWN_PALETTE)`: the world's palette, or the one chosen over it.
 - `djsFor(profile.settings, mature)`: who stands at the desk. Sabrina only for accounts that allow mature content.
 - `profile.settings.screen`: see [theatre screens](theatre-screens.md), which a world gets with `screens` in its entry.
+- `rareWish(profile)`: what somebody wants of [rare events](rare-events.md), for a world that lists `rare`.
 - `profile.settings.locomotion`.
 
 Intensity and bass response are already in every channel. The room service needs no change for a new world.
@@ -58,7 +59,9 @@ Intensity and bass response are already in every channel. The room service needs
 It belongs to the person: on in one world is on in all of them, new ones included. No preset, reset or saved
 profile switches it off. It takes every beat, strike and drop out of what effects hear and lets the bands only
 swell, on top of the limits in [the engine](resonance-engine.md#safety), which hold at every setting. Reduced
-effects, on the Sky page, is the device's own switch and stops everything.
+effects, on the Sky page, is the device's own switch and stops everything but rare events, which come in a calmer version.
+
+How often **rare events** come belongs to the person in the same way ([how](rare-events.md)).
 
 ## Kept where
 

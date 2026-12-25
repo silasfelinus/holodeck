@@ -4,6 +4,7 @@
 import {
   CONTROL_LABELS, DJ_CHOICES, DJ_LABELS, HAND_COLORS, HAND_COLOR_LABELS, HAND_EFFECTS, HAND_LABELS, HAND_MIRRORS, HAND_TIMING_LABELS, LOCOMOTIONS, LOCOMOTION_LABELS, MAX_PROFILE_NAME, PALETTE_CHOICES, PALETTE_LABELS, PRESETS, PRESET_IDS, controlsOf, followsMotion, isAmount, mirrorLabel, offersPreset,
 } from '../../../packages/resonance/profiles'
+import { RARITIES, RARITY_LABELS } from '../../../packages/resonance/rarity'
 import type { Control, EffectSettings, HandSettings } from '../../../packages/resonance/profiles'
 import { HAND_TIMINGS } from '../../../packages/resonance/motionTiming'
 import { MOTION_HINTS } from './motionBody'
@@ -70,12 +71,12 @@ export function createEffectsPanel(root: HTMLElement, profiles: EffectProfiles, 
       shows.set(control, () => { box.checked = profiles.resolved()[control] })
       return make('label', {}, box, ' ' + label)
     }
-    const labels: Record<string, string> = control === 'palette' ? PALETTE_LABELS : control === 'djs' ? DJ_LABELS : LOCOMOTION_LABELS
-    const values: readonly string[] = control === 'palette' ? PALETTE_CHOICES : control === 'djs' ? DJ_CHOICES : profiles.world.locomotions ?? LOCOMOTIONS
+    const labels: Record<string, string> = control === 'palette' ? PALETTE_LABELS : control === 'djs' ? DJ_LABELS : control === 'rare' ? RARITY_LABELS : LOCOMOTION_LABELS
+    const values: readonly string[] = control === 'palette' ? PALETTE_CHOICES : control === 'djs' ? DJ_CHOICES : control === 'rare' ? RARITIES : profiles.world.locomotions ?? LOCOMOTIONS
     const list = make('select', {}, ...values.map(v => new Option(labels[v], v)))
     list.setAttribute('aria-label', label)
     list.addEventListener('change', () => { say(''); profiles.change({ [control]: list.value } as Partial<EffectSettings>) })
-    shows.set(control, () => { list.value = String(profiles.resolved()[control as 'palette' | 'djs' | 'locomotion']) })
+    shows.set(control, () => { list.value = String(profiles.resolved()[control as 'palette' | 'djs' | 'rare' | 'locomotion']) })
     return make('label', {}, label + ' ', list)
   }
   function render() {

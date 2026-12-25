@@ -4,10 +4,11 @@
 // drifting plankton, the fish, the corals and the daylight. Only the Leviathan is new.
 import { defineEffect } from '../resonance/effects.ts'
 import type { EffectRack } from '../resonance/effects.ts'
-import { RareDirector, defineRare } from '../resonance/rare.ts'
+import { RareDirector, defineRare, rareWish } from '../resonance/rare.ts'
+import type { RareCalendar } from '../resonance/rareCalendar.ts'
 import { smooth } from '../space-couch/sculpt.ts'
 import { keepTime } from './hearing.ts'
-import { CROSSING, backAt, courseTo, leviathan, nearAt, seenAt, trailAt } from './leviathan.ts'
+import { CROSSING, backAt, besideTo, courseTo, leviathan, nearAt, seenAt, trailAt } from './leviathan.ts'
 import type { Back, Course } from './leviathan.ts'
 import { triangles } from './shapes.ts'
 import type { Vec3 } from './plan.ts'
@@ -46,6 +47,7 @@ export type WonderId = typeof WONDERS[number]['id']
 const WHALE = triangles(leviathan())
 /** All three together, as the rack sees them. */
 export const RARE_IN_THE_SEA = defineEffect({
+  whenReduced: true,
   id: 'abyss-rare-events', label: 'Now and then something that may not come again today', follows: 'The shape of the music, and luck.',
   channels: { heard: { mix: { active: 1 }, up: 900, down: 1600 }, pulse: { mix: { beat: 0.8, intensity: 0.2 }, up: 40, down: 420 } }, cost: { draws: 1, triangles: WHALE, particles: 0 },
 })
@@ -57,6 +59,8 @@ const over = (age: number, lasts: number, comes: number, goes: number) => smooth
 const calm = () => ({
   /** 0 to 1: how much there is of each, for as long as it is there. */
   whale: 0, snow: 0, spiral: 0, night: 0, pearls: 0,
+  /** How far the spiral has turned. */
+  turned: 0,
   /** Seconds since the corals let go. */
   spawned: 0,
   /** The beat, as a light that runs from its head to its tail. */
@@ -80,19 +84,19 @@ export class SeaWonders {
   private voices = 0
   /** Somebody who turns the music effects off in the middle of one sees it fade. */
   private wanted = 0
-  constructor(random?: () => number) { this.director = new RareDirector(WONDERS, random) }
+  constructor(random?: () => number, calendar?: RareCalendar) { this.director = new RareDirector(WONDERS, random, calendar) }
 
   get on(): WonderId | null { return this.director.running?.id as WonderId | undefined ?? null }
   /** `eyes`: where whoever is there has them, in the sanctuary's metres. */
   mount(rack: EffectRack, eyes: () => Vec3) {
     if (this.off) return
-    this.off = rack.mount(RARE_IN_THE_SEA, ({ values, sound, profile, deltaMs }) => {
+    this.off = rack.mount(RARE_IN_THE_SEA, ({ values, sound, heard, profile, deltaMs }) => {
       const { creatures } = profile.settings, dt = deltaMs / 1000
       // Nothing large comes to somebody who wants the sea to themselves.
-      const began = this.director.update(sound, deltaMs, profile.reacting ? 0.5 : 0, id => id === CORAL_MOON.id || !(creatures < 0.05))
+      const began = this.director.update(heard, deltaMs, rareWish(profile), id => id === CORAL_MOON.id || !(creatures < 0.05))
       if (began) this.begins(eyes())
       this.now.pulse = values.pulse; this.now.run = sound.beatCount + sound.beatPhase
-      this.wanted += ((profile.reacting ? 1 : 0) - this.wanted) * (1 - Math.exp(-dt / 0.7))
+      this.wanted += (this.director.wanted - this.wanted) * (1 - Math.exp(-dt / 0.7))
       this.stroke = keepTime(this.stroke, 5.2, sound.beatCount + sound.beatPhase, 8, sound.beatSure, dt)
       this.tell(eyes(), dt, sound.home ?? sound.note)
     })
@@ -102,21 +106,22 @@ export class SeaWonders {
   invite() { this.director.invite() }
   /** Begins one whatever plays: for the tests, and later for a visit that comes into the middle of one. */
   show(id: WonderId, eyes: Vec3, seed?: number) { this.director.begin(id, seed); this.begins(eyes) }
-  private begins(eyes: Vec3) { this.course = courseTo(eyes, this.director.running!.seed); this.voices = 0 }
+  private begins(eyes: Vec3) { this.course = (this.director.gentle ? besideTo : courseTo)(eyes, this.director.running!.seed); this.voices = 0 }
 
   private tell(eyes: Vec3, dt: number, note: number | null) {
-    const { now, director: { running } } = this, age = running?.age ?? 0, want = this.wanted, is = (id: WonderId) => running?.id === id
+    const { now, director: { running } } = this, age = running?.age ?? 0, want = this.wanted, { gentle } = this.director, is = (id: WonderId) => running?.id === id
     const whale = is(LEVIATHAN.id)
-    now.whale = whale ? seenAt(age) * want : 0; now.snow = whale ? smooth(8, 16, age) * smooth(LEVIATHAN.lasts, LEVIATHAN.lasts - 12, age) * want : 0; now.flee = whale ? nearAt(age) * want : 0
-    now.spiral = is(GREAT_SPIRAL.id) ? over(age, GREAT_SPIRAL.lasts, 10, 11) * want : 0
+    now.whale = whale ? seenAt(age) * want : 0; now.snow = whale && !gentle ? smooth(8, 16, age) * smooth(LEVIATHAN.lasts, LEVIATHAN.lasts - 12, age) * want : 0; now.flee = whale && !gentle ? nearAt(age) * want : 0
+    // The calmer spiral is slower to come, and hardly turns.
+    now.spiral = is(GREAT_SPIRAL.id) ? (gentle ? over(age, GREAT_SPIRAL.lasts, 18, 18) : over(age, GREAT_SPIRAL.lasts, 10, 11)) * want : 0; now.turned = (now.turned + dt * (gentle ? 0.05 : 0.24)) % TAU
     const moon = is(CORAL_MOON.id)
-    now.night = moon ? over(age, CORAL_MOON.lasts, 9, 13) * want : 0; now.moon = moon ? smooth(3, 30, age) : 0
-    now.spawned = moon ? Math.max(0, age - 11) : 0; now.pearls = moon ? smooth(10, 13, age) * smooth(CORAL_MOON.lasts - 4, CORAL_MOON.lasts - 14, age) * want : 0
+    now.night = moon ? (gentle ? 0.6 * over(age, CORAL_MOON.lasts, 20, 24) : over(age, CORAL_MOON.lasts, 9, 13)) * want : 0; now.moon = moon ? smooth(3, 30, age) : 0
+    now.spawned = moon ? Math.max(0, age - 11) : 0; now.pearls = moon ? smooth(10, 13, age) * smooth(CORAL_MOON.lasts - 4, CORAL_MOON.lasts - 14, age) * (gentle ? 0.6 : 1) * want : 0
     if (!whale) { this.back = []; return }
     if (age > CROSSING) { this.back = []; now.whale = 0 }
     else {
       // It follows whoever it came to until it is nearly over them.
-      if (age < 15) { const to = courseTo(eyes, running!.seed).to, k = 1 - Math.exp(-dt / 2.5); for (let i = 0; i < 3; i++) this.course.to[i]! += (to[i]! - this.course.to[i]!) * k }
+      if (age < 15 && !gentle) { const to = courseTo(eyes, running!.seed).to, k = 1 - Math.exp(-dt / 2.5); for (let i = 0; i < 3; i++) this.course.to[i]! += (to[i]! - this.course.to[i]!) * k }
       this.back = backAt(this.course, age, this.stroke)
       for (const [i, at] of [3.5, 31].entries()) if (this.voices === i && age > at) { this.voices++; this.onVoice(this.back[1]!.at, i > 0, note) }
     }
@@ -136,8 +141,8 @@ export class SeaWonders {
     return [a[0] - day[0] / day[1] * a[1], a[2] - day[2] / day[1] * a[1], b[0] - day[0] / day[1] * b[1], b[2] - day[2] / day[1] * b[1]]
   }
 }
-/** Where a fish of a school swims in the spiral: three strands of them, one for each school. `u` is how far along its school it is, 0 to 1. The shader does the same sum. */
-export function strandAt(school: number, u: number, now: number, aside = 0): Vec3 {
-  const high = 3.6 + u * 9.6, a = school * TAU / 3 + high * 0.62 - now * 0.24 + aside * 0.06, r = 8.9 + aside * 0.3 + Math.max(0, high - 8.6) * 0.75
+/** Where a fish of a school swims in the spiral: three strands of them, one for each school. `u` is how far along its school it is, 0 to 1, and `turned` how far the whole of it has turned. The shader does the same sum. */
+export function strandAt(school: number, u: number, turned: number, aside = 0): Vec3 {
+  const high = 3.6 + u * 9.6, a = school * TAU / 3 + high * 0.62 - turned + aside * 0.06, r = 8.9 + aside * 0.3 + Math.max(0, high - 8.6) * 0.75
   return [Math.sin(a) * r, high, Math.cos(a) * r]
 }

@@ -9,6 +9,7 @@ import {
   controlsOf, followsMotion, isAmount, mirrorLabel, offersPreset,
 } from '../../../packages/resonance/profiles.ts'
 import { HAND_TIMINGS } from '../../../packages/resonance/motionTiming.ts'
+import { RARITIES, RARITY_LABELS } from '../../../packages/resonance/rarity.ts'
 import type { AmountControl, Control, HandEffect, HandSettings, PresetId } from '../../../packages/resonance/profiles.ts'
 import type { EffectProfiles } from './effectProfiles.ts'
 import type { Rect, TabletButtonView, TabletTextView } from './galleryTablet.ts'
@@ -90,7 +91,7 @@ export class EffectsTablet {
         button('up|' + control, '+', { ...rect, x: rect.x + rect.width - 48, width: 48 }, { size: 28, disabled: value >= 1 })
         return
       }
-      const said = control === 'palette' ? PALETTE_LABELS[now.palette] : control === 'djs' ? DJ_LABELS[now.djs] : control === 'locomotion' ? LOCOMOTION_LABELS[now.locomotion] : now[control] ? 'on' : 'off'
+      const said = control === 'palette' ? PALETTE_LABELS[now.palette] : control === 'djs' ? DJ_LABELS[now.djs] : control === 'locomotion' ? LOCOMOTION_LABELS[now.locomotion] : control === 'rare' ? RARITY_LABELS[now.rare] : now[control] ? 'on' : 'off'
       const flag = control === 'music' || control === 'screen' || control === 'soft'
       button('turn|' + control, CONTROL_LABELS[control] + ': ' + said + (flag ? '' : ' ▸'), rect, { active: flag && now[control] === true, size: 19 })
     }
@@ -210,6 +211,7 @@ export class EffectsTablet {
     const now = this.#profiles.resolved(), next = <T>(list: readonly T[], value: T) => list[(list.indexOf(value) + 1) % list.length]!
     if (control === 'palette') this.#profiles.change({ palette: next(PALETTE_CHOICES, now.palette) })
     else if (control === 'djs') this.#profiles.change({ djs: next(DJ_CHOICES, now.djs) })
+    else if (control === 'rare') this.#profiles.change({ rare: next(RARITIES, now.rare) })
     else if (control === 'locomotion') this.#profiles.change({ locomotion: next(this.#profiles.world.locomotions ?? LOCOMOTIONS, now.locomotion) })
     else if (control === 'music' || control === 'screen' || control === 'soft') this.#profiles.change({ [control]: !now[control] })
   }
