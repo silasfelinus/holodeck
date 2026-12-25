@@ -7,7 +7,21 @@ import type { GameSurface } from './gameSurface'
 const SHELL_BYTES = 44_304
 export const DUNE_PILOT = 'arcade-dune-digger-dash' as const
 
-/** A single authenticated pilot; the town's old game screen remains the fallback. */
+type CabinetPart = 'shell' | 'left' | 'right'
+
+export async function fetchArcadeVisual(origin: string, part: CabinetPart): Promise<Blob | null> {
+  try {
+    const url = new URL('/games/arcade-cabinet/visual/' + part, origin)
+    const response = await fetch(url, {
+      credentials: 'omit', redirect: 'error', signal: AbortSignal.timeout(15_000),
+    })
+    if (!response.ok) return null
+    const blob = await response.blob()
+    return blob.size <= 4 * 1024 * 1024 ? blob : null
+  } catch { return null }
+}
+
+/** Public cabinet visuals, with the existing game session controlling play. */
 export class ArcadePilot {
   private readonly root: TransformNode
   private model: AssetContainer | null = null
@@ -16,7 +30,7 @@ export class ArcadePilot {
   private controls: Mesh[] = []
   private sides: StandardMaterial[] = []
 
-  constructor(private readonly scene: Scene, private readonly surface: GameSurface) {
+  constructor(private readonly scene: Scene, private readonly surface: GameSurface, private readonly origin: string) {
     this.root = new TransformNode('dune-arcade-shell', scene)
     this.root.parent = surface.root.parent
     this.root.setEnabled(false)
@@ -26,7 +40,7 @@ export class ArcadePilot {
     const generation = ++this.generation
     let set: AssetContainer | null = null
     try {
-      const shell = await this.surface.games.client.cabinetAsset('shell')
+      const shell = await fetchArcadeVisual(this.origin, 'shell')
       if (!shell || shell.size !== SHELL_BYTES || generation !== this.generation) return false
       const data = new Uint8Array(await shell.arrayBuffer())
       set = await LoadAssetContainerAsync(data, this.scene, { pluginExtension: '.glb', name: 'Dune Digger cabinet' })
@@ -52,7 +66,7 @@ export class ArcadePilot {
         panel.isPickable = false
         const m = face(name, Color3.FromHexString('#21162b'))
         panel.material = m; this.sides.push(m)
-        void this.surface.games.client.cabinetAsset(which).then(blob => {
+        void fetchArcadeVisual(this.origin, which).then(blob => {
           if (!blob || generation !== this.generation) return
           const url = URL.createObjectURL(blob)
           const done = () => URL.revokeObjectURL(url)
