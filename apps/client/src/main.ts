@@ -1014,7 +1014,8 @@ export async function start(onFirstFrame: () => void) {
   const backToWood = () => {
     const [x, , z] = WOOD_GATE.at
     const spot = cityPoint([x + 3.5, 1.65, z])
-    const look = cityPoint([x + 6, 1.65, z - 1])
+    // With their back to the ring: a few steps backwards and they are in the glen again.
+    const look = cityPoint([x + 6, 1.65, z])
     city.prepare(); standAt(spot, look); if (immersive) faceTo(Math.atan2(look[0] - spot[0], look[2] - spot[2]))
   }
   const faerie = new FaerieGlen(scene, canvas, { desk: mediaBrowser.desk, pictures: mediaBrowser.pictures, leave: backToWood, use: id => effects.usePreset(id), preset: () => effects.preset(),
