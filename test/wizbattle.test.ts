@@ -79,7 +79,7 @@ test('whole matches of bots go round by round to 5, 10 and 20 won, and everythin
       }
       if (!target && match.state.tick >= HZ * 200 && match.state.phase === 'live') match.finish()
       assert.ok(match.state.shots.length <= LIMITS.shots && match.state.puddles.length <= LIMITS.puddles && match.state.turrets.length <= LIMITS.turrets)
-      for (const f of match.state.fighters) if (f.alive) assert.ok(f.at.every(Number.isFinite) && f.at[1] >= 0 && !arena.solid(f.at[0], f.at[1] + 0.5, f.at[2]), JSON.stringify(f.at))
+      for (const f of match.state.fighters) if (f.alive) assert.ok(f.at.every(Number.isFinite) && f.at[1] >= 0 && (f.under > 0 || !arena.solid(f.at[0], f.at[1] + 0.5, f.at[2])), JSON.stringify(f.at))
     }
     assert.equal(match.state.phase, 'over')
     const [first] = match.standings()
@@ -382,7 +382,7 @@ test('every mutation pays while its owner is still up, and the wildest pile of t
     const { shots, holes, puddles } = match.state
     most = Math.max(most, shots.length)
     assert.ok(shots.length <= LIMITS.shots && holes.length <= LIMITS.holes && match.state.cubes.length <= LIMITS.cubes && match.state.traps.length <= LIMITS.traps && puddles.length <= LIMITS.puddles && shots.every(s => s.size <= BIGGEST && Number.isFinite(s.damage) && s.at.every(Number.isFinite)))
-    for (const f of match.state.fighters) if (f.alive) assert.ok(f.size >= SMALLEST && f.size <= TALLEST && f.at.every(Number.isFinite) && !match.arena.solid(f.at[0], f.at[1] + 0.5, f.at[2]))
+    for (const f of match.state.fighters) if (f.alive) assert.ok(f.size >= SMALLEST && f.size <= TALLEST && f.at.every(Number.isFinite) && (f.under > 0 || !match.arena.solid(f.at[0], f.at[1] + 0.5, f.at[2])))
   }
   assert.ok(most > 40 && match.state.round > 1)
 })

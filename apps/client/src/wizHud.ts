@@ -12,7 +12,7 @@ import { MOST_FIGHTERS } from '../../../packages/wizbattle/match.ts'
 import { OPEN_TO, PATIENCES, TABLE_SETUP, parseTableSetup } from '../../../packages/wizbattle/wire.ts'
 import type { TableCard, TableSetup, TableView, WizRefusal } from '../../../packages/wizbattle/wire.ts'
 import { coatOf } from './wizBodies'
-import { EDGES, SIGHTS, TURNS } from './wizOptions'
+import { EDGES, LEAPS, SIGHTS, TURNS } from './wizOptions'
 import type { View, WizOptions } from './wizOptions'
 
 type Ctx = CanvasRenderingContext2D
@@ -42,7 +42,7 @@ export function slab(c: Ctx, x: number, y: number, w: number, h: number, fill: s
 export const drips = (c: Ctx, x: number, y: number, w: number, color: string) => { c.fillStyle = color; for (let i = 0; i < w / 34; i++) { const h = 10 + ((i * 37) % 29); c.beginPath(); c.roundRect(x + i * 34 + 4, y - 4, 22, h, 11); c.fill() } }
 
 /** What a card is about, said again for anybody who cannot tell the colours apart. */
-export const SIGN: Readonly<Record<Family, string>> = { rubber: '●', cinder: '▲', spore: '♣', bud: '♥', body: '■', splice: '✚', weapon: '➤' }
+export const SIGN: Readonly<Record<Family, string>> = { rubber: '●', cinder: '▲', spore: '♣', bud: '♥', body: '■', move: '»', splice: '✚', weapon: '➤' }
 export function paintCards(c: Ctx, offer: readonly string[], taken: readonly string[], pointed: number | null, key: string, marks: readonly string[] = ['1', '2', '3']) {
   const { width, height, each } = CARDS, ranks = ranksOf(taken)
   c.clearRect(0, 0, width, height)
@@ -82,9 +82,9 @@ const FIT: Button = { id: 'fit', x: 1020, y: 44, w: 190, h: 84 }
 /** The console's buttons, for whoever draws them and whoever points at them. `rows` is how many open matches the hall shows. */
 export function consoleButtons(page: ConsolePage, rows = 0): Button[] {
   if (page === 'fit') return [
-    ...SIGHTS.map((_, i) => ({ id: 'sight-' + i, x: 420 + i * 402, y: 186, w: 384, h: 72 })),
-    ...TURNS.map((_, i) => ({ id: 'turn-' + i, x: 420 + i * 161, y: 274, w: 148, h: 72 })), ...EDGES.map((_, i) => ({ id: 'edges-' + i, x: 420 + i * 268, y: 362, w: 250, h: 72 })),
-    ...['calm', 'seated', 'wrist'].flatMap((id, n) => [0, 1].map(i => ({ id: id + '-' + i, x: 420 + i * 402, y: 450 + n * 88, w: 384, h: 72 }))), { id: 'done', x: 60, y: 724, w: 1160, h: 98 },
+    ...SIGHTS.map((_, i) => ({ id: 'sight-' + i, x: 420 + i * 402, y: 182, w: 384, h: 64 })),
+    ...TURNS.map((_, i) => ({ id: 'turn-' + i, x: 420 + i * 161, y: 258, w: 148, h: 64 })), ...EDGES.map((_, i) => ({ id: 'edges-' + i, x: 420 + i * 268, y: 334, w: 250, h: 64 })), ...LEAPS.map((_, i) => ({ id: 'leaps-' + i, x: 420 + i * 268, y: 410, w: 250, h: 64 })),
+    ...['calm', 'seated', 'wrist'].flatMap((id, n) => [0, 1].map(i => ({ id: id + '-' + i, x: 420 + i * 402, y: 486 + n * 76, w: 384, h: 64 }))), { id: 'done', x: 60, y: 728, w: 1160, h: 98 },
   ]
   return [...pageButtons(page, rows), FIT]
 }
@@ -208,8 +208,10 @@ export function paintResult(c: Ctx, won: boolean, winner: string | null, rows: r
 
 export type Status = {
   health: number; most: number; plates: number; weapon: WeaponId; weapons: readonly WeaponId[]; dash: number; guard: boolean
+  /** What the button for the dash does just now, how ready a tongue is and how full a tank, for whoever has either. */
+  dashes: string; tongue: number | null; fuel: number | null
   /** What the next press plants and how ready it is, and whether to name keys or a headset's buttons. */
-  plant: { kind: Planted; ready: number } | null; press: { dash: string; plant: string; look: string }
+  plant: { kind: Planted; ready: number } | null; press: { dash: string; plant: string; tongue: string; look: string }
   /** In the Laboratory there are no rounds: how hard it hits, and what to do next. */
   lab: { rate: number; best: number; line: string } | null
   /** Under two thumbs the buttons say the rest themselves. */
@@ -223,6 +225,9 @@ function goo(c: Ctx, x: number, y: number, w: number, h: number, s: Pick<Status,
   if (s.plates > 0) { c.fillStyle = '#cfd4ff'; c.fillRect(x + 6, y + 6, (w - 12) * Math.min(1, s.plates / 100), h * 0.24) }
   c.textAlign = 'left'; c.font = `900 ${Math.round(h * 0.66)}px ${LOUD}`; c.fillStyle = '#ffffff'; c.lineWidth = 8; c.lineJoin = 'round'; c.strokeStyle = INK; const hp = String(Math.max(0, Math.ceil(s.health))); c.strokeText(hp, x + 18, y + h / 2 + 2); c.fillText(hp, x + 18, y + h / 2 + 2)
 }
+/** What is left to burn. */
+function tank(c: Ctx, x: number, y: number, w: number, h: number, fuel: number | null) { if (fuel === null) return; c.fillStyle = INK; c.fillRect(x, y, w, h); c.fillStyle = fuel > 0.25 ? '#ff8a1f' : '#ff3b4a'; c.fillRect(x + 3, y + 3, (w - 6) * fuel, h - 6) }
+const LICK = '#ff7aa8'
 /** Two strips on one sheet: scores and news on top, yourself below. */
 export function paintHud(c: Ctx, s: Status) {
   const { width } = HUD
@@ -240,27 +245,27 @@ export function paintHud(c: Ctx, s: Status) {
   // Below: health in goo, plates over it, and what is ready.
   const y = 384, wide = 560
   if (s.bare) {
-    slab(c, 232, 372, 560, 132, '#241633d0', 9, 8); goo(c, 252, 392, 520, 58, s)
+    slab(c, 232, 372, 560, 132, '#241633d0', 9, 8); goo(c, 252, 392, 520, 58, s); tank(c, 252, 449, 520, 11, s.fuel)
     c.textAlign = 'center'; fit(c, WEAPONS[s.weapon].name, 32, 500); c.fillStyle = PAPER; c.fillText(WEAPONS[s.weapon].name, 512, 477)
     return
   }
   slab(c, 18, y - 60, 988, 176, '#241633e0', 9, 8)
-  goo(c, 40, y - 40, wide, 58, s)
+  goo(c, 40, y - 40, wide, 58, s); tank(c, 40, y + 20, wide, 14, s.fuel)
   c.textAlign = 'right'; fit(c, WEAPONS[s.weapon].name, 34, 370); c.fillStyle = PAPER; c.fillText(WEAPONS[s.weapon].name, 986, y - 24)
   if (s.weapons.length > 1) { c.font = `700 22px ${PLAIN}`; c.fillStyle = '#cdbfe0'; c.fillText(s.weapons.length + ' weapons', 986, y + 8) }
   let x = 40
   // Each with the button for it: what somebody has is no use to them if they cannot find it.
-  for (const [button, label, k, w] of [[s.press.dash, 'DASH', s.dash, 206], [s.press.plant, s.plant ? PLANTED[s.plant.kind] : '', s.plant?.ready ?? null, 236], ['', 'GUARD', s.guard ? 1 : null, 130]] as const) {
+  for (const [button, label, k, w] of [[s.press.dash, s.dashes, s.dash, 206], [s.press.plant, s.plant ? PLANTED[s.plant.kind] : '', s.plant?.ready ?? null, 236], [s.press.tongue, 'TONGUE', s.tongue, 208], ['', 'GUARD', s.guard ? 1 : null, 130]] as const) {
     if (k === null) continue
-    const plants = w === 236, on = k >= 1, tag = button ? button.length > 1 ? 84 : 52 : 0
-    slab(c, x, y + 38, w, 56, INK, 4, 3); c.fillStyle = on ? plants ? LIME : '#48ecf2' : '#5a4a76'; c.fillRect(x + 7 + tag, y + 45, (w - 16 - tag) * Math.min(1, k), 40)
+    const plants = w === 236, licks = w === 208, on = k >= 1, tag = button ? button.length > 1 ? 84 : 52 : 0
+    slab(c, x, y + 38, w, 56, INK, 4, 3); c.fillStyle = on ? plants ? LIME : licks ? LICK : '#48ecf2' : '#5a4a76'; c.fillRect(x + 7 + tag, y + 45, (w - 16 - tag) * Math.min(1, k), 40)
     c.textAlign = 'center'
     if (tag) { c.fillStyle = PAPER; c.fillRect(x + 7, y + 45, tag - 5, 40); c.fillStyle = INK; fit(c, button, button.length > 1 ? 21 : 34, tag - 12); c.fillText(button, x + 5 + tag / 2, y + 67) }
     c.fillStyle = on ? INK : '#ffffff'; fit(c, label, plants ? 30 : 24, w - tag - 26); c.fillText(label, x + tag + (w - tag) / 2, y + 67); x += w + 12
   }
   // Everything grown so far, a dot for each, in the colour of its family.
   c.textAlign = 'left'
-  s.taken.slice(-9).forEach((id, i) => { const { family } = mutationOf(id); c.fillStyle = FAMILIES[family].color; c.beginPath(); c.arc(980 - i * 30, y + 66, 12, 0, 7); c.fill(); c.lineWidth = 3; c.strokeStyle = INK; c.stroke() })
+  s.taken.slice(-Math.min(9, Math.max(0, Math.floor((996 - x) / 30)))).forEach((id, i) => { const { family } = mutationOf(id); c.fillStyle = FAMILIES[family].color; c.beginPath(); c.arc(980 - i * 30, y + 66, 12, 0, 7); c.fill(); c.lineWidth = 3; c.strokeStyle = INK; c.stroke() })
 }
 /** What a build does, in the place where a match has its score. */
 function paintMeter(c: Ctx, { rate, best }: NonNullable<Status['lab']>) {
@@ -273,17 +278,18 @@ export const WRIST = { width: 512, height: 640, top: 292 } as const
 export function paintWrist(c: Ctx, s: Status, open: boolean) {
   const { width, height, top } = WRIST
   c.clearRect(0, 0, width, height); c.textBaseline = 'middle'
-  slab(c, 8, 8, width - 18, top - 18, '#241633f2', 10, 8); goo(c, 28, 28, width - 58, 92, s)
+  slab(c, 8, 8, width - 18, top - 18, '#241633f2', 10, 8); goo(c, 28, 28, width - 58, 92, s); tank(c, 28, 121, width - 58, 13, s.fuel)
   const line = s.lab ? s.lab.line || Math.round(s.lab.rate) + ' damage a second' : s.waiting ? 'Waiting for ' + s.waiting : 'Round ' + s.round + ', ' + (s.left > 1 ? s.left + ' left' : 'one left')
   c.textAlign = 'left'
   // In the Laboratory there is no score, and all of that room is for what to do next.
   if (s.lab) { c.fillStyle = '#ffffff'; c.font = `800 30px ${PLAIN}`; if (rowsOf(c, line, 440) > 2) c.font = `800 23px ${PLAIN}`; const rows = rowsOf(c, line, 440); wrap(c, line, 34, rows > 1 ? 138 : 152, 440, rows > 2 ? 22 : 31, 3) } else { fit(c, line, 34, 310, '800', PLAIN); c.fillStyle = s.left === 2 ? '#ffd23f' : '#ffffff'; c.fillText(line, 34, 152) }
   c.textAlign = 'right'; c.font = `900 46px ${LOUD}`; c.fillStyle = LIME; const mine = String(s.score); if (s.leader && !s.lab) { const theirs = String(s.leader.score); c.fillStyle = coatOf(s.leader.coat).skin; c.fillText(theirs, 478, 154); const w = c.measureText(theirs).width; c.fillStyle = '#cdbfe0'; c.fillText(':', 478 - w - 6, 150); c.fillStyle = LIME; c.fillText(mine, 478 - w - 30, 154) } else if (!s.lab) c.fillText(mine, 478, 154)
   let x = 28
-  for (const [button, label, k] of [[s.press.dash, 'DASH', s.dash], [s.press.plant, s.plant ? PLANTED[s.plant.kind] : '', s.plant?.ready ?? null]] as const) {
+  const many = 1 + (s.plant ? 1 : 0) + (s.tongue === null ? 0 : 1)
+  for (const [n, [button, label, k]] of ([[s.press.dash, s.dashes, s.dash], [s.press.plant, s.plant ? PLANTED[s.plant.kind] : '', s.plant?.ready ?? null], [s.press.tongue, 'LICK', s.tongue]] as const).entries()) {
     if (k === null) continue
-    const w = s.plant ? 220 : 452, tag = button.length > 1 ? 88 : 58, on = k >= 1
-    slab(c, x, 188, w, 74, INK, 4, 3); c.fillStyle = on ? label === 'DASH' ? '#48ecf2' : LIME : '#5a4a76'; c.fillRect(x + 7 + tag, 195, (w - 16 - tag) * Math.min(1, k), 58)
+    const w = many === 1 ? 452 : many === 2 ? 220 : [166, 148, 114][n]!, tag = button.length > 1 ? many > 2 ? 72 : 88 : many > 2 ? 44 : 58, on = k >= 1
+    slab(c, x, 188, w, 74, INK, 4, 3); c.fillStyle = on ? [ '#48ecf2', LIME, LICK][n]! : '#5a4a76'; c.fillRect(x + 7 + tag, 195, (w - 16 - tag) * Math.min(1, k), 58)
     c.textAlign = 'center'; c.fillStyle = PAPER; c.fillRect(x + 7, 195, tag - 5, 58); c.fillStyle = INK; fit(c, button, button.length > 1 ? 26 : 42, tag - 12); c.fillText(button, x + 5 + tag / 2, 226)
     c.fillStyle = on ? INK : '#ffffff'; fit(c, label, 32, w - tag - 24); c.fillText(label, x + tag + (w - tag) / 2, 226); x += w + 12
   }
@@ -300,14 +306,15 @@ export function paintWrist(c: Ctx, s: Status, open: boolean) {
     c.fillStyle = '#ffffff'; const text = m.name + (rank > 1 ? ' \u00d7' + rank : '') + (i === 11 && grown.length > 12 ? ', and ' + (grown.length - 12) + ' more' : ''); fit(c, text, 29, two ? 190 : 420, '700', PLAIN); c.fillText(text, at[0] + 36, at[1] + 1)
   })
 }
+const LEAPS_SAY = ['ALL OF IT', 'DARK EDGES', 'STILL STEPS'] as const
 /** The console's page of comfort, for somebody in a headset. */
 export function paintFit(c: Ctx, o: WizOptions, pointed: string | null) {
   frame(c, 'COMFORT', 'Kept on this device. The rules stay the same.', pointed, '')
   c.textAlign = 'left'; c.fillStyle = PAPER; c.font = `800 33px ${PLAIN}`
-  for (const [label, y] of [['You see it in', 223], ['Turning', 311], ['Dark edges', 399], ['Motion', 487], ['You are', 575], ['Wrist display', 663]] as const) c.fillText(label, 66, y)
+  for (const [label, y] of [['You see it in', 215], ['Turning', 291], ['Dark edges', 367], ['Leaps and flights', 443], ['Motion', 519], ['You are', 595], ['Wrist display', 671]] as const) c.fillText(label, 66, y)
   for (const b of consoleButtons('fit')) {
     const [kind, n] = b.id.split('-'), i = Number(n), turn = TURNS[i]!
-    const [label, on] = kind === 'sight' ? [['FIRST PERSON', 'THIRD, ON A TABLE'][i]!, o.view === SIGHTS[i]] : kind === 'turn' ? [typeof turn === 'number' ? turn + '\u00b0' : turn === 'slow' ? 'SMOOTH' : 'FASTER', o.turn === turn] : kind === 'edges' ? [['OFF', 'A LITTLE', 'A LOT'][i]!, o.edges === EDGES[i]] : kind === 'calm' ? [['ALL OF IT', 'LESS'][i]!, o.calm === (i === 1)] : kind === 'seated' ? [['STANDING', 'SITTING'][i]!, o.seated === (i === 1)] : kind === 'wrist' ? [['REGULAR', 'LARGE'][i]!, (o.wrist === 'large') === (i === 1)] : ['DONE', false]
+    const [label, on] = kind === 'sight' ? [['FIRST PERSON', 'THIRD, ON A TABLE'][i]!, o.view === SIGHTS[i]] : kind === 'turn' ? [typeof turn === 'number' ? turn + '\u00b0' : turn === 'slow' ? 'SMOOTH' : 'FASTER', o.turn === turn] : kind === 'edges' ? [['OFF', 'A LITTLE', 'A LOT'][i]!, o.edges === EDGES[i]] : kind === 'leaps' ? [LEAPS_SAY[i]!, o.leaps === LEAPS[i]] : kind === 'calm' ? [['ALL OF IT', 'LESS'][i]!, o.calm === (i === 1)] : kind === 'seated' ? [['STANDING', 'SITTING'][i]!, o.seated === (i === 1)] : kind === 'wrist' ? [['REGULAR', 'LARGE'][i]!, (o.wrist === 'large') === (i === 1)] : ['DONE', false]
     button(c, b, label, on, pointed === b.id, kind === 'done' ? HOT : undefined)
   }
 }

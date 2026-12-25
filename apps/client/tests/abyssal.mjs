@@ -77,8 +77,11 @@ export async function swimTheSanctuary(page, shots) {
   const lantern = PIECES.find(piece => piece.id === 'lantern').at
   await click(page, [lantern[0] - x, lantern[1] + 1 - y, lantern[2] - z], Math.atan2(ARRIVAL.look[1] - y, ARRIVAL.look[2] - z))
   await pressed(page, 'lantern')
-  // Up off the ground, where they stay, and down to it again.
   await page.locator('#world').focus()
+  // The plankton streams to two hands held together, and bursts from them when they part.
+  await hold(page, 'b', () => until(page, 'plankton between the hands', () => /gather:/.test(document.querySelector('#world').dataset.abyssalHands ?? '')))
+  await until(page, 'and out from them', () => /burst:/.test(document.querySelector('#world').dataset.abyssalHands ?? ''))
+  // Up off the ground, where they stay, and down to it again.
   await hold(page, 'Space', () => until(page, 'swimming', y => Number(document.querySelector('#world').dataset.abyssalAt.split(',')[1]) > y + 1.2, y))
   assert.equal(await world(page, 'abyssalStanding'), 'false')
   const high = await hangs(page); assert.ok(high[1] > y + 1, 'nobody sinks: ' + high)

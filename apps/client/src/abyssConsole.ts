@@ -13,7 +13,7 @@ export const CONSOLE_FILE = { knobs: { previous: [-0.14729, 0.82328, 0.32572], t
 const placed = ([x, y, z]: readonly [number, number, number], out = 0) => [x * CONSOLE_SCALE, y * CONSOLE_SCALE + Math.sin(CONSOLE_FILE.lean) * out, -z * CONSOLE_SCALE - Math.cos(CONSOLE_FILE.lean) * out] as const
 export const SHELL: PlayerBody = {
   // Over the open shell, a little below the eyes of whoever stands at it, and leaning toward them.
-  face: { at: [0, 1.9, -0.22], width: 0.86, lean: -0.05, opens: 3.2, look: {
+  face: { at: [0, 1.9, -0.22], width: 0.86, lean: -0.05, opens: 3.2, lowers: 0.42, look: {
     ground: ['rgba(8, 62, 88, 0.80)', 'rgba(14, 22, 70, 0.88)'], clear: true, rim: '#8ff4ec', corner: 34, title: '#eafffb', text: '#bfe9ee', soft: '#8fc0d4',
     key: 'rgba(60, 140, 170, 0.45)', off: 'rgba(30, 60, 100, 0.35)', lit: '#7df3e6', mark: '#eafffb', litMark: '#05263a', bar: '#ff9fd4', barBack: 'rgba(120, 180, 220, 0.35)',
     font: 'system-ui, sans-serif', titleFont: 'Georgia, serif' } },

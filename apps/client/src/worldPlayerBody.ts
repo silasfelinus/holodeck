@@ -20,6 +20,8 @@ export type BodyFace = {
   look: DeskLook
   /** Always there, or a sheet of light that opens for somebody who comes this close (and closes a little farther off). */
   opens?: number
+  /** How far it comes down for somebody who is small, or sits: metres at most. */
+  lowers?: number
 }
 /** A part of the body to press: a ball round it, so it need not be modelled exactly. */
 export type BodyKnob = { does: DeskKnob; at: Vec3; radius: number }
@@ -28,6 +30,10 @@ export type BodyCover = { at: Vec3; radius: number; lean?: number; turn?: number
 export type PlayerBody = { face: BodyFace; knobs?: readonly BodyKnob[]; cover?: BodyCover }
 
 export const faceHeight = (face: BodyFace) => face.width * FACE.height / FACE.width
+/** How high over somebody's eyes the middle of a face may be, and still be read and reached. */
+const OVER_EYES = 0.3
+/** How far down a face comes for eyes at this height over the body's floor. */
+export const lowered = ({ at, lowers = 0 }: BodyFace, eyes: number) => Math.max(0, Math.min(lowers, at[1] - eyes - OVER_EYES))
 /** How far past the distance it opens at somebody goes before it closes. */
 export const LEAVE = 1.4
 /** How long a face called from farther off stays without being used, in milliseconds. */
