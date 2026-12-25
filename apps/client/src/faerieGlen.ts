@@ -292,9 +292,12 @@ export class FaerieGlen {
     const row = BOARDS.find(b => b.id === id)!
     if ('preset' in row) this.host.use(row.preset); else if (id === 'oak') this.answer(this.hands.wakeOak()); else this.wonders.call()
   }
-  private seatAt(ray: Ray): typeof SEATS[number] | null {
+  /** The nearest seat a ray comes past, and how far off it is. */
+  private seatAt(ray: Ray): { id: string; far: number } | null {
     const [x, y, z] = this.local(ray.origin), w = ray.direction
-    return SEATS.find(s => { const o = [s.at[0] - x, s.at[1] + 0.3 - y, s.at[2] - z] as const, k = o[0] * w.x + o[1] * w.y + o[2] * w.z; return k > 0.6 && k < 14 && Math.hypot(o[0] - w.x * k, o[1] - w.y * k, o[2] - w.z * k) < 0.5 }) ?? null
+    let best: { id: string; far: number } | null = null
+    for (const s of SEATS) { const o = [s.at[0] - x, s.at[1] + 0.3 - y, s.at[2] - z] as const, far = o[0] * w.x + o[1] * w.y + o[2] * w.z; if (far > 0.6 && far < (best?.far ?? 14) && Math.hypot(o[0] - w.x * far, o[1] - w.y * far, o[2] - w.z * far) < 0.5) best = { id: s.id, far } }
+    return best
   }
   settle(id: string) {
     const seat = SEATS.find(s => s.id === id)
@@ -314,7 +317,7 @@ export class FaerieGlen {
     const board = this.boardAt(ray)
     if (board) { this.choose(board); if (side) this.host.haptic(side, 0.35); return true }
     const seat = this.seatAt(ray), found = aimAt(this.local(ray.origin), [ray.direction.x, ray.direction.y, ray.direction.z])
-    if (seat && !(found && found.far < 2)) { this.settle(seat.id); return true }
+    if (seat && !(found && found.far < seat.far)) { this.settle(seat.id); return true }
     if (!found) return false
     this.answer(this.hands.press(found.what), side)
     return true
