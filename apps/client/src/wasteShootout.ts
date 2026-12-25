@@ -1,5 +1,6 @@
 // Boot Hill as it is seen and heard: who comes up, what they do with their arms,
 // what flies, and the barricades. shootout.ts has the rules and knows nothing of this.
+import { bindings } from './rebind'
 import { MeshBuilder, TransformNode } from '@babylonjs/core'
 import type { InstancedMesh, Mesh, Scene } from '@babylonjs/core'
 import { castThing } from '../../../packages/wasteland/cast.ts'
@@ -138,7 +139,7 @@ export class BootHill {
   private tell(event: ShootEvent, here: Vec3) {
     const { splinters, sound, haptic } = this.stage, both = (much: number, ms: number) => { haptic('left', much, ms); haptic('right', much, ms) }, say = (head: string, line: string, left = 3.4) => { this.words = { head, line, left } }
     switch (event.kind) {
-      case 'stretch': say(STRETCHES[event.n]!.name.toUpperCase(), event.n === 0 ? this.stage.page() ? 'Hold C behind something: it hides you and loads your guns.' : 'Get down behind something. It loads your guns.' : event.n === 1 ? 'Some of them were buried here.' : 'Whoever locked it left somebody behind.'); sound.toll(); break
+      case 'stretch': say(STRETCHES[event.n]!.name.toUpperCase(), event.n === 0 ? this.stage.page() ? bindings.words('guns', 'Hold C behind something: it hides you and loads your guns.') : 'Get down behind something. It loads your guns.' : event.n === 1 ? 'Some of them were buried here.' : 'Whoever locked it left somebody behind.'); sound.toll(); break
       case 'comes': if (event.foe.spot.grave) { splinters.burst('dust', [event.foe.at[0], 0.1, event.foe.at[2]], 9, 3, 0.16); sound.groan(event.foe.at, here) } if (event.foe.kind === 'marshal') { say('THE GRAVE MARSHAL', 'He still thinks this is his town.', 4); sound.toll() } break
       case 'aims': sound.cock(event.foe.at, here); break
       case 'shoots': sound.shot(event.slug.at, here, event.slug.from === 'wisp' ? 'lob' : event.slug.from === 'marshal' ? 'cannon' : 'theirs'); break
@@ -166,7 +167,7 @@ export class BootHill {
   private plates(dt: number, here: Vec3) {
     const { game, stage: { big, small } } = this, inside = Shootout.inside(here)
     if (this.words && (this.words.left -= dt) <= 0) this.words = null
-    const words = this.words ?? (inside && game.phase === 'quiet' ? { ...plateOf(game), ...(this.stage.page() && !game.open ? { line: 'Click to fire. Hold C to get down, R to load.' } : {}), left: 1 } : null)
+    const words = this.words ?? (inside && game.phase === 'quiet' ? { ...plateOf(game), ...(this.stage.page() && !game.open ? { line: bindings.words('guns', 'Click to fire. Hold C to get down, R to load.') } : {}), left: 1 } : null)
     big.mesh.setEnabled(inside && !!words); big.mesh.scaling.setAll(1)
     if (inside && words) {
       big.draw(`${words.head}|${words.line}`, (c, w, h) => { board(c, w, h); centred(c, words.head, w / 2, h * 0.2, h * 0.32, w - 110, '#f0dcae'); centred(c, words.line, w / 2, h * 0.65, h * 0.14, w - 110, '#e0a04a') })

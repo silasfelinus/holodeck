@@ -5,6 +5,7 @@
 // each power behaves and what has been found are pure packages
 // (packages/superfamous); this file draws them and passes input in.
 // Nothing here is sent to a room: the city is each visitor's own.
+import { bindings } from './rebind'
 import { Buffer, Color3, DynamicTexture, Mesh, MeshBuilder, Quaternion, Ray, StandardMaterial, Texture, TransformNode, Vector3, VertexBuffer, VertexData } from '@babylonjs/core'
 import type { SubMesh, AbstractMesh, BaseTexture, InstancedMesh, Node, PickingInfo, Scene, ShaderMaterial } from '@babylonjs/core'
 import { OUCH } from '../../../packages/superfamous/brands.ts'
@@ -929,7 +930,7 @@ export class SuperfamousCity {
   }
   /** Something worth filming: it charges the big power. */
   private famous(much: number) { if (this.acts.fame.add(much)) this.full() }
-  private full() { this.audio.chime(9); this.say(`Fame: full. ${this.immersive ? 'Touch the button on your left wrist' : 'Press B'} for ${ACTS[this.loadout.picks.big].name}.`, 5) }
+  private full() { this.audio.chime(9); this.say(`Fame: full. ${this.immersive ? 'Touch the button on your left wrist' : bindings.words('city', 'Press B')} for ${ACTS[this.loadout.picks.big].name}.`, 5) }
   /** X held on the left controller, and B on the page: the big power, once it is charged, and away with it again. */
   bigPower() {
     if (!this.built || this.race) return
@@ -942,7 +943,7 @@ export class SuperfamousCity {
     // It shows what it does at once: up they go, and their hands take it from there.
     if (big === 'size') this.spurt = { from: this.seconds, next: 0 }
     if (this.meter) this.meter.known = true
-    this.say(`${ACTS[big].name}! ${this.immersive ? ACTS[big].how : ACTS[big].keys}`, 6)
+    this.say(`${ACTS[big].name}! ${this.immersive ? ACTS[big].how : bindings.words('city', ACTS[big].keys)}`, 6)
   }
   private bigTurned(on: boolean) {
     this.spurt = null
@@ -1126,7 +1127,7 @@ export class SuperfamousCity {
     if (move === 'soar' && !this.kit.has('soar')) { this.say('One way to move is still hidden.'); return }
     this.picked = move; this.latest = move; this.letGo(); this.springing = this.next = this.dashing = null; this.clinging = -9; this.course.stop(); this.pace = 0
     this.canvas.dataset.superfamousMove = move
-    this.say(`${MOVES[move].name}. ${this.immersive ? MOVES[move].how : MOVES[move].keys}`, 6)
+    this.say(`${MOVES[move].name}. ${this.immersive ? MOVES[move].how : bindings.words('city', MOVES[move].keys)}`, 6)
   }
   /** The power chosen last, whose use the tablet explains. */
   private latest: PowerId | null = null
@@ -1139,8 +1140,8 @@ export class SuperfamousCity {
         ...MOVE_ORDER.map(id => ({ id, name: MOVES[id].name, color: MOVES[id].color, slot: 'mobility' as const, picked: this.picked === id, hidden: id === 'soar' && !this.kit.has('soar') })),
         ...ACT_ORDER.map(id => ({ id, name: ACTS[id].name, color: ACTS[id].color, slot: SLOT_OF[id], picked: picks[SLOT_OF[id]] === id, hidden: false })),
       ],
-      slots: { mobility: { name: SLOTS.mobility.name, by: hand ? SLOTS.mobility.hands : SLOTS.mobility.page }, attack: { name: SLOTS.attack.name, by: hand ? SLOTS.attack.hands : SLOTS.attack.page }, utility: { name: SLOTS.utility.name, by: hand ? SLOTS.utility.hands : SLOTS.utility.page }, big: { name: SLOTS.big.name, by: hand ? SLOTS.big.hands : SLOTS.big.page } },
-      how: `${m.name}: ${hand ? m.how : m.keys}`, works: this.inside,
+      slots: { mobility: { name: SLOTS.mobility.name, by: hand ? SLOTS.mobility.hands : SLOTS.mobility.page }, attack: { name: SLOTS.attack.name, by: hand ? SLOTS.attack.hands : SLOTS.attack.page }, utility: { name: SLOTS.utility.name, by: hand ? SLOTS.utility.hands : SLOTS.utility.page }, big: { name: SLOTS.big.name, by: hand ? SLOTS.big.hands : bindings.words('city', SLOTS.big.page) } },
+      how: `${m.name}: ${hand ? m.how : bindings.words('city', m.keys)}`, works: this.inside,
     }
   }
   /** For the page's own buttons: how they move now, and the big power they carry. */
@@ -1176,8 +1177,8 @@ export class SuperfamousCity {
     } else if (art) tiles.push(...art.tiles)
     else if (games) PLAYED.forEach(([id, color], i) => tiles.push({ id: 'game-' + id, x: 28 + (i % 3) * 326, y: 172 + Math.floor(i / 3) * 96, w: 316, h: 90, title: GAMES[id].name, line: this.bestOf(id), color }))
     else {
-      const by = (slot: Slot) => `${SLOTS[slot][hand ? 'hands' : 'page']}: ${SLOTS[slot].name.toLowerCase()}`, put = (slot: Exclude<Slot, 'mobility'>, x: number, y: number, wide: number) => inSlot(slot).forEach((id, i, all) => { const a = ACTS[id], w = wide / all.length; tiles.push({ id: 'act-' + id, x: x + i * w, y, w: w - 8, h: 114, title: a.name, line: a.brief[hand ? 0 : 1], color: a.color, on: this.loadout.picks[slot] === id }) })
-      MOVE_ORDER.forEach((id, i, all) => { const m = MOVES[id], mine = id !== 'soar' || this.kit.has('soar'); tiles.push({ id: 'move-' + id, x: 28 + i * 976 / all.length, y: 198, w: 976 / all.length - 8, h: 142, title: mine ? m.name : '???', line: mine ? m.brief[hand ? 0 : 1] : 'Hidden, where only heroes go.', color: m.color, on: this.picked === id, faint: !mine }) })
+      const by = (slot: Slot) => `${hand ? SLOTS[slot].hands : bindings.words('city', SLOTS[slot].page)}: ${SLOTS[slot].name.toLowerCase()}`, put = (slot: Exclude<Slot, 'mobility'>, x: number, y: number, wide: number) => inSlot(slot).forEach((id, i, all) => { const a = ACTS[id], w = wide / all.length; tiles.push({ id: 'act-' + id, x: x + i * w, y, w: w - 8, h: 114, title: a.name, line: hand ? a.brief[0] : bindings.words('city', a.brief[1]), color: a.color, on: this.loadout.picks[slot] === id }) })
+      MOVE_ORDER.forEach((id, i, all) => { const m = MOVES[id], mine = id !== 'soar' || this.kit.has('soar'); tiles.push({ id: 'move-' + id, x: 28 + i * 976 / all.length, y: 198, w: 976 / all.length - 8, h: 142, title: mine ? m.name : '???', line: mine ? hand ? m.brief[0] : bindings.words('city', m.brief[1]) : 'Hidden, where only heroes go.', color: m.color, on: this.picked === id, faint: !mine }) })
       put('attack', 28, 380, 486); put('utility', 518, 380, 486); put('big', 28, 534, 976)
       const { charge, ready, on } = this.acts.fame
       labels.push([by('mobility'), 30, 178], [by('attack'), 30, 360], [by('utility'), 520, 360], [`${by('big')}, ${on ? 'on' : ready ? 'charged' : `${Math.floor(charge * 100)}% charged by fame`}`, 30, 514])
@@ -1385,7 +1386,7 @@ export class SuperfamousCity {
     this.canvas.dataset.superfamousCasts = String(Number(this.canvas.dataset.superfamousCasts ?? 0) + 1)
   }
   /** Z, X and V on the page: which spell a click is. */
-  spell(spell: Spell) { this.loadout.choose('magic'); this.chosen = spell; this.say(`${POWERS[spell].name}. ${POWERS[spell].keys}`) }
+  spell(spell: Spell) { this.loadout.choose('magic'); this.chosen = spell; this.say(`${POWERS[spell].name}. ${bindings.words('city', POWERS[spell].keys)}`) }
   setAct(act: Act) {
     if (this.acts.fights.run) this.acts.rest(); else this.acts.quiet()
     this.latest = act
@@ -1393,7 +1394,7 @@ export class SuperfamousCity {
     this.canvas.dataset.superfamousAct = act
     if (slot !== 'big') { this.say(`${name}. ${this.immersive ? `${SLOTS[slot].hands}: ${how[0]!.toLowerCase()}${how.slice(1)}` : keys}`, 6); return }
     if (fame.on) { this.bigTurned(true); this.say(`${name}. ${this.immersive ? how : keys}`, 6); return }
-    this.say(`${name}. ${fame.ready ? `${this.immersive ? 'Touch the button on your left wrist' : 'Press B'} when you want it.` : `Your fame is at ${Math.floor(fame.charge * 100)}%.`}`, 5)
+    this.say(`${name}. ${fame.ready ? `${this.immersive ? 'Touch the button on your left wrist' : bindings.words('city', 'Press B')} when you want it.` : `Your fame is at ${Math.floor(fame.charge * 100)}%.`}`, 5)
   }
   private readonly aiming = new Ray(new Vector3(), new Vector3(0, 0, 1), 100)
   /** Where the mouse points in the city, on the page. */
@@ -1861,7 +1862,7 @@ export class SuperfamousCity {
     c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillStyle = '#ffd23f'; c.font = `900 58px ${DISPLAY}`; c.fillText('HOW TO GET NOTICED', w / 2, 54, 700)
     const line = (y: number, name: string, color: string, text: string) => { c.textAlign = 'left'; c.fillStyle = color; c.font = `900 30px ${DISPLAY}`; c.fillText(name, 34, y, 132); c.fillStyle = '#ffffff'; c.font = '600 23px "Trebuchet MS", Arial, sans-serif'; c.fillText(text, 176, y, 562) }
     const hand = this.immersive, { picks } = this.loadout
-    ;([['mobility', MOVES[this.picked].name, '#5fe0e6'], ['attack', ACTS[picks.attack].name, ACTS[picks.attack].color], ['utility', ACTS[picks.utility].name, ACTS[picks.utility].color], ['big', ACTS[picks.big].name, ACTS[picks.big].color]] as const).forEach(([slot, name, color], i) => line(112 + i * 44, name, color, `${SLOTS[slot][hand ? 'hands' : 'page']}: ${['how you move', 'your attack', 'your utility power', 'your big power, charged by fame'][i]}`))
+    ;([['mobility', MOVES[this.picked].name, '#5fe0e6'], ['attack', ACTS[picks.attack].name, ACTS[picks.attack].color], ['utility', ACTS[picks.utility].name, ACTS[picks.utility].color], ['big', ACTS[picks.big].name, ACTS[picks.big].color]] as const).forEach(([slot, name, color], i) => line(112 + i * 44, name, color, `${hand ? SLOTS[slot].hands : bindings.words('city', SLOTS[slot].page)}: ${['how you move', 'your attack', 'your utility power', 'your big power, charged by fame'][i]}`))
     line(312, hand ? 'X' : 'P', '#ffd23f', 'Change any of them, or play a game.' + (this.kit.has('soar') ? '' : ' One more is hidden.'))
     c.fillStyle = '#2c2338'; c.fillRect(28, 356, w - 56, 74)
     for (let i = 0; i < this.hunt.total; i++) { c.beginPath(); c.arc(78 + i * 55.6, 393, 20, 0, Math.PI * 2); c.fillStyle = i < count ? '#ffe27a' : '#0c0812'; c.fill(); c.strokeStyle = '#ffd23f'; c.lineWidth = 4; c.stroke() }

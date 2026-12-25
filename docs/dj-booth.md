@@ -13,6 +13,7 @@ never change it.
 | Who comes, who plays, who dances, and whom they answer | `packages/choreography/residency.ts` |
 | At work in a world | `apps/client/src/residentDjs.ts` |
 | The Abyssal Symphony's own | `packages/abyssal/booth.ts`, `BOOTH` in its `plan.ts` |
+| The Faerie Frequency's own | `packages/faerie/booth.ts`, `BOOTH` in its `plan.ts` |
 
 ## An evening
 
@@ -47,7 +48,7 @@ The measures are the same everywhere, because arms are; the look is the world's.
 2. Draw what stands still in any shape that keeps clear of the desk top and the way down its ramps.
 3. Draw what hands move as one mesh in booth space with a `ControlPart` for each platter, channel fader, knob and the
    crossfader. `setControls` puts them where the hands have them.
-4. `new ResidentDjs({ at, yaw, desk, costume }, figures, troupe, canvas)`, then `listen`, `update` and `press` beside the world's own, as in `main.ts`.
+4. A row in `residents` in `main.ts`: the zone, and `new ResidentDjs({ at, yaw, desk, costume }, figures, troupe, canvas)`. Whoever leaves a booth changes before anybody comes to another; the world's own `press` calls `pressDjs` first.
 5. List `djs` in the world's `controls`.
 6. Dress them: [costumes](costumes.md) has the steps. Without a `costume` they come in their own clothes.
 

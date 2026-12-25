@@ -74,7 +74,11 @@ export async function filmOnTheScreen(page, shots) {
   assert.equal(await page.locator('#world').getAttribute('data-cinema-visible'), 'false', 'it is drawn once')
   if (shots) { await page.waitForTimeout(1500); await page.screenshot({ path: shots + '/holodeck-theatre-film.png' }) }
   const paused = wanted => until(page, wanted ? 'paused' : 'playing', wanted => document.querySelector('#shared-media-video').paused === wanted, wanted)
-  await paused(false); await pressIt(page, ['Shift']); await paused(true); await pressIt(page); await paused(false)
+  await paused(false)
+  // Pressed in such a gap it is still the film that pauses, and not the library that opens.
+  await video.evaluate(el => Object.defineProperty(el, 'readyState', { configurable: true, get: () => 1 }))
+  try { await pressIt(page, ['Shift']); await paused(true) } finally { await video.evaluate(el => { delete el.readyState }) }
+  await pressIt(page); await paused(false)
   // It was short: the next one of its folder follows, and off is off.
   const title = await page.locator('#media-browser-now-title').textContent()
   await until(page, 'the current film is seekable before advancing', title => {
