@@ -15,7 +15,26 @@ const look = page => page.evaluate(() => JSON.parse(document.querySelector('#wor
 const shows = (page, wanted) => until(page, 'the screen: ' + JSON.stringify(wanted), wanted => { const now = JSON.parse(document.querySelector('#world').dataset.theatre); return Object.entries(wanted).every(([key, value]) => now[key] === value) }, wanted)
 /** The page's own switch, which is there in a headset too. */
 const turn = page => page.locator('#theatre-panel input[type=checkbox]').evaluate(box => box.click())
-const pressIt = async (page, modifiers = []) => { await settle(page, 6); const { point } = await look(page), [x, y] = point.split(',').map(Number); await page.locator('#world').click({ position: { x, y }, modifiers }) }
+const pressIt = async (page, modifiers = []) => {
+  await settle(page, 6)
+  const { point } = await look(page), [x, y] = point.split(',').map(Number)
+  const canvas = page.locator('#world')
+  const pointOnScreen = await canvas.evaluate((el, { x, y }) => {
+    const rect = el.getBoundingClientRect()
+    const point = { x: rect.left + x, y: rect.top + y }
+    return document.elementFromPoint(point.x, point.y) === el ? point : null
+  }, { x, y })
+  assert.ok(pointOnScreen, 'the theater control is on the unobstructed canvas')
+  // Send real input without the locator's action/navigation waits; the
+  // playback assertions below, not click completion, prove it worked.
+  const held = []
+  try {
+    for (const key of modifiers) { await page.keyboard.down(key); held.push(key) }
+    await page.mouse.click(pointOnScreen.x, pointOnScreen.y)
+  } finally {
+    for (const key of held.reverse()) await page.keyboard.up(key)
+  }
+}
 
 export async function screenByTablet(page, shots) {
   const profiles = new EffectProfiles(undefined)
@@ -58,7 +77,18 @@ export async function filmOnTheScreen(page, shots) {
   await paused(false); await pressIt(page, ['Shift']); await paused(true); await pressIt(page); await paused(false)
   // It was short: the next one of its folder follows, and off is off.
   const title = await page.locator('#media-browser-now-title').textContent()
-  await goesRound(false); await page.locator('#shared-media-video').evaluate(video => { video.currentTime = video.duration - 0.4 })
+  await until(page, 'the current film is seekable before advancing', title => {
+    const video = document.querySelector('#shared-media-video')
+    const now = document.querySelector('#media-browser-now-title').textContent
+    if (now !== title || !video || video.readyState < 1 || !Number.isFinite(video.duration) || video.duration <= 0.4) return false
+    const end = video.duration - 0.4
+    if (!Array.from({ length: video.seekable.length }, (_, i) => i).some(i => video.seekable.start(i) <= end && video.seekable.end(i) >= end)) return false
+    // Seek and release the loop together: an ended event must not replace the
+    // source between two browser calls and leave us seeking the next fixture.
+    video.currentTime = end
+    video.loop = false
+    return true
+  }, title, 30000)
   await until(page, 'the next one', title => { const now = document.querySelector('#media-browser-now-title').textContent, video = document.querySelector('#shared-media-video'); return !!now && now !== title && video.currentTime > 0.2 && !video.paused }, title, 60000)
   await shows(page, { up: true, showing: 'film' })
   await turn(page); await shows(page, { on: false, up: false })
@@ -79,6 +109,7 @@ export async function filmOnTheScreen(page, shots) {
 
 /** In a headset: a trigger on the screen. `eyes`: where they are in the sea. */
 export async function screenInXR(page, eyes) {
+  const alreadyHeld = await page.locator('#world').getAttribute('data-xr-tool') === 'tablet'
   await turn(page); await shows(page, { up: true, effects: 2 })
   const { pressed, showing, aspect, broken } = await look(page), [big] = hangScreens(ABYSSAL.screens.spots[0], { screenShape: 'one', screenSize: 0.6 }, aspect, ground)
   assert.equal(broken, '')
@@ -91,7 +122,23 @@ export async function screenInXR(page, eyes) {
     right.quaternion.set(0, 0, 0, 1); right.position.set(was.x, was.y, was.z)
   }, big.position.map((v, i) => v - eyes[i]))
   await shows(page, { pressed: pressed + 1 })
-  if (showing === 'card') await until(page, 'the library', () => document.querySelector('#world').dataset.xrTabletPage === 'library')
+  if (showing === 'card') {
+    await until(page, 'the library', () => document.querySelector('#world').dataset.xrTabletPage === 'library')
+    if (!alreadyHeld) {
+      await page.evaluate(async () => {
+        const side = document.querySelector('#world').dataset.xrTabletHolder
+        if (side !== 'left' && side !== 'right') throw new Error('The Library tablet has no controller holder')
+        const controller = window.__holodeckTestDevice.controllers[side]
+        const session = window.__holodeckTestSession
+        const button = side === 'left' ? 'y-button' : 'b-button'
+        const frames = async () => { for (let i = 0; i < 3; i++) await new Promise(resolve => session.requestAnimationFrame(resolve)) }
+        controller.updateButtonValue(button, 1)
+        try { await frames() } finally { controller.updateButtonValue(button, 0) }
+        await frames()
+      })
+      await until(page, 'the theatre tablet stowed again', () => document.querySelector('#world').dataset.xrTool === 'none')
+    }
+  }
   await turn(page); await shows(page, { on: false, up: false })
   console.log('PASS emulated Quest answers a trigger on the theatre screen, with ' + showing + ' on it')
 }

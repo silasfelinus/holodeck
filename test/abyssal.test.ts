@@ -2,7 +2,7 @@
 // one swims in it, what lives there, the gate where the drains end, and what it may cost.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { BUDGET, DETAILS, DetailKeeper } from '../packages/abyssal/detail.ts'
+import { abyssalStartingDetail, BUDGET, DETAILS, DetailKeeper, isModernQuest } from '../packages/abyssal/detail.ts'
 import * as effects from '../packages/abyssal/effects.ts'
 import { GIANTS, MANTAS, SCHOOLS, SMALL, TURTLES, clearance, drift } from '../packages/abyssal/life.ts'
 import { readModel } from '../packages/abyssal/model.ts'
@@ -175,4 +175,11 @@ test('a modelled piece is read as it was made, seen from the same side, and noth
   assert.deepEqual([...model.parts.keys()], ['lid']); assert.deepEqual(model.parts.get('lid')!.at, [-0.5, 1, 2]); assert.deepEqual(model.points.get('grip')!.map(v => v + 0), [1, 0, 0])
   assert.deepEqual([...model.parts.get('lid')!.positions].map(v => v + 0), [0, 0, 0, -1, 0, 0, 0, 1, 0]); assert.equal(model.type, 'image/webp'); assert.equal(model.picture.length, 4)
   assert.equal(readModel(new ArrayBuffer(40)), null); assert.equal(readModel(smallModel(j => { j.images[0]!.mimeType = 'text/html' })), null); assert.equal(readModel(smallModel(j => { j.nodes.length = 0 })), null)
+})
+
+test('Quest 3 and 3S start at full adaptive detail; legacy and unknown headsets save headroom', () => {
+  for (const [ua, level] of [['OculusBrowser Quest 3', 0], ['OculusBrowser Quest 3S', 0], ['OculusBrowser Quest 2', 1], ['OculusBrowser', 1]] as const) {
+    assert.equal(abyssalStartingDetail(true, isModernQuest(ua), true), level)
+  }
+  assert.equal(abyssalStartingDetail(false, true, true), 1)
 })

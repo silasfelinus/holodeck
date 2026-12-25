@@ -1,3 +1,4 @@
+import { isModernQuest } from '../../../packages/abyssal/detail.ts'
 import { boxWorld } from '../../../packages/toys/world.ts'
 import { ToyBox } from './toyBox'
 import type { ToyHand } from './toyBox'
@@ -1457,7 +1458,8 @@ export async function start(onFirstFrame: () => void) {
     return { me, others: others.sort((a, b) => a.far - b.far), things: immersive ? toys.carried.map(thing => ({ ...thing, beside: body.eyes })) : [] }
   }
   // Theatre screens in the music worlds (resonance-worlds t-020): they show what the film player shows, or the cover of the music.
-  const chooseVideo = () => { if (immersive || tabletOut()) toolkit.showLibrary(); else if (mediaBrowserAvailable) void mediaBrowser.open(); else { toolkit.showLibrary(); takeTablet() } }
+  const modernQuest = isModernQuest(navigator.userAgent)
+  const chooseVideo = () => { if (immersive || tabletOut()) toolkit.showLibrary(true); else if (mediaBrowserAvailable) void mediaBrowser.open(); else { toolkit.showLibrary(); takeTablet() } }
   const theatre = new Theatre(scene, canvas, { toggle: () => mediaBrowser.quickAction('toggle'), library: chooseVideo, change: patch => effects.change(patch) })
   const theatreAt = (): Vec3 => zone === 'abyssal' ? ABYSS_SPACE.origin : [0, 0, 0]
   const screenHere = () => { const eyes = scene.activeCamera; if (eyes) theatre.bring(effects.world, theatreAt(), eyes.globalPosition, eyes.getDirection(Vector3.Forward())) }
@@ -2384,7 +2386,7 @@ export async function start(onFirstFrame: () => void) {
     if (zone === 'cube-world') wiz.prepare()
     for (const mouth of [wizGate, labDoor]) mouth.update(zone === 'cube-world', here, engine.getDeltaTime())
     // Every pixel of the arena is painted by sums, so in a headset the corners of the eye get fewer of them.
-    const spare = immersive && (zone === 'wizbattle' || zone === 'abyssal') && !!headset?.isFixedFoveationSupported
+    const spare = immersive && (zone === 'wizbattle' || (zone === 'abyssal' && !modernQuest)) && !!headset?.isFixedFoveationSupported
     if (spare !== (wizEdges !== undefined) && headset) { if (spare) { wizEdges = headset.fixedFoveation ?? 0; headset.fixedFoveation = 1 } else { if (immersive) headset.fixedFoveation = wizEdges!; wizEdges = undefined } }
     if (zone === 'wizbattle' && !immersive) wiz.desktop(Math.min(engine.getDeltaTime(), 100) / 1000)
     wiz.update(zone === 'wizbattle', scene.activeCamera, engine.getDeltaTime(), immersive, eyeHeight())
@@ -2436,7 +2438,7 @@ export async function start(onFirstFrame: () => void) {
       const claimed = abyss.aim(ray) || (ray !== null && theatre.hits(ray))
       abyss.pointerMagic(!claimed && document.activeElement === canvas && cityKeys.has('KeyZ') ? ray : null, cityKeys.has('ShiftLeft') || cityKeys.has('ShiftRight'))
     }
-    abyss.update(zone === 'abyssal', here, scene.activeCamera?.getForwardRay(1).direction, engine.getDeltaTime(), immersive, !opened)
+    abyss.update(zone === 'abyssal', here, scene.activeCamera?.getForwardRay(1).direction, engine.getDeltaTime(), immersive, !opened, modernQuest, immersive ? headset?.currentFrameRate : undefined)
     // The sisters stand in this light, and under the coral moon there is less of it.
     if (zone === 'abyssal') { const night = abyss.wonders?.sea.now.night ?? 0; ambient.diffuse.set(1 - 0.62 * night, 1 - 0.52 * night, 1 - 0.25 * night) }
     if (couchBelow !== null) city.backdrop({ ...COUCH_ROUND, below: couchBelow }, engine.getDeltaTime())
