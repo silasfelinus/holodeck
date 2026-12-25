@@ -9,6 +9,7 @@ import { HAND_TIMINGS } from './motionTiming.ts'
 import type { HandTiming } from './motionTiming.ts'
 import { ABYSS_SCREENS } from '../abyssal/screens.ts'
 import { CLUB_SCREENS } from '../neon/plan.ts'
+import { FAERIE_SCREENS } from '../faerie/screens.ts'
 import { DEFAULT_SCREENS, SCREEN_AFTERS, SCREEN_SHAPES, isScreenSpot } from './screenSettings.ts'
 import type { ScreenSettings, WorldScreens } from './screenSettings.ts'
 
@@ -141,9 +142,10 @@ export const ABYSSAL: EffectWorld = {
   id: 'abyssal', label: 'The Abyssal Symphony', zones: ['abyssal'], own: { music: true, intensity: 0.75 },
   controls: ['bass', 'particles', 'creatures', 'movement', 'palette', 'djs', 'screen'], screens: ABYSS_SCREENS,
 }
+/** The Faerie Frequency (packages/faerie): hands leave trails there, and have the wood to play with. */
 export const FAERIE: EffectWorld = {
   id: 'faerie', label: 'The Faerie Frequency', zones: ['faerie'], own: { music: true, intensity: .68 },
-  controls: ['bass', 'palette'],
+  controls: ['bass', 'motion', 'particles', 'creatures', 'movement', 'dance', 'palette', 'djs', 'screen'], screens: FAERIE_SCREENS,
 }
 export const NEON: EffectWorld = {
   id: 'neon', label: 'Neon Neko Underground', zones: ['neon'], own: { music: true, intensity: .67 },
