@@ -1838,7 +1838,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       controls.onChange = () => { if (isEffectsPage(state.page) && inUse()) updateXR() }
       sync()
     },
-    showLibrary() { state.page = 'library'; sync() },
+    showLibrary(reveal = false) { if (reveal && immersed()) state.equip('tablet'); state.page = 'library'; sync() },
     connectDesktop(controls: DesktopTabletControls) { desktop = controls; sync() },
     refreshDesktop() { if ((state.page === 'desktop' || state.page === 'desktop-keys') && inUse()) updateXR() },
     connectSteam(controls: SteamTabletControls) { steam = controls; sync() },
