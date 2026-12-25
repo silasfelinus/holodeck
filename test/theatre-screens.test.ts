@@ -7,17 +7,22 @@ import {
 } from '../packages/resonance/index.ts'
 import type { ScreenShape, Vec3 } from '../packages/resonance/index.ts'
 import { POSTS, ground } from '../packages/abyssal/plan.ts'
+import { POSTS as SCENERY, deckAt } from '../packages/dream-theatre/plan.ts'
 import { EffectProfiles } from '../apps/client/src/effectProfiles.ts'
 import { EffectsTablet } from '../apps/client/src/effectsTablet.ts'
 
 const WIDE = 16 / 9, SEA = ABYSSAL.screens!
+/** What lies under the screens of each world that has them, and what stands about there. */
+const PLACES: Record<string, { ground: (x: number, z: number) => number; posts: readonly { at: readonly [number, number]; radius: number; from: number; to: number }[] }> = {
+  abyssal: { ground, posts: POSTS as never }, theatre: { ground: deckAt, posts: SCENERY },
+}
 
 test('in every world with screens, each hangs clear of the ground with nothing before it, whatever its shape and size', () => {
   const worlds = EFFECT_WORLDS.filter(w => w.screens)
-  assert.deepEqual(worlds.map(w => w.id), ['abyssal'], 'a new world comes with its own way of being looked at here')
+  assert.deepEqual(worlds.map(w => w.id), Object.keys(PLACES), 'a new world comes with its own way of being looked at here')
   for (const world of worlds) assert.ok(world.controls.includes('screen'), world.id)
-  for (const spot of SEA.spots) for (const shape of spot.shapes) for (const screenSize of [0, 0.6, 1]) for (const aspect of [WIDE, 4 / 3, 2.39]) {
-    const poses = hangScreens(spot, { screenShape: shape, screenSize }, aspect, ground), name = [spot.id, shape, screenSize].join(' ')
+  for (const { id, screens } of worlds) for (const { ground, posts } of [PLACES[id]!]) for (const spot of screens!.spots) for (const shape of spot.shapes) for (const screenSize of [0, 0.6, 1]) for (const aspect of [WIDE, 4 / 3, 2.39]) {
+    const poses = hangScreens(spot, { screenShape: shape, screenSize }, aspect, ground), name = [id, spot.id, shape, screenSize].join(' ')
     assert.equal(poses.length, { one: 1, three: 3, round: 6 }[shape], name)
     for (const pose of poses) {
       const { across, up } = axes(pose), eyes: Vec3 = shape === 'round' ? [0, spot.eyes[1], 0] : spot.eyes
@@ -27,7 +32,7 @@ test('in every world with screens, each hangs clear of the ground with nothing b
         for (let t = 0.02; t < 1; t += 0.02) {
           const [x, y, z] = spot.eyes.map((e, i) => e + (at[i]! - e) * t) as Vec3
           assert.ok(y > ground(x, z), name + ' ' + pose.id + ' is behind a rise')
-          for (const post of POSTS) assert.ok(Math.hypot(x - post.at[0], z - post.at[1]) >= post.radius || y < post.from || y > post.to, name + ' ' + pose.id + ' is behind a pillar')
+          for (const post of posts) assert.ok(Math.hypot(x - post.at[0], z - post.at[1]) >= post.radius || y < post.from || y > post.to, name + ' ' + pose.id + ' is behind a pillar')
         }
       }
       // Looked at squarely, and pressed where it is.

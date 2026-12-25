@@ -15,7 +15,7 @@ const WARD: ListedPlace = { id: 'alien-midwife', name: 'Alien Midwife', line: 'Y
 const NEON: ListedPlace = { id: 'neon', name: 'Neon Neko Underground', line: 'Follow the pink light in Chimera Heights', color: '#ed7abc' }
 const FAERIE: ListedPlace = { id: 'faerie', name: 'The Faerie Frequency', line: 'Where music wakes Overflow Wood', color: '#97db93' }
 /** Rooms that have an address in the city too: from this list somebody lands inside. */
-export const ROOMS = ['media-room', 'infinite-gallery', 'cube-world', 'band-stage', 'space-couch', 'slime-city', 'zuzu-wasteland', 'superfamous', 'abyssal'] as const
+export const ROOMS = ['media-room', 'infinite-gallery', 'cube-world', 'band-stage', 'space-couch', 'slime-city', 'zuzu-wasteland', 'superfamous', 'abyssal', 'dream-theatre'] as const
 
 const from = (id: string): ListedPlace => {
   const place = PLACES.find(p => p.id === id)!, { name, line, color, art } = place
@@ -39,4 +39,4 @@ export function matches(place: ListedPlace, group: string, words: string): boole
   return words.toLowerCase().split(/\s+/).every(word => text.includes(word))
 }
 /** The entry to mark as where somebody is. */
-export const HERE: Readonly<Record<string, string>> = { hub: 'hall', superfamous: 'city', 'band-stage': 'band-stage', wasteland: 'zuzu-wasteland', abyssal: 'abyssal', faerie: 'faerie', neon: 'neon', wizbattle: 'cube-world' }
+export const HERE: Readonly<Record<string, string>> = { hub: 'hall', superfamous: 'city', 'band-stage': 'band-stage', wasteland: 'zuzu-wasteland', abyssal: 'abyssal', faerie: 'faerie', neon: 'neon', 'dream-theatre': 'dream-theatre', wizbattle: 'cube-world' }
