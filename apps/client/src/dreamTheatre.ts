@@ -27,6 +27,8 @@ const STANDS = 1.65
 /** How far off a seat or the doors still answer to a click or a ray. */
 const REACH = 14
 const DUST = 260
+/** The doors behind somebody who came in stay shut until they have stood still for so many milliseconds, or walked on. */
+const SETTLES = 400
 /** How much of the cranes, the stars and the dust is drawn, as frames get late. */
 const SHARES = [1, 0.7, 0.45, 0.25]
 const ease = (dt: number, seconds: number) => 1 - Math.exp(-dt / seconds)
@@ -76,6 +78,7 @@ export class DreamTheatre {
   /** How far the house is hushed for a film, and how long ago they came in. */
   private hush = 0
   private since = 0
+  private shut: { z: number; at: number } | null = null
   private said = ''
   private saidAt = -Infinity
   private readonly calm = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false
@@ -218,6 +221,12 @@ export class DreamTheatre {
   /** The page, after its keys: whoever sits stays there until they mean to walk, and then stands in front of the seat. True when it has put them somewhere. */
   desktop(position: Vector3): boolean {
     const { sat } = this
+    // Whoever backed in from the street is not carried straight out again by the same stride.
+    if (this.shut) {
+      const step = this.home.z + DOORS.at[2] + 0.35, z = Math.max(position.z, step), now = performance.now()
+      if (Math.abs(position.z - this.shut.z) > 0.004) this.shut = { z: position.z = z, at: now }
+      if (now - this.shut.at > SETTLES || z > this.home.z + ARRIVAL.feet[2] + 0.5) this.shut = null
+    }
     // The floor is level: whoever walks looking up does not climb.
     if (!sat) { position.y = STANDS; return false }
     const moved = Math.hypot(position.x - sat.eyes[0], position.z - sat.eyes[2])
@@ -262,7 +271,7 @@ export class DreamTheatre {
   update(on: boolean, rack: EffectRack, eyes: Vector3 | undefined, deltaMs: number, target: number) {
     if (on !== this.inside) {
       this.inside = on; this.root.setEnabled(on); this.floor.setEnabled(on)
-      this.since = 0; this.hush = 0.3
+      this.since = 0; this.hush = 0.3; this.shut = { z: eyes?.z ?? 0, at: performance.now() }
       if (on) { while (!this.built) this.prepare(); this.player.stand(new Vector3(...this.point(HIFI.at)), Quaternion.RotationAxis(Vector3.UpReadOnly, HIFI.yaw)) }
       else { this.player.away(); this.dream.leave(); this.sat = null; this.aimed = null; delete this.canvas.dataset.dreamSeat }
     }
@@ -299,7 +308,7 @@ export class DreamTheatre {
     if (now - this.saidAt < 250) return
     this.saidAt = now
     const { now: d, went } = this.dream, two = (v: number) => Math.round(v * 100) / 100
-    const said = JSON.stringify({ at: here.map(two), sat: this.sat?.id ?? null, open: two(d.open), effects: this.dream.on, went, player: this.player.points(this.canvas), broken: this.paint.broken() })
+    const said = JSON.stringify({ at: here.map(two), sat: this.sat?.id ?? null, doors: !this.shut, open: two(d.open), effects: this.dream.on, went, player: this.player.points(this.canvas), broken: this.paint.broken() })
     if (said !== this.said) this.canvas.dataset.dream = this.said = said
   }
   dispose() { this.dream.leave(); this.player.dispose(); if (this.paint) this.paint.dispose(); this.root.dispose() }

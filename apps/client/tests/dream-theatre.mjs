@@ -16,7 +16,8 @@ const hold = async (page, key, axis, more) => {
 }
 const front = placeOf('dream-theatre'), street = spotOf(front), sofa = SEATS.find(s => s.id === 'sofa')
 const byItsFront = page => until(page, 'its front on Fuse Street', ([x, z]) => { const at = document.querySelector('#world').dataset.superfamousAt?.split(',').map(Number); return !!at && Math.hypot(at[0] - x, at[2] - z) < 2 }, [street.feet[0], street.feet[2]], 120000)
-const inside = async page => { await isIn(page, 'dream-theatre'); await waits(page, 'inside the doors', { near: [ARRIVAL.feet[0], ARRIVAL.feet[2], 1] }) }
+/** Where they are put down, or, for whoever was still walking backwards as they came in, between there and the doors. */
+const inside = async page => { await isIn(page, 'dream-theatre'); await waits(page, 'inside the doors', { near: [ARRIVAL.feet[0], ARRIVAL.feet[2], ARRIVAL.feet[2] - DOORS.at[2]] }) }
 
 export async function anEveningAtTheTheatre(page, shots) {
   await goTo(page, 'dream-theatre'); await inside(page); await settle(page, 3)
@@ -41,7 +42,8 @@ export async function anEveningAtTheTheatre(page, shots) {
   if (shots) { await page.waitForTimeout(2500); await page.screenshot({ path: shots + '/holodeck-dream-theatre-front.png' }) }
   // They come out with their back to it.
   await world.focus(); await stepInto(page, 's', 'dream-theatre'); await inside(page)
-  await stepInto(page, 's', 'superfamous'); await byItsFront(page)
+  // The doors let them out again once they have stood still.
+  await waits(page, 'the doors', { doors: true }); await stepInto(page, 's', 'superfamous'); await byItsFront(page)
   console.log('PASS the Dream Theatre: in from the Places list, down on the sofa and up again, the hi-fi, and out and in by its doors on Fuse Street')
 }
 
