@@ -18,6 +18,7 @@ import { crossTheTearInXR, walkTheWasteland } from './wasteland.mjs'
 import { swimInXR, swimTheSanctuary } from './abyssal.mjs'
 import { filmOnTheScreen } from './theatre.mjs'
 import { clubInXR, nightAtTheClub } from './neon.mjs'
+import { gatherInXR } from './faerie.mjs'
 import { packTheCouch, rideTheCouchFlat, rideTheCouchInXR } from './space-couch-room.mjs'
 import { verifyTarot } from './tarot-preview.mjs'
 import assert from 'node:assert/strict'
@@ -428,7 +429,7 @@ try {
       } else await filmOnTheScreen(xrPage, shots)
     } else {
       await xrPage.locator('#enter').click(); await xrPage.waitForFunction(() => !!window.__holodeckTestSession)
-      await xrPage.waitForTimeout(3000); await clubInXR(xrPage); await xrPage.locator('[data-go="neon"]').evaluate(b => b.click()); await xrPage.waitForTimeout(15000)
+      await xrPage.waitForTimeout(3000); await clubInXR(xrPage); await gatherInXR(xrPage)
     }
   }
   } catch (error) { console.log(await xrPage.evaluate(() => JSON.stringify({ ...document.querySelector('#world').dataset }).slice(0, 6000))); if (shots) await xrPage.screenshot({ path: shots + '/failed-' + process.env.PART + '.png' }).catch(() => {}); throw error }
