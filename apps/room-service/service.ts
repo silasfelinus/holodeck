@@ -95,6 +95,7 @@ import { parseSteamCoverRequest, parseSteamLaunchRequest, parseSteamQuitRequest 
 
 import { CabinetUnavailable, parseCabinetPart } from './arcade-cabinet.ts'
 import type { arcadeCabinetHost, publicArcadeCabinetHost } from './arcade-cabinet.ts'
+import { parseCabinetVisual } from '../../packages/scene-protocol/arcade-bank.ts'
 
 const LIMIT = 1024 * 1024
 type Options = {
@@ -800,7 +801,7 @@ export function createRoomService(options: Options) {
     }
     const visualPrefix = '/games/arcade-cabinet/visual/'
     if (url.startsWith(visualPrefix) && !closing) {
-      const part = parseCabinetPart(url.slice(visualPrefix.length))
+      const part = parseCabinetVisual(url.slice(visualPrefix.length))
       if (!part || !options.publicCabinet) { respond(res, 404, { error: 'unavailable' }); return }
       if (origin && !origins.has(origin)) { respond(res, 403, { error: 'forbidden' }); return }
       if (origin) res.setHeader('Access-Control-Allow-Origin', origin)
