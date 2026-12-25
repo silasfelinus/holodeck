@@ -1358,8 +1358,8 @@ export class WizBattle {
     this.veil.setEnabled(on)
     if (on) { this.veil.parent = camera; this.veilPaint.setFloat('close', veiled.close); this.veilPaint.setFloat('now', now); this.veilPaint.setVector4('tone', { x: veiled.tone[0], y: veiled.tone[1], z: veiled.tone[2], w: 1 } as never) }
     // Running, falling, being thrown and turning are all motion that the wearer's own ears know nothing of.
-    const fighter = this.fighter, v = fighter && !this.inBox && !this.tabled ? fighter.velocity : [0, 0, 0], thrown = !!fighter?.alive && !this.inBox && !this.tabled && this.leaps === 'edges' && wild(fighter), strength = Math.max({ off: 0, light: 0.55, strong: 0.95 }[this.options.edges], this.host.gentle() ? 0.85 : 0, thrown ? 0.65 : 0)
-    this.vignette.update(camera, this.immersive || thrown ? Math.min(1, Math.hypot(v[0]!, v[2]!) / PACE.run + Math.max(0, Math.abs(v[1]!) - 3) / 8 + (this.tabled ? 0 : this.turning * 0.8)) * strength : 0, seconds)
+    const fighter = this.fighter, v = fighter && !this.inBox && !this.tabled ? fighter.velocity : [0, 0, 0], thrown = !!fighter?.alive && !this.inBox && !this.tabled && this.leaps === 'edges' && wild(fighter), strength = Math.max({ off: 0, light: 0.55, strong: 0.95 }[this.options.edges], this.host.gentle() ? 0.85 : 0)
+    this.vignette.update(camera, thrown ? 1 : this.immersive ? Math.min(1, Math.hypot(v[0]!, v[2]!) / PACE.run + Math.max(0, Math.abs(v[1]!) - 3) / 8 + (this.tabled ? 0 : this.turning * 0.8)) * strength : 0, seconds)
   }
   /** In third person whatever stands between the eyes and the body is left out. */
   private giveWay() {
