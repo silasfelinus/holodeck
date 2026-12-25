@@ -122,19 +122,42 @@ export async function goByTablet(page) {
 }
 /** The same with a headset on. The emulator lies over the page, so the presses are made on the face itself. */
 export async function goByTabletInXR(page) {
+  const world = page.locator('#world')
+  const holder = () => world.getAttribute('data-xr-tablet-holder')
+  const toggleHand = side => page.evaluate(async side => {
+    const device = window.__holodeckTestDevice, session = window.__holodeckTestSession
+    const controller = device.controllers[side], button = side === 'left' ? 'y-button' : 'b-button'
+    const frames = async () => { for (let i = 0; i < 3; i++) await new Promise(resolve => session.requestAnimationFrame(resolve)) }
+    controller.updateButtonValue(button, 1)
+    try { await frames() } finally { controller.updateButtonValue(button, 0) }
+    await frames()
+  }, side)
+  const wasHeld = await holder()
+  if (!wasHeld) await toggleHand('left')
+  assert.ok(await holder(), 'the headset tablet is out')
   await tablet(page, true)
   const tap = ({ x, y, width, height }) => page.locator('#tablet-face').evaluate((face, [x, y]) => {
     const box = face.getBoundingClientRect(), at = { button: 0, isPrimary: true, pointerId: 1, pointerType: 'mouse', clientX: box.left + x / 768 * box.width, clientY: box.top + y / 512 * box.height }
     for (const type of ['pointerdown', 'pointerup']) face.dispatchEvent(new PointerEvent(type, at))
   }, [x + width / 2, y + height / 2])
+  // The theatre opens the full-screen Library. Stowing the tablet keeps that
+  // page, and its Menu must be used before the ordinary tabs can be pressed.
+  if (await pageOf(page) === 'library') {
+    await tap(libraryBar(false, false).find(row => row.action === 'menu').rect)
+    assert.equal(await pageOf(page), 'library-player', 'Menu brings back the ordinary tabs')
+  }
   for (const [id, zone] of [['space-couch', 'space-couch'], ['infinite-gallery', 'infinite-gallery'], ['cube-world', 'cube-world'], ['city', 'superfamous'], ['hall', 'hub']]) {
     await tap(await openTab(page, 'places'))
+    assert.equal(await pageOf(page), 'places', 'the headset Places tab is open before going to ' + id)
     await tap(placeSpot(id)); await stands(page, zone)
-    // A tablet that is not in the hand comes up on the gallery's own controls in there: back from those.
-    if (id === 'infinite-gallery') await tap(GALLERY_EXIT)
+    if (id === 'infinite-gallery' && await pageOf(page) === 'gallery-tablet') await tap(GALLERY_EXIT)
   }
   assert.equal(await page.locator('#enter').textContent(), 'Exit VR', 'going from place to place never ends the session')
   await tablet(page, false)
+  if (!wasHeld) {
+    await toggleHand(await holder())
+    assert.equal(await world.getAttribute('data-xr-tool'), 'none', 'the headset tablet is stowed again')
+  }
   console.log('PASS the tablet\'s Places tab takes an emulated Quest to five places without leaving VR')
 }
 
