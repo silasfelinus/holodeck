@@ -72,6 +72,28 @@ async function playByThumb(page, picture) {
   await page.setViewportSize(size)
   await page.locator('#world').focus(); await page.keyboard.press('ArrowDown'); await says(page, { hold: 'keys' })
 }
+/** What somebody's own body is up to: every key of `want` as given, or as large. */
+const moves = (page, want, timeout) => until(page, 'moving: ' + JSON.stringify(want), want => { const now = JSON.parse(document.querySelector('#world').dataset.wizbattle ?? 'null')?.move; return !!now && Object.entries(want).every(([key, value]) => typeof value === 'number' ? now[key] >= value : now[key] === value) }, want, timeout)
+/** Every way of getting about that is not done on legs, by its key: a tongue on a dummy, a crouch and a leap, a jet, a blink and what it leaves, and a tunnel. */
+async function getAbout(page, picture, wear) {
+  await wear(['grapple-tongue', 'grapple-tongue', 'rocket-butt', 'blink'])
+  await page.keyboard.down('c')
+  try { await moves(page, { licks: true, licked: true }) } finally { await page.keyboard.up('c') }
+  await picture('tongue')
+  await page.keyboard.down('Space')
+  try { await moves(page, { jet: true }); await picture('jetpack') } finally { await page.keyboard.up('Space') }
+  await moves(page, { jet: false })
+  await page.keyboard.press('Shift'); await until(page, 'something left behind', () => JSON.parse(document.querySelector('#world').dataset.wizbattle).echoes > 0)
+  await wear(['frog-legs', 'frog-legs', 'burrow', 'burrow'])
+  await page.keyboard.down('Space')
+  try { await moves(page, { charge: 1 }); await picture('crouch') } finally { await page.keyboard.up('Space') }
+  await moves(page, { leap: 0 })
+  // Back on its feet by itself, however often it bounces first.
+  await until(page, 'a floor', () => JSON.parse(document.querySelector('#world').dataset.wizbattle).move.leap === -1)
+  await page.keyboard.down('Shift')
+  try { await moves(page, { under: true }); await picture('tunnel') } finally { await page.keyboard.up('Shift') }
+  await moves(page, { under: false })
+}
 /** The Laboratory by its button on the console: a build out of a friend's code, a dummy shot with it, the room put straight, and out. */
 async function experiment(page, picture) {
   await click(page, [LAB[0], LAB[1] + CONSOLE_UP - 1.65, CONSOLE_AHEAD], -0.04)
@@ -101,6 +123,10 @@ async function experiment(page, picture) {
   try { await until(page, 'a dummy hit', () => JSON.parse(document.querySelector('#world').dataset.wizbattle).lab.best > 0) } finally { await page.mouse.up() }
   await picture('dummies')
   await page.keyboard.press('t'); await lab(page, { best: 0 }); assert.equal((await told(page)).wizbattle.taken.length, build.length)
+  await getAbout(page, picture, async build => {
+    await page.keyboard.press('Tab'); await lab(page, { open: true }); await to('copy', 'ArrowDown'); await to('type', 'ArrowRight'); await page.keyboard.press('Enter'); await code.waitFor({ state: 'visible' })
+    await field.fill(codeOf(build)); await use.click(); await code.waitFor({ state: 'hidden' }); await page.locator('#world').focus(); await page.keyboard.press('Tab'); await lab(page, { open: false }); await page.keyboard.press('t'); await lab(page, { best: 0 })
+  })
   await page.keyboard.press('g'); await says(page, { mode: 'setup', box: true }); assert.equal((await told(page)).wizbattle.lab, null)
   await page.evaluate(() => { delete document.querySelector('#world').requestPointerLock })
 }
@@ -240,6 +266,11 @@ export async function fightInXR(page, friend, bring) {
   await pull('view-third', THIRD, { sees: 'third' }); eyes = await pose()
   await pull('lab', LAB, { mode: 'fight', box: false, taken: [], table: true }); await lab(page, { open: true }); await frames(6)
   await mix('grow:multiball', { taken: ['multiball'] })
+  // A tongue is B's, once there is one, and B still opens nothing.
+  await mix('tab:move', {}); await lab(page, { page: 'move' }); await mix('grow:grapple-tongue', { taken: ['multiball', 'grapple-tongue'] });
+  await page.evaluate(() => window.__holodeckTestDevice.controllers.right.updateButtonValue('b-button', 1))
+  try { await moves(page, { licks: true, licked: true }) } finally { await page.evaluate(() => window.__holodeckTestDevice.controllers.right.updateButtonValue('b-button', 0)) }
+  assert.equal(await page.locator('#world').getAttribute('data-xr-tool'), 'none', 'B opens nothing where it is a tongue')
   const stood = (await told(page)).wizbattle.at, walk = (x, y) => page.evaluate(([x, y]) => window.__holodeckTestDevice.controllers.left.updateAxes('thumbstick', x, y), [x, y])
   await walk(0, -1)
   try { await until(page, 'a walk on the table', from => { const { at } = JSON.parse(document.querySelector('#world').dataset.wizbattle); return Math.hypot(at[0] - from[0], at[2] - from[2]) > 2 }, stood) } finally { await walk(0, 0) }

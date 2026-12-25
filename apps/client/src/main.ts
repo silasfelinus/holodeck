@@ -1457,7 +1457,7 @@ export async function start(onFirstFrame: () => void) {
     const eyes = scene.activeCamera, here = eyes?.position
     if (!eyes || !here || handsTaken()) return null
     const ahead = eyes.getDirection(AHEAD_ON_PAGE), flies = zone === 'abyssal' || zone === 'infinite-gallery' && galleryRoom.movement !== 'walk'
-    const body = { eyes: [here.x, here.y, here.z] as Vec3, yaw: Math.atan2(ahead.x, ahead.z), floor: flies ? null : Math.round((here.y - hop.high - (immersive ? eyeHeight() : 1.65)) * 10) / 10 }
+    const body = { eyes: [here.x, here.y, here.z] as Vec3, yaw: Math.atan2(ahead.x, ahead.z), floor: zone === 'abyssal' ? abyss.flatFloor(here) : flies ? null : Math.round((here.y - hop.high - (immersive ? eyeHeight() : 1.65)) * 10) / 10 }
     let me: BodySample
     if (immersive) me = { ...body, left: null, right: null, ...headsetHands?.() }
     else {
@@ -1977,7 +1977,6 @@ export async function start(onFirstFrame: () => void) {
     if (toyClick || immersive || cubeArena.active || (zone !== 'wasteland' && zone !== 'abyssal') || (info.event as PointerEvent).button !== 0) return
     if (zone === 'abyssal') {
       const ray = scene.createPickingRay(scene.pointerX, scene.pointerY, null, scene.activeCamera)
-      if (cityKeys.has('KeyZ')) return
       if ((abyss.player.aim(ray) || !djs.press(ray)) && !abyss.press(ray) && !theatre.press(ray)) {
         if ((info.event as PointerEvent).shiftKey) abyss.pointSchool(ray); else tapGround()
       }
@@ -2462,8 +2461,7 @@ export async function start(onFirstFrame: () => void) {
     abyss.listen(resonance.rack, zone === 'abyssal'); djs.listen(resonance.rack, zone === 'abyssal', mature); djs.update(here, engine.getDeltaTime())
     if (!immersive && zone === 'abyssal') {
       const ray = fingers.matches ? null : scene.createPickingRay(scene.pointerX, scene.pointerY, null, scene.activeCamera)
-      const claimed = abyss.aim(ray) || (ray !== null && theatre.hits(ray))
-      abyss.pointerMagic(!claimed && document.activeElement === canvas && cityKeys.has('KeyZ') ? ray : null, cityKeys.has('ShiftLeft') || cityKeys.has('ShiftRight'))
+      abyss.aim(ray)
     }
     abyss.update(zone === 'abyssal', here, scene.activeCamera?.getForwardRay(1).direction, engine.getDeltaTime(), immersive, !opened, modernQuest, immersive ? headset?.currentFrameRate : undefined)
     // The sisters stand in this light, and under the coral moon there is less of it.
@@ -2762,6 +2760,8 @@ export async function start(onFirstFrame: () => void) {
           const pad = padOf(source), button = pad?.mapping === 'xr-standard' ? pad.buttons[5] : undefined
           const ready = immersive && session.visibilityState === 'visible' && !!button
           const { tap, held } = upper[side].step(ready ? button.pressed : null, now, talks)
+          // In WizBattle B is the tongue of whoever has grown one, and nothing else.
+          if (side === 'right' && zone === 'wizbattle' && wiz.licks && !tablet.hand()) continue
           if (tap && !sticksOpen) tablet.press(side)
           else if (tap && !tablet.putAway()) help.hint()
           if (ready && (source!.hand || source!.profiles.some(profile => profile.startsWith('oculus-touch') || profile.startsWith('meta-quest-touch')))) talk = !!talk || held
@@ -2808,11 +2808,11 @@ export async function start(onFirstFrame: () => void) {
         head.getDirectionToRef(AHEAD, heading)
         city.headset(head.position, heading, head.realWorldHeight || 1.65, hands, stick, buttons, WALK_SPEEDS[walking.speed], engine.getDeltaTime() / 1000, comfort.value === 'gentle')
       })
-      // WizBattle: either trigger shoots from its own hand, the walking stick runs, the other one turns, A jumps, a grip dashes, X plants.
+      // WizBattle: either trigger shoots from its own hand, the walking stick runs, the other one turns, A jumps, a grip dashes, X plants, and B is the tongue of whoever has grown one.
       const wizRay = new Ray(Vector3.Zero(), Vector3.Forward(), 20)
       const wizFrame = manager.onXRFrameObservable.add(() => {
         if (!immersive || cubeArena.active || session.visibilityState !== 'visible' || zone !== 'wizbattle' || floorPending !== undefined) return
-        const head = xr.baseExperience.camera, hands: WizHand[] = [], pad = { walk: { x: 0, y: 0 }, turn: { x: 0, y: 0 }, jump: false, deploy: false, swap: false }
+        const head = xr.baseExperience.camera, hands: WizHand[] = [], pad = { walk: { x: 0, y: 0 }, turn: { x: 0, y: 0 }, jump: false, deploy: false, tongue: false, swap: false }
         if (head.position.z < WIZ_SPACE.south) return
         const runs = walking.walk === 'right' ? 'right' : 'left', holds = tablet.hand()
         for (const controller of xr.input.controllers) {
@@ -2826,7 +2826,7 @@ export async function start(onFirstFrame: () => void) {
           // With the tablet out the free hand both runs and turns.
           if (holds) { if (side !== holds) { pad.walk = { x: 0, y: yours.y }; pad.turn = { x: Math.abs(yours.x) > Math.abs(yours.y) ? yours.x : 0, y: 0 } } }
           else if (side === runs) pad.walk = yours; else pad.turn = yours
-          if (side === 'right') pad.jump = yours.face; else pad.deploy = yours.face
+          if (side === 'right') { pad.jump = yours.face; pad.tongue = !holds && buttons.buttons[5]?.pressed === true } else pad.deploy = yours.face
           if (sticks[side] && side !== runs) pad.swap = true
         }
         head.getDirectionToRef(AHEAD, heading)
@@ -2879,10 +2879,7 @@ export async function start(onFirstFrame: () => void) {
         const points = (at: (ray: Ray) => boolean) => xr.input.controllers.some(controller => { if (controller.inputSource.targetRayMode !== 'tracked-pointer' || tablet.holding(controller)) return false; controller.getWorldPointerRayToRef(seaRay); return !tablet.owns(seaRay) && at(seaRay) })
         if (zone === 'dream-theatre') { if (!points(ray => dream.aim(ray))) dream.aim(null); return }
         if (zone !== 'abyssal') return
-        const sources = [...session.inputSources]
-        abyss.touch(playerHands.fingertips().filter(tip => tip.side !== tablet.hand()).map(tip => ({
-          ...tip, closed: padOf(sources.find(source => source.handedness === tip.side))?.buttons[1]?.pressed === true,
-        })))
+        abyss.touch(playerHands.fingertips().filter(tip => tip.side !== tablet.hand()), xr.baseExperience.camera.position)
         const aims = points(ray => abyss.aim(ray))
         if (!aims) abyss.aim(null)
       })

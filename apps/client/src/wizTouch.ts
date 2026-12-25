@@ -9,9 +9,10 @@ import { make } from './wizStage'
 
 /** Pixels a thumb travels for a full push, and radians a pixel of looking is worth. */
 const THROW = 52, TURN = 0.0044
-export type Dress = { jump: boolean; dash: number; plant: { label: string; ready: number } | null; weapon: string | null }
-const NAMES: Readonly<Record<TouchButton, string>> = { fire: 'Shoot', jump: 'Jump', dash: 'Dash', plant: 'Plant', weapon: 'Next weapon' }
-const SIGNS: Readonly<Record<TouchButton, string>> = { fire: '✹', jump: '⤒', dash: '»', plant: '✚', weapon: '⟳' }
+/** `jump` from nought to one is a crouch or what is left in a tank; `dash` says what that button does as well. */
+export type Dress = { jump: number; dash: { label: string; ready: number }; tongue: number | null; plant: { label: string; ready: number } | null; weapon: string | null }
+const NAMES: Readonly<Record<TouchButton, string>> = { fire: 'Shoot', jump: 'Jump', dash: 'Dash', plant: 'Plant', tongue: 'Tongue', weapon: 'Next weapon' }
+const SIGNS: Readonly<Record<TouchButton, string>> = { fire: '✹', jump: '⤒', dash: '»', plant: '✚', tongue: '∿', weapon: '⟳' }
 
 export class WizTouch {
   readonly root = make('div', 'wiz-touch')
@@ -120,7 +121,7 @@ export class WizTouch {
   }
   /** What the thumbs have asked for since the last frame. */
   read() {
-    const { once, held, turned } = this, on = (b: TouchButton) => held.has(b) || once.has(b), read = { move: this.move, look: turned, fire: on('fire'), jump: on('jump'), dash: on('dash'), plant: on('plant'), weapon: once.has('weapon'), busy: !!this.walker || this.lookers.size > 0 }
+    const { once, held, turned } = this, on = (b: TouchButton) => held.has(b) || once.has(b), read = { move: this.move, look: turned, fire: on('fire'), jump: on('jump'), dash: on('dash'), plant: on('plant'), tongue: on('tongue'), weapon: once.has('weapon'), busy: !!this.walker || this.lookers.size > 0 }
     this.turned = [0, 0]; once.clear()
     return read
   }
@@ -130,8 +131,9 @@ export class WizTouch {
     if (wear === this.wear) return
     this.wear = wear
     const { buttons } = this, ready = (b: TouchButton, k: number) => { buttons[b].style.setProperty('--ready', String(k)); buttons[b].classList.toggle('is-ready', k >= 1) }
-    ready('fire', 1); ready('jump', d.jump ? 1 : 0.4); ready('dash', d.dash)
-    buttons.plant.hidden = !d.plant; buttons.weapon.hidden = !d.weapon
+    ready('fire', 1); ready('jump', d.jump); ready('dash', d.dash.ready); buttons.dash.lastElementChild!.textContent = d.dash.label
+    buttons.plant.hidden = !d.plant; buttons.tongue.hidden = d.tongue === null; if (d.tongue !== null) ready('tongue', d.tongue)
+    buttons.weapon.hidden = !d.weapon
     if (d.plant) { buttons.plant.lastElementChild!.textContent = d.plant.label; ready('plant', d.plant.ready) }
     if (d.weapon) { buttons.weapon.lastElementChild!.textContent = d.weapon; ready('weapon', 1) }
   }

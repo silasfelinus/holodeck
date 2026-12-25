@@ -3,7 +3,7 @@
 // round it shows, whatever that page has or grows later. When the battle ends,
 // or somebody pauses it, the page is back as it was. Also the menu that a pause
 // opens, and the settings in it.
-import { ACTIONS, ACTION_NAMES, EDGES, OPTIONS, RANGES, SIGHTS, SLIME_EFFECTS, SPOTS, TURNS, keyName, rebind } from './wizOptions'
+import { ACTIONS, ACTION_NAMES, EDGES, LEAPS, OPTIONS, RANGES, SIGHTS, SLIME_EFFECTS, SPOTS, TURNS, keyName, rebind } from './wizOptions'
 import type { Action, Ranged, WizOptions } from './wizOptions'
 import './wizStage.css'
 
@@ -120,7 +120,7 @@ export class WizStage {
       input.addEventListener('change', () => { if (key === 'tilt' && input.checked) askToTilt(); this.set({ [key]: input.checked }) })
       label.append(input, make('span', '', name)); return label
     }
-    const pick = <K extends 'view' | 'turn' | 'edges' | 'wrist' | 'slime'>(key: K, name: string, list: readonly WizOptions[K][], say: (v: WizOptions[K]) => string) => {
+    const pick = <K extends 'view' | 'turn' | 'edges' | 'wrist' | 'slime' | 'leaps'>(key: K, name: string, list: readonly WizOptions[K][], say: (v: WizOptions[K]) => string) => {
       const label = make('label', ''), select = make('select', '')
       select.name = 'wiz-' + key
       select.setAttribute('aria-label', name)
@@ -145,11 +145,11 @@ export class WizStage {
     }
     listKeys()
     settings.replaceChildren(
-      group('View', pick('view', 'Seen in', SIGHTS, v => v === 'third' ? 'Third person' : 'First person'), range('back', 'Third person: how far behind', times), range('fov', 'Field of view', v => Math.round(v) + '°'), tick('whole', 'Use the whole display'), tick('map', 'Show the map'), pick('slime', 'Slime effects', SLIME_EFFECTS, v => ({ off: 'Off', low: 'Low', full: 'Full' })[v]), tick('calm', 'Less motion: no bobbing, kick or stretching')),
+      group('View', pick('view', 'Seen in', SIGHTS, v => v === 'third' ? 'Third person' : 'First person'), range('back', 'Third person: how far behind', times), range('fov', 'Field of view', v => Math.round(v) + '°'), tick('whole', 'Use the whole display'), tick('map', 'Show the map'), pick('slime', 'Slime effects', SLIME_EFFECTS, v => ({ off: 'Off', low: 'Low', full: 'Full' })[v]), tick('calm', 'Less motion: no bobbing, kick or stretching'), pick('leaps', 'Leaps, flights and tongues', LEAPS, v => ({ smooth: 'Show all of it', edges: 'Close the edges', steps: 'Still picture, in steps' })[v])),
       ...mouse ? [group('Mouse and keys', range('mouse', 'Mouse speed', times), tick('invert', 'Up and down swapped'), keys)] : [],
       ...touch ? [group('Touch', range('touch', 'Thumb speed', times), range('size', 'Button size', times), tick('tilt', 'Aim by turning the device too'), range('gyro', 'Turning speed', times), tick('help', 'A little help with aiming'), press('Move the buttons', () => this.host.arrange(true)))] : [],
       group('Controller', range('pad', 'Stick speed', times), ...touch ? [] : [tick('help', 'A little help with aiming')], ...mouse ? [] : [tick('invert', 'Up and down swapped')],
-        make('p', '', 'RT shoots, A jumps, B or LT dashes, X or RB plants, Y or LB changes weapon, a click of the right stick goes between first and third person, Start pauses.')),
+        make('p', '', 'RT shoots, A jumps, B or LT dashes, X or RB plants, Y changes weapon, LB is the weapon before it or, once grown, the tongue, a click of the right stick goes between first and third person, Start pauses.')),
       group('Headset', pick('turn', 'Turning', TURNS, v => typeof v === 'number' ? v + '° at a time' : v === 'slow' ? 'Smooth, slow' : 'Smooth, fast'), pick('edges', 'Close the edges when moving', EDGES, v => ({ off: 'No', light: 'A little', strong: 'A lot' })[v]), tick('seated', 'I play sitting down'), pick('wrist', 'Wrist display', ['regular', 'large'], v => v === 'large' ? 'Large' : 'Regular')),
       press('Put everything back', () => { this.host.change({ ...OPTIONS, keys: { ...OPTIONS.keys }, spots: { ...SPOTS } }); this.fillSettings() }),
     )

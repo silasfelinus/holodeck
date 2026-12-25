@@ -4,7 +4,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { FACE, lettersOn, MusicDesk, PAGE_BAR, pageOf, SHELF_VIEW, slides } from '../apps/client/src/musicDesk.ts'
 import type { DeskHost, DeskKey } from '../apps/client/src/musicDesk.ts'
-import { facing, KnobTouch, meetsBall } from '../apps/client/src/worldPlayerBody.ts'
+import { facing, KnobTouch, lowered, meetsBall } from '../apps/client/src/worldPlayerBody.ts'
 import { JUKEBOX } from '../apps/client/src/jukeboxLayout.ts'
 import { Touch } from '../apps/client/src/tabletInput.ts'
 import type { MusicView } from '../apps/client/src/musicShelves.ts'
@@ -131,6 +131,11 @@ test('a ray meets a knob in front of it, at the near side', () => {
   assert.equal(meetsBall([0.2, 1, -2], [0, 0, 1], [0, 1, 0], 0.1), undefined, 'beside')
 })
 
+test('a sheet that can come down does so for whoever sits or is small, and no farther than it may', () => {
+  const face = { ...JUKEBOX.face, at: [0, 1.9, -0.2] as const, lowers: 0.42 }
+  assert.equal(lowered(face, 1.65), 0); assert.ok(Math.abs(lowered(face, 1.35) - 0.25) < 1e-9); assert.equal(lowered(face, 0.9), 0.42)
+  assert.equal(lowered({ ...face, lowers: undefined }, 0.9), 0, 'the others stay where they are')
+})
 test('a face looks out of its front, up when it leans back', () => {
   assert.deepEqual(facing({}).map(n => n + 0), [0, 0, -1])
   assert.ok(facing({ lean: 0.5 })[1] > 0.4 && facing({ lean: 0.5 })[2] < -0.8)
