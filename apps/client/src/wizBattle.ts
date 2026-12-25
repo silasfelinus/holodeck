@@ -1466,8 +1466,9 @@ export class WizBattle {
     for (const e of match.state.echoes) {
       const owner = match.fighter(e.owner)
       if (!owner) continue
-      const { figure } = this.plantedAs('echo', e.id, e.at, 1), left = Math.max(0, e.goesAt - match.state.tick) * DT, on = left > 0.15 || Math.sin(now * 90) > 0
-      this.carts.add('echo' + e.id)
+      // One for each owner, so that a body is not grown again for every step they take.
+      const kind = `echo${e.owner}-` as const, { figure } = this.plantedAs(kind, e.id, e.at, 1), left = Math.max(0, e.goesAt - match.state.tick) * DT, on = left > 0.15 || Math.sin(now * 90) > 0
+      this.carts.add(kind + e.id)
       if (this.lurks(e.owner, e.at, 1)) { figure.show(false); continue }
       figure.show(on && !(this.behind && e.owner === this.me && Math.hypot(e.at[0] - this.eyeIn[0], e.at[2] - this.eyeIn[2]) < 1)); figure.grow(owner.taken.join() + owner.weapon + owner.coat, () => growBody(owner.taken, owner.coat, owner.weapon))
       figure.root.position.set(...e.at); figure.root.rotation.set(0, e.yaw, 0); figure.root.scaling.setAll(e.size * (1 + 0.18 * (1 - Math.min(1, left / 0.45))))
@@ -1507,7 +1508,7 @@ export class WizBattle {
     if (Math.abs(f.cartTurn) > 1 && now > cart.figure.step) { cart.figure.step = now + 5 + Math.random() * 4; this.audio.moo(f.id === this.me ? null : spot) }
   }
   /** The figure for something planted. One that is gone is grown again for the next. */
-  private plantedAs(kind: Planted | 'slab' | 'cart' | 'drum' | 'wheels' | 'heap' | 'echo', id: number, at: Vec3, up: number) {
+  private plantedAs(kind: Planted | 'slab' | 'cart' | 'drum' | 'wheels' | 'heap' | `echo${number}-`, id: number, at: Vec3, up: number) {
     const key = kind + id
     let known = this.planted.get(key)
     if (known) return known
