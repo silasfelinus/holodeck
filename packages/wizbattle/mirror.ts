@@ -27,7 +27,7 @@ const mix3 = (a: Vec3, b: Vec3, k: number): Vec3 => [mix(a[0], b[0], k), mix(a[1
 const turn = (a: number, b: number, k: number) => a + Math.atan2(Math.sin(b - a), Math.cos(b - a)) * k
 const apart = (a: Vec3, b: Vec3) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2])
 /** These are shown when somebody's own buttons do them, not when word of it comes back. */
-const OWN = new Set(['jump', 'dash', 'spring', 'drain'])
+const OWN = new Set(['jump', 'dash', 'spring', 'drain', 'bound', 'ignite', 'dive', 'surface', 'tongue', 'blink'])
 
 export class Mirror {
   readonly match: Match
@@ -60,7 +60,7 @@ export class Mirror {
   constructor({ me, arena, target, patience }: Started) {
     this.me = me
     const state: MatchState = { version: WIZ_VERSION, seed: 0, arena, target, phase: 'count', tick: 0, startsAt: 1e9, winner: null, round: 1, restUntil: 0, patience, trail: null, dice: { state: 1 }, nextId: 1,
-      fighters: [], shots: [], mines: [], turrets: [], puddles: [], holes: [], cubes: [], traps: [], slabs: [], late: [], jars: [], brains: {} }
+      fighters: [], shots: [], mines: [], turrets: [], puddles: [], holes: [], cubes: [], traps: [], slabs: [], echoes: [], late: [], jars: [], brains: {} }
     this.match = new Match(state)
     state.jars = this.match.arena.jars.map(() => 0)
   }
@@ -166,7 +166,7 @@ export class Mirror {
     // One that left between the two: back along its way to where it was by now.
     if (b) for (const [id, row] of b.sight.shots) { const s = row as unknown as Shot; if (!a.sight.shots.has(id) && s.born <= at && !s.bounced) shots.push(ahead(s, (at - b.t) / HZ)) }
     state.shots = shots
-    for (const list of ['mines', 'turrets', 'puddles', 'holes', 'cubes', 'traps', 'slabs'] as const) (state[list] as unknown[]) = [...a.sight[list].values()]
+    for (const list of ['mines', 'turrets', 'puddles', 'holes', 'cubes', 'traps', 'slabs', 'echoes'] as const) (state[list] as unknown[]) = [...a.sight[list].values()]
   }
   /** The visitor's own steps. */
   private act(seconds: number, ask: () => Input, events: WizEvent[]) {
@@ -190,7 +190,7 @@ export class Mirror {
   }
   /** What is on show of the visitor is their own word for it, not the room service's older one. */
   private wear(f: Fighter, self: Fighter, at: Vec3) {
-    for (const key of ['size', 'velocity', 'yaw', 'pitch', 'aim', 'grounded', 'jumps', 'weapon', 'shotAt', 'shots', 'heldFor', 'cartYaw', 'cartTurn'] as const) (f as Record<string, unknown>)[key] = self[key]
+    for (const key of ['size', 'velocity', 'yaw', 'pitch', 'aim', 'grounded', 'jumps', 'weapon', 'shotAt', 'shots', 'heldFor', 'cartYaw', 'cartTurn', 'charge', 'leap', 'fuel', 'jet', 'under', 'diveAt', 'tongue', 'tongueAt', 'hauled'] as const) (f as Record<string, unknown>)[key] = self[key]
     f.at = [at[0] + this.slip[0], at[1] + this.slip[1], at[2] + this.slip[2]]
   }
   /** Puts the visitor's own body and shots on the picture. */
