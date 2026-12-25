@@ -51,7 +51,7 @@ world, not a separate display.
 
 `flatCamera.ts` and, in `main.ts`, `goPlace` and `tapGround`:
 
-- Drag with one finger or the mouse to look; two fingers up or down, W A S D or the arrows under More, Moving about walk.
+- Drag with one finger or the mouse to look. On desktop the cursor stays put during the drag and is available again on release or Escape. Two fingers up or down, W A S D or the arrows under More, Moving about walk.
 - A tap on the ground goes to that spot, up to 40 m, never through a wall. Doors, signs and buttons keep their own
   answer to a tap. **Tap to go: off** leaves every tap to those.
 - **Places** lists every room and every place in the city, by street (`placesList.ts`, from the city's own list, so a

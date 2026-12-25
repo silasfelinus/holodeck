@@ -4,6 +4,7 @@ import type { ToyHand } from './toyBox'
 import { MeshWorld } from './toyWorlds'
 import { WalkingCamera } from './walkingCamera'
 import { blink, floorUnder, lookByTouch } from './flatCamera'
+import { lockDesktopLook } from './desktopLook'
 import { HERE, placeGroups } from './placesList'
 import { createPlacesPanel } from './placesPanel'
 import { createSidePanels } from './sidePanels'
@@ -2191,8 +2192,13 @@ export async function start(onFirstFrame: () => void) {
   if (!sharedMode && visit) throughDoor(visit)
   if (!sharedMode && new URLSearchParams(location.search).get('visit') === 'alien-midwife') goWard()
   canvas.addEventListener('pointerdown', () => canvas.focus())
+  const updateDesktopLook = lockDesktopLook(canvas, button =>
+    !immersive && !cubeArena.active && !wiz.inPlay && !games.inPlay && scene.activeCamera === camera &&
+    camera.inputs.attachedToElement && (button !== 0 || !toys.armed) && (button !== 2 || zone !== 'superfamous'),
+  )
   let renderedFrames = 0, opened = false
   engine.runRenderLoop(() => {
+    updateDesktopLook()
     const frameStarted = performance.now()
     galleryRoom.meter.begin()
     steam.tick()
@@ -2371,6 +2377,9 @@ export async function start(onFirstFrame: () => void) {
     } else { voice.updateListener(null); sharedMedia.updateSpatial(null, null); sharedMedia.updateMix(false) }
     canvas.dataset.cameraX = camera.position.x.toFixed(3)
     canvas.dataset.cameraZ = camera.position.z.toFixed(3)
+    canvas.dataset.cameraY = camera.position.y.toFixed(3)
+    canvas.dataset.cameraYaw = camera.rotation.y.toFixed(4)
+    canvas.dataset.cameraPitch = camera.rotation.x.toFixed(4)
     // The card over the page goes once there is something behind it: the hall at once, the city when it stands (or it has had long enough).
     if (!opened && ((zone !== 'superfamous' || city.isBuilt) && (zone !== 'wasteland' || wasteland.isBuilt) && (zone !== 'abyssal' || abyss.isBuilt) || performance.now() > 25000)) { opened = true; onFirstFrame() }
     if (renderedFrames < 10) {
