@@ -17,6 +17,7 @@ import { BODY, DT, HOLE, HZ, Match, PACE, TRAP, budAt, everyPlant, partOf, slabW
 import type { Fighter, Input, Planted, Shot, WizEvent } from '../../../packages/wizbattle/match.ts'
 import { CART, FAMILIES, PLANTABLE, comboOf, mutationOf } from '../../../packages/wizbattle/mutations.ts'
 import type { WeaponId } from '../../../packages/wizbattle/mutations.ts'
+import { BURROW, crouched, fuelOf, tongueEvery, wild } from '../../../packages/wizbattle/moves.ts'
 import { Mirror } from '../../../packages/wizbattle/mirror.ts'
 import { NAMES } from '../../../packages/wizbattle/names.ts'
 import type { TableSetup } from '../../../packages/wizbattle/wire.ts'
@@ -27,7 +28,7 @@ import type { Mark } from './wizAim'
 import { BOX, boxSpot, castArena, lightAt, rgb } from './wizArena'
 import type { Cast, Lamp, Poster, Rgb } from './wizArena'
 import { WizAudio } from './wizAudio'
-import { DRUM, coatOf, growBody, growCart, growCube, growDrum, growOwnArm, growSlab, growTrap, growTurret, growWheels } from './wizBodies'
+import { DRUM, coatOf, growBody, growCart, growCube, growDrum, growHeap, growOwnArm, growSlab, growTrap, growTurret, growWheels } from './wizBodies'
 import type { Flesh } from './wizBodies'
 import { WizFx } from './wizFx'
 import type { Word } from './wizFx'
@@ -35,13 +36,15 @@ import { CARDS, CONSOLE, HUD, POSTER_SHEET, QUIT, SHOUT, TAG, TIP, WRIST, button
 import type { Button, ConsolePage, FriendsLine, Setup, Status } from './wizHud'
 import { WizLab, comboFound } from './wizLab'
 import { WizLink } from './wizLink'
+import { EARTH, WizMoves, dashing } from './wizMoves'
 import { MAP, paintMap } from './wizMap'
 import type { Dot } from './wizMap'
-import { EDGES, OPTIONS_KEY, SIGHTS, SPOTS, TURNS, actionOf, keyName, lensOf, parseOptions, slimeStrength } from './wizOptions'
+import { EDGES, LEAPS, OPTIONS_KEY, SIGHTS, SPOTS, TURNS, actionOf, keyName, lensOf, parseOptions, slimeStrength } from './wizOptions'
 import type { Action, WizOptions } from './wizOptions'
 import { WizPadReader, stepTo } from './wizPad'
 import { BALLS, CYAN, EMBER, GOLD, LIME, LOADS, PINK, RED, VIOLET, WHITE, drawPuddle, drawShot } from './wizShots'
 import { bodyMaterial, paperMaterial, solidMaterial, tableMaterial, veilMaterial } from './wizShaders'
+import { Steady, shownAs } from './wizSteady'
 import { WizStage, askToTilt, make } from './wizStage'
 import type { View } from './wizStage'
 import { WizTouch } from './wizTouch'
@@ -52,20 +55,22 @@ import { REACH, TABLE, Table, aimAt, drawn, pointAt } from './wizTable'
 /** What somebody has in their hands just now: keys and a mouse, a controller, a piece of glass, or a headset's two controllers. */
 export type Hold = 'keys' | 'pad' | 'touch' | 'headset'
 /** What to press for whatever does nothing by itself: said the first time somebody grows one. */
-type Doing = Extract<Action, 'jump' | 'dash' | 'plant' | 'weapon'>
+type Doing = Extract<Action, 'jump' | 'dash' | 'plant' | 'tongue' | 'weapon'>
 const PRESS: Readonly<Record<Exclude<Hold, 'keys'>, Readonly<Record<Doing, string>>>> = {
-  headset: { jump: 'PRESS A', dash: 'SQUEEZE A GRIP', plant: 'PRESS X', weapon: 'CLICK THE TURNING STICK' },
-  pad: { jump: 'PRESS A', dash: 'PRESS B', plant: 'PRESS X', weapon: 'PRESS Y' },
-  touch: { jump: 'TAP JUMP', dash: 'TAP DASH', plant: 'TAP PLANT', weapon: 'TAP THE WEAPON' },
+  headset: { jump: 'PRESS A', dash: 'SQUEEZE A GRIP', plant: 'PRESS X', tongue: 'PRESS B', weapon: 'CLICK THE TURNING STICK' },
+  pad: { jump: 'PRESS A', dash: 'PRESS B', plant: 'PRESS X', tongue: 'PRESS LB', weapon: 'PRESS Y' },
+  touch: { jump: 'TAP JUMP', dash: 'TAP DASH', plant: 'TAP PLANT', tongue: 'TAP TONGUE', weapon: 'TAP THE WEAPON' },
 }
-const HOW: Readonly<Record<string, readonly [doing: Doing, line: string, twice?: true]>> = {
+const HOW: Readonly<Record<string, readonly [doing: Doing, line: string, how?: 'twice' | 'hold']>> = {
   'phase-jelly': ['dash', 'That is your dash, and nothing touches you in it'], afterburner: ['dash', 'That is your dash, and it leaves with a bang'],
-  'frog-legs': ['jump', 'Again in the air is another jump', true], 'belly-flop': ['jump', 'Jump, and come down on somebody'], weapon: ['weapon', 'That swaps your weapons'], pushcart: ['weapon', 'The gold ring is where it points. It gets to where you look in its own time'],
+  'frog-legs': ['jump', 'Let go and you leap: off floors, walls and heads', 'hold'], 'rocket-butt': ['jump', 'In the air, and you fly. Whoever is under you burns', 'hold'],
+  burrow: ['dash', 'You dig in. Let go, and you burst out', 'hold'], blink: ['dash', 'You are elsewhere, and what you left goes off'], 'grapple-tongue': ['tongue', 'Walls pull you up, and people come to you'],
+  'belly-flop': ['jump', 'Jump, and come down on somebody'], weapon: ['weapon', 'That swaps your weapons'], pushcart: ['weapon', 'The gold ring is where it points. It gets to where you look in its own time'],
 }
 
 /** One tracked hand this frame, in world metres. `busy` is a hand that holds or points at something of the Holodeck's own. */
 export type WizHand = { side: 'left' | 'right'; at: Vector3; point: Vector3; trigger: boolean; squeeze: boolean; busy: boolean }
-export type WizPad = { walk: { x: number; y: number }; turn: { x: number; y: number }; jump: boolean; deploy: boolean; swap: boolean }
+export type WizPad = { walk: { x: number; y: number }; turn: { x: number; y: number }; jump: boolean; deploy: boolean; tongue: boolean; swap: boolean }
 export type WizHost = {
   /** Back out to Cube World. */
   leave(): void
@@ -200,6 +205,13 @@ export class WizBattle {
   private readonly sight = new Sight()
   private behind: Behind | null = null
   private kick = 0
+  /** What gets about without legs, and whoever would rather not see it from so close (wizSteady.ts): how such moves are shown, and where the picture stands that may be somewhere else than the body. */
+  private readonly moves = new WizMoves(() => this.fx, this.audio)
+  private readonly steady = new Steady()
+  private stands: Vec3 = [0, 0, 0]
+  private walked: [number, number] = [0, 0]
+  private low = 0
+  private get leaps() { return shownAs(this.options.leaps, this.softMotion, this.immersive) }
   private readonly reducedMotion = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)')
   // What people see and press.
   private readonly cards: Board; private readonly quit: Board; private readonly console: Board; private readonly score: Board; private readonly self: Board; private readonly shout: Board
@@ -257,11 +269,11 @@ export class WizBattle {
   private hits = 0
   private marked = { until: 0, fell: false }
   private readonly keys = new Set<string>()
-  private mouse = { fire: false, plant: false, x: 0, y: 0 }
+  private mouse = { fire: false, plant: false, tongue: false, x: 0, y: 0 }
   private wheel = 0
   private wants: { pick: number | null; press: string | null } = { pick: null, press: null }
   private input: Input = still()
-  private once = { jump: false, dash: false, deploy: false }
+  private once = { jump: false, dash: false, deploy: false, tongue: false }
   private nudged: [number, number] = [0, 0]
   private stepped: [number, number] = [0, 0]
   /** How high the wearer's eyes were when they came into the round, sitting or standing. */
@@ -323,7 +335,7 @@ export class WizBattle {
     this.match = new Match({ seed: (Math.random() * 2 ** 31) | 0, arena: 'undergloop', target: 0, countdown: 0, fighters: [0, 1, 2, 3, 4].map(i => ({ name: NAMES[i * 2]!, kind: 'bot' as const, skill: 'normal' as const, coat: i + 1 })) })
     this.fresh()
   }
-  private fresh() { this.before.clear(); this.owed = 0; this.pace = 1; this.feed = []; this.hudKey = ''; this.fx?.clear(); for (const f of this.figures.values()) f.show(false); for (const t of this.tags.values()) t.mesh.setEnabled(false) }
+  private fresh() { this.before.clear(); this.owed = 0; this.pace = 1; this.feed = []; this.hudKey = ''; this.fx?.clear(); this.moves.clear(); this.steady.rest(); for (const f of this.figures.values()) f.show(false); for (const t of this.tags.values()) t.mesh.setEnabled(false) }
 
   /** Builds the place a little every frame. Called from the doorstep, so that it is there on arrival. */
   prepare() { this.work ??= this.build() }
@@ -386,6 +398,7 @@ export class WizBattle {
       this.by(event.pointerType === 'touch' ? 'touch' : 'keys')
       this.look(event); this.focus = null
       if (event.button === 2) { this.mouse.plant = true; return }
+      if (event.button === 1) { this.mouse.tongue = !this.inBox; event.preventDefault(); return }
       if (event.button !== 0) return
       if (this.paused || this.opened) { this.resume(); return }
       if (this.inBox || this.testing?.open) this.pulling = true
@@ -393,7 +406,7 @@ export class WizBattle {
       else if (this.hold_ === 'keys') this.mouse.fire = true
       if (!this.locked && !this.inBox && !this.testing?.open) this.grab()
     })
-    on(window, 'pointerup', event => { if (event.button === 2) this.mouse.plant = false; else this.mouse.fire = false; if (this.inside && !this.immersive && event.pointerType === 'touch') { this.stage?.fill(); if (this.options.tilt && this.mode === 'fight' && !this.askedToTilt) { this.askedToTilt = true; askToTilt() } } })
+    on(window, 'pointerup', event => { if (event.button === 2) this.mouse.plant = false; else if (event.button === 1) this.mouse.tongue = false; else this.mouse.fire = false; if (this.inside && !this.immersive && event.pointerType === 'touch') { this.stage?.fill(); if (this.options.tilt && this.mode === 'fight' && !this.askedToTilt) { this.askedToTilt = true; askToTilt() } } })
     on(window, 'pointermove', event => { if (!this.inside || this.immersive || (this.touch && event.target instanceof HTMLElement && this.touch.root.contains(event.target))) return; if (event.movementX || event.movementY) this.focus = null; this.look(event) })
     on(this.canvas, 'contextmenu', event => { if (this.inside) event.preventDefault() })
     on(this.canvas, 'wheel', event => { if (this.inside && !this.immersive) { this.wheel += Math.sign(event.deltaY); event.preventDefault() } })
@@ -413,7 +426,7 @@ export class WizBattle {
     })
     on(document, 'fullscreenchange', () => { if (!document.fullscreenElement) return; this.filledAt = performance.now(); if (this.inPlay && this.hold_ === 'keys' && !this.locked && !this.paused) this.lock() })
     on(document, 'visibilitychange', () => { if (document.hidden && this.inside && !this.immersive && this.mode === 'fight') this.halt(true) })
-    on(window, 'blur' as never, () => { this.keys.clear(); this.mouse.fire = this.mouse.plant = false })
+    on(window, 'blur' as never, () => { this.keys.clear(); this.mouse.fire = this.mouse.plant = this.mouse.tongue = false })
   }
   private askedToTilt = false
   /** The mouse is being let go of here, and not by its owner. */
@@ -424,7 +437,7 @@ export class WizBattle {
   /** The mouse, and the whole display: both can only be had right after a press, and the mouse has to be asked for first. */
   private grab() { if (this.immersive) return; this.present(); this.lock(); this.stage?.fill() }
   /** Whatever was touched last is what somebody plays with. */
-  private by(hold: Hold) { if (hold !== this.hold_) { this.hold_ = hold; this.hudKey = ''; this.cards.key = ''; this.keys.clear(); this.mouse.fire = this.mouse.plant = false; if (hold === 'touch' && this.locked) { this.leaving = true; document.exitPointerLock?.() } } }
+  private by(hold: Hold) { if (hold !== this.hold_) { this.hold_ = hold; this.hudKey = ''; this.cards.key = ''; this.keys.clear(); this.mouse.fire = this.mouse.plant = this.mouse.tongue = false; if (hold === 'touch' && this.locked) { this.leaving = true; document.exitPointerLock?.() } } }
   private get hold() { return this.immersive ? 'headset' as const : this.hold_ }
   /** Something about how this visitor likes it has changed. */
   like(next: WizOptions) { if (next.view !== this.options.view) { this.behind = null; this.follower.rest(); if (!this.inBox && !this.immersive) this.veiled = { close: 1, want: 0, tone: LIME } } this.options = next; this.hudKey = ''; this.keep(OPTIONS_KEY, next); this.touch?.place() }
@@ -439,9 +452,9 @@ export class WizBattle {
     const thumbs = view === 'battle' && this.hold_ === 'touch'
     touch.show(view === 'arranging' || (thumbs && !this.inBox && !this.watching && !this.testing?.open && !!this.fighter?.alive), view === 'arranging'); touch.pause.hidden = touch.view.hidden = !thumbs; touch.sees(this.options.view === 'third')
     if (this.mutate) this.mutate.hidden = !thumbs || !this.testing || this.testing.open
-    if (view === 'arranging') touch.dress({ jump: true, dash: 1, plant: { label: 'Plant', ready: 1 }, weapon: 'Weapon' })
+    if (view === 'arranging') touch.dress({ jump: 1, dash: { label: 'Dash', ready: 1 }, tongue: 1, plant: { label: 'Plant', ready: 1 }, weapon: 'Weapon' })
   }
-  private halt(on: boolean) { if (this.paused === on) return; this.paused = on; this.keys.clear(); this.mouse.fire = this.mouse.plant = false; this.touch?.drop(); if (on && this.locked) document.exitPointerLock?.(); this.present() }
+  private halt(on: boolean) { if (this.paused === on) return; this.paused = on; this.keys.clear(); this.mouse.fire = this.mouse.plant = this.mouse.tongue = false; this.touch?.drop(); if (on && this.locked) document.exitPointerLock?.(); this.present() }
   private look(event: MouseEvent) {
     const { canvas, mouse } = this, bounds = canvas.getBoundingClientRect()
     // Taking the mouse can put it somewhere else, and the first move after that says so: nobody's hand did it.
@@ -471,6 +484,7 @@ export class WizBattle {
     if (action === 'jump') this.once.jump = true
     if (action === 'dash') this.once.dash = true
     if (action === 'plant') this.once.deploy = true
+    if (action === 'tongue') this.once.tongue = true
     if (action === 'weapon') this.wheel++
     if (digit) { const weapon = this.weapons()[Number(digit[1]) - 1]; if (weapon) this.input.weapon = weapon }
     if (action === 'end') this.enough()
@@ -486,7 +500,7 @@ export class WizBattle {
     const thumbs = this.touch?.read(), pad = this.padded()
     const tilted = this.tilted
     this.tilted = [0, 0]
-    if (this.paused || this.opened || this.testing?.open) { input.move = [0, 0]; input.fire = input.jump = input.dash = input.deploy = false; this.once = { jump: false, dash: false, deploy: false }; return }
+    if (this.paused || this.opened || this.testing?.open) { input.move = [0, 0]; input.fire = input.jump = input.dash = input.deploy = input.tongue = false; this.once = { jump: false, dash: false, deploy: false, tongue: false }; return }
     let ahead = on('ahead') - on('back'), side = on('right') - on('left')
     if (!this.inBox) {
       this.turnEyes(((keys.has('ArrowRight') ? 1 : 0) - (keys.has('ArrowLeft') ? 1 : 0)) * seconds * 2.6, ((keys.has('ArrowUp') ? 1 : 0) - (keys.has('ArrowDown') ? 1 : 0)) * seconds * 1.6)
@@ -502,10 +516,15 @@ export class WizBattle {
     const l = Math.max(1, Math.hypot(ahead, side))
     input.move = [(s * ahead + c * side) / l, (c * ahead - s * side) / l]
     if (thumbs?.weapon || pad?.weapon) this.wheel += pad?.weapon || 1
+    // The button for the weapon before is the tongue's, for whoever has one.
+    if (pad?.before && !this.licks) this.wheel--
+    input.tongue = this.once.tongue || this.mouse.tongue || !!on('tongue') || !!thumbs?.tongue || !!pad?.tongue
     input.fire = this.mouse.fire || !!on('fire') || !!thumbs?.fire || !!pad?.fire
     input.jump = this.once.jump || !!on('jump') || !!thumbs?.jump || !!pad?.jump; input.dash = this.once.dash || !!on('dash') || !!thumbs?.dash || !!pad?.dash; input.deploy = this.once.deploy || this.mouse.plant || !!on('plant') || !!thumbs?.plant || !!pad?.plant
-    if (this.inBox) input.fire = false
+    if (this.inBox) input.fire = input.tongue = false
   }
+  /** They have grown a tongue that does something. */
+  get licks() { const f = this.fighter; return !!f?.alive && this.match.build(f).tongue > 0 }
   /** In third person just now: on the page, in the arena, and not only watching. */
   private get outside() { return !this.immersive && !this.inBox && !!this.fighter && !this.watching && viewIn('casual', this.options.view) === 'third' }
   /** Their mutant is seen from outside, on the page or on a table. */
@@ -587,7 +606,7 @@ export class WizBattle {
     const { input } = this
     this.immersive = true; this.paused = this.opened = this.arranging = false; this.focus = null
     this.hands = hands
-    if (this.headWas && !this.tabled) { this.nudged[0] += head.x - this.headWas.x; this.nudged[1] += head.z - this.headWas.z }
+    if (this.headWas && !this.tabled) { this.nudged[0] += head.x - this.headWas.x; this.nudged[1] += head.z - this.headWas.z; this.walked[0] += head.x - this.headWas.x; this.walked[1] += head.z - this.headWas.z }
     this.yaw = Math.atan2(look.x, look.z); this.pitch = Math.asin(Math.max(-1, Math.min(1, look.y)))
     for (const side of ['left', 'right'] as const) if (!hands.some(h => h.side === side && h.squeeze && !h.busy)) this.gripped.delete(side)
     // Whichever hand pulled a trigger last is the one that shoots.
@@ -603,7 +622,7 @@ export class WizBattle {
     // A grip is a dash; over the shoulder it takes another weapon from the back, and down by the floor it sets something there. Each has its button too.
     let dash = false, plant = pad.deploy, swap = pad.swap
     for (const hand of hands) if (hand.squeeze && !hand.busy) { const place = this.tabled ? 'front' : this.reach(hand, head); if (place === 'back') swap = true; else if (place === 'floor') plant = true; else dash = true }
-    input.jump = pad.jump; input.dash = dash; input.deploy = plant
+    input.jump = pad.jump; input.dash = dash; input.deploy = plant; input.tongue = pad.tongue && !this.inBox
     if (swap && !this.swapped) this.wheel++
     this.swapped = swap
     // Turning is in steps, once for each push of the stick, unless its owner would rather have it smooth.
@@ -706,7 +725,7 @@ export class WizBattle {
     if (!table) this.headWas = null
     this.nudged = [0, 0]; this.stepped = [0, 0]
     this.veiled.close = 1; this.veiled.want = 0
-    this.wants = { pick: null, press: null }; this.once = { jump: false, dash: false, deploy: false }
+    this.wants = { pick: null, press: null }; this.once = { jump: false, dash: false, deploy: false, tongue: false }
   }
   /** On the page, whoever is out and has chosen follows the rest of the round from over somebody's shoulder. In a headset that would turn stomachs: they watch through the glass. */
   private watch() {
@@ -825,6 +844,7 @@ export class WizBattle {
     else if (kind === 'sight') this.like({ ...o, view: SIGHTS[i] ?? o.view })
     else if (kind === 'turn') this.like({ ...o, turn: TURNS[i] ?? o.turn })
     else if (kind === 'edges') this.like({ ...o, edges: EDGES[i] ?? o.edges })
+    else if (kind === 'leaps') this.like({ ...o, leaps: LEAPS[i] ?? o.leaps })
     else if (kind === 'calm') this.like({ ...o, calm: i === 1 })
     else if (kind === 'seated') { this.like({ ...o, seated: i === 1 }); this.stature = 0 }
     else if (kind === 'wrist') this.like({ ...o, wrist: i === 1 ? 'large' : 'regular' })
@@ -875,6 +895,8 @@ export class WizBattle {
     // Where everybody is has been worked out for this very moment already.
     for (const f of this.match.state.fighters) this.before.set(f.id, { at: [...f.at], yaw: f.yaw, size: f.size })
   }
+  /** From there to that, unless that is too close to say. */
+  private towards(from: Vec3, to: Vec3, other: Vec3): Vec3 { const x = to[0] - from[0], y = to[1] - from[1], z = to[2] - from[2], far = Math.hypot(x, y, z); return far > 1.2 ? [x / far, y / far, z / far] : other }
   /** The visitor's own input for one step. */
   private ask(): Input {
     const { input, fighter } = this
@@ -893,14 +915,16 @@ export class WizBattle {
     let way = wayOf(yaw, pitch), muzzle: Vec3
     if (hand && !this.tabled) {
       way = [hand.point.x, hand.point.y, hand.point.z]
-      muzzle = [hand.at.x - this.home.x - fighter.at[0] + way[0] * 0.4, hand.at.y - this.home.y - fighter.at[1] + way[1] * 0.4, hand.at.z - this.home.z - fighter.at[2] + way[2] * 0.4]
+      // While the picture stays behind, the hand is as far from the body as it is from there, and points at the same thing.
+      const base = this.steady.holds ? this.stands : fighter.at, held: Vec3 = [hand.at.x - this.home.x, hand.at.y - this.home.y, hand.at.z - this.home.z]
+      muzzle = [held[0] - base[0] + way[0] * 0.4, held[1] - base[1] + way[1] * 0.4, held[2] - base[2] + way[2] * 0.4]
+      if (this.steady.holds) way = this.towards([fighter.at[0] + muzzle[0], fighter.at[1] + muzzle[1], fighter.at[2] + muzzle[2]], this.arena.trace(held, way, 60).at, way)
     } else {
       // The gun is beside the eyes, and shoots at what they look at.
       // In third person it is what the mark over their head lies on, seen from where the picture is.
-      const goal = this.behind ? { at: aimFrom(this.arena, eyes, this.behind, this.targets(eyes)) } : this.tabled && this.aimed ? { at: aimAt(this.aimed) } : this.arena.trace(eyes, way, 60), s = Math.sin(yaw), c = Math.cos(yaw)
+      const goal = this.behind ? { at: aimFrom(this.arena, eyes, this.behind, this.targets(eyes)) } : this.tabled && this.aimed ? { at: aimAt(this.aimed) } : this.arena.trace(this.steady.holds ? this.eyeIn : eyes, way, 60), s = Math.sin(yaw), c = Math.cos(yaw)
       muzzle = [way[0] * 0.55 + c * 0.24, Math.max(0.2, tall - 0.2) + way[1] * 0.55, way[2] * 0.55 - s * 0.24]
-      const from: Vec3 = [fighter.at[0] + muzzle[0], fighter.at[1] + muzzle[1], fighter.at[2] + muzzle[2]], to: Vec3 = [goal.at[0] - from[0], goal.at[1] - from[1], goal.at[2] - from[2]], far = Math.hypot(...to)
-      if (far > 1.2) way = [to[0] / far, to[1] / far, to[2] / far]
+      way = this.towards([fighter.at[0] + muzzle[0], fighter.at[1] + muzzle[1], fighter.at[2] + muzzle[2]], goal.at, way)
     }
     input.aim = way; input.muzzle = muzzle
     // The button with nothing behind it says so, rather than nothing at all.
@@ -909,7 +933,7 @@ export class WizBattle {
     const walk = (i: 0 | 1) => { const n = Math.max(-0.1, Math.min(0.1, this.nudged[i])); this.nudged[i] -= n; return n }
     input.nudge = this.stepped = [walk(0), walk(1)]
     const sent = { ...input }
-    this.once = { jump: false, dash: false, deploy: false }; input.weapon = null
+    this.once = { jump: false, dash: false, deploy: false, tongue: false }; input.weapon = null
     return sent
   }
 
@@ -967,7 +991,7 @@ export class WizBattle {
   private outOfLab() { this.showroom(); this.shouts.length = 0; this.shoutUntil = 0; this.paused = false; this.page = 'setup'; this.intoBox(); this.present() }
   /** The rack goes up or away. On the page it wants a mouse; without it the mouse is for aiming again. */
   private racked(open: boolean) {
-    this.focus = null; this.mouse.fire = this.mouse.plant = false; this.keys.clear(); this.touch?.drop()
+    this.focus = null; this.mouse.fire = this.mouse.plant = this.mouse.tongue = false; this.keys.clear(); this.touch?.drop()
     if (this.immersive) return
     if (open) { this.pitch = 0; if (this.locked) { this.leaving = true; document.exitPointerLock?.() } } else { this.canvas.focus({ preventScroll: true }); this.grab() }
     this.present()
@@ -1064,9 +1088,10 @@ export class WizBattle {
           if (e.by === me && this.immersive) for (const side of ['left', 'right'] as const) this.host.haptic(side, 0.8)
           break
         }
-        const hot = e.of ? e.of === 'fire' : e.cause !== 'shot' && e.cause !== 'mine' && e.cause !== 'cube', tone = e.of ? LOADS[e.of] : e.cause === 'mine' ? LIME : e.cause === 'cube' ? this.toneOf(e.by, 'gel') : e.cause === 'pop' ? PINK : e.cause === 'hole' ? CYAN : EMBER
+        if (e.cause === 'burrow') { fx.ring(floor, EARTH, e.size * 1.5, 0.35, [0, 1, 0]); fx.flash(e.at, GOLD, 5, 0.2); audio.tread(e.at); audio.boom(e.at, e.size * 0.6); break }
+        const hot = e.of ? e.of === 'fire' : !['shot', 'mine', 'cube', 'leap', 'echo'].includes(e.cause), tone = e.of ? LOADS[e.of] : e.cause === 'mine' ? LIME : e.cause === 'echo' ? VIOLET : e.cause === 'cube' || e.cause === 'leap' ? this.toneOf(e.by, 'gel') : e.cause === 'pop' ? PINK : e.cause === 'hole' ? CYAN : EMBER
         fx.boom(e.at, e.size, tone, hot); audio.boom(e.at, e.size)
-        const word: Word | null = e.cause === 'mine' || e.cause === 'cube' ? 'SPLORCH!' : e.cause === 'pop' || e.cause === 'hole' ? 'KA-BLAM!' : e.cause === 'meteor' ? 'FWOOSH!' : null
+        const word: Word | null = e.cause === 'mine' || e.cause === 'cube' ? 'SPLORCH!' : e.cause === 'pop' || e.cause === 'hole' ? 'KA-BLAM!' : e.cause === 'meteor' ? 'FWOOSH!' : e.cause === 'echo' ? 'POP!' : null
         if (e.cause === 'cube') { fx.lumps(e.at, tone, [1, 1, 1], 1.5); fx.spray('goo', e.at, 26, tone, 11, 0.2, 1, [0, 0.4, 0]) }
         if (word) fx.word(word, [e.at[0], e.at[1] + 0.9, e.at[2]], e.cause === 'meteor' ? 0.7 : 0.9)
         if (e.size > 1.4) fx.splat(floor, [0, 1, 0], e.size * 0.7, word ? tone : [0.16, 0.10, 0.16])
@@ -1075,9 +1100,9 @@ export class WizBattle {
       case 'hit': {
         const f = this.match.fighter(e.who)!, tone = rgb(coatOf(f.coat).skin), figure = this.figures.get(e.who)
         if (figure) figure.hurt = 1
-        if (e.cause !== 'fire' && e.cause !== 'flood' && e.cause !== 'acid' && e.cause !== 'gas') { if (e.cause !== 'chain') fx.smack(e.at, tone, e.amount); if (e.amount > 30 && e.cause !== 'trap' && e.cause !== 'cube') fx.word(e.amount > 90 ? 'STRIKE!' : e.amount > 55 ? 'SPLORCH!' : 'GLOOP!', [e.at[0], e.at[1] + 0.6, e.at[2]], Math.min(0.95, 0.45 + e.amount * 0.004)) }
+        if (e.cause !== 'fire' && e.cause !== 'jet' && e.cause !== 'flood' && e.cause !== 'acid' && e.cause !== 'gas') { if (e.cause !== 'chain') fx.smack(e.at, tone, e.amount); if (e.amount > 30 && e.cause !== 'trap' && e.cause !== 'cube') fx.word(e.amount > 90 ? 'STRIKE!' : e.amount > 55 ? 'SPLORCH!' : 'GLOOP!', [e.at[0], e.at[1] + 0.6, e.at[2]], Math.min(0.95, 0.45 + e.amount * 0.004)) }
         if (e.by === me && e.who !== me) { this.hits++; this.marked = { until: this.seconds + 0.12, fell: false }; audio.hit(true, e.amount) }
-        if (e.who === me) { this.veiled.close = Math.max(this.veiled.close, Math.min(0.5, 0.16 + e.amount * 0.008)); this.veiled.tone = e.cause === 'fire' ? EMBER : e.cause === 'flood' || e.cause === 'acid' || e.cause === 'gas' ? LIME : RED; if (e.cause !== 'fire') audio.hit(false, e.amount); if (this.immersive) for (const side of ['left', 'right'] as const) this.host.haptic(side, 0.7) }
+        if (e.who === me) { this.veiled.close = Math.max(this.veiled.close, Math.min(0.5, 0.16 + e.amount * 0.008)); this.veiled.tone = e.cause === 'fire' || e.cause === 'jet' ? EMBER : e.cause === 'flood' || e.cause === 'acid' || e.cause === 'gas' ? LIME : RED; if (e.cause !== 'fire' && e.cause !== 'jet') audio.hit(false, e.amount); if (this.immersive) for (const side of ['left', 'right'] as const) this.host.haptic(side, 0.7) }
         break
       }
       case 'clang': fx.spray('streak', e.at, 4, GOLD, 9, 0.03, 0.22, null, { long: 0.06 }); audio.clang(e.at); break
@@ -1091,7 +1116,7 @@ export class WizBattle {
         for (const at of [e.from, e.to]) { const mid: Vec3 = [at[0], at[1] + tall, at[2]]; fx.ring(mid, VIOLET, 2.4, 0.35, null); fx.ring([at[0], at[1] + 0.06, at[2]], CYAN, 2, 0.4); fx.spray('star', mid, 7, VIOLET, 5, 0.14, 0.45); fx.flash(mid, [1.6, 0.8, 2.4], 5, 0.3) }
         fx.word('YOINK!', [e.from[0], e.from[1] + 1.8 * tall, e.from[2]], 0.75); audio.drain(e.who === me ? e.to : e.from)
         // Shut before it moves and open after: nobody in a headset should see the maze slide.
-        if (e.who === me) { this.headWas = null; this.veiled = { close: this.immersive ? 1 : 0.7, want: 0, tone: VIOLET }; this.say('WHERE AM I', 'Somewhere else. That was the idea.', '#c06cff', 1.1) }
+        if (e.who === me) { if (!this.tabled) this.headWas = null; this.veiled = { close: this.immersive ? 1 : 0.7, want: 0, tone: VIOLET }; this.say('WHERE AM I', 'Somewhere else. That was the idea.', '#c06cff', 1.1) }
         break
       }
       case 'hatch': fx.spray('goo', e.at, 5, GOLD, 4, 0.07, 0.4); fx.ring(e.at, GOLD, 0.8, 0.2, null); audio.burst(e.at); break
@@ -1142,7 +1167,19 @@ export class WizBattle {
       case 'armed': audio.armed(e.at); fx.glow([e.at[0], e.at[1] + 0.3, e.at[2]], RED, 1.6, 0.28); break
       case 'turret': this.laid(e.by, 'turret'); fx.puff([e.at[0], e.at[1] + 0.3, e.at[2]], LIME, 0.5, 0.5); fx.word('POP!', [e.at[0], e.at[1] + 1.5, e.at[2]], 0.5); audio.plant(e.at); break
       case 'wilt': fx.puff([e.at[0], e.at[1] + 0.6, e.at[2]], [0.6, 0.55, 0.45], 0.5, 0.6); fx.spray('goo', [e.at[0], e.at[1] + 0.6, e.at[2]], 10, LIME, 5, 0.09, 0.6); audio.splat(e.at); break
-      case 'jump': if (e.again) fx.ring(e.at, LIME, 0.9, 0.25); audio.jump(e.at); break
+      case 'jump': if (e.power) { fx.ring([e.at[0], e.at[1] + 0.05, e.at[2]], e.power >= 1 ? GOLD : CYAN, 1 + 1.6 * e.power, 0.3); fx.spray('streak', e.at, 6, CYAN, 7, 0.05, 0.3, [0, 1, 0], { long: 0.1, falls: 0 }); audio.leap(e.who === me ? null : e.at, e.power); if (e.who === me) this.jolt(0.3 + 0.5 * e.power) } else { if (e.again) fx.ring(e.at, LIME, 0.9, 0.25); audio.jump(e.at) } break
+      case 'bound': case 'stomp': case 'ignite': case 'dive': case 'surface': case 'unearth': case 'tongue': case 'lick': case 'blink': {
+        const f = this.match.fighter(e.who), mine = e.who === me || ('by' in e && e.by === me)
+        this.moves.happened(e, me, this.seconds, f?.size ?? 1, this.toneOf(e.who, 'gel'))
+        if (mine) this.jolt(e.type === 'tongue' || e.type === 'blink' ? 0.4 : 0.7)
+        // Nobody is anywhere in between.
+        if (e.type === 'blink') { const was = this.before.get(e.who); if (was) was.at = [...e.to]; if (e.who === me) { if (!this.tabled) this.headWas = null; this.shut(VIOLET, 0.45) } }
+        if (e.who !== me) break
+        if (e.type === 'dive' || e.type === 'surface') this.shut(EARTH, 0.6)
+        if (e.type === 'unearth') { this.shut(EARTH, 0.6); this.say('DUG UP', this.name(e.by) + ' hit the heap you were', '#ffd23f', 1.2) }
+        if (e.type === 'lick') this.say('SHLORP', this.name(e.by) + ' has you by the middle', '#ff7aa8', 0.9)
+        break
+      }
       case 'spring': fx.ring([e.at[0], e.at[1] + 0.3, e.at[2]], CYAN, 2, 0.35); fx.word('BOING!', [e.at[0], e.at[1] + 1.2, e.at[2]], 0.6); audio.spring(e.at); break
       case 'dash': fx.puff([e.at[0], e.at[1] + 0.3, e.at[2]], [0.8, 0.95, 0.9], 0.3, 0.35); for (let i = 0; i < 4; i++) fx.spray('streak', [e.at[0], e.at[1] + 0.3 + i * 0.4, e.at[2]], 2, this.toneOf(e.who, 'gel'), 9, 0.05, 0.3, [e.way[0], 0, e.way[1]], { long: 0.12, falls: 0 }); audio.dash(e.at); break
       case 'drain': { const was = this.before.get(e.who); if (was) { was.at[0] += e.to[0] - e.from[0]; was.at[2] += e.to[2] - e.from[2] } for (const at of [e.from, e.to]) { fx.ring([at[0], 1.4, at[2]], LIME, 2.6, 0.4, null); fx.spray('goo', [at[0], 1.2, at[2]], 8, LIME, 6, 0.08, 0.5) } audio.drain(e.who === me ? e.to : e.from); if (e.who === me) { if (!this.tabled) this.headWas = null; this.veiled.close = Math.max(this.veiled.close, 0.35); this.veiled.tone = LIME } break }
@@ -1163,13 +1200,17 @@ export class WizBattle {
       case 'over': if (this.mode === 'fight') { this.endedAt = this.seconds; const won = e.winner === me; this.say(won ? 'YOU WIN!' : e.winner === null ? 'THAT IS THAT' : this.name(e.winner).toUpperCase() + ' WINS', won ? 'And they said you would never amount to a puddle' : 'Death was just your next mutation', won ? '#c8ff3a' : '#ff3fa0', 2.2); audio.over(won) } break
     }
   }
+  /** Both hands feel it, in a headset. */
+  private jolt(strength: number) { if (this.immersive) for (const side of ['left', 'right'] as const) this.host.haptic(side, strength) }
+  /** A blink over something that the eyes would otherwise be dragged through; in a headset a whole one. */
+  private shut(tone: Rgb, much: number) { this.veiled = { close: this.immersive && !this.tabled || this.leaps === 'steps' ? 1 : much, want: 0, tone } }
   /** The first of anything that waits for a button comes with the button. */
   private explain(id: string) {
     const kind = PLANTABLE[id], how = mutationOf(id).weapon && !HOW[id] ? 'weapon' : id, told = this.shown.has(kind ?? how)
     if (told) return
     if (kind) { this.shown.add(kind); this.sayHow(kind); return }
     const words = HOW[how]
-    if (words) { this.shown.add(how); this.say(this.pressing(words[0]) + (words[2] ? ' TWICE' : ''), words[1], '#48ecf2', 2) }
+    if (words) { this.shown.add(how); const press = this.pressing(words[0]); this.say(words[2] === 'hold' ? press.replace(/^\w+/, 'HOLD') : press + (words[2] ? ' TWICE' : ''), words[1], '#48ecf2', words[2] ? 2.6 : 2) }
   }
   /** What to press for something, in the words of what they hold. */
   private pressing(doing: Doing) { const { hold } = this; return hold === 'keys' ? 'PRESS ' + keyName(this.options.keys[doing]) : PRESS[hold][doing] }
@@ -1189,7 +1230,7 @@ export class WizBattle {
     this.audio.fall(e.at, e.by === me && e.who !== me, e.who === me)
     if (this.mode !== 'fight') return
     if (e.who === this.watched) this.watched = e.by ?? -1
-    this.news(e.by === null ? this.name(e.who) + (e.who === me ? ' did that to yourself' : ' did that alone') : `${this.name(e.by)} ${{ shot: 'splattered', blast: 'blew up', mine: 'out-mined', fire: 'cooked', chain: 'short-circuited', pop: 'popped', flop: 'landed on', tread: 'trod on', hole: 'flushed', meteor: 'dropped the ceiling on', flood: 'left the drain to', turret: 'out-gardened', bud: 'set a friend on', cube: 'jellied', trap: 'fed the wall', acid: 'dissolved', gas: 'breathed on', slam: 'introduced a wall to' }[e.cause]} ${e.who === me ? 'you' : this.name(e.who)}`, e.by === me || e.who === me)
+    this.news(e.by === null ? this.name(e.who) + (e.who === me ? ' did that to yourself' : ' did that alone') : `${this.name(e.by)} ${{ shot: 'splattered', blast: 'blew up', mine: 'out-mined', fire: 'cooked', chain: 'short-circuited', pop: 'popped', flop: 'landed on', tread: 'trod on', hole: 'flushed', meteor: 'dropped the ceiling on', flood: 'left the drain to', turret: 'out-gardened', bud: 'set a friend on', cube: 'jellied', trap: 'fed the wall', acid: 'dissolved', gas: 'breathed on', slam: 'introduced a wall to', jet: 'farted on', leap: 'bounced off', burrow: 'came up under', tongue: 'licked', echo: 'left something for' }[e.cause]} ${e.who === me ? 'you' : this.name(e.who)}`, e.by === me || e.who === me)
     if (e.by === me && e.who !== me) { this.marked = { until: this.seconds + 0.35, fell: true }; const { streak } = this.fighter!; if (streak >= 3 && !this.testing) this.say(['TRIPLE SPLAT', 'RAMPANT', 'UNINSURABLE', 'A PUBLIC HAZARD'][Math.min(3, streak - 3)]!, streak + ' this round', '#ffd23f', 1.3) }
     else if (this.fighter?.alive && this.match.lit && this.match.state.fighters.filter(o => o.alive).length === 2) this.say('TWO LEFT', 'The lights are on you both', '#ffd23f', 1.2)
     if (e.who === me) { this.fallen = this.seconds; this.watched = e.by ?? -1; this.veiled = { close: 0.3, want: 1, tone } }
@@ -1208,7 +1249,19 @@ export class WizBattle {
       at = this.mirror ? [...fighter.at] : lerp3(was, fighter.at, k)
       // What they really walked shows at once; the rules catch up a step later.
       if (this.immersive) { at[0] += this.stepped[0] * (1 - k) + this.nudged[0]; at[2] += this.stepped[1] * (1 - k) + this.nudged[1] }
-    }
+      // A mole's view of it, and a crouch that is felt; not for whoever would rather have the picture stay where it is.
+      const still = this.leaps === 'steps', tabled = this.immersive && viewIn('casual', this.options.view) === 'third'
+      this.low += ((fighter.under && !still ? 1.12 : crouched(fighter) * (still || this.softMotion ? 0 : 0.28)) - this.low) * (1 - Math.exp(-seconds * 22))
+      if (!this.outside && !tabled) high -= this.low
+      if (still && !tabled) {
+        // From the first of it until there is a floor under them again.
+        const held = this.steady.step(at, fighter.alive && (wild(fighter) || (this.steady.holds && !fighter.grounded)), seconds, this.immersive ? this.walked : undefined)
+        at = held.at
+        if (held.cut) { this.follower.rest(); this.veiled = { close: 0.95, want: 0, tone: LIME } }
+      } else this.steady.rest()
+      this.stands = [...at]
+    } else this.steady.rest()
+    this.walked = [0, 0]
     const eyes = camera as Camera & { rotationQuaternion?: Quaternion | null; rotation?: Vector3 }
     this.layTable(this.immersive && !this.inBox && !!fighter && viewIn('casual', this.options.view) === 'third')
     if (this.tabled) {
@@ -1240,7 +1293,7 @@ export class WizBattle {
     this.tilt = this.pitch
     if (this.outside) {
       // Somewhere else at once is a blink, never a flight across the maze.
-      if (this.follower.step(at, fighter!.grounded, 1 + high / BODY.eyes, seconds) && this.veiled.close < 0.9) this.veiled = { close: 0.95, want: 0, tone: LIME }
+      if (this.follower.step(at, fighter!.grounded || this.steady.holds, 1 + high / BODY.eyes, seconds) && this.veiled.close < 0.9) this.veiled = { close: 0.95, want: 0, tone: LIME }
       const { eyes: [x, y, z] } = this.behind = eyesBehind(this.follower.at!, this.follower.size, this.yaw, this.pitch, this.options.back)
       this.eyes.set(home.x + x, home.y + y, home.z + z)
     } else if (!this.watching) this.follower.rest()
@@ -1285,10 +1338,12 @@ export class WizBattle {
     const top = match.standings()[0]
     this.audio.play(seconds, match.state.target && top ? top.score / match.state.target : 0.3, this.mode === 'fight' && !paused && this.endedAt < 0)
     for (const f of match.state.fighters) this.drawFighter(f, k, eye, seconds, top)
+    this.drawEchoes(eye)
     this.drawPlanted(eye, seconds)
     const busy = match.state.shots.length > (this.immersive ? 55 : 80)
     for (const s of match.state.shots) if (s.until > match.state.tick) { if (s.kind === 'meteor') this.drawMeteor(s, k); else drawShot(fx, s, k, match.state.tick, now, this.toneOf(s.owner, s.kind), s.owner === this.me, busy) }
     this.drawPlaces(now)
+    this.moves.drawTrails(now, (owner, at) => !this.lurks(owner, at, 0.2))
     this.drawOwn(camera, eye, seconds)
     this.drawBox(eye)
     if (this.testing) this.drawLab(this.testing, camera, eye, seconds)
@@ -1300,13 +1355,14 @@ export class WizBattle {
     if (this.fallen < 0 || this.inBox) veiled.want = 0
     // Goo in the eyes runs down from the edges. The middle stays open: this is a nuisance, and never the dark.
     const self = this.fighter
+    if (self?.alive && self.under && !this.inBox && !this.beside && this.arena.solid(this.stands[0], this.stands[1] + 0.4, this.stands[2])) { veiled.want = 0.8; veiled.tone = EARTH }
     if (self?.alive && !this.inBox && match.state.tick < self.blindUntil) { veiled.want = this.host.gentle() ? 0.42 : 0.62; veiled.tone = GOLD }
     const on = veiled.close > 0.02
     this.veil.setEnabled(on)
     if (on) { this.veil.parent = camera; this.veilPaint.setFloat('close', veiled.close); this.veilPaint.setFloat('now', now); this.veilPaint.setVector4('tone', { x: veiled.tone[0], y: veiled.tone[1], z: veiled.tone[2], w: 1 } as never) }
     // Running, falling, being thrown and turning are all motion that the wearer's own ears know nothing of.
-    const fighter = this.fighter, v = fighter && !this.inBox && !this.tabled ? fighter.velocity : [0, 0, 0], strength = Math.max({ off: 0, light: 0.55, strong: 0.95 }[this.options.edges], this.host.gentle() ? 0.85 : 0)
-    this.vignette.update(camera, this.immersive ? Math.min(1, Math.hypot(v[0]!, v[2]!) / PACE.run + Math.max(0, Math.abs(v[1]!) - 3) / 8 + (this.tabled ? 0 : this.turning * 0.8)) * strength : 0, seconds)
+    const fighter = this.fighter, v = fighter && !this.inBox && !this.tabled ? fighter.velocity : [0, 0, 0], thrown = !!fighter?.alive && !this.inBox && !this.tabled && this.leaps === 'edges' && wild(fighter), strength = Math.max({ off: 0, light: 0.55, strong: 0.95 }[this.options.edges], this.host.gentle() ? 0.85 : 0)
+    this.vignette.update(camera, thrown ? 1 : this.immersive ? Math.min(1, Math.hypot(v[0]!, v[2]!) / PACE.run + Math.max(0, Math.abs(v[1]!) - 3) / 8 + (this.tabled ? 0 : this.turning * 0.8)) * strength : 0, seconds)
   }
   /** In third person whatever stands between the eyes and the body is left out. */
   private giveWay() {
@@ -1332,8 +1388,8 @@ export class WizBattle {
     const me = this.fighter, there = this.tabled && !this.table_.holds(f.at, 0.4 * f.size) ? 0 : mine || !this.beside || !me ? 1 : shown ? this.sight.of(this.arena, [me.at[0], me.at[1] + BODY.eyes * me.size, me.at[2]], f.id, f, this.seconds) : 0
     // Somebody right in front of those eyes, behind their owner's back, would be all there is to see.
     if (!mine && this.behind && Math.hypot(f.at[0] + this.home.x - eye.x, f.at[1] + this.home.y + BODY.height * f.size / 2 - eye.y, f.at[2] + this.home.z - eye.z) < 0.6 + 0.6 * f.size) { figure.show(false); this.tag(f, false, f.size); return }
-    figure.show(shown && there > 0 && !(mine && !this.inBox && !this.beside))
-    if (this.mirror) this.tag(f, shown && there > 0 && !mine && f.kind === 'human', f.size)
+    figure.show(shown && there > 0 && !f.under && !(mine && !this.inBox && !this.beside))
+    if (this.mirror) this.tag(f, shown && there > 0 && !f.under && !mine && f.kind === 'human', f.size)
     if (!shown) return
     const was = this.before.get(f.id), at = was ? lerp3(was.at, f.at, k) : f.at, size = lerp(was?.size ?? f.size, f.size, k), { tick } = match.state
     // Whoever you have it in for cannot hide.
@@ -1343,6 +1399,15 @@ export class WizBattle {
       if (match.lit && this.mode === 'fight') fx.draw('streak', [at[0], 8.7, at[2]], 1.15, GOLD, 0.5, [0, 4.5 - 8.7, 0])
       return
     }
+    this.moves.tongue(match, f, this.mouth(f, at, size, mine && !this.inBox && !this.beside), this.seconds, mine && !this.inBox && !this.beside)
+    if (f.under) {
+      this.moves.tunnel(match, f, at, this.seconds, mine && !this.inBox && !this.beside)
+      if (match.lit && this.mode === 'fight') fx.draw('streak', [at[0], 8.7, at[2]], 1.15, GOLD, 0.5, [0, 0.02 - 8.7, 0])
+      if (!mine || this.inBox || this.beside) this.drawHeap(f, at, size, eye)
+      if (mine && this.tabled) fx.draw('ring', [at[0], drawn(this.arena, at[0], at[2]) + 0.06, at[2]], 0.95 * size, LIME, 0.9, [0, 1, 0], true, 0, 0.35)
+      return
+    }
+    this.moves.body(f, at, size, f.yaw, this.seconds, mine && !this.inBox && !this.beside)
     // Buddies are nothing but balls with an eye. Your own are drawn small, or they would sit in front of whoever you shoot at.
     const near = mine && !this.inBox && !this.beside ? 0.42 : 1
     for (let i = 0; i < build.buds; i++) {
@@ -1360,7 +1425,7 @@ export class WizBattle {
     figure.grow((this.testing ? f.taken.join() : f.taken.length) + f.weapon + f.coat, () => growBody(f.taken, f.coat, f.weapon))
     const speed = Math.hypot(f.velocity[0], f.velocity[2]), ahead = f.velocity[0] * Math.sin(f.yaw) + f.velocity[2] * Math.cos(f.yaw)
     figure.stride += seconds * Math.min(speed, 12) * 1.75 * (ahead < -1 ? -1 : 1) / Math.sqrt(size); figure.yaw = was ? turnTo(was.yaw, f.yaw, k) : f.yaw
-    figure.hurt = Math.max(0, figure.hurt - seconds * 7); figure.squash += ((f.grounded ? 1 : 1 + Math.max(-0.12, Math.min(0.16, f.velocity[1] * 0.02))) - figure.squash) * Math.min(1, seconds * 14)
+    figure.hurt = Math.max(0, figure.hurt - seconds * 7); figure.squash += ((f.grounded ? 1 - 0.34 * crouched(f) : 1 + Math.max(-0.12, Math.min(0.16, f.velocity[1] * 0.02))) - figure.squash) * Math.min(1, seconds * 14)
     if (this.seconds >= figure.glimpse) { figure.glimpse = this.seconds + 0.12; const l = lightAt(this.arena, this.lamps, [at[0], at[1] + 1, at[2]], null); figure.light = [l[0] + 0.28, l[1] + 0.28, l[2] + 0.34] }
     figure.root.position.set(at[0], at[1], at[2]); figure.root.rotation.y = figure.yaw; figure.root.scaling.setAll(size * there)
     // Something this big is heard coming, and seen to land each foot.
@@ -1380,6 +1445,39 @@ export class WizBattle {
     if (f === top && f.score > 0 && this.mode === 'fight') { const y = at[1] + 2.15 * size + 0.06 * Math.sin(this.seconds * 4); fx.draw('star', [at[0], y, at[2]], 0.2, GOLD, 1, null, false, this.seconds * 1.4) }
     if (build.guard && !build.buds) return
     if (build.plates && f.plates > 5) fx.draw('ring', [at[0], at[1] + size, at[2]], 0.95 * size, [0.7, 0.8, 1], 0.25 * f.plates / build.plates, null, false, 0, 0.92)
+  }
+  /** Where somebody's tongue comes out: for one's own, from just under the picture. */
+  private mouth(f: Fighter, at: Vec3, size: number, own: boolean): Vec3 {
+    if (own) { const { eyeIn, gaze: { x, y, z } } = this; return [eyeIn[0] + x * 0.3, eyeIn[1] + y * 0.3 - 0.24, eyeIn[2] + z * 0.3] }
+    return [at[0] + Math.sin(f.yaw) * 0.3 * size, at[1] + 1.42 * size, at[2] + Math.cos(f.yaw) * 0.3 * size]
+  }
+  /** What there is to see of somebody under the floor. */
+  private drawHeap(f: Fighter, at: Vec3, size: number, eye: Vector3) {
+    const { figure, seen } = this.plantedAs('heap', f.id, at, 0.3), now = this.seconds, up = Math.min(1, (now - seen) * 6), left = f.under - this.match.state.tick, speed = Math.hypot(f.velocity[0], f.velocity[2])
+    this.carts.add('heap' + f.id)
+    if (speed > 1) figure.yaw = turnTo(figure.yaw, Math.atan2(f.velocity[0], f.velocity[2]), 0.25)
+    if (now >= figure.glimpse) { figure.glimpse = now + 0.12; const l = lightAt(this.arena, this.lamps, [at[0], at[1] + 0.4, at[2]], null); figure.light = [l[0] + 0.3, l[1] + 0.3, l[2] + 0.35] }
+    // It shakes in the last half second, for whoever wants to be somewhere else by then.
+    const shake = left < 30 ? 0.05 * Math.sin(now * 80) : 0, big = up * (0.75 + 0.35 * size)
+    figure.show(true); figure.grow('heap' + f.coat, () => growHeap(f.coat)); figure.stride = now * 9
+    figure.root.position.set(at[0] + shake, at[1], at[2]); figure.root.rotation.set(0, figure.yaw, 0); figure.root.scaling.set(big, big * (1 + 0.1 * Math.sin(now * 13)), big)
+    figure.paint(now, eye, 0.1, 0, f.id, [left < 30 && Math.sin(now * 40) > 0 ? 0.6 : 0, 0, 0, 0], rgb(coatOf(f.coat).trunks), this.fx)
+  }
+  /** Whoever was there a moment ago: they look like it, and go off. */
+  private drawEchoes(eye: Vector3) {
+    const { match, fx, seconds: now } = this
+    for (const e of match.state.echoes) {
+      const owner = match.fighter(e.owner)
+      if (!owner) continue
+      // One for each owner, so that a body is not grown again for every step they take.
+      const kind = `echo${e.owner}-` as const, { figure } = this.plantedAs(kind, e.id, e.at, 1), left = Math.max(0, e.goesAt - match.state.tick) * DT, on = left > 0.15 || Math.sin(now * 90) > 0
+      this.carts.add(kind + e.id)
+      if (this.lurks(e.owner, e.at, 1)) { figure.show(false); continue }
+      figure.show(on && !(this.behind && e.owner === this.me && Math.hypot(e.at[0] - this.eyeIn[0], e.at[2] - this.eyeIn[2]) < 1)); figure.grow(owner.taken.join() + owner.weapon + owner.coat, () => growBody(owner.taken, owner.coat, owner.weapon))
+      figure.root.position.set(...e.at); figure.root.rotation.set(0, e.yaw, 0); figure.root.scaling.setAll(e.size * (1 + 0.18 * (1 - Math.min(1, left / 0.45))))
+      figure.paint(now, eye, 0.1, 0, e.id, [left < 0.15 ? 1 : 0, 0.6, 0, 1], VIOLET, fx)
+      fx.draw('ring', [e.at[0], e.at[1] + 0.05, e.at[2]], 0.5 + 3.4 * left, e.owner === this.me ? LIME : RED, 0.9, [0, 1, 0], true, 0, 0.3)
+    }
   }
   /** A person's name over their head. A bot has none, and a wall hides it like the rest of them. */
   private tag(f: Fighter, on: boolean, scale: number) {
@@ -1413,7 +1511,7 @@ export class WizBattle {
     if (Math.abs(f.cartTurn) > 1 && now > cart.figure.step) { cart.figure.step = now + 5 + Math.random() * 4; this.audio.moo(f.id === this.me ? null : spot) }
   }
   /** The figure for something planted. One that is gone is grown again for the next. */
-  private plantedAs(kind: Planted | 'slab' | 'cart' | 'drum' | 'wheels', id: number, at: Vec3, up: number) {
+  private plantedAs(kind: Planted | 'slab' | 'cart' | 'drum' | 'wheels' | 'heap' | `echo${number}-`, id: number, at: Vec3, up: number) {
     const key = kind + id
     let known = this.planted.get(key)
     if (known) return known
@@ -1530,7 +1628,7 @@ export class WizBattle {
     const { fighter, fx, arm, home } = this, up = !!fighter?.alive && !this.inBox && this.mode === 'fight' && !(this.testing?.open && !this.immersive), hand = this.immersive ? this.hands.find(h => h.side === this.shooting) : undefined
     this.kick = Math.max(0, this.kick - seconds * 9)
     const kick = this.softMotion || this.immersive ? 0 : this.kick * 0.35
-    const show = this.tabled ? false : this.immersive ? !!hand && (up || this.inBox) : up && !this.behind
+    const show = this.tabled ? false : fighter?.under && !this.inBox ? false : this.immersive ? !!hand && (up || this.inBox) : up && !this.behind
     arm.node.setEnabled(show); arm.figure.show(show)
     if (show) {
       const taken = fighter?.taken ?? [], weapon = fighter?.weapon ?? 'gel', coat = fighter?.coat ?? this.setup.coat
@@ -1566,6 +1664,9 @@ export class WizBattle {
     if (hand) fx.draw('streak', at, 0.012, this.triggers[hand.side] ? LIME : WHITE, 0.55, [from[0] - at[0], from[1] - at[1], from[2] - at[2]])
     const marked = this.seconds < this.marked.until
     fx.draw('mark', at, size * (marked ? 1.7 : 1), marked ? this.marked.fell ? RED : GOLD : LIME, 1)
+    // A crouch, winding up: the ring is round the mark when there is no more of it to come.
+    const wound = up ? crouched(fighter!) : 0
+    if (wound) fx.draw('ring', at, size * (4.2 - 2.6 * wound), wound < 1 ? CYAN : GOLD, 0.5 + 0.5 * wound, null, false, 0, 0.35)
     // The hand that shoots is not where the picture is: a red mark where a corner is in its way.
     if (goal && fighter && fighter.cartYaw === null) {
       const m = this.input.muzzle, hold: Vec3 = [fighter.at[0] + m[0], fighter.at[1] + m[1], fighter.at[2] + m[2]], dx = goal[0] - hold[0], dy = goal[1] - hold[1], dz = goal[2] - hold[2], gap = Math.hypot(dx, dy, dz) || 1, stop = this.arena.trace(hold, [dx / gap, dy / gap, dz / gap], gap)
@@ -1638,10 +1739,12 @@ export class WizBattle {
     if (on) {
       this.feed = this.feed.filter(n => n.until > this.seconds)
       const build = match.build(fighter), { tick } = match.state, ready = (at: number, every: number) => Math.round(Math.max(0, Math.min(1, 1 - (at - tick) / (every * HZ))) * 12) / 12, all = match.standings(), leader = all.find(f => f !== fighter) ?? null, { hold } = this, key = (a: Action) => keyName(options.keys[a])
-      const press = hold === 'headset' ? { dash: 'GRIP', plant: 'X', look: '' } : hold === 'pad' ? { dash: padLabel('xbox', bindings.at('wizbattle', 'pad', 'b') as PadPart), plant: padLabel('xbox', bindings.at('wizbattle', 'pad', 'x') as PadPart), look: 'A' } : hold === 'touch' ? { dash: '', plant: '', look: 'Tap' } : { dash: key('dash'), plant: key('plant'), look: 'Click' }
-      const status: Status = { health: Math.ceil(fighter.health), most: match.full(fighter), plates: Math.ceil(fighter.plates), weapon: fighter.weapon, weapons: build.weapons, dash: ready(fighter.dashAt, PACE.dashEvery * build.dash), plant: this.planter(fighter, ready), press, bare: hold === 'touch', lab: this.meter(), guard: !!(build.guard && build.buds) && tick >= fighter.guardAt,
+      const button = (standard: PadPart) => padLabel('xbox', bindings.at('wizbattle', 'pad', standard) as PadPart)
+      const press = hold === 'headset' ? { dash: 'GRIP', plant: 'X', tongue: 'B', look: '' } : hold === 'pad' ? { dash: button('b'), plant: button('x'), tongue: button('lb'), look: 'A' } : hold === 'touch' ? { dash: '', plant: '', tongue: '', look: 'Tap' } : { dash: key('dash'), plant: key('plant'), tongue: key('tongue'), look: 'Click' }
+      const dash = dashing(fighter, build, tick, { dash: ready(fighter.dashAt, PACE.dashEvery * build.dash), dig: ready(fighter.diveAt, BURROW.every), left: Math.round(Math.max(0, Math.min(1, (fighter.under - tick) / HZ / (BURROW.lasts + BURROW.more * (build.burrow - 1)))) * 12) / 12 })
+      const status: Status = { health: Math.ceil(fighter.health), most: match.full(fighter), plates: Math.ceil(fighter.plates), weapon: fighter.weapon, weapons: build.weapons, dash: dash.ready, dashes: dash.label, tongue: build.tongue ? ready(fighter.tongueAt, tongueEvery(build)) : null, fuel: build.jet ? Math.round(fighter.fuel / fuelOf(build) * 24) / 24 : null, plant: this.planter(fighter, ready), press, bare: hold === 'touch', lab: this.meter(), guard: !!(build.guard && build.buds) && tick >= fighter.guardAt,
         round: match.state.round, left: match.state.fighters.filter(f => f.alive).length, watching: this.watching ? this.name(this.watched) : null, waiting: this.mirror && match.state.phase === 'won' && !fighter.offer.length ? match.state.fighters.filter(f => f.here && f.kind === 'human' && f.offer.length).map(f => f.name).join(', ') || null : null, score: fighter.score, place: all.indexOf(fighter) + 1, of: all.length, leader: leader && { name: leader.name, score: leader.score, coat: leader.coat }, coat: fighter.coat, seconds: Math.floor(match.seconds), feed: this.feed, taken: fighter.taken }
-      this.touch?.dress({ jump: fighter.grounded || fighter.jumps < build.jumps, dash: status.dash, plant: status.plant && { label: { turret: 'Turret', cube: 'Cube', mine: 'Mine', trap: 'Trap' }[status.plant.kind], ready: status.plant.ready }, weapon: build.weapons.length > 1 ? 'Swap' : null })
+      this.touch?.dress({ jump: fighter.charge ? 0.25 + 0.75 * crouched(fighter) : fighter.grounded || fighter.jumps < build.jumps ? 1 : status.fuel ? Math.min(0.99, status.fuel) : 0.4, dash: { label: dash.label[0] + dash.label.slice(1).toLowerCase(), ready: dash.ready }, tongue: status.tongue, plant: status.plant && { label: { turret: 'Turret', cube: 'Cube', mine: 'Mine', trap: 'Trap' }[status.plant.kind], ready: status.plant.ready }, weapon: build.weapons.length > 1 ? 'Swap' : null })
       if (off) {
         // On the wrist, never in front of the face: small until its owner looks at it, and then with everything they have grown.
         const to = this.own.copyFrom(off.at).subtractInPlace(eye), straight = Vector3.Dot(to, this.gaze) / (to.length() || 1), seen = straight > (this.glance ? 0.87 : 0.93), large = options.wrist === 'large' ? 1.35 : 1
@@ -1709,7 +1812,7 @@ export class WizBattle {
     this.arena.springs.forEach(at => dots.push({ at, tone: '#48ecf2', kind: 'spring' }))
     this.arena.jars.forEach((at, i) => { if (state.tick >= state.jars[i]!) dots.push({ at, tone: '#ff7ad0', kind: 'jar' }) })
     for (const list of [state.turrets, state.cubes, state.mines, state.traps]) for (const { owner, at } of list) if (owner === me.id) dots.push({ at, tone, kind: 'plant' })
-    for (const f of state.fighters) if (f !== me && f.alive && f.here && (match.lit || this.testing || f === foe || (this.heard.get(f.id) ?? -1) > this.seconds)) dots.push({ at: f.at, tone: coatOf(f.coat).skin, kind: 'foe' })
+    for (const f of state.fighters) if (f !== me && f.alive && f.here && (match.lit || this.testing || f === foe || (!!me.under && f.grounded && Math.hypot(f.velocity[0], f.velocity[2]) > 1 && Math.hypot(f.at[0] - me.at[0], f.at[2] - me.at[2]) < 9) || (this.heard.get(f.id) ?? -1) > this.seconds)) dots.push({ at: f.at, tone: coatOf(f.coat).skin, kind: 'foe' })
     return dots
   }
   private toward(mesh: TransformNode, eye: Vector3) { mesh.position.subtractToRef(eye, this.face); mesh.rotationQuaternion = null; mesh.rotation.set(-Math.atan2(this.face.y, Math.hypot(this.face.x, this.face.z)), Math.atan2(this.face.x, this.face.z), 0) }
@@ -1719,7 +1822,7 @@ export class WizBattle {
     if (!now && this.seconds - this.toldAt < 0.12) return
     this.toldAt = this.seconds
     const f = this.fighter, { state } = this.match
-    const told = this.inside ? JSON.stringify({ mode: this.mode, box: this.inBox, phase: state.phase, target: state.target, fighters: state.fighters.length, round: state.round, left: state.fighters.filter(o => o.alive).length, watching: this.watching, score: f?.score ?? null, falls: f?.falls ?? null, hits: this.hits, health: f ? Math.ceil(f.health) : null, taken: f?.taken ?? [], offer: f?.offer ?? [], lab: this.testing && { open: this.testing.open, pointed: this.testing.pointed, page: this.testing.view.page, manner: this.testing.rules.manner, tough: this.testing.rules.tough, best: Math.round(this.testing.rules.best), splats: f?.splats ?? 0, lesson: this.testing.rules.lesson?.step?.id ?? null, found: this.testing.view.found.length, place: this.testing.place }, at: f ? f.at.map(v => Math.round(v * 10) / 10) : null, pointed: this.pointed, said: this.said, hold: this.hold, third: this.beside, table: this.tabled, sees: this.options.view, view: this.stage?.view ?? null, focus: this.focus, fov: Math.round(this.options.fov), yaw: Math.round(this.yaw * 100) / 100, plants: f ? this.match.plants(f)?.kind ?? null : null, paused: this.paused, setup: this.setup, page: this.page, line: this.link.state, tables: this.link.tables.length, people: this.link.table?.people.filter(p => p.here).length ?? 0, among: !!this.mirror, seen: this.mirror ? state.fighters.filter(o => o.kind === 'human' && o.id !== this.me && o.here).map(o => [o.name, ...o.at.map(v => Math.round(v * 10) / 10)]) : [] }) : ''
+    const told = this.inside ? JSON.stringify({ mode: this.mode, box: this.inBox, phase: state.phase, target: state.target, fighters: state.fighters.length, round: state.round, left: state.fighters.filter(o => o.alive).length, watching: this.watching, score: f?.score ?? null, falls: f?.falls ?? null, hits: this.hits, health: f ? Math.ceil(f.health) : null, taken: f?.taken ?? [], offer: f?.offer ?? [], lab: this.testing && { open: this.testing.open, pointed: this.testing.pointed, page: this.testing.view.page, manner: this.testing.rules.manner, tough: this.testing.rules.tough, best: Math.round(this.testing.rules.best), splats: f?.splats ?? 0, lesson: this.testing.rules.lesson?.step?.id ?? null, found: this.testing.view.found.length, place: this.testing.place }, at: f ? f.at.map(v => Math.round(v * 10) / 10) : null, pointed: this.pointed, said: this.said, hold: this.hold, third: this.beside, table: this.tabled, move: f && { jet: f.jet, under: f.under > 0, charge: Math.round(crouched(f) * 10) / 10, leap: f.leap, tongue: !!f.tongue, fuel: f.fuel, licks: this.licks, licked: f.tongueAt > state.tick }, echoes: state.echoes.length, leaps: this.leaps, held: this.steady.holds, sees: this.options.view, view: this.stage?.view ?? null, focus: this.focus, fov: Math.round(this.options.fov), yaw: Math.round(this.yaw * 100) / 100, plants: f ? this.match.plants(f)?.kind ?? null : null, paused: this.paused, setup: this.setup, page: this.page, line: this.link.state, tables: this.link.tables.length, people: this.link.table?.people.filter(p => p.here).length ?? 0, among: !!this.mirror, seen: this.mirror ? state.fighters.filter(o => o.kind === 'human' && o.id !== this.me && o.here).map(o => [o.name, ...o.at.map(v => Math.round(v * 10) / 10)]) : [] }) : ''
     if (told !== this.told) { this.told = told; if (told) this.canvas.dataset.wizbattle = told; else delete this.canvas.dataset.wizbattle }
   }
   dispose() {

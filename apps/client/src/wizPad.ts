@@ -11,8 +11,10 @@ export type PadLike = { index: number; connected: boolean; mapping: string; axes
 export type PadRead = {
   move: [number, number]; look: [number, number]
   fire: boolean; jump: boolean; dash: boolean; plant: boolean
+  /** The same button as the weapon before: whoever has grown a tongue has it for that. */
+  tongue: boolean
   /** Only on the frame they go down. */
-  weapon: -1 | 0 | 1; view: boolean; pause: boolean; back: boolean; yes: boolean; no: boolean
+  weapon: -1 | 0 | 1; before: boolean; view: boolean; pause: boolean; back: boolean; yes: boolean; no: boolean
   /** One of the three cards by its own button: left, top, right. */
   card: 0 | 1 | 2 | null
   step: [number, number]
@@ -41,8 +43,8 @@ export class WizPadReader {
     const push = Math.max(Math.abs(move[0]), Math.abs(move[1]))
     if (push > 0.6 && !this.flicked) { this.flicked = true; if (Math.abs(move[0]) > Math.abs(move[1])) sx ||= Math.sign(move[0]); else sy ||= Math.sign(move[1]) } else if (push < 0.3) this.flicked = false
     const read: PadRead = {
-      move: [move[0], 0 - move[1]], look: [look[0], 0 - look[1]], fire: does(B.rt), jump: does(B.a), dash: does(B.b) || does(B.lt), plant: does(B.x) || does(B.rb),
-      weapon: hits(B.y) || hits(B.right) ? 1 : hits(B.lb) || hits(B.left) ? -1 : 0, view: hits(B.rs), pause: hits(B.start), back: fresh(B.back), yes: fresh(B.a), no: fresh(B.b),
+      move: [move[0], 0 - move[1]], look: [look[0], 0 - look[1]], fire: does(B.rt), jump: does(B.a), dash: does(B.b) || does(B.lt), plant: does(B.x) || does(B.rb), tongue: does(B.lb),
+      weapon: hits(B.y) || hits(B.right) ? 1 : hits(B.left) ? -1 : 0, before: hits(B.lb), view: hits(B.rs), pause: hits(B.start), back: fresh(B.back), yes: fresh(B.a), no: fresh(B.b),
       card: fresh(B.x) ? 0 : fresh(B.y) ? 1 : fresh(B.b) ? 2 : null, step: [sx, sy], busy: touched(pad),
     }
     this.held = now

@@ -9,7 +9,7 @@ import { FACE, slides, TIMELINE, TIMES } from './musicDesk'
 import type { DeskKey, DeskKnob, DeskSpot, MusicDesk, Rect } from './musicDesk'
 import { drawDesk, drawDisc, drawTimes } from './musicDeskDraw'
 import type { DeskPictures } from './musicDeskDraw'
-import { CALLED_MS, faceHeight, KnobTouch, LEAVE, meetsBall } from './worldPlayerBody'
+import { CALLED_MS, faceHeight, KnobTouch, LEAVE, lowered, meetsBall } from './worldPlayerBody'
 import type { PlayerBody, Vec3 } from './worldPlayerBody'
 import { pagePoint } from './posterWall'
 import { Steps, Touch } from './tabletInput'
@@ -54,6 +54,9 @@ export class WorldPlayer {
   private tip?: Vector3
   /** 0 closed, 1 open. */
   private open = 0
+  /** How far down it has come for these eyes, and where it is going. */
+  private down = 0
+  private downTo = 0
   private near = false
   private called = -Infinity
   private spots: DeskSpot[] = []
@@ -142,6 +145,13 @@ export class WorldPlayer {
     this.near = opens === undefined || far < opens * (this.near ? LEAVE : 1) || (far < REACH && now - this.called < CALLED_MS)
     const open = opens === undefined ? 1 : Math.max(0, Math.min(1, this.open + (this.near ? passed : -passed) / 260))
     if (open !== this.open) { this.open = open; this.sheet.scaling.copyFromFloats(1, 1 - (1 - open) ** 3, 1); this.sheet.setEnabled(open > 0.02) }
+    if (eyes && body.face.lowers) {
+      // Where it opens it is right at once. Later it follows only somebody who sat down or stood up, not every nod.
+      const want = lowered(body.face, eyes.y - this.root.position.y)
+      if (!this.near || Math.abs(want - this.downTo) > 0.15) this.downTo = want
+      this.down = open < 0.05 ? this.downTo : this.down + (this.downTo - this.down) * Math.min(1, passed / 250)
+      this.sheet.position.y = body.face.at[1] - this.down
+    }
     const { running } = desk.now()
     if (this.pressed && now > this.pressed.until) this.pressed = undefined
     casing?.beat(now, running, this.pressed?.key as DeskKnob | undefined)
