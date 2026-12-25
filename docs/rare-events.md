@@ -83,6 +83,13 @@ rack.mount(defineEffect({ whenReduced: true, /* ... */ }), ({ heard, profile, de
 Give the director the page's calendar, list `rare` in the world's `controls`, and draw a calmer version of each event. `heard` is the sound before
 reduced flashing takes anything out of it: it is for deciding when, and never for light. `begin(id, seed, age)` starts one that somebody else's page has begun (t-024).
 
+## What counts as a drop
+
+The engine's own `drop` is a sudden leap in loudness. A dance track's rise is loud already, so of eight made here, with gaps from none to
+two seconds before the drop, it hears one. The Neon Cat God therefore also takes the lowest octave (`sub`) coming back in full after five seconds of
+nothing there, with the whole song at its height. So it hears seven of the eight, within a second, and nothing in fifteen songs and
+old tunes that have no drop. The engine itself is as it was, so whatever else follows `drop` still misses most of them.
+
 ## Evidence
 
 `test/rare-everywhere.test.ts` plays an album twenty-four times over in every world at every setting, repeats songs, closes and opens

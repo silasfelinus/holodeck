@@ -13,10 +13,12 @@ import { PODIUMS, SPEAKERS, TOWERS, WALL, godPoint } from './plan.ts'
 
 export const CAT_GOD = defineRare({
   id: 'neon-cat-god', label: 'A cat of light as tall as the city rises behind it, leans on the roofs, looks for whoever is there, and beckons',
-  follows: 'A drop after a rise or a quiet part, or a drop that brings the whole song up with it.',
+  follows: 'A drop: after a rise or a quiet part, or as the lowest notes come back with everything else.',
   moments: [
     { on: ['drop'], now: { least: { active: 0.8 }, seconds: 0 }, after: { least: { build: 0.25 }, seconds: 1.2, within: 10 } },
     { on: ['drop'], now: { least: { active: 0.8 }, seconds: 0 }, after: { most: { intensity: 0.45 }, least: { active: 0.8 }, seconds: 3, within: 8 } },
+    // Most drops are no sudden leap to the engine, because the rise before them was loud too. What tells them is the lowest octave: nothing in it for a while, and then all of it, with the whole song at its height.
+    { now: { least: { sub: 0.6, intensity: 0.75 }, seconds: 0.4 }, after: { most: { sub: 0.15 }, least: { active: 0.7 }, seconds: 5, within: 4 } },
   ],
   chance: 0.3, lasts: 72, cooldown: 1200,
 })

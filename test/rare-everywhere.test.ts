@@ -7,14 +7,15 @@ import type { Vec3 } from '../packages/abyssal/plan.ts'
 import { CROSSING, SPINE, backAt, besideTo, girth, seenAt } from '../packages/abyssal/leviathan.ts'
 import { SeaWonders, WONDERS as SEA } from '../packages/abyssal/wonders.ts'
 import { GLEN_WONDERS as GLEN, GlenWonders } from '../packages/faerie/wonders.ts'
-import { WONDERS as CLUB, ClubWonders } from '../packages/neon/wonders.ts'
+import { CAT_GOD, WONDERS as CLUB, ClubWonders } from '../packages/neon/wonders.ts'
 import {
-  ABYSSAL, DEFAULT_SETTINGS, EFFECT_WORLDS, EffectRack, FAERIE, FULL_PROFILE, NEAR, NEON, RARE_CALENDAR_KEY, RARITIES, RARITY, REST, ROOMS, RareCalendar, RareDirector, SETTLE, SILENCE,
+  ABYSSAL, CAREFUL_EVERY_MS, DEFAULT_SETTINGS, EFFECT_WORLDS, EffectRack, FAERIE, FULL_PROFILE, NEAR, NEON, RARE_CALENDAR_KEY, RARITIES, RARITY, REST, ROOMS, RareCalendar, RareDirector, ResonanceEngine, SETTLE, SILENCE,
   controlsOf, defineEffect, defineRare, parseSettings, rareWish, rarityOf, songKey, withPreset,
 } from '../packages/resonance/index.ts'
 import type { EffectProfile, RareSpec, Rarity, Resonance, ResonanceEvent } from '../packages/resonance/index.ts'
 import { seeded } from '../packages/space-couch/sculpt.ts'
 import { EffectProfiles } from '../apps/client/src/effectProfiles.ts'
+import { RATE, carefulAt, hat, kick, noise, play as sing, quickAt, silence } from './fixtures/music.ts'
 
 const DT = 100, on: Resonance = { ...SILENCE, active: 1, calm: 0 }
 type Part = { seconds: number; sound: Partial<Resonance>; ends?: ResonanceEvent }
@@ -160,4 +161,27 @@ test('reduced effects: rare events hear the music, and nothing else does; never 
   for (const change of [never(FULL_PROFILE), SOFT]) { const c = build.club(() => 0); play('nas:x', [{ seconds: 62, sound: verse }, { seconds: 6, sound: rise, ends: 'drop' }, { seconds: 5, sound: chorus }], (s, ms) => c.rack.update(s, FULL_PROFILE, ms)); assert.ok(c.w.now.god > 0.9); for (let i = 0; i < 40; i++) c.rack.update({ ...on, ...chorus }, change, 100); assert.ok(c.w.now.god < 0.02) }
   // The altar answers whatever is chosen, gently where that is asked for.
   const glen = build.glen(() => 0.999); glen.rack.update(on, never(REDUCED), 50); assert.ok(glen.w.call()); for (let i = 0; i < 600; i++) glen.rack.update(on, never(REDUCED), 50); assert.ok(glen.w.now.gather.come > 0.5 && glen.w.now.gather.tower === 0)
+})
+
+/** A dance track made here: a groove, a break without drums or bass, a rise of eight bars with noise and more and more strikes, a gap, and all of it at once. */
+function dance(gap: number, pad: number, riser: number) {
+  const bar = 60 / 126 * 4, s = silence(24 * bar), chords = [[57, 60, 64], [53, 57, 60], [48, 52, 55], [55, 59, 62]]
+  for (let b = 0; b < 24; b++) {
+    const at = b * bar, part = b < 8 ? 'groove' : b < 12 ? 'break' : b < 20 ? 'rise' : 'drop', k = (b - 12) / 8, up = part === 'groove' ? 0.1 : part === 'break' ? 0.1 * pad : part === 'rise' ? 0.1 * pad * (1 + k) : 0.16, end = at + bar - (b === 19 ? gap : 0), drums = part === 'groove' || part === 'drop'
+    for (const n of chords[b % 4]!) { sing(s, n + 12, at, end, up); if (part === 'drop') sing(s, n + 24, at, end, up * 0.7) }
+    if (drums) for (let i = 0; i < 4; i++) { const t = at + i * bar / 4; kick(s, t, part === 'drop' ? 0.9 : 0.7); hat(s, t + bar / 8, 0.3); sing(s, chords[b % 4]![0]! - 24, t + bar / 8, t + bar / 4, part === 'drop' ? 0.5 : 0.3) }
+    if (part === 'rise') { const from = Math.round(at * RATE), to = Math.round(end * RATE), n = b < 16 ? 4 : b < 18 ? 8 : 16; for (let i = from; i < to; i++) s[i]! += noise() * riser * (k + (i - from) / (to - from) / 8) ** 1.5; for (let i = 0; i < n; i++) if (at + i * bar / n < end) hat(s, at + i * bar / n, 0.15 + k * 0.2) }
+  }
+  let most = 0; for (const v of s) most = Math.max(most, Math.abs(v)); for (let i = 0; i < s.length; i++) s[i]! *= 0.9 / most
+  return { samples: s, drops: 20 * bar }
+}
+test('played for real: the drop of a dance track calls the Neon Cat God within two seconds, whether or not the rise before it was loud', () => {
+  for (const [gap, pad, riser] of [[0, 0.5, 0.1], [0.5, 0.2, 0.05], [1, 0.5, 0.1]] as const) {
+    const { samples, drops } = dance(gap, pad, riser), engine = new ResonanceEngine(), god = new RareDirector([CAT_GOD], () => 0); let read = -Infinity, came: number | null = null; god.invite()
+    for (let t = 0; t < samples.length / RATE * 1000; t += 1000 / 60) {
+      const end = Math.round(t * RATE / 1000), due = t - read >= CAREFUL_EVERY_MS; if (due) read = t
+      if (god.update(engine.update({ quick: quickAt(samples, end), careful: due ? carefulAt(samples, end) : null, sampleRate: RATE, nowMs: t, position: t / 1000, piece: 'a' }), 1000 / 60)) came ??= t / 1000
+    }
+    assert.ok(came !== null && came > drops && came < drops + 2, `the drop is at ${drops.toFixed(1)}, and it came at ${came}`)
+  }
 })
