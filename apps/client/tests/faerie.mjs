@@ -1,0 +1,81 @@
+// The Faerie Frequency, in the page and in an emulated headset (Conductor resonance-worlds
+// t-016, t-017): in from the Places list, a bellflower that opens under a click, the boards by
+// the altar, the Fairy Gathering when it is called, the altar's own player, the sisters at
+// their booth in what they wear here, out under the arch to Overflow Wood and in again.
+import assert from 'node:assert/strict'
+import { goTo, settle } from './page-tools.mjs'
+import { aimAt } from '../../../packages/faerie/hands.ts'
+import { capTop } from '../../../packages/faerie/life.ts'
+import { ARCH, CAPS, GLEN, WOOD_GATE } from '../../../packages/faerie/plan.ts'
+import { click, stepInto, until } from './city-town.mjs'
+
+const world = (page, key) => page.evaluate(key => document.querySelector('#world').dataset[key] ?? '', key)
+const isIn = (page, zone) => until(page, 'zone ' + zone, zone => document.querySelector('#world').dataset.zone === zone, zone)
+const at = async page => (await world(page, 'faerieAt')).split(',').map(Number)
+const says = (page, key, wanted) => until(page, key + ' ' + wanted, ([key, wanted]) => new RegExp(wanted).test(document.querySelector('#world').dataset[key] ?? ''), [key, wanted])
+/** The middle of one of the five boards by the altar (faerieGlen.ts, POST). */
+const board = row => [1.86, 1.13 + (0.5 - (row + 0.5) / 5) * 1.16, -0.35]
+const pressBoard = async (page, row) => { const eyes = await at(page); await click(page, board(row).map((v, i) => v - eyes[i]), 0) }
+async function inTheGlen(page) {
+  await goTo(page, 'faerie'); await isIn(page, 'faerie')
+  await until(page, 'the glen', () => { const { faerie, faerieAt } = document.querySelector('#world').dataset; return faerie === 'built' && !!faerieAt }, undefined, 120000)
+  await until(page, 'the way in', ([x, z]) => { const at = document.querySelector('#world').dataset.faerieAt.split(',').map(Number); return Math.hypot(at[0] - x, at[2] - z) < 1.5 }, [GLEN.arrival[0], GLEN.arrival[2]])
+  await settle(page, 3)
+}
+/** A bellflower in view that is the first thing a click there would find, with room to miss by a little. */
+function flowerFrom(eyes) {
+  const finds = (x, y) => { const l = Math.hypot(x, y, 1), found = aimAt(eyes, [x / l, y / l, 1 / l]); return found && typeof found.what === 'object' && 'flower' in found.what ? found.what.flower : -1 }
+  for (let y = -0.12; y > -0.34; y -= 0.01) for (let x = -0.6; x < 0.6; x += 0.01) if (finds(x, y) >= 0 && [[0.02, 0], [-0.02, 0], [0, 0.02], [0, -0.02]].every(([a, b]) => finds(x + a, y + b) >= 0)) return [x, y, 1]
+  return assert.fail('no flower in view from ' + eyes)
+}
+const byGate = page => until(page, 'Overflow Wood', ([x, z]) => { const at = document.querySelector('#world').dataset.superfamousAt?.split(',').map(Number); return !!at && Math.hypot(at[0] - x, at[2] - z) < 6 }, [WOOD_GATE.at[0], WOOD_GATE.at[2]])
+
+export async function walkTheGlen(page, shots) {
+  await inTheGlen(page)
+  assert.equal(await world(page, 'effectWorld'), 'faerie', 'with music effects of its own')
+  if (shots) { await page.waitForTimeout(1500); await page.screenshot({ path: shots + '/holodeck-faerie.png' }) }
+  await click(page, flowerFrom(await at(page))); await says(page, 'faerieAnswer', '^(cup|glow):')
+  // Down the path to the altar.
+  await page.locator('#world').focus(); await page.keyboard.down('w')
+  try { await until(page, 'the altar', () => Number(document.querySelector('#world').dataset.faerieAt.split(',')[2]) > -4.6) } finally { await page.keyboard.up('w') }
+  await settle(page, 4)
+  assert.equal(JSON.parse(await world(page, 'faeriePlayer')).running, false, 'nothing plays by itself')
+  if ((await at(page))[2] > -2.6) { await page.keyboard.down('s'); try { await until(page, 'a step back', () => Number(document.querySelector('#world').dataset.faerieAt.split(',')[2]) < -2.8) } finally { await page.keyboard.up('s') } await settle(page, 4) }
+  await pressBoard(page, 0); await says(page, 'faerieBoard', '^whisper$'); await says(page, 'effectPreset', '^ambient$')
+  await pressBoard(page, 1); await says(page, 'effectPreset', '^immersive$')
+  await pressBoard(page, 3); await says(page, 'faerieWonder', '^faerie-gathering$')
+  await pressBoard(page, 4); await says(page, 'faerieAnswer', '^oak:')
+  if (shots) { await page.waitForTimeout(9000); await page.screenshot({ path: shots + '/holodeck-faerie-gathering.png' }) }
+  // Serendipity comes to the booth, dressed for the wood.
+  await until(page, 'Serendipity at the decks', () => /serendipity:desk/.test(document.querySelector('#world').dataset.djs ?? ''), undefined, 120000)
+  assert.match(await world(page, 'djCostumes'), /serendipity:(The bellflower|no model)/, 'and her costume can be drawn')
+  await until(page, 'the paint', () => document.querySelector('#world').dataset.faerieBroken !== undefined)
+  assert.equal(await world(page, 'faerieBroken'), '')
+  // Backwards out under the arch: they are in the wood, and the ring of jade is where it was.
+  await inTheGlen(page); await page.locator('#world').focus()
+  await stepInto(page, 's', 'superfamous'); await byGate(page)
+  await until(page, 'their own clothes', () => (document.querySelector('#world').dataset.faerieInside ?? '') === 'false')
+  await stepInto(page, 's', 'faerie'); await until(page, 'the glen again', () => document.querySelector('#world').dataset.faerieInside === 'true')
+  await goTo(page, 'city'); await isIn(page, 'superfamous')
+  console.log('PASS the Faerie Frequency: in from the Places list, a flower opens, the boards change the evening, the Fairy Gathering comes when it is called, Serendipity plays, out under the arch and in again by the ring of jade')
+}
+
+/** A headset: one hand along the mushrooms, and a step under the arch and out. */
+export async function gatherInXR(page) {
+  const move = (x, z) => page.evaluate(([x, z]) => { const d = window.__holodeckTestDevice; d.position.x += x; d.position.z -= z }, [x, z])
+  await page.evaluate(() => window.__holodeckTestDevice.quaternion.set(0, 0, 0, 1))
+  await inTheGlen(page); await page.waitForTimeout(600)
+  const [px, , pz] = await at(page), cap = capTop(0), side = [cap[0] + 0.3, cap[2] - 0.45]
+  await move(side[0] - px, side[1] - pz); await until(page, 'the mushrooms', ([x, z]) => { const at = document.querySelector('#world').dataset.faerieAt.split(',').map(Number); return Math.hypot(at[0] - x, at[2] - z) < 0.3 }, side); await settle(page, 6)
+  await page.evaluate(() => { const { right } = window.__holodeckTestDevice.controllers; window.__glenHand = [right.position.x, right.position.y, right.position.z] })
+  const reach = async note => { const to = capTop(note), now = await at(page); await page.evaluate(([x, y, z]) => { const { position, controllers: { right } } = window.__holodeckTestDevice; right.quaternion.set(0, 0, 0, 1); right.position.set(position.x + x, y, position.z - z) }, [to[0] - now[0], to[1], to[2] - now[2]]); await settle(page, 6) }
+  await reach(0); await says(page, 'faerieAnswer', '^cap:'); const first = Number((await world(page, 'faerieAnswer')).split(':')[1])
+  assert.ok(CAPS.length === 12); await reach(1); await until(page, 'the next cap', n => { const [kind, count] = (document.querySelector('#world').dataset.faerieAnswer ?? '').split(':'); return kind === 'cap' && Number(count) > n }, first)
+  await page.evaluate(() => { const [x, y, z] = window.__glenHand; window.__holodeckTestDevice.controllers.right.position.set(x, y, z) })
+  assert.equal(await world(page, 'faerieBroken'), '')
+  await move(px - side[0], pz - side[1]); await settle(page, 4)
+  const [x, , z] = await at(page); await move(-x, ARCH.at[2] - 0.9 - z); await isIn(page, 'superfamous')
+  await until(page, 'the city', () => document.querySelector('#world').dataset.superfamous === 'built', undefined, 120000); await byGate(page)
+  await goTo(page, 'hall'); await isIn(page, 'hub')
+  console.log('PASS emulated Quest walks the Faerie Frequency, plays two mushrooms by hand, and steps out under the arch')
+}

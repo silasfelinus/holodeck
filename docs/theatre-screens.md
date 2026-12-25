@@ -8,7 +8,7 @@ worlds". The Abyssal Symphony has them first. The Dream Theatre itself is a late
 | --- | --- |
 | Settings, and what a world says of its places for a screen. Pure data | `packages/resonance/screenSettings.ts` |
 | Poses, presses, the film's light, what follows a music video. Pure, tested in node | `packages/resonance/screens.ts` |
-| The places in the Abyssal Symphony | `packages/abyssal/screens.ts` |
+| The places in the Abyssal Symphony and the Faerie Frequency | `packages/abyssal/screens.ts`, `packages/faerie/screens.ts` |
 | The screen itself: picture, frame, halo, sparks | `apps/client/src/theatre.ts` |
 | What it does to a world's own shaders | `apps/client/src/theatreLight.ts` |
 | Its page on the tablet, and the same on the page | `theatreTablet.ts`, `theatrePanel.ts` |
