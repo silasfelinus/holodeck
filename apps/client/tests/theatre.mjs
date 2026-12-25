@@ -74,7 +74,21 @@ export async function filmOnTheScreen(page, shots) {
   assert.equal(await page.locator('#world').getAttribute('data-cinema-visible'), 'false', 'it is drawn once')
   if (shots) { await page.waitForTimeout(1500); await page.screenshot({ path: shots + '/holodeck-theatre-film.png' }) }
   const paused = wanted => until(page, wanted ? 'paused' : 'playing', wanted => document.querySelector('#shared-media-video').paused === wanted, wanted)
-  await paused(false); await pressIt(page, ['Shift']); await paused(true); await pressIt(page); await paused(false)
+  // TEMPORARY: which presses reach the film, and what stands in the way of the others.
+  await page.evaluate(() => { const video = document.querySelector('#shared-media-video'), canvas = document.querySelector('#world'), said = window.__said = [], say = what => said.push(Math.round(performance.now()) + ' ' + what)
+    for (const type of ['play', 'pause', 'seeking', 'ended', 'waiting', 'emptied']) video.addEventListener(type, () => say(type))
+    for (const type of ['pointerdown', 'pointerup', 'pointermove', 'keydown', 'keyup']) window.addEventListener(type, event => { if (type !== 'pointermove' || event.buttons) say([type, event.isTrusted ? 'real' : 'made', event.target.id || event.target.tagName, event.code ?? event.pointerId, Math.round(event.clientX ?? 0), Math.round(event.clientY ?? 0), event.shiftKey].join(':')) }, true) })
+  let missed = 0
+  for (let i = 0; i < 8; i++) {
+    const was = await page.locator('#shared-media-video').evaluate(video => video.paused), before = await look(page)
+    await page.evaluate(() => { window.__said.length = 0 })
+    await pressIt(page, i % 2 ? [] : ['Shift'])
+    const changed = await page.waitForFunction(was => document.querySelector('#shared-media-video').paused !== was, was, { timeout: 15000 }).then(() => true, () => false)
+    if (!changed) missed++
+    console.log('DIAG', i, changed, JSON.stringify({ was, before: before.point, pressed: before.pressed, now: await look(page), at: await page.evaluate(() => { const { abyssalAt, cameraX, cameraZ, playedBy, abyssalPlayer } = document.querySelector('#world').dataset; return { abyssalAt, cameraX, cameraZ, playedBy, abyssalPlayer, focus: document.activeElement.id || document.activeElement.tagName, said: window.__said.slice(0, 40) } }) }))
+  }
+  console.log('DIAG missed', missed)
+  await new Promise(done => setTimeout(done, 500)); process.exit(1)
   // It was short: the next one of its folder follows, and off is off.
   const title = await page.locator('#media-browser-now-title').textContent()
   await until(page, 'the current film is seekable before advancing', title => {
