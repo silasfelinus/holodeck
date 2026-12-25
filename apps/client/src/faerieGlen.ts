@@ -404,7 +404,7 @@ export class FaerieGlen {
       const w = folkAt(i, folk), big = (0.95 + 0.28 * Math.sin(i * 2.9)) * w.there, sway = 0.09 * Math.sin(w.step * Math.PI)
       Quaternion.RotationYawPitchRollToRef(w.yaw, 0, sway, q); Matrix.ComposeToRef(size.setAll(big), q, new Vector3(...w.at), m); m.copyToArray(this.folk.matrices, i * 16); this.folk.tint.set([1, 0.92 + 0.08 * Math.sin(i), 0.92, -1], i * 4)
       const s = Math.sin(w.yaw), c = Math.cos(w.yaw), lx = 0.145 * big, lz = -0.21 * big
-      halo.at.splice(h, 4, w.at[0] + lx * c + lz * s, w.at[1] + 0.42 * big, w.at[2] - lx * s + lz * c, 0.9 * lanterns * w.there); halo.tone.splice(h, 4, 1, 0.76, 0.38, 1)
+      halo.at.splice(h, 4, w.at[0] + lx * c + lz * s, w.at[1] + 0.42 * big, w.at[2] - lx * s + lz * c, 0.30 * lanterns * w.there); halo.tone.splice(h, 4, 1, 0.70, 0.32, 0.8)
     }
     if (there) for (const name of ['matrix', 'tint']) this.folk.mesh.thinInstanceBufferUpdated(name)
     this.paint.halos(halo.at, halo.tone)
