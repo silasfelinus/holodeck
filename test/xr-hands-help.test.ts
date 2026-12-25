@@ -4,6 +4,14 @@ import { handCurl } from '../apps/client/src/handPose.ts'
 import { helpLines } from '../apps/client/src/xrHelpLines.ts'
 import { describeBuild } from '../apps/client/src/buildStamp.ts'
 
+test('in the sea the card says how one swims and what hands do, and is no longer than elsewhere', () => {
+  const base = { build: 'b', stale: false, room: null, walk: 'left' as const, controllers: { left: true, right: true }, teleport: { left: false, right: true } }, said = (more: object) => helpLines({ ...base, ...more }).map(l => l.text)
+  const sea = said({ sea: true }), bare = said({ sea: true, bare: true })
+  assert.match(sea.join('\n'), /Hold A: swim up/); assert.match(sea.join('\n'), /Left stick: swim the way you look/); assert.match(sea.join('\n'), /seashell for music/)
+  assert.match(sea.join('\n'), /Y \+ L3 together: tablet/)
+  assert.doesNotMatch(bare.join('\n'), /Hold A|Trigger|B or Y/); assert.match(bare.join('\n'), /left hand: swim/)
+  assert.ok(sea.length <= said({}).length && bare.length <= said({ bare: true }).length + 1); for (const line of [...sea, ...bare]) assert.ok(line.length <= 88, line)
+})
 test('fingers rest slightly bent and curl with trigger and squeeze', () => {
   const rest = handCurl(undefined)
   assert.ok(rest.index > 0 && rest.index < 0.3 && rest.grip === rest.index)

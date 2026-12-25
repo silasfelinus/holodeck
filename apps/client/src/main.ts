@@ -2653,7 +2653,7 @@ export async function start(onFirstFrame: () => void) {
     // own still asks for help; the right click still belongs to the active game.
     let sticks = { left: false, right: false }, cityBigTap = false, tabletChordHeld = false
     const help = attachXRHelp(scene, xr, canvas, () => sticks.left, () => ({ powers: zone === 'superfamous', build: build.note + (build.date ? ' · ' + build.date.slice(0, 16).replace('T', ' ') : ''),
-      stale: build.stale, room: current ? current.name ?? 'Private room' : null, walk: walking.walk }), {
+      stale: build.stale, room: current ? current.name ?? 'Private room' : null, walk: walking.walk, sea: zone === 'abyssal' }), {
       here: () => zone === 'infinite-gallery', near: head => galleryRoom.boardNear(head), call: (head, ahead) => galleryRoom.callBoard(head, ahead),
       hide: () => galleryRoom.putBoardAway(), stay: () => galleryRoom.keepBoard(CARD_SECONDS.arriving),
     })
