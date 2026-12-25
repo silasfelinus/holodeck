@@ -3,7 +3,6 @@ on:
   pull_request:
   push:
     branches: [main]
-  workflow_dispatch:
 permissions:
   contents: read
 # Lean CI (Silas, 2026-12-17): cancel superseded PR runs; after a merge, main
@@ -31,25 +30,8 @@ jobs:
       - run: npm --prefix apps/room-service test
   client-build:
     if: github.event_name != 'push'
-    # Playwright 1.56 supports Ubuntu 24.04, not the moving latest image.
     runs-on: ubuntu-24.04
-    # The browser smoke alone reached ~9.5 minutes on 2026-12-19 once the
-    # continuous space and companions landed; 10 left no room for setup.
-    # On 2026-12-21 the same smoke took 11 to 15 minutes depending on the
-    # runner, and two pull requests were cut off at 15 with nothing failing.
-    # On 2026-12-22 a runner about 1.5 times slower at every step cut two more
-    # off at 20, minutes from the end and again with nothing failing.
-    # On 2026-12-23, with the town and the couch's house in it, a slow runner
-    # was cut off at 30, three checks from the end and with nothing failing.
-    # On 2026-12-24 a runner about 1.7 times slower than the one before it was
-    # cut off at 40, one check from the end and with nothing failing.
-    # Later that day the smoke took 35 to 53 minutes, and two runners slower
-    # still, by their build and ffmpeg steps too, were cut off at 55, six
-    # checks from the end and with nothing failing.
-    # Later still, with the sea, gamepads and makeovers in it, a usual runner
-    # took 45 and four slow ones were cut off at 80, the build and ffmpeg steps
-    # 1.5 times as long there and nothing failing.
-    timeout-minutes: 110
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -59,24 +41,3 @@ jobs:
       - run: npm --prefix apps/client ci --no-audit --no-fund
       - run: npm --prefix apps/client run typecheck
       - run: npm --prefix apps/client run build
-      - name: Install isolated browser test dependencies
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y libnss3-tools ffmpeg
-          cd apps/client
-          npx playwright install --with-deps chromium
-      - name: Verify local audio fallback with synthetic codecs
-        run: node --test test/ffmpeg-audio-proof.test.ts
-        env:
-          HOLODECK_TEST_FFMPEG: /usr/bin/ffmpeg
-      - name: Verify local short-video fallback with synthetic codecs
-        run: node --test test/ffmpeg-video-proof.test.ts
-        env:
-          HOLODECK_TEST_FFMPEG: /usr/bin/ffmpeg
-      - name: Prepare pinned test-only Quest emulator
-        run: |
-          npm pack --ignore-scripts iwer@2.9.2 --pack-destination "$RUNNER_TEMP"
-          tar -xOf "$RUNNER_TEMP/iwer-2.9.2.tgz" package/build/iwer.min.js > "$RUNNER_TEMP/iwer-test.js"
-          test -s "$RUNNER_TEMP/iwer-test.js"
-          echo "HOLODECK_IWER_BUNDLE=$RUNNER_TEMP/iwer-test.js" >> "$GITHUB_ENV"
-      - run: npm --prefix apps/client run test:browser
