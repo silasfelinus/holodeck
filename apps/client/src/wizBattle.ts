@@ -1113,7 +1113,7 @@ export class WizBattle {
         for (const at of [e.from, e.to]) { const mid: Vec3 = [at[0], at[1] + tall, at[2]]; fx.ring(mid, VIOLET, 2.4, 0.35, null); fx.ring([at[0], at[1] + 0.06, at[2]], CYAN, 2, 0.4); fx.spray('star', mid, 7, VIOLET, 5, 0.14, 0.45); fx.flash(mid, [1.6, 0.8, 2.4], 5, 0.3) }
         fx.word('YOINK!', [e.from[0], e.from[1] + 1.8 * tall, e.from[2]], 0.75); audio.drain(e.who === me ? e.to : e.from)
         // Shut before it moves and open after: nobody in a headset should see the maze slide.
-        if (e.who === me) { this.headWas = null; this.veiled = { close: this.immersive ? 1 : 0.7, want: 0, tone: VIOLET }; this.say('WHERE AM I', 'Somewhere else. That was the idea.', '#c06cff', 1.1) }
+        if (e.who === me) { if (!this.tabled) this.headWas = null; this.veiled = { close: this.immersive ? 1 : 0.7, want: 0, tone: VIOLET }; this.say('WHERE AM I', 'Somewhere else. That was the idea.', '#c06cff', 1.1) }
         break
       }
       case 'hatch': fx.spray('goo', e.at, 5, GOLD, 4, 0.07, 0.4); fx.ring(e.at, GOLD, 0.8, 0.2, null); audio.burst(e.at); break
@@ -1170,7 +1170,7 @@ export class WizBattle {
         this.moves.happened(e, me, this.seconds, f?.size ?? 1, this.toneOf(e.who, 'gel'))
         if (mine) this.jolt(e.type === 'tongue' || e.type === 'blink' ? 0.4 : 0.7)
         // Nobody is anywhere in between.
-        if (e.type === 'blink') { const was = this.before.get(e.who); if (was) was.at = [...e.to]; if (e.who === me) { this.headWas = null; this.shut(VIOLET, 0.45) } }
+        if (e.type === 'blink') { const was = this.before.get(e.who); if (was) was.at = [...e.to]; if (e.who === me) { if (!this.tabled) this.headWas = null; this.shut(VIOLET, 0.45) } }
         if (e.who !== me) break
         if (e.type === 'dive' || e.type === 'surface') this.shut(EARTH, 0.6)
         if (e.type === 'unearth') { this.shut(EARTH, 0.6); this.say('DUG UP', this.name(e.by) + ' hit the heap you were', '#ffd23f', 1.2) }
