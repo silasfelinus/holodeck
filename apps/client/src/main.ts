@@ -2732,6 +2732,8 @@ export async function start(onFirstFrame: () => void) {
           const pad = padOf(source), button = pad?.mapping === 'xr-standard' ? pad.buttons[5] : undefined
           const ready = immersive && session.visibilityState === 'visible' && !!button
           const { tap, held } = upper[side].step(ready ? button.pressed : null, now, talks)
+          // In WizBattle B is the tongue of whoever has grown one, and nothing else.
+          if (side === 'right' && zone === 'wizbattle' && wiz.licks && !tablet.hand()) continue
           if (tap && !sticksOpen) tablet.press(side)
           else if (tap && !tablet.putAway()) help.hint()
           if (ready && (source!.hand || source!.profiles.some(profile => profile.startsWith('oculus-touch') || profile.startsWith('meta-quest-touch')))) talk = !!talk || held
@@ -2778,11 +2780,11 @@ export async function start(onFirstFrame: () => void) {
         head.getDirectionToRef(AHEAD, heading)
         city.headset(head.position, heading, head.realWorldHeight || 1.65, hands, stick, buttons, WALK_SPEEDS[walking.speed], engine.getDeltaTime() / 1000, comfort.value === 'gentle')
       })
-      // WizBattle: either trigger shoots from its own hand, the walking stick runs, the other one turns, A jumps, a grip dashes, X plants.
+      // WizBattle: either trigger shoots from its own hand, the walking stick runs, the other one turns, A jumps, a grip dashes, X plants, and B is the tongue of whoever has grown one.
       const wizRay = new Ray(Vector3.Zero(), Vector3.Forward(), 20)
       const wizFrame = manager.onXRFrameObservable.add(() => {
         if (!immersive || cubeArena.active || session.visibilityState !== 'visible' || zone !== 'wizbattle' || floorPending !== undefined) return
-        const head = xr.baseExperience.camera, hands: WizHand[] = [], pad = { walk: { x: 0, y: 0 }, turn: { x: 0, y: 0 }, jump: false, deploy: false, swap: false }
+        const head = xr.baseExperience.camera, hands: WizHand[] = [], pad = { walk: { x: 0, y: 0 }, turn: { x: 0, y: 0 }, jump: false, deploy: false, tongue: false, swap: false }
         if (head.position.z < WIZ_SPACE.south) return
         const runs = walking.walk === 'right' ? 'right' : 'left', holds = tablet.hand()
         for (const controller of xr.input.controllers) {
@@ -2796,7 +2798,7 @@ export async function start(onFirstFrame: () => void) {
           // With the tablet out the free hand both runs and turns.
           if (holds) { if (side !== holds) { pad.walk = { x: 0, y: yours.y }; pad.turn = { x: Math.abs(yours.x) > Math.abs(yours.y) ? yours.x : 0, y: 0 } } }
           else if (side === runs) pad.walk = yours; else pad.turn = yours
-          if (side === 'right') pad.jump = yours.face; else pad.deploy = yours.face
+          if (side === 'right') { pad.jump = yours.face; pad.tongue = !holds && buttons.buttons[5]?.pressed === true } else pad.deploy = yours.face
           if (sticks[side] && side !== runs) pad.swap = true
         }
         head.getDirectionToRef(AHEAD, heading)

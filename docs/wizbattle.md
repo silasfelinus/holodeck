@@ -26,10 +26,11 @@ starts every match equal.
 | --- | --- | --- | --- | --- |
 | Move, look | WASD, mouse (or arrow keys, or drag) | left stick, right stick | left thumb anywhere on its side, right thumb anywhere on its own | walking stick, your head; the other stick turns |
 | Shoot | click or F | RT | *Shoot*, which also looks as the thumb slides | trigger, from whichever hand pulled it |
-| Jump, dash | Space, Shift | A; B or LT | their own buttons | A, either grip |
+| Jump, dash; some of [what people grow](#getting-about) wants them held | Space, Shift | A; B or LT | their own buttons | A, either grip |
+| Tongue, once grown | C, or press the wheel | LB | its own button, once there is one | B |
 | Plant turrets, cubes, traps and mines | E, Q or right button | X or RB | its own button, once there is something to plant | X |
 | First or third person | V | click the right stick | *3rd* and *1st*, beside the pause | on the console, or *Comfort* between rounds |
-| Another weapon | wheel, R, 1 to 7 | Y or LB | its own button, once there is another | click the turning stick |
+| Another weapon | wheel, R, 1 to 7 | Y; LB is the one before, until there is a tongue | its own button, once there is another | click the turning stick |
 | Watch somebody else, once out | click, Space or R; the mouse turns the picture | A | tap | through the glass |
 | Choose a mutation | 1, 2, 3, click, or arrows and Enter | X, Y, B, or the cross and A | tap | point and pull |
 | Pause, settings | Esc | Start | the button in the corner | *Comfort* on the console, and beside *End the match* between rounds |
@@ -93,6 +94,46 @@ end nobody looks like, or carries, what they started with.
 - Worth trying together: Rubber Riot and Snowballer (Wrecking Ball), Big Glob and
   Multiball (Ball Pit), Gigantigoo and Belly Flop (Kaiju Landing), Gigantigoo and
   Shrink Spit (Fee Fi Fo), Plughole and Cinder Gland (Volcano).
+
+## Getting about
+
+The third part of the Mutation Mayhem design, the five that Silas put first: ways to move
+that no legs have, each of them a fight of its own and each with something to be done about
+it. They are a family like the others (*Itchy Feet*), so they turn up on cards, on the
+Laboratory's rack and in build codes by themselves. `packages/wizbattle/moves.ts` has the
+rules and every number, `wizMoves.ts` what it all looks and sounds like.
+
+| | How | What it does to others | What others can do |
+| --- | --- | --- | --- |
+| **Rocket Butt** | Hold jump in the air. A tap is still a jump. Fuel for 1.65 seconds, half a second more a rank; it fills up on the ground, and is the bar under the health. | It starts with a bang, and burns whoever is under it, up to 3.8 m down. | Stay out from under it: whoever is up there is over the walls for all to see. |
+| **Frog Legs** | Hold jump on the ground, 0.7 seconds for all of it, and let go. A full leap clears a wall. Off walls and floors it goes on by itself, three times, five with a second rank; hold jump while coming down to stay down. | Whoever is landed on is hurt, by how fast, and is one more thing to bounce off. | The crouch shows, with a ring that closes and turns gold. |
+| **Burrow** | A tap of the dash is a dash; hold it, and they dig in, for up to 2.3 seconds (0.9 more with a second rank), faster than anybody runs and under the walls inside the maze. Let go and they burst out. | The burst throws and hurts whoever stands there. | A heap with two eyes goes along the floor, and turned earth shows for 2.6 seconds where it went. Shoot the heap, or set anything off by it, and they are thrown out with nothing ready. Down there they cannot shoot. |
+| **Grapple Tongue** | A button of its own. On a wall or a ceiling it pulls its owner there, and over the edge; a jump lets go. | Somebody caught is pulled in, hurt, and cannot shoot for a quarter of a second. | Be big: whoever is much bigger stays where they are, and it is the other one who comes. |
+| **Blink** | The dash is a step through nothing, 5 m and 1.7 more a rank, up a ledge and never through a wall. | What was there a moment ago stands there still, and goes off after 0.45 seconds. | A ring on the floor closes as it is about to. |
+
+Three combinations need only these. **Living Artillery** (Frog Legs and Belly Flop): every
+bounce is an explosion. **Aerial Bomber** (Rocket Butt and Mine Clutch): bombs fall out as
+long as it burns and there is height to drop them from. **Ambush Engineer** (Burrow and Spore
+Turret): every way out leaves a turret behind.
+
+*Among people* a page works its own body out ahead by the same lines, so none of this waits for
+the network; what it does to anybody else is the service's to say. *Bots* use all five when it
+helps them: over a wall to somebody they know of, away under the floor when they are losing.
+
+*For a stomach.* Being thrown over a wall is not running down a lane, and not everybody wants to
+come along. `leaps` in the settings and on the page of comfort says how such moves are shown, in
+first and third person, on a page and in a headset (`wizSteady.ts`):
+
+- **Dark edges**, the usual: the edges of the view close while it lasts, whatever is set for
+  running.
+- **Still picture, in steps:** the picture stays where it was and moves up to the body in cuts,
+  each behind a blink, three a second at the most, with stillness between; on the way down too,
+  until there is a floor. A tunnel is seen from standing height. The gun still hits what the mark
+  lies on. In a headset *Less motion*, and the Holodeck's own gentle setting, bring this along.
+- **All of it:** just that.
+
+A blink, going in, coming out and being pulled out of the floor are always cuts behind closed
+eyes in a headset. On the table in a headset's third person nothing of the wearer's ever moves.
 
 ## The pushcart
 
@@ -256,8 +297,8 @@ it is the whole window. `wizStage.ts`.
 **Settings** are on the console, in the pause menu, and in a headset on the page of
 comfort. They stay in this browser (`holodeck.wizbattle.options.v1`, `wizOptions.ts`)
 and change nothing about the rules: field of view, speeds, keys, touch buttons (size,
-and dragged to wherever), aiming by turning the device, the map, less motion; in a
-headset turning by 30, 45 or 90 degrees or smoothly, edges that close while moving,
+and dragged to wherever), aiming by turning the device, the map, less motion; how
+[leaps and flights](#getting-about) are shown; in a headset turning by 30, 45 or 90 degrees or smoothly, edges that close while moving,
 playing sitting down, and the size of the wrist display.
 
 **Third person.** From behind one's own mutant, for comfort as much as for looks. On the
@@ -316,8 +357,8 @@ for everybody, for headsets or for screens. Watching from above is only for whoe
 
 - `packages/wizbattle` is the game and knows nothing of pictures: a seeded match
   of 60 steps a second whose whole state is plain JSON (`match.ts`), the maze from
-  a page of grid paper (`arena.ts`), what shots are made of (`parts.ts`), 64
-  mutations, eight weapons and 31 combos as data (`mutations.ts`), and bots that only act on what they could have seen or
+  a page of grid paper (`arena.ts`), what shots are made of (`parts.ts`), 68
+  mutations, eight weapons and 34 combos as data (`mutations.ts`), ways to get about (`moves.ts`), and bots that only act on what they could have seen or
   heard (`bots.ts`). The same seed and inputs give the same match, a saved one
   carries on where it stopped, and people's input is checked before it is used.
 - `apps/client/src/wizBattle.ts` draws a match and passes input in. It decides
@@ -325,6 +366,7 @@ for everybody, for headsets or for screens. Watching from above is only for whoe
   once, `wizBodies.ts` grows a body from its list of mutations and `wizGuns.ts` what
   they put on it and on the gun, `wizShots.ts` draws a shot from its parts with
   `wizFx.ts`, `wizHud.ts` every word, `wizAudio.ts` every sound,
+  `wizMoves.ts` jets, tongues and tunnels, `wizSteady.ts` how to be spared them,
   `wizShaders.ts` the ink, `wizMap.ts` the map. `wizStage.ts` is the page round it, `wizTouch.ts`
   thumbs, `wizPad.ts` a controller. There is no image, model or sound file.
 - **A new mutation** is one entry in `MUTATIONS`: `adds` says how much of which
@@ -354,7 +396,7 @@ once to them.
 - **Explosions:** seven a step; the rest go off in the next steps, as a rumble.
 - **Physics:** a shot meets walls by the arena's own grid and people by capsules;
   no part adds a body for a physics engine. Slabs, puddles, cubes, traps, turrets
-  and open drains each have a most, and the oldest goes when it is reached.
+  open drains and what blinks leave each have a most, and the oldest goes when it is reached.
 - **Network:** parts are sent once, when a shot appears; after that only what its
   flight does not already say. Eight hard bots with everything take about 200 kB a
   second for each page (it was 260 before there were parts), ordinary builds 17
@@ -380,7 +422,9 @@ Silas has played a match against bots in his headset, before the bigger powers, 
 it ran great. How the new sizes feel from inside one, and the frame rate with the
 wildest powers up, want another (t-015). So do being moved by Elsewhere, goo over
 the view, climbing jelly, pushing a cow, and how big a gun in the hand is too big,
-the wrist display, smooth turning and the closing edges. Third person has been
+the wrist display, smooth turning and the closing edges, and above all the five ways of getting about: a leap, a jet and a tongue in first
+person are the strongest motion the game has, and whether dark edges are enough, or cuts are kinder,
+only somebody wearing it can say. Third person has been
 looked at in pictures and by a test browser: how restful it is, and how far behind is best, is for
 people to say. Touch, tilt, the whole display and a controller have been tried by tests
 and not yet by a person with a phone, a tablet or a controller in their hands.
