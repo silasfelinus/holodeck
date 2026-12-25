@@ -58,7 +58,18 @@ export async function filmOnTheScreen(page, shots) {
   await paused(false); await pressIt(page, ['Shift']); await paused(true); await pressIt(page); await paused(false)
   // It was short: the next one of its folder follows, and off is off.
   const title = await page.locator('#media-browser-now-title').textContent()
-  await goesRound(false); await page.locator('#shared-media-video').evaluate(video => { video.currentTime = video.duration - 0.4 })
+  await until(page, 'the current film is seekable before advancing', title => {
+    const video = document.querySelector('#shared-media-video')
+    const now = document.querySelector('#media-browser-now-title').textContent
+    if (now !== title || !video || video.readyState < 1 || !Number.isFinite(video.duration) || video.duration <= 0.4) return false
+    const end = video.duration - 0.4
+    if (!Array.from({ length: video.seekable.length }, (_, i) => i).some(i => video.seekable.start(i) <= end && video.seekable.end(i) >= end)) return false
+    // Seek and release the loop together: an ended event must not replace the
+    // source between two browser calls and leave us seeking the next fixture.
+    video.currentTime = end
+    video.loop = false
+    return true
+  }, title, 30000)
   await until(page, 'the next one', title => { const now = document.querySelector('#media-browser-now-title').textContent, video = document.querySelector('#shared-media-video'); return !!now && now !== title && video.currentTime > 0.2 && !video.paused }, title, 60000)
   await shows(page, { up: true, showing: 'film' })
   await turn(page); await shows(page, { on: false, up: false })
