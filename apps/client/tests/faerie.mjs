@@ -74,8 +74,14 @@ export async function gatherInXR(page) {
   await page.evaluate(() => { const [x, y, z] = window.__glenHand; window.__holodeckTestDevice.controllers.right.position.set(x, y, z) })
   assert.equal(await world(page, 'faerieBroken'), '')
   await move(px - side[0], pz - side[1]); await settle(page, 4)
+  // Whoever comes out is turned to look down the street, to the east. A head that looks east already needs no turn, so the emulator's floor stays square to the world for whatever is tried after this.
+  await page.evaluate(() => window.__holodeckTestDevice.quaternion.set(0, -Math.SQRT1_2, 0, Math.SQRT1_2)); await settle(page, 6)
   const [x, , z] = await at(page); await move(-x, ARCH.at[2] - 0.9 - z); await isIn(page, 'superfamous')
   await until(page, 'the city', () => document.querySelector('#world').dataset.superfamous === 'built', undefined, 120000); await byGate(page)
   await goTo(page, 'hall'); await isIn(page, 'hub')
+  await page.evaluate(() => window.__holodeckTestDevice.quaternion.set(0, 0, 0, 1)); await settle(page, 6)
+  const east = () => page.evaluate(() => Number(document.querySelector('#world').dataset.xrPoseX)), from = await east()
+  await move(0.4, 0); await settle(page, 6); const went = await east() - from; await move(-0.4, 0); await settle(page, 4)
+  assert.ok(Math.abs(went - 0.4) < 0.05, 'a step east is a step east: ' + went)
   console.log('PASS emulated Quest walks the Faerie Frequency, plays two mushrooms by hand, and steps out under the arch')
 }
