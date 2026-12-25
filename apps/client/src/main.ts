@@ -3111,7 +3111,11 @@ export async function start(onFirstFrame: () => void) {
         if (zone === 'space-couch' && spaceCouch.pickRay(ray)) return
         if (zone === 'superfamous') { if (!pressHunt(ray)) city.pickRay(ray); return }
         if (zone === 'finders-keepers') return
-        if (zone === 'faerie') { faerie.press(ray); return }
+        if (zone === 'faerie') {
+          const side = event.inputSource.handedness
+          if ((faerie.player.aim(ray) || !pressDjs(ray)) && !faerie.press(ray, side === 'left' || side === 'right' ? side : null) && theatre.press(ray)) void pulseToolkitFeedback(canvas.dataset.toolHaptics === 'true', event.inputSource.gamepad)
+          return
+        }
         if (zone === 'dream-theatre') { if (dream.press(ray, true) || theatre.press(ray)) void pulseToolkitFeedback(canvas.dataset.toolHaptics === 'true', event.inputSource.gamepad); return }
         if (zone === 'neon') { if (pressClub(ray)) void pulseToolkitFeedback(canvas.dataset.toolHaptics === 'true', event.inputSource.gamepad); return }
         if (zone === 'wasteland') { wasteland.pickRay(ray); return }
