@@ -91,7 +91,9 @@ async function otherKeys(page) {
   assert.deepEqual(await at(page), from, 'W walks nobody now')
   await page.keyboard.down('i')
   try { await until(page, 'a walk by I', z => Number(document.querySelector('#world').dataset.cameraZ) > z + 0.4, from.z) } finally { await page.keyboard.up('i') }
-  await frames(page, 6); const there = await at(page); await page.waitForTimeout(200); assert.deepEqual(await at(page), there, 'and lets go')
+  // The last of a step glides on for a few millimetres; a key still down would go on for much more than that.
+  await frames(page, 6); const there = await at(page); await page.waitForTimeout(800); const rest = await at(page)
+  assert.ok(Math.hypot(rest.x - there.x, rest.z - there.z) < 0.1, 'and lets go: ' + JSON.stringify([there, rest]))
   await page.keyboard.press('Tab'); assert.equal(await page.evaluate(() => document.activeElement.id), 'tablet-face')
   await page.keyboard.press('Tab'); assert.equal(await page.evaluate(() => document.activeElement.id), 'world')
   for (const scheme of ['scheme-keys', 'scheme-pad']) { await on(scheme); await on('reset'); await on('reset') }
