@@ -8,6 +8,8 @@ export type HelpStatus = {
   bare?: boolean
   /** A game is on, and both sticks are the tablet. */
   game?: boolean
+  /** They are in the Abyssal Symphony, where one swims and hands move the water. */
+  sea?: boolean
   controllers: { left: boolean; right: boolean }; teleport: { left: boolean; right: boolean }
 }
 type Line = { text: string; tone: 'title' | 'body' | 'warn' | 'dim' }
@@ -21,6 +23,22 @@ export function helpLines(status: HelpStatus): Line[] {
       ' · ' + (status.bare ? 'hands' : 'controllers') + ' L ' + mark(status.controllers.left) + ' R ' + mark(status.controllers.right) +
       ' · teleport L ' + mark(status.teleport.left) + ' R ' + mark(status.teleport.right), tone: 'dim' },
     { text: status.build, tone: status.stale ? 'warn' : 'dim' },
+  ]
+  const hands = 'Sweep · draw a circle · push · hold your hands together, then throw them apart'
+  if (status.sea) return [
+    { text: 'THE ABYSSAL SYMPHONY', tone: 'title' },
+    ...(status.bare
+      ? [{ text: walk ? 'Pinch the air and pull, ' + walk + ' hand: swim the way you look, up and down as well' : 'Walking is off · Tablet > Settings > Fit and walking', tone: 'body' as const },
+        { text: (walk ? 'The other hand' : 'Pinch the air and') + ': push out to aim, let go to teleport · pull sideways to turn', tone: 'body' as const }]
+      : [{ text: walk ? (walk === 'left' ? 'Left' : 'Right') + ' stick: swim the way you look, up and down as well' : 'Walking is off · Tablet > Settings > Fit and walking', tone: 'body' as const },
+        { text: 'Hold A: swim up · let go of everything: hang where you are', tone: 'body' as const },
+        { text: stick + ': forward to teleport, left or right to turn', tone: 'body' as const }]),
+    { text: hands, tone: 'body' },
+    { text: 'Point a finger: a school of fish follows' + (status.bare ? '' : ' (grip) · Trigger on open water: call one'), tone: 'body' },
+    { text: 'Press the seashell for music · a sister, and she comes down to dance', tone: 'body' },
+    { text: 'Touch the coral pipes, the bell, the clam, the conch and the lantern', tone: 'body' },
+    { text: status.bare ? 'Look at your palm: touch the small tablet by your wrist to open yours' : 'B or Y: the tablet · Left X: play or pause · click the left stick for this card', tone: 'dim' },
+    ...foot,
   ]
   if (status.bare) return [
     { text: 'HOLODECK WITH BARE HANDS', tone: 'title' },
