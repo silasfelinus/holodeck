@@ -6,6 +6,9 @@
 // passes input in, and never decides anything about it. A match against bots
 // runs here and is the visitor's own; one among people runs on the room service,
 // and a Mirror (packages/wizbattle/mirror.ts) stands in for it.
+import { padLabel } from './controls'
+import type { PadPart } from './controls'
+import { bindings } from './rebind'
 import { Color3, DynamicTexture, Mesh, MeshBuilder, Quaternion, StandardMaterial, Texture, TransformNode, Vector3, VertexData } from '@babylonjs/core'
 import type { Camera, Node, Scene, ShaderMaterial } from '@babylonjs/core'
 import { arenaOf } from '../../../packages/wizbattle/arena.ts'
@@ -1635,7 +1638,7 @@ export class WizBattle {
     if (on) {
       this.feed = this.feed.filter(n => n.until > this.seconds)
       const build = match.build(fighter), { tick } = match.state, ready = (at: number, every: number) => Math.round(Math.max(0, Math.min(1, 1 - (at - tick) / (every * HZ))) * 12) / 12, all = match.standings(), leader = all.find(f => f !== fighter) ?? null, { hold } = this, key = (a: Action) => keyName(options.keys[a])
-      const press = hold === 'headset' ? { dash: 'GRIP', plant: 'X', look: '' } : hold === 'pad' ? { dash: 'B', plant: 'X', look: 'A' } : hold === 'touch' ? { dash: '', plant: '', look: 'Tap' } : { dash: key('dash'), plant: key('plant'), look: 'Click' }
+      const press = hold === 'headset' ? { dash: 'GRIP', plant: 'X', look: '' } : hold === 'pad' ? { dash: padLabel('xbox', bindings.at('wizbattle', 'pad', 'b') as PadPart), plant: padLabel('xbox', bindings.at('wizbattle', 'pad', 'x') as PadPart), look: 'A' } : hold === 'touch' ? { dash: '', plant: '', look: 'Tap' } : { dash: key('dash'), plant: key('plant'), look: 'Click' }
       const status: Status = { health: Math.ceil(fighter.health), most: match.full(fighter), plates: Math.ceil(fighter.plates), weapon: fighter.weapon, weapons: build.weapons, dash: ready(fighter.dashAt, PACE.dashEvery * build.dash), plant: this.planter(fighter, ready), press, bare: hold === 'touch', lab: this.meter(), guard: !!(build.guard && build.buds) && tick >= fighter.guardAt,
         round: match.state.round, left: match.state.fighters.filter(f => f.alive).length, watching: this.watching ? this.name(this.watched) : null, waiting: this.mirror && match.state.phase === 'won' && !fighter.offer.length ? match.state.fighters.filter(f => f.here && f.kind === 'human' && f.offer.length).map(f => f.name).join(', ') || null : null, score: fighter.score, place: all.indexOf(fighter) + 1, of: all.length, leader: leader && { name: leader.name, score: leader.score, coat: leader.coat }, coat: fighter.coat, seconds: Math.floor(match.seconds), feed: this.feed, taken: fighter.taken }
       this.touch?.dress({ jump: fighter.grounded || fighter.jumps < build.jumps, dash: status.dash, plant: status.plant && { label: { turret: 'Turret', cube: 'Cube', mine: 'Mine', trap: 'Trap' }[status.plant.kind], ready: status.plant.ready }, weapon: build.weapons.length > 1 ? 'Swap' : null })

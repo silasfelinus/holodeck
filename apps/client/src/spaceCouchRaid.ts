@@ -2,6 +2,7 @@
 // place, laid round wherever the rider's head already is, so nobody is moved.
 // packages/space-couch/skirmish.ts decides what happens; this draws it. All of
 // it hangs off the couch's own spot and is gone again when the mission ends.
+import { bindings } from './rebind.ts'
 import { TransformNode } from '@babylonjs/core'
 import type { InstancedMesh, Mesh, Scene } from '@babylonjs/core'
 import { COVER, LOW, NAP, TALL, callOut, canMoveUp, crown, moveUp, raidStep, startRaid } from '../../../packages/space-couch/skirmish.ts'
@@ -116,7 +117,7 @@ export class SpaceCouchRaid {
     const r = this.raid, story = RAIDS[r.arena.id], boss = r.foes.find(f => f.boss && !f.asleep), up = canMoveUp(r), left = r.waiting + r.foes.filter(f => !f.asleep && !f.boss).length
     return {
       line: up ? (hands ? 'Clear. Stick forward to move up' : 'Clear. W to move up') : boss ? story.boss : r.bossDue && !left ? 'Something is getting up' : left === 1 ? 'One left' : left + ' ' + story.foes + ' left',
-      hint: hands ? 'Duck, or stick back. Forward: squad, that one' : 'Mouse or F fires. Hold S to duck. W: squad, that one',
+      hint: hands ? 'Duck, or stick back. Forward: squad, that one' : bindings.words('couch', 'Mouse or F fires. Hold S to duck. W: squad, that one'),
       health: r.health, most: r.most, stage: r.stage + 1, of: r.arena.stages.length, boss: boss ? boss.health / NAP.boss : null, hurt: this.#hurt > 0.1, go: up, sure: this.#sure > 0, leave: hands ? 'Leave' : 'Leave: X',
     }
   }

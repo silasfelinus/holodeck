@@ -2,7 +2,9 @@
 // maps of the controls on the tablet. The gamepad is a stand-in that the page's own reader asks.
 import assert from 'node:assert/strict'
 import { until } from './city-town.mjs'
-import { goTo, show, tablet, tap } from './page-tools.mjs'
+import { goTo, press as pressFace, show, tablet, tap } from './page-tools.mjs'
+import { ControlsPages, controlsSpots } from '../src/controlsMap.ts'
+import { Bindings } from '../src/rebind.ts'
 import { PAD_BUTTONS } from '../src/controls.ts'
 
 const world = (page, key) => page.evaluate(key => document.querySelector('#world').dataset[key] ?? '', key)
@@ -63,9 +65,40 @@ export async function playByGamepad(page) {
   assert.equal(await page.locator('#aim-ring').isVisible(), false)
   await show(page, '#more-panel'); await page.locator('#more-panel [data-controls]').click()
   assert.equal(await world(page, 'controlsMap'), 'mouse walk')
+  await otherKeys(page)
   await tap(page, '#reset')
   await tablet(page, false)
   console.log('PASS a gamepad and the keyboard alone: walking, looking, the tablet and its maps of the controls')
+}
+/** Walking on another key, the tablet on another, the gamepad's lowest button for its top one; kept, and put back. */
+async function otherKeys(page) {
+  // The same page, turned along with the real one: it says where everything is.
+  const pages = new ControlsPages(new Bindings()), now = { place: 'walk', used: 'mouse', pad: 'xbox', walk: 'left', tablet: 'left', stranger: false, bare: false }
+  const on = async key => { const spot = controlsSpots(pages.view(now)).find(spot => spot.key === key); assert.ok(spot, key); await pressFace(page, spot); pages.press(now, spot.x + spot.width / 2, spot.y + spot.height / 2); await frames(page) }
+  const kept = () => page.evaluate(() => JSON.parse(localStorage.getItem('holodeck.controls.v1') ?? '{}')), key = async (name, code) => { await page.keyboard.press(name); pages.take(now, 'keys', code); await frames(page) }
+  await on('scheme-keys'); await on('change'); await on('row-walk')
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'tablet-face', 'the next key is the tablet\'s')
+  await key('i', 'KeyI')
+  assert.deepEqual((await kept()).keys.walk, { KeyW: 'KeyI', KeyI: 'KeyW' }); assert.equal((await kept()).keys.city.KeyW, 'KeyI', 'and in the city')
+  await on('row-tablet'); await key('Tab', 'Tab')
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'tablet-face', 'Tab went to the map, and the page stayed where it was')
+  await on('scheme-pad'); await on('row-press'); await press(page, 'y'); pages.take(now, 'pad', 'y')
+  assert.equal((await kept()).pad.walk.a, 'y')
+  await on('scheme-keys')
+  await page.locator('#world').focus()
+  const from = await at(page)
+  await page.keyboard.down('w'); await page.waitForTimeout(200); await page.keyboard.up('w'); await frames(page)
+  assert.deepEqual(await at(page), from, 'W walks nobody now')
+  await page.keyboard.down('i')
+  try { await until(page, 'a walk by I', z => Number(document.querySelector('#world').dataset.cameraZ) > z + 0.4, from.z) } finally { await page.keyboard.up('i') }
+  await frames(page, 6); const there = await at(page); await page.waitForTimeout(200); assert.deepEqual(await at(page), there, 'and lets go')
+  await page.keyboard.press('Tab'); assert.equal(await page.evaluate(() => document.activeElement.id), 'tablet-face')
+  await page.keyboard.press('Tab'); assert.equal(await page.evaluate(() => document.activeElement.id), 'world')
+  for (const scheme of ['scheme-keys', 'scheme-pad']) { await on(scheme); await on('reset'); await on('reset') }
+  assert.deepEqual(await kept(), { keys: {}, pad: {} })
+  await on('change')
+  await page.mouse.move(300, 300); await page.mouse.move(340, 320)
+  console.log('PASS keys and a gamepad\'s buttons are given other work on the map of the controls, and it is kept and put back')
 }
 /** In the city: up on the jetpack with A, a fireball with RT at the middle, and the next power along. */
 export async function flyByGamepad(page) {
