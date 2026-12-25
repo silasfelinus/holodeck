@@ -5,6 +5,9 @@
 import assert from 'node:assert/strict'
 import { goTo, settle } from './page-tools.mjs'
 import { until } from './city-town.mjs'
+import { askSerendipityDown, eyesIn, pullAt, step } from './trigger.mjs'
+import { CLUB } from '../../../packages/neon/club.ts'
+import { LUCKY, boothPoint } from '../../../packages/neon/plan.ts'
 
 const world = (page, key) => page.evaluate(key => document.querySelector('#world').dataset[key] ?? '', key)
 const isIn = (page, zone) => until(page, 'zone ' + zone, zone => document.querySelector('#world').dataset.zone === zone, zone)
@@ -25,7 +28,15 @@ export async function nightAtTheClub(page, shots) {
   console.log('PASS Neon Neko Underground: built and drawn, with Serendipity in costume at her decks, and out to the city again')
 }
 export async function clubInXR(page) {
+  await page.evaluate(() => window.__holodeckTestDevice.quaternion.set(0, 0, 0, 1))
   await theClub(page)
+  // A trigger reaches what the club has of its own, and the booth.
+  const [x, y, z] = await eyesIn(page, CLUB.origin), beckoned = () => page.evaluate(() => JSON.parse(document.querySelector('#world').dataset.neonNow).went.luck ?? 0), before = await beckoned()
+  await pullAt(page, [LUCKY.at[0] - x, LUCKY.high + 0.35 - y, LUCKY.at[2] - z])
+  await until(page, 'the lucky cat', before => (JSON.parse(document.querySelector('#world').dataset.neonNow).went.luck ?? 0) > before, before)
+  const [bx, , bz] = boothPoint([0, 0, 6]); await step(page, bx - x, bz - z); await settle(page, 6)
+  await askSerendipityDown(page, CLUB.origin, boothPoint)
+  await step(page, x - bx, z - bz); await settle(page, 4)
   await goTo(page, 'hall'); await isIn(page, 'hub')
-  console.log('PASS emulated Quest visits Neon Neko Underground, with Serendipity in costume at her decks')
+  console.log('PASS emulated Quest has the lucky cat of Neon Neko Underground beckon by trigger, and asks Serendipity down from her decks')
 }
