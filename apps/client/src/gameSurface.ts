@@ -16,6 +16,7 @@ import { GAMES, GAME_KEYS, GAME_PICTURE } from '../../../packages/scene-protocol
 import type { GameId } from '../../../packages/scene-protocol/games.ts'
 import { captionLines } from './cinemaLayout'
 import { GameClient } from './gameClient'
+import { flatGameTap, flatGameTarget, isFlatGame } from './flatGame'
 import type { GameView } from './gameClient'
 import { GAME_ASPECT, dialogButtonAt, DIALOG_CARD, surfacePoint, touchDepth } from './gameSurfaceLayout'
 
@@ -48,8 +49,9 @@ function plainCard(context: CanvasRenderingContext2D, card: GameCard) {
 }
 
 /** What the card says for each state. */
-export function gameCard(view: GameView, own: GameId, immersive: boolean): GameCard {
+export function gameCard(view: GameView, own: GameId, immersive: boolean, flat = false): GameCard {
   const title = GAMES[own].label
+  if (flat && (view.phase === 'idle' || view.phase === 'signed-out')) return { title, line: 'Play', note: 'Opens the full game. Back to Holodeck brings you here again.' }
   if (view.phase === 'signed-out') return { title, line: 'Sign in to play', note: 'Sign in with Kind Robots on the Holodeck page. One sign-in opens every room and game.' }
   if (view.game === own && view.phase === 'opening') return { title, line: 'Opening…', note: 'The first time takes a few seconds.' }
   if (view.game === own && view.phase === 'failed') return { title, line: 'Not playing', note: view.note }
@@ -183,7 +185,7 @@ export class GameSurface {
   private draw(view: GameView) {
     const mine = this.games.owner === this
     if (mine && view.phase === 'playing' && this.live) return
-    const card = gameCard(mine ? view : { ...view, game: null, phase: view.phase === 'signed-out' ? 'signed-out' : 'idle' }, this.options.game, this.games.immersive), key = JSON.stringify(card)
+    const card = gameCard(mine ? view : { ...view, game: null, phase: view.phase === 'signed-out' ? 'signed-out' : 'idle' }, this.options.game, this.games.immersive, this.games.hasFlatGame(this.options.game)), key = JSON.stringify(card)
     if (key === this.shown) return
     this.shown = key
     this.live = false
@@ -326,6 +328,8 @@ export class GameSurface {
   }
 }
 
+const captureStillHere = (surface: GameSurface, game: GameId) => surface.active && surface.options.game === game
+
 /** Every game surface in Holodeck, sharing one seat: sitting down at one gets up from another. */
 export class GameTables {
   readonly client = new GameClient()
@@ -335,8 +339,12 @@ export class GameTables {
   private focused: GameSurface | null = null
   private readonly keys = new Set<string>()
   private readonly removers: (() => void)[] = []
+  private readonly playButton = document.querySelector<HTMLButtonElement>('#flat-game-play')
+  private flatCandidate: GameSurface | null = null
+  private pendingTap: { from: PointerEvent; surface: GameSurface; game: GameId } | null = null
 
-  constructor(private readonly scene: Scene, private readonly canvas: HTMLCanvasElement, private readonly onFocus: (focused: boolean) => void) {
+  constructor(private readonly scene: Scene, private readonly canvas: HTMLCanvasElement, private readonly onFocus: (focused: boolean) => void,
+    private readonly openFlat?: (url: URL) => void) {
     this.client.onChange = () => { for (const surface of this.surfaces) surface.onChange(this.client.view()); this.tell() }
     const listen = <K extends keyof HTMLElementEventMap>(target: HTMLElement | Window, type: K, handler: (event: HTMLElementEventMap[K]) => void, options?: AddEventListenerOptions) => {
       target.addEventListener(type, handler as EventListener, options)
@@ -346,12 +354,31 @@ export class GameTables {
     listen(canvas, 'pointerdown', event => {
       if (this.immersive || event.pointerType === 'xr') return
       const info = this.under(event), surface = [...this.surfaces].find(one => one.active && one.owns(info?.pickedMesh)), which = button(event)
+      this.pendingTap = null
       if (!surface || !which) { this.blur(); return }
+      if (which === 'left' && event.isPrimary && this.flatFor(surface)) {
+        this.blur()
+        this.pendingTap = { from: event, surface, game: surface.options.game }
+        return
+      }
       if (surface.playing) this.focus(surface)
       surface.mouse('down', info, which)
     })
-    listen(canvas, 'pointermove', event => { if (!this.immersive && this.focused) this.focused.mouse('move', this.under(event), 'left') })
-    listen(window, 'pointerup', event => { const which = button(event); if (!this.immersive && which) this.focused?.mouse('up', this.under(event), which) })
+    listen(canvas, 'pointermove', event => {
+      const tap = this.pendingTap
+      if (tap && event.pointerId === tap.from.pointerId && !flatGameTap(tap.from, event)) this.pendingTap = null
+      if (!this.immersive && this.focused) this.focused.mouse('move', this.under(event), 'left')
+    })
+    listen(window, 'pointerup', event => {
+      const which = button(event), tap = this.pendingTap
+      if (tap && event.pointerId === tap.from.pointerId) {
+        this.pendingTap = null
+        if (which === 'left' && captureStillHere(tap.surface, tap.game) && flatGameTap(tap.from, event) && tap.surface.owns(this.under(event)?.pickedMesh)) this.playFlat(tap.surface)
+      }
+      if (!this.immersive && which) this.focused?.mouse('up', this.under(event), which)
+    })
+    listen(window, 'pointercancel', () => { this.pendingTap = null })
+    if (this.playButton) listen(this.playButton, 'click', () => { if (this.flatCandidate) this.playFlat(this.flatCandidate) })
     listen(canvas, 'wheel', event => {
       if (!this.focused?.owns(this.under(event)?.pickedMesh)) return
       event.preventDefault()
@@ -360,9 +387,33 @@ export class GameTables {
     listen(canvas, 'contextmenu', event => { if (this.focused) event.preventDefault() })
     listen(window, 'keydown', event => this.key(event, true), { capture: true })
     listen(window, 'keyup', event => this.key(event, false), { capture: true })
-    listen(window, 'blur', () => this.blur())
+    listen(window, 'blur', () => { this.pendingTap = null; this.blur() })
   }
 
+  hasFlatGame(game: GameId) { return !!this.openFlat && isFlatGame(game, this.immersive) }
+  private flatFor(surface: GameSurface) {
+    return this.hasFlatGame(surface.options.game) && surface.active && surface.root.isEnabled() && !surface.playing &&
+      !(this.owner === surface && this.client.view().phase === 'opening')
+  }
+  private playFlat(surface: GameSurface) {
+    const url = this.flatFor(surface) && flatGameTarget(surface.options.game, this.immersive)
+    if (url) this.openFlat?.(url)
+  }
+  private offerFlatGame() {
+    if (!this.playButton) return
+    let next: GameSurface | null = null, closest = Infinity
+    const eyes = this.scene.activeCamera?.position
+    if (eyes) for (const surface of this.surfaces) if (this.flatFor(surface)) {
+      const distance = Vector3.DistanceSquared(eyes, surface.mesh.getAbsolutePosition())
+      if (distance < closest) { next = surface; closest = distance }
+    }
+    this.flatCandidate = next
+    this.playButton.hidden = !next
+    if (next) {
+      const label = 'Play ' + GAMES[next.options.game].label
+      if (this.playButton.textContent !== label) this.playButton.textContent = label
+    }
+  }
   add(options: GameSurfaceOptions) {
     const surface = new GameSurface(this, options, this.scene)
     this.surfaces.add(surface)
@@ -381,7 +432,8 @@ export class GameTables {
   get inPlay() { return !!this.owner?.active && this.owner.playing }
 
   update(milliseconds: number, immersive: boolean) {
-    if (immersive !== this.immersive) { this.immersive = immersive; this.blur() }
+    if (immersive !== this.immersive) { this.immersive = immersive; this.pendingTap = null; this.blur() }
+    this.offerFlatGame()
     if (this.focused && !this.focused.playing) this.blur()
     for (const surface of this.surfaces) surface.update(milliseconds)
     if (this.owner) this.tell()

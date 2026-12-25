@@ -62,3 +62,20 @@ the texture. `POST /games/ticket` and the `/games/play` socket carry it.
 
 A physical headset, and Chrome or Edge on Windows. Tested here: the real Slime
 City page from kindrobots.org in Chromium on Linux.
+
+## Flat-screen Play and returning to the map
+
+Looking around is not Play. Walking past a shop, picking it on the Places list,
+or dragging the view does not leave Holodeck. On a phone or computer, tap or
+click a nearby game screen, or use its **Play [game]** button. This opens the
+allowlisted game on Kind Robots in the same tab, at its normal size, on the
+browser's own session. Individual cabinets open their exact Arcade game.
+Guests and signed-in players follow the same access and save rules as at the
+regular Kind Robots game URL. Nothing relays credentials or starts a stream.
+
+The game can show **Back to Holodeck** when launched this way. Browser Back
+also works. The tab retains the map position and view locally, and consumes
+that information when returning; it is never part of the game's address.
+Without a retained position, the normal map still opens. The change does not
+alter native Holodeck games, VR controls, or the in-world session bridge for
+other surfaces such as tools.

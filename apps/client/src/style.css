@@ -24,6 +24,12 @@ h1 { font-size: 1rem; font-weight: 800; }
 
 .work { position: relative; flex: 1 1 0; min-height: 0; display: flex; gap: .35rem; }
 .stage { position: relative; flex: 1 1 0; min-width: 0; min-height: 0; overflow: hidden; border: 1px solid #4a5fa8; border-radius: .9rem; background: #18203f; }
+.flat-game-play {
+  position: absolute; z-index: 5; inset: auto auto max(.7rem, env(safe-area-inset-bottom)) 50%; transform: translateX(-50%);
+  min-height: 44px; min-width: 10rem; max-width: calc(100% - 1rem); padding: .5rem 1rem; border-radius: .7rem;
+  background: #172643; color: #fff; border: 1px solid #7ce8dc; box-shadow: 0 3px 14px #080e24cc;
+}
+.flat-game-play:focus-visible { outline: 3px solid #ffd98a; outline-offset: 3px; }
 .side { flex: 0 0 var(--tablet, 24rem); display: flex; flex-direction: column; gap: .35rem; min-width: 0; min-height: 0; overflow: auto; }
 .work[data-shape='stack'] { flex-direction: column; }
 .work[data-shape='stack'] .side { flex: 0 0 auto; align-self: center; width: var(--tablet, 24rem); max-width: 100%; }
