@@ -18,9 +18,22 @@ const turn = page => page.locator('#theatre-panel input[type=checkbox]').evaluat
 const pressIt = async (page, modifiers = []) => {
   await settle(page, 6)
   const { point } = await look(page), [x, y] = point.split(',').map(Number)
-  // This is a canvas control, not a link. Wait for the playback state below,
-  // not for Playwright's navigation heuristic after the click was delivered.
-  await page.locator('#world').click({ position: { x, y }, modifiers, noWaitAfter: true })
+  const canvas = page.locator('#world')
+  const pointOnScreen = await canvas.evaluate((el, { x, y }) => {
+    const rect = el.getBoundingClientRect()
+    const point = { x: rect.left + x, y: rect.top + y }
+    return document.elementFromPoint(point.x, point.y) === el ? point : null
+  }, { x, y })
+  assert.ok(pointOnScreen, 'the theater control is on the unobstructed canvas')
+  // Send real input without the locator's action/navigation waits; the
+  // playback assertions below, not click completion, prove it worked.
+  const held = []
+  try {
+    for (const key of modifiers) { await page.keyboard.down(key); held.push(key) }
+    await page.mouse.click(pointOnScreen.x, pointOnScreen.y)
+  } finally {
+    for (const key of held.reverse()) await page.keyboard.up(key)
+  }
 }
 
 export async function screenByTablet(page, shots) {
@@ -96,6 +109,7 @@ export async function filmOnTheScreen(page, shots) {
 
 /** In a headset: a trigger on the screen. `eyes`: where they are in the sea. */
 export async function screenInXR(page, eyes) {
+  const alreadyHeld = await page.locator('#world').getAttribute('data-xr-tool') === 'tablet'
   await turn(page); await shows(page, { up: true, effects: 2 })
   const { pressed, showing, aspect, broken } = await look(page), [big] = hangScreens(ABYSSAL.screens.spots[0], { screenShape: 'one', screenSize: 0.6 }, aspect, ground)
   assert.equal(broken, '')
@@ -108,7 +122,23 @@ export async function screenInXR(page, eyes) {
     right.quaternion.set(0, 0, 0, 1); right.position.set(was.x, was.y, was.z)
   }, big.position.map((v, i) => v - eyes[i]))
   await shows(page, { pressed: pressed + 1 })
-  if (showing === 'card') await until(page, 'the library', () => document.querySelector('#world').dataset.xrTabletPage === 'library')
+  if (showing === 'card') {
+    await until(page, 'the library', () => document.querySelector('#world').dataset.xrTabletPage === 'library')
+    if (!alreadyHeld) {
+      await page.evaluate(async () => {
+        const side = document.querySelector('#world').dataset.xrTabletHolder
+        if (side !== 'left' && side !== 'right') throw new Error('The Library tablet has no controller holder')
+        const controller = window.__holodeckTestDevice.controllers[side]
+        const session = window.__holodeckTestSession
+        const button = side === 'left' ? 'y-button' : 'b-button'
+        const frames = async () => { for (let i = 0; i < 3; i++) await new Promise(resolve => session.requestAnimationFrame(resolve)) }
+        controller.updateButtonValue(button, 1)
+        try { await frames() } finally { controller.updateButtonValue(button, 0) }
+        await frames()
+      })
+      await until(page, 'the theatre tablet stowed again', () => document.querySelector('#world').dataset.xrTool === 'none')
+    }
+  }
   await turn(page); await shows(page, { on: false, up: false })
   console.log('PASS emulated Quest answers a trigger on the theatre screen, with ' + showing + ' on it')
 }
