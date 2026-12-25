@@ -9,6 +9,7 @@ import { HERE, placeGroups } from './placesList'
 import { createPlacesPanel } from './placesPanel'
 import { createSidePanels } from './sidePanels'
 import { PageLayout } from './pageLayout'
+import { rememberFlatGameReturn, takeFlatGameReturn } from './flatGame'
 import type { AccountState } from './tabletCorner'
 import { ARRIVED, Friends, paintArrived } from './friends'
 import { GuestDoor } from './guestDoor'
@@ -535,6 +536,8 @@ export async function start(onFirstFrame: () => void) {
   let heldMove = 0
   /** The city, Slime City, is where everybody starts (owner direction 2026-12-22: "This will become the new hub"); `?start=hall` begins in the hall that was, `?start=wasteland` on the far side of the accident, and `?start=abyssal` at the bottom of the sea. */
   const startAt = new URLSearchParams(location.search).get('start'), startInCity = startAt !== 'hall'
+  let flatReturn = takeFlatGameReturn()
+  window.addEventListener('pageshow', event => { if (event.persisted) takeFlatGameReturn() })
   let resetPending = false
   let resetCount = 0
   function spawn(pose?: Pose) {
@@ -811,7 +814,10 @@ export async function start(onFirstFrame: () => void) {
     // Joining from the flat page starts at the room's entrance, inside the
     // Media Room. In the headset nobody is moved: the room fills in around them.
     // Nor is anybody taken out of a hunt or a match, least of all when a line that dropped is back.
-    if (first && !immersive && !['finders-keepers', 'wizbattle'].includes(spaceZone([camera.position.x, camera.position.y, camera.position.z]))) spawn(data.spawn)
+    if (first && !immersive) {
+      if (!flatReturn && !['finders-keepers', 'wizbattle'].includes(spaceZone([camera.position.x, camera.position.y, camera.position.z]))) spawn(data.spawn)
+      flatReturn = null
+    }
     canvas.dataset.roomRevision = String(snapshot.revision)
     canvas.dataset.roomObjects = String(meshes.length)
     legend.textContent += ' / ' + meshes.length + ' objects'
@@ -1482,6 +1488,11 @@ export async function start(onFirstFrame: () => void) {
   const games = new GameTables(scene, canvas, focused => {
     if (focused) camera.detachControl()
     else if (!cubeArena.active) camera.attachControl(canvas, true)
+  }, url => {
+    if (immersive || cubeArena.active || scene.activeCamera !== camera) return
+    const at = camera.position, to = at.add(camera.getForwardRay(4).direction.scale(4))
+    rememberFlatGameReturn({ at: [at.x, at.y, at.z], look: [to.x, to.y, to.z] })
+    window.location.assign(url.href)
   })
   // Slime City, west of the hall (owner direction 2026-12-23): the game on a table over the sewer.
   const slimeRoom = new SlimeRoom(scene, canvas, games, SLIME_STAGE.origin, SLIME_STAGE.yaw)
@@ -2277,11 +2288,12 @@ export async function start(onFirstFrame: () => void) {
     showDoorNotice(destination)
   }
   // A private room that connects moves nobody; without one, the start is the middle of the city.
-  if (startInCity && !sharedMode) spawn()
+  if (flatReturn) standAt(flatReturn.at, flatReturn.look)
+  else if (startInCity && !sharedMode) spawn()
   // A link straight to a hunt, as from a card on Kind Robots; leaving it comes out at its door in the city.
   const visit = ({ 'finders-keepers': 'haystack', 'what-the-duck': 'ducks' } as Record<string, HuntId | undefined>)[new URLSearchParams(location.search).get('visit') ?? '']
-  if (!sharedMode && visit) throughDoor(visit)
-  if (!sharedMode && new URLSearchParams(location.search).get('visit') === 'alien-midwife') goWard()
+  if (!flatReturn && !sharedMode && visit) throughDoor(visit)
+  if (!flatReturn && !sharedMode && new URLSearchParams(location.search).get('visit') === 'alien-midwife') goWard()
   canvas.addEventListener('pointerdown', () => canvas.focus())
   const updateDesktopLook = lockDesktopLook(canvas, button =>
     !immersive && !cubeArena.active && !wiz.inPlay && !games.inPlay && scene.activeCamera === camera &&
