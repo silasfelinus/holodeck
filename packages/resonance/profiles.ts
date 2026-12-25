@@ -140,7 +140,11 @@ export const ABYSSAL: EffectWorld = {
   id: 'abyssal', label: 'The Abyssal Symphony', zones: ['abyssal'], own: { music: true, intensity: 0.75 },
   controls: ['bass', 'particles', 'creatures', 'movement', 'palette', 'djs', 'screen'], screens: ABYSS_SCREENS,
 }
-export const EFFECT_WORLDS: readonly EffectWorld[] = [ROOMS, ABYSSAL]
+export const FAERIE: EffectWorld = {
+  id: 'faerie', label: 'The Faerie Frequency', zones: ['faerie'], own: { music: true, intensity: .68 },
+  controls: ['bass', 'palette'],
+}
+export const EFFECT_WORLDS: readonly EffectWorld[] = [ROOMS, ABYSSAL, FAERIE]
 export function worldAt(zone: string, worlds: readonly EffectWorld[] = EFFECT_WORLDS): EffectWorld { return worlds.find(w => w.zones.includes(zone)) ?? ROOMS }
 const EVERYWHERE: readonly Control[] = ['intensity', 'music', 'soft']
 /** What to show for a world, in order. */
