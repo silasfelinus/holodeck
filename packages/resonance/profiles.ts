@@ -8,6 +8,9 @@ import type { Palette } from './color.ts'
 import { HAND_TIMINGS } from './motionTiming.ts'
 import type { HandTiming } from './motionTiming.ts'
 import { ABYSS_SCREENS } from '../abyssal/screens.ts'
+import { DREAM_SCREENS } from '../dream-theatre/screens.ts'
+import { CLUB_SCREENS } from '../neon/plan.ts'
+import { FAERIE_SCREENS } from '../faerie/screens.ts'
 import { DEFAULT_SCREENS, SCREEN_AFTERS, SCREEN_SHAPES, isScreenSpot } from './screenSettings.ts'
 import type { ScreenSettings, WorldScreens } from './screenSettings.ts'
 
@@ -129,6 +132,8 @@ export type EffectWorld = {
   locomotions?: readonly Locomotion[]
   /** Where a theatre screen can hang there (t-020). */
   screens?: WorldScreens
+  /** What is different there for somebody who has never changed anything. */
+  starts?: Partial<EffectSettings>
 }
 export const ROOMS: EffectWorld = {
   // Every place without a world of its own. Its own strength is the room's, or the hub's (skyModel.ts).
@@ -140,12 +145,23 @@ export const ABYSSAL: EffectWorld = {
   id: 'abyssal', label: 'The Abyssal Symphony', zones: ['abyssal'], own: { music: true, intensity: 0.75 },
   controls: ['bass', 'motion', 'particles', 'creatures', 'movement', 'dance', 'palette', 'djs', 'screen'], screens: ABYSS_SCREENS,
 }
+/** The Faerie Frequency (packages/faerie): hands leave trails there, and have the wood to play with. */
 export const FAERIE: EffectWorld = {
   id: 'faerie', label: 'The Faerie Frequency', zones: ['faerie'], own: { music: true, intensity: .68 },
-  controls: ['bass', 'palette'],
+  controls: ['bass', 'motion', 'particles', 'creatures', 'movement', 'dance', 'palette', 'djs', 'screen'], screens: FAERIE_SCREENS,
 }
-const NEON: EffectWorld = { id: 'neon', label: 'Neon Neko Underground', zones: ['neon'], own: { music: true, intensity: .67 }, controls: ['bass', 'palette'] }
-export const EFFECT_WORLDS: readonly EffectWorld[] = [ROOMS, ABYSSAL, FAERIE, NEON]
+export const NEON: EffectWorld = {
+  id: 'neon', label: 'Neon Neko Underground', zones: ['neon'], own: { music: true, intensity: .67 },
+  controls: ['bass', 'motion', 'particles', 'creatures', 'movement', 'dance', 'palette', 'djs', 'screen'], screens: CLUB_SCREENS,
+}
+/** The Dream Theatre (packages/dream-theatre): a place for films, so its screen hangs there from the first visit. */
+export const DREAM_THEATRE: EffectWorld = {
+  id: 'theatre', label: 'The Dream Theatre', zones: ['dream-theatre'], own: { music: true, intensity: 0.75 },
+  controls: ['bass', 'motion', 'particles', 'movement', 'dance', 'palette', 'screen'], screens: DREAM_SCREENS, starts: { screen: true },
+}
+export const EFFECT_WORLDS: readonly EffectWorld[] = [ROOMS, ABYSSAL, FAERIE, NEON, DREAM_THEATRE]
+/** Where everybody begins in one world. */
+export const startOf = (id: string): EffectSettings => ({ ...DEFAULT_SETTINGS, ...EFFECT_WORLDS.find(w => w.id === id)?.starts })
 export function worldAt(zone: string, worlds: readonly EffectWorld[] = EFFECT_WORLDS): EffectWorld { return worlds.find(w => w.zones.includes(zone)) ?? ROOMS }
 const EVERYWHERE: readonly Control[] = ['intensity', 'music', 'soft']
 /** What to show for a world, in order. */

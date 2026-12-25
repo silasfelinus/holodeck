@@ -5,7 +5,7 @@
 // the desk agree. The tablet (effectsTablet.ts) and the page (effectsPanel.ts)
 // are its controls; roomResonance.ts hands the settings to the effects.
 import {
-  DEFAULT_SETTINGS, MAX_PROFILE_NAME, MAX_SAVED_PROFILES, PRESETS, ROOMS, offersPreset, parseProfileUpdate, parseSettings, parseShelf, presetOf, profileName, resolveSettings, sameSettings, withPreset,
+  DEFAULT_SETTINGS, MAX_PROFILE_NAME, MAX_SAVED_PROFILES, PRESETS, ROOMS, offersPreset, parseProfileUpdate, parseSettings, parseShelf, presetOf, profileName, resolveSettings, sameSettings, startOf, withPreset,
 } from '../../../packages/resonance/profiles.ts'
 import type { AmountControl, EffectSettings, EffectWorld, PresetId, ProfileShelf, ResolvedSettings, SavedProfile } from '../../../packages/resonance/profiles.ts'
 import type { RoomSky } from './roomSky.ts'
@@ -85,7 +85,7 @@ export class EffectProfiles {
   get world() { return this.#world }
   /** The place somebody stands in. */
   enter(world: EffectWorld) { if (world.id !== this.#world.id) { this.#world = world; this.#gesture.key = ''; this.#tell() } }
-  settings(world = this.#world.id): EffectSettings { return { ...(this.#local.current[world] ?? DEFAULT_SETTINGS), soft: this.#soft } }
+  settings(world = this.#world.id): EffectSettings { return { ...(this.#local.current[world] ?? startOf(world)), soft: this.#soft } }
   /** Reduced flashing is for a person, not a place: on in one world is on in all, one they have never been to included. */
   get #soft() { return Object.values(this.#local.current).some(s => s.soft) }
   resolved(): ResolvedSettings { return resolveSettings(this.settings(), this.#own(this.#world)) }
@@ -116,8 +116,8 @@ export class EffectProfiles {
     if (offersPreset(this.#world, id)) this.#replace(withPreset(this.settings(), id))
   }
   /** Back to where everybody begins. Reduced flashing stays on for somebody who asked for it. */
-  reset() { this.#replace({ ...DEFAULT_SETTINGS, soft: this.#soft }) }
-  get canReset() { return !sameSettings(this.settings(), { ...DEFAULT_SETTINGS, soft: this.#soft }) }
+  reset() { this.#replace({ ...startOf(this.#world.id), soft: this.#soft }) }
+  get canReset() { return !sameSettings(this.settings(), { ...startOf(this.#world.id), soft: this.#soft }) }
   /** Go by what the room is set to again, after its owner made this the room's own. */
   followRoom() { const rooms = this.settings(ROOMS.id); if (rooms.music !== null || rooms.intensity !== null) this.#set(ROOMS.id, { ...rooms, music: null, intensity: null }) }
   get canUndo() { return !!this.#undo.get(this.#world.id)?.length }

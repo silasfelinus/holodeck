@@ -16,7 +16,8 @@ import type { HubMaterial, HubPart } from './launchHubLayout.ts'
 import { SLIME } from './slimeCityLayout.ts'
 
 import { CLUB } from '../../../packages/neon/club.ts'
-import { GLEN } from '../../../packages/faerie/glen.ts'
+import { GLEN } from '../../../packages/faerie/plan.ts'
+import { DREAM } from '../../../packages/dream-theatre/plan.ts'
 
 type Vec3 = [number, number, number]
 
@@ -208,7 +209,7 @@ export const MIDWIFE_SPACE = { origin: [0, 0, 1000] as Vec3, south: 940 }
 const entry = (wing: Wing) => ({ position: place(wing, OUTER + 1.1, 0, 1.65), yaw: round(wingYaw(wing)) })
 export const ROOM_ENTRY = { 'media-room': entry(MEDIA), 'cube-world': entry(CUBE), 'band-stage': entry(BAND) }
 
-export type SpaceZone = 'hub' | 'media-room' | 'cube-world' | 'band-stage' | 'slime-city' | 'infinite-gallery' | 'superfamous' | 'space-couch' | 'finders-keepers' | 'wasteland' | 'wizbattle' | 'alien-midwife' | 'abyssal' | 'faerie' | 'neon'
+export type SpaceZone = 'hub' | 'media-room' | 'cube-world' | 'band-stage' | 'slime-city' | 'infinite-gallery' | 'superfamous' | 'space-couch' | 'finders-keepers' | 'wasteland' | 'wizbattle' | 'alien-midwife' | 'abyssal' | 'faerie' | 'neon' | 'dream-theatre'
 
 const within = (b: WingBounds, x: number, z: number) =>
   x > b.minX - b.wallThickness && x < b.maxX + b.wallThickness && z > b.minZ - b.wallThickness && z < b.maxZ + b.wallThickness
@@ -226,6 +227,7 @@ export function spaceZone(position: Vec3): SpaceZone {
   if (z < HUNT_SPACE.north) return 'finders-keepers'
   if (Math.abs(x - CLUB.origin[0]) <= CLUB.radius && Math.abs(z - CLUB.origin[2]) <= CLUB.radius) return 'neon'
   if (Math.abs(x - GLEN.origin[0]) <= GLEN.radius && Math.abs(z - GLEN.origin[2]) <= GLEN.radius) return 'faerie'
+  if (Math.abs(x - DREAM.origin[0]) <= DREAM.radius && Math.abs(z - DREAM.origin[2]) <= DREAM.radius) return 'dream-theatre'
   if (z > ABYSS_SPACE.south) return 'abyssal'
   if (z > MIDWIFE_SPACE.south) return 'alien-midwife'
   if (z > WIZ_SPACE.south) return 'wizbattle'
