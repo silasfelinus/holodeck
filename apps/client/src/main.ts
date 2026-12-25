@@ -1457,7 +1457,7 @@ export async function start(onFirstFrame: () => void) {
     return { me, others: others.sort((a, b) => a.far - b.far), things: immersive ? toys.carried.map(thing => ({ ...thing, beside: body.eyes })) : [] }
   }
   // Theatre screens in the music worlds (resonance-worlds t-020): they show what the film player shows, or the cover of the music.
-  const chooseVideo = () => { if (immersive || tabletOut()) toolkit.showLibrary(); else if (mediaBrowserAvailable) void mediaBrowser.open(); else { toolkit.showLibrary(); takeTablet() } }
+  const chooseVideo = () => { if (immersive || tabletOut()) toolkit.showLibrary(true); else if (mediaBrowserAvailable) void mediaBrowser.open(); else { toolkit.showLibrary(); takeTablet() } }
   const theatre = new Theatre(scene, canvas, { toggle: () => mediaBrowser.quickAction('toggle'), library: chooseVideo, change: patch => effects.change(patch) })
   const theatreAt = (): Vec3 => zone === 'abyssal' ? ABYSS_SPACE.origin : [0, 0, 0]
   const screenHere = () => { const eyes = scene.activeCamera; if (eyes) theatre.bring(effects.world, theatreAt(), eyes.globalPosition, eyes.getDirection(Vector3.Forward())) }
