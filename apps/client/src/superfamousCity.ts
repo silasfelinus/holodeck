@@ -677,7 +677,7 @@ export class SuperfamousCity {
   outside(place: TownPlace) { this.doorway = place; return this.pose(this.town.outside(place)) }
   private pose({ feet: [x, y, z], look }: Spot): { position: Vec3; target: Vec3 } { return { position: cityPoint([x, y + 1.65, z]), target: cityPoint(look) } }
   /** Puts somebody in the city down somewhere else in it, facing what they came for. */
-  private visit({ feet, look }: Spot, said: string) {
+  private visit({ feet, look }: Spot, said: string | null) {
     if (this.race || !this.lastEyes) return
     if (this.acts.bout) this.acts.stop()
     this.deck.hide(); this.ended = null; this.wish = 1
@@ -686,14 +686,14 @@ export class SuperfamousCity {
     this.carried = [...feet]
     this.travel.face(Math.atan2(look[0] - feet[0], look[2] - feet[2]))
     this.audio.puff(); this.travel.haptic('left', 0.5); this.travel.haptic('right', 0.5)
-    this.say(said, 3)
+    if (said) this.say(said, 3); else this.toast.setEnabled(false)
   }
   private puff(feet: Vec3) { for (let i = 0; i < 26; i++) { const a = i * 2.4, r = 0.8 + (i % 5) * 0.14; this.spark([feet[0] + Math.cos(a) * r, feet[1] + (i / 26) * 1.8, feet[2] + Math.sin(a) * r], [Math.cos(a) * 1.6, 0.8, Math.sin(a) * 1.6], TRAIL[i % 3]!, 0.16, 0.7, 0.5) } }
   goTo(id: string) {
     const place = placeOf(id)
     if (!place) { this.visit(ARRIVAL, 'The middle of everything.'); return }
     if (place.door.kind === 'lift') { this.takeLift('up'); this.canvas.dataset.superfamousPlace = place.id; return }
-    this.visit(spotOf(place), `${place.name}. ${place.line}`)
+    this.visit(spotOf(place), place.id === 'arcade' ? null : `${place.name}. ${place.line}`)
     if (place.door.kind === 'rift') this.calm()
     this.canvas.dataset.superfamousPlace = place.id
   }

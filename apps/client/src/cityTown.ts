@@ -17,7 +17,7 @@ import { AVENUE_ORDER, BODY, DARK, DISPLAY, cellOf, cover, fitted, paintAvenues,
 import type { SheetName } from './townArt'
 import { paperMaterial } from './cityShaders'
 import type { GameCard, GameSurface } from './gameSurface'
-import { ArcadePilot, DUNE_PILOT } from './arcadePilot'
+import { ArcadePilot } from './arcadePilot'
 
 const MAX_BYTES = 1024 * 1024
 /** Kind Robots' own pictures, through this page's /kr-play proxy. One that does not come leaves the painted card. */
@@ -173,7 +173,7 @@ export class CityTown {
       if (best !== this.at) this.open(best)
     }
     surface.active = !!this.at && !away && far(this.at.id) < 6
-    if (this.cabinetSurface) this.cabinetSurface.active = surface.active && this.at?.id === 'arcade' && !!this.pilot
+    this.pilot?.attend(here, !away && this.at?.id === 'arcade')
   }
   leaveArcade() {
     ++this.pilotAttempt; this.pilot?.hide(); this.pilot?.dispose(); this.pilot = null
@@ -197,8 +197,7 @@ export class CityTown {
       const attempt = ++this.pilotAttempt
       const show = (pilot: ArcadePilot) => {
         if (this.at !== place || attempt !== this.pilotAttempt) return
-        cabinet.show(DUNE_PILOT)
-        pilot.place(x + Math.sin(yaw) * .9 + Math.cos(yaw) * 1.8, 0, z + Math.cos(yaw) * .9 - Math.sin(yaw) * 1.8, yaw + Math.PI)
+        pilot.bank(x, z, yaw)
       }
       if (this.pilot) show(this.pilot)
       else {
@@ -260,5 +259,5 @@ export class CityTown {
   }
   /** Out in front of a room's door, its back to it. */
   outside(place: TownPlace) { const { feet, look } = spotOf(place); return { feet, look: [feet[0] * 2 - look[0], look[1], feet[2] * 2 - look[2]] as Vec3 } }
-  dispose() { for (const sheet of Object.values(this.sheets)) sheet.dispose(); this.poster?.image?.close() }
+  dispose() { this.leaveArcade(); for (const sheet of Object.values(this.sheets)) sheet.dispose(); this.poster?.image?.close() }
 }

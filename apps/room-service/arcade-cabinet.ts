@@ -1,6 +1,8 @@
 import { createHash } from 'node:crypto'
 import { open } from 'node:fs/promises'
 import { join } from 'node:path'
+import { cabinetFor, parseCabinetVisual } from '../../packages/scene-protocol/arcade-bank.ts'
+import type { CabinetVisual } from '../../packages/scene-protocol/arcade-bank.ts'
 
 const PILOT = 'dune-digger-dash'
 const SHELL_BYTES = 44_304
@@ -69,10 +71,14 @@ async function readCabinetPicture(response: Response): Promise<{ contentType: st
 export function publicArcadeCabinetHost(root: string, source: string, fetcher = fetch) {
   const base = new URL(source)
   if (base.protocol !== 'https:' || base.username || base.password || base.pathname !== '/' || base.search || base.hash) throw new Error('Invalid Arcade source origin')
-  return async (part: Part): Promise<{ contentType: string; bytes: Uint8Array }> => {
-    if (part === 'shell') return readCabinetShell(root)
-    return readCabinetPicture(await fetcher(new URL('/api/arcade/cabinet-art/' + PILOT + '/' + part, base), {
+  return async (input: CabinetVisual | Part): Promise<{ contentType: string; bytes: Uint8Array }> => {
+    const visual = typeof input === 'string' ? parseCabinetVisual(input) : input
+    if (!visual || (visual.part !== 'shell' && !cabinetFor(visual.slug))) throw new CabinetUnavailable(404)
+    if (visual.part === 'shell') return readCabinetShell(root)
+    const response = await fetcher(new URL('/api/arcade/cabinet-art/' + visual.slug + '/' + visual.part, base), {
       redirect: 'error', credentials: 'omit', signal: AbortSignal.timeout(10_000),
-    }))
+    })
+    if (response.ok && response.headers.get('content-type')?.split(';')[0] !== 'image/webp') throw new CabinetUnavailable(502)
+    return readCabinetPicture(response)
   }
 }

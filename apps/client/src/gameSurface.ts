@@ -58,7 +58,7 @@ export function gameCard(view: GameView, own: GameId, immersive: boolean, flat =
   return { title, line: immersive ? 'Touch to play' : 'Click to play', note: 'The real game, on your own account.' }
 }
 
-type CabinetKey = 'ArrowLeft' | 'ArrowRight' | 'ArrowUp' | 'ArrowDown' | 'Space' | 'Enter'
+type CabinetKey = string
 type Hand = 'left' | 'right' | 'mouse'
 
 export class GameSurface {
@@ -78,14 +78,16 @@ export class GameSurface {
       this.pushed.delete(by)
       if (![...this.pushed.values()].includes(old)) {
         old.scaling.y = 1
-        this.games.client.input({ type: 'key', code: this.physical.get(old)!, down: false })
+        const key = this.physical.get(old)
+        if (typeof key === 'string') this.games.client.input({ type: 'key', code: key, down: false })
       }
     }
     if (!mesh || !mesh.isEnabled() || !this.physical.has(mesh)) return
+    const key = this.physical.get(mesh)!
     if (!this.playing) { if (this.games.client.view().phase === 'idle' || this.games.client.view().phase === 'failed') this.start(); return }
     const first = ![...this.pushed.values()].includes(mesh)
     this.pushed.set(by, mesh)
-    if (first) { mesh.scaling.y = .5; this.games.client.input({ type: 'key', code: this.physical.get(mesh)!, down: true }) }
+    if (first) { mesh.scaling.y = .5; this.games.client.input({ type: 'key', code: key, down: true }) }
   }
   readonly root: TransformNode
   readonly mesh: Mesh

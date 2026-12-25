@@ -37,3 +37,21 @@ one-cabinet pilot. An unsigned visitor can see it; starting a game still uses
 exactly the existing game-session sign-in and access checks. Roll out the Kind
 Robots image endpoints first and verify both return WebP before rolling out the
 Holodeck display change.
+
+## Full cabinet bank (follow-up)
+
+The Arcade storefront keeps the original poster and doorway. The physical
+bank adds a distinct named slot for 34 native cabinets, three source-linked
+games, and two explicitly labeled source previews. Approaching a cabinet
+activates its actual screen and exact source, including the existing
+full-browser route and Back to Holodeck behavior in non-VR. Inside VR, the
+same signed-in game-surface bridge owns play. Checking art never authenticates
+a game or grants guest access to the streamed game session.
+
+The idle venues share the approved shell geometry. There is one active
+playable surface, and only its exact two textures are fetched. Departing or
+switching discards that pair and cancels in-flight loads. This avoids decoding
+78 images at startup. Public routes take only cabinet slugs and sides from
+the fixed Arcade registry; they forward no credential and serve only WebP.
+The old Dune URLs still work. No additional shell file is required beyond
+the pilot installation.
