@@ -67,9 +67,9 @@ export const PLACES: readonly TownPlace[] = [
   { id: 'media-room', name: 'Media Room', line: 'Films, photos, music and 3D', avenue: 'east', color: '#46bfbd', door: { kind: 'room', room: 'media-room' }, at: [59, -12.5], yaw: N, width: 8.4 },
   { id: 'infinite-gallery', name: 'Infinite Gallery', line: 'Screens all around, step in', avenue: 'east', color: '#ffdca3', door: { kind: 'room', room: 'infinite-gallery' }, at: [65.5, 12.1], yaw: S, width: 7.8 },
   { id: 'sliding-tile-gallery', name: 'Sliding Tile Gallery', line: 'Postcards that will not sit still', avenue: 'east', color: '#6fc3ff', door: { kind: 'game', game: 'sliding-tile-gallery' }, at: [87.8, 12.1], yaw: S, width: 6.4, art: channel('sliding-tile-gallery'), title: title('sliding-tile-gallery') },
-  { id: 'dream-theatre', name: 'The Dream Theatre', line: 'A picture palace, adrift in the clouds', avenue: 'east', color: '#ff7d92', door: { kind: 'room', room: 'dream-theatre' }, at: [88.3, -12.1], yaw: N, width: 7.4 },
   { id: 'zuzu-wasteland', name: 'Zuzu\'s Wasteland', line: 'There has been an accident at the lab', avenue: 'east', color: '#ff7a2b', door: { kind: 'rift' }, at: [LAB_RIFT.at[0], LAB_RIFT.at[2]], yaw: W, width: 3.4, art: 'zuzu-showdown-art/hall-card' },
   { id: 'pond', name: 'What the Duck?!', line: 'Something has been left in the bath', avenue: 'east', color: '#ffd42e', door: { kind: 'edge' }, at: [113, -45], yaw: W, width: 9 },
+  { id: 'dream-theatre', name: 'The Dream Theatre', line: 'A picture palace, adrift in the clouds', avenue: 'east', color: '#ff7d92', door: { kind: 'room', room: 'dream-theatre' }, at: [88.3, -12.1], yaw: N, width: 7.4 },
 
   // South, down to the water.
   { id: 'slime-city', name: 'Slime City', line: 'Down the manhole. Mind the drip', avenue: 'south', color: '#d5ff22', door: { kind: 'manhole' }, at: [17.6, -58.4], yaw: W, width: 2.6, art: 'images/slime-city/slime-city-01-radioactive-gutter-desktop', title: 'slime-city/title/slime-city-title' },
