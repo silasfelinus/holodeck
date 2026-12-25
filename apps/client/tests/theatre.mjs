@@ -15,7 +15,13 @@ const look = page => page.evaluate(() => JSON.parse(document.querySelector('#wor
 const shows = (page, wanted) => until(page, 'the screen: ' + JSON.stringify(wanted), wanted => { const now = JSON.parse(document.querySelector('#world').dataset.theatre); return Object.entries(wanted).every(([key, value]) => now[key] === value) }, wanted)
 /** The page's own switch, which is there in a headset too. */
 const turn = page => page.locator('#theatre-panel input[type=checkbox]').evaluate(box => box.click())
-const pressIt = async (page, modifiers = []) => { await settle(page, 6); const { point } = await look(page), [x, y] = point.split(',').map(Number); await page.locator('#world').click({ position: { x, y }, modifiers }) }
+const pressIt = async (page, modifiers = []) => {
+  await settle(page, 6)
+  const { point } = await look(page), [x, y] = point.split(',').map(Number)
+  // This is a canvas control, not a link. Wait for the playback state below,
+  // not for Playwright's navigation heuristic after the click was delivered.
+  await page.locator('#world').click({ position: { x, y }, modifiers, noWaitAfter: true })
+}
 
 export async function screenByTablet(page, shots) {
   const profiles = new EffectProfiles(undefined)
