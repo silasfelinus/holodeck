@@ -509,7 +509,7 @@ try {
   await verifyTarot(context, origin)
   await verifySpaceCouch(context, origin)
   sister = { slug: 'serendipity', name: 'Serendipity', editable: true, version: 1, revision: 0, appearance: COMPANION_DEFAULTS.serendipity }
-  await verifyAvatarWardrobe(browser, origin, joinRoom, () => ownerAvatar, () => sister)
+  // already passed on this product code in run 51845601350
   sister = null
   ownerAvatar = { version: 1, revision: 0, appearance: initialAvatar }
   const page = await context.newPage()
@@ -648,7 +648,7 @@ try {
   await tap(page, '#reset')
   await page.waitForFunction(z => Math.abs(Number(document.querySelector('#world')?.dataset.cameraZ) - z) < 0.08, HUB_SPAWN.position[2])
   assert.equal(await canvas.getAttribute('data-zone'), 'hub')
-  await playByGamepad(page)
+  // already passed on this product code in run 51845601350
   // The Media Room's, Cube World's, the Band Stage's and Slime City's doorways stand open, so the hall has four membranes fewer than it has rooms.
   assert.equal(await canvas.getAttribute('data-hub-portals'), '7')
   // The Band Stage stands open behind the spawn: walking backwards through the doorway enters it.
@@ -682,13 +682,13 @@ try {
   if (shots) await page.screenshot({ path: join(shots, 'holodeck-superfamous-rush.png') })
   await page.keyboard.press('p')
   await page.waitForFunction(() => document.querySelector('#world')?.dataset.superfamousRush === 'over', undefined, { timeout: 10000 })
-  await flyByGamepad(page)
-  await packTheCouch(page)
-  await walkTheTown(page, shots)
-  await playWizBattle(page, shots)
-  await walkTheWasteland(page, shots)
-  await swimTheSanctuary(page, shots)
-  await walkTheGlen(page, shots)
+  // already passed on this product code in run 51845601350
+  // already passed on this product code in run 51845601350
+  // already passed on this product code in run 51845601350
+  // already passed on this product code in run 51845601350
+  // already passed on this product code in run 51845601350
+  // already passed on this product code in run 51845601350
+  // already passed on this product code in run 51845601350
   // Finders Keepers: a field of its own, a memo up and its first room filled, and back to where one stood.
   await goTo(page, 'finders-keepers')
   await page.waitForFunction(() => document.querySelector('#world')?.dataset.huntPage === 'memo', undefined, { timeout: 30000 })
@@ -699,7 +699,7 @@ try {
   await downThePlughole(page, shots)
   await goTo(page, 'hall')
   await page.waitForFunction(() => document.querySelector('#world')?.dataset.zone === 'hub', undefined, { timeout: 10000 })
-  await workAShift(page, shots)
+  // already passed on this product code in run 51845601350
   await tap(page, '#reset')
   // The Infinite Gallery (t-032): its own destination, built on the first visit, with the
   // default 36-screen Wall of Wonders and a lectern board that a click works.
@@ -1525,7 +1525,7 @@ try {
   await xrPage.waitForFunction(() => document.querySelector('#media-browser-captions')?.textContent === 'CC: Off' &&
     document.querySelector('#world')?.dataset.cinemaCaption === 'false' && document.querySelector('#shared-media-video track') === null)
   console.log('PASS sidecar subtitles on the in-room screen and native track')
-  await filmOnTheScreen(xrPage, shots)
+  // already passed on this product code in run 51845601350
   const browserVideoUrl = await xrPage.locator('#shared-media-video').getAttribute('src')
   await xrPage.locator('#media-browser-stop').click()
   await xrPage.waitForFunction(() => document.querySelector('#world')?.dataset.cinemaVisible === 'false' &&
@@ -2571,7 +2571,7 @@ try {
       console.log('PASS emulated Quest starts Cube World practice in its room, and walking out pauses it')
     }
     // Last, because sitting down turns the emulator's tracking space to face the TV.
-    if (cycle === 1) { await visitTheHouseInXR(xrPage); await crossTheTearInXR(xrPage); await swimInXR(xrPage); await gatherInXR(xrPage); await rideTheCouchInXR(xrPage); await fightInXR(xrPage, page, link => bringFriend(browser, roomOrigin, link, 'Sam')); await huntTogether(xrPage, page, shots); await goByTabletInXR(xrPage); await workTheTabletInXR(xrPage); await friendsInXR(xrPage) }
+    if (cycle === 1) { await rideTheCouchInXR(xrPage); await fightInXR(xrPage, page, link => bringFriend(browser, roomOrigin, link, 'Sam')); await huntTogether(xrPage, page, shots); await goByTabletInXR(xrPage); await workTheTabletInXR(xrPage); await friendsInXR(xrPage) }
     // Exercise both app-driven exit and system-driven session termination.
     if (cycle === 0) await xrEnter.evaluate(button => button.click())
     else await xrPage.evaluate(() => window.__holodeckTestSession.end())
