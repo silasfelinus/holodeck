@@ -8,7 +8,7 @@ import { Matrix, Mesh, MeshBuilder, Quaternion, Ray, TransformNode, Vector3, Ver
 import type { Scene, ShaderMaterial } from '@babylonjs/core'
 import { boothControls, boothStill } from '../../../packages/abyssal/booth.ts'
 import { BOOTH } from '../../../packages/abyssal/plan.ts'
-import { DETAILS, DetailKeeper } from '../../../packages/abyssal/detail.ts'
+import { abyssalStartingDetail, DETAILS, DetailKeeper } from '../../../packages/abyssal/detail.ts'
 import { ABYSS_PALETTE, PUFFS, PUFF_BUBBLES } from '../../../packages/abyssal/effects.ts'
 import { SeaHearing, keepTime } from '../../../packages/abyssal/hearing.ts'
 import { GIANTS, MANTAS, SCHOOLS, SMALL, STAGES, TURTLES, drift, loopAt, poseAt, roundAt } from '../../../packages/abyssal/life.ts'
@@ -474,7 +474,7 @@ export class AbyssalSymphony {
     this.wonders?.listen(rack, on)
   }
 
-  update(inside: boolean, eyes: Vector3 | undefined, look: Vector3 | undefined, deltaMs: number, immersive: boolean, covered = false) {
+  update(inside: boolean, eyes: Vector3 | undefined, look: Vector3 | undefined, deltaMs: number, immersive: boolean, covered = false, modernQuest = false, hz = 72) {
     if (inside !== this.inside) {
       this.inside = inside; this.root.setEnabled(inside); this.scene.setRenderingOrder(0, inside ? nearFirst : null)
       this.canvas.dataset.abyssalInside = String(inside)
@@ -487,8 +487,8 @@ export class AbyssalSymphony {
     if (!inside || !eyes) return
     if (!this.built) { const until = performance.now() + (covered ? 250 : 12); do this.prepare(); while (!this.built && performance.now() < until); if (!this.built) return }
     const dt = Math.min(0.1, deltaMs / 1000), { paint, sea, scene } = this
-    if (immersive !== this.worn) { this.worn = immersive; this.keeper = new DetailKeeper(immersive || matchMedia('(pointer: coarse)').matches ? 1 : 0); this.arrived() }
-    if (!document.hidden) this.keeper.frame(deltaMs, 1000 / (immersive ? 72 : 60))
+    if (immersive !== this.worn) { this.worn = immersive; this.keeper = new DetailKeeper(abyssalStartingDetail(immersive, modernQuest, matchMedia('(pointer: coarse)').matches)); this.arrived() }
+    if (!document.hidden) this.keeper.frame(deltaMs, 1000 / (immersive && Number.isFinite(hz) && hz > 0 ? hz : immersive ? 72 : 60))
     this.detail(this.keeper.level)
     // Whoever asked their device for less motion gets a sea that hardly moves, and swims in it as before.
     this.seconds += dt * this.wish.pace * (this.calm ? 0.3 : 1)

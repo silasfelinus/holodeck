@@ -17,6 +17,14 @@ export const DETAILS: readonly Detail[] = [
 /** For a Quest 2, everything in view at once, with nothing left out. */
 export const BUDGET = { draws: 90, triangles: 290_000, particles: 2_300 }
 
+export function isModernQuest(userAgent: string): boolean {
+  return /\bQuest 3S?\b/i.test(userAgent)
+}
+
+export function abyssalStartingDetail(immersive: boolean, modernQuest: boolean, coarsePointer: boolean): number {
+  return immersive ? (modernQuest ? 0 : 1) : (coarsePointer ? 1 : 0)
+}
+
 const WINDOW_MS = 1500, PATIENCE_MS = 14_000, LONGEST_MS = 240_000
 export class DetailKeeper {
   level: number

@@ -1,0 +1,43 @@
+name: Holodeck Browser Regression
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: holodeck-browser-regression-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  browser-regression:
+    runs-on: ubuntu-24.04
+    # The full browser tour can be slow under software rendering.
+    timeout-minutes: 110
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm --prefix apps/room-service ci --no-audit --no-fund
+      - run: npm --prefix apps/client ci --no-audit --no-fund
+      - run: npm --prefix apps/client run typecheck
+      - run: npm --prefix apps/client run build
+      - name: Install isolated browser test dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y libnss3-tools ffmpeg
+          cd apps/client
+          npx playwright install --with-deps chromium
+      - name: Verify local audio fallback with synthetic codecs
+        run: node --test test/ffmpeg-audio-proof.test.ts
+        env:
+          HOLODECK_TEST_FFMPEG: /usr/bin/ffmpeg
+      - name: Verify local short-video fallback with synthetic codecs
+        run: node --test test/ffmpeg-video-proof.test.ts
+        env:
+          HOLODECK_TEST_FFMPEG: /usr/bin/ffmpeg
+      - name: Prepare pinned test-only Quest emulator
+        run: |
+          npm pack --ignore-scripts iwer@2.9.2 --pack-destination "$RUNNER_TEMP"
+          tar -xOf "$RUNNER_TEMP/iwer-2.9.2.tgz" package/build/iwer.min.js > "$RUNNER_TEMP/iwer-test.js"
+          test -s "$RUNNER_TEMP/iwer-test.js"
+          echo "HOLODECK_IWER_BUNDLE=$RUNNER_TEMP/iwer-test.js" >> "$GITHUB_ENV"
+      - run: npm --prefix apps/client run test:browser
