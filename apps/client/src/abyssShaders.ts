@@ -7,6 +7,8 @@ import type { Scene } from '@babylonjs/core'
 import { PUFFS } from '../../../packages/abyssal/effects.ts'
 import { AWAKE, HEART, PUFF_LIFE, TUNE } from '../../../packages/abyssal/hearing.ts'
 import type { SeaHearing } from '../../../packages/abyssal/hearing.ts'
+import { BURST_LIFE, RING_LIFE, drifting, flungAt, flungLit, ringGoes, ringLit, ringWide } from '../../../packages/abyssal/seaHands.ts'
+import type { SeaHands } from '../../../packages/abyssal/seaHands.ts'
 import { TRAIL } from '../../../packages/abyssal/leviathan.ts'
 import { SCHOOLS, STAGES, figureSize } from '../../../packages/abyssal/life.ts'
 import { noise } from '../../../packages/abyssal/plan.ts'
@@ -277,6 +279,8 @@ const MOTE_VERTEX = `precision highp float;
 attribute vec3 position; attribute vec4 color; attribute vec2 own; attribute vec4 kind; attribute vec4 bed;
 uniform vec4 wonder; uniform vec2 pearls; uniform vec4 trail[${TRAIL}];
 uniform mat4 viewProjection; uniform vec3 home; uniform vec3 eye; uniform vec3 across; uniform vec3 above; uniform float time; uniform float spark; uniform float swell; uniform float share; uniform float awake; uniform vec2 rising; uniform vec4 puffs[${PUFFS}];
+// Somebody's hands (seaHands.ts): where specks gather and how many; from where they burst, how far and how brightly; a ring before a push, which way, how wide and how bright; and a whirl, round what, how large and how far round.
+uniform vec4 handPull; uniform vec4 handBurst; uniform vec4 handRing; uniform vec4 handRingWay; uniform vec4 handWhirl; uniform vec4 handWhirlWay; uniform vec4 handSigns; uniform vec3 handTone;
 ${TWELVE}${RINGS}${WAVE}${SHOW}
 varying vec2 vUV; varying vec4 vC; varying float vKind;
 /** How much of what drifts goes along with a rare event: each by itself, dark for a moment as it goes. Over 0 it has gone. */
@@ -307,6 +311,34 @@ void main() {
       float t0 = pearls.y - length(bed.xz) * 0.22 - fract(bed.w * 61.0) * 9.0, turn = mod(max(0.0, t0), ${RISES.toFixed(1)}) / ${RISES.toFixed(1)}, up = turn * (7.0 + 9.0 * fract(seed * 37.0));
       at = bed.xyz * vec3(1.0 - 0.34 * turn, 1.0, 1.0 - 0.34 * turn) + vec3(sin(up * 0.7 + seed * 30.0), 0.0, cos(up * 0.6 + seed * 17.0)) * (0.25 + 0.05 * up); at.y += up;
       tint = mix(vec3(1.0, 0.62, 0.70), vec3(1.0, 0.93, 0.86), fract(seed * 11.0)); light = smoothstep(0.0, 0.08, p) * step(seed, share) * step(0.0, t0) * smoothstep(0.0, 0.05, turn) * smoothstep(1.0, 0.75, turn) * 1.1; size = max(0.06 + 0.06 * fract(seed * 23.0), length(at - eye) * 0.0045);
+    } else {
+      // A share of them for each thing that hands do; the rest only shine as light goes through them.
+      vec3 loose = fract(sin(seed * vec3(1271.7, 3117.3, 747.9) + bed.w * vec3(31.7, 17.3, 53.1)) * 43758.5453), ball = normalize(loose - 0.5 + 0.0001); float mine = step(seed, share);
+      if (handBurst.w > 0.0) { float shell = max(0.0, 1.0 - abs(length(at - handBurst.xyz) - handBurst.w) / 0.7) * handSigns.x; light += shell * shell * 1.8 * mine; }
+      if (bed.w < 0.16) {
+        light *= handSigns.y;
+        if (handSigns.x > 0.0) { at = handBurst.xyz + ball * handBurst.w * (0.35 + 0.75 * loose.x) + vec3(0.0, 0.12 * handBurst.w * loose.y, 0.0); tint = mix(handTone, vec3(1.0), 0.25 * loose.z); light = handSigns.x * mine * 1.1; size = 0.012 + 0.030 * loose.y; }
+        else if (handPull.w > 0.0) {
+          // One after another, from wherever they were, faster the nearer they are; then round and round.
+          float k = smoothstep(bed.w * 3.6, bed.w * 3.6 + 0.42, handPull.w); k *= k; float a = time * (1.4 + 1.6 * loose.x) + loose.y * 6.2831853, r = 0.07 + 0.26 * loose.z * loose.z;
+          at = mix(at, handPull.xyz + vec3(cos(a) * r, ball.y * r * 0.8, sin(a) * r), k); tint = mix(tint, handTone, k); light = mix(light, 0.60 * mine, smoothstep(0.0, 0.25, k)); size = mix(size, 0.007 + 0.014 * loose.y, k);
+        }
+      } else if (bed.w < 0.30) {
+        light *= handSigns.z;
+        if (handRing.w > 0.0) {
+          vec3 u = normalize(cross(handRingWay.xyz, vec3(0.12, 1.0, 0.31))), v = cross(handRingWay.xyz, u); float a = loose.x * 6.2831853 + time * 0.5, r = handRingWay.w * (1.0 + 0.22 * (loose.y - 0.5) * (0.4 + loose.z));
+          at = handRing.xyz + (u * cos(a) + v * sin(a)) * r + handRingWay.xyz * (loose.z - 0.5) * 0.16 * r; tint = mix(vec3(0.62, 1.0, 0.94), handTone, 0.35); light = handRing.w * mine * (0.30 + 0.75 * loose.x * loose.y); size = 0.010 + 0.016 * loose.y * loose.y + 0.010 * handRingWay.w;
+        }
+      } else if (bed.w < 0.52 && handWhirl.w > 0.0) {
+        float comes = handWhirl.w * 1.05 - (bed.w - 0.30) / 0.22; light *= smoothstep(0.0, 0.06, abs(comes));
+        if (comes > 0.0) {
+          // A funnel of three arms, open toward whoever drew it and narrow behind.
+          vec3 n = handWhirlWay.xyz, u = normalize(cross(n, vec3(0.12, 1.0, 0.31))), v = cross(n, u); float out_ = 0.10 + 0.95 * sqrt(loose.x), a = handSigns.w * (1.5 - 0.75 * out_) + floor(loose.y * 3.0) * 2.0943951 + out_ * 3.4 + (loose.z - 0.5) * 0.7;
+          at = handWhirl.xyz + (u * cos(a) + v * sin(a)) * out_ * handWhirlWay.w + n * (out_ - 0.6) * handWhirlWay.w * 0.55 + ball * 0.05; tint = mix(handTone, vec3(0.85, 1.0, 1.0), 0.45 * (1.0 - out_)); light = smoothstep(0.0, 0.06, comes) * mine * (0.95 - 0.35 * out_); size = 0.013 + 0.024 * loose.z;
+        }
+      }
+      // None of them is ever large before somebody's eyes.
+      float near = length(at - eye); light *= smoothstep(0.16, 0.42, near); if (bed.w < 0.52) size = min(size, max(0.004, near * 0.020));
     }
   } else if (kind.x < 1.5) { int which = int(max(0.0, kind.z) + 0.5); float rest = mix(0.34 + 0.30 * pow(0.5 + 0.5 * sin(time * 0.42 - kind.z * 0.5236), 3.0), 0.16, awake); light *= kind.z < -0.5 ? 1.1 + 0.3 * sin(time * 0.6 + seed * 20.0) : 1.5 * rest + notes[which] * 1.5; }
   else if (kind.x > 2.5) {
@@ -452,7 +484,7 @@ export class AbyssPaint {
     this.fish = this.make('fish', FISH_VERTEX(schools), SWIMMER, { attributes: [...solid, 'place'], uniforms: ['middles', 'rounds', 'looks', 'handCurrent', 'figures', 'wears', 'spreads', 'stages', 'tune', 'startle', 'spiral'], both: true })
     this.swimmer = this.make('swimmer', SWIMMER_VERTEX, SWIMMER, { attributes: [...solid, 'tint'] })
     this.jelly = this.make('jelly', JELLY_VERTEX, JELLY, { attributes: [...solid, 'tint', 'lit'], uniforms: ['swell'], blend: Constants.ALPHA_PREMULTIPLIED, both: true })
-    this.mote = this.make('mote', MOTE_VERTEX, MOTE, { attributes: ['position', 'color', 'own', 'kind', 'bed'], uniforms: [...twelve, 'across', 'above', 'spark', 'swell', 'share', 'rising', 'puffs', 'wonder', 'pearls', 'trail'], blend: Constants.ALPHA_ONEONE, both: true })
+    this.mote = this.make('mote', MOTE_VERTEX, MOTE, { attributes: ['position', 'color', 'own', 'kind', 'bed'], uniforms: [...twelve, 'across', 'above', 'spark', 'swell', 'share', 'rising', 'puffs', 'wonder', 'pearls', 'trail', 'handPull', 'handBurst', 'handRing', 'handRingWay', 'handWhirl', 'handWhirlWay', 'handSigns', 'handTone'], blend: Constants.ALPHA_ONEONE, both: true })
     this.shaft = this.make('shaft', SHAFT_VERTEX, SHAFT, { attributes: ['position', 'own', 'kind'], uniforms: ['share', 'opened'], blend: Constants.ALPHA_ONEONE, both: true })
     this.dome = this.make('dome', DOME_VERTEX, DOME, { attributes: ['position'], uniforms: ['moon'], both: true })
     for (const material of this.made) { material.setVector3('home', home); material.setTexture('waves', this.waves); material.setVector3('heart', new Vector3(...HEART)); material.setVector4('lamp', { x: 0, y: -99, z: 0, w: 0 } as never) }
@@ -484,6 +516,14 @@ export class AbyssPaint {
     this.mote.setVector2('rising', new Vector2(now.risen, now.climb)); for (const material of [this.mote, this.stone]) material.setVector2('wave', new Vector2(now.wave.radius, now.wave.lit)); this.mote.setArray4('puffs', puffs.flatMap(p => [...p.at, p.age]))
     this.shaft.setVector2('opened', new Vector2(now.wide, now.bright))
     this.all('swell', now.swell); this.mote.setFloat('spark', now.spark)
+  }
+  /** What somebody's hands do to the plankton, once a frame. */
+  hands({ pull, burst, ring, whirl, tone, soft }: SeaHands) {
+    const four = ([x, y, z]: readonly [number, number, number], w: number) => new Vector4(x, y, z, w), { mote } = this, goes = ringGoes(ring.age)
+    mote.setVector4('handPull', four(pull.at, pull.amount)); mote.setVector4('handBurst', four(burst.at, burst.age < BURST_LIFE ? flungAt(burst.age) * (0.5 + 0.7 * burst.strength) : 0))
+    mote.setVector4('handRing', four([0, 1, 2].map(i => ring.at[i]! + ring.way[i]! * (ring.age < RING_LIFE ? goes : 0)) as [number, number, number], ringLit(ring.age, soft) * ring.strength)); mote.setVector4('handRingWay', four(ring.way, ringWide(Math.min(ring.age, RING_LIFE))))
+    mote.setVector4('handWhirl', four(whirl.at, whirl.amount)); mote.setVector4('handWhirlWay', four(whirl.way, whirl.radius)); mote.setVector3('handTone', new Vector3(...tone))
+    mote.setVector4('handSigns', new Vector4(flungLit(burst.age, soft) * Math.min(1, 0.45 + burst.strength), drifting(burst.age, BURST_LIFE), drifting(ring.age, RING_LIFE), whirl.turn))
   }
   /** What a rare event does to what is there already, once a frame. */
   wonder({ now, trail, shadow }: { now: SeaWonders['now']; trail: SeaWonders['trail']; shadow: readonly number[] }) {

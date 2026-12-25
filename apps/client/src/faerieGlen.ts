@@ -323,7 +323,7 @@ export class FaerieGlen {
     return true
   }
   /** Fingers at the player and the boards; the rest of what hands do comes by the shared recogniser. */
-  touch(tips: readonly { side: Side; at: Vector3; closed?: boolean }[]) {
+  touch(tips: readonly { side: Side; at: Vector3 }[]) {
     if (!this.built || !this.inside) return
     for (const side of this.player.touch(tips)) this.host.haptic(side, 0.35)
     for (const side of ['left', 'right'] as const) {
