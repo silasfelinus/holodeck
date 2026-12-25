@@ -110,7 +110,9 @@ export class DreamTheatre {
     const deck = MeshBuilder.CreateDisc('dream-deck', { radius: DECK.radius + 0.28, tessellation: 72 }, scene)
     deck.rotation.x = Math.PI / 2; deck.bakeCurrentTransformIntoVertices(); deck.material = paint.floor; deck.parent = this.root; deck.isPickable = false; deck.metadata = { seenFrom: 400 }
     this.mesh('house', shapes.house(), solid.still); yield
-    this.mesh('bells', shapes.bells(), solid.still, false); this.mesh('projector', shapes.projector(), solid.still); yield
+    // Petals lie back to back, and what turns lies close before its dial: neither may flicker from across the hall.
+    const petals = paint.furniture('still'); petals.backFaceCulling = true; solid.turns.zOffset = -1
+    this.mesh('bells', shapes.bells(), petals, false); this.mesh('projector', shapes.projector(), solid.still); yield
     this.mesh('arch', shapes.arch(), solid.arch, false); yield
     this.mesh('curtain', shapes.curtain(), paint.curtain, false); yield
     this.mesh('flats', shapes.flats(), solid.flat, false); yield
