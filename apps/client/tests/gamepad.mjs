@@ -96,7 +96,8 @@ async function otherKeys(page) {
   assert.ok(Math.hypot(rest.x - there.x, rest.z - there.z) < 0.1, 'and lets go: ' + JSON.stringify([there, rest]))
   await page.keyboard.press('Tab'); assert.equal(await page.evaluate(() => document.activeElement.id), 'tablet-face')
   await page.keyboard.press('Tab'); assert.equal(await page.evaluate(() => document.activeElement.id), 'world')
-  for (const scheme of ['scheme-keys', 'scheme-pad']) { await on(scheme); await on('reset'); await on('reset') }
+  // The keys went along to other places too, and the one button did not.
+  for (const key of ['scheme-keys', 'reset', 'reset', 'scheme-pad', 'reset']) await on(key)
   assert.deepEqual(await kept(), { keys: {}, pad: {} })
   await on('change')
   await page.mouse.move(300, 300); await page.mouse.move(340, 320)
