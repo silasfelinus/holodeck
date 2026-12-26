@@ -103,7 +103,10 @@ export async function listenTogether(browser, { key, cert, origin, scratch, bund
     await Promise.all([inTheGlen(robin), inTheGlen(kim)]); await toTheAltar(robin); await callTheGathering(robin)
     await Promise.all([wonder(robin, 'faerie-gathering'), wonder(kim, 'faerie-gathering')])
     await shares(kim, 'one gathering for both', 'now.wonder === "faerie-gathering" && Math.abs(now.off) < 60')
-    if (shots) { await robin.waitForTimeout(12000); await robin.screenshot({ path: shots + '/holodeck-together-robin.png' }); await kim.screenshot({ path: shots + '/holodeck-together-kim.png' }) }
+    // And they see each other there: a place in the room is told only while it is one the service takes.
+    await Promise.all([robin, kim].map(page => until(page, 'the other in the glen', () => document.querySelector('#world').dataset.remotePlayers === '1')))
+    await robin.waitForTimeout(12000); assert.deepEqual(await Promise.all([robin, kim].map(page => page.evaluate(() => document.querySelector('#world').dataset.remotePlayers))), ['1', '1'], 'still there')
+    if (shots) { await robin.screenshot({ path: shots + '/holodeck-together-robin.png' }); await kim.screenshot({ path: shots + '/holodeck-together-kim.png' }) }
 
     // A track of Robin's own is not for Kim to hear, who is told so and no more; the next one brings them back.
     await show(robin, '#flat-music'); await find('own'); await robin.getByRole('button', { name: /^Play c.only.robins/i }).click()
