@@ -289,8 +289,6 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
   const mediaNow = () => mediaView({ ...(library?.shelves() ?? { shelves: [], shuffle: false }), lib: library?.tabletSnapshot(), film: media?.snapshot(), place: effects?.place(), wall: wall?.state() ?? 'none', friends: !!friends, guestbook: !!guestbook })
   const mediaSignature = () => { const pin = library?.tabletSnapshot().pin; return JSON.stringify(pin ?? [mediaNow(), library?.pictures.arrived]) }
   let drawnSorter = false
-  /** The tablet turned to the Media tab by itself, and nobody has pressed anything since. */
-  let turned = false
   let lastReturn = false
   /** The page's corner always stands; in a headset the way back takes its place. */
   const corner = () => !!account && !immersed()
@@ -944,7 +942,6 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
   }
   /** A press at this point of the face; `felt` is the click in the hand. */
   function pressAt(x: number, y: number, felt: () => void) {
-    turned = false
     if (state.page === 'guestbook') {
       if (x >= 32 && x < 220 && y >= 18 && y < 72) { guestbook?.close(); state.page = 'library-player' }
       else guestbook?.press(x, y)
@@ -1846,11 +1843,10 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       if (!inside && state.page === 'gallery-tablet') { state.page = 'powers'; sync() }
       else if (inside && !state.equipped) { gallery?.controls.open('home'); state.page = 'gallery-tablet'; sync() }
     },
-    /** Into a music world, the tablet turns to what plays and how the place answers; on leaving, back to the first tab if it was left there. */
+    /** Into a music world, the tablet turns to what plays and how the place answers. It stays there on the way out: what plays goes on, and so do its keys. */
     worldEntered(inside: boolean) {
-      if (inside && (state.page === 'powers' || state.page === 'places' || (immersed() && !state.equipped))) { state.page = 'library-player'; turned = true }
-      else if (!inside && turned && state.page === 'library-player') { state.page = 'powers'; turned = false }
-      else return
+      if (!inside || !(state.page === 'powers' || state.page === 'places' || (immersed() && !state.equipped))) return
+      state.page = 'library-player'
       sync()
     },
     /** Pointed at a screen: its controls, on the tablet, whether or not it was up. */

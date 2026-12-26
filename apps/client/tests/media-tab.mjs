@@ -80,8 +80,14 @@ export async function mediaInXR(page, shots) {
   const before = Number(await world('effectStrength'))
   await pull(page, 'left', before > 0.5 ? 'strength-down' : 'strength-up'); assert.ok(Math.abs(Math.abs(Number(await world('effectStrength')) - before) - 0.05) < 0.001, 'one step from ' + before + ': ' + await world('effectStrength'))
   await shot('sea')
+  // Out again: the song goes on, and its keys are where they were, in the hall and in the city.
+  for (const [place, zone] of [['hall', 'hub'], ['city', 'superfamous']]) {
+    await goTo(page, place); await until(page, 'the ' + place, zone => document.querySelector('#world').dataset.zone === zone, zone); await ready(page)
+    await sounding(true); await opens(page, 'library-player')
+    await pull(page, 'left', 'lib-toggle'); await sounding(false); await pull(page, 'left', 'lib-toggle'); await sounding(true)
+  }
   await pull(page, 'left', 'lib-stop'); await says(page, 'Nothing is playing')
   await goTo(page, 'hall'); await until(page, 'the hall', () => document.querySelector('#world').dataset.zone === 'hub')
   assert.equal(await stickTwice(page, 'right'), 'none')
-  console.log('PASS the Media tab in an emulated headset: the trigger of either hand starts and pauses music, opens a slideshow and sets its pace with music beside it, and turns the strength of the sea')
+  console.log('PASS the Media tab in an emulated headset: the trigger of either hand starts and pauses music, opens a slideshow and sets its pace with music beside it, and turns the strength of the sea; the song and its keys stay on the way out')
 }

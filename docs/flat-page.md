@@ -41,7 +41,7 @@ is the only list of tabs: Powers, Places, Assets, Media, Effects, Library, Galle
 administrator has Messages too ([messages.md](messages.md)). The library scrolls by pulling it or with the
 wheel. **Media** (`mediaTablet.ts`) starts and runs music, films and slideshows, and has the strength of the place's
 effects and its screen; coming into a music world turns the tablet to it, unless somebody is on another page than
-Powers or Places. The face is sent to the graphics card only while a headset is on.
+Powers or Places. It stays there on the way out, as the song does. The face is sent to the graphics card only while a headset is on.
 
 Putting the tablet away is remembered on the device. It hides the entire tablet, including any open sheet, and
 the world takes all its space. Reopening restores the sheet that was open. A click on a gallery screen while
