@@ -17,7 +17,7 @@ const says = (page, key, wanted) => until(page, key + ' ' + wanted, ([key, wante
 /** The middle of one of the five boards by the altar (faerieGlen.ts, POST). */
 const board = row => [1.86, 1.13 + (0.5 - (row + 0.5) / 5) * 1.16, -0.35]
 const pressBoard = async (page, row) => { const eyes = await at(page); await click(page, board(row).map((v, i) => v - eyes[i]), 0) }
-async function inTheGlen(page) {
+export async function inTheGlen(page) {
   await goTo(page, 'faerie'); await isIn(page, 'faerie')
   await until(page, 'the glen', () => { const { faerie, faerieAt } = document.querySelector('#world').dataset; return faerie === 'built' && !!faerieAt }, undefined, 120000)
   await until(page, 'the way in', ([x, z]) => { const at = document.querySelector('#world').dataset.faerieAt.split(',').map(Number); return Math.hypot(at[0] - x, at[2] - z) < 1.5 }, [GLEN.arrival[0], GLEN.arrival[2]])
@@ -31,6 +31,15 @@ function flowerFrom(eyes) {
 }
 const byGate = page => until(page, 'Overflow Wood', ([x, z]) => { const at = document.querySelector('#world').dataset.superfamousAt?.split(',').map(Number); return !!at && Math.hypot(at[0] - x, at[2] - z) < 6 }, [WOOD_GATE.at[0], WOOD_GATE.at[2]])
 
+/** Down the path to the altar, and not past its boards. */
+export async function toTheAltar(page) {
+  await page.locator('#world').focus(); await page.keyboard.down('w')
+  try { await until(page, 'the altar', () => Number(document.querySelector('#world').dataset.faerieAt.split(',')[2]) > -4.6) } finally { await page.keyboard.up('w') }
+  await settle(page, 4)
+  if ((await at(page))[2] > -2.6) { await page.keyboard.down('s'); try { await until(page, 'a step back', () => Number(document.querySelector('#world').dataset.faerieAt.split(',')[2]) < -2.8) } finally { await page.keyboard.up('s') } await settle(page, 4) }
+}
+export const callTheGathering = page => pressBoard(page, 3)
+
 export async function walkTheGlen(page, shots) {
   await inTheGlen(page)
   assert.equal(await world(page, 'effectWorld'), 'faerie', 'with music effects of its own')
@@ -38,15 +47,11 @@ export async function walkTheGlen(page, shots) {
   // A dandelion clock that drifts by may take the click for itself, and is off with it: then once more.
   for (let i = 0; i < 4 && !/^(cup|glow):/.test(await world(page, 'faerieAnswer')); i++) { await click(page, flowerFrom(await at(page))); await page.waitForTimeout(900) }
   await says(page, 'faerieAnswer', '^(cup|glow):')
-  // Down the path to the altar.
-  await page.locator('#world').focus(); await page.keyboard.down('w')
-  try { await until(page, 'the altar', () => Number(document.querySelector('#world').dataset.faerieAt.split(',')[2]) > -4.6) } finally { await page.keyboard.up('w') }
-  await settle(page, 4)
+  await toTheAltar(page)
   assert.equal(JSON.parse(await world(page, 'faeriePlayer')).running, false, 'nothing plays by itself')
-  if ((await at(page))[2] > -2.6) { await page.keyboard.down('s'); try { await until(page, 'a step back', () => Number(document.querySelector('#world').dataset.faerieAt.split(',')[2]) < -2.8) } finally { await page.keyboard.up('s') } await settle(page, 4) }
   await pressBoard(page, 0); await says(page, 'faerieBoard', '^whisper$'); await says(page, 'effectPreset', '^ambient$')
   await pressBoard(page, 1); await says(page, 'effectPreset', '^immersive$')
-  await pressBoard(page, 3); await says(page, 'faerieWonder', '^faerie-gathering$')
+  await callTheGathering(page); await says(page, 'faerieWonder', '^faerie-gathering$')
   await pressBoard(page, 4); await says(page, 'faerieAnswer', '^oak:')
   if (shots) { await page.waitForTimeout(9000); await page.screenshot({ path: shots + '/holodeck-faerie-gathering.png' }) }
   // Serendipity comes to the booth, dressed for the wood. A step of hers is at most a tenth of a second a frame, and here a frame can take over a second: some ten times as long as she needs in truth.

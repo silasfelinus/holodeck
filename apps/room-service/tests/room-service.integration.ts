@@ -1968,3 +1968,86 @@ test('a friend by a link: in while the owner is there, moving, talking and playi
     assert.equal((await door({ action: 'enter', code, name: 'Sam', page })).status, 404); assert.equal((await as(anew.key, '/rooms/' + ROOM + '/ticket')).status, 403)
   } finally { await run.service.close(); media.close?.(); for (const dir of [root, shelf]) await rm(dir, { recursive: true, force: true }) }
 })
+
+test('one song for the room: everybody by their own sign-in, a late one into the middle, and guests told why not', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'holodeck-song-')), files = join(root, 'music'), own = join(root, 'own'), rooms = join(root, 'rooms')
+  await Promise.all([files, own, rooms].map(path => mkdir(path)))
+  await Promise.all([writeFile(join(files, 'Tide.mp3'), 'ID3tide'), writeFile(join(files, 'Reef.mp3'), 'ID3reef'), writeFile(join(own, 'Secret.mp3'), 'ID3secret')])
+  const library = (id: string, path: string, allowedUserIds: number[]) => ({ id, label: id, root: path, enabled: true, allowedUserIds, classification: 'reviewed-general' as const, kinds: ['audio' as const] })
+  const media = await PrivateMediaCatalog.create({ identity: kindRobotsAdapter('https://kr.example.test', mockFetch), idKey: Buffer.alloc(32, 35), roots: [library('music', files, [1, 2, 3]), library('own', own, [1])] })
+  const all = (await media.browse(identity(1), 'music')).items, ref = (name: string) => ({ libraryId: 'music', itemId: all.find(item => item.name.startsWith(name))!.id })
+  const tide = ref('Tide'), reef = ref('Reef'), secret = { libraryId: 'own', itemId: (await media.browse(identity(1), 'own')).items[0]!.id }
+  const run = await launch(rooms, media)
+  type Someone = Awaited<ReturnType<typeof run.connect>>
+  const states = (peer: Someone) => peer.messages.filter(m => m.type === 'song-state'), state = (peer: Someone, what: string, test: (m: any) => boolean) => until(() => { const last = states(peer).at(-1); return last && test(last) ? last : undefined }, what)
+  const song = (item: object, more: object = {}) => ({ item, next: null, playing: true, position: 0, at: Date.now(), ...more })
+  try {
+    assert.equal((await run.post('/rooms', 1, draft())).status, 201)
+    const [owner, editor, viewer] = await Promise.all([1, 2, 3].map(async actor => run.connect(await run.ticket(actor)))) as [Someone, Someone, Someone]
+    for (const peer of [owner, editor, viewer]) await until(() => revision(peer, 1), 'join')
+    // Nobody is told anything who did not ask.
+    owner.send({ type: 'song-share', ...song(tide, { next: reef, position: 30 }) })
+    const mine = await state(owner, 'shared', m => m.track)
+    assert.deepEqual([mine.mine, mine.track.itemId, mine.next.itemId, mine.playing, mine.position, mine.section.count, mine.others], [true, tide.itemId, reef.itemId, true, 30, 0, 0])
+    assert.equal(editor.messages.some(m => m.type.startsWith('song-')), false)
+    editor.send({ type: 'song-watch' })
+    const open = await until(() => editor.messages.find(m => m.type === 'song-open'), 'word of it')
+    assert.deepEqual([open.open.mine, open.open.may, open.open.by], [false, 'yes', 'Account 1'])
+    assert.equal(JSON.stringify(open).includes(tide.itemId), false, 'the word names no track')
+    // Only whose music it is may lead it; and a clock that anybody can ask.
+    editor.send({ type: 'song-join', world: 'abyssal' }); owner.send({ type: 'song-world', world: 'faerie' })
+    const along = await state(editor, 'listening along', m => m.track && m.keeps)
+    assert.deepEqual([along.mine, along.track.name, along.track.itemId, along.position, along.at, along.wonder], [false, all.find(item => item.id === tide.itemId)!.name, tide.itemId, 30, mine.at, null])
+    editor.send({ type: 'song-set', ...song(reef) }); await until(() => editor.messages.find(m => m.scope === 'song' && m.code === 'forbidden'), 'not theirs to change')
+    editor.send({ type: 'song-clock', nonce: 'a'.repeat(32) })
+    assert.ok(Math.abs((await until(() => editor.messages.find(m => m.type === 'song-clock'), 'the time')).at - Date.now()) < 1000)
+    // The next part, at one moment for all; not from anybody else, and not for a track that is over.
+    editor.send({ type: 'song-move', turn: 1, at: Date.now() + 300 }); owner.send({ type: 'song-move', turn: 9, at: Date.now() + 300 })
+    const at = Date.now() + 400
+    owner.send({ type: 'song-move', turn: 1, at })
+    assert.deepEqual((await state(editor, 'the next part', m => m.section.count === 1)).section, { count: 1, at }); assert.deepEqual((await state(owner, 'and here', m => m.section.count === 1)).section, { count: 1, at })
+    // Something rare: by lot from whoever keeps that world, one at a time.
+    const whale = { type: 'song-wonder', world: 'abyssal', id: 'abyss-leviathan', seed: 0.25, place: [1, 2, 3], lasts: 60, called: false }
+    owner.send(whale); editor.send(whale)
+    const seen = (await state(editor, 'a whale', m => m.wonder)).wonder
+    assert.deepEqual([seen.id, seen.seed, seen.place, seen.lasts], ['abyss-leviathan', 0.25, [1, 2, 3], 60])
+    editor.send({ ...whale, id: 'abyss-coral-moon', called: true })
+    // Somebody comes late, into the middle of all of it; the one who was there first goes on drawing the lots.
+    viewer.send({ type: 'song-watch' }); viewer.send({ type: 'song-join', world: 'abyssal' })
+    const late = await state(viewer, 'the world as it stands', m => m.track)
+    assert.deepEqual([late.wonder, late.section, late.position, late.at, late.keeps, late.others], [seen, { count: 1, at }, 30, mine.at, false, 2])
+    assert.equal(states(owner).at(-1).wonder, null, 'the owner is in another world')
+    viewer.send({ type: 'song-call' }); await until(() => editor.messages.find(m => m.type === 'song-call'), 'a call reaches whoever draws the lots')
+    // Whose music it is comes too, and takes the lots over.
+    owner.send({ type: 'song-world', world: 'abyssal' }); assert.deepEqual((await state(owner, 'the whale there', m => m.wonder)).wonder, seen); assert.equal(states(owner).at(-1).keeps, true); await state(editor, 'no longer', m => !m.keeps)
+    // The next track: a new song, a new first part. Then one that is not everybody's.
+    owner.send({ type: 'song-set', ...song(reef) }); const second = await state(viewer, 'the next track', m => m.turn === 2)
+    assert.deepEqual([second.track.itemId, second.section.count], [reef.itemId, 0])
+    owner.send({ type: 'song-set', ...song(secret) }); await state(owner, 'their own', m => m.track?.itemId === secret.itemId)
+    for (const peer of [editor, viewer]) {
+      const closed = await state(peer, 'closed', m => m.turn === 3 && !m.track)
+      assert.deepEqual([closed.playing, closed.position, closed.wonder, closed.section.count, closed.keeps], [false, 0, null, 0, false]); assert.equal(JSON.stringify(peer.messages).includes(secret.itemId), false, 'nobody is told which it is')
+    }
+    assert.equal((await until(() => editor.messages.filter(m => m.type === 'song-open').find(m => m.open?.may === 'track'), 'why')).open.by, 'Account 1')
+    editor.send({ type: 'song-share', ...song(tide) }); await until(() => editor.messages.find(m => m.scope === 'song' && m.code === 'conflict'), 'one at a time')
+    owner.send({ type: 'song-set', ...song(tide) }); await state(editor, 'open again', m => m.turn === 4 && m.track)
+    // A friend by a link hears of it, and why there is no music for them.
+    owner.send({ type: 'company-watch' }); owner.send({ type: 'invite-make' })
+    const { code } = (await until(() => owner.messages.find(m => m.type === 'company' && m.invite), 'a link')).invite
+    const door = async (body: object) => (await fetch(run.base + '/rooms/guest', { method: 'POST', headers: { Origin: origin, 'Content-Type': 'application/json' }, body: JSON.stringify(body) })).json()
+    const { key } = await door({ action: 'enter', code, name: 'Sam', page: 'page-of-a-friend-0002' })
+    const pass = await (await fetch(run.base + '/rooms/' + ROOM + '/ticket', { method: 'POST', headers: { Origin: origin, Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' }, body: '{}' })).json(), guest = await run.connect(pass.ticket)
+    await until(() => revision(guest, 1), 'guest in'); guest.send({ type: 'song-watch' })
+    assert.equal((await until(() => guest.messages.find(m => m.type === 'song-open'), 'word for a guest')).open.may, 'account')
+    guest.send({ type: 'song-join', world: 'abyssal' }); await until(() => guest.messages.find(m => m.scope === 'song' && m.code === 'forbidden'), 'no music for a guest'); assert.equal(states(guest).length, 0)
+    guest.ws.close()
+    // Whose music it was goes, and it is over for everybody.
+    owner.ws.close()
+    for (const peer of [editor, viewer]) await until(() => peer.messages.find(m => m.type === 'song-left'), 'over')
+    assert.equal((await until(() => { const last = editor.messages.filter(m => m.type === 'song-open').at(-1); return last.open ? undefined : last }, 'nobody plays')).open, null)
+    editor.send({ type: 'song-share', ...song(tide) }); assert.equal((await until(() => viewer.messages.filter(m => m.type === 'song-open').find(m => m.open?.by === 'Account 2'), 'somebody else plays')).open.may, 'yes')
+  } finally {
+    await run.service.close()
+    await rm(root, { recursive: true, force: true })
+  }
+})

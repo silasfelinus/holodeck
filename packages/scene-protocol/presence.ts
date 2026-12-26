@@ -26,9 +26,11 @@ function tuple(value: unknown, count: number, limit: number): number[] {
   }
   return value as number[]
 }
+/** Metres from the middle of everything that somebody can be: each place stands in a stretch of its own, and the music worlds more than a kilometre off. */
+export const FARTHEST = 5000
 function pose(value: unknown): Pose {
   const row = object(value, ['position', 'rotation'])
-  const p = tuple(row.position, 3, 1000) as Vec3
+  const p = tuple(row.position, 3, FARTHEST) as Vec3
   const q = tuple(row.rotation, 4, 1) as Quaternion
   if (Math.abs(Math.hypot(...q) - 1) > 0.001) throw new Error('Invalid rotation')
   return { position: [...p], rotation: [...q] }

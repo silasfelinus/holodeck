@@ -52,7 +52,19 @@ type Deck = {
 type Loaded = 'ready' | 'refused' | 'unsupported' | 'failed' | 'gone'
 /** Something that keeps finding another track, such as a shuffle through a whole library. */
 export type Station = { name: string; pick(): Promise<Track | undefined> }
+/** Somebody else's music, heard along with them (resonance-worlds t-024). */
+export type Lead = {
+  by: string
+  /** Null for one that is not open to this listener. */
+  track: Track | null
+  next: Track | null
+  playing: boolean
+  /** Where theirs is now, in seconds. */
+  position(): number
+}
 export type PlayerView = {
+  /** Whose music it is, when it is not one's own. */
+  with?: string
   track?: Track
   /** Sound is coming, or about to. */
   running: boolean
@@ -75,6 +87,8 @@ const FAILURES = 4
 const SAVE_MS = 10_000
 /** Left a room with music on: back within this, it goes on by itself. */
 const CARRY_MS = 10 * 60_000
+/** Along with somebody: this near is together, in seconds; from FAR on it jumps, and between the two it runs a little faster or slower. */
+const TOGETHER = 0.012, NEARLY = 0.08, FAR = 0.4
 const QUEUE_KEY = 'holodeck:music-queue:v1:'
 const slug = /^[a-z][a-z0-9-]{0,63}$/, opaque = /^[0-9a-f]{64}$/
 const words = (value: unknown) => typeof value === 'string' && value.trim() ? value.trim().slice(0, 200) : undefined
@@ -121,6 +135,18 @@ export class MusicPlayer {
   #loading = false
   #waiting?: { seconds: number }
   #finished = false
+  /** Listening along. `alone`: they have gone, and the track goes on to its end. */
+  #lead?: Lead & { alone?: boolean }
+  /** What waits meanwhile. */
+  #own: { tracks: Track[]; at: number; seconds: number } = { tracks: [], at: -1, seconds: 0 }
+  /** Paused here, while theirs goes on. */
+  #resting = false
+  #refused = ''
+  /** How long a jump takes on this device, learned from the last ones; when to look again; and how many have been made for this track. */
+  #jump = { costs: 0.1, look: 0, made: 0 }
+  #drifts: number[] = []
+  /** The listener has chosen something of their own, or stopped. */
+  onPart: () => void = () => {}
   #holds = new Set<string>()
   #heldPlaying = false
   #carry = -Infinity
@@ -159,7 +185,7 @@ export class MusicPlayer {
       audio.addEventListener('error', () => { if (own.track && own.url) this.#broke(own) })
       audio.addEventListener('playing', () => { if (own === this.#active) { own.steadySince = this.#now; this.#loading = false; this.#changed() } })
       // A headset put down, or a key on a keyboard, pauses the element itself.
-      audio.addEventListener('pause', () => { if (own === this.#active && own.track && this.#wanted && !this.#loading && !audio.ended && !audio.error) { this.#wanted = false; this.#save(true); this.#changed() } })
+      audio.addEventListener('pause', () => { if (own === this.#active && own.track && this.#wanted && !this.#loading && !audio.ended && !audio.error) { this.#wanted = false; this.#resting = true; this.#save(true); this.#changed() } })
     }
     this.#apply()
   }
@@ -199,6 +225,7 @@ export class MusicPlayer {
   }
   /** Out of the room: the sound stops and the place is kept. */
   leave() {
+    if (this.#lead) this.#unfollow('')
     const track = this.queue.current, live = !!this.#active.track
     const seconds = live ? this.#seconds : this.#waiting?.seconds ?? 0
     if (live && (this.#wanted || this.#heldPlaying)) this.#carry = this.#now
@@ -211,6 +238,7 @@ export class MusicPlayer {
   }
   /** Signed out, or let in no longer: nothing of theirs stays on the page. */
   forget() {
+    if (this.#lead) this.#unfollow('')
     this.#save(true)
     this.#empty()
     this.#credentials = undefined
@@ -244,12 +272,14 @@ export class MusicPlayer {
 
   /** Play these from the given one. */
   playAll(tracks: readonly Track[], at = 0, seconds = 0) {
+    this.#part()
     this.#station = undefined
     this.#fill(tracks, at)
     return this.#go(this.queue.at, { seconds })
   }
   /** Put these in the queue without starting anything. */
   load(tracks: readonly Track[]) {
+    this.#part()
     this.#station = undefined
     this.#silence(); this.#waiting = undefined
     this.queue.set(tracks)
@@ -261,6 +291,13 @@ export class MusicPlayer {
     this.queue.set(tracks, at)
   }
   add(track: Track, where: 'end' | 'next' = 'end') {
+    if (this.#lead) {
+      const { tracks, at } = this.#own
+      if (tracks.length >= MAX_QUEUE) { this.#say('The queue is full'); this.#changed(); return -1 }
+      tracks.splice(where === 'next' ? at + 1 : tracks.length, 0, { ...track })
+      this.#say(track.title + ' is in your own queue, for later'); this.#changed()
+      return tracks.length - 1
+    }
     const place = this.queue.add(track, where)
     this.#say(place < 0 ? 'The queue is full' : where === 'next' ? track.title + ' plays next' : track.title + ' is in the queue')
     if (this.#idle.track && this.#idle.track !== this.queue.tracks[this.queue.next() ?? -1]) this.#clear(this.#idle)
@@ -268,18 +305,20 @@ export class MusicPlayer {
     return place
   }
   remove(index: number) {
+    if (this.#lead) return
     const spare = this.#idle, gone = this.queue.tracks[index]
     if (spare.track && spare.track === gone) this.#clear(spare)
     if (this.queue.remove(index)) { this.#silence(); this.#waiting = undefined }
     this.#save(true); this.#changed()
   }
-  clearQueue() { this.#empty(); this.#save(true); this.#changed() }
-  goTo(index: number) { return this.#go(index) }
+  clearQueue() { if (this.#lead) return; this.#empty(); this.#save(true); this.#changed() }
+  goTo(index: number) { return this.#lead ? Promise.resolve() : this.#go(index) }
 
   /** Shuffle through a whole library: `pick` finds one track after another. */
   async tune(station: Station) {
     const track = await station.pick()
     if (!track) return false
+    this.#part()
     this.#fill([track], 0)
     this.#station = station
     void this.#go(0)
@@ -311,6 +350,7 @@ export class MusicPlayer {
   async play() {
     const { track, audio } = this.#active
     this.#heldPlaying = false
+    if (this.#lead) { this.#resting = false; if (!this.#lead.alone) { await this.#wire(); this.#along(); this.#changed(); return } }
     if (this.#finished) { this.#finished = false; await this.#go(this.queue.next() ?? 0); return }
     if (!track) { if (this.queue.tracks.length) await this.#go(Math.max(0, this.queue.at), { seconds: this.#waiting?.seconds ?? 0 }); return }
     this.#wanted = true
@@ -318,6 +358,7 @@ export class MusicPlayer {
   }
   pause() {
     this.#heldPlaying = false
+    if (this.#lead) this.#resting = true
     this.#halt()
     this.#save(true); this.#changed()
   }
@@ -331,21 +372,26 @@ export class MusicPlayer {
   toggle() { if (this.#wanted) this.pause(); else void this.play() }
   /** Nothing is on any more. The queue stays, to start again from. */
   stop() {
+    // Out of somebody else's music; one's own is where it was.
+    if (this.#lead) { this.#part(); return }
     this.#station = undefined
     this.#report()
     this.#silence(); this.#waiting = undefined
     this.#say(''); this.#drop(); this.#changed()
   }
   async next() {
+    if (this.#lead) return
     let index = this.queue.next()
     if (index === undefined && this.#station) { await this.#more(); index = this.queue.next() }
     if (index !== undefined) await this.#go(index)
   }
   async previous() {
+    if (this.#lead) return
     if (!this.#active.track || this.#seconds > 3 || this.queue.previous() === undefined) { this.seek(0); return }
     await this.#go(-1, { back: true })
   }
   seek(seconds: number) {
+    if (this.#lead) return
     const { audio, track } = this.#active
     if (this.#waiting) { this.#waiting = { seconds: Math.max(0, seconds) }; this.#changed(); return }
     if (!track || !Number.isFinite(seconds)) return
@@ -383,11 +429,118 @@ export class MusicPlayer {
   /** Another track may follow now than the one made ready. */
   #remake() { if (this.#idle.track && this.#idle.audio.paused) this.#clear(this.#idle) }
 
+  // Together ------------------------------------------------------------------
+
+  /** One's own music as it is now, for others to hear along: null with nothing on, and with somebody else's. */
+  shared(): { track: Track; next: Track | null; playing: boolean; position: number } | null {
+    const { track, audio } = this.#active, following = this.queue.next(true)
+    if (!track || this.#lead) return null
+    return { track, next: following === undefined || following === this.queue.at ? null : this.queue.tracks[following]!, playing: this.#wanted && !this.#loading && !audio.paused && !audio.seeking && audio.readyState >= 2, position: this.#seconds }
+  }
+  get following() { return !!this.#lead }
+  /** Hear somebody else's music with them, from here on; their own waits. Again with every change of theirs, and null to go back. */
+  follow(lead: Lead | null) {
+    if (!lead) { if (this.#lead) this.#unfollow(this.#own.tracks.length ? 'Your own music waits for you' : ''); return }
+    if (!this.#lead) {
+      this.#save(true)
+      this.#own = { tracks: this.queue.tracks.map(track => ({ ...track })), at: this.queue.at, seconds: this.#active.track ? this.#seconds : this.#waiting?.seconds ?? 0 }
+      this.#lead = lead
+      this.#silence(); this.queue.clear(); this.#waiting = this.#station = undefined
+      this.#resting = false; this.#refused = ''; this.#say('')
+    } else this.#lead = lead
+    this.#beat(); this.#along(); this.#changed()
+  }
+  /** Whose music it was has gone. The track goes on to its end. */
+  finishAlone() {
+    if (!this.#lead) return
+    this.#pace(1)
+    if (!this.#active.track || this.#resting) { this.follow(null); return }
+    const { queue } = this, spare = this.#idle
+    if (spare.track && spare.audio.paused) this.#clear(spare)
+    while (queue.tracks.length > queue.at + 1) queue.remove(queue.at + 1)
+    this.#lead = { ...this.#lead, next: null, alone: true }; this.#changed()
+  }
+  #unfollow(message: string) {
+    const { tracks, at, seconds } = this.#own
+    this.#pace(1); this.#silence()
+    this.#lead = undefined; this.#own = { tracks: [], at: -1, seconds: 0 }
+    this.queue.set(tracks, at); this.#waiting = tracks.length ? { seconds } : undefined
+    this.#say(message); this.#judge(); this.#changed()
+  }
+  /** Something of their own instead. */
+  #part() { if (!this.#lead) return; this.#unfollow(''); this.onPart() }
+  #pace(rate: number) { const { audio } = this.#active; if (Math.abs((audio.playbackRate || 1) - rate) > 0.001) audio.playbackRate = rate }
+
+  /** What they hear, here too: the same track, going or not, and at the same place. */
+  #along() {
+    const lead = this.#lead
+    if (!lead || lead.alone || !this.#credentials) return
+    const { track } = lead, key = track && trackKey(track), { queue } = this
+    if (!track || !this.#host.gate.allows(track.library)) {
+      if (this.#active.track) { this.#silence(); queue.clear(); this.#beat() }
+      this.#say(track ? lead.by + ' plays something that is switched off here' : lead.by + ' plays something that is not in your library')
+      return
+    }
+    if (this.#refused === key) return
+    const should = lead.playing && !this.#resting && !this.#holds.size
+    if (!queue.current || trackKey(queue.current) !== key || !this.#active.track) {
+      const ready = queue.tracks.findIndex((row, place) => place > queue.at && trackKey(row) === key), at = lead.position(), { audio } = this.#active
+      this.#refused = ''; this.#drifts = []; this.#jump.made = 0; this.#jump.look = this.#now + 600
+      if (ready < 0) queue.set([track])
+      // Theirs has just begun, and lies over the end of the last one as it does there.
+      const left = this.#active.track && Number.isFinite(audio.duration) ? audio.duration - audio.currentTime : 0, cross = ready >= 0 && at < 4 && left > 0.5 && left < this.settings.crossfade + 2 ? Math.min(left, this.settings.crossfade) : 0
+      void this.#go(Math.max(0, ready), { seconds: at > 4 ? at + 0.3 : 0, cross })
+      if (!should) this.#wanted = false
+      return
+    }
+    const following = queue.tracks[queue.at + 1], spare = this.#idle, wants = lead.next && this.#host.gate.allows(lead.next.library) ? lead.next : null
+    if ((following && trackKey(following)) !== (wants ? trackKey(wants) : undefined)) {
+      if (spare.track && spare.audio.paused) this.#clear(spare)
+      while (queue.tracks.length > queue.at + 1) queue.remove(queue.at + 1)
+      if (wants) queue.add(wants)
+    }
+    const { audio } = this.#active, target = lead.position()
+    if (this.#loading) return
+    // The next one ready in good time, for theirs may come sooner than its end.
+    const up = queue.tracks[queue.at + 1]
+    if (up && !spare.track && audio.currentTime > 3) this.#open(spare, up, 0)
+    if (!should) {
+      if (this.#wanted) this.#halt()
+      if (!lead.playing && audio.readyState > 0 && !audio.seeking && Math.abs(audio.currentTime - target) > 0.1) audio.currentTime = target
+      return
+    }
+    if (audio.ended || !this.#wanted) {
+      if (audio.duration > 0 && target > audio.duration - 0.5) return
+      if (Math.abs(audio.currentTime - target) > NEARLY) audio.currentTime = target + this.#jump.costs
+      this.#wanted = true; this.#jump.look = this.#now + 600; this.#jump.made = 0; this.#drifts = []
+      void this.#start(this.#active, audio)
+      return
+    }
+    this.#steer(audio, target)
+  }
+  #steer(audio: HTMLAudioElement, target: number) {
+    const jump = this.#jump, drifts = this.#drifts
+    if (audio.paused || audio.seeking || audio.readyState < 3 || this.#now < jump.look || (audio.duration > 0 && target > audio.duration - 0.3)) return
+    drifts.push(target - audio.currentTime); if (drifts.length > 3) drifts.shift()
+    if (drifts.length < 2) return
+    // The middle one of the last three: one late reading is no reason to move.
+    const off = [...drifts].sort((a, b) => a - b)[drifts.length >> 1]!, far = Math.abs(off)
+    if (far > FAR || (far > NEARLY && jump.made < 3)) {
+      // What the last jump missed by, the next one allows for.
+      if (jump.made && far < 1) jump.costs = Math.max(0, Math.min(1, jump.costs + off))
+      jump.made++; jump.look = this.#now + 900; drifts.length = 0
+      this.#pace(1); audio.currentTime = target + jump.costs
+      return
+    }
+    this.#pace(far < TOGETHER ? 1 : 1 + Math.sign(off) * Math.min(0.05, far / 2))
+  }
+
   get playing() { return this.#wanted }
   get #seconds() { const { currentTime } = this.#active.audio; return Number.isFinite(currentTime) ? currentTime : 0 }
 
   view(): PlayerView {
-    const { track, audio } = this.#active, waiting = !track && !!this.#waiting
+    const { track, audio } = this.#active, waiting = !track && !!this.#waiting, lead = this.#lead
+    if (lead) return { with: lead.by, track: track ?? lead.track ?? undefined, running: this.#wanted, loading: this.#loading, waiting: false, held: this.#heldPlaying, position: track ? this.#seconds : 0, duration: track && Number.isFinite(audio.duration) ? audio.duration : 0, index: 0, count: 0, previous: false, next: false }
     return { track: track ?? (waiting ? this.queue.current : undefined), running: this.#wanted, loading: this.#loading, waiting, held: this.#heldPlaying,
       position: waiting ? this.#waiting!.seconds : track ? this.#seconds : 0, duration: track && Number.isFinite(audio.duration) ? audio.duration : 0,
       index: this.queue.at, count: this.queue.tracks.length, previous: this.queue.previous() !== undefined || this.#seconds > 3,
@@ -448,6 +601,7 @@ export class MusicPlayer {
       if (deck.turn !== turn || audio.error) return
       if ((error as Error)?.name === 'AbortError' && this.#wanted) return
       this.#wanted = this.#loading = false
+      this.#resting = true
       this.#say('Ready. Press Play')
     }
     this.#changed()
@@ -549,7 +703,10 @@ export class MusicPlayer {
     if (why === 'gone') return
     this.#clear(this.#active)
     this.#loading = false
+    // The others go on; their next one may do again.
+    if (this.#lead) this.#refused = trackKey(track)
     const message = why === 'unsupported' ? track.title + ' is in a format this browser cannot play' : why === 'refused' ? 'You cannot open ' + track.title + ' right now' : track.title + ' did not answer'
+    if (this.#lead) { this.#say(message); this.#changed(); return }
     const next = this.queue.next()
     if (this.#wanted && ++this.#failures < FAILURES && next !== undefined && next !== this.queue.at) {
       void this.#go(next).then(() => { if (!this.message) this.#say(message); this.#changed() })
@@ -562,6 +719,7 @@ export class MusicPlayer {
 
   async #ended() {
     this.#report()
+    if (this.#lead) { if (this.#lead.alone) this.follow(null); return }
     const next = this.queue.next(true)
     if (next !== undefined && next === this.queue.at) {
       this.#active.audio.currentTime = 0
@@ -585,6 +743,7 @@ export class MusicPlayer {
   /** A few times a second while music is on. */
   tick() {
     const deck = this.#active, { audio, track } = deck
+    if (this.#lead && !this.#lead.alone) { if (track && this.#wanted) this.#listen(); this.#along(); if (this.#now - this.#savedAt > SAVE_MS) { this.#savedAt = this.#now; this.#report() } return }
     if (!track || !this.#wanted) { if (!this.#idle.track || this.#idle.audio.paused) this.#rest(); return }
     this.#listen()
     if (audio.currentTime > 5) this.#failures = 0
@@ -684,7 +843,7 @@ export class MusicPlayer {
 
   /** Keep the queue and the place on this device, for the account that is signed in. Mature tracks are left out. */
   #save(whole = false) {
-    if (!this.#account) return
+    if (!this.#account || this.#lead) return
     this.#savedAt = this.#now
     const { store } = this.#host
     const current = this.queue.current, tracks = this.queue.tracks.filter(track => this.#plain(track.library))
