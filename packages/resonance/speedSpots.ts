@@ -10,7 +10,7 @@ type Vec3 = [number, number, number]
 export type SpeedSpot = {
   /** The floor they stand on, and what they look at. */
   feet: Vec3; look: Vec3
-  /** Its largest rare event, and how old it is when there is most of it; null in a world that has none. */
+  /** Its largest rare event, and how old it is as there comes to be most of it before them; null in a world that has none. */
   event: { id: string; age: number } | null
   /** It thins out by itself when frames come late (abyssal's DetailKeeper), so that its amounts can be tried one by one. */
   detail: boolean
@@ -22,7 +22,7 @@ function before(booth: (p: Vec3) => Vec3, far: number, floor: (x: number, z: num
   return { feet: [x, y, z], look: [at[0], Math.max(at[1], y + EYES - 0.35), at[2]] }
 }
 export const SPEED_SPOTS: Readonly<Record<string, SpeedSpot>> = {
-  abyssal: { ...before(seaBooth, 9, (x, z) => under(x, z, 1)), event: { id: 'abyss-leviathan', age: 22 }, detail: true },
+  abyssal: { ...before(seaBooth, 9, (x, z) => under(x, z, 1)), event: { id: 'abyss-leviathan', age: 13 }, detail: true },
   faerie: { ...before(glenBooth, 9), event: { id: 'faerie-gathering', age: 40 }, detail: true },
   neon: { ...before(clubBooth, 9), event: { id: 'neon-cat-god', age: 24 }, detail: false },
 }
