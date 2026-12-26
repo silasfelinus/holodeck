@@ -14,7 +14,7 @@ How it answers music, all seventeen ways, is in [its own guide](abyssal-music.md
 - **From a list:** The Abyssal Symphony on the page's Places, on the tablet's Places tab, on the city's ring of
   signs and on its deck. `?start=abyssal` in the page's address starts there.
 
-It is a space of its own (`ABYSS_SPACE` in `spaceLayout.ts`, zone `abyssal`). Nothing in it is shared with a room yet.
+It is a space of its own (`ABYSS_SPACE` in `spaceLayout.ts`, zone `abyssal`). Song, parts and rare events can be [shared with a room](visiting-together.md).
 
 ## Being there
 

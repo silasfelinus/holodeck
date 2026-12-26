@@ -177,7 +177,9 @@ export class ClubLife {
         for (let i = 0; i < 6; i++) { const v = this.soft ? values.facades : bands[i]! * this.strength * 0.68 + values.facades * 0.32; this.bands[i] = ease(this.bands[i]!, cityBar(v, power), dt, 0.33); this.crests[i] = Math.max(this.bands[i]!, this.crests[i]! - dt * 0.16) }
         if (fired && !this.soft) { this.drop = 1; this.pattern++; this.form(PICTURE_NAMES[this.pictures++ % PICTURE_NAMES.length]!) }
         // A new part of the song is a new dance; and so is every thirty-second beat of a long one.
-        if (sound.active > 0.5 && ((profile.reacting && sound.events.includes('section')) || this.beats - this.lastDance >= 32) && this.lead.change >= 1) { this.lead.was = this.lead.dance; this.lead.dance = (this.lead.dance + 1) % DANCE_NAMES.length; this.lead.change = 0; this.lastDance = this.beats; this.count('dance') }
+        // Heard with others, it goes by the part of the song and the seconds in it, which are the same for everybody.
+        const moved = (profile.reacting && sound.events.includes('section')) || this.beats - this.lastDance >= 32, dance = sound.shared ? (sound.section + Math.floor(sound.sectionAge / 16)) % DANCE_NAMES.length : moved ? (this.lead.dance + 1) % DANCE_NAMES.length : this.lead.dance
+        if (sound.active > 0.5 && dance !== this.lead.dance && this.lead.change >= 1) { this.lead.was = this.lead.dance; this.lead.dance = dance; this.lead.change = 0; this.lastDance = this.beats; this.count('dance') }
         if (this.beats < this.lastDance) this.lastDance = this.beats
         this.lead.much = ease(this.lead.much, profile.reacting && sound.active > 0.5 && sound.beatSure > 0.12 ? 1 : 0, dt, 0.8)
       }),

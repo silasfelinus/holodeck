@@ -13,12 +13,12 @@ import type { Track } from '../apps/client/src/musicQueue.ts'
 
 const track: Track = { library: 'music', id: 'a'.repeat(64), title: 'Slow Tide', artist: 'The Drowned Choir', album: 'Tidal Hymns' }
 function setUp({ total = 30, tracks = 9 } = {}) {
-  const did: string[] = [], state = { track: undefined as Track | undefined, running: false, available: true, library: true, allowed: true, wanted: [] as string[], says: undefined as string | undefined }
+  const did: string[] = [], state = { track: undefined as Track | undefined, running: false, available: true, library: true, allowed: true, wanted: [] as string[], says: undefined as string | undefined, led: undefined as string | undefined }
   const settings = { volume: 0.5, muted: false, shuffle: false, repeat: 'off' as const, crossfade: 4, even: true }
   let shelf!: Parameters<DeskHost['shelves']>[0]
   const row = (key: string, kind: SurfaceRow['kind'], open: () => void): SurfaceRow => ({ key, label: key, detail: '', kind, hue: 1, open })
   const desk = new MusicDesk({
-    player: { settings, message: '', view: () => ({ track: state.track, running: state.running, loading: false, waiting: false, held: false, position: 3, duration: 100, index: 0, count: state.track ? 4 : 0, previous: true, next: true }),
+    player: { settings, message: '', view: () => ({ with: state.led, track: state.track, running: state.running, loading: false, waiting: false, held: false, position: 3, duration: 100, index: 0, count: state.track ? 4 : 0, previous: true, next: true }),
       set: change => { Object.assign(settings, change) }, cycleRepeat: () => did.push('repeat'), toggle: () => did.push('toggle'), next: async () => { did.push('next') }, previous: async () => { did.push('previous') }, stop: () => did.push('stop'), seekFraction: at => did.push('seek ' + at) },
     now: () => ({ available: state.available, library: state.library ? { id: 'music', label: 'Music' } : undefined, shuffle: true }), allows: () => state.allowed, heart: () => ({ saved: false, busy: false, toggle: () => did.push('star') }), favorites: () => true,
     shuffleAll: () => did.push('shuffle all'), library: () => did.push('library'), detail: () => 'detail', tile: one => row(one.id, 'audio', () => {}),
@@ -46,6 +46,18 @@ test('nothing on the face lies over anything else, it all fits, and it can be hi
     }
   }
   check(); state.track = track; check(); press('album'); check(); press('tile-0'); check()
+})
+
+test('with others in the room one more key plays for them or listens along, and whoever listens along does not lead', () => {
+  const { desk, did, state, press } = setUp(), room = { action: 'join' as const, label: 'Listen along', line: 'Kate plays music for the room', on: false, by: 'Kate' }
+  desk.together = { view: () => room, press: () => { did.push('room'); return true } }
+  const layout = () => { const spots = desk.spots(); for (const spot of spots) { assert.ok(inside(spot) && (slides(spot.key) || Math.min(spot.width, spot.height) >= 72), spot.key); for (const other of spots) if (other !== spot) assert.ok(spot.x + spot.width <= other.x || other.x + other.width <= spot.x || spot.y + spot.height <= other.y || other.y + other.height <= spot.y, spot.key + ' over ' + other.key) } }
+  layout(); assert.equal(desk.say(), room.line); const quiet = desk.drawn()
+  press('together'); assert.deepEqual(did, ['room']); assert.ok(desk.spots().some(spot => spot.key === 'shuffle-all'))
+  state.track = track; state.running = true; room.line = 'Along with Kate'; room.on = true; state.led = 'Kate'
+  layout(); assert.notEqual(desk.drawn(), quiet)
+  for (const key of ['previous', 'next', 'seek'] as const) assert.equal(desk.spots().find(spot => spot.key === key)!.on, false, key)
+  press('toggle'); press('louder'); press('stop')
 })
 
 test('it works the one player: play, back, on, stop, star, repeat, volume and the place in the track', () => {
