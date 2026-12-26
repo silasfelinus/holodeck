@@ -1,3 +1,4 @@
+import { tabletChord } from './tablet-chord.mjs'
 // The theatre screen in the Abyssal Symphony (Conductor resonance-worlds t-020): switched on,
 // hung three wide and off again from the tablet; a film on it that a press pauses and that a
 // music video follows; and the trigger in an emulated headset.
@@ -120,8 +121,9 @@ export async function screenInXR(page, eyes) {
   await page.evaluate(async way => {
     const device = window.__holodeckTestDevice, { right } = device.controllers, session = window.__holodeckTestSession, was = right.position.clone?.() ?? { ...right.position }
     const frames = async n => { for (let i = 0; i < n; i++) await new Promise(resolve => session.requestAnimationFrame(resolve)) }
-    const far = Math.hypot(...way), [x, y, z] = [way[0] / far, way[1] / far, -way[2] / far], long = Math.hypot(y, x, 1 - z)
-    right.position.set(device.position.x, device.position.y, device.position.z); right.quaternion.set(y / long, -x / long, 0, (1 - z) / long)
+    const hand = [0, -0.15, 0.3], from = way.map((v, i) => v - hand[i]), far = Math.hypot(...from), [x, y, z] = [from[0] / far, from[1] / far, -from[2] / far], long = Math.hypot(y, x, 1 - z)
+    // Before the chest: a hand exactly where the eyes are has no place on the picture, and Babylon's pointer then stops the frames.
+    right.position.set(device.position.x + hand[0], device.position.y + hand[1], device.position.z - hand[2]); right.quaternion.set(y / long, -x / long, 0, (1 - z) / long)
     await frames(3); right.updateButtonValue('trigger', 1); await frames(3); right.updateButtonValue('trigger', 0); await frames(3)
     right.quaternion.set(0, 0, 0, 1); right.position.set(was.x, was.y, was.z)
   }, big.position.map((v, i) => v - eyes[i]))
@@ -129,17 +131,7 @@ export async function screenInXR(page, eyes) {
   if (showing === 'card') {
     await until(page, 'the library', () => document.querySelector('#world').dataset.xrTabletPage === 'library')
     if (!alreadyHeld) {
-      await page.evaluate(async () => {
-        const side = document.querySelector('#world').dataset.xrTabletHolder
-        if (side !== 'left' && side !== 'right') throw new Error('The Library tablet has no controller holder')
-        const controller = window.__holodeckTestDevice.controllers[side]
-        const session = window.__holodeckTestSession
-        const button = side === 'left' ? 'y-button' : 'b-button'
-        const frames = async () => { for (let i = 0; i < 3; i++) await new Promise(resolve => session.requestAnimationFrame(resolve)) }
-        controller.updateButtonValue(button, 1)
-        try { await frames() } finally { controller.updateButtonValue(button, 0) }
-        await frames()
-      })
+      await tabletChord(page)
       await until(page, 'the theatre tablet stowed again', () => document.querySelector('#world').dataset.xrTool === 'none')
     }
   }

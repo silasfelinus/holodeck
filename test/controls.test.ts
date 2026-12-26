@@ -117,7 +117,7 @@ test('bare hands have a card for each gesture, with what it does where they are'
   const said = (place: PlaceId, now = NOW) => Object.fromEntries(bareCards(placeMap(place), now).map(({ gesture, said }) => [gesture, said.map(({ hands, text }) => hands + ': ' + text).join(' / ')]))
   assert.equal(said('walk').pull, 'Left: Walk / Right: Ahead: teleport · sideways: turn'); assert.equal(said('walk').swipe, 'Right: Turn')
   // Where triggers cast, the hand that walks only walks.
-  assert.equal(said('city').pull, 'Left: Walk and steer'); assert.equal(said('city').pinch, 'Right: Attack power, press'); assert.equal(said('city', { ...NOW, walk: 'right' }).pinch, 'Left: Utility power, press')
+  assert.equal(said('city').pull, 'Left: Walk and steer'); assert.equal(said('city').pinch, 'Right: Attack / press a target'); assert.equal(said('city', { ...NOW, walk: 'right' }).pinch, 'Left: Utility / press a target')
   assert.equal(said('guns').pull, undefined); assert.equal(said('guns').pinch, 'Both: Shoot'); assert.equal(said('guns').palm, 'Both: Tablet · Hold: talk')
   assert.ok(!bareParts(placeMap('walk'), placeMap('walk').rows.find(row => row.act === 'controls')!, NOW).length, 'no stick to click')
   for (const place of PLACES) {
@@ -345,4 +345,15 @@ test('while something is changed every map still fits, and what there is to pres
       assert.ok(said.some(({ text }) => text === view.change!.say), name)
     }
   }
+})
+
+test('motion power map keeps the tablet and each power on the intended input', () => {
+  const place = placeMap('city')
+  const parts = (act: string) => motionParts(place.rows.find(row => row.act === act)!, NOW)
+  assert.deepEqual(parts('tablet'), ['tablet-chord'])
+  assert.deepEqual(parts('use'), ['right-trigger'])
+  assert.deepEqual(parts('utility'), ['left-trigger'])
+  assert.deepEqual(parts('line'), ['left-grip', 'right-grip'])
+  assert.deepEqual(parts('deck'), ['left-lower'])
+  assert.deepEqual(parts('big'), ['right-upper'])
 })

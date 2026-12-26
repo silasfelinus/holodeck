@@ -4,6 +4,14 @@ import { handCurl } from '../apps/client/src/handPose.ts'
 import { helpLines } from '../apps/client/src/xrHelpLines.ts'
 import { describeBuild } from '../apps/client/src/buildStamp.ts'
 
+test('in the sea the card says how one swims and what hands do, and is no longer than elsewhere', () => {
+  const base = { build: 'b', stale: false, room: null, walk: 'left' as const, controllers: { left: true, right: true }, teleport: { left: false, right: true } }, said = (more: object) => helpLines({ ...base, ...more }).map(l => l.text)
+  const sea = said({ sea: true }), bare = said({ sea: true, bare: true })
+  assert.match(sea.join('\n'), /Hold A: swim up/); assert.match(sea.join('\n'), /Left stick: swim the way you look/); assert.match(sea.join('\n'), /seashell for music/)
+  assert.match(sea.join('\n'), /Y \+ L3 together: tablet/)
+  assert.doesNotMatch(bare.join('\n'), /Hold A|Trigger|B or Y/); assert.match(bare.join('\n'), /left hand: swim/)
+  assert.ok(sea.length <= said({}).length && bare.length <= said({ bare: true }).length + 1); for (const line of [...sea, ...bare]) assert.ok(line.length <= 88, line)
+})
 test('fingers rest slightly bent and curl with trigger and squeeze', () => {
   const rest = handCurl(undefined)
   assert.ok(rest.index > 0 && rest.index < 0.3 && rest.grip === rest.index)
@@ -19,7 +27,8 @@ test('fingers rest slightly bent and curl with trigger and squeeze', () => {
 test('help card names the controls, the room and what is running', () => {
   const lines = helpLines({ build: 'build abc1234', stale: true, room: null, controllers: { left: true, right: false }, teleport: { left: true, right: false } })
   const text = lines.map(l => l.text).join('\n')
-  assert.match(text, /B or Y: open or close the tablet in that hand · hold it: talk/)
+  assert.match(text, /Tablet: press Y \+ left-stick click together/)
+  assert.match(text, /Hold B or Y: talk/)
   assert.match(text, /Grip: take the tablet across, turn a comic by its edge/)
   assert.match(text, /Left X: play or pause · twice: next/)
   assert.match(text, /teleport/)
@@ -27,12 +36,8 @@ test('help card names the controls, the room and what is running', () => {
   assert.match(text, /Not in a room yet/)
   assert.match(text, /controllers L yes R no · teleport L yes R no/)
   assert.equal(lines.at(-1)?.tone, 'warn')
-  assert.match(text, /In a game: click both sticks together for the tablet/)
-  const inGame = helpLines({ build: 'b', stale: false, room: null, game: true, controllers: { left: true, right: true }, teleport: { left: false, right: false } })
-  assert.match(inGame.map(l => l.text).join('\n'), /both sticks clicked together: open or close the tablet/)
-  assert.doesNotMatch(inGame.map(l => l.text).join('\n'), /B or Y: open/)
   // The card is 640 pixels high, and draws a title in 70, a line in 46 and small print in 40, from 70 down.
-  for (const card of [lines, inGame]) assert.ok(card.slice(0, -1).reduce((y, l) => y + (l.tone === 'title' ? 70 : l.tone === 'body' ? 46 : 40), 70) <= 630)
+  assert.ok(lines.slice(0, -1).reduce((y, l) => y + (l.tone === 'title' ? 70 : l.tone === 'body' ? 46 : 40), 70) <= 630)
   assert.match(helpLines({ build: 'b', stale: false, room: 'Holodeck Media', controllers: { left: true, right: true }, teleport: { left: true, right: true } }).map(l => l.text).join(' '), /Room: Holodeck Media/)
 })
 
@@ -47,4 +52,10 @@ test('build stamp spots a server that has not restarted since the pull', () => {
   assert.equal(bundled.sha, started.sha)
   assert.equal(bundled.stale, true)
   assert.equal(describeBuild(started, { sha: '<script>' }).sha, 'aaaaaaa', 'only a commit hash is shown')
+})
+
+test('Slime City help names each controller role and never shows the X media prompt', () => {
+  const text = helpLines({ build: 'test', stale: false, room: null, powers: true, controllers: { left: true, right: true }, teleport: { left: false, right: false } }).map(l => l.text).join('\n')
+  for (const phrase of ['Y + left-stick click', 'Right trigger: attack', 'left trigger: utility', 'X: powers menu', 'tap B: big power', 'grip: movement power']) assert.ok(text.includes(phrase), phrase)
+  assert.doesNotMatch(text, /play or pause/)
 })

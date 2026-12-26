@@ -2680,16 +2680,11 @@ export async function start(onFirstFrame: () => void) {
       yours: side => toys.holds(side) ? { ...toolTablet.yours(side), trigger: false, face: false } : toolTablet.yours(side),
     }
     wizStow = () => { if (immersive) tablet.putAway() }
-    // Where a game is on, both sticks clicked together are the tablet, and B and Y only put it away. A new game says
-    // `inPlay` and is added here. Steam's game keys are not: there the clicks belong to the game on the PC.
-    const gamesHere: Partial<Record<SpaceZone, { readonly inPlay: boolean }>> = {
-      wizbattle: wiz, superfamous: city, 'finders-keepers': hunt, 'alien-midwife': ward, 'space-couch': spaceCouch, 'band-stage': bandRoom, wasteland: { get inPlay() { return wasteland.armed } },
-    }
-    const inGame = () => !!gamesHere[zone]?.inPlay || games.inPlay || toys.inPlay
-    /** What the thumbsticks did this frame, and whether both of them are the tablet now. */
-    let sticks = { left: false, right: false, both: false }, sticksOpen = false
-    const help = attachXRHelp(scene, xr, canvas, () => sticks.left, () => ({ game: sticksOpen, build: build.note + (build.date ? ' · ' + build.date.slice(0, 16).replace('T', ' ') : ''),
-      stale: build.stale, room: current ? current.name ?? 'Private room' : null, walk: walking.walk }), {
+    // Left Y + L3 is the only controller shortcut for the tablet. The left click on its
+    // own still asks for help; the right click still belongs to the active game.
+    let sticks = { left: false, right: false }, cityBigTap = false, tabletChordHeld = false
+    const help = attachXRHelp(scene, xr, canvas, () => sticks.left, () => ({ powers: zone === 'superfamous', build: build.note + (build.date ? ' · ' + build.date.slice(0, 16).replace('T', ' ') : ''),
+      stale: build.stale, room: current ? current.name ?? 'Private room' : null, walk: walking.walk, sea: zone === 'abyssal' }), {
       here: () => zone === 'infinite-gallery', near: head => galleryRoom.boardNear(head), call: (head, ahead) => galleryRoom.callBoard(head, ahead),
       hide: () => galleryRoom.putBoardAway(), stay: () => galleryRoom.keepBoard(CARD_SECONDS.arriving),
     })
@@ -2744,35 +2739,39 @@ export async function start(onFirstFrame: () => void) {
         xr.baseExperience.camera.getDirectionToRef(AHEAD, heading)
         faceTo(Math.atan2(heading.x, heading.z) + way * (xr.teleportation?.rotationAngle ?? Math.PI / 6))
       }
-      // B and Y, the same on either hand: a tap is the tablet, and held it is the microphone.
-      // With no voice joined there is nothing to hold it for, so the tablet comes as the button goes down.
-      // In a game a tap opens nothing (owner direction 2026-12-24): Y lies right above X, which plants, casts and fires.
-      const upper = { left: new TapHold(), right: new TapHold() }, pair = new StickPair()
+      // A hold on an upper face button is the microphone, not a tablet press or a power.
+      const upper = { left: new TapHold(), right: new TapHold() }, pair = new StickPair(), rightClick = new TapHold()
       const voiceFrame = manager.onXRFrameObservable.add(() => {
         const now = performance.now(), heard = voice.microphoneState(), talks = heard === 'muted' || heard === 'live'
         let talk: boolean | null = null
         const awake = immersive && session.visibilityState === 'visible'
-        const stick = (side: 'left' | 'right') => {
-          const source = Array.from(session.inputSources).find(input => input.handedness === side && input.targetRayMode === 'tracked-pointer')
-          return awake && !source?.hand && source?.gamepad?.mapping === 'xr-standard' ? source.gamepad.buttons[3]?.pressed ?? null : null
+        const source = (side: 'left' | 'right') => Array.from(session.inputSources).find(input => input.handedness === side && input.targetRayMode === 'tracked-pointer')
+        const leftInput = source('left'), rightInput = source('right')
+        const left = leftInput?.hand ? undefined : standardPad(leftInput)
+        const right = rightInput?.hand ? undefined : standardPad(rightInput)
+        const l3 = awake ? left?.buttons[3]?.pressed ?? null : null
+        const y = awake ? left?.buttons[5]?.pressed ?? null : null
+        const canChord = l3 !== null && y !== null
+        const chord = pair.step({ left: l3, right: y }, now, canChord)
+        sticks = { left: chord.left, right: rightClick.step(awake ? right?.buttons[3]?.pressed ?? null : null, now, false).tap }
+        if (!y) tabletChordHeld = false
+        if (chord.both) {
+          tabletChordHeld = true
+          if (!tablet.putAway()) tablet.press('left', 'tablet')
         }
-        const clicks = { left: stick('left'), right: stick('right') }
-        // With one controller, bare hands or sticks that do not click, B and Y stay the way to the tablet.
-        sticksOpen = clicks.left !== null && clicks.right !== null && inGame()
-        sticks = pair.step(clicks, now, sticksOpen)
-        if (sticks.both) tablet.toggle()
-        const by = sticksOpen ? 'sticks' : 'buttons'
+        const by = canChord ? 'left-chord' : 'wrist'
         if (canvas.dataset.xrTabletBy !== by) canvas.dataset.xrTabletBy = by
+        cityBigTap = false
         for (const side of ['left', 'right'] as const) {
-          const source = Array.from(session.inputSources).find(input => input.handedness === side && input.targetRayMode === 'tracked-pointer')
-          const pad = padOf(source), button = pad?.mapping === 'xr-standard' ? pad.buttons[5] : undefined
-          const ready = immersive && session.visibilityState === 'visible' && !!button
-          const { tap, held } = upper[side].step(ready ? button.pressed : null, now, talks)
-          // In WizBattle B is the tongue of whoever has grown one, and nothing else.
-          if (side === 'right' && zone === 'wizbattle' && wiz.licks && !tablet.hand()) continue
-          if (tap && !sticksOpen) tablet.press(side)
-          else if (tap && !tablet.putAway()) help.hint()
-          if (ready && (source!.hand || source!.profiles.some(profile => profile.startsWith('oculus-touch') || profile.startsWith('meta-quest-touch')))) talk = !!talk || held
+          const input = side === 'left' ? leftInput : rightInput, pad = padOf(input), button = pad?.mapping === 'xr-standard' ? pad.buttons[5] : undefined
+          const ready = awake && !!button
+          const tongue = side === 'right' && zone === 'wizbattle' && wiz.licks && !tablet.hand()
+          const cityBig = side === 'right' && zone === 'superfamous' && !!right
+          const gesture = upper[side].step(ready && !tongue && !(side === 'left' && tabletChordHeld) ? button.pressed : null, now, talks || cityBig)
+          if (gesture.tap && input?.hand) tablet.press(side)
+          else if (gesture.tap && side === 'left') help.hint()
+          if (cityBig && gesture.tap && !tablet.hand() && !gameHands.right) cityBigTap = true
+          if (ready && (input!.hand || input!.profiles.some(profile => profile.startsWith('oculus-touch') || profile.startsWith('meta-quest-touch')))) talk = !!talk || gesture.held
         }
         voice.updateXRVoice(immersive, talk)
         tablet.setMicStatus(immersive && !!current && session.visibilityState === 'visible' ? voice.microphoneState() : null)
@@ -2782,7 +2781,7 @@ export async function start(onFirstFrame: () => void) {
         const height = xr.baseExperience.camera.realWorldHeight
         if (height > 0) { xr.baseExperience.camera.position.y = floorPending + height; floorPending = undefined }
       })
-      // Superfamous: the grip moves, the trigger casts, the walking stick walks, A jumps, and X opens the powers or, held, uses the big one.
+      // Superfamous: the grip moves, the trigger casts, the walking stick walks, A jumps, X opens the power menu, and B taps the big power.
       const cityRay = new Ray(Vector3.Zero(), Vector3.Forward(), 20)
       const cityX = new TapHold(), cityGrips = { left: new GripLatch(), right: new GripLatch() }
       const cityFrame = manager.onXRFrameObservable.add(() => {
@@ -2810,9 +2809,8 @@ export async function start(onFirstFrame: () => void) {
         if (!played && !city.sidesteps) turnToo()
         // With the tablet in the right hand X stands in for A, up where there is something to let go of.
         if (buttons.tablet === 'right' && city.hangs) { buttons.a = leftX === true; leftX = null }
-        const x = cityX.step(leftX, performance.now())
-        buttons.deck = x.tap
-        buttons.big = x.held
+        buttons.deck = cityX.step(leftX, performance.now(), false).tap
+        buttons.big = cityBigTap
         head.getDirectionToRef(AHEAD, heading)
         city.headset(head.position, heading, head.realWorldHeight || 1.65, hands, stick, buttons, WALK_SPEEDS[walking.speed], engine.getDeltaTime() / 1000, comfort.value === 'gentle')
       })
@@ -2950,7 +2948,7 @@ export async function start(onFirstFrame: () => void) {
         }
         const left = pad('left'), right = pad('right')
         steam.holdKeys(gameKeysHeld({
-          left: { x: tablet.yours('left').x, y: tablet.yours('left').y, stick: left?.buttons[3]?.pressed === true },
+          left: { x: tablet.yours('left').x, y: tablet.yours('left').y, stick: left?.buttons[3]?.pressed === true && left.buttons[5]?.pressed !== true && !tabletChordHeld },
           right: { x: tablet.yours('right').x, y: tablet.yours('right').y, stick: right?.buttons[3]?.pressed === true, a: tablet.yours('right').face },
         }))
       })
@@ -3298,7 +3296,7 @@ export async function start(onFirstFrame: () => void) {
       })
       session.addEventListener('end', () => {
         manager.onXRFrameObservable.remove(voiceFrame); headsetHands = null
-        sticks = { left: false, right: false, both: false }; sticksOpen = false
+        sticks = { left: false, right: false }; cityBigTap = false; tabletChordHeld = false
         manager.onXRFrameObservable.remove(floorFrame)
         floorPending = undefined
         manager.onXRFrameObservable.remove(walkFrame)
@@ -3417,7 +3415,7 @@ export async function start(onFirstFrame: () => void) {
       reset.disabled = state !== WebXRState.NOT_IN_XR
       enter.textContent = state === WebXRState.IN_XR ? 'Exit VR' : 'Enter VR'
       if (state === WebXRState.IN_XR) {
-        xrStatus.textContent = 'B or Y: open or close the tablet, or in a game both sticks clicked together · grip: take the tablet across, turn or move a comic · trigger: select · X: play/pause, twice for next · hold B or Y to talk after joining voice · ' +
+        xrStatus.textContent = 'Tablet: Y + left-stick click together · grip: take the tablet across, turn or move a comic · trigger: select · X: play/pause, twice for next · hold B or Y to talk after joining voice · ' +
           (walking.walk === 'off' ? 'thumbstick: teleport / turn' : walking.walk + ' stick: walk · other stick: teleport / turn')
       } else if (state === WebXRState.NOT_IN_XR) {
         xrStatus.textContent = 'Immersive VR available · controller teleport'

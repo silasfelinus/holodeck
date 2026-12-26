@@ -129,7 +129,7 @@ export function packLabel(pack) {
   if (pack.accountingState === 'duplicate') return 'Duplicate of another pack'
   if (pack.accountingState === 'portable-ready') return 'Already portable (no Unreal step)'
   if (pack.accountingState !== 'needs-unreal') return 'Not convertible here (' + pack.accountingState + ')'
-  if (pack.root !== 'fab') return 'Held: CinemAI project content'
+  if (pack.root !== 'fab' && !pack.delivered) return 'Held: CinemAI project content'
   return pack.delivered ? 'Partly imported: ' + pack.delivered + ' models' : 'Not imported yet'
 }
 
@@ -144,6 +144,15 @@ export function queueVaultPack(inventory, workspace, id, now = Date.now) {
     writeFileSync(join(folder, id + '.json'), JSON.stringify({ schemaVersion: 1, id, requestedAt: new Date(now()).toISOString() }) + '\n', { flag: 'wx' })
   } catch (error) { if (error.code !== 'EEXIST') throw error }
   return { ...pack, queued: true }
+}
+
+// The packs a typed name means: every word must be in the pack's name.
+export function packsNamed(packs, name) {
+  const words = String(name).toLowerCase().split(/\s+/).filter(Boolean)
+  const named = packs.filter(pack => words.length && words.every(word => pack.pack.toLowerCase().includes(word)))
+  check(named.length, 'No pack name contains "' + name + '"')
+  check(named.length <= 10, named.length + ' pack names contain "' + name + '"; use a longer name')
+  return named
 }
 
 // Engine-free look at a whole pack: how many static meshes the current policy
@@ -269,7 +278,7 @@ export function runVault(vaultInventory, workspace, editor, ledgerPath, privateR
 }
 
 function runVaultUnlocked(vaultInventory, workspace, editor, ledgerPath, privateRoot,
-  { maxPacks = 50, maxHours = 8, now = Date.now, queuedOnly = false, waitForGpu = false, only = null } = {},
+  { maxPacks = 50, maxHours = 8, now = Date.now, queuedOnly = false, waitForGpu = false, only = null, ids = null } = {},
   { inventory = defaultInventory, windows = runPackWindows, gpuBusy = defaultGpuBusy, plan = planPack,
     pause = pauseSync, progress = () => {} } = {}) {
   vaultInventory = resolveInventory(vaultInventory, workspace)
@@ -287,18 +296,26 @@ function runVaultUnlocked(vaultInventory, workspace, editor, ledgerPath, private
   const accounting = accountVault(report)
   let selected = queuedOnly ? new Set(listVaultPacks(vaultInventory, work).filter(pack => pack.queued).map(pack => pack.id)) : null
   if (only !== null) {
-    const words = String(only).toLowerCase().split(/\s+/).filter(Boolean)
-    const named = accounting.packs.filter(pack => words.length && words.every(word => pack.pack.toLowerCase().includes(word)))
-    check(named.length, 'No pack name contains "' + only + '"')
-    check(named.length <= 10, named.length + ' pack names contain "' + only + '"; use a longer name')
-    selected = new Set(named.map(pack => pack.id))
+    selected = new Set(packsNamed(accounting.packs, only).map(pack => pack.id))
   }
+  if (ids !== null) selected = new Set(ids)
   const roots = new Map(report.roots.map(r => [r.id, r.path]))
   const ledgerBytes = readFileSync(ledgerPath)
   const ledger = JSON.parse(ledgerBytes)
   check(ledger?.schemaVersion === 1 && Array.isArray(ledger.packs), 'Invalid entitlement ledger')
   const key = path => process.platform === 'win32' ? resolve(path).toLowerCase() : resolve(path)
   const ledgerRows = new Map(ledger.packs.map(row => [key(row.sourcePath), row]))
+  // Where a pack is converted from. A folder of the CinemAI project is converted
+  // only from the copy tools/vault-bring-in.mjs made of it, which its licence
+  // record names; the project itself is never handed to the converter.
+  const sourceOf = pack => {
+    if (pack.root === 'fab') return join(roots.get('fab'), pack.pack)
+    const row = ledger.packs.find(entry => entry.projectFolder && key(entry.projectFolder) === key(join(roots.get(pack.root), 'Content', pack.pack)))
+    return row ? resolve(row.sourcePath) : null
+  }
+  // A project folder that is only partly in a Fab download still counts as its own pack.
+  const convertible = pack => pack.state === 'needs-unreal' ||
+    (pack.root !== 'fab' && pack.state !== 'duplicate' && sourceOf(pack) !== null)
   const deadline = now() + maxHours * 3600 * 1000
   const state = readState(work)
   state.ledgerSha256 = hash(ledgerBytes)
@@ -365,9 +382,9 @@ function runVaultUnlocked(vaultInventory, workspace, editor, ledgerPath, private
   // After a pack's unmoving models are settled: its animals and characters, and
   // models an earlier run held only because they use Epic's built-in textures.
   const extraPasses = (pack, record) => {
-    if (pack.state !== 'needs-unreal' || pack.root !== 'fab' || !record.inventory || !existsSync(record.inventory)) return
+    if (!convertible(pack) || !sourceOf(pack) || !record.inventory || !existsSync(record.inventory)) return
     if (!['done', 'blocked-dependencies', 'gave-up'].includes(record.status)) return
-    const source = join(roots.get('fab'), pack.pack)
+    const source = sourceOf(pack)
     if (classifyPackLicense(ledgerRows.get(key(source))) !== 'eligible-private-candidate') return
     const kinds = record.status === 'done' && !record.engineContentPolicy && record.held > 0 ? ['characters', 'engine-textures'] : ['characters']
     for (const kind of kinds) {
@@ -406,14 +423,14 @@ function runVaultUnlocked(vaultInventory, workspace, editor, ledgerPath, private
       record.status = 'pending'; record.attempts = 0; record.partialRetry = true
     }
     if (record.status === 'done' || record.status === 'gave-up') return
-    // Only canonical Fab packs that need Unreal are converted here. Duplicates and
+    // Only canonical packs that need Unreal are converted here. Duplicates and
     // version variants stay accounted for; portable packs go through asset intake.
-    if (pack.state !== 'needs-unreal') { record.status = 'not-unreal'; record.reason = pack.state; return }
-    if (pack.root !== 'fab') {
-      record.status = 'held'; record.reason = 'CinemAI project mount: needs a per-mount source before ledger-gated export'
+    if (!convertible(pack)) { record.status = 'not-unreal'; record.reason = pack.state; return }
+    if (!sourceOf(pack)) {
+      record.status = 'held'; record.reason = 'CinemAI project content: copy it out first with tools/vault-bring-in.mjs --from-project ' + pack.pack
       return
     }
-    const source = join(roots.get('fab'), pack.pack)
+    const source = sourceOf(pack)
     const license = classifyPackLicense(ledgerRows.get(key(source)))
     if (license !== 'eligible-private-candidate') { record.status = 'held'; record.reason = license; return }
     // A pack already inventoried is re-planned without the engine, so a policy
