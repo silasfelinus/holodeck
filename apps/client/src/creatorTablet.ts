@@ -276,8 +276,9 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       unavailable: 'Mic unavailable · Check microphone',
     }
     context.fillStyle = mic === 'live' ? '#ffb1a8' : mic === 'unavailable' ? '#ffd287' : '#b5d9f5'
-    context.font = 'bold 21px sans-serif'
-    context.fillText(labels[mic], 32, y, 500)
+    // Under the page's name there is a narrow line for it, clear of the name and of what stands beside.
+    context.font = y < 85 ? 'bold 14px sans-serif' : 'bold 21px sans-serif'
+    context.fillText(labels[mic], 32, y, y < 85 ? 258 : 500)
   }
   // What can be pressed on the page as it is drawn now. The library's own list moves, so it is asked for when it is needed.
   let spots: Spot[] = []

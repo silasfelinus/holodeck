@@ -86,7 +86,7 @@ export function mediaView(now: MediaNow): MediaView {
   if (film?.join) row('more', [['join', 'Watch with the room', 1, { active: true }]])
   else if (music) row('more', [['lib-shuffle', 'Shuffle', 1, { active: music.shuffle }], ['lib-repeat', music.repeat === 'track' ? 'Repeat 1' : 'Repeat', 1, { active: music.repeat !== 'off' }],
     ['lib-favorite', music.saved ? '★' : '☆', 0.6, { active: !!music.saved, disabled: music.saved === undefined, size: 25 }], ['lib-queue', 'Queue ' + music.queued, 1.1], ...volume(music.muted ? 0 : music.volume, ['lib-quieter', 'lib-louder'])])
-  else if (lib?.playing && on?.kind === 'video') row('more', [['media-3d', '3D and 360° ▸', 1.3], ['subtitles', film?.subtitleLabel || 'Subtitles', 1.5, { disabled: !film?.subtitles }], ...(film?.volume != null ? volume(film.volume, ['volume-down', 'volume-up']) : [])])
+  else if (lib?.playing && on?.kind === 'video') row('more', [['media-3d', '3D and 360° ▸', 1.3], ['subtitles', film?.subtitles ? 'Subtitles: ' + film.subtitleLabel : 'No subtitles', 1.5, { disabled: !film?.subtitles }], ...(film?.volume != null ? volume(film.volume, ['volume-down', 'volume-up']) : [])])
   else if (lib?.playing && on?.kind === 'image' && (on.slides || beside || now.shuffle)) row('more', [...(on.slides ? [['slide-interval', `${beside || now.shuffle ? 'Every' : 'A new picture every'} ${on.slides.seconds} s ▸`, 1, { disabled: !film?.['slide-interval'] }]] satisfies Key[] : []),
     // Pictures leave the ears free.
     ...(beside ? [['lib-beside-toggle', (beside.running ? 'Pause  ♪ ' : 'Play  ♪ ') + beside.title, 2.2, { active: beside.running, size: 17 }], ['lib-beside-next', 'Next ♪', 0.8], ...volume(beside.volume, ['lib-quieter', 'lib-louder'])] satisfies Key[]

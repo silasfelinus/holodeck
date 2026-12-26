@@ -23,7 +23,7 @@ const said = (state: MediaNow) => mediaView(state).texts.map(t => t.text).join('
 
 const STATES: Record<string, MediaNow> = {
   nothing: now(), out: now({ shelves: [], shuffle: false, lib: lib({ available: false }) }), music: now({ lib: lib({ ...music(), matureAvailable: true }) }),
-  film: now({ lib: lib(video), film: film({ subtitles: true, volume: 0.5 }) }), slides: now({ lib: lib({ ...slides, beside: { title: 'Song', running: true, volume: 1 } }), film: film({ 'slide-interval': true }) }),
+  film: now({ lib: lib(video), film: film({ subtitles: true, subtitleLabel: 'English', volume: 0.5 }) }), slides: now({ lib: lib({ ...slides, beside: { title: 'Song', running: true, volume: 1 } }), film: film({ 'slide-interval': true }) }),
   invited: now({ film: film({ join: true }) }), hall: now({ place: { world: false, strength: 0, screen: null }, wall: 'call' }), bare: now({ lib: undefined, film: undefined, place: undefined, friends: false, guestbook: false }),
 }
 
