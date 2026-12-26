@@ -43,6 +43,14 @@ export function vine(): Shape {
   return m.s
 }
 
+/** A small flower of the meadow: a stem, and five petals that take the copy's colour and are lit by its note. */
+export function daisy(): Shape {
+  const m = new Maker(), high = 0.21, n: Vec3 = [0, 0.9, 0.44], green = paint([0.34, 0.56, 0.28], 0, 0.8); m.at()
+  m.face(m.point([-0.006, -0.02, 0], [0, 1, 0], green, [0, -1]), m.point([0.006, -0.02, 0], [0, 1, 0], green, [0, -1]), m.point([0, high, 0], [0, 1, 0], green, [0.08, -1]))
+  const at = (a: number, r: number): Vec3 => [Math.sin(a) * r, high + Math.cos(a) * r * 0.55 + r * 0.25, Math.cos(a) * r * -0.62], heart = m.point([0, high - 0.004, 0], n, paint([1, 0.86, 0.5], 0, 0.9), [0.08, 2.5])
+  for (let i = 0; i < 5; i++) { const a = i / 5 * TAU, [l, r] = [a - 0.52, a + 0.52].map(v => m.point(at(v, 0.062), n, paint([1, 1, 1], 0, 1.05), [0.09, 2.5])); m.face(heart, l!, r!) }
+  return m.s
+}
 /** A low bush in blossom. The green takes the copy's colour; the blossom (its own second number above 1) is lit by the copy's note. */
 export function shrub(): Shape {
   const m = new Maker(), any = seeded(67), lump = (d: Vec3) => 0.86 + 0.14 * Math.sin(d[0] * 5 + 1) * Math.cos(d[2] * 4 + d[1] * 3)

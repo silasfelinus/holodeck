@@ -95,7 +95,7 @@ Off until somebody asks ([theatre-screens](theatre-screens.md)): before the old 
 
 ## What it costs
 
-About 218,000 triangles if all of it were in view at once, with the sisters' 71,000 still within the 290,000 a world may have, and about
+About 219,000 triangles if all of it were in view at once, with the sisters' 71,000 still within the 290,000 a world may have, and about
 125,000 to 140,000 from where people stand, in some 50 draws, and one mesh for
 every small light. Nothing is lit live. When frames come late, small lights, grass, ferns, leaves, foxgloves and dew thin out (`DetailKeeper`), and a
 headset of the first generation begins a step down.

@@ -9,9 +9,9 @@ import { AT_HOME, GlenHands, LEAP, PLANTED, aimAt, groundAt, tuning } from '../p
 import type { GlenBody } from '../packages/faerie/hands.ts'
 import { GlenHearing, KICK_LIFE } from '../packages/faerie/hearing.ts'
 import { FAIRIES, FIGURES, FOLK, FOLK_LASTS, LIGHTS, capTop, fairyAt, fairyHome, folkAt, gatherAt, mothAt } from '../packages/faerie/life.ts'
-import { ARCH, BOOTH, BUSHES, CAPS, CROWNS, DOORS, DRUMS, EDGE, EMBERS, FERNS, FLOWERS, FROGS, GLEN, GRASS, HARP, LANTERNS, LEAVES, OAK, POOL, SEATS, SHRUBS, SPIRES, STONES, TOADSTOOLS, TREES, VINES, WOOD_GATE, drumTop, ground, harpString, leaves, noise, plantable, taken } from '../packages/faerie/plan.ts'
+import { ARCH, BOOTH, BUSHES, CAPS, CROWNS, DAISIES, DOORS, DRUMS, EDGE, EMBERS, FERNS, FLOWERS, FROGS, GLEN, GRASS, HARP, LANTERNS, LEAVES, OAK, POOL, SEATS, SHRUBS, SPIRES, STONES, TOADSTOOLS, TREES, VINES, WOOD_GATE, drumTop, ground, harpString, leaves, noise, plantable, taken } from '../packages/faerie/plan.ts'
 import type { Vec3 } from '../packages/faerie/plan.ts'
-import { door, frog, harp, shrub, spire, vine } from '../packages/faerie/lush.ts'
+import { daisy, door, frog, harp, shrub, spire, vine } from '../packages/faerie/lush.ts'
 import { acornFolk, bellflower, clump, crown, eye, fern, floor, flyer, oak, things, toadstool, trail, tree, tuft, water } from '../packages/faerie/shapes.ts'
 import type { Shape } from '../packages/faerie/shapes.ts'
 import { FAIRY_GATHERING, GLEN_WONDERS, GROVE_WAKES, GlenWonders, LANTERN_MIGRATION } from '../packages/faerie/wonders.ts'
@@ -43,7 +43,7 @@ test('it is made in code, whole, and light enough for a Quest 2', () => {
   const near = TREES.filter(t => !t.far).length, parts: Record<string, [Shape, number]> = {
     floor: [floor(), 1], things: [things(), 1], trail: [trail(), 1], oak: [oak(), 1], eyes: [eye(), 2], water: [water(), 1], trees: [tree(), near], farTrees: [tree(true), TREES.length - near], leaves: [clump(), LEAVES.length], bushes: [clump(56, 11), BUSHES.length],
     grass: [tuft(), GRASS.length], ferns: [fern(), FERNS.length], flowers: [bellflower(), FLOWERS.length], fairies: [flyer('fairy'), FAIRIES], moths: [flyer('moth'), 3], folk: [acornFolk(), FOLK], booth: [boothStill(), 1], desk: [boothControls().shape, 1],
-    crowns: [crown(), CROWNS.length], spires: [spire(), SPIRES.length], vines: [vine(), VINES.length], shrubs: [shrub(), SHRUBS.length], harp: [harp(), 1], frogs: [frog(), FROGS.length], doors: [door(), DOORS.length], toadstools: [toadstool(), TOADSTOOLS.length + DRUMS.length], planted: [bellflower(), PLANTED],
+    crowns: [crown(), CROWNS.length], daisies: [daisy(), DAISIES.length], spires: [spire(), SPIRES.length], vines: [vine(), VINES.length], shrubs: [shrub(), SHRUBS.length], harp: [harp(), 1], frogs: [frog(), FROGS.length], doors: [door(), DOORS.length], toadstools: [toadstool(), TOADSTOOLS.length + DRUMS.length], planted: [bellflower(), PLANTED],
   }
   let sum = 0
   for (const [name, [s, many]] of Object.entries(parts)) {
@@ -53,7 +53,7 @@ test('it is made in code, whole, and light enough for a Quest 2', () => {
     sum += triangles(s) * many
   }
   // Both sisters in costume are about 71,000 of the 290,000 that a world may have.
-  assert.ok(sum + 2 * (EMBERS.length + HARP.strings) < 218_000, 'with nothing left out for being behind somebody: ' + sum)
+  assert.ok(sum + 2 * (EMBERS.length + HARP.strings) < 219_000, 'with nothing left out for being behind somebody: ' + sum)
   assert.ok(520 + LIGHTS + 160 + CLOUDS * CLOUD_SPECKS < 2300, 'small lights')
   const f = bellflower(); assert.equal(f.opened.length, f.positions.length); assert.ok(f.opened.some((v, i) => Math.abs(v - f.positions[i]!) > 0.02), 'it opens')
 })
@@ -171,7 +171,7 @@ test('light runs down the blossom of the note that has come, and of no other', (
 })
 test('there is more to grow, and none of it in the way', () => {
   for (const [name, list] of Object.entries({ SPIRES, SHRUBS })) { assert.ok(list.length > 60, name); assert.equal(new Set(list.map(g => g.note)).size, 12, name); for (const g of list) assert.ok(!taken(g.at[0], g.at[2]), name + ' ' + g.at) }
-  assert.ok(VINES.length > 60 && VINES.every(v => v.at[1] - v.size > 3.3), 'nobody has blossom in the face'); assert.ok(CROWNS.length > 40 && EMBERS.every(e => Math.hypot(e.at[0], e.at[2]) > 17))
+  assert.ok(VINES.length > 60 && VINES.every(v => v.at[1] - v.size > 3.3), 'nobody has blossom in the face'); assert.ok(DAISIES.length > 1000 && DAISIES.every(d => !taken(d.at[0], d.at[2], -0.1))); assert.ok(CROWNS.length > 40 && EMBERS.every(e => Math.hypot(e.at[0], e.at[2]) > 17))
   // The board by the way in (t-029) stands at -2.2, -7.3 and wants 1.2 m to either side.
   for (const g of SPIRES) assert.ok(Math.hypot(g.at[0] + 2.2, g.at[2] + 7.3) > 1.3, 'before the guide board: ' + g.at)
   const spots: [string, Vec3, number][] = [['harp', HARP.at, 0.9], ...DRUMS.map((d, i): [string, Vec3, number] => ['drum' + i, d.at, d.wide]), ...TOADSTOOLS.map((d, i): [string, Vec3, number] => ['toadstool' + i, d.at, d.wide * 0.3])]

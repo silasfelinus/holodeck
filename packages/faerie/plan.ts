@@ -121,6 +121,8 @@ function scatter(seed: number, tries: number, inner: number, outer: number, room
   }
   return found.filter(g => !played(g.at[0], g.at[2], room))
 }
+/** Small flowers all over the meadow, in drifts of one colour with some strays among them. */
+export const DAISIES: readonly Grown[] = scatter(12, 6500, 1.7, 17.5, -0.1, (x, z, r) => (0.10 + 0.90 * smooth(0.46, 0.62, noise(x * 0.42 + 31, z * 0.42 + 5))) * (1 - 0.6 * smooth(12, 17, r)), (x, z, any) => { const [a, b] = pick(PETALS, Math.max(0, noise(x * 0.13 + 3, z * 0.13 + 60) * 1.6 - 0.3)), k = any(); return { yaw: any() * TAU, size: 0.95 + any() * 0.75, tone: k > 0.86 ? [1, 0.97, 0.90] : k > 0.4 ? a : b, note: Math.floor(any() * 12) } }).slice(0, 1150)
 /** Trees stand far enough from one another for something to pass between them. */
 export const TREES: readonly Tree[] = (() => {
   const any = seeded(88), list: Tree[] = [], far = (x: number, z: number, least: number) => list.every(t => Math.hypot(t.at[0] - x, t.at[2] - z) > least)
@@ -142,7 +144,7 @@ export const CROWNS: readonly Grown[] = TREES.filter(t => t.far).flatMap((t, i) 
 export const BUSHES: readonly Grown[] = scatter(77, 260, 15.5, 27, 0.9, (x, z) => z > 12 && Math.abs(x) < 6 ? 0 : 0.34, (_x, _z, any) => ({ yaw: any() * TAU, size: 0.7 + any() * 0.9, tone: pick<Vec3>([[0.40, 0.62, 0.38], [0.30, 0.54, 0.42], [0.48, 0.60, 0.32]], any()), note: Math.floor(any() * 12) }))
 export const FERNS: readonly Grown[] = scatter(19, 420, 6.5, 24, 0.25, (x, z, r) => (0.12 + 0.5 * smooth(9, 15, r)) * smooth(0.36, 0.62, noise(x * 0.22, z * 0.22)), (_x, _z, any) => ({ yaw: any() * TAU, size: 0.62 + any() * 0.7, tone: pick<Vec3>([[0.38, 0.72, 0.42], [0.30, 0.62, 0.48], [0.54, 0.74, 0.36]], any()), note: Math.floor(any() * 12) }))
 /** Nearest the middle first, so that whatever number is drawn begins where people are. */
-export const GRASS: readonly Grown[] = scatter(5, 2600, 1.6, 21, -0.12, (x, z, r) => (0.34 + 0.66 * smooth(0.3, 0.62, noise(x * 0.35 + 8, z * 0.35))) * (1 - 0.45 * smooth(11, 20, r)), (x, z, any) => { const k = noise(x * 0.16 + 20, z * 0.16); return { yaw: any() * TAU, size: 0.62 + any() * 0.75, tone: [0.36 + 0.26 * k, 0.62 + 0.14 * any(), 0.30 + 0.12 * (1 - k)], note: any() > 0.86 ? Math.floor(any() * 12) : -1 } }).sort((a, b) => Math.hypot(a.at[0], a.at[2]) - Math.hypot(b.at[0], b.at[2]))
+export const GRASS: readonly Grown[] = scatter(5, 3650, 1.6, 21, -0.12, (x, z, r) => (0.34 + 0.66 * smooth(0.3, 0.62, noise(x * 0.35 + 8, z * 0.35))) * (1 - 0.45 * smooth(11, 20, r)), (x, z, any) => { const k = noise(x * 0.16 + 20, z * 0.16); return { yaw: any() * TAU, size: 0.62 + any() * 0.75, tone: [0.36 + 0.26 * k, 0.62 + 0.14 * any(), 0.30 + 0.12 * (1 - k)], note: any() > 0.86 ? Math.floor(any() * 12) : -1 } }).sort((a, b) => Math.hypot(a.at[0], a.at[2]) - Math.hypot(b.at[0], b.at[2]))
 
 /** Foxgloves, as tall as a child, in stands of a dozen: each a graph of its own note, from the foot up. */
 const STANDS: readonly (readonly [number, number, number])[] = [[6.9, -8.3, 1.3], [-6.4, -9.8, 1.1], [4.1, 10.7, 1.2], [-4.4, 9.2, 1.1], [8.0, 8.4, 1.2], [-8.4, 7.9, 1.1], [-11.6, -3.4, 1.4], [6.8, -12.6, 1.2], [-5.6, 14.4, 1.2], [12.6, -7.2, 1.3], [3.4, -8.4, 0.9], [5.6, -11.2, 1.1]]

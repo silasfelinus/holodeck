@@ -93,7 +93,7 @@ ${AIR}${SHOW}
 void main() {
   vec3 n = normalize(vN), v = normalize(eye - vP), a = abs(n); vec2 q = a.y > 0.62 ? vP.xz : a.x > a.z ? vP.zy * vec2(1.0, 0.34) : vP.xy * vec2(1.0, 0.34);
   // Laid on with a wide brush, and gone over with a small one.
-  float wide = texture2D(waves, q * 0.11).g, fine = texture2D(waves, q * 0.47 + 0.3).b, cut = texture2D(waves, q * 0.9).g; vec3 own = vC.rgb * (0.70 + 0.44 * smoothstep(0.38, 0.60, wide) + 0.26 * smoothstep(0.42, 0.58, fine)) * (0.90 + 0.2 * cut);
+  float wide = texture2D(waves, q * 0.11).g, grain = texture2D(waves, q * 0.47 + 0.3).b, cut = texture2D(waves, q * 0.9).g; vec3 own = vC.rgb * (0.70 + 0.44 * smoothstep(0.38, 0.60, wide) + 0.26 * smoothstep(0.42, 0.58, grain)) * (0.90 + 0.2 * cut);
   vec3 colour = own * (evening(vP, n, v) + fromShow(vP, n));
   // Under the leaves the moon comes through in spots, and a wave of the music goes over the ground.
   vec3 shine = vec3(0.0);
@@ -102,8 +102,8 @@ void main() {
     float out_ = length(vP.xz - ${f3(HEART)}.xz), near = length(vP - eye);
     if (vP.y < 0.02 && vC.a < 0.01 && near < 15.0 * fine) {
       // Clover and small flowers in the moss, each cell with one of its own; the flowers shine with their notes.
-      vec2 g = vP.xz * 2.6, cell = floor(g), q_ = fract(g) - 0.5; float h = fract(sin(dot(cell, vec2(127.1, 311.7))) * 43758.5453), h2 = fract(h * 91.7); q_ -= (vec2(h, h2) - 0.5) * 0.55; float r = length(q_), t = atan(q_.y, q_.x), lush = smoothstep(0.30, 0.55, wide) * smoothstep(19.0, 12.0, out_) * smoothstep(15.0 * fine, 6.0 * fine, near);
-      float leaf = smoothstep(0.24, 0.19, r * (1.35 + 0.55 * cos(t * 3.0 + h * 9.0))); colour = mix(colour, colour * vec3(0.80, 1.34, 0.74) + vec3(0.0, 0.02, 0.0), leaf * lush * step(0.35, h));
+      vec2 g = vP.xz * 3.4, cell = floor(g), q_ = fract(g) - 0.5; float h = fract(sin(dot(cell, vec2(127.1, 311.7))) * 43758.5453), h2 = fract(h * 91.7); q_ -= (vec2(h, h2) - 0.5) * 0.55; float r = length(q_), t = atan(q_.y, q_.x), lush = (0.45 + 0.55 * smoothstep(0.30, 0.55, wide)) * smoothstep(19.0, 12.0, out_) * smoothstep(15.0 * fine, 6.0 * fine, near);
+      float leaf = smoothstep(0.24, 0.19, r * (1.35 + 0.55 * cos(t * 3.0 + h * 9.0))); colour = mix(colour, colour * vec3(0.74, 1.42, 0.66) + vec3(0.0, 0.03, 0.0), leaf * lush * step(0.22, h));
       int which = int(h2 * 11.99); float bud = smoothstep(0.125, 0.095, r * (1.2 + 0.35 * cos(t * 5.0 + h * 20.0))) * step(h, 0.30) * lush; vec3 petal = mix(vec3(0.95, 0.92, 0.84), noteTones[which], 0.35 + 0.5 * blooms[which]);
       colour = mix(colour, petal * (0.62 + 0.30 * smoothstep(0.02, 0.04, r)), bud); shine += noteTones[which] * blooms[which] * (bud * 0.65 + 0.30 * exp(-r * r * 22.0) * step(h, 0.30) * lush);
       // Dew: points that catch the light, other ones each time.
@@ -153,7 +153,7 @@ void main() {
   } else if (kind > 4.5 && kind < 5.5) {
     // Light that lets itself down a strand.
     float bell = own.y < -0.5 ? 0.0 : 1.0, at_ = runs[which] * 1.25 - 0.1, drop = exp(-pow((own.y - at_) * 6.0, 2.0)) + 0.42 * smoothstep(at_, at_ - 0.7, own.y) * smoothstep(1.9, 0.7, runs[which]); drop *= runLit[which]; vLit = mix(own4.rgb, noteTones[which], 0.30 + 0.55 * min(1.0, drop)) * (0.16 + 1.25 * drop + 0.35 * heard + mood.y * 0.4); vC.a = color.a * bell * (0.35 + 0.65 * min(1.0, drop + heard * 0.5));
-  } else if (kind > 5.5) { float bud = step(1.5, own.y); if (bud > 0.5) vC.rgb = color.rgb; vLit = noteTones[which] * (0.10 + 1.1 * heard + mood.y * 0.5); vC.a = bud * (0.25 + 0.75 * heard) + (1.0 - bud) * 0.22 * heard; }
+  } else if (kind > 5.5) { float bud = step(1.5, own.y); if (bud > 0.5 && own.y < 2.2) vC.rgb = color.rgb; vLit = noteTones[which] * (0.10 + 1.1 * heard + mood.y * 0.5); vC.a = bud * (0.25 + 0.75 * heard) + (1.0 - bud) * 0.22 * heard; }
   else { float inside = own.y < -0.5 ? 0.0 : 1.0; vLit = mix(own4.rgb, noteTones[which], 0.55 * min(1.0, heard * 1.3)) * (0.34 + 0.40 * opening + heard * 0.55 + near * 0.5); vC.a *= inside * (0.55 + opening * 1.05); if (color.a > 0.95) { vLit = vec3(1.0, 0.92, 0.66) * (0.42 + 0.9 * opening); vC.a = 1.0; } }
   vLit /= max(1.0, max(vLit.r, max(vLit.g, vLit.b)) * 0.92);
   gl_Position = viewProjection * vec4(at + home, 1.0);

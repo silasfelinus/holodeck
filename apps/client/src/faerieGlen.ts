@@ -12,9 +12,9 @@ import { GlenHands, LEAP, PLANTED, aimAt, groundAt, tuning } from '../../../pack
 import type { GlenBody, GlenEvent } from '../../../packages/faerie/hands.ts'
 import { GlenHearing } from '../../../packages/faerie/hearing.ts'
 import { FAIRIES, FOLK, LIGHTS, fairyAt, fairyHome, folkAt, mothAt } from '../../../packages/faerie/life.ts'
-import { ARCH, BOOTH, BUSHES, CAPS, CROWNS, DOORS, DRUMS, EDGE, EMBERS, FERNS, FLOWERS, FROGS, GLEN, GRASS, HARP, LANTERNS, LEAVES, OAK, POOL, SEATS, SHRUBS, SPIRES, TOADSTOOLS, TREES, VINES, boothPoint, ground, harpString } from '../../../packages/faerie/plan.ts'
+import { ARCH, BOOTH, BUSHES, CAPS, CROWNS, DAISIES, DOORS, DRUMS, EDGE, EMBERS, FERNS, FLOWERS, FROGS, GLEN, GRASS, HARP, LANTERNS, LEAVES, OAK, POOL, SEATS, SHRUBS, SPIRES, TOADSTOOLS, TREES, VINES, boothPoint, ground, harpString } from '../../../packages/faerie/plan.ts'
 import type { Grown, Vec3 } from '../../../packages/faerie/plan.ts'
-import { door, frog, harp, shrub, spire, vine } from '../../../packages/faerie/lush.ts'
+import { daisy, door, frog, harp, shrub, spire, vine } from '../../../packages/faerie/lush.ts'
 import { acornFolk, bellflower, clump, crown, eye, fern, floor, flyer, oak, things, toadstool, trail, tree, tuft, water } from '../../../packages/faerie/shapes.ts'
 import type { Shape } from '../../../packages/faerie/shapes.ts'
 import { GlenWonders } from '../../../packages/faerie/wonders.ts'
@@ -186,6 +186,7 @@ export class FaerieGlen {
     this.grow('crown', crown(), CROWNS, paint.grows.leaves, undefined, SECTORS, 0.86); yield
     this.grow('bush', clump(56, 11), BUSHES, paint.grows.leaves, 'leaves', SECTORS, 0.86); yield
     this.grow('grass', tuft(), GRASS, paint.grows.grass, 'grass', SECTORS); yield
+    this.grow('daisies', daisy(), DAISIES, paint.grows.shrubs, 'grass', SECTORS); yield
     this.grow('fern', fern(), FERNS, paint.grows.ferns, 'ferns', SECTORS); yield
     const flower = bellflower(), n = FLOWERS.length, matrices = new Float32Array(16 * n), tint = new Float32Array(4 * n), beds = this.mesh('flowers', flower, paint.grows.flowers, false), q = new Quaternion(), m = new Matrix()
     beds.setVerticesData('opened', flower.opened, false, 3)

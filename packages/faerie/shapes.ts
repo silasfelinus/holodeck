@@ -112,10 +112,11 @@ export function crown(): Shape {
 /** A tuft of grass; one in seven has a small star of a flower in it, which is lit by a note. */
 export function tuft(): Shape {
   const m = new Maker(), any = seeded(8); m.at()
-  for (let i = 0; i < 7; i++) {
-    const a = i * 2.4, r = 0.03 + any() * 0.09, tall = 0.2 + any() * 0.18, lean = 0.05 + any() * 0.11, x = Math.sin(a) * r, z = Math.cos(a) * r, sx = Math.cos(a * 1.7) * 0.011, sz = Math.sin(a * 1.7) * 0.011, n: Vec3 = [Math.sin(a) * 0.4, 1, Math.cos(a) * 0.4]
+  for (let i = 0; i < 9; i++) {
+    // Three long blades that bend, and six short ones about them that are one triangle each.
+    const a = i * 2.4, long = i % 3 === 0, r = 0.03 + any() * (long ? 0.06 : 0.17), tall = long ? 0.24 + any() * 0.14 : 0.13 + any() * 0.13, lean = 0.05 + any() * 0.11, x = Math.sin(a) * r, z = Math.cos(a) * r, sx = Math.cos(a * 1.7) * 0.011, sz = Math.sin(a * 1.7) * 0.011, n: Vec3 = [Math.sin(a) * 0.4, 1, Math.cos(a) * 0.4]
     const mid: Vec3 = [x + Math.sin(a) * lean * 0.35, tall * 0.55, z + Math.cos(a) * lean * 0.35], low = [m.point([x - sx, -0.02, z - sz], n, paint([1, 1, 1], 0, 0.5), [0, 0]), m.point([x + sx, -0.02, z + sz], n, paint([1, 1, 1], 0, 0.5), [0, 0])], up = [m.point([mid[0] - sx * 0.8, mid[1], mid[2] - sz * 0.8], n, paint([1, 1, 1], 0, 0.86), [0.05, 0.5]), m.point([mid[0] + sx * 0.8, mid[1], mid[2] + sz * 0.8], n, paint([1, 1, 1], 0, 0.86), [0.05, 0.5])], tip = m.point([x + Math.sin(a) * lean, tall, z + Math.cos(a) * lean], n, paint([1.12, 1.1, 0.9], 0, 1.1), [0.13, 1])
-    m.face(low[0]!, low[1]!, up[1]!, up[0]!); m.face(up[0]!, up[1]!, tip)
+    if (long) { m.face(low[0]!, low[1]!, up[1]!, up[0]!); m.face(up[0]!, up[1]!, tip) } else m.face(low[0]!, low[1]!, tip)
   }
   return m.s
 }
@@ -124,8 +125,8 @@ export function fern(): Shape {
   const m = new Maker(); m.at()
   for (let i = 0; i < 7; i++) {
     const a = i / 7 * TAU + 0.3 * Math.sin(i * 3), long = 0.95 + 0.25 * Math.sin(i * 1.7), across: Vec3 = [Math.cos(a), 0, -Math.sin(a)], rows: number[][] = []
-    for (let k = 0; k <= 7; k++) { const t = k / 7, r = long * (0.12 * t + 0.88 * t ** 1.25), y = 0.95 * Math.sin(Math.min(1, t * 1.12) * 1.95) * 0.72, wide = 0.19 * Math.sin(Math.PI * Math.min(1, 0.12 + t * 0.88)) * (k % 2 ? 1 : 0.58), at: Vec3 = [Math.sin(a) * r, y, Math.cos(a) * r], n: Vec3 = [Math.sin(a) * -0.3, 1, Math.cos(a) * -0.3], c = paint([1, 1, 1], 0.05 * t, 0.6 + 0.5 * t), own: Own = [0.12 * t * t, t]; rows.push([-1, 0, 1].map(s => m.point([at[0] + across[0] * wide * s, at[1] + (s ? -0.05 : 0.02), at[2] + across[2] * wide * s], n, c, own))) }
-    for (let k = 0; k < 7; k++) for (const s of [0, 1]) m.face(rows[k]![s]!, rows[k]![s + 1]!, rows[k + 1]![s + 1]!, rows[k + 1]![s]!)
+    for (let k = 0; k <= 5; k++) { const t = k / 5, r = long * (0.12 * t + 0.88 * t ** 1.25), y = 0.95 * Math.sin(Math.min(1, t * 1.12) * 1.95) * 0.72, wide = 0.19 * Math.sin(Math.PI * Math.min(1, 0.12 + t * 0.88)) * (k % 2 ? 1 : 0.58), at: Vec3 = [Math.sin(a) * r, y, Math.cos(a) * r], n: Vec3 = [Math.sin(a) * -0.3, 1, Math.cos(a) * -0.3], c = paint([1, 1, 1], 0.05 * t, 0.6 + 0.5 * t), own: Own = [0.12 * t * t, t]; rows.push([-1, 0, 1].map(s => m.point([at[0] + across[0] * wide * s, at[1] + (s ? -0.05 : 0.02), at[2] + across[2] * wide * s], n, c, own))) }
+    for (let k = 0; k < 5; k++) for (const s of [0, 1]) m.face(rows[k]![s]!, rows[k]![s + 1]!, rows[k + 1]![s + 1]!, rows[k + 1]![s]!)
   }
   return m.s
 }
