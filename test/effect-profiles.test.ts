@@ -7,6 +7,7 @@ import { join } from 'node:path'
 import {
   ABYSSAL, CONTROLS, DEFAULT_SETTINGS, EFFECT_WORLDS, EffectRack, FULL_PROFILE, GLOWING_TRIM, HAND_LABELS, MAX_SAVED_PROFILES, PALETTE_CHOICES, PITCH_HUES, PRESETS, PRESET_IDS, RAINBOW, ROOMS, SILENCE,
   controlsOf, defineEffect, djsFor, offersPreset, paceOf, paletteFor, parseSettings, parseShelf, presetOf, profileName, resolveSettings, withPreset, worldAt, worldHue,
+  reach,
 } from '../packages/resonance/index.ts'
 import type { EffectSettings, EffectWorld, ProfileShelf, Resonance } from '../packages/resonance/index.ts'
 import { EffectProfileStore, ProfileConflict } from '../packages/resonance/profile-store.ts'
@@ -69,7 +70,7 @@ test('the rack hands every effect the settings, with bass response and reduced f
   rack.mount(burst, frame => { if (frame.fired) fired++; size = frame.values.size; particles = frame.profile.settings.particles; seen.push({ ...frame.sound }) })
   const sound = loud(['hit-low', 'beat'])
   rack.update(sound, { ...FULL_PROFILE, bass: 0.5, settings: { ...FULL_PROFILE.settings, particles: 0.3 } }, 14)
-  assert.deepEqual([seen[0]!.bass, seen[0]!.low, seen[0]!.mid, size, particles, fired], [0.5, 0.5, 1, 0.5, 0.3, 1])
+  assert.deepEqual([seen[0]!.bass, seen[0]!.low, seen[0]!.mid, size, particles, fired], [reach(0.5), reach(0.5), 1, reach(0.5), 0.3, 1])
   assert.equal(sound.bass, 1, 'the engine\'s own reading is left alone')
   // Reduced flashing: nothing sharp gets through, and the rest climbs slowly.
   const calm = new EffectRack(), soft = { ...FULL_PROFILE, settings: { ...FULL_PROFILE.settings, soft: true } }

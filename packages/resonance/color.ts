@@ -29,13 +29,13 @@ export const WORLD_PALETTES = {
   /** Plain: every note its own hue in the chart. The rooms and their skies. */
   rainbow: RAINBOW,
   /** Mostly teals, blues and violets; coral, gold and rose for the rest. */
-  abyssal: { center: 205, pull: 0.58, saturation: 0.74, value: 1, shade: 0.12 },
+  abyssal: { center: 205, pull: 0.5, saturation: 0.84, value: 1, shade: 0.1 },
   /** Honey, leaf and moss, with petals of rose and a dusk blue. */
-  faerie: { center: 55, pull: 0.32, saturation: 0.62, value: 1, shade: 0.42 },
+  faerie: { center: 55, pull: 0.32, saturation: 0.72, value: 1, shade: 0.34 },
   /** Hot pinks and violets against acid green and ice. */
   neon: { center: 302, pull: 0.5, saturation: 0.92, value: 1 },
   /** Footlights: amber, crimson and velvet, with a cool spotlight. */
-  theatre: { center: 33, pull: 0.58, saturation: 0.72, value: 1, shade: 0.28 },
+  theatre: { center: 33, pull: 0.5, saturation: 0.8, value: 1, shade: 0.22 },
 } as const satisfies Record<string, Palette>
 export type PaletteId = keyof typeof WORLD_PALETTES
 export const WORLD_PALETTE_LABELS: Record<PaletteId, string> = {

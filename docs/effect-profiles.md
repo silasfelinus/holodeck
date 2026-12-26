@@ -28,7 +28,8 @@ saved under a name. Each music world has one current set for each person.
 | Motion sandbox | 80% | 80% | 100% | 80% | 40% | 30% | 100% | rainbow | nobody, and no reaction to sound |
 
 A preset leaves five things as they are: getting about, the theatre screen and how it hangs, how often [rare events](rare-events.md) come, reduced flashing and what somebody's [hands make](motion-magic.md). Movement
-50% is a world's own pace, 100% twice that. Somebody who has chosen nothing gets Immersive listening, as strong
+50% is a world's own pace, 100% twice that. A strength above the middle gives a little more than its number and one below a little less (`reach`:
+30% gives 28, 75% gives 86). Somebody who has chosen nothing gets Immersive listening, as strong
 as the room or the world is set to; **Reset** goes back there.
 
 ## Adding a world
