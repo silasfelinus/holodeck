@@ -61,7 +61,8 @@ world, not a separate display.
 
 **The tablet's Places tab** has the same list, in the headset and on the page (owner direction 2026-12-23: "We need a
 teleportation tab on the tablet anyway. We should be able to teleport to any main locale"): the main places first, then
-the city street by street, a picture for each and the one you are in marked. `placesTablet.ts` lays it out and draws it;
+the city street by street, a picture for each and the one you are in marked. In a music world its map comes first,
+with the other three beside it ([Finding your way](finding-your-way.md)). `placesTablet.ts` lays it out and draws it;
 `placePictures.ts` fetches a page's pictures when it is opened. Walking stays one seamless space beside it (owner
 direction 2026-12-19). The six places without a picture on Kind Robots' site have one of their own under
 `/images/holodeck/places/` on its media host, read through `/kr-place`.

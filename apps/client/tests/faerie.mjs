@@ -23,10 +23,10 @@ export async function inTheGlen(page) {
   await until(page, 'the way in', ([x, z]) => { const at = document.querySelector('#world').dataset.faerieAt.split(',').map(Number); return Math.hypot(at[0] - x, at[2] - z) < 1.5 }, [GLEN.arrival[0], GLEN.arrival[2]])
   await settle(page, 3)
 }
-/** A bellflower in view that is the first thing a click there would find, with room to miss by a little. */
+/** A bellflower in view that is the first thing a click there would find, with room to miss by a little. To the right: the guide board stands on the left. */
 function flowerFrom(eyes) {
   const finds = (x, y) => { const l = Math.hypot(x, y, 1), found = aimAt(eyes, [x / l, y / l, 1 / l]); return found && typeof found.what === 'object' && 'flower' in found.what ? found.what.flower : -1 }
-  for (let y = -0.12; y > -0.34; y -= 0.01) for (let x = -0.6; x < 0.6; x += 0.01) if (finds(x, y) >= 0 && [[0.02, 0], [-0.02, 0], [0, 0.02], [0, -0.02]].every(([a, b]) => finds(x + a, y + b) >= 0)) return [x, y, 1]
+  for (let y = -0.12; y > -0.36; y -= 0.01) for (let x = 0; x < 0.74; x += 0.01) if (finds(x, y) >= 0 && [[0.02, 0], [-0.02, 0], [0, 0.02], [0, -0.02]].every(([a, b]) => finds(x + a, y + b) >= 0)) return [x, y, 1]
   return assert.fail('no flower in view from ' + eyes)
 }
 const byGate = page => until(page, 'Overflow Wood', ([x, z]) => { const at = document.querySelector('#world').dataset.superfamousAt?.split(',').map(Number); return !!at && Math.hypot(at[0] - x, at[2] - z) < 6 }, [WOOD_GATE.at[0], WOOD_GATE.at[2]])

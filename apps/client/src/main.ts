@@ -8,6 +8,9 @@ import { blink, floorUnder, lookByTouch } from './flatCamera'
 import { lockDesktopLook } from './desktopLook'
 import { HERE, placeGroups } from './placesList'
 import { createPlacesPanel } from './placesPanel'
+import { MUSIC_WORLDS } from './placesList'
+import { PlacePictures } from './placePictures'
+import { Wayfinder } from './guideBoard'
 import { createSidePanels } from './sidePanels'
 import { PageLayout } from './pageLayout'
 import { rememberFlatGameReturn, takeFlatGameReturn } from './flatGame'
@@ -1174,6 +1177,7 @@ export async function start(onFirstFrame: () => void) {
   }, open => { if (cubeArena.active) return; wiz.seek(open.id); downToWiz(); canvas.focus() })
   // Friends (docs/invites.md): the link to this room, who is in it, and word of who has just come by the link.
   let friends: Friends | undefined
+  let ways: Wayfinder
   const arrivals = new GameInvite<{ id: string; full: boolean; name: string }>(scene, element<HTMLButtonElement>('friend-here'), {
     name: 'friend-here', words: who => who.name + ' is here', card: ARRIVED, paint: (ctx, who) => paintArrived(ctx, who.name),
     material: (scene, picture) => { const paint = paperMaterial(scene, 'friend-here'); paint.setTexture('picture', picture); return paint }, lower: 0.5,
@@ -1329,7 +1333,8 @@ export async function start(onFirstFrame: () => void) {
   }
   const placesPanel = createPlacesPanel(goPlace)
   // The same on the tablet, in the hand and on the page (owner direction 2026-12-23: "teleport to any main locale").
-  toolkit.connectPlaces({ groups: placeGroups(), here: () => HERE[zone] ?? zone, go: goPlace })
+  toolkit.connectPlaces({ groups: placeGroups(), here: () => HERE[zone] ?? zone, go: goPlace, way: what => ways.act(what),
+    world: () => { const at = ways?.here(), ahead = scene.activeCamera?.getForwardRay(1).direction; return at && { ...at, you: at.you && { ...at.you, yaw: ahead ? Math.atan2(ahead.x, ahead.z) : 0 } } } })
   const goBack = element<HTMLButtonElement>('go-back')
   goBack.addEventListener('click', () => { if (zone === 'finders-keepers') leaveHunt(); else if (zone === 'alien-midwife') leaveWard(); else if (zone === 'infinite-gallery') leaveGallery(); else if (zone === 'neon') backToChimera(); else if (zone === 'dream-theatre') toStreet(DREAM_FRONT); if (!immersive) blink(canvas); canvas.focus() })
   const TAP_KEY = 'holodeck-tap-to-go', tapButton = element<HTMLButtonElement>('tap-to-go')
@@ -1519,6 +1524,16 @@ export async function start(onFirstFrame: () => void) {
   const theatre = new Theatre(scene, canvas, { toggle: () => mediaBrowser.quickAction('toggle'), library: chooseVideo, change: patch => effects.change(patch) })
   const theatreAt = (): Vec3 => zone === 'abyssal' ? ABYSS_SPACE.origin : zone === 'faerie' ? GLEN.origin : zone === 'neon' ? [...CLUB.origin] : zone === 'dream-theatre' ? [...DREAM.origin] : [0, 0, 0]
   const screenHere = () => { const eyes = scene.activeCamera; if (eyes) theatre.bring(effects.world, theatreAt(), eyes.globalPosition, eyes.getDirection(Vector3.Forward())) }
+  // Finding one's way in them (resonance-worlds t-029): the guide board by the way in, the mark over the music player, and the screen's own sign and bar.
+  const worldPictures = new PlacePictures(512)
+  ways = new Wayfinder(scene, canvas, {
+    go: goPlace, choose: chooseVideo, here: screenHere, change: patch => effects.change(patch), toggle: () => mediaBrowser.quickAction('toggle'), next: () => mediaBrowser.quickAction('next'),
+    join: () => { if (immersive) toolkit.showAccount(); else sidePanels.show('account-panel') },
+    toPlayer: (feet, look) => { if (zone === 'abyssal') abyss.arrived(); if (zone === 'dream-theatre') dream.arrived(); standAt([feet[0], feet[1] + (immersive ? eyeHeight() : 1.65), feet[2]], look, feet[1]); if (immersive) faceTo(Math.atan2(look[0] - feet[0], look[2] - feet[2])) },
+    picture: id => worldPictures.get(MUSIC_WORLDS.find(place => place.id === id)!), pictures: () => worldPictures.revision,
+  })
+  /** A press on any of it. Whoever stands at the player's open face presses that, and nothing behind it. */
+  const pressWay = (ray: Ray) => !cubeArena.active && !worldSpeed?.running && !({ abyssal: abyss, faerie, neon, 'dream-theatre': dream } as Record<string, { player: { aim(ray: Ray): boolean } }>)[zone]?.player.aim(ray) && ways.press(ray)
   const playOn = new PlayOn()
   mediaBrowser.followsFilm = seconds => theatre.playsFilm && seconds <= MUSIC_VIDEO && effects.resolved().screenAfter !== 'stop'
   mediaBrowser.filmAfter = (library, ids, ended) => playOn.next(library, ids, ended, effects.resolved().screenAfter)
@@ -2114,6 +2129,7 @@ export async function start(onFirstFrame: () => void) {
   scene.onPointerObservable.add(info => {
     if (!immersive && !cubeArena.active && zone === 'finders-keepers' && (info.event as PointerEvent).button === 0) hunt.tap(scene.createPickingRay(scene.pointerX, scene.pointerY, null, scene.activeCamera))
     if (toyClick || immersive || cubeArena.active || (zone !== 'wasteland' && zone !== 'abyssal' && zone !== 'faerie') || (info.event as PointerEvent).button !== 0) return
+    if (zone !== 'wasteland' && pressWay(scene.createPickingRay(scene.pointerX, scene.pointerY, null, scene.activeCamera))) return
     if (zone === 'faerie') {
       const ray = scene.createPickingRay(scene.pointerX, scene.pointerY, null, scene.activeCamera)
       if ((faerie.player.aim(ray) || !pressDjs(ray)) && !faerie.press(ray) && !theatre.press(ray) && !((info.event as PointerEvent).shiftKey ? faerie.plant(ray) : faerie.send(ray))) tapGround()
@@ -2151,6 +2167,7 @@ export async function start(onFirstFrame: () => void) {
     if (zone === 'space-couch' && spaceCouch.pick(info.pickInfo)) return
     if (zone === 'superfamous' || zone === 'finders-keepers') return
     if (zone === 'band-stage' && bandRoom.pick(info.pickInfo)) return
+    if ((zone === 'neon' || zone === 'dream-theatre') && pressWay(scene.createPickingRay(scene.pointerX, scene.pointerY, null, scene.activeCamera))) return
     if (zone === 'neon' && !immersive && pressClub(scene.createPickingRay(scene.pointerX, scene.pointerY, null, scene.activeCamera))) return
     if (zone === 'dream-theatre') { const ray = scene.createPickingRay(scene.pointerX, scene.pointerY, null, scene.activeCamera); if (!dream.press(ray, false) && !theatre.press(ray)) tapGround(); return }
     if (zone !== 'wasteland' && zone !== 'abyssal' && zone !== 'faerie' && !tapGround()) handlePlacementPick(info.pickInfo)
@@ -2590,10 +2607,14 @@ export async function start(onFirstFrame: () => void) {
     if (here && zone === 'superfamous' && !ladder.riding) { const at = city.within(here); if (at && Math.hypot(at[0] - WOOD_GATE.at[0], at[2] - WOOD_GATE.at[2]) < 40) faerie.approach(engine.getDeltaTime()) }
     if (zone === 'faerie' && here && faerie.local(here)[2] < -2) city.prepare()
     const song = player.view().track
-    theatre.update({ world: effects.world, origin: theatreAt(), settings: effects.resolved(), frame: cinemaFrame, film: sharedMedia.cinemaShowing ?? guestMedia.cinemaShowing, paused: cinemaFrame?.source instanceof HTMLVideoElement && cinemaFrame.source.paused,
+    theatre.update({ world: effects.world, origin: theatreAt(), settings: effects.resolved(), frame: cinemaFrame, film: sharedMedia.cinemaShowing ?? guestMedia.cinemaShowing, paused: cinemaFrame?.source instanceof HTMLVideoElement && cinemaFrame.source.paused, joined: !!current,
       music: song ? { key: song.library + ':' + song.id, title: song.title, detail: [song.artist, song.album].filter(Boolean).join(' · '), cover: () => mediaBrowser.trackCover(song) } : null,
       ground: zone === 'abyssal' ? seaFloor : zone === 'faerie' ? glenFloor : undefined, deltaMs: engine.getDeltaTime() })
     theatre.listen(resonance.rack)
+    if (effects.world.screens) worldPictures.want(MUSIC_WORLDS)
+    ways.update({ zone, world: effects.world, settings: effects.resolved(), screen: theatre.big, eyes: here, joined: !!current, playing: song?.title ?? '', film: theatre.playsFilm, now: performance.now(),
+      paused: cinemaFrame?.source instanceof HTMLVideoElement && cinemaFrame.source.paused, ground: zone === 'abyssal' ? seaFloor : zone === 'faerie' ? glenFloor : undefined })
+    if (!immersive && effects.world.screens) ways.aim(fingers.matches ? null : scene.createPickingRay(scene.pointerX, scene.pointerY, null, scene.activeCamera))
     if (zone === 'abyssal') abyss.show(theatre.lamp)
     if (zone === 'neon') neon.show(theatre.lamp)
     if (zone === 'faerie') faerie.show(theatre.lamp)
@@ -3036,6 +3057,7 @@ export async function start(onFirstFrame: () => void) {
       const seaFrame = manager.onXRFrameObservable.add(() => {
         if (!immersive || cubeArena.active || session.visibilityState !== 'visible') return
         const points = (at: (ray: Ray) => boolean) => xr.input.controllers.some(controller => { if (controller.inputSource.targetRayMode !== 'tracked-pointer' || tablet.holding(controller)) return false; controller.getWorldPointerRayToRef(seaRay); return !tablet.owns(seaRay) && at(seaRay) })
+        if (effects.world.screens && !points(ray => ways.aim(ray))) ways.aim(null)
         if (zone === 'dream-theatre') { if (!points(ray => dream.aim(ray))) dream.aim(null); return }
         if (zone === 'neon') { neon.touch(playerHands.fingertips().filter(tip => tip.side !== tablet.hand())); if (!points(ray => neon.aim(ray))) neon.aim(null); return }
         if (zone !== 'abyssal' && zone !== 'faerie') return
@@ -3241,6 +3263,7 @@ export async function start(onFirstFrame: () => void) {
         if (zone === 'space-couch' && spaceCouch.pickRay(ray)) return
         if (zone === 'superfamous') { if (!pressHunt(ray)) city.pickRay(ray); return }
         if (zone === 'finders-keepers') return
+        if (pressWay(ray)) { void pulseToolkitFeedback(canvas.dataset.toolHaptics === 'true', event.inputSource.gamepad); return }
         if (zone === 'dream-theatre') { if (dream.press(ray, true) || theatre.press(ray)) void pulseToolkitFeedback(canvas.dataset.toolHaptics === 'true', event.inputSource.gamepad); return }
         if (zone === 'faerie') {
           const side = event.inputSource.handedness

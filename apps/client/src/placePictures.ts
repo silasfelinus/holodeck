@@ -11,6 +11,8 @@ export class PlacePictures {
   private readonly held = new Map<string, ImageBitmap | null>()
   private readonly line: ListedPlace[] = []
   private busy = 0
+  private readonly width: number
+  constructor(width = WIDTH) { this.width = width }
   /** Counts up as pictures come. */
   revision = 0
   readonly get = (place: ListedPlace) => this.held.get(place.id) ?? null
@@ -25,7 +27,7 @@ export class PlacePictures {
       if (!res.ok || !res.headers.get('Content-Type')?.startsWith('image/webp')) throw Error('No picture')
       const blob = await res.blob()
       if (!blob.size || blob.size > MAX_BYTES) throw Error('Not a picture of a place')
-      this.held.set(place.id, await createImageBitmap(blob, { resizeWidth: WIDTH, resizeQuality: 'high' })); this.revision++
+      this.held.set(place.id, await createImageBitmap(blob, { resizeWidth: this.width, resizeQuality: 'high' })); this.revision++
     } catch { /* its colour stands in */ } finally { this.busy--; this.want([]) }
   }
   dispose() { this.line.length = 0; for (const picture of this.held.values()) picture?.close(); this.held.clear() }
