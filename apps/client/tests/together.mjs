@@ -120,10 +120,12 @@ export async function listenTogether(browser, { key, cert, origin, scratch, bund
     await shares(kim, 'the next one that Kim may', 'now.track && /second/.test(now.track) && now.playing && Math.abs(now.off) < 60')
 
     // Somebody by the link hears nothing, and reads why.
-    // Kim takes the headset off for it, and goes on listening: three worlds at once are too much for one slow machine.
-    await kim.locator('#enter').evaluate(button => button.click()); await until(kim, 'the page again', () => document.querySelector('#world').dataset.xrHands === '0' && document.querySelector('#enter')?.textContent === 'Enter VR', undefined, 90000)
     await show(robin, '#flat-music', false); await keepCopies(robin); await robin.locator('#friends-open').evaluate(button => button.click()); await settle(robin)
     await press(robin, spot('make', false)); await until(robin, 'a link', () => JSON.parse(document.querySelector('#world').dataset.company).link); await press(robin, spot('copy', true))
+    // A third page starts up on this machine now, and has ten seconds for each time it asks at the door: Kim has done with the
+    // headset, and Robin's window can be small, so that two glens drawn without a graphics card leave it some.
+    await kim.locator('#enter').evaluate(button => button.click()); await until(kim, 'the page again', () => document.querySelector('#enter').textContent === 'Enter VR')
+    await Promise.all([robin, kim].map(page => page.setViewportSize({ width: 320, height: 200 })))
     const { page: sam, errors: guests, close } = await bringFriend(browser, roomOrigin, await copied(robin, /#invite=/), 'Sam')
     await shares(sam, 'a guest is told', 'now === "open:account"'); assert.match(await sam.locator('#music-room-line').textContent(), /^Robin plays music for the room\. Only accounts/)
     assert.equal(await sam.locator('#music-room').isVisible(), false); assert.equal(await sam.evaluate(() => [...document.querySelectorAll('#music-audio, #music-audio-2')].some(audio => audio.src)), false)

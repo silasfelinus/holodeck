@@ -10,8 +10,8 @@ jobs:
   browser-regression:
     runs-on: ubuntu-24.04
     # The full browser tour can be slow under software rendering: with four music worlds
-    # in it, 90 minutes on one runner and past 110 on a slower one, with nothing wrong.
-    timeout-minutes: 170
+    # in it, 90 minutes on one runner and past 150 on a slower one, with nothing wrong.
+    timeout-minutes: 230
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
