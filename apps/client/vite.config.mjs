@@ -1,4 +1,5 @@
 import { guestMediaHost } from './guest-media-host.mjs'
+import { speedPageHost } from './speed-page.mjs'
 import { execFileSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
@@ -90,6 +91,10 @@ export default defineConfig({
     name: 'holodeck-guest-media',
     configureServer(server) { server.middlewares.use(guestMediaHost(process.env.HOLODECK_GUEST_MEDIA_DIR)) },
     configurePreviewServer(server) { server.middlewares.use(guestMediaHost(process.env.HOLODECK_GUEST_MEDIA_DIR)) },
+  }, {
+    name: 'holodeck-speed-page',
+    configureServer(server) { server.middlewares.use(speedPageHost(process.env.HOLODECK_SPEED_TESTS_DIR)) },
+    configurePreviewServer(server) { server.middlewares.use(speedPageHost(process.env.HOLODECK_SPEED_TESTS_DIR)) },
   }],
   server: {
     ...secure,

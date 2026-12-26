@@ -15,7 +15,7 @@ export function cardView(test: Pick<WorldSpeedTest, 'view' | 'kept'>, offered: b
   if (step) return { title: 'Speed test \u00b7 ' + at + ' of ' + of + ' or more', lines: [{ text: stepLabel(step) }, ...(before ? [{ text: 'The last one: ' + Math.round(before.fps) + ' of ' + target + ' frames a second, ' + VERDICT_LABELS[before.verdict], quiet: true }] : []), { text: 'Look straight ahead. Nothing to do.', quiet: true }], buttons: [{ id: 'stop', label: 'Stop' }] }
   if (result) {
     const start = suggestedStart(result)
-    return { title: worldSpeedTitle(result), lines: [...worldSpeedLines(result).map(text => ({ text })), { text: used === result ? 'In use here from now on.' : test.kept(result.id) ? 'Kept with your account.' : 'Kept on this device. Join your room and it goes to your account.', quiet: true }],
+    return { title: worldSpeedTitle(result), lines: [...worldSpeedLines(result).map(text => ({ text })), { text: used === result ? 'In use here from now on.' : test.kept(result.id) ? 'Kept with your account.' + (result.immersive ? ' Its headset, frame rates and version may show on this Holodeck\u2019s public speed page.' : '') : 'Kept on this device. Join your room and it goes to your account.', quiet: true }],
       buttons: [...(start && used !== result ? [{ id: 'use' as const, label: 'Use what it held', strong: true }] : []), { id: 'again', label: 'Run it again' }, { id: 'done', label: 'Done' }] }
   }
   if (message) return { title: 'Speed test', lines: [{ text: message }], buttons: [{ id: 'done', label: 'Done' }] }

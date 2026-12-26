@@ -3,11 +3,13 @@
 // resonance-worlds t-025) from the room service's private folder, on the PC that
 // keeps it: node tools/speed-results.mjs. It prints each as text and, for one that
 // went all the way in a headset, the row for DEVICE_STARTS in
-// packages/resonance/worldStart.ts. It only reads, and sends nothing anywhere.
-import { readdir, readFile } from 'node:fs/promises'
+// packages/resonance/worldStart.ts. It only reads, and sends nothing anywhere. With
+// --page it reads what the public page has of them instead, from any computer.
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { WORLD_SPEED_FOLDER, bothPlayed, parseWorldSpeed, suggestedStart, worldSpeedReport } from '../packages/resonance/worldSpeed.ts'
+import { WORLD_SPEED_FOLDER, bothPlayed, suggestedStart, worldSpeedReport } from '../packages/resonance/worldSpeed.ts'
+import { readSpeedFolder } from '../packages/resonance/worldSpeedFiles.ts'
+import { SPEED_PAGE, parseSpeedPage, startFromPage } from '../packages/resonance/worldSpeedPublic.ts'
 
 /** The folder of the rooms: the one that is named, HOLODECK_ROOT, or the one beside the media that holodeck-up.mjs makes. */
 export function roomsOf(args, env = {}) {
@@ -15,20 +17,21 @@ export function roomsOf(args, env = {}) {
   if (at >= 0 && !args[at + 1]) throw Error('--rooms needs a folder')
   return resolve(at >= 0 ? args[at + 1] : env.HOLODECK_ROOT || 'D:/holodeck-rooms')
 }
-/** Every test that is kept there, newest first. Accounts are not told apart, and what this version cannot read is only counted. */
-export async function readResults(rooms) {
-  const folder = join(rooms, WORLD_SPEED_FOLDER), results = []
-  let unread = 0, names = []
-  try { names = await readdir(folder) } catch (error) { if (error.code !== 'ENOENT') throw error }
-  for (const name of names.filter(n => /^\d+\.json$/.test(n))) {
-    try { for (const raw of JSON.parse(await readFile(join(folder, name), 'utf8')).results) try { results.push(parseWorldSpeed(raw)) } catch { unread++ } } catch { unread++ }
-  }
-  return { results: results.sort((a, b) => a.at < b.at ? 1 : -1), unread }
-}
+/** Every test that is kept there, of every account, newest first. */
+export const readResults = rooms => readSpeedFolder(join(rooms, WORLD_SPEED_FOLDER))
 /** The row for DEVICE_STARTS: only from a whole test, with both sisters, in a headset that says what it is. */
 export function rowOf(result) {
   const start = result.end === 'finished' && bothPlayed(result) && ['quest2', 'quest3'].includes(result.device) ? suggestedStart(result) : null
   return start && '  ' + result.device + ': ' + JSON.stringify(start) + ', // ' + result.at.slice(0, 10) + ', build ' + result.build
+}
+/** The same from the public page, wherever somebody is. */
+export function printPage(tests) {
+  const lines = tests.flatMap(t => [t.headset + ', version ' + t.version + ', asked for ' + t.asked + ' frames a second (its own rate is ' + t.own + ')', ...t.rates.map(r => '  ' + r.step.padEnd(28) + ' ' + String(r.fps).padStart(5) + ', slowest ' + r.slowest), ''])
+  const rows = new Map()
+  for (const t of tests) { const found = startFromPage(t); if (found && !rows.has(found.device)) rows.set(found.device, '  ' + found.device + ': ' + JSON.stringify(found.start) + ', // version ' + t.version) }
+  if (!tests.length) lines.push('No headset has a speed test on this page yet.')
+  if (rows.size) lines.push('For DEVICE_STARTS in packages/resonance/worldStart.ts:', ...rows.values())
+  return lines.join('\n')
 }
 export function print({ results, unread }, all = false) {
   const lines = [], shown = all ? results : results.slice(0, 1), rows = new Map()
@@ -42,6 +45,7 @@ export function print({ results, unread }, all = false) {
 }
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const args = process.argv.slice(2)
-  if (args.includes('--help')) console.log('node tools/speed-results.mjs [--rooms <folder>] [--all]')
+  if (args.includes('--help')) console.log('node tools/speed-results.mjs [--rooms <folder>] [--all]\nnode tools/speed-results.mjs --page <https://the Holodeck\'s own address>')
+  else if (args[0] === '--page') console.log(printPage(parseSpeedPage(await (await fetch(new URL(SPEED_PAGE, args[1]), { redirect: 'error', signal: AbortSignal.timeout(15_000) })).json())))
   else console.log(print(await readResults(roomsOf(args, process.env)), args.includes('--all')))
 }
