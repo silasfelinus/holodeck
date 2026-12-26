@@ -779,7 +779,9 @@ export class SharedMediaPanel {
     // A comic turns whether or not the page has arrived; the stand says when one is still on its way.
     const photoLoaded = this.slideComic || (!!this.playback && !this.pending && this.image.complete && this.image.naturalWidth > 0)
     const slides = (this.privateKind === 'image' || (this.sharedSlides() && !this.sharedStep)) && this.slideItems.length > 1 && photoLoaded
-    this.slidePrevious.disabled = this.slideNext.disabled = this.slideAuto.disabled = this.slideInterval.disabled = !slides
+    this.slidePrevious.disabled = this.slideNext.disabled = !slides
+    // Pausing it and its pace need no picture: they answer while the next one is on its way too.
+    this.slideAuto.disabled = this.slideInterval.disabled = !slides && !(this.privateKind === 'image' && this.slideItems.length > 1)
     if (this.slideComic) {
       this.slideAuto.disabled = this.slideInterval.disabled = true
       if (this.slideIndex === 0) this.slidePrevious.disabled = true
