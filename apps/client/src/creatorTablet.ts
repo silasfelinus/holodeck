@@ -323,7 +323,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     context.fillStyle = '#a6c5d8'
     context.font = '22px sans-serif'
     context.fillText(controls?.control ? 'Typing on the PC' : 'No control of the PC', 240, 43, 290)
-    context.fillText('Shift, Ctrl and Alt apply to the next key · Y + L3 closes', 32, 496, 704)
+    context.fillText('Shift, Ctrl and Alt apply to the next key · double tap L3 or R3: away', 32, 496, 704)
     shown()
   }
 
@@ -888,7 +888,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     if (state.page === 'library-player' && immersed()) {
       context.fillStyle = '#a6c5d8'
       context.font = '25px sans-serif'
-      context.fillText('Y + L3 together: open or close · Grip it with the other hand: pass', 32, 505, 704)
+      context.fillText('Double tap L3 or R3: open here, away, or to that hand · or grip it across', 32, 505, 704)
     }
     shown()
   }

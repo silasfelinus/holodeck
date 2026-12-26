@@ -1,4 +1,4 @@
-import { tabletChord } from './tablet-chord.mjs'
+import { stickTwice } from './stick-twice.mjs'
 import { PhotoPreviewCache, localPhotoConverter } from '../../../packages/media-catalog/photo-previews.ts'
 import { verifyAvatarWardrobe } from './avatar-wardrobe.mjs'
 import { AvatarAccountError } from '../../../packages/kr-adapter/index.ts'
@@ -2210,10 +2210,10 @@ try {
   await xrPage.waitForFunction(() => document.querySelector('#world')?.dataset.xrMic === 'muted')
   assert.equal(await xrPage.evaluate(() => window.__holodeckMicLabels.length), 0,
     'A stowed tablet draws no mute popup')
-  // Voice is joined, so the tablet chord never opens the microphone, and a hold is the microphone and never the tablet.
-  assert.equal(await tabletChord(xrPage), 'left')
+  // Voice is joined, so two clicks of a stick never open the microphone, and a hold is the microphone and never the tablet.
+  assert.equal(await stickTwice(xrPage), 'left')
   await xrPage.waitForFunction(() => window.__holodeckMicLabels.includes('Mic muted · Hold B or Y to talk'))
-  assert.equal(await xrPage.locator('#voice-panel').getAttribute('data-talking'), 'false', 'the tablet chord does not talk')
+  assert.equal(await xrPage.locator('#voice-panel').getAttribute('data-talking'), 'false', 'two clicks do not talk')
   for (const [hand, button] of [['left', 'y-button'], ['right', 'b-button']]) {
     await xrPage.evaluate(([hand, button]) => window.__holodeckTestDevice.controllers[hand].updateButtonValue(button, 1), [hand, button])
     await xrPage.waitForFunction(() => document.querySelector('#voice-panel')?.dataset.talking === 'true')
@@ -2370,12 +2370,13 @@ try {
       // Edge-on grip under a tilted wrist; the display needs to remain readable.
       controller.quaternion.set(0, Math.SQRT1_2, 0, Math.SQRT1_2)
     })
-    // A squeeze, either upper face button, and L3 alone do not open the tablet.
+    // A squeeze, either upper face button, and one click of a stick do not open the tablet.
     assert.equal(await xrTap('left', 'squeeze'), 'none', 'a grip does not open the tablet')
     assert.equal(await xrTap('left', 'y-button'), 'none')
     assert.equal(await xrTap('left', 'thumbstick'), 'none')
+    assert.equal(await xrTap('right', 'thumbstick'), 'none', 'one click of each is not two of one')
     assert.equal(await xrTap('right', 'b-button'), 'none')
-    assert.equal(await tabletChord(xrPage), 'left')
+    assert.equal(await stickTwice(xrPage), 'left')
     await xrPage.waitForFunction(tool => document.querySelector('#world')?.dataset.xrTool === tool, 'tablet')
     assert.equal(await xrPage.locator('#world').getAttribute('data-xr-tablet-page'), 'powers', 'the tablet opens on the superpowers')
     assert.equal(await xrPage.locator('#world').getAttribute('data-xr-equipment-shell'), '#79563e')
@@ -2392,7 +2393,10 @@ try {
     if (cycle === 0) {
       assert.equal(await xrTap('left', 'squeeze'), 'left', 'a grip does not put it away')
       assert.equal(await xrTap('right', 'b-button'), 'left', 'B does not move it')
-      assert.equal(await tabletChord(xrPage), 'none', 'the chord again puts it away')
+      assert.equal(await stickTwice(xrPage), 'none', 'two more put it away')
+      assert.equal(await stickTwice(xrPage, 'right'), 'right', 'the right stick has it in the right hand')
+      assert.equal(await stickTwice(xrPage), 'left', 'and the left one takes it over')
+      assert.equal(await stickTwice(xrPage), 'none')
       await xrPage.waitForFunction(() => document.querySelector('#world')?.dataset.xrTool === 'none')
     }
     if (cycle === 1) {
@@ -2413,8 +2417,8 @@ try {
       await pass(true)
       await xrPage.waitForFunction(() => document.querySelector('#world')?.dataset.xrTabletHolder === 'right')
       await xrPage.waitForFunction(() => document.querySelector('#world')?.dataset.xrTabletFacing === 'viewer')
-      assert.equal(await tabletChord(xrPage), 'none')
-      console.log('PASS Y + L3 opens the left tablet, grip transfers it, and the chord stows it from either hand')
+      assert.equal(await stickTwice(xrPage, 'right'), 'none')
+      console.log('PASS two clicks of a stick open the tablet in that hand, take it over and put it away, and a grip passes it across')
     }
     assert.equal(await xrPage.locator('#reset').isDisabled(), true)
     try {
@@ -2839,7 +2843,9 @@ try {
     const left = window.__holodeckTestDevice.controllers.left, session = window.__holodeckTestSession
     const frames = count => new Promise(resolve => { const tick = () => --count > 0 ? session.requestAnimationFrame(tick) : resolve(); session.requestAnimationFrame(tick) })
     left.updateButtonValue('thumbstick', 1); await frames(3)
-    left.updateButtonValue('thumbstick', 0); await frames(3)
+    left.updateButtonValue('thumbstick', 0)
+    // One click is known for one when no second has come.
+    await new Promise(resolve => setTimeout(resolve, 600)); await frames(4)
     return document.querySelector('#world').dataset.galleryBoardAt
   }))
   assert.ok(boards.includes('away') && boards.at(-1) !== 'away', 'the left thumbstick hides the board and brings it back: ' + boards.join(' | '))
@@ -2859,7 +2865,7 @@ try {
   // The controls came up in the left hand: its stick works them, and the free hand's flies until they are put away.
   assert.equal(await quest3World.getAttribute('data-xr-tablet-holder'), 'left')
   assert.equal(await walked('right'), true, 'with flight on and the tablet out the free hand flies')
-  await tabletChord(quest3Page)
+  await stickTwice(quest3Page)
   await quest3Becomes('xrTool', 'none')
   assert.equal(await walked('left'), true, 'with flight on the stick flies')
   // The Wall of Wonders in space has no floor to see, and is still walked on.

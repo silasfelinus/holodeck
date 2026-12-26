@@ -1,4 +1,4 @@
-import { tabletChord } from './tablet-chord.mjs'
+import { stickTwice } from './stick-twice.mjs'
 // The theatre screen in the Abyssal Symphony (Conductor resonance-worlds t-020): switched on,
 // hung three wide and off again from the tablet; a film on it that a press pauses and that a
 // music video follows; and the trigger in an emulated headset.
@@ -135,7 +135,7 @@ export async function screenInXR(page, eyes) {
   if (showing === 'card') {
     await until(page, 'the library', () => document.querySelector('#world').dataset.xrTabletPage === 'library')
     if (!alreadyHeld) {
-      await tabletChord(page)
+      await stickTwice(page)
       await until(page, 'the theatre tablet stowed again', () => document.querySelector('#world').dataset.xrTool === 'none')
     }
   }

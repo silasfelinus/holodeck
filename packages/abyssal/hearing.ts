@@ -5,11 +5,12 @@
 import { paletteFor } from '../resonance/profiles.ts'
 import type { EffectSettings } from '../resonance/profiles.ts'
 import type { EffectRack } from '../resonance/effects.ts'
+import type { Resonance } from '../resonance/engine.ts'
 import { WorldColor } from '../resonance/worldColor.ts'
 import type { Rgb } from '../resonance/color.ts'
 import { smooth } from '../space-couch/sculpt.ts'
 import * as effects from './effects.ts'
-import { MANTAS, SCHOOLS, figureOf } from './life.ts'
+import { LOOPS, MANTAS, SCHOOLS, figureOf } from './life.ts'
 import { ARCH, FLOOR, ORGAN, PIECES, PILLARS, TEMPLE } from './plan.ts'
 import type { Vec3 } from './plan.ts'
 
@@ -24,7 +25,7 @@ const PUFFS_FROM = [11, 0, 10, 1, 9, 2, 8, 3].map(note => PILLARS[note]!)
 const TURN = 2.2, COMES = 6
 /** The tune over the last seconds, as a ribbon of fish carries it from its head to its tail. */
 export const TUNE = 16, TUNE_STEP = 0.17
-export const LOOP_SECONDS = 4.2
+export const LOOP_SECONDS = LOOPS
 /** The ruins that a song goes round, and how far the light reaches in each. */
 export const AWAKE: readonly { id: string; at: readonly [number, number]; radius: number }[] = [
   { id: 'hall', at: [0, 0], radius: FLOOR.radius + 1 }, { id: 'arch', at: [0, ARCH.z], radius: ARCH.half + 4.5 },
@@ -49,6 +50,8 @@ const fresh = () => ({
   risen: 0, climb: 0,
   dance: 0, danceTurn: 0,
   wide: 0, bright: 0, tide: 0, startle: 0,
+  /** How far the day has drawn in for the music, how the skin of the water glows, and a snare that has just gone, all 0 to 1. */
+  dusk: 0, surface: 0, snare: 0,
   wave: { radius: 0, lit: 0 },
   mantas: { sure: 0, power: 0, /** Seconds since the last loop began. */ loop: Infinity },
 })
@@ -80,12 +83,12 @@ export class SeaHearing {
 
   get on() { return this.away.length > 0 }
   /** Puts them on the rack. `follow` hears somebody's own settings. */
-  mount(rack: EffectRack, follow: (settings: EffectSettings) => void) {
+  mount(rack: EffectRack, follow: (settings: EffectSettings) => void, hears: (sound: Resonance) => void = () => {}) {
     if (this.on) return
     const { now } = this, count = (id: string) => { this.went[id] = (this.went[id] ?? 0) + 1 }
     this.away = [
       rack.mount(effects.SONG_IN_THE_WATER, ({ values, sound, profile, deltaMs }) => {
-        follow(profile.settings); now.music = sound.active; now.wild = profile.reacting ? smooth(0.78, 1, profile.strength) : 0
+        follow(profile.settings); hears(sound); now.music = sound.active; now.wild = profile.reacting ? smooth(0.78, 1, profile.strength) : 0
         this.color.setPalette(paletteFor(profile.settings, effects.ABYSS_PALETTE)); this.color.update(sound, deltaMs, profile.reacting)
         now.tide = values.amount
       }),
@@ -131,12 +134,14 @@ export class SeaHearing {
         // Each takes the colour of the song, one note of it further on at every turn.
         const goal = this.color.look.colors[this.part % 3]!; for (let i = 0; i < 3; i++) awake.tone[i]! += (goal[i]! - awake.tone[i]!) * ease(1.2)
       }),
+      rack.mount(effects.LIGHTS_OUT, ({ values }) => { now.dusk = values.dusk; now.surface = values.surface }),
       rack.mount(effects.DRUM_BUBBLES, ({ values, fired, deltaMs }) => {
+        now.snare = fired ? 0.5 + 0.5 * values.size : 0
         for (const p of this.puffs) p.age = Math.min(PUFF_LIFE, p.age + deltaMs / 1000)
         if (!fired) return
         count('puff')
-        const { at, yaw } = PUFFS_FROM[this.puff % PUFFS_FROM.length]!, p = this.puffs[this.puff % this.puffs.length]!; this.puff++
-        p.at = [at[0] - Math.sin(yaw) * 1.25, 0.25, at[2] - Math.cos(yaw) * 1.25]; p.age = 0; p.size = 0.45 + 0.55 * values.size
+        // One on either side of whoever looks north.
+        for (let side = 0; side < 2; side++) { const { at, yaw } = PUFFS_FROM[this.puff % PUFFS_FROM.length]!; this.bubbles([at[0] - Math.sin(yaw) * 1.25, 0.25, at[2] - Math.cos(yaw) * 1.25], 0.45 + 0.55 * values.size) }
       }),
       rack.mount(effects.RISING_PLANKTON, ({ values, deltaMs }) => { now.climb = values.climb; now.risen = (now.risen + values.climb * 2.6 * deltaMs / 1000) % 12 }),
       rack.mount(effects.DROP_WAVE, ({ values, fired, deltaMs }) => {
@@ -151,6 +156,8 @@ export class SeaHearing {
       rack.mount(effects.SEA_AT_REST, ({ values }) => { now.awake = values.awake }),
     ]
   }
+  /** A puff of bubbles from there: a drum's, or somebody's own. */
+  bubbles(at: Vec3, size: number) { Object.assign(this.puffs[this.puff++ % this.puffs.length]!, { at, age: 0, size }) }
   /** Takes them off again; the sea is at rest when somebody comes back. */
   leave() {
     if (!this.on) return
@@ -164,5 +171,5 @@ export class SeaHearing {
   /** What the water is given of the song: a colour without any light of its own, so that nothing gets brighter or darker by it. */
   tide(): Vec3 { const [r, g, b] = this.color.mix, light = 0.2126 * r + 0.7152 * g + 0.0722 * b; return [r, g, b].map(c => (c - light) * this.now.tide) as Vec3 }
   /** How far round its loop a manta is, 0 to 1; they follow one another. */
-  looping(manta: number) { const t = (this.now.mantas.loop - manta % MANTAS.length * 0.7) / LOOP_SECONDS; return t > 0 && t < 1 ? smooth(0, 1, t) : 0 }
+  looping(manta: number) { const t = (this.now.mantas.loop - manta % MANTAS.length * 0.7) / LOOPS; return t > 0 && t < 1 ? smooth(0, 1, t) : 0 }
 }

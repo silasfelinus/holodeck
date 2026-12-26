@@ -1,4 +1,4 @@
-import { tabletChord } from './tablet-chord.mjs'
+import { stickTwice } from './stick-twice.mjs'
 // The items of the tablet's Assets tab (Conductor holodeck/t-158): called up, fired, let go of and
 // taken up again, and a horde to try one on, with a mouse and in an emulated headset.
 import assert from 'node:assert/strict'
@@ -79,11 +79,11 @@ export async function playWithToysInXR(page, shot = async () => {}) {
   try { await has(page, 'balls in the air', 'toys => toys.balls >= 3'); await shot('xr-balls') } finally { await hold('right', 'trigger', 0) }
   await tap(spot('horde'))
   await has(page, 'the first of the horde', 'toys => toys.horde >= 1 && toys.foes > 0', undefined, 60000)
-  await until(page, 'the left tablet chord available', () => document.querySelector('#world').dataset.xrTabletBy === 'left-chord')
+  await until(page, 'the sticks open the tablet', () => document.querySelector('#world').dataset.xrTabletBy === 'sticks')
   await shot('xr-horde')
   await tap(spot('horde'))
   // The shortcut stows the tablet without taking the toy from the right hand.
-  await tabletChord(page)
+  await stickTwice(page)
   await has(page, 'the launcher still in hand', "toys => toys.right === 'superball'")
   // A hand that closes and opens lets go; one that points at it and closes has it again.
   await hold('right', 'squeeze', 1); await frames(3); await hold('right', 'squeeze', 0)

@@ -22,6 +22,7 @@ music worlds on it is the [Abyssal Symphony](abyssal-symphony.md).
 | What hands and bodies do, and the light they make | `packages/resonance/motion.ts`, [hands and bodies](motion-magic.md) |
 | The sisters' dancing, one effect on the same rack ([how](sisters-dance.md)) | `packages/choreography`, `apps/client/src/sistersDance.ts` |
 | Presets and a person's own settings for each world | `packages/resonance/profiles.ts`, [effect profiles](effect-profiles.md) |
+| What the music does overhead, and things in the air to bat about ([the sky show](sky-show.md)) | `packages/resonance/skyShow.ts`, `skyStyles.ts`, `skyFigures.ts`, `floaters.ts`; drawn by `apps/client/src/skyShow.ts`, `floaterMesh.ts` |
 | Screens for films, concerts and album covers in the worlds | [theatre screens](theatre-screens.md) |
 
 ## What it hears
@@ -29,7 +30,7 @@ music worlds on it is the [Abyssal Symphony](abyssal-symphony.md).
 | In the music | Signal | How |
 | --- | --- | --- |
 | Sub-bass (24 to 60 Hz), bass (60 to 160) | `sub`, `bass`; `low` for both together | `low` is the quick one; the pair arrive about a tenth of a second later |
-| Midrange (160 to 2,500 Hz), treble (to 10 kHz) | `mid`, `treble` | Each against its own slowly falling peak, so a quiet recording moves as much as a loud one |
+| Midrange (160 to 2,500 Hz), treble (to 10 kHz) | `mid`, `treble` | Each between the quietest and the loudest it has been over the last five seconds or so, on top of a little that stays for as long as it sounds at all. A quiet recording moves as much as a loud one, and a record mastered to be loud moves too, though it never leaves the top tenth of the scale |
 | Beat and tempo | `beat`, `beatPhase`, `beatCount`, `bpm`, `beatSure` | How the strikes of the last seven seconds repeat, 60 to 190 a minute; beats are then predicted |
 | Percussion | `hitLow`, `hitMid`, `hitHigh`, and an event for each | Sudden rises in three parts of the spectrum |
 | Pitch | `chroma` (the notes now), `harmony` (the last few seconds), `note`, `home`, `noteSure`, `octaves`, `height` | All twelve pitch classes from the spectrum's peaks, less the overtones of lower notes, tuned to the recording |

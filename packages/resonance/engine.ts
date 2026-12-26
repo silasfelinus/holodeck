@@ -121,6 +121,17 @@ export type ResonanceInput = {
   company?: SongCompany | null
 }
 
+/** How slowly the quietest and the loudest are forgotten, and the least there has to be between them: five decibels. */
+const LATELY_MS = 5000, LEAST_SPAN = 0.07
+/** A moment's gap is not the quietest it gets. */
+const DIP_MS = 500
+/** What is left of a level that never changes. */
+const STEADY = 0.3
+/** How strongly a band answers, 0 to 1: where it stands between the quietest and the loudest it has lately been, over a little that is there for as long as it sounds at all. */
+export function answer(raw: number, low: number, peak: number): number {
+  const top = Math.max(peak, 1e-6), span = Math.max(top - low, LEAST_SPAN), rise = unit((raw - (top - span)) / span)
+  return unit(raw / top) * STEADY + (1 - STEADY) * rise * rise * (1.5 - 0.5 * rise)
+}
 const LEVELS = ['sub', 'bass', 'mid', 'treble', 'low'] as const
 type Level = typeof LEVELS[number]
 const levels = (value: number): Record<Level, number> => ({ sub: value, bass: value, mid: value, treble: value, low: value })
@@ -225,6 +236,11 @@ export class ResonanceEngine {
   private last: Uint8Array | null = null
   private bands = levels(0)
   private peaks = levels(0.12)
+  /** The quietest and the loudest each has been lately. A level is measured between the two, because a record made to be loud never leaves the top tenth of the scale. */
+  private lows = levels(0)
+  private tops = levels(0.06)
+  /** The levels against the peak alone: how full the sound is, for loudness and for drops. */
+  private full = levels(0)
   private carefulLevels: { sub: number; bass: number } | null = null
   private carefulAt = -Infinity
   private lastNow: number | null = null
@@ -323,7 +339,7 @@ export class ResonanceEngine {
     // A stall or a short pause is not the end of the music: only two seconds of it are.
     if (this.heardSince !== Infinity && now - this.lastLoud >= 2000) { this.heardSince = Infinity; this.shape = new ShapeFinder(); events.push('silence') }
     this.active = ease(this.active, 0, delta, 1500)
-    for (const key of LEVELS) this.bands[key] = ease(this.bands[key], 0, delta, 300)
+    for (const key of LEVELS) { this.bands[key] = ease(this.bands[key], 0, delta, 300); this.full[key] = ease(this.full[key], 0, delta, 300) }
     this.energy = ease(this.energy, 0, delta, 1500); this.fast = ease(this.fast, 0, delta, 300)
     this.surge = ease(this.surge, 0, delta, 600); this.build = ease(this.build, 0, delta, 800); this.busy = ease(this.busy, 0, delta, 1000)
     this.last = null; this.carefulLevels = null; this.reading = null
@@ -361,10 +377,14 @@ export class ResonanceEngine {
     // Loudness-independent: each band is measured against its own slowly falling peak.
     for (const key of LEVELS) {
       this.peaks[key] = Math.max(raw[key], this.peaks[key] * Math.exp(-delta / 6000), 0.06)
-      const level = unit(raw[key] / this.peaks[key])
+      const full = unit(raw[key] / this.peaks[key]), low = this.lows[key]
+      this.full[key] = ease(this.full[key], full, delta, full > this.full[key] ? 25 : 180)
+      this.lows[key] = raw[key] < low ? ease(low, raw[key], delta, DIP_MS) : ease(low, raw[key], delta, LATELY_MS)
+      this.tops[key] = Math.max(0.06, raw[key], ease(this.tops[key], raw[key], delta, LATELY_MS))
+      const level = answer(raw[key], this.lows[key], this.tops[key])
       this.bands[key] = ease(this.bands[key], level, delta, level > this.bands[key] ? 25 : 180)
     }
-    const level = (this.bands.low + this.bands.mid + this.bands.treble) / 3
+    const level = (this.full.low + this.full.mid + this.full.treble) / 3
     this.energy = ease(this.energy, level, delta, 2500)
     this.fast = ease(this.fast, level, delta, 250)
     const heard = now - this.heardSince

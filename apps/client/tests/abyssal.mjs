@@ -3,12 +3,13 @@
 // where the drains end, and in again; and Serendipity at the booth, who comes down to dance.
 import assert from 'node:assert/strict'
 import { goTo, settle } from './page-tools.mjs'
-import { ARRIVAL, GATE, PIECES, boothPoint, ground } from '../../../packages/abyssal/plan.ts'
+import { ARRIVAL, GATE, PIECES, PILLARS, boothPoint, ground } from '../../../packages/abyssal/plan.ts'
 import { AT_DESK, STAGE } from '../../../packages/choreography/index.ts'
 import { chimes } from '../../../packages/abyssal/shapes.ts'
 import { SLUICE } from '../../../packages/superfamous/sluice.ts'
 import { ABYSS_SPACE } from '../src/spaceLayout.ts'
 import { click, stepInto, until } from './city-town.mjs'
+import { pullAt } from './trigger.mjs'
 import { screenByTablet, screenInXR } from './theatre.mjs'
 
 const world = (page, key) => page.evaluate(key => document.querySelector('#world').dataset[key] ?? '', key)
@@ -81,6 +82,13 @@ export async function swimTheSanctuary(page, shots) {
   // The plankton streams to two hands held together, and bursts from them when they part.
   await hold(page, 'b', () => until(page, 'plankton between the hands', () => /gather:/.test(document.querySelector('#world').dataset.abyssalHands ?? '')))
   await until(page, 'and out from them', () => /burst:/.test(document.querySelector('#world').dataset.abyssalHands ?? ''))
+  // A click up at open water sends a light there, and one at a pillar plays it.
+  const was = await sky(page), pitch = Math.atan2(ARRIVAL.look[1] - y, ARRIVAL.look[2] - z)
+  for (const u of [0.62, 0.38, 0.8]) { await page.mouse.click(stage.x + stage.width * u, stage.y + stage.height * 0.02); await page.waitForTimeout(500); if ((await sky(page)).sent > was.sent) break }
+  await skyHas(page, 'a light sent up by a click', { sent: was.sent + 1 })
+  for (const { at: [px, , pz], tall } of [PILLARS[5], PILLARS[6]]) { const now = await at(page); await click(page, [px - now[0], tall * 0.6 - now[1], pz - now[2]], pitch); await page.waitForTimeout(500) }
+  await plays(page, 'pillar', 1)
+  if (shots) await page.screenshot({ path: shots + '/holodeck-abyssal-pillar.png' })
   // Up off the ground, where they stay, and down to it again.
   await hold(page, 'Space', () => until(page, 'swimming', y => Number(document.querySelector('#world').dataset.abyssalAt.split(',')[1]) > y + 1.2, y))
   assert.equal(await world(page, 'abyssalStanding'), 'false')
@@ -111,6 +119,42 @@ export async function swimTheSanctuary(page, shots) {
   console.log('PASS the Abyssal Symphony: in from the Places list, up into the water and down, the lantern, out and in by the sluice, and Serendipity comes from her decks to the dance floor')
 }
 
+const sky = page => page.evaluate(() => JSON.parse(document.querySelector('#world').dataset.abyssalSky ?? '{"sent":0,"hung":0,"hits":0,"ball":null}'))
+const skyHas = (page, what, more) => until(page, what, more => { const now = JSON.parse(document.querySelector('#world').dataset.abyssalSky ?? '{}'); return Object.entries(more).every(([key, least]) => now[key] >= least) }, more)
+const plays = (page, kind, least) => until(page, 'the ' + kind, ([kind, least]) => (JSON.parse(document.querySelector('#world').dataset.abyssalSky ?? '{}').played?.[kind] ?? 0) >= least, [kind, least])
+const times = async (page, kind) => (await sky(page)).played?.[kind] ?? 0
+/** In the hall by trigger: up at the open water sends a light there, and at the nearest bubble bats it. Then a hand into one. */
+async function playInXR(page, move) {
+  const back = await at(page); await move(0.6 - back[0], -3 - back[2]); await settle(page, 6)
+  const was = await sky(page); await pullAt(page, [0.4, 5, 5]); await skyHas(page, 'a light sent up by trigger', { sent: was.sent + 1 }); await skyHas(page, 'and it hangs there', { hung: 1 })
+  let hits = (await sky(page)).hits
+  // It drifts, and the emulated headset draws slowly: a pull at where it is now, a few times over.
+  for (let i = 0; i < 6 && (await sky(page)).hits === hits; i++) { const { ball } = await sky(page); if (ball) await pullAt(page, ball) }
+  assert.ok((await sky(page)).hits > hits, 'a bubble batted by trigger')
+  hits = (await sky(page)).hits
+  for (let i = 0; i < 8 && (await sky(page)).hits === hits; i++) {
+    const { ball } = await sky(page); if (!ball) { await settle(page, 4); continue }
+    // A swing through it, from one side to the other.
+    for (const aside of [-0.45, -0.2, 0, 0.2]) { await page.evaluate(([x, y, z]) => { const { position, controllers: { right } } = window.__holodeckTestDevice; right.position.set(position.x + x, position.y + y, position.z - z + 0.05) }, [ball[0] + aside, ball[1], ball[2]]); await settle(page, 1) }
+  }
+  assert.ok((await sky(page)).hits > hits, 'a bubble batted by hand')
+  // What else is there to play, by trigger: some of it swims, and a bubble may drift between, so a pull at each until it answers.
+  for (const kind of ['drum', 'pillar', 'seahorse', 'jelly', 'squid', 'manta']) {
+    const before = await times(page, kind)
+    for (let i = 0; i < 9 && (await times(page, kind)) === before; i++) { const { toys } = await sky(page), all = toys[kind]; await pullAt(page, all[i % all.length]) }
+    assert.ok((await times(page, kind)) > before, 'a trigger at the ' + kind)
+  }
+  // And by hand: a blow on a drum from above, and a stroke for a seahorse.
+  const { right } = { right: point => page.evaluate(([x, y, z]) => { const { position, controllers: { right } } = window.__holodeckTestDevice; right.position.set(position.x + x, position.y + y, position.z - z + 0.05) }, point) }
+  for (const kind of ['drum', 'seahorse']) {
+    const { toys } = await sky(page), [x, y, z] = toys[kind][0]; await move(x, z - 0.45); await settle(page, 6); const before = await times(page, kind)
+    for (let i = 0; i < 6 && (await times(page, kind)) === before; i++) { const [a, b, c] = (await sky(page)).toys[kind][0]; for (const over of [0.35, 0.15, 0, 0.3]) { await right([a, b + over, c]); await settle(page, 2) } }
+    assert.ok((await times(page, kind)) > before, 'a hand at the ' + kind)
+  }
+  await page.evaluate(() => { const [x, y, z] = window.__swimHand, { right } = window.__holodeckTestDevice.controllers; right.position.set(x, y, z); right.quaternion.set(0, 0, 0, 1) })
+  const now = await at(page); await move(back[0] - now[0], back[2] - now[2]); await settle(page, 4)
+}
+
 /** A headset: a stick and a button swim, a hand plays the singing coral, and a step goes through the ring and back. */
 export async function swimInXR(page) {
   const move = (x, z) => page.evaluate(([x, z]) => { const d = window.__holodeckTestDevice; d.position.x += x; d.position.z -= z }, [x, z])
@@ -135,6 +179,7 @@ export async function swimInXR(page) {
   await page.evaluate(() => { const { position, controllers: { right } } = window.__holodeckTestDevice, [x, y, z] = window.__reach; right.position.set(position.x + x, y, position.z - z + 0.05) })
   await pressed(page, 'chimes')
   await page.evaluate(() => { const [x, y, z] = window.__swimHand; window.__holodeckTestDevice.controllers.right.position.set(x, y, z) })
+  await playInXR(page, move)
   // Before the booth, a trigger at Serendipity asks her down to dance; then back to where they came in.
   const [bx, , bz] = boothPoint([0, 0, 6]); await move(bx - px, bz - pz)
   await djs(page, 'Serendipity at the decks', 'desk'); await settle(page, 4)
@@ -169,5 +214,5 @@ export async function swimInXR(page) {
   const pose = await page.evaluate(() => { const { xrPoseX, xrPoseY, xrPoseZ } = document.querySelector('#world').dataset; return [xrPoseX, xrPoseY, xrPoseZ].map(Number) })
   assert.ok(Math.hypot(pose[0] - ABYSS_SPACE.origin[0] - GATE.at[0], pose[2] - ABYSS_SPACE.origin[2] - GATE.at[2]) < 2.6 && pose[1] > 1, 'a step into the sea: ' + pose)
   await goTo(page, 'hall'); await isIn(page, 'hub')
-  console.log('PASS emulated Quest swims in the Abyssal Symphony by stick and by button, plays the singing coral by hand, asks Serendipity down from her decks, and steps through the sluice and back')
+  console.log('PASS emulated Quest swims in the Abyssal Symphony by stick and by button, plays the singing coral by hand, sends a light up, bats bubbles and plays drums, pillars, jellyfish, seahorses, squid and a manta by trigger or by hand, asks Serendipity down from her decks, and steps through the sluice and back')
 }

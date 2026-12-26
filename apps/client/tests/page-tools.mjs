@@ -1,4 +1,4 @@
-import { tabletChord } from './tablet-chord.mjs'
+import { stickTwice } from './stick-twice.mjs'
 // What the browser smoke does with the page round the picture: its side panels, its
 // list of places, and the tablet beside the picture, which is the headset's own.
 import assert from 'node:assert/strict'
@@ -127,7 +127,7 @@ export async function goByTabletInXR(page) {
   const world = page.locator('#world')
   const holder = () => world.getAttribute('data-xr-tablet-holder')
   const wasHeld = await holder()
-  if (!wasHeld) await tabletChord(page)
+  if (!wasHeld) await stickTwice(page)
   assert.ok(await holder(), 'the headset tablet is out')
   await tablet(page, true)
   const tap = ({ x, y, width, height }) => page.locator('#tablet-face').evaluate((face, [x, y]) => {
@@ -149,7 +149,7 @@ export async function goByTabletInXR(page) {
   assert.equal(await page.locator('#enter').textContent(), 'Exit VR', 'going from place to place never ends the session')
   await tablet(page, false)
   if (!wasHeld) {
-    await tabletChord(page)
+    await stickTwice(page)
     assert.equal(await world.getAttribute('data-xr-tool'), 'none', 'the headset tablet is stowed again')
   }
   console.log('PASS the tablet\'s Places tab takes an emulated Quest to five places without leaving VR')

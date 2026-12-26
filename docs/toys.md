@@ -53,7 +53,7 @@ In a joined room the board that shows is the room's, shared by everybody in it
 (`apps/room-service/toyScores.ts`, `toy-scores.json` beside the room). Scores are made in the
 browser and taken at its word.
 
-While a horde is on, Y + L3 together still opens or stows the tablet.
+While a horde is on, a double tap on either stick still opens or stows the tablet.
 
 ## Adding one
 
