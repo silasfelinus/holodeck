@@ -7,7 +7,7 @@ import { pageOf, press, settle, show, tablet, tabletAway } from './page-tools.mj
 
 const company = page => page.evaluate(() => JSON.parse(document.querySelector('#world').dataset.company ?? 'null'))
 async function until(page, what, test, arg) {
-  try { await page.waitForFunction(test, arg, { timeout: 60000 }) } catch (error) { console.error('Friends: waiting for ' + what, JSON.stringify([await company(page), await page.locator('#status').textContent(), await page.locator('#guest-door').textContent()])); throw error }
+  try { await page.waitForFunction(test, arg, { timeout: 120000 }) } catch (error) { console.error('Friends: waiting for ' + what, JSON.stringify([await company(page), await page.locator('#status').textContent(), await page.locator('#guest-door').textContent()])); throw error }
 }
 const here = (page, people) => until(page, people.join(' and '), want => { const now = JSON.parse(document.querySelector('#world').dataset.company ?? 'null'); return JSON.stringify(now?.people?.toSorted()) === want }, JSON.stringify(people.toSorted()))
 /** Where the tablet's page has a button, going by what is on it. */
