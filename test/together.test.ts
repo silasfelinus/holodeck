@@ -9,6 +9,11 @@ import { Together } from '../apps/client/src/together.ts'
 import { Songs } from '../apps/room-service/songs.ts'
 import { parseSongCommand, parseSongEvent } from '../packages/scene-protocol/together.ts'
 import type { SongEvent } from '../packages/scene-protocol/together.ts'
+import { parsePoseUpdate } from '../packages/scene-protocol/presence.ts'
+import { ABYSS_SPACE } from '../apps/client/src/spaceLayout.ts'
+import { DREAM } from '../packages/dream-theatre/plan.ts'
+import { GLEN } from '../packages/faerie/plan.ts'
+import { CLUB } from '../packages/neon/club.ts'
 import { LEVIATHAN, SeaWonders } from '../packages/abyssal/wonders.ts'
 import { FAIRY_GATHERING, GlenWonders } from '../packages/faerie/wonders.ts'
 import { ClubWonders, NINE_LIVES } from '../packages/neon/wonders.ts'
@@ -103,6 +108,13 @@ function room() {
   }
 }
 const at = (page: Page) => page.player.view().position, title = (page: Page) => page.player.view().track?.title
+
+test('people can be seen in every music world, however far off it stands', () => {
+  for (const { origin: [x, y, z] } of [ABYSS_SPACE, GLEN, CLUB, DREAM]) for (const off of [-60, 60]) {
+    const head = { position: [x + off, y + 1.6, -(z + off)], rotation: [0, 0, 0, 1] }
+    assert.deepEqual(parsePoseUpdate({ type: 'pose', revision: 1, sequence: 1, pose: { mode: 'desktop', head, left: null, right: null } }).pose.head, head)
+  }
+})
 
 test('one plays for the room: whoever listens along is at the same place, through jumps, pauses and the next track', async t => {
   const r = room(), kate = r.enter('Kate'), silas = r.enter('Silas', { lag: 60, slow: 220 }), robin = r.enter('Robin', { libraries: [] })
