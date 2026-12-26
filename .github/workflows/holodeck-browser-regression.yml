@@ -24,7 +24,8 @@ jobs:
       - run: npm --prefix apps/room-service ci --no-audit --no-fund
       - run: npm --prefix apps/client ci --no-audit --no-fund
       - if: matrix.part != 'tour'
-        run: sed -i 's/share: 0.4, seconds/share: 0, seconds/' packages/gallery-core/speedTest.ts
+        run: |
+          sed -i 's/share: 0.4, seconds/share: 0, seconds/' packages/gallery-core/speedTest.ts
       - run: npm --prefix apps/client run build
       - name: Install isolated browser test dependencies
         run: |
