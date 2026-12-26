@@ -853,10 +853,12 @@ export async function start(onFirstFrame: () => void) {
     const check = ++sorterCheck
     sorter.hidden = true
     sorter.disabled = true
+    mediaBrowser.allowVideoGen(false)
     const allowed = await connection.authorizeArtSorter()
     if (check !== sorterCheck || !allowed) return
     sorter.hidden = false
     sorter.disabled = false
+    mediaBrowser.allowVideoGen(true)
   }
   const maturity = new MatureMedia()
   window.addEventListener('storage', event => { if (!event.key || event.key.startsWith('holodeck:mature-pin:')) maturity.refresh() })
@@ -870,6 +872,7 @@ export async function start(onFirstFrame: () => void) {
   bandRoom.ownTrack = { current: () => player.open, pause: () => player.pause() }
   const sharedMedia = new SharedMediaPanel(command => connection.sendMedia(command), maturity)
   const mediaBrowser = new MediaBrowser(sharedMedia, maturity, player)
+  mediaBrowser.authorizeVideoGen = () => connection.authorizeArtSorter()
   music.extras = { cover: track => mediaBrowser.trackCover(track), heart: track => mediaBrowser.heart(track) }
   const theatrePictures = new TheatrePictures(() => sharedMedia.catalogAccess())
   bandRoom.picture = name => theatrePictures.get(name)
@@ -1709,7 +1712,7 @@ export async function start(onFirstFrame: () => void) {
       // A guest's games open only once they stand in the room.
       else { wiz.link.again(); hunt.link.again() }
     }
-    else { sorterCheck++; sorter.hidden = true; sorter.disabled = true; together.gone(state === 'denied' || state === 'disconnected') }
+    else { sorterCheck++; sorter.hidden = true; sorter.disabled = true; mediaBrowser.allowVideoGen(false); together.gone(state === 'denied' || state === 'disconnected') }
     if (state !== 'connected') { wizInvite.heard(null); huntInvite.heard(null) }
     if (state === 'denied' || state === 'disconnected') { wiz.link.signOut(); hunt.link.signOut(); if (state === 'denied') { music.forget(); player.forget() } else if (joining) music.setAvailable(false); else { music.disconnect(); player.leave() } sharedMedia.disconnect(); desktop.clear(); steam.clear(); vault.clear(); bandRoom.disconnectSongs(); effects.disconnect(); games.client.disconnect() }
     else music.setAvailable(state === 'connected' && !visiting)

@@ -663,7 +663,11 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         press(video ? '+15 s' : playing?.book ? '+30 s' : playing?.comic ? 'Page ▸' : 'Next', MENU.next, false, !playing?.next)
         press(lib.room && !lib.roomHost ? 'Leave' : 'Stop', MENU.stop)
       }
-      if (video) {
+      if (lib?.convert3d) {
+        if (video) { press('3D and 360° ›', { ...MENU.stereo, width: 224 }); press(film?.subtitleLabel || 'Subtitles', { ...MENU.subtitles, x: 272, width: 224 }, false, !film?.subtitles) }
+        press(lib.convertBusy ? 'Opening…' : 'Convert to 3D', { x: video ? 512 : 32, y: 386, width: video ? 224 : 704, height: 42 }, false, lib.convertBusy)
+        if (lib.convertMessage) { context.fillStyle = '#ffd98a'; context.font = '17px sans-serif'; context.fillText(lib.convertMessage, 32, 503, 704) }
+      } else if (video) {
         press('3D and 360° ▸', MENU.stereo)
         press(film?.subtitleLabel || 'Subtitles', MENU.subtitles, false, !film?.subtitles)
       }
@@ -675,7 +679,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         press('Queue ' + music.queued, MENU.queue)
         press('Vol −', MENU.quieter, false, music.volume <= 0)
         press('Vol +', MENU.louder, false, music.volume >= 1 && !music.muted)
-      } else if (!video && (film?.join || film?.enable)) press(film.join ? 'Watch with the room' : 'Start the room’s film', MENU.join, true)
+      } else if (!video && !lib?.convert3d && (film?.join || film?.enable)) press(film.join ? 'Watch with the room' : 'Start the room’s film', MENU.join, true)
       if (meshAuthorized) press('3D models ▸', { ...MENU.models, width: guestbook ? 224 : 704 })
       if (friends && guestbook) button('Friends ▸', ...FRIENDS_MENU)
       if (guestbook) button('Guestbook ▸', ...GUESTBOOK_MENU)
@@ -1045,7 +1049,14 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         state.page = 'guestbook'; guestbook.open(inCity()); sync(); return
       }
       if (friends && guestbook && x >= FRIENDS_MENU[0] && x < FRIENDS_MENU[0] + FRIENDS_MENU[2] && y >= FRIENDS_MENU[1] && y < FRIENDS_MENU[1] + FRIENDS_MENU[3]) { state.page = 'friends'; sync(); return }
-      const fraction = scrubFraction(x, y, library?.tabletSnapshot().transport?.music ? TABLET_MUSIC_TIMELINE : TABLET_TIMELINE)
+      const lib = library?.tabletSnapshot()
+      if (lib?.convert3d && y >= 386 && y < 428 && x >= 32 && x < 736) {
+        const video = lib.transport?.kind === 'video'
+        if (!video || x >= 512) { if (!lib.convertBusy) library?.tabletActivate('lib-convert-3d'); sync(); return }
+        if (x >= 272 && x < 496) { if (media?.snapshot().subtitles) media.activate('subtitles'); sync(); return }
+        if (x >= 256) return
+      }
+      const fraction = scrubFraction(x, y, lib?.transport?.music ? TABLET_MUSIC_TIMELINE : TABLET_TIMELINE)
       if (fraction !== undefined) { library?.seekFraction(fraction); sync(); return }
     }
     if (state.page === 'friends' && friends) {

@@ -432,3 +432,7 @@ button.media-browser__crumb { cursor: pointer; text-decoration: underline dotted
 .midwife-name:empty { display: none; }
 .midwife-tips { bottom: 6.2rem; width: max-content; max-width: min(40rem, 88%); background: #fff8e6e6; font-weight: 600; font-size: .9rem; }
 @media (max-width: 640px) { .midwife-verbs button { min-width: 4.4rem; font-size: .8rem; } .midwife-verbs .midwife-note { min-width: 1.9rem; } .midwife-verbs kbd { display: none; } }
+
+.media-convert { position: absolute; z-index: 2; left: .4rem; bottom: 3.55rem; min-height: 2.75rem; max-width: calc(100% - .8rem); padding: .25rem .55rem; background: #130d22ed; color: #ffe4ae; border: 1px solid #f2c46b90; border-radius: .6rem; font: 700 .78rem/1.1 system-ui, sans-serif; cursor: pointer; }
+.media-convert:hover, .media-convert:focus-visible { background: #483020; border-color: #ffd98a; }
+.media-convert-status { font-size: .8rem; color: #ffe4ae; }

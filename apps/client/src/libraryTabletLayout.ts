@@ -22,6 +22,8 @@ export function libraryBarAt(x: number, y: number, returning: boolean, up: boole
 }
 
 /** The corner of a Recent tile that takes it off the list. */
+export function convertCorner(tile: Rect): Rect { const width = Math.min(126, tile.width - 12); return { x: tile.x + 6, y: tile.y + tile.height - 89, width, height: 38 } }
+export function onConvertCorner(tile: Rect, x: number, y: number) { return inside(convertCorner(tile), x, y) }
 export function removeCorner(tile: Rect): Rect { return { x: tile.x + tile.width - 50, y: tile.y, width: 50, height: 50 } }
 export function onRemoveCorner(tile: Rect, x: number, y: number) { return inside(removeCorner(tile), x, y) }
 
