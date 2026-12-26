@@ -11,7 +11,7 @@ async function until(page, what, test, arg) {
 }
 const here = (page, people) => until(page, people.join(' and '), want => { const now = JSON.parse(document.querySelector('#world').dataset.company ?? 'null'); return JSON.stringify(now?.people?.toSorted()) === want }, JSON.stringify(people.toSorted()))
 /** Where the tablet's page has a button, going by what is on it. */
-function spot(id, invite, people = []) {
+export function spot(id, invite, people = []) {
   const page = new Friends({ send: () => true, origin: 'https://holodeck.test', match: () => null, copy: async () => {}, share: null, arrived() {}, changed() {} })
   page.heard({ type: 'company', roomId: 'here', people, invite: invite ? { code: 'ABCDEFGH', until: 1 } : null })
   return page.view().buttons.find(b => b.id.startsWith(id))

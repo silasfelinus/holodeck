@@ -81,7 +81,9 @@ export class GlenHearing {
         f.sure = values.sure; f.lively = values.lively
         f.beats = keepTime(f.beats / 8, 6.4, sound.beatCount + sound.beatPhase, 8, values.sure, dt) * 8
         const wants = profile.reacting && sound.active > 0.5 ? 1 : 0; f.come = Math.max(0, Math.min(1, f.come + (wants ? dt / 5 : -dt / 7)))
-        if (fired && f.turn >= 1) { this.count('figure'); f.before = f.figure; f.figure = (f.figure + 1) % FIGURES.length; f.turn = 0 }
+        // Heard with others, it goes by the part of the song, so that everybody sees them dance the same.
+        const figure = sound.shared ? sound.section % FIGURES.length : fired ? (f.figure + 1) % FIGURES.length : f.figure
+        if (figure !== f.figure && f.turn >= 1) { this.count('figure'); f.before = f.figure; f.figure = figure; f.turn = 0 }
         f.turn = Math.min(1, f.turn + dt / 3.5)
       }),
       rack.mount(effects.SPORES, ({ values, fired, deltaMs }) => {

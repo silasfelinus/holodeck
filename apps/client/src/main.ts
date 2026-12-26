@@ -141,6 +141,7 @@ import { WizBattle } from './wizBattle'
 import type { WizHand } from './wizBattle'
 import { LAB_MOUTH, WizGate } from './wizGate'
 import { GameInvite } from './gameInvite'
+import { SONG_CARD, Together, paintSong } from './together'
 import { INVITE as WIZ_CARD, paintInvite as paintWizCard } from './wizHud'
 import { paperMaterial } from './wizShaders'
 import { INVITE as HUNT_CARD, paintAsk } from './huntBoard'
@@ -1181,6 +1182,11 @@ export async function start(onFirstFrame: () => void) {
     name: 'friend-here', words: who => who.name + ' is here', card: ARRIVED, paint: (ctx, who) => paintArrived(ctx, who.name),
     material: (scene, picture) => { const paint = paperMaterial(scene, 'friend-here'); paint.setTexture('picture', picture); return paint }, lower: 0.5,
   }, () => { arrivals.heard(null); if (!immersive) pageLayout.showTablet(true); toolkit.showFriends() })
+  // Somebody plays music for the whole room (docs/visiting-together.md): asked once, and in every music player after that.
+  const songHere = new GameInvite<{ id: string; full: boolean; by: string }>(scene, element<HTMLButtonElement>('song-here'), {
+    name: 'song-here', words: song => song.by + ' plays music for the room. Listen along', card: SONG_CARD, paint: (ctx, song) => paintSong(ctx, song.by),
+    material: (scene, picture) => { const paint = paperMaterial(scene, 'song-here'); paint.setTexture('picture', picture); return paint }, lower: 0.25,
+  }, () => { if (together.view().action === 'join') together.press() })
   let arrivalTimer = 0
   const arrived = (id: number, name: string) => { arrivals.heard([{ id: String(id), full: false, name }]); clearTimeout(arrivalTimer); arrivalTimer = window.setTimeout(() => arrivals.heard(null), 15_000) }
   function leaveWiz() {
@@ -1535,7 +1541,7 @@ export async function start(onFirstFrame: () => void) {
     music: () => player.heard(),
     video: document.querySelector<HTMLVideoElement>('#shared-media-video'),
     roomAnalyser: () => sharedMedia.roomAnalyser(), videoPiece: () => sharedMedia.piece, trims: [hub, cinema.station],
-    band: () => bandRoom.isPlaying ? bandRoom.pulseSource() : null, motion: bodySamples, haptic: (side, strength) => cityHaptic(side, strength), onStage: () => theatre.playsFilm, hush: () => theatre.hush, test: () => worldSpeed?.heard ?? null })
+    band: () => bandRoom.isPlaying ? bandRoom.pulseSource() : null, motion: bodySamples, haptic: (side, strength) => cityHaptic(side, strength), onStage: () => theatre.playsFilm, hush: () => theatre.hush, company: () => together.company(), moves: at => together.moves(at), others: () => together.view().line, test: () => worldSpeed?.heard ?? null })
   const skyPanel = createSkyPanel(roomSky, spec => connection.requestSky(spec), () => resonance.status(), () => effects.followRoom())
   toolkit.connectSky(skyPanel)
   const motionHint = () => handsTaken() ? MOTION_HINTS.away : immersive ? MOTION_HINTS.headset : bindings.words(stands(), MOTION_HINTS.desk)
@@ -1698,12 +1704,12 @@ export async function start(onFirstFrame: () => void) {
     voice.setAvailable(state === 'connected' && !visiting)
     if (state !== 'connected' && mediaBrowserAvailable) { mediaBrowserAvailable = false; mediaBrowser.setAvailable(false); guestMedia.setPrivateRoom(false) }
     if (state === 'connected') {
-      connection.watchGames(); connection.watchCompany()
+      connection.watchGames(); connection.watchCompany(); together.connected()
       if (!visiting) { void refreshSorter(); connection.watchDesktop(); void connection.companions.refresh().catch(() => {}) }
       // A guest's games open only once they stand in the room.
       else { wiz.link.again(); hunt.link.again() }
     }
-    else { sorterCheck++; sorter.hidden = true; sorter.disabled = true }
+    else { sorterCheck++; sorter.hidden = true; sorter.disabled = true; together.gone(state === 'denied' || state === 'disconnected') }
     if (state !== 'connected') { wizInvite.heard(null); huntInvite.heard(null) }
     if (state === 'denied' || state === 'disconnected') { wiz.link.signOut(); hunt.link.signOut(); if (state === 'denied') { music.forget(); player.forget() } else if (joining) music.setAvailable(false); else { music.disconnect(); player.leave() } sharedMedia.disconnect(); desktop.clear(); steam.clear(); vault.clear(); bandRoom.disconnectSongs(); effects.disconnect(); games.client.disconnect() }
     else music.setAvailable(state === 'connected' && !visiting)
@@ -1737,6 +1743,12 @@ export async function start(onFirstFrame: () => void) {
       stopWalk.disabled = !active
       followCharacter.disabled = active || characterWalk.disabled
     })
+  // One song, one world: whoever plays for the room leads everybody who listens along, each with their own copy.
+  const together = new Together({ player, send: command => connection.sendSong(command), changed: () => { music.renderNow(); mediaBrowser.musicChanged(); const { offer } = together; songHere.heard(offer ? [offer] : null) } })
+  connection.onSong = event => together.receive(event)
+  connection.onSongRefused = () => together.refused()
+  music.together = mediaBrowser.together = together
+  window.setInterval(() => { const now = together.check(); if (canvas.dataset.together !== now) canvas.dataset.together = now }, 250)
   const wardrobe = new AvatarWardrobe(connection.avatarDraft, () => {
     try { return window.localStorage } catch { return undefined }
   }, connection.companions)
@@ -2556,6 +2568,7 @@ export async function start(onFirstFrame: () => void) {
     wiz.update(zone === 'wizbattle', scene.activeCamera, engine.getDeltaTime(), immersive, eyeHeight())
     wizInvite.update(here, scene.activeCamera?.getForwardRay(1).direction, immersive, zone === 'wizbattle' || cubeArena.active || hunt.takesPart)
     arrivals.update(here, scene.activeCamera?.getForwardRay(1).direction, immersive, ((zone === 'wizbattle' || zone === 'alien-midwife') && immersive) || cubeArena.active || hunt.takesPart)
+    songHere.update(here, scene.activeCamera?.getForwardRay(1).direction, immersive, ((zone === 'wizbattle' || zone === 'alien-midwife') && immersive) || cubeArena.active || hunt.takesPart)
     huntInvite.update(here, scene.activeCamera?.getForwardRay(1).direction, immersive, zone === 'wizbattle' || cubeArena.active || hunt.takesPart)
     bandRoom.update(zone === 'band-stage', zone === 'hub')
     if (zone === 'space-couch' && city.isBuilt) spaceCouch.inCity(spaceCouch.byStreet)
@@ -2604,6 +2617,10 @@ export async function start(onFirstFrame: () => void) {
     if (zone === 'abyssal') abyss.show(theatre.lamp)
     if (zone === 'neon') neon.show(theatre.lamp)
     if (zone === 'faerie') faerie.show(theatre.lamp)
+    // The rare events of a world come to everybody there at once.
+    if (abyss.wonders) together.shares('abyssal', abyss.wonders.sea.director)
+    together.shares('faerie', faerie.wonders.director); together.shares('neon', neon.wonders.director)
+    together.update(zone === 'abyssal' || zone === 'faerie' || zone === 'neon' || zone === 'dream-theatre' ? zone : null)
     neon.update(zone === 'neon', resonance.rack, here, engine.getDeltaTime(), scene.activeCamera?.getForwardRay(1).direction)
     // The theatre is made while somebody walks up to its front.
     if (lab && Math.hypot(lab[0] - DREAM_FRONT.at[0], lab[2] - DREAM_FRONT.at[1]) < 34) dream.prepare()
@@ -2719,7 +2736,7 @@ export async function start(onFirstFrame: () => void) {
     wizGate.dispose(); labDoor.dispose()
     wizInvite.dispose()
     huntInvite.dispose()
-    clearTimeout(arrivalTimer); arrivals.dispose()
+    clearTimeout(arrivalTimer); arrivals.dispose(); songHere.dispose()
     wiz.dispose()
     bandRoom.dispose()
     spaceCouch.dispose()
@@ -3226,7 +3243,7 @@ export async function start(onFirstFrame: () => void) {
         controller.getWorldPointerRayToRef(ray)
         ray.length = 20
         if (!tablet.owns(ray) && pressSpeedCard(ray)) return
-        if (tablet.select(controller, ray) || wizInvite.pickRay(ray) || huntInvite.pickRay(ray) || arrivals.pickRay(ray) || zone === 'wizbattle' || zone === 'alien-midwife') return
+        if (tablet.select(controller, ray) || wizInvite.pickRay(ray) || huntInvite.pickRay(ray) || arrivals.pickRay(ray) || songHere.pickRay(ray) || zone === 'wizbattle' || zone === 'alien-midwife') return
         const worldHit = scene.pickWithRay(ray)
         // Pressed as it went down, by the frame above.
         if (games.owns(worldHit?.pickedMesh)) return

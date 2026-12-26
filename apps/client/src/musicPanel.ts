@@ -8,6 +8,7 @@ import type { MusicPreferences } from './musicPreferences'
 import type { MusicPlayer } from './musicPlayer'
 import { trackDetail } from './musicQueue'
 import type { Track } from './musicQueue'
+import type { Together } from './together'
 import { trackOf } from './mediaLibrary'
 import { timeLabel } from './mediaTransport'
 
@@ -107,6 +108,10 @@ export class MusicPanel {
   private repeat = element<HTMLSelectElement>('repeat')
 
   extras?: TrackExtras
+  /** What plays for the whole room (together.ts). */
+  together?: Pick<Together, 'view' | 'press'>
+  private room = element<HTMLButtonElement>('room')
+  private roomLine = element('room-line')
 
   constructor(private maturity: MatureMedia, private player: MusicPlayer) {
     let wasEnabled = false, catalogVersion = -1
@@ -163,6 +168,7 @@ export class MusicPanel {
     this.previous.addEventListener('click', () => { void player.previous() })
     this.next.addEventListener('click', () => { void player.next() })
     this.play.addEventListener('click', () => player.toggle())
+    this.room.addEventListener('click', () => { this.together?.press(); this.renderNow() })
     this.clear.addEventListener('click', () => player.clearQueue())
     player.subscribe(() => { this.persistPreferences(); this.renderNow() })
     window.setInterval(() => { if (element<HTMLDetailsElement>('panel').open) this.renderNow() }, 500)
@@ -591,14 +597,16 @@ export class MusicPanel {
   }
 
   /** What is on, as the player has it. */
-  private renderNow() {
-    const { player } = this, view = player.view(), { settings } = player, { track } = view
+  renderNow() {
+    const { player } = this, view = player.view(), { settings } = player, { track } = view, room = this.together?.view()
+    this.room.hidden = !room?.action; this.room.textContent = room?.label ?? ''
+    if (this.roomLine.textContent !== (room?.line ?? '')) this.roomLine.textContent = room?.line ?? ''
     this.renderQueue()
     this.title.textContent = track?.title ?? 'Nothing playing'
     this.detail.textContent = track ? [trackDetail(track), view.station].filter(Boolean).join(' · ') : ''
     if (player.message !== this.lastSaid) { this.lastSaid = player.message; if (player.message) this.message(player.message) }
     this.play.textContent = view.running ? 'Pause' : 'Play'
-    this.seek.disabled = !view.duration
+    this.seek.disabled = !view.duration || !!view.with
     if (document.activeElement !== this.seek || !view.duration) this.seek.value = String(view.duration ? 1000 * view.position / view.duration : 0)
     this.time.textContent = track ? timeLabel(view.position) + (view.duration ? ' / ' + timeLabel(view.duration) : '') : ''
     this.seek.setAttribute('aria-valuetext', this.time.textContent)
@@ -629,9 +637,10 @@ export class MusicPanel {
     this.folderUp.disabled = !ready || this.folderBusy || !!this.groupBy || this.folderTrail.length === 0
     this.folderMore.disabled = !ready || this.folderBusy || this.folderNext === null
     // Music goes on through a lost connection, so its own buttons do too.
-    this.previous.disabled = !view.track
-    this.next.disabled = !view.next
-    this.clear.disabled = this.play.disabled = !tracks.length
+    this.previous.disabled = !view.track || !!view.with
+    this.next.disabled = !view.next || !!view.with
+    this.play.disabled = !tracks.length && !view.track
+    this.clear.disabled = !tracks.length || !!view.with
     this.preferenceLoad.disabled = !ready || !this.actorId || this.preferenceBusy
     this.preferenceSave.disabled = this.preferenceLoad.disabled || this.preferenceRevision === undefined
     const playlistReady = ready && !!this.actorId && !this.playlistBusy
