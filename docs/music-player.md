@@ -24,6 +24,12 @@ ten minutes, it goes on by itself; later than that, or on the next visit, it wai
 Play. **Stop** forgets the queue's place. Signing out leaves nothing of it on the page.
 Nothing else ever starts sound without a press.
 
+Entering VR readies the browser audio graph but does not play anything.
+If Shuffle finds a song but the browser blocks playback, press **Play** on
+that selection. If the media element takes more than ten seconds to start,
+the player stops waiting and gives the same retry control without picking a
+new song. Library access and media-format errors are reported separately.
+
 ## Finding music
 
 **Music** in the library opens on its shelves, the same on the page, the tablet and the

@@ -255,7 +255,7 @@ export class MediaBrowser {
         const available = !this.launcher.disabled
         if (available && !this.catalog.length && !this.view && !this.tabletTried) { this.tabletTried = true; void this.loadLibraries() }
         const library = available ? this.musicLibrary() : undefined
-        return { available, library: library && { id: library.id, label: library.label }, shuffle: this.canShuffle() }
+        return { available, library: library && { id: library.id, label: library.label }, shuffle: available && this.canShuffle(), unavailable: available ? undefined : this.roomNotice() }
       },
       heart: track => this.heart(track), favorites: () => !!this.favoriteActor,
       shuffleAll: () => void this.shufflePlay(),
@@ -322,6 +322,8 @@ export class MediaBrowser {
   setModelSpot(spot: () => Vector3 | undefined) { this.modelSpot = spot }
   get modelOpen() { return !!this.models?.shown }
   closeModel() { this.models?.close(); this.renderNow() }
+
+  roomNotice: () => string = () => 'Join a private room to play music'
 
   /** Enabled once a private room connection grants catalog access. */
   setAvailable(available: boolean) {
@@ -1357,14 +1359,22 @@ export class MediaBrowser {
     this.shuffling = true
     this.renderNow()
     try {
+      this.player.prepare()
+      let starting = true
+      const accessAtStart = this.panel.catalogAccess()
+      if (!accessAtStart) { this.say(this.roomNotice()); return }
       const found = await this.player.tune({ name: 'Shuffle', pick: async () => {
+        const first = starting
+        starting = false
         const track = await this.randomTrack(library, last)
-        last = track?.id ?? last
+        const accessNow = this.panel.catalogAccess()
+        if (first && (epoch !== this.playEpoch || !accessNow ||
+            accessNow.origin !== accessAtStart.origin || accessNow.bearer !== accessAtStart.bearer)) return undefined
+        if (track) { last = track.id; if (first) this.makeWay() }
         return track
       } })
       if (epoch !== this.playEpoch) return
       if (!found) { this.say('No tracks to shuffle in this library.'); return }
-      this.makeWay()
     } catch {
       if (epoch === this.playEpoch) this.say('Could not shuffle these tracks. Try again.')
     } finally { this.shuffling = false; this.renderNow() }
@@ -1400,6 +1410,7 @@ export class MediaBrowser {
     const play = ++this.playEpoch, entry = this.recent.get(track.library, track.id)
     this.say('Starting ' + track.title + '…')
     this.pendingLibrary = track.library
+    this.player.prepare()
     const list = await around?.().catch(() => undefined)
     if (play !== this.playEpoch || !this.maturity.allows(track.library)) return
     this.pendingLibrary = undefined

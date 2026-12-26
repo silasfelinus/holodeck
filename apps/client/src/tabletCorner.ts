@@ -5,12 +5,13 @@
 export type Rect = { x: number; y: number; width: number; height: number }
 /** out: nobody signed in. busy: on the way in, or back. in: in a room. trouble: turned away. */
 export type AccountState = 'out' | 'busy' | 'in' | 'trouble'
-export type AccountView = { state: AccountState; line: string; room: string; canLeave: boolean; canSignOut: boolean }
+export type AccountView = { state: AccountState; line: string; room: string; canLeave: boolean; canSignOut: boolean; canRejoin?: boolean }
 export type AccountControls = {
   view(): AccountView
   /** On the page: its own sheets with the sign-in boxes and with everything else. */
   sheet(which: 'account' | 'more'): void
   leave(): void
+  rejoin(): void
   signOut(): void
 }
 export type CornerAction = 'account' | 'more'
@@ -43,8 +44,8 @@ export function drawCorner(c: CanvasRenderingContext2D, onPage: boolean, state: 
 /** The account's page in a headset, where nobody can type a password: what it is, and the two ways out. */
 export const ACCOUNT_LEAVE: Rect = { x: 32, y: 330, width: 344, height: 62 }
 export const ACCOUNT_SIGN_OUT: Rect = { x: 392, y: 330, width: 344, height: 62 }
-export function accountAt(view: AccountView, x: number, y: number): 'leave' | 'sign-out' | null {
-  if (view.canLeave && within(ACCOUNT_LEAVE, x, y)) return 'leave'
+export function accountAt(view: AccountView, x: number, y: number): 'leave' | 'rejoin' | 'sign-out' | null {
+  if (within(ACCOUNT_LEAVE, x, y)) { if (view.canRejoin) return 'rejoin'; if (view.canLeave) return 'leave' }
   if (view.canSignOut && within(ACCOUNT_SIGN_OUT, x, y)) return 'sign-out'
   return null
 }
@@ -54,6 +55,6 @@ export function drawAccount(c: CanvasRenderingContext2D, view: AccountView, butt
   c.fillStyle = '#a6c5d8'; c.font = '25px sans-serif'
   c.fillText(view.line, 32, 248, 704)
   if (view.state === 'out' || view.state === 'trouble') c.fillText('Sign in on the page before you put the headset on.', 32, 288, 704)
-  button('Leave room', ACCOUNT_LEAVE.x, ACCOUNT_LEAVE.y, ACCOUNT_LEAVE.width, ACCOUNT_LEAVE.height, false, !view.canLeave)
+  button(view.canRejoin ? 'Rejoin room' : 'Leave room', ACCOUNT_LEAVE.x, ACCOUNT_LEAVE.y, ACCOUNT_LEAVE.width, ACCOUNT_LEAVE.height, false, !view.canLeave && !view.canRejoin)
   button('Sign out', ACCOUNT_SIGN_OUT.x, ACCOUNT_SIGN_OUT.y, ACCOUNT_SIGN_OUT.width, ACCOUNT_SIGN_OUT.height, false, !view.canSignOut)
 }

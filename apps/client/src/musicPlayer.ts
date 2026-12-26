@@ -38,6 +38,7 @@ export type PlayerHost = {
   gate: { readonly known: boolean; allows(library: string): boolean; isMature(library: string): boolean }
   now?: () => number
   random?: () => number
+  startTimeoutMs?: number
 }
 type Deck = {
   audio: HTMLAudioElement
@@ -46,7 +47,7 @@ type Deck = {
   track?: Track; grant?: Grant; url?: string; ready?: Promise<Loaded>; renewal?: number; fader?: number
   level?: TrackLevel; compatible: boolean
   /** What reopening the track has been tried for. */
-  tries: number; steadySince: number
+  tries: number; steadySince: number; cancelStart?: () => void
   source?: MediaElementAudioSourceNode; loud?: GainNode; fade?: GainNode; meter?: AnalyserNode; faded: number
 }
 type Loaded = 'ready' | 'refused' | 'unsupported' | 'failed' | 'gone'
@@ -80,6 +81,7 @@ export type PlayerView = {
 }
 
 const TICK_MS = 250
+const START_TIMEOUT_MS = 10_000
 const READY_AHEAD = 25
 const CUT = 0.35
 const RETRIES = [0, 1.5, 4, 8, 15, 30] as const
@@ -125,6 +127,7 @@ export class MusicPlayer {
   readonly settings: MusicPreferences = { ...defaultMusicPreferences }
   /** What to tell the listener, in words. */
   message = ''
+  roomNotice: () => string = () => 'Join a private room to play music'
   #host: PlayerHost
   #decks: [Deck, Deck]
   #on = 0
@@ -363,7 +366,8 @@ export class MusicPlayer {
     this.#save(true); this.#changed()
   }
   #halt() {
-    this.#wanted = false
+    this.#wanted = this.#loading = false
+    this.#active.cancelStart?.()
     // Halfway from one track to the next: the old one is over.
     if (this.#idle.track && !this.#idle.audio.paused) this.#clear(this.#idle)
     this.#active.audio.pause()
@@ -560,12 +564,13 @@ export class MusicPlayer {
 
   async #go(index: number, { seconds = 0, cross = 0, back = false }: { seconds?: number; cross?: number; back?: boolean } = {}): Promise<void> {
     const track = back ? this.queue.tracks[this.queue.previous() ?? -1] : this.queue.tracks[index]
-    if (!track || !this.#credentials) { if (track) this.#say('Join a private room to play music'); this.#changed(); return }
+    if (!track || !this.#credentials) { if (track) this.#say(this.roomNotice()); this.#changed(); return }
     if (!this.#host.gate.allows(track.library)) { this.#say('That track is not open to you right now'); this.#changed(); return }
     const turn = ++this.#turn
     this.#report()
     if (back) this.queue.back(); else this.queue.go(index)
     this.#wanted = this.#loading = true
+    this.#say('Opening music…')
     this.#heldPlaying = this.#finished = false
     this.#waiting = undefined
     const from = this.#active, spare = this.#idle
@@ -579,8 +584,6 @@ export class MusicPlayer {
     const loaded = await to.ready!
     if (turn !== this.#turn) return
     if (loaded !== 'ready') { this.#lost(track, loaded); return }
-    await this.#wire()
-    if (turn !== this.#turn) return
     if (!this.#wanted) { this.#loading = false; if (to !== from) this.#clear(from); this.#changed(); return }
     if (cross > 0 && to !== from) { this.#fade(from, 0, cross, true); this.#fade(to, 1, cross, false, 0) }
     else this.#fade(to, 1)
@@ -588,27 +591,51 @@ export class MusicPlayer {
     this.#save(true)
   }
   async #start(deck: Deck, audio: HTMLAudioElement) {
-    await this.#wire()
+    deck.cancelStart?.()
     const { turn } = deck
+    let cancel!: () => void
+    const stopped = new Promise<'stopped'>(done => { cancel = () => done('stopped') })
+    deck.cancelStart = cancel
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const ready = () => deck.turn === turn && deck.cancelStart === cancel && this.#wanted
+    this.#loading = true
+    this.#say('Waiting for audio…')
     this.#beat()
     this.#apply()
     try {
-      await audio.play()
-      if (deck.turn !== turn) return
+      // Make the first attempt during the Play press. Do not wait for the
+      // Web Audio graph to wake up and lose the headset's user activation.
+      const playing = audio.play()
+      this.prepare()
+      this.#changed()
+      const deadline = new Promise<'deadline'>(done => { timer = setTimeout(() => done('deadline'), this.#host.startTimeoutMs ?? START_TIMEOUT_MS) })
+      const result = await Promise.race([playing, stopped, deadline])
+      if (result === 'stopped' || !ready()) return
       this.#loading = false
-      this.#say('')
+      if (result === 'deadline') {
+        this.#wanted = false
+        if (this.#lead) this.#resting = true
+        audio.pause()
+        this.#say('Audio is slow to start. Press Play to retry.')
+      } else this.#say('')
     } catch (error) {
-      if (deck.turn !== turn || audio.error) return
-      if ((error as Error)?.name === 'AbortError' && this.#wanted) return
+      if (!ready() || audio.error) return
       this.#wanted = this.#loading = false
-      this.#resting = true
-      this.#say('Ready. Press Play')
+      if (this.#lead) this.#resting = true
+      this.#say((error as Error)?.name === 'NotAllowedError'
+        ? 'Ready. Press Play to enable audio.'
+        : 'Audio could not start. Press Play to retry.')
+    } finally {
+      clearTimeout(timer)
+      if (deck.cancelStart === cancel) deck.cancelStart = undefined
+      this.#changed()
     }
-    this.#changed()
   }
 
   #clear(deck: Deck) {
     deck.turn++
+    deck.cancelStart?.()
+    deck.cancelStart = undefined
     clearTimeout(deck.renewal); clearInterval(deck.fader)
     const { grant, track, level, audio } = deck
     if (track && level?.learned !== undefined) this.#levels.set(track.id, level.learned)
@@ -650,7 +677,7 @@ export class MusicPlayer {
       } catch (error) {
         if (deck.turn !== turn) return 'gone'
         if (mediaRefused(error)) return 'refused'
-        if (attempt >= 2) return 'failed'
+        if (attempt >= 2 || (error as Error)?.name === 'TimeoutError') return 'failed'
         await wait(1.2 * (attempt + 1))
         if (deck.turn !== turn) return 'gone'
       }
@@ -793,6 +820,9 @@ export class MusicPlayer {
       this.#apply()
     } catch { /* The elements go on by themselves. */ }
   }
+  /** Prepare sound from a trusted gesture, without starting or selecting a track. */
+  prepare() { void this.#wire() }
+
   /** Wake the graph after the page slept. */
   wake() { if (this.#wanted && this.#context && this.#context.state !== 'running') void this.#context.resume().catch(() => {}) }
 

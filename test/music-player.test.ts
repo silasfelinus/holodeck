@@ -25,14 +25,14 @@ class FakeAudio extends EventTarget {
   fail(code: number) { this.error = { code }; this.dispatchEvent(new Event('error')) }
 }
 
-function setup(options: { store?: Map<string, string>; mature?: Set<string>; fails?: (item: string) => string | undefined } = {}) {
+function setup(options: { store?: Map<string, string>; mature?: Set<string>; startTimeoutMs?: number; fails?: (item: string) => string | undefined } = {}) {
   const elements = [new FakeAudio(), new FakeAudio()] as const
   const log = { opened: [] as string[], closed: 0 }, clock = { now: 1_000_000 }
   const shown = { mature: false, known: true }
   const data = options.store ?? new Map<string, string>()
   const store = { getItem: (key: string) => data.get(key) ?? null, setItem: (key: string, value: string) => { data.set(key, value) }, removeItem: (key: string) => { data.delete(key) } }
   const isMature = (library: string) => !!options.mature?.has(library)
-  const player = new MusicPlayer({ elements: elements as unknown as [HTMLAudioElement, HTMLAudioElement], store, now: () => clock.now, random: () => 0, context: () => undefined,
+  const player = new MusicPlayer({ elements: elements as unknown as [HTMLAudioElement, HTMLAudioElement], store, now: () => clock.now, random: () => 0, context: () => undefined, startTimeoutMs: options.startTimeoutMs,
     gate: { get known() { return shown.known }, isMature, allows: library => shown.known && (!isMature(library) || shown.mature) },
     grant: (): Grant => ({
       async open(_library, item) {
@@ -234,4 +234,55 @@ test('a saved queue is read with care', () => {
   assert.deepEqual(parseSavedQueue(JSON.stringify(good)), { at: 0, seconds: 5, tracks: [track(1, { artist: 'A' })] })
   assert.equal(parseSavedQueue(JSON.stringify({ ...good, at: 9, seconds: -4 }))!.at, 0)
   for (const bad of ['x', 'null', '{"version":2}', JSON.stringify({ ...good, tracks: [{ ...track(1), id: '../../etc' }] }), JSON.stringify({ ...good, tracks: [] })]) assert.equal(parseSavedQueue(bad), undefined)
+})
+
+test('shuffle retains the track if headset playback never resolves, and Play retries it without another pick', async t => {
+  const { player, elements, playing, log, enter } = setup({ startTimeoutMs: 25 })
+  t.after(() => player.stop())
+  enter()
+  const normal = elements[0].play.bind(elements[0])
+  elements[0].play = () => new Promise<void>(() => {})
+  let picks = 0
+  assert.equal(await player.tune({ name: 'Shuffle', pick: async () => { picks++; return track(1) } }), true)
+  await new Promise<void>((resolve, reject) => {
+    const deadline = setTimeout(() => reject(Error('player did not report a start timeout')), 1000)
+    player.subscribe(() => {
+      if (!player.message.includes('slow to start')) return
+      clearTimeout(deadline); resolve()
+    })
+  })
+  assert.deepEqual([player.view().running, player.view().loading, player.view().track?.title], [false, false, 'Track 1'])
+  elements[0].play = normal
+  await player.play()
+  assert.equal(picks, 1)
+  assert.equal(log.opened.length, 1)
+  assert.equal(playing().length, 1)
+})
+
+test('a rejected headset start requests Play and retries it in the same gesture', async t => {
+  const { player, elements, playing, enter } = setup()
+  t.after(() => player.stop())
+  enter()
+  const normal = elements[0].play.bind(elements[0])
+  elements[0].play = async () => { throw Object.assign(Error(), { name: 'NotAllowedError' }) }
+  await player.playAll([track(1)])
+  assert.equal(player.view().running, false)
+  assert.match(player.message, /Press Play to enable audio/)
+  let clicked = false
+  elements[0].play = () => { assert.equal(clicked, true); return normal() }
+  clicked = true
+  const resumed = player.play()
+  clicked = false
+  await resumed
+  assert.equal(playing().length, 1)
+})
+
+test('a saved song without a verified room explains the room handoff and opens nothing', async t => {
+  const { player, log } = setup()
+  t.after(() => player.stop())
+  player.roomNotice = () => 'Signed in. Rejoin from Account.'
+  await player.playAll([track(1)])
+  assert.match(player.message, /Rejoin from Account/)
+  assert.equal(player.view().running, false)
+  assert.deepEqual(log.opened, [])
 })
