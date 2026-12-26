@@ -431,7 +431,11 @@ try {
       await xrPage.locator('#enter').click(); await xrPage.waitForFunction(() => !!window.__holodeckTestSession)
       await xrPage.waitForTimeout(3000); await xrPage.waitForFunction(() => document.querySelector('#world')?.dataset.xrHands === '2')
       assert.equal(await xrPage.locator('#world').getAttribute('data-xr-walk'), 'left/normal')
+      // The full tour has come back to the hall by now; this one begins in the media room.
+      await xrPage.evaluate(([x, z]) => { const d = document.querySelector('#world').dataset, { position } = window.__holodeckTestDevice; position.x += x - Number(d.xrPoseX); position.z += Number(d.xrPoseZ) - z }, [HUB_SPAWN.position[0], HUB_SPAWN.position[2]])
+      await xrPage.waitForFunction(() => document.querySelector('#world')?.dataset.zone === 'hub')
       await useBareHands(xrPage)
+      console.log('PASS bare hands on Quest 3')
       await xrPage.evaluate(() => window.__holodeckTestSession.end())
       await xrPage.waitForFunction(() => document.querySelector('#enter')?.textContent === 'Enter VR')
       assert.equal(await xrPage.locator('#world').getAttribute('data-xr-hands'), '0')
