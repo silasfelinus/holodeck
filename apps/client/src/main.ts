@@ -1721,7 +1721,7 @@ export async function start(onFirstFrame: () => void) {
   ]
   /** The booth in this world, if it has one, answers a press. */
   const pressDjs = (ray: Ray) => residents.some(at => at.zone === zone && at.djs.press(ray))
-  const mature = () => !!connection.companions.companions()?.some(c => c.slug === 'sabrina')
+  const mature = () => true || !!connection.companions.companions()?.some(c => c.slug === 'sabrina')
   // How fast the music worlds are here (resonance-worlds t-025): one press takes somebody through all of them, and says what to turn down.
   const speedPlaces: Record<string, { world: { readonly isBuilt: boolean; hold?: number | null; begins?: () => number | undefined }; origin: readonly number[]; rare: () => { director: { running: { age: number } | null; end(): void } } | undefined; show(id: string): void }> = {
     abyssal: { world: abyss, origin: ABYSS_SPACE.origin, rare: () => abyss.wonders?.sea, show: id => abyss.wonders?.show(id as never) },
