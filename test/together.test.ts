@@ -261,6 +261,10 @@ test('one Leviathan: it begins for everybody in the world at once, goes the same
   assert.deepEqual(calls, [], 'its first call is long over')
   // The conch goes to whoever draws the lots.
   const heard = kate.heard.length; his.wonders.invite(); await r.run(0.5); assert.ok(kate.heard.slice(heard).some(event => event.type === 'song-call'))
+  // The speed test (worldSpeedTest.ts) tries an event out here, and nobody else is shown it.
+  const speed = sea(kate, () => 0); speed.wonders.director.calendar.testing = true; const sent = silas.heard.length
+  assert.equal(speed.wonders.director.start(LEVIATHAN.id, true)?.id, LEVIATHAN.id); await r.run(0.5); assert.equal(silas.heard.slice(sent).some(event => event.type === 'song-state'), false)
+  speed.wonders.director.leave(); kate.together.shares('abyssal', hers.wonders.director)
   // It is over at the same time for all; and with nobody else, everything is as it was.
   kate.together.press(); await r.run(1); assert.equal(his.wonders.director.company!.on, false); assert.equal(hers.wonders.on, LEVIATHAN.id, 'it goes to its end')
 })

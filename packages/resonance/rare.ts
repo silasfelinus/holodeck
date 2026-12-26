@@ -132,7 +132,8 @@ export class RareDirector {
   private asking = -Infinity
   /** What this page itself has called for. */
   private mine: string | null = null
-  private get along() { return this.company?.on ? this.company : null }
+  /** The speed test tries a place out with a song of its own, which is nobody else's business. */
+  private get along() { return this.company?.on && !this.calendar.testing ? this.company : null }
   constructor(specs: readonly RareSpec[], random: () => number = Math.random, calendar = new RareCalendar()) { this.seats = specs.map(spec => ({ spec: defineRare(spec), watches: spec.moments.map(m => new Watch(m)), drawn: -Infinity, missed: 0 })); this.random = random; this.calendar = calendar }
 
   /**

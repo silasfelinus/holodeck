@@ -72,6 +72,11 @@ export class DreamTheatre {
   private aimed: SeatId | 'doors' | null = null
   private sat: { id: SeatId; eyes: Vec3 } | null = null
   private keeper = new DetailKeeper()
+  /** The speed test holds the detail here, 0 to 3; null leaves it to the frames. */
+  hold: number | null = null
+  /** What this device was tested to begin with (worldStart.ts). */
+  begins: () => number | undefined = () => undefined
+  private drawn = -1
   private wish = { motes: 1, pace: 1, palette: '' }
   private light: ShowLight | null = null
   private film = false
@@ -265,14 +270,14 @@ export class DreamTheatre {
     const motes = Math.sqrt(settings.particles)
     if (motes !== wish.motes) { wish.motes = motes; this.detail() }
   }
-  private detail() { this.paint.all('share', SHARES[this.keeper.level]! * this.wish.motes); this.canvas.dataset.dreamDetail = String(this.keeper.level) }
+  private detail() { this.paint.all('share', SHARES[this.drawn = this.hold ?? this.keeper.level]! * this.wish.motes); this.canvas.dataset.dreamDetail = String(this.drawn) }
 
   /** Once a frame. `eyes` in the world; `target`: how many milliseconds a frame may take. */
   update(on: boolean, rack: EffectRack, eyes: Vector3 | undefined, deltaMs: number, target: number) {
     if (on !== this.inside) {
       this.inside = on; this.root.setEnabled(on); this.floor.setEnabled(on)
       this.since = 0; this.hush = 0.3; this.shut = { z: eyes?.z ?? 0, at: performance.now() }
-      if (on) { while (!this.built) this.prepare(); this.player.stand(new Vector3(...this.point(HIFI.at)), Quaternion.RotationAxis(Vector3.UpReadOnly, HIFI.yaw)) }
+      if (on) { while (!this.built) this.prepare(); const level = this.begins(); if (level !== undefined) this.keeper = new DetailKeeper(level); this.player.stand(new Vector3(...this.point(HIFI.at)), Quaternion.RotationAxis(Vector3.UpReadOnly, HIFI.yaw)) }
       else { this.player.away(); this.dream.leave(); this.sat = null; this.aimed = null; delete this.canvas.dataset.dreamSeat }
     }
     if (!on || !eyes) return
@@ -283,7 +288,8 @@ export class DreamTheatre {
     // The curtain draws half open for whoever comes in, and the rest of the way for something to hear or see.
     this.paint.curtain.setFloat('open', Math.max(0.62 * smooth(1.4, 5.4, this.since), now.open, this.film ? 1 : 0))
     this.seconds += dt * (0.25 + 0.75 * this.wish.pace); this.drift += dt * this.wish.pace
-    if (this.keeper.frame(deltaMs, target)) this.detail()
+    if (this.hold === null) this.keeper.frame(deltaMs, target)
+    if ((this.hold ?? this.keeper.level) !== this.drawn) this.detail()
     // The doors: through them is the street.
     if (leaves(here[0], here[2]) && Math.abs(here[1]) < 4) { this.host.leave(); return }
     this.reelSpeed += ((this.running ? 2.4 : 0) - this.reelSpeed) * ease(dt, 0.7); reels.x = (reels.x + this.reelSpeed * dt) % (Math.PI * 200)
