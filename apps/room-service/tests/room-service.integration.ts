@@ -1108,6 +1108,25 @@ test('effect profiles are kept for each account, with revisions (resonance-world
   } finally { await service.close(); await rm(root, { recursive: true, force: true }) }
 })
 
+test('the music worlds\' speed tests are kept for each account, and nothing else is taken (resonance-worlds t-025)', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'holodeck-world-speed-'))
+  const service = createRoomService({ root, origins: [origin], identity: kindRobotsAdapter('https://kr.example.test', mockFetch) })
+  try {
+    const address = await service.listen(0)
+    assert.ok(address && typeof address === 'object')
+    const post = (actor: number, body: unknown, from = origin) => fetch('http://127.0.0.1:' + address.port + '/account/world-speed-tests', {
+      method: 'POST', headers: { Origin: from, Authorization: 'Bearer ' + identity(actor), 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+    const result = { version: 1, id: '00000000-0000-4000-8000-000000000001', at: '2026-01-01T00:00:00.000Z', build: 'abc1234', device: 'quest3', immersive: true, target: 72, own: 90, pixels: [1000, 1000], song: true, soft: false, reduced: false, corners: true, end: 'interrupted', steps: [] }
+    assert.ok([401, 403].includes((await post(9, { action: 'load' })).status), 'an unknown account')
+    assert.equal((await post(1, { action: 'load' }, 'https://foreign.test')).status, 403)
+    assert.deepEqual(await (await post(1, { action: 'load' })).json(), { results: [] })
+    assert.deepEqual(await (await post(1, { action: 'save', result })).json(), { results: [result] })
+    for (const wrong of [{ action: 'save', result: { ...result, song: 'My own song' } }, { action: 'save', result, actorId: 2 }, { action: 'drop' }]) assert.equal((await post(1, wrong)).status, 400)
+    assert.deepEqual(await (await post(1, { action: 'load' })).json(), { results: [result] })
+    assert.deepEqual(await (await post(2, { action: 'load' })).json(), { results: [] }, 'another account sees none')
+  } finally { await service.close(); await rm(root, { recursive: true, force: true }) }
+})
+
 test('band songs route keeps each account\'s songs apart with revisions (t-111)', async () => {
   const root = await mkdtemp(join(tmpdir(), 'holodeck-band-songs-'))
   const service = createRoomService({ root, origins: [origin], identity: kindRobotsAdapter('https://kr.example.test', mockFetch) })

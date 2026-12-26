@@ -92,4 +92,4 @@ headset of the first generation begins a step down.
 - `apps/client/tests/faerie.mjs`: on the page and in an emulated Quest.
 - Looked at in a software renderer: still, with music, in each event, and with both sisters at the booth.
 
-Not tried: a physical headset. Frame time on a Quest 2 has not been measured, nor has it been heard with commercial recordings.
+Not tried: a physical headset. Frame time on a Quest 2 has not been measured ([the test for it](music-speed-test.md) is there), nor has it been heard with commercial recordings.

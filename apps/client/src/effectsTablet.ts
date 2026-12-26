@@ -46,6 +46,8 @@ export class EffectsTablet {
   hint: () => string = () => ''
   /** Hangs the theatre screen before whoever holds the tablet (t-020). */
   screenHere: () => void = () => {}
+  /** Starts the music worlds' speed test (worldSpeedTest.ts). */
+  speedTest: () => void = () => {}
   #profiles: EffectProfiles
   #listening: ListeningControls
   #now: () => number
@@ -138,13 +140,14 @@ export class EffectsTablet {
       : state === 'unavailable' ? 'Your profiles did not load' : opened ? opened.name + (opened.changed ? ' · changed' : ' · open') : saved.length ? 'One press opens it' : 'Nothing saved yet')
     text(words, 284, 180, 452, 21, { tone: notice ? 'notice' : 'quiet' })
     // What is left of the controls and what is listened to stand at the foot, the saved profiles fill the rest.
-    const tiles = controls.length + 2, top = FOOT - 8 - Math.ceil(tiles / 2) * WAY
+    const above = Math.ceil(controls.length / 2), top = FOOT - 8 - (above + 1) * WAY, foot = top + above * WAY
     controls.forEach((control, i) => place(control, half(i, top + Math.floor(i / 2) * WAY)))
-    button('follow', 'Listens to: ' + FOLLOW_LABELS[followed(heard)] + ' ▸', half(controls.length, top + Math.floor(controls.length / 2) * WAY), { size: 19, disabled: !heard.enabled })
-    const late = half(controls.length + 1, top + Math.floor((controls.length + 1) / 2) * WAY)
+    button('follow', 'Listens to: ' + FOLLOW_LABELS[followed(heard)] + ' ▸', third(0, foot), { size: 17, disabled: !heard.enabled })
+    const late = third(1, foot)
     button('early', '−', { ...late, width: 48 }, { size: 28, disabled: !heard.enabled })
-    text('Beat ' + (heard.offsetMs > 0 ? '+' : '') + heard.offsetMs + ' ms', late.x + 62, late.y + 28, late.width - 124, 19, { bold: true })
+    text('Beat ' + (heard.offsetMs > 0 ? '+' : '') + heard.offsetMs + ' ms', late.x + 54, late.y + 28, late.width - 108, 18, { bold: true })
     button('late', '+', { ...late, x: late.x + late.width - 48, width: 48 }, { size: 28, disabled: !heard.enabled })
+    button('speed', 'Speed test ▸', third(2, foot), { size: 19 })
     const rows = Math.max(1, Math.floor((top - 192) / WAY)), fit = rows * 2, pages = Math.max(1, Math.ceil(saved.length / fit))
     this.#pages = pages; this.#list = Math.min(this.#list, pages - 1)
     const off = state !== 'ready' || this.#busy
@@ -192,6 +195,7 @@ export class EffectsTablet {
       case 'follow': this.#follow(); break
       case 'early': this.#listening.activate('sky-offset-down'); break
       case 'late': this.#listening.activate('sky-offset-up'); break
+      case 'speed': this.speedTest(); break
       case 'page': this.#list = (this.#list + 1) % this.#pages; break
       case 'reload': void p.refresh().then(() => this.onChange()); break
       case 'open': p.open(arg); break

@@ -28,6 +28,8 @@ export function songKey(piece: string | null | undefined): string | null {
 export class RareCalendar {
   /** Seconds, going on while somebody is away. */
   clock = 0
+  /** What comes now is only a test of the place, and is not remembered. */
+  testing = false
   private last = -Infinity
   private readonly ended = new Map<string, number>()
   private readonly songs = new Map<string, Place[]>()
@@ -71,6 +73,7 @@ export class RareCalendar {
   get sinceAny() { return this.clock - this.last }
   /** One begins, and is as good as over when it will be: whoever closes the page in the middle of it has seen it. */
   begins(id: string, lasts: number) {
+    if (this.testing) return
     this.ended.set(id, this.last = this.clock + lasts)
     const { here, songs } = this
     if (here) {
@@ -81,7 +84,7 @@ export class RareCalendar {
     this.save()
   }
   /** It is over, perhaps sooner. */
-  ends(id: string) { this.ended.set(id, this.last = this.clock); this.save() }
+  ends(id: string) { if (this.testing) return; this.ended.set(id, this.last = this.clock); this.save() }
 
   private save() {
     const tenth = (n: number) => Math.round(n * 10) / 10

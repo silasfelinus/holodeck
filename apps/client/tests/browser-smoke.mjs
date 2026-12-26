@@ -17,6 +17,7 @@ import { huntTogether } from './finders-keepers.mjs'
 import { askAFriendOver, bringFriend, friendsInXR } from './friends.mjs'
 import { crossTheTearInXR, walkTheWasteland } from './wasteland.mjs'
 import { swimInXR, swimTheSanctuary } from './abyssal.mjs'
+import { speedInXR, speedOnThePage } from './world-speed.mjs'
 import { anEveningAtTheTheatre, theTheatreInXR } from './dream-theatre.mjs'
 import { clubInXR, nightAtTheClub } from './neon.mjs'
 import { gatherInXR, walkTheGlen } from './faerie.mjs'
@@ -611,7 +612,7 @@ try {
   const canvas = page.locator('#world')
   const shots = process.env.HOLODECK_SCREENSHOT_DIR
   await layoutOfThePage(page, shots)
-  await tablet(page, true); await musicEffects(page); await tablet(page, false); await motionLight(page)
+  await tablet(page, true); await musicEffects(page, button => speedOnThePage(page, button)); await tablet(page, false); await motionLight(page)
   await playWithToys(page)
   // Stowing the tablet changes the CSS viewport without a window resize.
   // Picking must use a render buffer with the same aspect as the canvas.
@@ -2896,6 +2897,8 @@ try {
   console.log('PASS the gallery speed test runs in the headset from one press, stops with one, restores the visitor\'s wall and keeps its result')
   await quest3Click('#go-back')
   await quest3Page.waitForFunction(() => document.querySelector('#world')?.dataset.zone === 'hub', undefined, { timeout: 10000 })
+  await quest3Height(eyes)
+  await speedInXR(quest3Page, quest3Click, roomOrigin, 'mock.jwt.viewer')
   await quest3Height(eyes)
   // The ward is left by its gate, turned to the core. The list of places turns them back to the front of the hall, which is how the walking starts.
   await wearTheGloves(quest3Page, quest3Click)
