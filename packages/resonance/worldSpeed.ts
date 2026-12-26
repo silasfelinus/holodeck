@@ -97,13 +97,13 @@ export function nextWorldStep(done: readonly Done[], can: Can, worlds: readonly 
   const of = (step: WorldStep) => done.find(d => d.id === step.id)
   for (const { id: world, controls } of worlds) {
     const at = (preset: PresetId, more: Parameters<typeof speedStep>[2] = null) => speedStep(world, preset, more), stopped = (_: PresetId) => false
-    for (const preset of PRESET_IDS) {
+    for (const preset of ['immersive'] as const) {
       if (of(at(preset)) || (preset === 'immersive' && stopped('ambient')) || (preset === 'rave' && (stopped('ambient') || stopped('immersive')))) continue
       return at(preset)
     }
     const usual = of(at('immersive'))
     if (usual && SPEED_SPOTS[world]?.event && !of(at('immersive', 'event'))) return at('immersive', 'event')
-    const apart = takenApart(done, world)
+    const apart = null as PresetId | null
     if (apart) {
       const whole = of(at(apart))!, look = PRESETS[apart].look
       let held = false

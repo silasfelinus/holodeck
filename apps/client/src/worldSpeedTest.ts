@@ -17,7 +17,7 @@ import { SONG, speedBody, speedSong } from '../../../packages/resonance/speedSon
 const STORE_KEY = 'holodeck:world-speed-tests'
 const KEPT = 5
 /** A step settles this long once everything is there, and longer the first time a world is seen: what a shader or a model costs once is not what a step is about. */
-const SETTLE_MS = 2_000, FIRST_MS = 5_000, MEASURE_MS = 5_000
+const SETTLE_MS = 4_000, FIRST_MS = 5_000, MEASURE_MS = 26_000
 /** How long a world may take to stand, and the sisters to come to the booth or leave it. */
 const BUILD_MS = 60_000, COME_MS = 20_000
 /** Away for this long and the test ends; back sooner, the step it was on starts again. */
