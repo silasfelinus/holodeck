@@ -1675,6 +1675,16 @@ export async function start(onFirstFrame: () => void) {
   const guestbookTablet = new GuestbookTablet(body => connection.guestbook(body))
   toolkit.connectGuestbook(guestbookTablet, () => zone === 'superfamous')
   let accountState: AccountState = 'out'
+  let savedSignIn = false, retryingRoom = false, signInAttempt = 0
+  const rejoinRoom = element<HTMLButtonElement>('kr-room-rejoin')
+  const canRejoinRoom = () => savedSignIn && !visiting && accountState === 'out' && !retryingRoom
+  const showRoomRetry = () => { rejoinRoom.hidden = !canRejoinRoom() }
+  mediaBrowser.roomNotice = () => savedSignIn && !visiting
+    ? accountState === 'in' ? 'Waiting for your music library' :
+      accountState === 'busy' || retryingRoom ? 'Connecting to your room…' :
+      accountState === 'trouble' ? 'Room access ended. Open Account.' : 'Signed in. Rejoin from Account.'
+    : 'Join a private room to play music'
+  player.roomNotice = mediaBrowser.roomNotice
   const connection = new RoomConnection(renderShared, state => {
     guestbookTablet.setAvailable(state === 'connected' && !visiting)
     toys.joined(state === 'connected' && !visiting ? body => connection.toyScores(body) : null)
@@ -1701,6 +1711,7 @@ export async function start(onFirstFrame: () => void) {
     }
     status.textContent = labels[state]
     accountState = state === 'connected' ? 'in' : state === 'denied' ? 'trouble' : state === 'disconnected' ? 'out' : 'busy'
+    showRoomRetry()
     element('connection').hidden = state === 'connected'
     // In: the tablet is its own again. Turned away: its first screen is signing in, as for anybody who is not.
     if (state === 'connected') { toAsk = false; if (sidePanels.covered === 'account-panel') sidePanels.close() }
@@ -2208,10 +2219,11 @@ export async function start(onFirstFrame: () => void) {
     view: () => ({
       state: accountState === 'out' && !signOut.hidden ? 'busy' : accountState,
       line: (accountState === 'out' && !signOut.hidden ? signInStatus.textContent : status.textContent) ?? '',
-      room: accountState === 'in' ? roomName : '', canLeave: sharedMode, canSignOut: !signOut.hidden,
+      room: accountState === 'in' ? roomName : '', canLeave: sharedMode && !canRejoinRoom(),
+      canSignOut: !signOut.hidden, canRejoin: canRejoinRoom(),
     }),
     sheet: which => sidePanels.toggle(which === 'account' ? 'account-panel' : 'more-panel'),
-    leave: () => leave.click(), signOut: () => signOut.click(),
+    leave: () => leave.click(), rejoin: () => rejoinRoom.click(), signOut: () => signOut.click(),
   })
   function offerRooms(rooms: readonly RoomChoice[]) {
     roomChoice.replaceChildren(new Option('Choose a room', ''), ...rooms.map(r => new Option(r.name + ' · ' + r.role, r.roomId)))
@@ -2235,11 +2247,14 @@ export async function start(onFirstFrame: () => void) {
     username.hidden = password.hidden = loginSubmit.hidden = signedIn
     element<HTMLButtonElement>('kr-google').hidden = signedIn
     signOut.hidden = !signedIn
+    savedSignIn = signedIn
+    showRoomRetry()
   }
   // One path for every way in: list this account's rooms, join the remembered
   // or only one, else offer a choice. A remembered session the room service
   // refuses is forgotten, so the box asks again instead of failing quietly.
   async function enterWith(bearer: string, remembered: boolean) {
+    const attempt = ++signInAttempt
     const service = endpoint.value.trim()
     if (!service) {
       joinOther.open = true
@@ -2249,6 +2264,7 @@ export async function start(onFirstFrame: () => void) {
     }
     try {
       const rooms = await roomsForSignIn(service, bearer)
+      if (attempt !== signInAttempt) return
       rememberSession(storage(), bearer)
       showSignedIn(true)
       const pick = pickRoom(rooms, room.value.trim() || rememberedRoom(storage()))
@@ -2262,6 +2278,7 @@ export async function start(onFirstFrame: () => void) {
         signInStatus.textContent = 'Signed in. Choose a room.'
       } else signInStatus.textContent = 'Signed in, but this account is not a member of any room here. An admin can sign in once to make one.'
     } catch (error) {
+      if (attempt !== signInAttempt) return
       if (sessionRefused(error)) {
         forgetSession(storage())
         showSignedIn(false)
@@ -2288,7 +2305,18 @@ export async function start(onFirstFrame: () => void) {
         : 'Kind Robots could not be reached. Try again in a moment.'
     } finally { loginSubmit.disabled = false }
   })
+  rejoinRoom.addEventListener('click', async () => {
+    if (!canRejoinRoom() || cubeArena.active) return
+    const bearer = rememberedSession(storage())
+    if (!bearer) { showSignedIn(false); askWho(); return }
+    retryingRoom = true
+    showRoomRetry()
+    signInStatus.textContent = 'Rejoining your room…'
+    try { await enterWith(bearer, true) }
+    finally { retryingRoom = false; showRoomRetry() }
+  })
   signOut.addEventListener('click', () => {
+    signInAttempt++
     forgetSession(storage())
     showSignedIn(false)
     if (sharedMode) leave.click()

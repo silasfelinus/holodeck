@@ -36,7 +36,7 @@ export type DeskHost = {
   player: Pick<MusicPlayer, 'view' | 'settings' | 'set' | 'cycleRepeat' | 'toggle' | 'next' | 'previous' | 'stop' | 'seekFraction' | 'message'>
   shelves(own: { show(view: MusicView): void; changed(view?: MusicView): void; say(message: string): void; shuffle(): void; folders(): void }): DeskShelves
   /** Whether somebody is in a room with a library, the music in it, and whether all of it can be shuffled. */
-  now(): { available: boolean; library?: { id: string; label: string }; shuffle: boolean }
+  now(): { available: boolean; library?: { id: string; label: string }; shuffle: boolean; unavailable?: string }
   allows(library: string): boolean
   heart(track: Track): { saved: boolean; busy: boolean; toggle(): void } | undefined
   /** The account keeps favorites. */
@@ -98,8 +98,8 @@ export class MusicDesk {
 
   /** What is on, and what can be done about it. */
   now() {
-    const { player, now, detail } = this.#host, { available, library, shuffle } = now(), view = player.view(), { track } = view, { settings } = player
-    return { available, music: !!library, shuffle, playing: !!track, running: view.running, loading: view.loading, title: track?.title ?? '', detail: track ? detail(track) : '',
+    const { player, now, detail } = this.#host, { available, library, shuffle, unavailable } = now(), view = player.view(), { track } = view, { settings } = player
+    return { available, music: !!library, shuffle, unavailable, playing: !!track, running: view.running, loading: view.loading, title: track?.title ?? '', detail: track ? detail(track) : '',
       position: view.position, duration: view.duration, next: view.next, count: view.count,
       volume: settings.muted ? 0 : settings.volume, shuffled: settings.shuffle, repeat: settings.repeat, track }
   }

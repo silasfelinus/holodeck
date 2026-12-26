@@ -79,7 +79,7 @@ export function drawDesk(ctx: Ctx, desk: MusicDesk, look: DeskLook, pictures: De
   roundBox(ctx, { x: 3, y: 3, width: width - 6, height: height - 6 }, look.corner); ctx.fillStyle = back; ctx.fill()
   ctx.lineWidth = 6; ctx.strokeStyle = look.rim; ctx.stroke()
   ctx.textBaseline = 'middle'
-  const quiet = !now.available ? 'Join a private room to play music' : !now.music && !now.playing ? 'There is no music library here' : ''
+  const quiet = !now.available ? now.unavailable ?? 'Join a private room to play music' : !now.music && !now.playing ? 'There is no music library here' : ''
   if (desk.view) {
     const source = desk.source()!, empty = desk.empty()
     ctx.textAlign = 'left'; ctx.fillStyle = look.title; ctx.font = '800 42px ' + look.titleFont

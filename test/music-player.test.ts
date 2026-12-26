@@ -276,3 +276,13 @@ test('a rejected headset start requests Play and retries it in the same gesture'
   await resumed
   assert.equal(playing().length, 1)
 })
+
+test('a saved song without a verified room explains the room handoff and opens nothing', async t => {
+  const { player, log } = setup()
+  t.after(() => player.stop())
+  player.roomNotice = () => 'Signed in. Rejoin from Account.'
+  await player.playAll([track(1)])
+  assert.match(player.message, /Rejoin from Account/)
+  assert.equal(player.view().running, false)
+  assert.deepEqual(log.opened, [])
+})

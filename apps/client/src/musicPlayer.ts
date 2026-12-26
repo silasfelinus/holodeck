@@ -113,6 +113,7 @@ export class MusicPlayer {
   readonly settings: MusicPreferences = { ...defaultMusicPreferences }
   /** What to tell the listener, in words. */
   message = ''
+  roomNotice: () => string = () => 'Join a private room to play music'
   #host: PlayerHost
   #decks: [Deck, Deck]
   #on = 0
@@ -410,7 +411,7 @@ export class MusicPlayer {
 
   async #go(index: number, { seconds = 0, cross = 0, back = false }: { seconds?: number; cross?: number; back?: boolean } = {}): Promise<void> {
     const track = back ? this.queue.tracks[this.queue.previous() ?? -1] : this.queue.tracks[index]
-    if (!track || !this.#credentials) { if (track) this.#say('Join a private room to play music'); this.#changed(); return }
+    if (!track || !this.#credentials) { if (track) this.#say(this.roomNotice()); this.#changed(); return }
     if (!this.#host.gate.allows(track.library)) { this.#say('That track is not open to you right now'); this.#changed(); return }
     const turn = ++this.#turn
     this.#report()
