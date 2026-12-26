@@ -232,6 +232,7 @@ export async function start(onFirstFrame: () => void) {
     stencil: true,
   })
   const scene = new Scene(engine)
+  ;(window as any).__scene = scene
   const drawList = new DrawList(scene)
   drawList.attach()
   let build: BuildInfo = { sha: 'unknown', date: '', stale: false, note: 'build unknown' }
