@@ -94,6 +94,13 @@ class Watch {
 }
 type Seat = { spec: RareSpec; watches: Watch[]; /** On the calendar's clock. */ drawn: number; missed: number }
 
+/** A room only sends a cue, its playback time and a sequence; each client renders it locally. */
+export type RareRoom = {
+  author: boolean
+  playing: boolean
+  cue?: { id: string; key: string; age: number; seed: number }
+  send(id: string): boolean
+}
 export class RareDirector {
   /** What is going on, if anything: only ever one at a time. */
   running: Running | null = null
@@ -106,6 +113,21 @@ export class RareDirector {
   /** Seconds of music heard here. */
   private music = 0
   private invited = -Infinity
+  room?: () => RareRoom | null
+  private syncedKey?: string
+  private wasShared = false
+  private sentAt = -Infinity
+  get inSharedRoom() { return this.wasShared }
+  request(id: string): boolean | undefined {
+    const room = this.room?.()
+    return room ? room.author && room.playing && this.sendOnce(room, id) : undefined
+  }
+  private sendOnce(room: RareRoom, id: string) {
+    if (this.calendar.clock - this.sentAt < 2 || !room.send(id)) return false
+    this.sentAt = this.calendar.clock
+    this.invited = -Infinity
+    return true
+  }
   constructor(specs: readonly RareSpec[], random: () => number = Math.random, calendar = new RareCalendar()) { this.seats = specs.map(spec => ({ spec: defineRare(spec), watches: spec.moments.map(m => new Watch(m)), drawn: -Infinity, missed: 0 })); this.random = random; this.calendar = calendar }
 
   /**
@@ -117,11 +139,29 @@ export class RareDirector {
     const dt = Math.max(0, Math.min(0.25, deltaMs / 1000))
     this.wish = wish
     this.calendar.tick(sound, dt); if (sound.active > 0.5) this.music += dt
-    const { running } = this
-    if (running) { running.age += dt; if (running.age >= running.lasts) this.end() }
+    const room = this.room?.() ?? null
+    if (!!room !== this.wasShared) {
+      this.end(); this.syncedKey = undefined; this.sentAt = -Infinity; this.wasShared = !!room
+    }
+    let received: Running | null = null
+    if (room) {
+      const cue = room.cue
+      const spec = cue ? this.seats.find(seat => seat.spec.id === cue.id)?.spec : null
+      if (cue && spec && wish.rarity && wish.rarity !== 'never' && can(cue.id) && cue.age >= 0 && cue.age < spec.lasts) {
+        if (this.syncedKey !== cue.key || !this.running || (wish.gentle && !this.running.gentle)) {
+          this.syncedKey = cue.key
+          received = this.begin(cue.id, cue.seed, cue.age, false, wish.gentle)
+        } else this.running.age = cue.age
+      } else if (this.running) this.end()
+      if (!room.author || !room.playing) return received
+    } else if (this.running) { this.running.age += dt; if (this.running.age >= this.running.lasts) this.end() }
     let begins: Seat | null = null
     // Everything goes on listening, whatever is going on, or what went before a moment would be missed.
     for (const seat of this.seats) { let now = false; for (const watch of seat.watches) if (watch.hear(sound, dt)) now = true; if (now && !begins && this.draws(seat, can)) begins = seat }
+    if (room) {
+      if (begins) this.sendOnce(room, begins.spec.id)
+      return received
+    }
     return begins ? this.begin(begins.spec.id, this.random(), 0, this.asked) : null
   }
   private get asked() { return this.calendar.clock - this.invited < INVITED }

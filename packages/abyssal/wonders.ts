@@ -106,7 +106,7 @@ export class SeaWonders {
   invite() { this.director.invite() }
   /** Begins one whatever plays: for the tests, and later for a visit that comes into the middle of one. */
   show(id: WonderId, eyes: Vec3, seed?: number) { this.director.begin(id, seed); this.begins(eyes) }
-  private begins(eyes: Vec3) { this.course = (this.director.gentle ? besideTo : courseTo)(eyes, this.director.running!.seed); this.voices = 0 }
+  private begins(eyes: Vec3) { this.course = (this.director.gentle ? besideTo : courseTo)(this.director.inSharedRoom ? [0, 1.65, 0] : eyes, this.director.running!.seed); this.voices = 0 }
 
   private tell(eyes: Vec3, dt: number, note: number | null) {
     const { now, director: { running } } = this, age = running?.age ?? 0, want = this.wanted, { gentle } = this.director, is = (id: WonderId) => running?.id === id
@@ -121,7 +121,7 @@ export class SeaWonders {
     if (age > CROSSING) { this.back = []; now.whale = 0 }
     else {
       // It follows whoever it came to until it is nearly over them.
-      if (age < 15 && !gentle) { const to = courseTo(eyes, running!.seed).to, k = 1 - Math.exp(-dt / 2.5); for (let i = 0; i < 3; i++) this.course.to[i]! += (to[i]! - this.course.to[i]!) * k }
+      if (age < 15 && !gentle && !this.director.inSharedRoom) { const to = courseTo(eyes, running!.seed).to, k = 1 - Math.exp(-dt / 2.5); for (let i = 0; i < 3; i++) this.course.to[i]! += (to[i]! - this.course.to[i]!) * k }
       this.back = backAt(this.course, age, this.stroke)
       for (const [i, at] of [3.5, 31].entries()) if (this.voices === i && age > at) { this.voices++; this.onVoice(this.back[1]!.at, i > 0, note) }
     }

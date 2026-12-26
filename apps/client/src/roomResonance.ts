@@ -68,6 +68,8 @@ class FloorRipples {
   dispose() { for (const ring of this.rings) { ring.material.dispose(); ring.mesh.dispose() } }
 }
 
+const belongsToMusicWorld = (id: string) => id === 'abyssal' || id === 'faerie' || id === 'neon' || id === 'theatre'
+
 /** Something whose glowing trim pulses: the launch hub and the media station. */
 export type PulseTrim = { setPulse(level: number): void }
 
@@ -78,6 +80,8 @@ export function createRoomResonance(options: Parameters<typeof createRoomEars>[0
   haptic?: (side: 'left' | 'right', strength: number) => void
   /** How much of everything shows while a film has the attention, 0 to 1 (theatre.ts). */
   hush?: () => number
+  sharedSoundscape?: import('./sharedMediaPanel').SharedMediaPanel
+
 }) {
   const { scene, canvas, sky, ambient, trims, profiles } = options
   const engine = new ResonanceEngine()
@@ -98,6 +102,10 @@ export function createRoomResonance(options: Parameters<typeof createRoomEars>[0
   /** Something followed is playing, but this browser gives no way to listen to it. */
   let deaf = false
   let shared = false
+  let sharedSection: { index: number; age: number } | undefined
+  let sharedPosition: number | undefined
+  let pendingSection = false
+  let sentSectionAt = -Infinity
   /** Whether anything heard would move something. */
   let following = false
   let words = ''
@@ -108,11 +116,11 @@ export function createRoomResonance(options: Parameters<typeof createRoomEars>[0
     tone.update(colors.amount > 0.05 ? hueOf(colors.mix) : null, sound.noteSure, profile.reacting ? deltaMs : 0)
     if (!profile.reacting) { sky.setDrive({ ...SILENT_DRIVE, position: sound.position }, 1); return }
     sky.setDrive({
-      bass: sound.low, mid: sound.mid, treble: sound.treble, beat: sound.beat, energy: sound.energy, position: sound.position, active: sound.active, surge: sound.surge,
-      hue: tone.hue / 360, tone: tone.amount,
-      song: { colors: colors.look.colors, voices: colors.voices.map(voice => voice.color), sure: colors.look.sure },
+      bass: sound.low, mid: sound.mid, treble: sound.treble, beat: sound.beat, energy: sound.energy, position: sharedPosition ?? sound.position, active: sound.active, surge: sound.surge,
+      hue: tone.hue / 360, tone: shared ? 0 : tone.amount,
+      song: shared ? undefined : { colors: colors.look.colors, voices: colors.voices.map(voice => voice.color), sure: colors.look.sure },
       // Shared playback keeps to the shared clock, so everyone sees the same sky; your own music changes it where the music changes.
-      section: shared ? undefined : { index: sound.section, age: sound.sectionAge },
+      section: shared ? sharedSection : { index: sound.section, age: sound.sectionAge },
     }, 1 + values.brightness)
   })
   let ambientBase = ambient.intensity
@@ -151,6 +159,9 @@ export function createRoomResonance(options: Parameters<typeof createRoomEars>[0
       if (resolved.reduced) return following ? 'Reduced effects: only rare events follow the music, in a calmer version' : 'Not reacting to sound: reduced effects'
       if (!following) return 'Not reacting to sound'
       if (deaf) return 'This browser cannot listen to what is playing, so the sky moves by itself'
+      if (!listening && belongsToMusicWorld(profiles.world.id))
+        return 'Ambient only. Play your own music or join shared media you can open.'
+
       return listening ? words : 'Reacting to sound when something plays'
     },
     /** Effects standing now; a world mounts its own on it. */
@@ -169,9 +180,23 @@ export function createRoomResonance(options: Parameters<typeof createRoomEars>[0
       const gently = resolved.visible && resolved.reduced && settings.intensity > 0 && settings.rare !== 'never' && profiles.world.controls.includes('rare')
       following = (profile.reacting || gently) && settings.music
       const heard = following ? ears.hear(resolved.follow, now) : null
-      if (heard) shared = heard.shared
+      const session = options.sharedSoundscape?.soundscape()
+      const followsSession = session?.kind === 'audio' ? resolved.follow.music
+        : resolved.follow.video || (resolved.follow.music && options.onStage?.())
+      shared = !!session && !!followsSession && (!heard || heard.shared)
+      sharedPosition = shared ? session?.position : undefined
+      const section = shared ? session?.cue('section') : undefined
+      sharedSection = section && session ? { index: section.serial, age: Math.max(0, session.position - section.position) } : undefined
+      if (!shared) pendingSection = false
       hearing = engine.update({ quick: heard?.quick ?? null, careful: heard?.careful ?? null, sampleRate: heard?.sampleRate ?? 48000, nowMs: now,
         position: heard?.position ?? 0, offsetMs: sky.settings().beatOffsetMs, piece: heard?.piece })
+      if (shared && session?.author && session.playing && heard?.shared) {
+        if (hearing.events.includes('section')) pendingSection = true
+        if (pendingSection && now - sentSectionAt > 1200 && (!section || session.position - section.position >= 3)) {
+          sentSectionAt = now
+          if (options.sharedSoundscape?.soundscapeCue('section')) pendingSection = false
+        }
+      }
       sound = resolved.reduced ? SILENCE : hearing
       const next = heard?.quick && !resolved.reduced ? heard.kind : null
       deaf = !!heard && !heard.quick

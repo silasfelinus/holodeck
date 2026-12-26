@@ -1,9 +1,9 @@
 import { randomBytes } from 'node:crypto'
 import { SceneError } from '../../packages/scene-protocol/index.ts'
-import { mediaPosition } from '../../packages/scene-protocol/media.ts'
-import type { MediaCommand, MediaSelection, SharedMediaState } from '../../packages/scene-protocol/media.ts'
+import { MEDIA_CUE_LANES, mediaPosition } from '../../packages/scene-protocol/media.ts'
+import type { MediaCommand, MediaSelection, SharedMediaState, MediaCue, MediaCueLane, MediaCues } from '../../packages/scene-protocol/media.ts'
 type Version = { version: string; mime: string; size: number }
-type Session = { state: SharedMediaState; version: Version; members: Set<string>; invited: Set<string>; membership: Map<string, object> }
+type Session = { state: SharedMediaState; version: Version; members: Set<string>; invited: Set<string>; membership: Map<string, object>; cues: Map<MediaCueLane, MediaCue>; cueSerial: number }
 const fail = (code: SceneError['code'], text: string): never => { throw new SceneError(code, text) }
 
 export class SharedMediaRooms {
@@ -17,7 +17,7 @@ export class SharedMediaRooms {
     const session: Session = {
       state: { type: 'media-state', roomId, sessionId: randomBytes(16).toString('hex'), revision: 1,
         hostPeerId: host, item, kind, playing: false, position: 0, at: now },
-      version, members: new Set([host]), invited: new Set(), membership: new Map([[host, {}]]),
+      version, members: new Set([host]), invited: new Set(), membership: new Map([[host, {}]]), cues: new Map(), cueSerial: 0,
     }
     this.#rooms.set(roomId, session)
     return session
@@ -58,12 +58,26 @@ export class SharedMediaRooms {
     if (command.revision !== state.revision) fail('conflict', 'Media revision changed')
     if (command.action === 'show') fail('invalid', 'Use show for photo changes')
     if (command.action === 'stop') return false
+    if (command.action === 'seek') session.cues.clear()
     if (command.action === 'transfer' && !session.members.has(command.peerId)) fail('forbidden', 'Target has not joined media')
     session.state = { ...state, revision: state.revision + 1, at: now,
       position: command.action === 'seek' ? command.position : mediaPosition(state, now),
       playing: command.action === 'play' ? true : command.action === 'pause' ? false : state.playing,
       hostPeerId: command.action === 'transfer' ? command.peerId : state.hostPeerId }
     return true
+  }
+  cue(session: Session, peer: string, command: Extract<MediaCommand, { type: 'media-cue' }>, now: number) {
+    const state = session.state
+    if (state.hostPeerId !== peer || !session.members.has(peer)) fail('forbidden', 'Only the media host directs cues')
+    if (command.revision !== state.revision || !state.playing || state.kind === 'image') return false
+    // A section change and a rare event may coincide; bound traffic per lane and per room.
+    const lane = MEDIA_CUE_LANES[command.name], at = mediaPosition(state, now), previous = session.cues.get(lane)
+    if (previous && at - previous.position < (lane === 'section' ? 3 : 8)) return false
+    session.cues.set(lane, { name: command.name, position: at, serial: ++session.cueSerial })
+    return true
+  }
+  cues(session: Session): MediaCues {
+    return { type: 'media-cues', sessionId: session.state.sessionId, revision: session.state.revision, cues: [...session.cues.values()] }
   }
   clear() { this.#rooms.clear() }
 }

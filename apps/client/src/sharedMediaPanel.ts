@@ -9,8 +9,8 @@ import { serviceOrigin } from './roomConnection'
 import type { TransportState } from './mediaTransport'
 import { MediaClock, correction } from './mediaClock'
 import { SubtitleTracks } from './subtitles'
-import { mediaPosition } from '../../../packages/scene-protocol/media'
-import type { MediaCommand, MediaEvent, SharedMediaState } from '../../../packages/scene-protocol/media'
+import { MEDIA_CUE_LANES, mediaPosition } from '../../../packages/scene-protocol/media'
+import type { MediaCommand, MediaCueLane, MediaCueName, MediaCues, MediaEvent, SharedMediaState } from '../../../packages/scene-protocol/media'
 import { FLAT_VIDEO, STEREO_PRESETS, StereoChoices, chooseMode, isImmersive, isFlatVideo, presetLabel, stepPreset } from './stereoVideo'
 import type { StereoMode, StereoSource } from './stereoVideo'
 import { httpRangeReader, probeStereo } from './stereoMetadata'
@@ -30,6 +30,7 @@ export class SharedMediaPanel {
   private canHost = false
   private invitation?: string
   private state?: SharedMediaState
+  private cues?: MediaCues
   private privateKind?: 'image' | 'video'
   private privateLibrary = ''
   private privateItem = ''
@@ -555,6 +556,7 @@ export class SharedMediaPanel {
     this.controls()
   }
   private clearMedia() {
+    this.cues = undefined
     this.photoWarm?.abort(); this.photoWarm = undefined
     this.epoch++
     window.clearTimeout(this.renew)
@@ -635,6 +637,10 @@ export class SharedMediaPanel {
       const options = event.options.filter(option => option.peerId !== this.self)
       this.target.replaceChildren(new Option(options.length ? 'Choose an eligible member' : 'No eligible members', ''),
         ...options.map(option => new Option('Member #' + option.userId + ' · ' + option.peerId.slice(-6), option.peerId)))
+    } else if (event.type === 'media-cues') {
+      if (!this.accepted || this.state?.sessionId !== event.sessionId || this.state.revision !== event.revision) return
+      this.cues = event
+      return
     } else if (event.type === 'media-state') {
       if (!this.accepted || (this.state && this.state.sessionId !== event.sessionId)) return
       if (this.state && event.revision < this.state.revision) return
@@ -645,6 +651,7 @@ export class SharedMediaPanel {
       const previous = this.state
       const first = !previous
       if (first || event.revision !== previous?.revision) this.clearTargets()
+      if (first || event.revision !== previous?.revision) this.cues = undefined
       this.state = event; this.pending = false; this.invitation = undefined
       this.title.textContent = event.kind === 'image' ? 'Shared image' : 'Shared ' + event.kind
       const photoChanged = !!previous && event.kind === 'image' &&
@@ -710,6 +717,21 @@ export class SharedMediaPanel {
   }
   private kindNow() { return this.privateKind ?? this.state?.kind }
   private isHost() { return !!this.state && this.state.hostPeerId === this.self }
+  /** A server-synced timeline belongs only to a locally opened, authorized grant. */
+  soundscape() {
+    const state = this.state, now = this.clock.now(performance.now())
+    if (!this.accepted || !state || !this.playback || this.privateKind || state.kind === 'image' ||
+        !this.maturity.allows(state.item.libraryId) || now === undefined || this.video.readyState < 1) return null
+    const position = Math.min(mediaPosition(state, now), Number.isFinite(this.video.duration) ? this.video.duration : 86400)
+    const cues = this.cues?.sessionId === state.sessionId && this.cues.revision === state.revision ? this.cues.cues : []
+    return { session: state.sessionId, kind: state.kind, position, author: this.isHost(), playing: state.playing,
+      cue: (lane: MediaCueLane) => cues.find(cue => MEDIA_CUE_LANES[cue.name] === lane) }
+  }
+  soundscapeCue(name: MediaCueName): boolean {
+    const state = this.state, scope = this.soundscape()
+    return !!state && !!scope?.author && scope.playing &&
+      this.send({ type: 'media-cue', sessionId: state.sessionId, revision: state.revision, name })
+  }
   private control(action: 'play' | 'pause' | 'seek', position?: number) {
     if (this.privateKind === 'video' && this.playback) {
       if (action !== 'seek') this.askedToPlay = action === 'play'

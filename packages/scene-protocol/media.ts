@@ -12,9 +12,27 @@ export type SharedMediaState = {
   hostPeerId: string; item: MediaSelection; kind: 'audio' | 'video' | 'image'
   playing: boolean; position: number; at: number
 }
+// Only event names and positions are shared. No media URLs, audio, spectra or pitches.
+export const MEDIA_CUE_LANES = {
+  section: 'section',
+  'abyss-leviathan': 'abyssal', 'abyss-great-spiral': 'abyssal', 'abyss-coral-moon': 'abyssal',
+  'faerie-gathering': 'faerie', 'faerie-lantern-migration': 'faerie', 'faerie-grove-wakes': 'faerie',
+  'neon-cat-god': 'neon', 'neon-nine-lives': 'neon', 'neon-city-dreams': 'neon',
+} as const
+export type MediaCueName = keyof typeof MEDIA_CUE_LANES
+export type MediaCueLane = typeof MEDIA_CUE_LANES[MediaCueName]
+export type MediaCue = { name: MediaCueName; position: number; serial: number }
+export type MediaCues = { type: 'media-cues'; sessionId: string; revision: number; cues: MediaCue[] }
+
+function cueName(value: unknown): MediaCueName {
+  if (typeof value !== 'string' || !Object.hasOwn(MEDIA_CUE_LANES, value)) return fail('invalid', 'Invalid media cue')
+  return value as MediaCueName
+}
+
 export type MediaCommand =
   | { type: 'media-clock'; nonce: string }
   | { type: 'media-create'; item: MediaSelection }
+  | { type: 'media-cue'; sessionId: string; revision: number; name: MediaCueName }
   | { type: 'media-join' | 'media-leave' | 'media-sync'; sessionId: string }
   | { type: 'media-control'; sessionId: string; revision: number; action: 'play' | 'pause' | 'stop' }
   | { type: 'media-control'; sessionId: string; revision: number; action: 'seek'; position: number }
@@ -60,6 +78,10 @@ export function parseMediaCommand(value: unknown): MediaCommand {
     const row = exact(value, ['type', 'sessionId'])
     return { type, sessionId: match(row.sessionId, identifier) }
   }
+  if (type === 'media-cue') {
+    const row = exact(value, ['type', 'sessionId', 'revision', 'name'])
+    return { type, sessionId: match(row.sessionId, identifier), revision: integer(row.revision), name: cueName(row.name) }
+  }
   if (type === 'media-control') {
     const action = (value as { action?: unknown }).action
     const fields = ['type', 'sessionId', 'revision', 'action']
@@ -91,7 +113,7 @@ export function mediaPosition(state: Pick<SharedMediaState, 'position' | 'playin
 }
 
 export type TransferOption = { peerId: string; userId: number }
-export type MediaEvent = SharedMediaState |
+export type MediaEvent = SharedMediaState | MediaCues |
   { type: 'media-transfer-options'; roomId: string; sessionId: string; revision: number; options: TransferOption[] } |
   { type: 'media-self'; roomId: string; peerId: string; canHost: boolean } |
   { type: 'media-invite' | 'media-ended'; sessionId: string } |
@@ -100,6 +122,16 @@ export type MediaEvent = SharedMediaState |
 export function parseMediaEvent(value: unknown): MediaEvent {
   const type = (value as { type?: unknown } | null)?.type
   if (type === 'media-state') return parseSharedMediaState(value)
+  if (type === 'media-cues') {
+    const row = exact(value, ['type', 'sessionId', 'revision', 'cues'])
+    if (!Array.isArray(row.cues) || row.cues.length > 4) return fail('invalid', 'Invalid media cues')
+    const cues = row.cues.map(value => {
+      const cue = exact(value, ['name', 'position', 'serial'])
+      return { name: cueName(cue.name), position: position(cue.position), serial: integer(cue.serial) }
+    })
+    if (new Set(cues.map(cue => MEDIA_CUE_LANES[cue.name])).size !== cues.length) return fail('invalid', 'Duplicate media cue lane')
+    return { type, sessionId: match(row.sessionId, identifier), revision: integer(row.revision), cues }
+  }
   if (type === 'media-transfer-options') {
     const row = exact(value, ['type', 'roomId', 'sessionId', 'revision', 'options'])
     if (!Array.isArray(row.options) || row.options.length > 127) return fail('invalid', 'Invalid transfer options')

@@ -82,7 +82,7 @@ export class GlenWonders {
   }
   leave() { if (!this.off) return; this.off(); this.off = null; this.director.end(); Object.assign(this.now, calm()); this.wanted = 0; this.called = false }
   /** Somebody asked at the altar. Once a visit, and never over another. */
-  call(): boolean { if (!this.off || !this.canCall) return false; this.called = true; this.show(FAIRY_GATHERING.id); return true }
+  call(): boolean { if (!this.off || !this.canCall) return false; const shared = this.director.request(FAIRY_GATHERING.id); if (shared === false) return false; this.called = true; if (shared === undefined) this.show(FAIRY_GATHERING.id); return true }
   /** Begins one whatever plays: for the altar and the tests, and later for a visit that comes into the middle of one. */
   show(id: GlenWonderId, seed?: number) { this.director.begin(id, seed); this.parts = 0; this.wanted = Math.max(this.wanted, 0.01) }
 

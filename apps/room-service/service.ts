@@ -8,7 +8,7 @@ import { readFile } from 'node:fs/promises'
 import { createServer as httpServer } from 'node:http'
 import { createServer as httpsServer } from 'node:https'
 import type { IncomingMessage, ServerResponse } from 'node:http'
-import { WebSocketServer, WebSocket } from 'ws'
+import { WebSocketServer, WebSocket, type RawData } from 'ws'
 import { SceneStore } from '../../packages/scene-protocol/store.ts'
 import { roomIdentifier, SceneError, parseRevision } from '../../packages/scene-protocol/index.ts'
 import { parseChatSend } from '../../packages/scene-protocol/chat.ts'
@@ -61,7 +61,7 @@ import type { SharedPlaybackScope } from './playback.ts'
 import type { AudioConverter } from './audio-fallback.ts'
 import type { StreamConverter } from './video-stream.ts'
 import { SharedMediaRooms } from './shared-media.ts'
-import { parseMediaCommand } from '../../packages/scene-protocol/media.ts'
+import { MEDIA_CUE_LANES, parseMediaCommand } from '../../packages/scene-protocol/media.ts'
 import type { MediaCommand } from '../../packages/scene-protocol/media.ts'
 import { SprintRuns } from './sprint-runs.ts'
 import { SprintBests } from './sprint-bests.ts'
@@ -689,8 +689,10 @@ export function createRoomService(options: Options) {
       const allowed = await mediaAuthorized(peer, media).catch(unanswered)
       // Not sent without an answer; the next heartbeat that passes catches up.
       peer.mediaBehind = allowed === undefined
-      if (allowed) send(peer, media.state)
-      else if (allowed === false) {
+      if (allowed) {
+        send(peer, media.state)
+        if (media.cues.size) send(peer, sharedMedia.cues(media))
+      } else if (allowed === false) {
         sharedMedia.leave(media, peer.id)
         send(peer, { type: 'media-ended', sessionId: media.state.sessionId })
         if (peer.id === media.state.hostPeerId) { mediaEnd(roomId, media); return }
@@ -739,11 +741,13 @@ export function createRoomService(options: Options) {
     if (cmd.type === 'media-join') {
       sharedMedia.join(media, peer.id)
       send(peer, media.state)
+      if (media.cues.size) send(peer, sharedMedia.cues(media))
       return
     }
     if (!media.members.has(peer.id)) return fail('forbidden', 'Opt in to room media first')
     if (cmd.type === 'media-sync') {
       send(peer, media.state)
+      if (media.cues.size) send(peer, sharedMedia.cues(media))
       // Only the current host gets a bounded, freshly authorized transfer
       // roster, and only on explicit sync. No directory/path/credential data.
       if (media.state.hostPeerId === peer.id) {
@@ -761,6 +765,21 @@ export function createRoomService(options: Options) {
             revision: media.state.revision, options: candidates.filter(candidate =>
               media.members.has(candidate.peerId)).slice(0, 127) })
         }
+      }
+      return
+    }
+    if (cmd.type === 'media-cue') {
+      if (!sharedMedia.cue(media, peer.id, cmd, Date.now())) return
+      const state = sharedMedia.cues(media)
+      for (const recipient of roomPeers(roomId)) {
+        if (!media.members.has(recipient.id)) continue
+        const allowed = await mediaAuthorized(recipient, media).catch(unanswered)
+        if (allowed && media.members.has(recipient.id) && media.state.revision === state.revision) send(recipient, state)
+        else if (allowed === false) {
+          if (recipient.id === media.state.hostPeerId) { mediaEnd(roomId, media); return }
+          sharedMedia.leave(media, recipient.id)
+          send(recipient, { type: 'media-ended', sessionId: state.sessionId })
+        } else if (allowed === undefined) recipient.mediaBehind = true
       }
       return
     }
@@ -2061,8 +2080,9 @@ export function createRoomService(options: Options) {
     socket.on('pong', () => { peer.alive = true })
     socket.on('error', () => drop(peer))
     socket.on('close', () => { parting(peer); voiceLeave(peer); voiceRates.delete(peer); mediaDisconnect(peer); leases.removeHolder(peer.id); clearTimeout(joinTimeout); peer.closed = true; peer.session = undefined; peers.delete(peer) })
-    socket.on('message', async (raw, binary) => {
-      // One outstanding command per socket prevents unbounded queues.
+    const pendingCues = new Map<string, RawData>()
+    async function onMessage(raw: RawData, binary: boolean) {
+      // Only the newest cosmetic cue per lane may wait behind a command.
       if (peer.closed || binary) { drop(peer); return }
       // Tracking is latest-value traffic, not a durable room command. It may
       // be dropped while auth or a revision update is in flight.
@@ -2082,6 +2102,17 @@ export function createRoomService(options: Options) {
           return
         }
         const watch = tracking && typeof tracking === 'object' ? (tracking as { type?: string }).type : undefined
+        if (watch === 'media-cue' && peer.busy && !peer.session.preview && !peer.session.guest) {
+          try {
+            const cue = parseMediaCommand(tracking)
+            const state = sharedMedia.get(peer.session.roomId)?.state
+            if (cue.type === 'media-cue' && state?.hostPeerId === peer.id &&
+                state.sessionId === cue.sessionId && state.revision === cue.revision && state.playing) {
+              pendingCues.set(MEDIA_CUE_LANES[cue.name], raw)
+              return
+            }
+          } catch { /* malformed cues are not queued */ }
+        }
         // Opt in to word of who is here.
         if (watch === 'company-watch' && !peer.session.preview) {
           if (peer.company === undefined) { peer.company = ''; tellCompany(peer.session.roomId) }
@@ -2261,8 +2292,16 @@ export function createRoomService(options: Options) {
         if (!peer.session) drop(peer)
         else send(peer, { type: 'error', code: error instanceof SyntaxError ? 'invalid' : publicCode(error),
           ...(interactionCommand ? { scope: 'interaction' } : chatCommand ? { scope: 'chat' } : sharedMediaCommand ? { scope: 'media' } : privateVoiceCommand ? { scope: 'voice' } : skyCommand ? { scope: 'sky' } : companyAsk ? { scope: 'company' } : {}) })
-      } finally { peer.busy = false }
-    })
+      } finally {
+        peer.busy = false
+        const next = pendingCues.entries().next().value
+        if (!peer.closed && next) {
+          pendingCues.delete(next[0])
+          void onMessage(next[1], false)
+        }
+      }
+    }
+    socket.on('message', onMessage)
   })
   // Full, bounded latest-value roster avoids replaying packet backlogs. Only
   // authorized sockets that opted into pose sharing receive ephemeral data.
@@ -2324,7 +2363,7 @@ export function createRoomService(options: Options) {
           const media = sharedMedia.get(session.roomId)
           if (media && media.members.has(peer.id)) {
             if (await mediaAuthorized(peer, media, media.state.hostPeerId === peer.id)) {
-              if (peer.mediaBehind) { peer.mediaBehind = false; send(peer, media.state) }
+              if (peer.mediaBehind) { peer.mediaBehind = false; send(peer, media.state); if (media.cues.size) send(peer, sharedMedia.cues(media)) }
             } else if (media.state.hostPeerId === peer.id) mediaEnd(session.roomId, media)
             else { sharedMedia.leave(media, peer.id); send(peer, { type: 'media-ended', sessionId: media.state.sessionId }) }
           }

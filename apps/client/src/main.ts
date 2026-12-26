@@ -71,6 +71,7 @@ import { MusicPlayer } from './musicPlayer'
 import { MediaPlayback } from './mediaPlayback'
 import { ownMusic } from './ownMusic'
 import { ART_SORTER_DESTINATION, authorizeSorterLaunch } from './artSorterLaunch'
+import { connectSharedWonders } from './sharedSoundscape'
 import { SharedMediaPanel } from './sharedMediaPanel'
 import { TheatrePictures } from './theatrePictures.ts'
 import { GuestMedia } from './guestMedia'
@@ -1501,8 +1502,14 @@ export async function start(onFirstFrame: () => void) {
   const resonance = createRoomResonance({ scene, canvas, sky: roomSky, ambient, profiles: effects,
     music: () => player.heard(),
     video: document.querySelector<HTMLVideoElement>('#shared-media-video'),
-    roomAnalyser: () => sharedMedia.roomAnalyser(), videoPiece: () => sharedMedia.piece, trims: [hub, cinema.station],
+    roomAnalyser: () => sharedMedia.roomAnalyser(), videoShared: () => !!sharedMedia.soundscape(), sharedSoundscape: sharedMedia, videoPiece: () => sharedMedia.piece, trims: [hub, cinema.station],
     band: () => bandRoom.isPlaying ? bandRoom.pulseSource() : null, motion: bodySamples, haptic: (side, strength) => cityHaptic(side, strength), onStage: () => theatre.playsFilm, hush: () => theatre.hush })
+  const followsSharedMusic = (kind: 'audio' | 'video') => {
+    const follow = roomSky.resolved().follow
+    return kind === 'audio' ? follow.music : follow.video || (follow.music && theatre.playsFilm)
+  }
+  connectSharedWonders(faerie.wonders.director, sharedMedia, 'faerie', followsSharedMusic)
+  connectSharedWonders(neon.wonders.director, sharedMedia, 'neon', followsSharedMusic)
   const skyPanel = createSkyPanel(roomSky, spec => connection.requestSky(spec), () => resonance.status(), () => effects.followRoom())
   toolkit.connectSky(skyPanel)
   const motionHint = () => handsTaken() ? MOTION_HINTS.away : immersive ? MOTION_HINTS.headset : bindings.words(stands(), MOTION_HINTS.desk)
@@ -2487,6 +2494,7 @@ export async function start(onFirstFrame: () => void) {
       if (!immersive) dream.aim(fingers.matches ? null : scene.createPickingRay(scene.pointerX, scene.pointerY, null, scene.activeCamera))
     }
     dream.update(zone === 'dream-theatre', resonance.rack, here, engine.getDeltaTime(), 1000 / (immersive ? headset?.currentFrameRate ?? 72 : 60))
+    if (abyss.wonders) connectSharedWonders(abyss.wonders.sea.director, sharedMedia, 'abyssal', followsSharedMusic)
     abyss.listen(resonance.rack, zone === 'abyssal'); faerie.listen(resonance.rack, zone === 'faerie')
     // Whoever leaves a booth changes first: there is one of each of them.
     for (const on of [false, true]) for (const at of residents) if ((at.zone === zone) === on) at.djs.listen(resonance.rack, on, mature)
