@@ -124,7 +124,8 @@ the function that takes the effect away.
 
 The [music player](music-player.md), film and shared video sound, and the Band Stage. Each keeps its
 one route to the speakers. A browser without `captureStream()` shows the calm world, and the Sky
-and music page says why. Nothing heard is sent or kept.
+and music page says why. Nothing heard is sent or kept. When people [listen together](visiting-together.md), the time at which a part of the song
+begins is sent, and nothing else that was heard.
 
 Movement is no sound: [hands and bodies](motion-magic.md) come to the same effects beside it, as `frame.motion`.
 

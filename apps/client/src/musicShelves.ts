@@ -6,6 +6,7 @@ import { trackArt } from './libraryArt'
 import type { ArtRef } from './libraryArt'
 import { posterHue, trackOf } from './mediaLibrary'
 import { MAX_QUEUE, trackDetail, trackKey } from './musicQueue'
+import type { Together } from './together.ts'
 import type { Track } from './musicQueue'
 import type { MusicPlayer } from './musicPlayer'
 import type { SurfaceRow, TileSource } from './mediaBrowser'
@@ -48,6 +49,8 @@ export function readTrack(library: string, row: any): Track | undefined {
 export class MusicShelves {
   #playlists: { id: string; name: string; tracks: Track[] }[] = []
   readonly #host: MusicHost
+  /** What plays for the whole room (together.ts). */
+  together?: Pick<Together, 'view' | 'press'>
   constructor(host: MusicHost) { this.#host = host }
 
   open(library: string, label: string, shelf: MusicShelf = 'home', open?: MusicView['open']) {
@@ -177,6 +180,8 @@ export class MusicShelves {
     const { player, favorites, folders, shuffle } = this.#host, { library, label } = view
     const now = player.view(), rows: SurfaceRow[] = []
     const tile = (key: string, name: string, detail: string, open: () => void, art?: ArtRef) => rows.push({ key: 'music-' + key, label: name, detail, kind: 'folder', hue: posterHue('music ' + key), art, open })
+    const room = this.together?.view()
+    if (room?.action) tile('room', room.label, room.line || 'Whoever is in the room can listen along, each with their own copy', () => { this.together!.press() })
     if (now.track) tile('now', now.track.title, now.running ? 'Playing now · press to pause' : 'Paused · press to play', () => player.toggle(), trackArt(now.track))
     tile('album', 'Albums', 'Every record, with its cover', () => this.open(library, label, 'album'))
     tile('artist', 'Artists', 'Everything by one name', () => this.open(library, label, 'artist'))
@@ -188,7 +193,7 @@ export class MusicShelves {
     return rows
   }
   /** Goes up when what the front shelf or the queue shows has changed. */
-  drawn() { const { player } = this.#host, now = player.view(); return [now.track && trackKey(now.track), now.running, now.index, now.count, player.queue.tracks.map(track => track.id.slice(0, 8)).join()].join('|') }
+  drawn() { const { player } = this.#host, now = player.view(), room = this.together?.view(); return [room?.label, room?.line, now.track && trackKey(now.track), now.running, now.index, now.count, player.queue.tracks.map(track => track.id.slice(0, 8)).join()].join('|') }
 }
 
 function group(raw: any): Group | undefined {

@@ -11,6 +11,7 @@ import type { MusicPlayer } from './musicPlayer.ts'
 import type { MusicShelf, MusicShelves, MusicView } from './musicShelves.ts'
 import type { SurfaceRow, TileSource } from './mediaBrowser.ts'
 import type { Track } from './musicQueue.ts'
+import type { Together } from './together.ts'
 
 export type Rect = { x: number; y: number; width: number; height: number }
 /** The face, in its own pixels. A body says how wide it stands in the world. */
@@ -25,7 +26,7 @@ const GAP = 12
 
 /** What a body's own knobs can do; the face can do all of it and more. */
 export type DeskKnob = 'previous' | 'toggle' | 'next' | 'stop' | 'shuffle' | 'quieter' | 'louder' | 'album' | 'playlists' | 'queue'
-export type DeskKey = DeskKnob | 'repeat' | 'favorite' | 'volume' | 'seek' | 'artist' | 'favorites' | 'library' | 'shuffle-all'
+export type DeskKey = DeskKnob | 'repeat' | 'favorite' | 'volume' | 'seek' | 'artist' | 'favorites' | 'library' | 'shuffle-all' | 'together'
   | 'back' | 'play-all' | 'page-back' | 'page-on' | 'page-bar' | `tile-${number}`
 export type DeskSpot = Rect & { key: DeskKey; /** It does something now. */ on: boolean; /** It is switched on. */ lit?: boolean; label?: string }
 /** Bars that follow a finger instead of waiting for it to lift. */
@@ -74,8 +75,11 @@ export function lettersOn(source: Pick<TileSource, 'letters' | 'total' | 'layout
 const row = (y: number, height: number, widths: readonly number[], x = 40) => widths.map((width, i): Rect => ({ x: x + widths.slice(0, i).reduce((sum, w) => sum + w + GAP, 0), y, width, height }))
 const [SHUFFLE, PREVIOUS, TOGGLE, NEXT, REPEAT, HEART, STOP] = row(508, 112, [112, 128, 168, 128, 112, 112, 112]) as [Rect, Rect, Rect, Rect, Rect, Rect, Rect]
 const [QUIETER, VOLUME, LOUDER] = row(284, 96, [96, 352, 96], 416) as [Rect, Rect, Rect]
+/** With somebody else in the room there is one more key, and the volume makes room for it. */
+const [SOFTER, LEVEL, STRONGER, TOGETHER] = row(284, 96, [84, 184, 84, 180], 416) as [Rect, Rect, Rect, Rect]
 const FOOT = row(640, 104, Array<number>(6).fill((944 - GAP * 5) / 6))
 const ALL: Rect = { x: 416, y: 284, width: 568, height: 96 }
+const [ALONG, OWN] = row(284, 96, [278, 278], 416) as [Rect, Rect]
 const [BACK, , PLAY_ALL, SMALL_TOGGLE, SMALL_NEXT] = row(16, 84, [132, 444, 132, 94, 94]) as [Rect, Rect, Rect, Rect, Rect]
 export const SHELF_TITLE: Rect = { x: 188, y: 16, width: 440, height: 84 }
 const PAGE_BACK: Rect = { x: 40, y: 672, width: 140, height: 72 }, PAGE_ON: Rect = { x: 844, y: 672, width: 140, height: 72 }
@@ -85,6 +89,8 @@ export class MusicDesk {
   view?: MusicView
   /** A word about the last thing that went wrong. */
   message = ''
+  /** What plays for the whole room (together.ts). */
+  together?: Pick<Together, 'view' | 'press'>
   #version = 0
   #pages = new Map<string, number>()
   #source?: { version: number; view: MusicView; source: TileSource }
@@ -100,7 +106,7 @@ export class MusicDesk {
   now() {
     const { player, now, detail } = this.#host, { available, library, shuffle } = now(), view = player.view(), { track } = view, { settings } = player
     return { available, music: !!library, shuffle, playing: !!track, running: view.running, loading: view.loading, title: track?.title ?? '', detail: track ? detail(track) : '',
-      position: view.position, duration: view.duration, next: view.next, count: view.count,
+      position: view.position, duration: view.duration, next: view.next, count: view.count, /** Whose music it is, when somebody else leads it. */ led: view.with, room: this.together?.view(),
       volume: settings.muted ? 0 : settings.volume, shuffled: settings.shuffle, repeat: settings.repeat, track }
   }
   /** Close what may not be looked at any more: out of the room, or mature media switched off. */
@@ -151,11 +157,11 @@ export class MusicDesk {
     const spot = (key: DeskKey, rect: Rect | undefined, on: boolean, more: Partial<DeskSpot> = {}): DeskSpot => ({ key, ...rect!, on, ...more })
     const { view } = this
     if (!view) {
-      const heart = playing ? this.heart() : undefined
+      const heart = playing ? this.heart() : undefined, { led, room } = now, own = playing && !led, key = room?.action ? { label: room.label, lit: room.on } : null
       return [
-        ...(playing ? [spot('quieter', QUIETER, now.volume > 0), spot('volume', VOLUME, true), spot('louder', LOUDER, now.volume < 1), spot('seek', TIMELINE, now.duration > 0)]
-          : [spot('shuffle-all', ALL, open && now.shuffle, { label: 'Shuffle everything' })]),
-        spot('shuffle', SHUFFLE, open, { lit: now.shuffled }), spot('previous', PREVIOUS, playing), spot('toggle', TOGGLE, playing || open), spot('next', NEXT, playing && now.next),
+        ...(playing ? [spot('quieter', key ? SOFTER : QUIETER, now.volume > 0), spot('volume', key ? LEVEL : VOLUME, true), spot('louder', key ? STRONGER : LOUDER, now.volume < 1), ...(key ? [spot('together', TOGETHER, true, key)] : []), spot('seek', TIMELINE, !led && now.duration > 0)]
+          : [...(key ? [spot('together', ALONG, true, key)] : []), spot('shuffle-all', key ? OWN : ALL, open && now.shuffle, { label: 'Shuffle everything' })]),
+        spot('shuffle', SHUFFLE, open, { lit: now.shuffled }), spot('previous', PREVIOUS, own), spot('toggle', TOGGLE, playing || open), spot('next', NEXT, own && now.next),
         spot('repeat', REPEAT, open, { lit: now.repeat !== 'off' }), spot('favorite', HEART, !!heart && !heart.busy, { lit: heart?.saved }), spot('stop', STOP, playing),
         ...SHELVES.map(([shelf, label], i) => spot(shelf, FOOT[i], shelf === 'queue' ? now.available && now.count > 0 : open && (shelf !== 'favorites' || this.#host.favorites()), { label })),
         spot('library', FOOT[5], open, { label: 'Library' }),
@@ -163,7 +169,7 @@ export class MusicDesk {
     }
     const source = this.source()!, { pages } = pageOf(source.layout, source.total), { page } = this, tiles = this.tiles()
     return [spot('back', BACK, true), ...(view.open && source.layout === 'tracks' ? [spot('play-all', PLAY_ALL, !!tiles.length, { label: 'Play' })] : []),
-      spot('toggle', SMALL_TOGGLE, playing), spot('next', SMALL_NEXT, playing && now.next),
+      spot('toggle', SMALL_TOGGLE, playing), spot('next', SMALL_NEXT, playing && !now.led && now.next),
       ...tiles.map(({ index, rect, row }) => spot(`tile-${index}`, rect, !!row)),
       ...(pages > 1 ? [spot('page-back', PAGE_BACK, page > 0), spot('page-bar', PAGE_BAR, true), spot('page-on', PAGE_ON, page < pages - 1)] : [])]
   }
@@ -182,6 +188,7 @@ export class MusicDesk {
       else return false
     } else if (key === 'shuffle') player.set({ shuffle: !player.settings.shuffle })
     else if (key === 'repeat') player.cycleRepeat()
+    else if (key === 'together') return !!this.together?.press()
     else if (key === 'shuffle-all') { if (!shuffle) return false; shuffleAll() }
     else if (key === 'volume') player.set({ volume: Math.round(at * 20) / 20, muted: false })
     else if (key === 'quieter' || key === 'louder') player.set({ volume: Math.round(Math.max(0, Math.min(1, (muted ? 0 : volume) + (key === 'louder' ? 0.1 : -0.1))) * 20) / 20, muted: false })
@@ -214,5 +221,5 @@ export class MusicDesk {
     return JSON.stringify([now, Math.round(now.duration), this.message || this.#host.player.message, view ? [this.source()!.key, this.page, this.source()!.total, this.empty(), this.tiles().map(({ row }) => row && [row.key, row.label, row.detail, row.favorite?.saved])]
       : [this.#host.favorites(), this.heart()?.saved, this.heart()?.busy, track?.id]])
   }
-  say() { return this.message || this.#host.player.message }
+  say() { return this.message || this.#host.player.message || this.together?.view().line || '' }
 }
