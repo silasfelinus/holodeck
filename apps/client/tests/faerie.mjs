@@ -6,8 +6,9 @@ import assert from 'node:assert/strict'
 import { goTo, settle } from './page-tools.mjs'
 import { aimAt } from '../../../packages/faerie/hands.ts'
 import { capTop } from '../../../packages/faerie/life.ts'
-import { ARCH, CAPS, GLEN, WOOD_GATE } from '../../../packages/faerie/plan.ts'
+import { ARCH, CAPS, GLEN, WOOD_GATE, boothPoint } from '../../../packages/faerie/plan.ts'
 import { click, stepInto, until } from './city-town.mjs'
+import { askSerendipityDown } from './trigger.mjs'
 
 const world = (page, key) => page.evaluate(key => document.querySelector('#world').dataset[key] ?? '', key)
 const isIn = (page, zone) => until(page, 'zone ' + zone, zone => document.querySelector('#world').dataset.zone === zone, zone)
@@ -73,7 +74,9 @@ export async function gatherInXR(page) {
   assert.ok(CAPS.length === 12); await reach(1); await until(page, 'the next cap', n => { const [kind, count] = (document.querySelector('#world').dataset.faerieAnswer ?? '').split(':'); return kind === 'cap' && Number(count) > n }, first)
   await page.evaluate(() => { const [x, y, z] = window.__glenHand; window.__holodeckTestDevice.controllers.right.position.set(x, y, z) })
   assert.equal(await world(page, 'faerieBroken'), '')
-  await move(px - side[0], pz - side[1]); await settle(page, 4)
+  // Before the booth a trigger at Serendipity asks her down to dance; then back to where they came in.
+  const [bx, , bz] = boothPoint([0, 0, 6]); await move(bx - side[0], bz - side[1]); await settle(page, 6); await askSerendipityDown(page, GLEN.origin, boothPoint)
+  await move(px - bx, pz - bz); await settle(page, 4)
   // Whoever comes out is turned to look down the street, to the east. A head that looks east already needs no turn, so the emulator's floor stays square to the world for whatever is tried after this.
   await page.evaluate(() => window.__holodeckTestDevice.quaternion.set(0, -Math.SQRT1_2, 0, Math.SQRT1_2)); await settle(page, 6)
   const [x, , z] = await at(page); await move(-x, ARCH.at[2] - 0.9 - z); await isIn(page, 'superfamous')
@@ -83,5 +86,5 @@ export async function gatherInXR(page) {
   const east = () => page.evaluate(() => Number(document.querySelector('#world').dataset.xrPoseX)), from = await east()
   await move(0.4, 0); await settle(page, 6); const went = await east() - from; await move(-0.4, 0); await settle(page, 4)
   assert.ok(Math.abs(went - 0.4) < 0.05, 'a step east is a step east: ' + went)
-  console.log('PASS emulated Quest walks the Faerie Frequency, plays two mushrooms by hand, and steps out under the arch')
+  console.log('PASS emulated Quest walks the Faerie Frequency, plays two mushrooms by hand, asks Serendipity down by trigger, and steps out under the arch')
 }

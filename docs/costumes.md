@@ -14,6 +14,7 @@ They change while nobody sees it, and are in their own clothes again in the hall
 | A pattern on her suit | `packages/costumes/pattern.ts` |
 | On her bones, drawn and lit | `apps/client/src/sisterCostume.ts` |
 | The Abyssal Symphony's two | `packages/abyssal/costumes.ts` |
+| [Neon Neko's](neon-neko.md) two | `packages/neon/costumes.ts` |
 | The Faerie Frequency's two | `packages/faerie/costumes.ts` |
 
 **The medusa** (Serendipity): the bell of a jellyfish for a skirt, with tentacles and frilled arms; the rainbow bars of a

@@ -7,6 +7,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { SEA_COSTUME } from '../packages/abyssal/costumes.ts'
 import { FAERIE_COSTUME } from '../packages/faerie/costumes.ts'
+import { NEON_COSTUME } from '../packages/neon/costumes.ts'
 import { clothOf } from '../apps/client/src/sisterDye.ts'
 import { DANCE_BONES, DESK, DanceRig, Residency, Troupe, atEase, height } from '../packages/choreography/index.ts'
 import type { Held, Pose, Slug } from '../packages/choreography/index.ts'
@@ -21,7 +22,7 @@ import type { Resonance } from '../packages/resonance/index.ts'
 
 const read = (name: string) => JSON.parse(readFileSync(new URL('./fixtures/' + name, import.meta.url), 'utf8'))
 /** Every world's: a new costume comes here. */
-const COSTUMES = { sea: SEA_COSTUME, glen: FAERIE_COSTUME }
+const COSTUMES = { sea: SEA_COSTUME, glen: FAERIE_COSTUME, club: NEON_COSTUME }
 const BOTH: Slug[] = ['serendipity', 'sabrina'], WORN = Object.entries(COSTUMES).flatMap(([world, costume]) => BOTH.map(slug => ({ world, slug, outfit: costume[slug] }))), RIGS = read('sister-rigs.json') as Record<Slug, RestBone[]>
 type Taken = { at: Record<string, Vec3>; belt: number; boots: number; crown: number; tubes: Record<string, { from: Vec3; to: Vec3; rows: number; sides: number; radii: number[] }> }
 const BODIES = Object.fromEntries(Object.entries(read('sister-bodies.json') as Record<Slug, Taken>).map(([slug, b]) => {

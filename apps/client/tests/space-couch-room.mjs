@@ -125,10 +125,11 @@ export async function rideTheCouchInXR(page) {
   const at = await pose(), door = HUB.apothem - 0.35, s = Math.sin(COUCH_SPACE.yaw), c = Math.cos(COUCH_SPACE.yaw)
   await page.evaluate(({ dx, dz }) => { const d = window.__holodeckTestDevice; d.quaternion.set(0, 0, 0, 1); d.position.x += dx; d.position.z -= dz }, { dx: HUB.center[0] + s * door - at[0], dz: HUB.center[2] + c * door - at[2] })
   await until(page, 'zone', 'space-couch', 20000)
-  // Point the right controller, held at the eyes, `right`, `up` and `ahead` of where the emulated head faces, and pull its trigger.
+  // Point the right controller, held before the eyes, `right`, `up` and `ahead` of where the emulated head faces, and pull its trigger.
   const press = (right, up, ahead) => page.evaluate(async ([right, up, ahead]) => {
     const device = window.__holodeckTestDevice, controller = device.controllers.right, wait = ms => new Promise(resolve => setTimeout(resolve, ms))
     const yaw = -Math.atan2(right, ahead) / 2, pitch = Math.atan2(up, Math.hypot(right, ahead)) / 2
+    // A little way along what it points at: exactly in the eyes it has no place on the picture, and Babylon's own pointer throws.
     const far = Math.hypot(right, up, ahead) / 0.1
     controller.position.set(device.position.x + right / far, device.position.y + up / far, device.position.z - ahead / far)
     controller.quaternion.set(Math.cos(yaw) * Math.sin(pitch), Math.sin(yaw) * Math.cos(pitch), -Math.sin(yaw) * Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch))

@@ -32,7 +32,7 @@ export const AVENUES: Readonly<Record<Avenue, { name: string; line: string; colo
  */
 export type Door =
   | { kind: 'game'; game: string }
-  | { kind: 'room'; room: 'media-room' | 'cube-world' | 'band-stage' | 'infinite-gallery' }
+  | { kind: 'room'; room: 'media-room' | 'cube-world' | 'band-stage' | 'infinite-gallery' | 'dream-theatre' }
   | { kind: 'lift' } | { kind: 'manhole' } | { kind: 'house' } | { kind: 'rift' } | { kind: 'edge' } | { kind: 'sea' }
 export type TownPlace = {
   id: string; name: string; line: string; avenue: Avenue; color: string; door: Door
@@ -69,6 +69,7 @@ export const PLACES: readonly TownPlace[] = [
   { id: 'sliding-tile-gallery', name: 'Sliding Tile Gallery', line: 'Postcards that will not sit still', avenue: 'east', color: '#6fc3ff', door: { kind: 'game', game: 'sliding-tile-gallery' }, at: [87.8, 12.1], yaw: S, width: 6.4, art: channel('sliding-tile-gallery'), title: title('sliding-tile-gallery') },
   { id: 'zuzu-wasteland', name: 'Zuzu\'s Wasteland', line: 'There has been an accident at the lab', avenue: 'east', color: '#ff7a2b', door: { kind: 'rift' }, at: [LAB_RIFT.at[0], LAB_RIFT.at[2]], yaw: W, width: 3.4, art: 'zuzu-showdown-art/hall-card' },
   { id: 'pond', name: 'What the Duck?!', line: 'Something has been left in the bath', avenue: 'east', color: '#ffd42e', door: { kind: 'edge' }, at: [113, -45], yaw: W, width: 9 },
+  { id: 'dream-theatre', name: 'The Dream Theatre', line: 'A picture palace, adrift in the clouds', avenue: 'east', color: '#ff7d92', door: { kind: 'room', room: 'dream-theatre' }, at: [88.3, -12.1], yaw: N, width: 7.4 },
 
   // South, down to the water.
   { id: 'slime-city', name: 'Slime City', line: 'Down the manhole. Mind the drip', avenue: 'south', color: '#d5ff22', door: { kind: 'manhole' }, at: [17.6, -58.4], yaw: W, width: 2.6, art: 'images/slime-city/slime-city-01-radioactive-gutter-desktop', title: 'slime-city/title/slime-city-title' },

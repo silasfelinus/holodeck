@@ -3,24 +3,29 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  ABYSSAL, DEFAULT_SCREENS, EFFECT_WORLDS, FAERIE, FilmLight, LOOKS, MAX_BRIGHTNESS_SWING, MUSIC_VIDEO, PlayOn, SCREEN_EFFECTS, SCREEN_SHAPES, axes, hangScreens, hereSpot, hushOf, isScreenSpot, meetsScreen, parseSettings, pictureSize, spotFor,
+  ABYSSAL, DREAM_THEATRE, NEON, DEFAULT_SCREENS, EFFECT_WORLDS, FAERIE, FilmLight, LOOKS, MAX_BRIGHTNESS_SWING, MUSIC_VIDEO, PlayOn, SCREEN_EFFECTS, SCREEN_SHAPES, axes, hangScreens, hereSpot, hushOf, isScreenSpot, meetsScreen, parseSettings, pictureSize, spotFor,
 } from '../packages/resonance/index.ts'
 import type { ScreenShape, Vec3 } from '../packages/resonance/index.ts'
 import { POSTS, ground } from '../packages/abyssal/plan.ts'
+import { PODIUMS } from '../packages/neon/plan.ts'
+import { POSTS as SCENERY, deckAt } from '../packages/dream-theatre/plan.ts'
 import { LEAVES, OAK, TREES, ground as glenFloor } from '../packages/faerie/plan.ts'
 import { EffectProfiles } from '../apps/client/src/effectProfiles.ts'
 import { EffectsTablet } from '../apps/client/src/effectsTablet.ts'
 
-const WIDE = 16 / 9, SEA = ABYSSAL.screens!, GLEN = FAERIE.screens!
+const WIDE = 16 / 9, SEA = ABYSSAL.screens!, GLEN = FAERIE.screens!, CLUB = NEON.screens!
 /** What may stand before a screen in each world: its ground, and posts from one height to another. A lantern on its vine is no wider than a hand, and may. */
 const OUTDOORS = [
   { screens: SEA, ground, posts: POSTS },
   { screens: GLEN, ground: glenFloor, posts: [...TREES.map(t => ({ at: [t.at[0], t.at[2]], radius: 0.85 * t.size, from: 0, to: 14 })), ...LEAVES.map(l => ({ at: [l.at[0], l.at[2]], radius: 0.8 * l.size, from: l.at[1] - 0.6 * l.size, to: l.at[1] + 0.6 * l.size })), { at: [OAK.at[0], OAK.at[2]], radius: OAK.radius, from: 0, to: 14 }, { at: [0, 1], radius: 0.7, from: 0, to: 1.1 }] },
+  // Its wall and speakers are in neon-life.test.ts.
+  { screens: CLUB, ground: () => 0, posts: PODIUMS.map(p => ({ at: [p.at[0], p.at[2]], radius: p.radius, from: 0, to: p.high })) },
+  { screens: DREAM_THEATRE.screens!, ground: deckAt, posts: SCENERY },
 ] as const
 
 test('in every world with screens, each hangs clear of the ground with nothing before it, whatever its shape and size', () => {
   const worlds = EFFECT_WORLDS.filter(w => w.screens)
-  assert.deepEqual(OUTDOORS.map(o => o.screens), worlds.map(w => w.screens)); assert.deepEqual(worlds.map(w => w.id), ['abyssal', 'faerie'], 'a new world comes with its own way of being looked at here')
+  assert.deepEqual(OUTDOORS.map(o => o.screens), worlds.map(w => w.screens)); assert.deepEqual(worlds.map(w => w.id), ['abyssal', 'faerie', 'neon', 'theatre'], 'a new world comes with its own way of being looked at here')
   for (const world of worlds) assert.ok(world.controls.includes('screen'), world.id)
   for (const { screens, ground, posts } of OUTDOORS) for (const spot of screens.spots) for (const shape of spot.shapes) for (const screenSize of [0, 0.6, 1]) for (const aspect of [WIDE, 4 / 3, 2.39]) {
     const poses = hangScreens(spot, { screenShape: shape, screenSize }, aspect, ground), name = [spot.id, shape, screenSize].join(' ')
