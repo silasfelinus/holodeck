@@ -66,3 +66,16 @@ Re-enable the in-room cinema or pick the format again to return to the video.
   looks inside out or makes your eyes strain, try **Eyes: swapped**.
 - If the headset browser renders both eyes in one pass (multiview), both eyes
   get the left picture: 2D, never broken.
+
+## Convert an image or clip to 3D
+
+On the usual Holodeck address, an administrator can choose **Convert to 3D**
+on a supported Library item or while viewing it. The shortcut opens Admin
+Video Gen for the same signed-in Kind Robots administrator and preselects
+that file. It requests the existing private media grant, reads at most
+100 MB, and transfers the bytes between those two browser tabs only. It
+does not pass a URL or credential, publish a file, or start a room session.
+
+Allow pop-ups if the browser blocks the handoff. If a headset does not
+open new tabs from an immersive click, use the same shortcut in desktop
+mode. Video Gen handles the conversion and any authorized private-folder save.

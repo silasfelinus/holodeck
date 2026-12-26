@@ -56,7 +56,7 @@ export type TabletPage = 'powers' | 'places' | 'account' | 'sheet' | 'items' | '
 // The Holodeck Media library on the tablet: the same libraries as the desktop
 // browser, as pictures (libraryTablet.ts). These are the presses beside them.
 export type LibraryTabletAction = 'lib-up' | TransportAction | 'lib-mature' | 'lib-pin' | `lib-pin-key-${MaturePinKey}` |
-  'lib-stop' | LibraryMusicAction | 'lib-model-place' | 'lib-model-remove' | 'lib-model-clip' | 'lib-model-back' | LibraryBookAction
+  'lib-stop' | 'lib-convert-3d' | LibraryMusicAction | 'lib-model-place' | 'lib-model-remove' | 'lib-model-clip' | 'lib-model-back' | LibraryBookAction
 export type LibraryMusicAction = 'lib-shuffle' | 'lib-repeat' | 'lib-favorite' | 'lib-queue' | 'lib-quieter' | 'lib-louder'
 export type LibraryBookAction = 'lib-book-back' | 'lib-book-chapters' | 'lib-book-chapter-previous' | 'lib-book-chapter-next' | 'lib-book-speed'
 export type LibraryRow = { label: string; detail: string; kind: 'folder' | 'image' | 'video' | 'audio' | 'model' | 'comic' | 'book'; picture?: string }
@@ -69,6 +69,7 @@ export type LibraryBookDetail = NonNullable<ReturnType<BookPlayer['view']>> & { 
 export type LibraryTabletState = {
   available: boolean; library: string; path: string; status: string; notice?: string
   up: boolean; libraries: number; playing: string; transport?: TransportState
+  convert3d?: boolean; convertBusy?: boolean; convertMessage?: string
   matureAvailable?: boolean; matureEnabled?: boolean; pinLocked?: boolean; pin?: ReturnType<MatureMedia['view']>
   room?: boolean; roomHost?: boolean
   model?: LibraryModelDetail; book?: LibraryBookDetail
@@ -77,7 +78,7 @@ export type LibraryTabletControls = { tabletSnapshot(): LibraryTabletState; tabl
   /** The tiles of the view that is open, and their pictures. */
   tiles(): TileSource; readonly pictures: TileArt }
 export function isLibraryTabletAction(action: unknown): action is LibraryTabletAction {
-  return typeof action === 'string' && /^lib-(up|stop|shuffle|repeat|favorite|queue|quieter|louder|previous|toggle|next|mature|pin|pin-key-(cancel|submit|clear|[0-9])|model-(?:place|remove|clip|back)|book-(?:back|chapters|chapter-previous|chapter-next|speed))$/.test(action)
+  return typeof action === 'string' && /^lib-(up|stop|convert-3d|shuffle|repeat|favorite|queue|quieter|louder|previous|toggle|next|mature|pin|pin-key-(cancel|submit|clear|[0-9])|model-(?:place|remove|clip|back)|book-(?:back|chapters|chapter-previous|chapter-next|speed))$/.test(action)
 }
 // The tablet's Sky page (t-105): this person's own sky choices, plus the owner's room default.
 // How strongly it follows music is on the Music effects pages (effectsTablet.ts).

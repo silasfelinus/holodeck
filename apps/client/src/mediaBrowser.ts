@@ -1,3 +1,4 @@
+import { canSendToVideoGen, HOLODECK_HANDOFF_ORIGIN, openVideoGen, type VideoGenSelection } from './videoGenHandoff'
 // Holodeck Media: the authorized catalog as pictures (owner direction
 // 2026-12-21). It opens on categories, then shows large tiles in a long
 // scrolling gallery that fetches only what is near the view. The page, the
@@ -66,7 +67,7 @@ type RawTile = { type: 'folder'; id: string; name: string; count: number; art?: 
 /** One picture tile, the same object on every surface that shows it. */
 export type SurfaceRow = LibraryRow & { key: string; hue: number; open: () => void; art?: ArtRef
   /** The tablet and wall show a model's details first; the page opens it straight away. */
-  select?: () => void; remove?: () => void; removeLabel?: string; favorite?: { saved: boolean; busy: boolean; toggle: () => void }; progress?: number; resume?: boolean; category?: CategoryId; number?: number
+  convert3d?: () => void; select?: () => void; remove?: () => void; removeLabel?: string; favorite?: { saved: boolean; busy: boolean; toggle: () => void }; progress?: number; resume?: boolean; category?: CategoryId; number?: number
   /** A comic read to its end. */
   read?: boolean
   /** Seen to the end, as Plex counts it. */
@@ -154,6 +155,12 @@ export class MediaBrowser {
   private matureShuffle = false
   private playEpoch = 0
   private stop = document.getElementById('media-browser-stop') as HTMLButtonElement
+  private convertButton = document.querySelector<HTMLButtonElement>('#media-browser-convert')!
+  private convertStatus = document.querySelector<HTMLElement>('#media-browser-convert-status')!
+  private videoGenAdmin = false
+  private videoGenBusy = false
+  private videoGenMessage = ''
+  authorizeVideoGen = async () => false
   private catalog: Library[] = []
   private get libraries() { return this.catalog.filter(row => this.maturity.allows(row.id)) }
   private get categories() { return categoriesOf(this.libraries) }
@@ -220,6 +227,7 @@ export class MediaBrowser {
 
   constructor(panel: SharedMediaPanel, private maturity: MatureMedia, private player: MusicPlayer) {
     this.panel = panel
+    this.convertButton.addEventListener('click', () => this.currentVideoGen()?.())
     let store: Storage | undefined
     try { store = window.localStorage } catch { /* storage blocked */ }
     this.book = new BookPlayer({ panel, store, get: (path, body, patience) => this.get(path, undefined, patience, body, true),
@@ -325,7 +333,7 @@ export class MediaBrowser {
     this.launcher.title = available ? 'Browse movies, television, photos and 3D models' : 'Join a private room to browse media'
     window.clearInterval(this.ticker)
     if (available) this.ticker = window.setInterval(() => this.renderNow(), 500)
-    if (!available) { this.places.clear(); this.reading.reset(); this.bookPage = false; this.favoriteActor = undefined; this.resetFavorites(); this.chosen = undefined; this.matureShuffle = false; this.playEpoch++; this.epoch++; this.tabletTried = false; this.models?.close(); this.renderNow(); this.close(); this.catalog = []; this.loading = undefined; this.show(undefined); this.maturity.bind(); this.recent = new RecentMedia(undefined, 'none'); this.plex.reset(); this.forgetPictures() }
+    if (!available) { this.videoGenMessage = ''; this.places.clear(); this.reading.reset(); this.bookPage = false; this.favoriteActor = undefined; this.resetFavorites(); this.chosen = undefined; this.matureShuffle = false; this.playEpoch++; this.epoch++; this.tabletTried = false; this.models?.close(); this.renderNow(); this.close(); this.catalog = []; this.loading = undefined; this.show(undefined); this.maturity.bind(); this.recent = new RecentMedia(undefined, 'none'); this.plex.reset(); this.forgetPictures() }
   }
 
   get visible() { return !this.root.hidden }
@@ -828,6 +836,7 @@ export class MediaBrowser {
         : row.kind === 'video' && library ? { source: 'poster', of: 'items', id: row.itemId } : undefined
       return { at: row.at, row: { key: 'recent:' + row.libraryId + ':' + row.itemId, label: title.title, detail: title.detail || KIND_WORD[row.kind], kind: row.kind, hue: posterHue(row.itemId),
         art: row.kind === 'audio' ? trackArt({ library: row.libraryId, id: row.itemId }) : artRef(row.libraryId, art), ...(row.kind === 'video' ? progressOf(row, this.plex.mark(row.libraryId, row.itemId)) : row.kind === 'comic' ? this.comicMarks(row.itemId, row) : row.kind === 'audio' ? longTrack(row) : { progress: progressFraction(row), resume: resumePoint(row) > 0 }),
+        convert3d: this.videoGenAction(row.libraryId, row.kind, row.itemId, row.name),
         open: () => void (row.kind === 'comic' ? this.openComic(row.libraryId, { id: row.itemId, name: row.name }, []) : row.kind === 'audio' ? this.playMusic(trackOf(row.libraryId, row.itemId, row.name, row.song ?? this.music.get(row.itemId))) : this.play(row.libraryId, row.kind, row.itemId, row.name, [row.itemId])), remove: () => this.forget(row) } }
     })
   }
@@ -919,7 +928,7 @@ export class MediaBrowser {
     }
     const title = kind === 'video' ? videoTitle(item.name, item.video) : displayTitle(item.name, 'image')
     return { key: item.id, label: tile.title ?? title.title, detail: title.detail, kind, hue: posterHue(item.id), art, favorite, number: index + 1,
-      ...this.playedRow(library.id, kind, item.id, entry),
+      ...this.playedRow(library.id, kind, item.id, entry), convert3d: this.videoGenAction(library.id, kind, item.id, item.name, item.bytes),
       open: () => void this.play(library.id, kind, item.id, item.name, kind === 'video' || !view ? [item.id] : () => this.neighbours(view, item)) }
   }
 
@@ -1180,7 +1189,7 @@ export class MediaBrowser {
       notice: this.view && status !== (this.emptyMessage() ?? this.summary()) ? status : '',
       up: available && !!this.up(), libraries: this.libraries.length,
       playing: playing || (model ? '3D · ' + model.source.name : ''),
-      transport: this.transportState(),
+      transport: this.transportState(), convert3d: !!this.currentVideoGen(), convertBusy: this.videoGenBusy, convertMessage: this.videoGenMessage,
       matureAvailable: this.hasMatureMedia && this.maturity.ready, matureEnabled: this.maturity.enabled,
       pinLocked: this.maturity.locked,
     }
@@ -1204,6 +1213,7 @@ export class MediaBrowser {
     else if (action === 'lib-pin') { if (this.hasMatureMedia) this.maturity.manage('tablet') }
     else if (action === 'lib-up') this.up()?.()
     else if (action === 'lib-stop') this.stopPlaying()
+    else if (action === 'lib-convert-3d') this.currentVideoGen()?.()
     else if (action === 'lib-previous') this.transport('previous')
     else if (action === 'lib-toggle') this.transport('toggle')
     else if (action === 'lib-next') this.transport('next')
@@ -1571,8 +1581,46 @@ export class MediaBrowser {
     this.renderNow()
   }
 
+  allowVideoGen(allowed: boolean) {
+    const next = allowed && location.origin === HOLODECK_HANDOFF_ORIGIN
+    if (next === this.videoGenAdmin) return
+    this.videoGenAdmin = next
+    if (!next) this.videoGenMessage = ''
+    if (this.view?.at === 'library' || this.view?.at === 'plex-shelf') this.view.rows.clear()
+    this.version++; this.render(); this.renderNow()
+  }
+
+  private videoGenAction(library: string, kind: Kind, item: string, name: string, bytes?: number) {
+    if (!this.videoGenAdmin || !this.favoriteActor || !this.panel.catalogAccess() ||
+        (kind !== 'image' && kind !== 'video') || !this.maturity.allows(library) || !canSendToVideoGen(name, bytes)) return
+    return () => this.convertTo3d({ library, kind, item, name })
+  }
+
+  private currentVideoGen() {
+    const now = this.panel.privateNow()
+    if (!now || now.comic) return
+    const name = this.names.get(now.item) ?? this.recent.get(now.library, now.item)?.name
+    return name ? this.videoGenAction(now.library, now.kind, now.item, name) : undefined
+  }
+
+  private convertTo3d(source: VideoGenSelection) {
+    const access = this.panel.catalogAccess(), actor = this.favoriteActor
+    if (!access || !actor || !this.videoGenAdmin || this.videoGenBusy || !this.maturity.allows(source.library)) return
+    this.videoGenBusy = true
+    const valid = () => { const current = this.panel.catalogAccess(); return this.videoGenAdmin && this.favoriteActor === actor && current?.origin === access.origin && current.bearer === access.bearer && this.maturity.allows(source.library) }
+    openVideoGen(source, actor, access, valid, this.authorizeVideoGen, message => {
+      this.videoGenMessage = message
+      this.say(message); this.renderNow()
+    }, () => { this.videoGenBusy = false; this.renderNow() })
+    this.renderNow()
+  }
+
   private renderNow() {
     this.book.tick()
+    this.convertButton.hidden = !this.currentVideoGen()
+    this.convertButton.disabled = this.videoGenBusy
+    this.convertStatus.hidden = this.convertButton.hidden || !this.videoGenMessage
+    this.convertStatus.textContent = this.videoGenMessage
     const book = this.book.view(), now = this.panel.privateNow()
     // The list of chapters follows the reading, and goes with the book.
     if (this.view?.at === 'chapters' && !book) this.show(this.view.back)
