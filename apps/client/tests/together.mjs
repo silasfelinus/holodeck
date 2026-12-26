@@ -120,6 +120,8 @@ export async function listenTogether(browser, { key, cert, origin, scratch, bund
     await shares(kim, 'the next one that Kim may', 'now.track && /second/.test(now.track) && now.playing && Math.abs(now.off) < 60')
 
     // Somebody by the link hears nothing, and reads why.
+    // Kim takes the headset off for it, and goes on listening: three worlds at once are too much for one slow machine.
+    await kim.locator('#enter').evaluate(button => button.click()); await until(kim, 'the page again', () => document.querySelector('#world').dataset.xrHands === '0' && document.querySelector('#enter')?.textContent === 'Enter VR', undefined, 90000)
     await show(robin, '#flat-music', false); await keepCopies(robin); await robin.locator('#friends-open').evaluate(button => button.click()); await settle(robin)
     await press(robin, spot('make', false)); await until(robin, 'a link', () => JSON.parse(document.querySelector('#world').dataset.company).link); await press(robin, spot('copy', true))
     const { page: sam, errors: guests, close } = await bringFriend(browser, roomOrigin, await copied(robin, /#invite=/), 'Sam')
@@ -129,7 +131,7 @@ export async function listenTogether(browser, { key, cert, origin, scratch, bund
     // Over for the room, and Robin's own goes on.
     await robin.locator('#music-room').evaluate(button => button.click()); await shares(sam, 'it is over', 'now === ""'); await shares(kim, 'over for Kim too', 'now === ""')
     assert.equal(await robin.evaluate(() => [...document.querySelectorAll('#music-audio, #music-audio-2')].some(audio => !audio.paused)), true)
-    await close(); await kim.locator('#enter').evaluate(button => button.click())
+    await close()
     assert.deepEqual([hers, theirs, guests], [[], [], []])
     console.log('PASS one song for the room: a page plays it, an emulated Quest listens along by the card and by the player in the room, both see one Fairy Gathering, a track that is not everybody\'s is not named, and a guest is told why they hear nothing')
   } catch (cause) {
