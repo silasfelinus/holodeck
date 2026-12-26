@@ -2,12 +2,12 @@ import { DEFAULT_STUDIO, STUDIO_SIGNALS, STUDIO_TARGETS } from '../../../package
 import type { Resonance } from '../../../packages/resonance/engine.ts'
 import type { EffectProfiles } from './effectProfiles'
 
-export function createStudioPanel(root: HTMLElement, profiles: EffectProfiles, sound: () => Resonance, allowed: () => boolean) {
+export function createStudioPanel(root: HTMLElement, profiles: EffectProfiles, sound: () => Resonance, allowed: () => boolean, entry?: () => void) {
   const bench = document.createElement('details'), label = document.createElement('summary'), meter = document.createElement('p')
   label.textContent = 'Resonance Studio'
   bench.hidden = true
   bench.append(label, meter)
-  const add = (title: string, input: HTMLElement) => { const l = document.createElement('label'); l.append(title + ' ', input); bench.append(l) }
+  const add = (title: string, input: HTMLElement) => { const l = document.createElement('label'); input.setAttribute('aria-label', title); l.append(title + ' ', input); bench.append(l) }
   const target = document.createElement('select'), signal = document.createElement('select')
   target.append(...STUDIO_TARGETS.map(k => new Option(k, k)))
   signal.append(...STUDIO_SIGNALS.map(k => new Option(k, k)))
@@ -30,8 +30,16 @@ export function createStudioPanel(root: HTMLElement, profiles: EffectProfiles, s
   smooth.oninput = () => { if (allowed()) profiles.change({ studio: { ...current(), smoothMs: smooth.valueAsNumber } }, 'studio-smoothing') }
   profiles.subscribe(render)
   render()
+  let openedFromLink = false
   window.setInterval(() => {
     bench.hidden = !allowed()
+    if (!bench.hidden && !openedFromLink && new URLSearchParams(location.search).get('studio') === '1') {
+      openedFromLink = true
+      entry?.()
+      bench.open = true
+      bench.scrollIntoView({ block: 'nearest' })
+      label.focus({ preventScroll: true })
+    }
     if (bench.hidden || !bench.open || document.hidden) return
     const s = sound(), next = s.active > 0.05 ? STUDIO_SIGNALS.map(k => k + ' ' + Math.round(s[k] * 100) + '%').join(' · ') : 'Start music to see live signals'
     if (next !== meter.textContent) meter.textContent = next

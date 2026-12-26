@@ -1,6 +1,6 @@
 import type { Channel } from './effects.ts'
 
-export const STUDIO_TARGETS = ['room-light', 'living-sky'] as const
+export const STUDIO_TARGETS = ['room-light', 'living-sky', 'glowing-trim'] as const
 export const STUDIO_SIGNALS = ['energy', 'intensity', 'build', 'height'] as const
 export type StudioBinding = Readonly<{
   version: 1
@@ -23,6 +23,6 @@ export function parseStudioBinding(input: unknown): StudioBinding | null {
 
 /** Only remaps the input of already budgeted, flash-limited channels. */
 export function studioChannel(id: string, name: string, channel: Channel, binding?: StudioBinding | null): Channel {
-  if (!binding || binding.target !== id || name !== 'brightness') return channel
+  if (!binding || binding.target !== id || name !== (id === 'glowing-trim' ? 'glow' : 'brightness')) return channel
   return { ...channel, mix: { [binding.signal]: binding.gain }, up: Math.max(channel.up ?? 0, binding.smoothMs), down: Math.max(channel.down ?? 0, binding.smoothMs) }
 }

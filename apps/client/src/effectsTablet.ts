@@ -221,7 +221,7 @@ export class EffectsTablet {
     const p = this.#profiles, [what, arg = ''] = id.split('|') as [string, string?], confirming = this.#confirm
     this.#confirm = null; this.#message = ''
     switch (what) {
-      case 'go': return arg as EffectsExit
+      case 'go': return arg === 'effects-studio' && !this.studioAllowed() ? 'stay' : arg as EffectsExit
       case 'studio': {
         if (!this.studioAllowed()) return 'stay'
         const binding = p.resolved().studio ?? DEFAULT_STUDIO

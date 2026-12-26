@@ -1558,7 +1558,9 @@ export async function start(onFirstFrame: () => void) {
   effectsTablet.studioAllowed = () => !sorter.hidden && !sorter.disabled
   toolkit.connectEffects(effectsTablet)
   createEffectsPanel(element('effects-panel'), effects, { here: screenHere, library: chooseVideo })
-  createStudioPanel(element('effects-panel'), effects, effectsTablet.studioSignals, effectsTablet.studioAllowed)
+  createStudioPanel(element('effects-panel'), effects, effectsTablet.studioSignals, effectsTablet.studioAllowed, () => {
+    element<HTMLDetailsElement>('flat-settings').open = true
+  })
   // Virtual PC desktop (t-096): private to the signed-in admin unless they show it to the room.
   const desktop = new DesktopClient()
   const desktopScreen = new DesktopScreen(scene, canvas, desktop, focused => {
