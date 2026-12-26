@@ -66,7 +66,7 @@ test('where a preset does not hold, one thing at a time is turned down, and only
   assert.deepEqual(tried, ['corners', 'detail-1', 'particles', 'creatures', 'sisters'], 'no more detail than was needed, and not everything at once')
   assert.deepEqual(helped(sea, 'abyssal').map(h => h.turn), ['detail-1', 'sisters', 'corners'])
   assert.equal(takenApart(sea.steps, 'neon'), null)
-  assert.deepEqual(suggestedStart(sea), { detail: { abyssal: 1, faerie: 0, theatre: 0 }, corners: ['abyssal'], rate: 72 }, 'its own rate was not tried in the ocean')
+  assert.deepEqual(suggestedStart(sea), { detail: { abyssal: 1, faerie: 0, neon: 0, theatre: 0 }, corners: ['abyssal'], rate: 72 }, 'its own rate was not tried in the ocean')
   const [line] = worldSpeedLines(sea); assert.match(line!, /Abyssal Symphony: Immersive 62 and Rave 62 of 72\. Smooth with a little less that drifts and grows\./)
   // Nothing helps by itself: then everything is tried at once.
   const poor = pretend(({ turn }) => turn === 'all' ? 72 : 50)
@@ -85,13 +85,13 @@ test('where a preset does not hold, one thing at a time is turned down, and only
 test('a step\u2019s settings are the preset, with nothing rare coming by itself and reduced flashing as the person has it', () => {
   for (const preset of PRESET_IDS) { const s = speedSettings(speedStep('neon', preset), { soft: true }); assert.deepEqual(parseSettings(s), s); assert.equal(s.particles, PRESETS[preset].look.particles); assert.equal(s.rare, 'never'); assert.equal(s.soft, true); assert.equal(s.screen, false) }
   assert.equal(speedSettings(speedStep('neon', 'rave', 'sisters'), DEFAULT_SETTINGS).djs, 'none'); assert.equal(speedSettings(speedStep('neon', 'rave', 'particles'), DEFAULT_SETTINGS).particles, 0.25)
-  assert.equal(speedDetail(speedStep('abyssal', 'rave')), 0, 'everything the world can draw, on every device'); assert.equal(speedDetail(speedStep('abyssal', 'rave', 'detail-2')), 2); assert.equal(speedDetail(speedStep('abyssal', 'rave', 'all')), 3); assert.equal(speedDetail(speedStep('neon', 'rave')), null)
+  assert.equal(speedDetail(speedStep('abyssal', 'rave')), 0, 'everything the world can draw, on every device'); assert.equal(speedDetail(speedStep('abyssal', 'rave', 'detail-2')), 2); assert.equal(speedDetail(speedStep('abyssal', 'rave', 'all')), 3); assert.equal(speedDetail(speedStep('neon', 'rave', 'detail-3')), 3)
   for (const turn of TURNS) assert.equal(stepOf(speedStep('faerie', 'rave', turn).id)!.turn, turn)
   for (const wrong of ['', 'neon', 'neon/loud', 'neon/rave/louder', 'neon/rave/all/more', '../rave']) assert.equal(stepOf(wrong), null, wrong)
 })
 
 test('what it speaks for: only what was seen, and only from inside a headset', () => {
-  assert.deepEqual(suggestedStart(pretend(() => 90)), { detail: { abyssal: 0, faerie: 0, theatre: 0 }, corners: [], rate: null }, 'room for its own rate')
+  assert.deepEqual(suggestedStart(pretend(() => 90)), { detail: { abyssal: 0, faerie: 0, neon: 0, theatre: 0 }, corners: [], rate: null }, 'room for its own rate')
   assert.equal(suggestedStart(pretend(({ kind }) => kind === 'own' ? 80 : 72))!.rate, 72)
   for (const no of [{ immersive: false }, { song: false }, { reduced: true }]) assert.equal(suggestedStart(pretend(() => 90, no)), null)
   const half = pretend(() => 90); half.steps = half.steps.filter(m => !m.id.startsWith('neon')); assert.equal(suggestedStart(half), null, 'a world is missing')

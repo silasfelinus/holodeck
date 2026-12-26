@@ -10,7 +10,7 @@ import { MAX_BRIGHTNESS_SWING } from '../resonance/flash.ts'
 export const GLEN_PALETTE = WORLD_PALETTES.faerie
 const nothing = { draws: 0, triangles: 0, particles: 0 }
 /** Clouds of spores that can be in the air at once, the specks in one, and the last two of them, which are for hands. */
-export const CLOUDS = 8, CLOUD_SPECKS = 20, HAND_CLOUDS = 2
+export const CLOUDS = 8, CLOUD_SPECKS = 34, HAND_CLOUDS = 2
 
 export const BLOOM = defineEffect({
   id: 'faerie-bloom', label: 'Bellflowers open, each for one note, and shine from inside', follows: 'The melody and the chord under it.',
@@ -76,4 +76,29 @@ export const GLEN_AT_REST = defineEffect({
   id: 'faerie-at-rest', label: 'The glen goes back to its own evening: buds close, one slow light goes round the runes, and the oak sleeps', follows: 'Silence.',
   channels: { awake: { mix: { active: 1 }, up: 1500, down: 4500 } }, cost: nothing,
 })
-export const GLEN_EFFECTS = [BLOOM, MUSHROOM_RUN, FAIRY_DANCE, SPORES, TREES_WAKE, FERNS_UNFURL, LEAVES_LISTEN, POOL_RINGS, MIST_BREATHES, RUNES_LIGHT, STONES_STEP, GRASS_WAVES, FIREFLIES, PETALS_FALL, MOONLIGHT, GLEN_AT_REST] as const
+// ---- And six that say one part of the music each, so plainly that nobody has to look for it (t-030).
+export const KICK_RINGS = defineEffect({
+  id: 'faerie-kick-rings', label: 'A ring of light runs out through the moss, and the great toadstools bounce', follows: 'Every kick drum.',
+  channels: { strength: { mix: { low: 0.6, intensity: 0.5 }, up: 20, down: 420 } }, fires: { on: ['hit-low'], gapMs: 430, when: { low: 0.2 } }, cost: { draws: 1, triangles: 9 * 440, particles: 0 },
+})
+export const SPIRES_CLIMB = defineEffect({
+  id: 'faerie-spires-climb', label: 'Foxgloves light up from the foot, each as high as its note is loud', follows: 'The notes of the chord, like a graph of them.',
+  channels: { much: { mix: { active: 0.6, mid: 0.35, intensity: 0.3 }, up: 200, down: 900 } }, cost: { draws: 5, triangles: 9000, particles: 0 },
+})
+export const TREES_SING = defineEffect({
+  id: 'faerie-trees-sing', label: 'Every great tree has a note, and light stands in its bark and its leaves as high as that note', follows: 'The chord that is held, and how full it is.',
+  channels: { much: { mix: { active: 0.45, energy: 0.5, mid: 0.25 }, up: 500, down: 1500 } }, cost: nothing,
+})
+export const VINES_RUN = defineEffect({
+  id: 'faerie-vines-run', label: 'Light runs down the blossom that hangs from the branches', follows: 'Each new note of the melody, down the strands of that note.',
+  channels: { much: { mix: { noteSure: 0.7, intensity: 0.4 }, up: 60, down: 700 } }, fires: { on: ['note'], gapMs: 160, when: { noteSure: 0.12 } }, cost: { draws: 3, triangles: 3800, particles: 0 },
+})
+export const DEW = defineEffect({
+  id: 'faerie-dew', label: 'Dew glitters all over the moss', follows: 'Hi-hats, shakers and everything that is brushed.',
+  channels: { glint: { mix: { hitHigh: 0.7, treble: 0.5 }, up: 15, down: 200 } }, cost: nothing,
+})
+export const FROGS_SING = defineEffect({
+  id: 'faerie-frogs-sing', label: 'The frogs on the pool puff up their throats and hum', follows: 'The bass line.',
+  channels: { swell: { mix: { bass: 0.8, low: 0.4 }, up: 60, down: 260 } }, cost: { draws: 1, triangles: 2500, particles: 0 },
+})
+export const GLEN_EFFECTS = [BLOOM, MUSHROOM_RUN, FAIRY_DANCE, SPORES, TREES_WAKE, FERNS_UNFURL, LEAVES_LISTEN, POOL_RINGS, MIST_BREATHES, RUNES_LIGHT, STONES_STEP, GRASS_WAVES, FIREFLIES, PETALS_FALL, MOONLIGHT, GLEN_AT_REST, KICK_RINGS, SPIRES_CLIMB, TREES_SING, VINES_RUN, DEW, FROGS_SING] as const

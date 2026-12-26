@@ -69,6 +69,31 @@ export const SEATS: readonly Seat[] = [
   { id: 'pool', at: [-6.4, 0, 0.1], look: [-11.2, 1.3, 5.4] },
   { id: 'roots', at: [2.9, 0, 14.4], look: [0.6, 1.9, 0] },
 ]
+// ---- Things to play with (hands.ts says what each does).
+/** A harp that a young tree has grown into: twelve strings of light, the longest at its own left. It faces the altar. */
+export const HARP = { at: [5.1, 0, 4.7] as Vec3, yaw: -2.42, strings: 12, apart: 0.105, foot: 0.52 } as const
+/** Where one string stands, its foot and its top. */
+export function harpString(i: number): { foot: Vec3; top: Vec3 } {
+  const x = (i - 5.5) * HARP.apart, s = Math.sin(HARP.yaw), c = Math.cos(HARP.yaw), at = (y: number): Vec3 => [HARP.at[0] + x * c, y, HARP.at[2] - x * s]
+  return { foot: at(HARP.foot + 0.012 * i), top: at(1.86 - 0.058 * i + 0.10 * Math.sin(i / 11 * Math.PI)) }
+}
+/** Toadstools at the height of a hand, to be drummed on: the largest is the lowest. */
+export type Toadstool = { at: Vec3; high: number; wide: number; tone: Vec3; note: number }
+export const DRUMS: readonly Toadstool[] = [
+  { at: [-3.45, 0, -0.65], high: 0.74, wide: 0.52, tone: [1, 0.66, 0.62], note: 0 }, { at: [-4.5, 0, -0.95], high: 0.84, wide: 0.42, tone: [1, 0.86, 0.52], note: 7 }, { at: [-4.15, 0, 0.2], high: 0.94, wide: 0.34, tone: [0.84, 0.72, 1.05], note: 4 },
+]
+/** The height a hand meets a cap at. */
+export const drumTop = (i: number): Vec3 => { const d = DRUMS[i]!; return [d.at[0], d.high * 1.14, d.at[2]] }
+/** And those that are as tall as houses. */
+export const TOADSTOOLS: readonly Toadstool[] = ([[-14.6, 8.6, 5.2, 2.1, [1, 0.62, 0.68], 5], [-16.6, 5.8, 3.4, 1.4, [0.84, 0.66, 1.05], 9], [8.2, 13.6, 4.4, 1.8, [1.05, 0.78, 0.54], 2], [13.4, 12.2, 2.9, 1.1, [1, 0.62, 0.68], 7], [-15.4, -5.4, 3.8, 1.5, [0.74, 0.70, 1.05], 11], [14.2, -8.2, 3.6, 1.5, [1.05, 0.70, 0.52], 0]] as const).map(([x, z, high, wide, tone, note]) => ({ at: [x, ground(x, z) - 0.1, z], high, wide, tone: [...tone], note }))
+/** Four frogs on pads of their own, on the side of the pool where somebody sits. */
+export type Frog = { at: Vec3; yaw: number; size: number; tone: Vec3; note: number }
+export const FROGS: readonly Frog[] = ([[1.15, 2.9, 1, [0.62, 0.95, 0.46], 0], [1.95, 2.75, 1.3, [0.50, 0.86, 0.60], 7], [2.65, 2.95, 0.85, [0.86, 0.92, 0.42], 4], [3.4, 2.5, 1.1, [0.56, 0.80, 0.84], 9]] as const).map(([a, r, size, tone, note]) => { const x = POOL.at[0] + Math.sin(a) * r, z = POOL.at[2] + Math.cos(a) * r; return { at: [x, 0.035, z], yaw: a, size, tone: [...tone], note } })
+/** Somebody lives in three of the trees: a round door at the height of a hand, with a step before it. `yaw` is the way it looks. */
+export type Door = { at: Vec3; yaw: number; size: number }
+export const DOORS: readonly Door[] = ([[-13.1, -10.2, 0.88], [-12.2, 12.9, 1.33], [10.4, -14.8, 1.3]] as const).map(([x, z, size]) => { const yaw = Math.atan2(-x, -z), out = 1.04 * size + 0.05; return { at: [x + Math.sin(yaw) * out, ground(x, z) + 1.12, z + Math.cos(yaw) * out], yaw, size: 1 } })
+/** Whether something would grow up through what there is to play with. */
+const played = (x: number, z: number, room = 0) => { const near = (at: Vec3, r: number) => Math.hypot(x - at[0], z - at[2]) < r + room; return near(HARP.at, 0.95) || DRUMS.some(d => near(d.at, d.wide)) || DOORS.some(d => near(d.at, 0.9)) }
 /** Everything that grows, somewhere of its own. */
 export type Grown = { at: Vec3; yaw: number; size: number; tone: Vec3; note: number }
 export type Tree = Grown & { far: boolean }
@@ -85,7 +110,7 @@ const PETALS: readonly (readonly [Vec3, Vec3])[] = [[[1, 0.66, 0.78], [1, 0.86, 
 export const FLOWERS: readonly Grown[] = BEDS.flatMap(({ at, wide, many }, bed) => Array.from({ length: many }, (_, i): Grown => {
   const a = i * 2.39996 + bed, r = wide * Math.sqrt((i + 0.6) / many), k = lose(i, bed + 40)
   return { at: [at[0] + Math.sin(a) * r, 0, at[2] + Math.cos(a) * r], yaw: a * 3, size: 0.86 + 0.5 * lose(i, bed + 70) - 0.16 * r / wide, tone: pick(PETALS[bed]!, k), note: (i * 5 + bed * 2) % 12 }
-}).filter(f => !taken(f.at[0], f.at[2])))
+}).filter(f => !taken(f.at[0], f.at[2]) && !played(f.at[0], f.at[2], 0.1)))
 
 function scatter(seed: number, tries: number, inner: number, outer: number, room: number, keep: (x: number, z: number, r: number) => number, make: (x: number, z: number, any: () => number) => Omit<Grown, 'at'>): Grown[] {
   const any = seeded(seed), found: Grown[] = []
@@ -94,8 +119,10 @@ function scatter(seed: number, tries: number, inner: number, outer: number, room
     if (any() > keep(x, z, r) || taken(x, z, room)) { continue }
     found.push({ at: [x, ground(x, z), z], ...make(x, z, any) })
   }
-  return found
+  return found.filter(g => !played(g.at[0], g.at[2], room))
 }
+/** Small flowers all over the meadow, in drifts of one colour with some strays among them. */
+export const DAISIES: readonly Grown[] = scatter(12, 6500, 1.7, 17.5, -0.1, (x, z, r) => (0.10 + 0.90 * smooth(0.46, 0.62, noise(x * 0.42 + 31, z * 0.42 + 5))) * (1 - 0.6 * smooth(12, 17, r)), (x, z, any) => { const [a, b] = pick(PETALS, Math.max(0, noise(x * 0.13 + 3, z * 0.13 + 60) * 1.6 - 0.3)), k = any(); return { yaw: any() * TAU, size: 0.95 + any() * 0.75, tone: k > 0.86 ? [1, 0.97, 0.90] : k > 0.4 ? a : b, note: Math.floor(any() * 12) } }).slice(0, 1150)
 /** Trees stand far enough from one another for something to pass between them. */
 export const TREES: readonly Tree[] = (() => {
   const any = seeded(88), list: Tree[] = [], far = (x: number, z: number, least: number) => list.every(t => Math.hypot(t.at[0] - x, t.at[2] - z) > least)
@@ -107,15 +134,39 @@ export const TREES: readonly Tree[] = (() => {
 export const LEAVES: readonly Grown[] = (() => {
   const any = seeded(301), list: Grown[] = [], tones: readonly Vec3[] = [[0.42, 0.66, 0.36], [0.34, 0.60, 0.42], [0.52, 0.70, 0.34], [0.30, 0.54, 0.46]]
   const put = (x: number, y: number, z: number, size: number) => list.push({ at: [x, y, z], yaw: any() * TAU, size, tone: pick(tones, any()), note: Math.floor(any() * 12) })
-  for (const t of TREES) if (!t.far) for (let i = 0; i < 4; i++) { const a = any() * TAU, r = 1.6 + any() * 3, inward = Math.hypot(t.at[0], t.at[2]), k = 1 - 0.13 * any(); put(t.at[0] * k + Math.sin(a) * r, t.at[1] + 9.2 + any() * 4.6 - (inward > 21 ? 1.5 : 0), t.at[2] * k + Math.cos(a) * r, 2.4 + any() * 1.5) }
+  for (const t of TREES) if (!t.far) for (let i = 0; i < 4; i++) { const a = any() * TAU, r = 1.6 + any() * 3, inward = Math.hypot(t.at[0], t.at[2]), k = 1.13 - 0.10 * any(); put(t.at[0] * k + Math.sin(a) * r, t.at[1] + 9.6 + any() * 4.6 - (inward > 21 ? 1.5 : 0), t.at[2] * k + Math.cos(a) * r, 2.4 + any() * 1.5) }
   // The oak's own crown reaches out over the glen.
-  for (let i = 0; i < 26; i++) { const a = i * 2.39996, r = 2 + 9.5 * Math.sqrt(i / 26); put(OAK.at[0] + Math.sin(a) * r, 12.6 + 3 * Math.cos(r * 0.2) + any() * 1.4, OAK.at[2] + Math.cos(a) * r * 0.8 - 1, 2.5 + any() * 1.3) }
+  for (let i = 0; i < 26; i++) { const a = i * 2.39996, r = 2 + 9.5 * Math.sqrt(i / 26); put(OAK.at[0] + Math.sin(a) * r, 12.6 + 3 * Math.cos(r * 0.2) + any() * 1.4, OAK.at[2] + Math.cos(a) * r * 0.62 + 1.6, 2.5 + any() * 1.3) }
   return list
 })()
+/** What the trees further off have over them, so that the wood goes on instead of ending in poles. */
+export const CROWNS: readonly Grown[] = TREES.filter(t => t.far).flatMap((t, i) => [0, 1].map((k): Grown => { const a = lose(i, k + 200) * TAU, r = k ? 2.6 : 0.4; return { at: [t.at[0] + Math.sin(a) * r, t.at[1] + 11.4 - k * 2.4 + 2 * lose(i, k + 210), t.at[2] + Math.cos(a) * r], yaw: a * 3, size: 3.6 + 1.5 * lose(i, k + 220) - k * 0.7, tone: ([[0.30, 0.52, 0.42], [0.36, 0.58, 0.38], [0.26, 0.48, 0.46]] as Vec3[])[(i + k) % 3]!, note: (i * 7 + k * 4) % 12 } }))
 export const BUSHES: readonly Grown[] = scatter(77, 260, 15.5, 27, 0.9, (x, z) => z > 12 && Math.abs(x) < 6 ? 0 : 0.34, (_x, _z, any) => ({ yaw: any() * TAU, size: 0.7 + any() * 0.9, tone: pick<Vec3>([[0.40, 0.62, 0.38], [0.30, 0.54, 0.42], [0.48, 0.60, 0.32]], any()), note: Math.floor(any() * 12) }))
 export const FERNS: readonly Grown[] = scatter(19, 420, 6.5, 24, 0.25, (x, z, r) => (0.12 + 0.5 * smooth(9, 15, r)) * smooth(0.36, 0.62, noise(x * 0.22, z * 0.22)), (_x, _z, any) => ({ yaw: any() * TAU, size: 0.62 + any() * 0.7, tone: pick<Vec3>([[0.38, 0.72, 0.42], [0.30, 0.62, 0.48], [0.54, 0.74, 0.36]], any()), note: Math.floor(any() * 12) }))
 /** Nearest the middle first, so that whatever number is drawn begins where people are. */
-export const GRASS: readonly Grown[] = scatter(5, 2600, 1.6, 21, -0.12, (x, z, r) => (0.34 + 0.66 * smooth(0.3, 0.62, noise(x * 0.35 + 8, z * 0.35))) * (1 - 0.45 * smooth(11, 20, r)), (x, z, any) => { const k = noise(x * 0.16 + 20, z * 0.16); return { yaw: any() * TAU, size: 0.62 + any() * 0.75, tone: [0.36 + 0.26 * k, 0.62 + 0.14 * any(), 0.30 + 0.12 * (1 - k)], note: any() > 0.86 ? Math.floor(any() * 12) : -1 } }).sort((a, b) => Math.hypot(a.at[0], a.at[2]) - Math.hypot(b.at[0], b.at[2]))
+export const GRASS: readonly Grown[] = scatter(5, 3650, 1.6, 21, -0.12, (x, z, r) => (0.34 + 0.66 * smooth(0.3, 0.62, noise(x * 0.35 + 8, z * 0.35))) * (1 - 0.45 * smooth(11, 20, r)), (x, z, any) => { const k = noise(x * 0.16 + 20, z * 0.16); return { yaw: any() * TAU, size: 0.62 + any() * 0.75, tone: [0.36 + 0.26 * k, 0.62 + 0.14 * any(), 0.30 + 0.12 * (1 - k)], note: any() > 0.86 ? Math.floor(any() * 12) : -1 } }).sort((a, b) => Math.hypot(a.at[0], a.at[2]) - Math.hypot(b.at[0], b.at[2]))
 
+/** Foxgloves, as tall as a child, in stands of a dozen: each a graph of its own note, from the foot up. */
+const STANDS: readonly (readonly [number, number, number])[] = [[6.9, -8.3, 1.3], [-6.4, -9.8, 1.1], [4.1, 10.7, 1.2], [-4.4, 9.2, 1.1], [8.0, 8.4, 1.2], [-8.4, 7.9, 1.1], [-11.6, -3.4, 1.4], [6.8, -12.6, 1.2], [-5.6, 14.4, 1.2], [12.6, -7.2, 1.3], [3.4, -8.4, 0.9], [5.6, -11.2, 1.1]]
+export const SPIRES: readonly Grown[] = STANDS.flatMap(([mx, mz, wide], stand) => Array.from({ length: 10 }, (_, i): Grown => {
+  const a = i * 2.39996 + stand, r = wide * Math.sqrt((i + 0.4) / 10), x = mx + Math.sin(a) * r, z = mz + Math.cos(a) * r
+  return { at: [x, ground(x, z), z], yaw: a * 2, size: 1.32 - 0.34 * r / wide + 0.38 * lose(i, stand + 90), tone: pick<Vec3>([[1, 0.62, 0.82], [0.80, 0.66, 1], [1, 0.84, 0.90], [0.66, 0.80, 1]], lose(i, stand + 120)), note: (i * 5 + stand * 3) % 12 }
+})).filter(g => !taken(g.at[0], g.at[2], 0.05) && !played(g.at[0], g.at[2], 0.1))
+/** Strands of blossom that hang from the leaves, wherever they do not hang before something: `size` is how long. */
+export const VINES: readonly Grown[] = (() => {
+  const any = seeded(515), list: Grown[] = []
+  for (const l of LEAVES) for (let i = 0; i < 2; i++) {
+    const a = any() * TAU, r = l.size * (0.25 + 0.5 * any()), x = l.at[0] + Math.sin(a) * r, z = l.at[2] + Math.cos(a) * r, top = l.at[1] - l.size * 0.45, long = Math.min(top - 3.6, 1.6 + any() * 3.2), tone = pick<Vec3>([[0.86, 0.72, 1], [1, 0.76, 0.88], [0.74, 0.84, 1], [1, 0.92, 0.80]], any()), note = Math.floor(any() * 12)
+    if (long < 1.2 || (Math.abs(x) < 6.2 && z > 5 && z < 15.6) || (Math.hypot(x, z) > 24)) continue
+    list.push({ at: [x, top, z], yaw: any() * TAU, size: long, tone, note })
+  }
+  return list
+})()
+/** Low bushes in blossom out where nobody walks, so that the wood goes on and answers from there as well. */
+export const SHRUBS: readonly Grown[] = scatter(61, 215, 18, 33, 0.7, (x, z, r) => z > 12 && Math.abs(x) < 6 ? 0 : 0.62 - 0.012 * (r - 18), (_x, _z, any) => ({ yaw: any() * TAU, size: 0.7 + any() * 0.95, tone: pick<Vec3>([[0.36, 0.60, 0.40], [0.30, 0.54, 0.46], [0.46, 0.60, 0.34]], any()), note: Math.floor(any() * 12) }))
+/** Small lights that grow on the banks as far as one can see, each with a note. */
+export const EMBERS: readonly { at: Vec3; note: number; size: number }[] = Array.from({ length: 170 }, (_, i) => { const a = i * 2.39996 + 0.7, r = 20 + 26 * Math.sqrt(lose(i, 61)), x = Math.sin(a) * r, z = Math.cos(a) * r; return { at: [x, ground(x, z) + 0.15 + 0.5 * lose(i, 62) ** 2, z] as Vec3, note: i * 7 % 12, size: 0.36 + 0.60 * lose(i, 63) ** 2 } })
+/** Whether a flower may be planted there. */
+export const plantable = (x: number, z: number) => Math.hypot(x, z) < EDGE - 1 && !taken(x, z, -0.15) && !played(x, z)
 /** The booth's space to the glen's. */
 export function boothPoint([x, y, z]: Vec3): Vec3 { const s = Math.sin(BOOTH.yaw), c = Math.cos(BOOTH.yaw); return [BOOTH.at[0] + x * c + z * s, BOOTH.at[1] + y, BOOTH.at[2] - x * s + z * c] }

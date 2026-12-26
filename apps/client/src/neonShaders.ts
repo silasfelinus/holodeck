@@ -7,8 +7,9 @@ import type { Scene } from '@babylonjs/core'
 import { CAT, EYES, GOD } from '../../../packages/neon/cats.ts'
 import { FRAME, LIMBS } from '../../../packages/neon/dancers.ts'
 import { BEAMS, WAVES } from '../../../packages/neon/live.ts'
+import { RINGS } from '../../../packages/neon/play.ts'
 import { PAW_AT } from '../../../packages/neon/booth.ts'
-import { GOD_AT, PODIUMS, TILES, TOWERS } from '../../../packages/neon/plan.ts'
+import { GOD_AT, PODIUMS, ROOF, TILES, TOWERS } from '../../../packages/neon/plan.ts'
 import { STARS, STAR_LINES } from '../../../packages/neon/wonders.ts'
 import { DARK, SHOW, SHOW_UNIFORMS, showOn } from './theatreLight'
 import type { ShowLight } from './theatreLight'
@@ -18,7 +19,7 @@ const FRONT = TOWERS.filter(t => t.band >= 0).length
 const SHARED = ['world', 'viewProjection', 'home', 'eye', 'time', 'hush', 'night', 'noteTones', 'notes', 'songTone', ...SHOW_UNIFORMS]
 
 /** What the haze over the city does to something that far off, and the colours that everything shares. */
-const AIR = `
+export const AIR = `
 uniform vec3 eye; uniform float time; uniform float hush; uniform float night; uniform vec3 noteTones[12]; uniform float notes[12]; uniform vec3 songTone;
 float lose(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 vec3 bandTone(int i) { return i == 0 ? vec3(1.00, 0.30, 0.62) : i == 1 ? vec3(0.72, 0.38, 1.00) : i == 2 ? vec3(0.30, 0.62, 1.00) : i == 3 ? vec3(0.22, 0.92, 0.95) : i == 4 ? vec3(0.45, 1.00, 0.62) : vec3(1.00, 0.72, 0.34); }
@@ -30,12 +31,13 @@ const PLAIN = `precision highp float; attribute vec3 position; uniform mat4 worl
 // ---- What stands
 const STAND_VERTEX = `precision highp float;
 attribute vec3 position; attribute vec3 normal; attribute vec4 color; attribute vec2 own;
-uniform mat4 world; uniform mat4 viewProjection; uniform vec3 home; uniform float paw; uniform float roof;
+uniform mat4 world; uniform mat4 viewProjection; uniform vec3 home; uniform float paw; uniform float roof; uniform float punch;
 varying vec3 vP; varying vec3 vN; varying vec4 vC; varying vec2 vO;
 void main() {
   vec3 p = position, n = normal;
   if (own.y > 4.5 && own.y < 5.5) { float a = (paw - 0.5) * 0.9, s = sin(a), c = cos(a); vec3 at = vec3(${f(PAW_AT[0])}, ${f(PAW_AT[1] + 0.72)}, ${f(PAW_AT[2])}), q = p - at; p = at + vec3(q.x, q.y * c - q.z * s, q.y * s + q.z * c); n = vec3(n.x, n.y * c - n.z * s, n.y * s + n.z * c); }
   if (own.y > 5.5) p.y += roof;
+  if (p.z > 6.6 && p.z < 8.4 && abs(p.x) > 6.2 && p.y > 0.12 && p.y < 3.3 && own.x > -0.5) p += normalize(vec3(-sign(p.x) * 0.38, 0.0, -0.92)) * punch * 0.13;
   vec4 w = world * vec4(p, 1.0); vP = w.xyz - home; vN = mat3(world) * n; vC = color; vO = own; gl_Position = viewProjection * w;
 }`
 const STAND = `precision highp float;
@@ -60,7 +62,7 @@ void main() {
 
 // ---- The roof itself: wet, with the city in it, a floor of glass, and a dot that somebody points with
 const FLOOR_PAINT = `precision highp float;
-varying vec3 vP; uniform float bands[6]; uniform float beat; uniform float dance; uniform vec4 waves[${WAVES}]; uniform vec4 dot_; uniform vec4 small; uniform float runway; uniform float roofs[${FRONT}];
+varying vec3 vP; uniform float bands[6]; uniform float beat; uniform float dance; uniform vec4 waves[${WAVES}]; uniform vec4 dot_; uniform vec4 small; uniform float runway; uniform float roofs[${FRONT}]; uniform vec2 rings[${RINGS}]; uniform float rains;
 ${AIR}${SHOW}
 void main() {
   vec3 way = vP - eye; float far = length(way); way /= max(far, 0.001); vec2 p = vP.xz;
@@ -77,7 +79,7 @@ void main() {
   if (q.x > 0.0 && q.x < 6.0 && q.y > 0.0 && q.y < 9.0) {
     vec2 cell = floor(q), in_ = abs(fract(q) - 0.5); float edge = max(in_.x, in_.y), glass = smoothstep(0.475, 0.455 - far * 0.002, edge), line = smoothstep(0.40, 0.45, edge) * glass; int k = int(cell.x);
     float check = mod(cell.x + cell.y, 2.0), step_ = smoothstep(cell.y / 9.0 - 0.02, cell.y / 9.0 + 0.10, bands[k] * 1.05 - 0.12);
-    tone = mix(bandTone(k), songTone, 0.25); light = (0.25 + dance * (0.24 * beat * (0.35 + 0.65 * check) + 0.50 * step_)) * (0.74 + 0.55 * line);
+    tone = mix(bandTone(k), songTone, 0.25); light = (0.33 + dance * (0.26 * beat * (0.35 + 0.65 * check) + 0.62 * step_)) * (0.76 + 0.60 * line);
     for (int w = 0; w < ${WAVES}; w++) { float d = (length((cell + 0.5 - vec2(waves[w].x + ${f(TILES.half)}, ${f(TILES.to)} - waves[w].y) / ${f(TILES.size)})) * ${f(TILES.size)} - waves[w].z) / 0.85; float on = exp(-d * d) * waves[w].w; light += on * 0.55; tone = mix(tone, vec3(1.0, 0.82, 0.95), on * 0.5); }
     c = mix(c, vec3(0.06, 0.045, 0.12) + tone * light, glass) + tone * 0.05 * (1.0 - glass);
   } else {
@@ -88,6 +90,13 @@ void main() {
   // A pool of light under the small cat, and the dot it cannot leave alone.
   if (small.w > 0.01) { float d = length(p - small.xz) * (1.0 + small.y * 1.5); c += vec3(0.30, 0.85, 0.95) * exp(-d * d * 22.0) * 0.30 * small.w; }
   if (dot_.w > 0.01) { float d = length(p - dot_.xz), r = 0.035 + far * 0.0016; c += (vec3(1.0, 0.10, 0.16) * (smoothstep(r * 1.6, r, d) + 0.35 * exp(-d * d * 60.0)) + vec3(1.0, 0.75, 0.7) * smoothstep(r * 0.7, r * 0.3, d)) * dot_.w; }
+  // A ring from the booth for every kick, over glass and roof alike.
+  float from_ = length(p - vec2(0.0, 6.2)); for (int r = 0; r < ${RINGS}; r++) { float d = from_ - rings[r].x, on = exp(-d * d * 5.0) + 0.35 * exp(-max(0.0, -d) * 0.8) * step(d, 0.0); c += mix(songTone, vec3(1.0, 0.45, 0.85), 0.35) * on * rings[r].y * 0.62; }
+  if (rains > 0.01) {
+    // Drops: in every hand's breadth one now and then, and its ring.
+    for (int k = 0; k < 2; k++) { vec2 g = p * (k == 0 ? 2.3 : 3.1) + float(k) * 7.7, id = floor(g), q = fract(g) - 0.5; float own = lose(id + float(k) * 31.0), t = fract(time * (0.9 + 0.4 * own) + own * 9.0), d = length(q - (vec2(lose(id + 3.0), lose(id + 5.0)) - 0.5) * 0.5) - t * 0.34; c += mix(vec3(0.35, 0.95, 1.0), vec3(1.0, 0.5, 0.85), step(0.5, own)) * smoothstep(0.035 + far * 0.003, 0.0, abs(d)) * (1.0 - t) * 0.42 * rains * exp(-far * 0.10); }
+    c += vec3(0.10, 0.05, 0.16) * rains * shine;
+  }
   c = far_(c * houseLights(vP, eye) + vec3(0.22, 0.20, 0.28) * fromShow(vP, vec3(0.0, 1.0, 0.0)) * (0.5 + 1.2 * shine), way, far, 1.0);
   gl_FragColor = vec4(min(c, vec3(1.0)), 1.0);
 }`
@@ -125,13 +134,13 @@ void main() {
   if (n.y > 0.5) c = vec3(0.060, 0.045, 0.115);
   else {
     float grain = first ? 1.0 : 1.55; vec2 cell = vec2(0.51, 0.70) * grain, q = vec2(vF.x, vF.y) / cell, id = floor(q), in_ = fract(q); float soft = min(0.4, far * 0.0042 / grain);
-    float pane = smoothstep(0.12 - soft, 0.12 + soft, in_.x) * smoothstep(0.88 + soft, 0.88 - soft, in_.x) * smoothstep(0.16 - soft, 0.16 + soft, in_.y) * smoothstep(0.80 + soft, 0.80 - soft, in_.y) * step(cell.y * 1.02, vS.y - vF.y) * step(0.5, id.y);
+    float pane = smoothstep(0.12 - soft, 0.12 + soft, in_.x) * smoothstep(0.88 + soft, 0.88 - soft, in_.x) * smoothstep(0.16 - soft, 0.16 + soft, in_.y) * smoothstep(0.80 + soft, 0.80 - soft, in_.y) * step(cell.y * 1.02, vS.y - vF.y) * step(0.5, abs(id.y));
     float any = lose(id + vF.z * 17.0), other = lose(id * 1.7 + vF.z * 5.0 + 9.0), up = (id.y + 0.5) * cell.y;
     // People who are up late, more of them further off.
     float lit = step(first ? 0.70 : 0.54, any) * (0.55 + 0.45 * other); vec3 glow = (other > 0.72 ? vec3(0.45, 0.88, 1.0) : other > 0.4 ? vec3(1.0, 0.74, 0.44) : vec3(1.0, 0.50, 0.78)) * lit * (first ? 0.42 : 0.62);
     if (first) {
       // The building is a band of what plays: full up to where it stands, and a crest that sinks slowly.
-      float high = bands[band] * vS.y, on = smoothstep(high + 0.35, high - 0.35, up), crest = smoothstep(0.75, 0.25, abs(up - crests[band] * vS.y));
+      float high = bands[band] * vS.y, on = smoothstep(high + 0.35, high - 0.35, up) * smoothstep(-3.0, 0.0, up), crest = smoothstep(0.75, 0.25, abs(up - crests[band] * vS.y));
       glow = mix(glow, tone * (0.50 + 0.42 * up / max(high, 0.5)), on) + tone * crest * 0.42 * (1.0 - on);
     }
     glow *= 1.0 - 0.75 * hush * (1.0 - night);
@@ -149,12 +158,14 @@ void main() {
     // A line of light round the roof, and down two corners.
     float edge = max(smoothstep(0.16 + soft * 0.3, 0.05, vS.y - vF.y), first ? smoothstep(0.10, 0.03, min(vF.x, vS.x - vF.x)) * 0.55 : 0.0); c += tone * edge * (first ? 0.30 + 0.38 * skyline : 0.26) * (1.0 - 0.8 * night) * (1.0 - 0.5 * hush);
   }
+  // Down in the street it is never dark.
+  c = mix(c, vec3(0.62, 0.17, 0.46) * (1.0 - 0.6 * night), 0.85 * smoothstep(1.0, -27.0, vP.y));
   gl_FragColor = vec4(min(far_(c * houseLights(vP, eye), way, far, 0.85), vec3(1.0)), 1.0);
 }`
 
 // ---- The sky, with a moon that has ears, and nine stars that are not always there
 const SKY = `precision highp float;
-varying vec3 vP; uniform float lines; uniform float starLit[9];
+varying vec3 vP; uniform float lines; uniform float starLit[9]; uniform vec4 sweep; uniform float breathes;
 ${AIR}${SHOW}
 float star(vec3 w, vec3 at, float size) { return smoothstep(size, size * 0.15, length(w - at)); }
 float line(vec3 w, vec3 a, vec3 b) { vec3 d = b - a; float t = clamp(dot(w - a, d) / dot(d, d), 0.0, 1.0); return smoothstep(0.0036, 0.0012, length(w - a - d * t)); }
@@ -162,6 +173,11 @@ void main() {
   vec3 way = normalize(vP - eye), c = haze(way); float up = way.y;
   // Clouds that the city lights from below.
   float cloud = sin(way.x * 7.0 + 1.3 * sin(way.y * 21.0 + time * 0.02)) * sin(way.z * 5.0 + way.y * 17.0 + time * 0.013); c += vec3(0.16, 0.05, 0.17) * smoothstep(0.25, 1.0, cloud) * smoothstep(0.02, 0.12, up) * smoothstep(0.42, 0.16, up) * (1.0 - night);
+  c += songTone * (0.05 + 0.15 * breathes) * smoothstep(0.55, 0.0, abs(up - 0.05)) * (0.6 + 0.4 * max(0.0, cloud)) * (1.0 - 0.9 * night);
+  // Below the edge of the roof the streets glow.
+  c = mix(c, vec3(0.62, 0.17, 0.46) * (1.0 - 0.6 * night), smoothstep(0.0, -0.45, up));
+  // Four lights from down in the city, each leaning its own way, and lit where they meet the clouds.
+  if (sweep.w > 0.01 && up > 0.0) for (int i = 0; i < 4; i++) { float k = float(i), yaw = -1.1 + k * 0.74 + 0.12 * sin(sweep.x * 0.23 + k * 2.0), lean = 0.55 * sin(sweep.x * 0.31 + k * 1.9); vec2 q = vec2(atan(way.x, way.z) - yaw - lean * up, up); float wide = 0.010 + 0.075 * up, core = 1.0 - abs(q.x) / wide; if (core > 0.0) c += mix(i == 0 || i == 2 ? vec3(0.35, 0.80, 1.0) : vec3(1.0, 0.50, 0.85), songTone, 0.3) * core * core * smoothstep(0.75, 0.05, up) * sweep.w * (0.30 + 0.45 * max(0.0, cloud)); }
   vec2 g = vec2(atan(way.x, way.z) * 38.0, up * 46.0), cell = floor(g), q = fract(g) - 0.5; float any = lose(cell), r = 0.05 + 0.09 * lose(cell + 3.0);
   c += vec3(0.85, 0.88, 1.0) * step(0.90 - 0.14 * night, any) * smoothstep(r, r * 0.2, length(q - (vec2(lose(cell + 7.0), lose(cell + 11.0)) - 0.5) * 0.6)) * smoothstep(0.10, 0.35, up) * (0.45 + 0.35 * sin(time * (0.4 + any) + any * 40.0)) * (0.7 + 0.5 * night);
   vec3 m = normalize(vec3(-0.46, 0.30, 0.84)), a = normalize(cross(vec3(0.0, 1.0, 0.0), m)), b = cross(m, a); vec2 p = vec2(dot(way, a), dot(way, b)) / 0.082;
@@ -358,19 +374,20 @@ void main() {
 }`
 const GLITTER = `precision highp float; varying vec2 vU; varying vec3 vC; void main() { float d = abs(vU.x) + abs(vU.y), r = length(vU); float s = max(smoothstep(1.0, 0.0, d * 1.3), smoothstep(0.10, 0.0, min(abs(vU.x), abs(vU.y))) * smoothstep(1.0, 0.1, r) * 0.7); if (s < 0.01) discard; gl_FragColor = vec4(vC * s, 1.0); }`
 
-type Extra = { uniforms?: string[]; attributes: string[]; /** Light that is added, or a hologram that covers what is behind it. */ kind?: 'light' | 'holo'; both?: boolean }
+export type Extra = { uniforms?: string[]; attributes: string[]; /** Light that is added, or a hologram that covers what is behind it. */ kind?: 'light' | 'holo'; both?: boolean }
 export class NeonPaint {
   readonly stand: ShaderMaterial; readonly floor: ShaderMaterial; readonly city: ShaderMaterial; readonly sky: ShaderMaterial; readonly cat: ShaderMaterial; readonly head: ShaderMaterial
   readonly dancer: ShaderMaterial; readonly god: ShaderMaterial; readonly pixel: ShaderMaterial; readonly beam: ShaderMaterial; readonly hoop: ShaderMaterial; readonly glitter: ShaderMaterial
   private readonly made: ShaderMaterial[] = []
   private readonly scene: Scene
+  private readonly home: Vector3
   constructor(scene: Scene, home: Vector3) {
-    this.scene = scene
+    this.scene = scene; this.home = home
     const solid = ['position', 'normal', 'color', 'own']
-    this.stand = this.make('stand', STAND_VERTEX, STAND, { attributes: solid, uniforms: ['paw', 'roof', 'bright'] })
-    this.floor = this.make('floor', PLAIN, FLOOR_PAINT, { attributes: ['position'], uniforms: ['bands', 'beat', 'dance', 'waves', 'dot_', 'small', 'runway', 'roofs'] })
+    this.stand = this.make('stand', STAND_VERTEX, STAND, { attributes: solid, uniforms: ['paw', 'roof', 'bright', 'punch'] })
+    this.floor = this.make('floor', PLAIN, FLOOR_PAINT, { attributes: ['position'], uniforms: ['bands', 'beat', 'dance', 'waves', 'dot_', 'small', 'runway', 'roofs', 'rings', 'rains'] })
     this.city = this.make('city', CITY_VERTEX, CITY, { attributes: ['position', 'normal', 'face', 'size'], uniforms: ['bands', 'crests', 'windows', 'picture', 'skyline', 'beckoned', 'breath', 'grow'] })
-    this.sky = this.make('sky', PLAIN, SKY, { attributes: ['position'], uniforms: ['lines', 'starLit'], both: true })
+    this.sky = this.make('sky', PLAIN, SKY, { attributes: ['position'], uniforms: ['lines', 'starLit', 'sweep', 'breathes'], both: true })
     this.cat = this.make('cat', CAT_VERTEX, CAT_PAINT, { attributes: [...solid, 'place', 'gait', 'look'], uniforms: ['blink'], kind: 'holo' })
     this.head = this.make('head', HEAD_VERTEX, HEAD, { attributes: ['position', 'normal', 'color', 'place', 'look'], uniforms: ['winks'], kind: 'holo' })
     this.dancer = this.make('dancer', DANCER_VERTEX, DANCER, { attributes: [...solid, 'who'], uniforms: ['stand', 'pose', 'more', 'ways'], kind: 'holo', both: true })
@@ -379,16 +396,15 @@ export class NeonPaint {
     this.beam = this.make('beam', BEAM_VERTEX, BEAM, { attributes: ['position'], uniforms: ['from', 'to'], kind: 'light', both: true })
     this.hoop = this.make('hoop', HOOP_VERTEX, HOOP, { attributes: ['position'], uniforms: ['hoopAt', 'hoopUp', 'sure'] })
     this.glitter = this.make('glitter', GLITTER_VERTEX, GLITTER, { attributes: ['position', 'seed'], uniforms: ['across', 'above', 'rises'], kind: 'light', both: true })
-    for (const m of this.made) { m.setVector3('home', home); m.setArray3('noteTones', new Array(36).fill(1)); m.setFloats('notes', new Array(12).fill(0)); m.setVector3('songTone', new Vector3(1, 0.5, 0.9)); m.setFloat('hush', 0); m.setFloat('night', 0); m.setFloat('time', 0); m.onBindObservable.add(() => { const eye = this.scene.activeCamera?.globalPosition; if (eye) m.getEffect()?.setFloat3('eye', eye.x - home.x, eye.y - home.y, eye.z - home.z) }); m.setVector3('eye', new Vector3(0, 1.65, 0)) }
     this.stand.setFloat('bright', 1); this.floor.setFloats('roofs', TOWERS.filter(t => t.band >= 0).map(t => t.high))
-    this.show(DARK)
   }
-  private make(name: string, vertexSource: string, fragmentSource: string, { attributes, uniforms = [], kind, both }: Extra) {
+  make(name: string, vertexSource: string, fragmentSource: string, { attributes, uniforms = [], kind, both }: Extra) {
     const m = new ShaderMaterial('neko-' + name, this.scene, { vertexSource, fragmentSource }, { attributes, uniforms: [...SHARED, ...uniforms], needAlphaBlending: !!kind })
     if (kind === 'light') { m.alphaMode = Constants.ALPHA_ONEONE; m.disableDepthWrite = true } else if (kind) { m.alphaMode = Constants.ALPHA_COMBINE; m.forceDepthWrite = true }
     // Its own far side would shine through a hologram: what is nearest is found first.
     if (name === 'god' || name === 'cat') m.needDepthPrePass = true
     if (both) m.backFaceCulling = false
+    m.setVector3('home', this.home); m.setArray3('noteTones', new Array(36).fill(1)); m.setFloats('notes', new Array(12).fill(0)); m.setVector3('songTone', new Vector3(1, 0.5, 0.9)); m.setFloat('hush', 0); m.setFloat('night', 0); m.setFloat('time', 0); m.onBindObservable.add(() => { const eye = this.scene.activeCamera?.globalPosition; if (eye) m.getEffect()?.setFloat3('eye', eye.x - this.home.x, eye.y - this.home.y, eye.z - this.home.z) }); m.setVector3('eye', new Vector3(0, 1.65, 0)); showOn([m], DARK)
     this.made.push(m)
     return m
   }

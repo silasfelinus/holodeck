@@ -33,8 +33,66 @@ export const TOWERS: readonly Tower[] = [
 export const GOD_AT: Vec3 = [0, -1.05, 29]
 export const godPoint = ([x, y, z]: Vec3): Vec3 => [GOD_AT[0] - x, GOD_AT[1] + y, GOD_AT[2] - z]
 
+// ---- What came after its owner's first visit (t-030): more to play with, and a roof with things growing on it.
+/** The roof ends here, behind a low wall with a rail; beyond it is the street, a long way down. */
+export const ROOF = { x: 11.4, back: -15.2, front: 12.2, high: 0.86 } as const
+/** Metres along the rail from its corner at the back on the left: up the left side, along the front, down the right side, and home. */
+export const RAIL = 2 * (ROOF.x * 2 + ROOF.front - ROOF.back)
+export function railPoint(along: number): Vec3 {
+  const deep = ROOF.front - ROOF.back, wide = ROOF.x * 2; let s = ((along % RAIL) + RAIL) % RAIL
+  if (s < deep) return [-ROOF.x, ROOF.high, ROOF.back + s]
+  s -= deep; if (s < wide) return [-ROOF.x + s, ROOF.high, ROOF.front]
+  s -= wide; if (s < deep) return [ROOF.x, ROOF.high, ROOF.front - s]
+  return [ROOF.x - (s - deep), ROOF.high, ROOF.back]
+}
+/** Something in its own metres, put where it stands: its front is its +z. */
+export const placed = (at: Vec3, yaw: number, [x, y, z]: Vec3): Vec3 => { const s = Math.sin(yaw), c = Math.cos(yaw); return [at[0] + x * c + z * s, at[1] + y, at[2] - x * s + z * c] }
+export const unplaced = (at: Vec3, yaw: number, p: Readonly<Vec3>): Vec3 => { const s = Math.sin(yaw), c = Math.cos(yaw), x = p[0] - at[0], z = p[2] - at[2]; return [x * c - z * s, p[1] - at[1], x * s + z * c] }
+/** The beat machine: eight steps of a bar across, a sound to each row, and two ears that clear it and change its beat. */
+export const GRID = { at: [8.5, 0, 0.95] as Vec3, yaw: -Math.PI / 2, steps: 8, rows: 5, pitch: 0.3, low: 0.86, face: 0.12 } as const
+export const PADS = GRID.steps * GRID.rows
+/** The middle of a pad (0 to 39: row by row from the lowest) or of an ear (40, 41), in the machine's own metres. Whoever stands before it has step one at their left. */
+export function padAt(i: number): Vec3 {
+  if (i >= PADS) return [i === PADS ? 0.86 : -0.86, GRID.low + (GRID.rows - 0.5) * GRID.pitch + 0.38, GRID.face]
+  return [(GRID.steps / 2 - 0.5 - i % GRID.steps) * GRID.pitch, GRID.low + Math.floor(i / GRID.steps) * GRID.pitch, GRID.face]
+}
+/** The paw drum: one great pad and four toes, on a top that leans toward whoever plays it. */
+export const PAW = { at: [-8.3, 0, 0.95] as Vec3, yaw: Math.PI / 2, high: 0.98, lean: 0.42 } as const
+export const BEANS: readonly { u: number; v: number; ru: number; rv: number }[] = [{ u: 0, v: -0.14, ru: 0.4, rv: 0.29 }, { u: 0.56, v: 0.12, ru: 0.165, rv: 0.19 }, { u: 0.21, v: 0.36, ru: 0.17, rv: 0.2 }, { u: -0.21, v: 0.36, ru: 0.17, rv: 0.2 }, { u: -0.56, v: 0.12, ru: 0.165, rv: 0.19 }]
+/** On the drum's top: `u` to its side, `v` up the slope, `out` off it. In its own metres. */
+export const onPaw = (u: number, v: number, out = 0): Vec3 => { const s = Math.sin(PAW.lean), c = Math.cos(PAW.lean); return [u, PAW.high + v * s + out * c, -v * c + out * s] }
+/** Fog cannons round the glass, each with a button on its head. */
+export const CANNONS: readonly Vec3[] = [[-4.35, 0, -2.7], [4.35, 0, -2.7], [-4.35, 0, 5.3], [4.35, 0, 5.3]]
+export const CANNON_HIGH = 0.92
+export type SignPicture = 'moon' | 'cloud' | 'paw' | 'crown' | 'fish' | 'boba' | 'ramen' | 'heart'
+/** Neon signs along both sides, over the wall. The cloud makes it rain. */
+export const SIGNS: readonly { picture: SignPicture; at: Vec3; yaw: number; size: number; note: number }[] = [
+  ['moon', -1, 3.15, -5.3, 0.74, 0], ['cloud', -1, 3.0, -2.5, 0.8, 7], ['paw', -1, 3.75, 0.95, 0.78, 4], ['crown', -1, 3.2, 7.4, 0.72, 11],
+  ['fish', 1, 3.1, -5.3, 0.82, 2], ['boba', 1, 3.2, -2.5, 0.76, 9], ['ramen', 1, 3.85, 0.95, 0.82, 5], ['heart', 1, 3.2, 7.4, 0.74, 10],
+].map(([picture, side, y, z, size, note]) => ({ picture: picture as SignPicture, at: [(side as number) * 11.1, y as number, z as number], yaw: (side as number) * -Math.PI / 2, size: size as number, note: note as number }))
+export const RAIN_SIGN = SIGNS.findIndex(s => s.picture === 'cloud')
+/** Cherry trees of light in tubs; the middle of each crown is `crown` over its foot. */
+export const TREES: readonly { at: Vec3; size: number; note: number; crown: number }[] = [[-9.9, -8.9, 1.1, 9], [9.9, -8.9, 1.16, 4], [-9.9, 4.7, 1, 7], [9.9, 4.7, 1.04, 0], [-6.3, -13.7, 1.12, 2], [6.5, -13.7, 1.04, 11], [-9.6, 10.5, 1.22, 5], [9.6, 10.5, 1.16, 10]].map(([x, z, size, note]) => ({ at: [x!, 0, z!], size: size!, note: note!, crown: 2.75 * size! }))
+/** Paper lanterns with ears, on two strings from side to side. */
+export const LANTERNS: readonly { at: Vec3; note: number }[] = [-8.3, -2.1].flatMap((z, k) => Array.from({ length: 7 }, (_, i) => { const x = (i - 3) * 2.15; return { at: [x, 4.72 - 0.62 * (1 - (x / 7.6) ** 2), z] as Vec3, note: (i * 5 + k * 2) % 12 } }))
+/** Drones that carry lamps round the floor. */
+export const DRONES = 5
+export function droneAt(i: number, time: number): { at: Vec3; yaw: number } {
+  const way = i % 2 ? -1 : 1, a = time * 0.17 * way + i / DRONES * Math.PI * 2, x = Math.sin(a), z = Math.cos(a)
+  return { at: [x * (6.6 + 0.35 * i), 3.3 + 0.24 * i + 0.22 * Math.sin(time * 0.9 + i * 2), -1.2 + z * 7.4], yaw: Math.atan2(z * way, -x * way) }
+}
+/** A cat that is an airship, over the city. */
+export function shipAt(time: number): { at: Vec3; yaw: number } { const a = time * 0.045 - 0.7, x = Math.sin(a), z = Math.cos(a); return { at: [x * 27, 23 + 0.8 * Math.sin(time * 0.31), 39 - z * 6], yaw: Math.atan2(z * 27, x * 6) } }
+/** Great screens on masts over the city: where, which way they look, half as wide and half as high as they are. */
+export const BOARDS: readonly { at: Vec3; yaw: number; half: readonly [number, number] }[] = [
+  { at: [-19.5, 9.4, 15.6], yaw: 2.25, half: [4.6, 2.9] }, { at: [19.5, 9.4, 15.6], yaw: -2.25, half: [4.6, 2.9] },
+  { at: [-25, 8.4, -5.5], yaw: 1.42, half: [5.6, 3.5] }, { at: [25, 8.4, -5.5], yaw: -1.42, half: [5.6, 3.5] }, { at: [0, 10, -28], yaw: 0, half: [6.4, 3.8] },
+]
+/** Lanes of traffic: along x at a depth or along z at a side, how high, and which way. */
+export const LANES: readonly { along: 'x' | 'z'; at: number; high: number; way: 1 | -1 }[] = [{ along: 'x', at: 15.2, high: 5.4, way: 1 }, { along: 'x', at: 16.4, high: 8.6, way: -1 }, { along: 'x', at: 25.6, high: 12.6, way: 1 }, { along: 'x', at: 27, high: 16.4, way: -1 }, { along: 'z', at: -17, high: 5.2, way: 1 }, { along: 'z', at: -20.5, high: 13.6, way: -1 }, { along: 'z', at: 17, high: 5.8, way: -1 }, { along: 'z', at: 20.5, high: 13.2, way: 1 }, { along: 'x', at: -19, high: 4.8, way: -1 }, { along: 'x', at: -22, high: 14.8, way: 1 }]
+
 /** Circles that somebody small walks round. */
-export const ROUND: readonly (readonly [x: number, z: number, radius: number])[] = [[DECKS.at[0], DECKS.at[2], 1.75], [LUCKY.at[0], LUCKY.at[2], 0.6], ...PODIUMS.map(p => [p.at[0], p.at[2], 1.05] as const), [-1.6, 7.2, 1.7], [1.6, 7.2, 1.7], [0, 7.2, 1.7]]
+export const ROUND: readonly (readonly [x: number, z: number, radius: number])[] = [[DECKS.at[0], DECKS.at[2], 1.75], [LUCKY.at[0], LUCKY.at[2], 0.6], ...PODIUMS.map(p => [p.at[0], p.at[2], 1.05] as const), [GRID.at[0], GRID.at[2], 1.4], [PAW.at[0], PAW.at[2], 0.95], ...CANNONS.map(c => [c[0], c[2], 0.4] as const), [-1.6, 7.2, 1.7], [1.6, 7.2, 1.7], [0, 7.2, 1.7]]
 /** Where the small cat waits, beside the lucky one. */
 export const BASKET: Vec3 = [2.35, 0, -7.35]
 
