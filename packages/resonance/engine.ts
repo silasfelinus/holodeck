@@ -17,6 +17,12 @@ export const LONGEST_SECTION_MS = 48000
 const SHORTEST_SECTION_MS = 9000
 /** Pieces whose look is remembered while the page is open. */
 const REMEMBERED = 64
+/** With company, seconds over which the notes of a song are forgotten again, so that somebody who comes late soon sees it in the same colours. */
+const COMPANY_LOOK = 25
+/** With company, how far ahead a new part is told, in milliseconds, and how long to wait for word of it. */
+const AHEAD = 350, TOLD = 3000
+/** Anything in a world turns once in 2 to 32 beats, so counts that differ by this many look the same. */
+const ROUND_OF_BEATS = 32
 /** What a full passage usually measures, so that a quiet opening is known for one. */
 const LOUD_MUSIC = -22
 /** Below this there is nothing to measure, in decibels. */
@@ -85,7 +91,17 @@ export type Resonance = {
   position: number
   /** Which piece that is, as the page names it; null when nobody can say. */
   piece: string | null
+  /** Others hear the same song at the same place, and its parts are the same for all of them. */
+  shared: boolean
   events: readonly ResonanceEvent[]
+}
+/** Others who hear the same song (resonance-worlds t-024). Its parts begin for everybody at one moment, which one of them hears for all. */
+export type SongCompany = {
+  piece: string
+  /** This one hears them. It asks for a new part with `moves`, and like everybody else takes it from here once it is told. */
+  leads: boolean
+  /** The part everybody is in, and since when in `nowMs`; a little ahead of now when it has just been told. */
+  section: { count: number; at: number }
 }
 
 export type ResonanceInput = {
@@ -102,6 +118,7 @@ export type ResonanceInput = {
   offsetMs?: number
   /** Changes with the piece, so that one song's look does not run into the next. */
   piece?: string
+  company?: SongCompany | null
 }
 
 const LEVELS = ['sub', 'bass', 'mid', 'treble', 'low'] as const
@@ -243,23 +260,46 @@ export class ResonanceEngine {
   private waiting = 0
   private position = 0
   private above = false
+  private company: SongCompany | null = null
+  /** Seconds of clear notes in this piece; the signature forgets, and this does not. */
+  private known = 0
+  /** Added to the count of beats, so that it is everybody's, and whether it has been since this part began. */
+  private counts = 0
+  private counted = false
+  private asked = -Infinity
+  /** On the frame it hears that the song moves on, with company to lead: when that should be, on a beat. */
+  moves: number | null = null
 
+  /** Remembers the look of the piece that is over. */
+  private keep() {
+    const last = this.piece!
+    if (!this.signature.some(v => v > 0)) return
+    this.pieces.delete(last); this.pieces.set(last, this.signature.slice())
+    if (this.pieces.size > REMEMBERED) this.pieces.delete(this.pieces.keys().next().value!)
+  }
   /** Another piece: its own tuning, look, loudness range and sections. */
   private newPiece(next: string | undefined) {
-    const last = this.piece
-    if (last && this.signature.some(v => v > 0)) {
-      this.pieces.delete(last); this.pieces.set(last, this.signature.slice())
-      if (this.pieces.size > REMEMBERED) this.pieces.delete(this.pieces.keys().next().value!)
-    }
     this.piece = next
     this.pitch.retune(); this.lead.reset()
-    const known = next ? this.pieces.get(next) : undefined
+    // With company everybody starts from nothing, whoever has heard it before.
+    const known = next && !this.company ? this.pieces.get(next) : undefined
     if (known) this.signature.set(known); else this.signature.fill(0)
     this.harmony.fill(0)
     this.beats = new BeatFinder(); this.shape = new ShapeFinder()
     this.ceiling = LOUD_MUSIC; this.floor = 0; this.loud = -100; this.build = 0
-    this.section = 0; this.sectionAge = 0; this.waiting = 0
+    this.section = 0; this.sectionAge = 0; this.waiting = 0; this.asked = -Infinity
+    this.known = 0; this.counts = 0; this.counted = false
     this.heardSince = Infinity
+  }
+  /** Others come to hear the same song, or are gone. */
+  private meet(company: SongCompany | null) {
+    if (!!company === !!this.company && company?.piece === this.company?.piece) { this.company = company; return }
+    this.company = company; this.counted = false; this.asked = -Infinity; this.waiting = 0
+    if (!company) return
+    // What was heard before they came soon counts for little.
+    const sum = this.signature.reduce((a, b) => a + b, 0), most = COMPANY_LOOK / 4
+    this.known = sum
+    if (sum > most) for (let i = 0; i < PITCHES; i++) this.signature[i]! *= most / sum
   }
 
   update(input: ResonanceInput): Resonance {
@@ -268,7 +308,11 @@ export class ResonanceEngine {
     this.lastNow = now
     const offset = clamp(Number.isFinite(input.offsetMs) ? input.offsetMs! : 0, -BEAT_OFFSET_LIMIT, BEAT_OFFSET_LIMIT)
     if (Number.isFinite(input.position)) this.position = Math.max(0, input.position)
-    if (input.quick && input.piece !== this.piece) this.newPiece(input.piece)
+    this.moves = null
+    const company = input.company && input.quick && input.company.piece === input.piece ? input.company : input.quick ? null : this.company
+    // The look of a piece heard alone is kept.
+    if (input.quick && input.piece !== this.piece) { if (!this.company && this.piece) this.keep(); this.company = company; this.newPiece(input.piece) }
+    this.meet(company)
     for (const key of ['low', 'mid', 'high'] as const) this.hits[key] *= Math.exp(-delta / (key === 'low' ? 150 : key === 'mid' ? 110 : 80))
     if (input.quick) this.listen(input.quick, input.careful ?? null, input.sampleRate, now, delta, offset, events)
     else this.rest(now, delta, events)
@@ -371,7 +415,10 @@ export class ResonanceEngine {
     const clear = this.reading?.clarity ?? 0
     easeChroma(this.chroma, this.reading?.chroma ?? null, clear, delta, 90, 260)
     easeChroma(this.harmony, this.reading?.chroma ?? null, clear, delta, 1800, 2400)
-    if (clear > 0) for (let i = 0; i < PITCHES; i++) this.signature[i]! += this.reading!.chroma[i]! * clear * delta / 1000
+    if (clear > 0) {
+      const keep = this.company ? Math.exp(-delta / 1000 / COMPANY_LOOK) : 1
+      for (let i = 0; i < PITCHES; i++) { const heard = this.reading!.chroma[i]! * clear * delta / 1000; this.known += heard; this.signature[i] = this.signature[i]! * keep + heard }
+    }
     this.noteSure = ease(this.noteSure, clear, delta, clear > this.noteSure ? 200 : 500)
     if (this.lead.update(this.chroma, this.noteSure, now)) events.push('note')
     let most = 0.08
@@ -383,10 +430,26 @@ export class ResonanceEngine {
   private sections(now: number, delta: number, events: ResonanceEvent[]) {
     if (this.heardSince === Infinity) return
     this.sectionAge += delta
+    const { company } = this
+    if (company) {
+      const { count, at } = company.section, late = now - at
+      if (count !== this.section && late >= 0) {
+        this.section = count; this.sectionAge = late; this.waiting = 0; this.counted = false; this.shape.settle()
+        // Whoever comes later finds the world as it stands, and sees nothing change.
+        if (count > 0 && late < 2500) events.push('section')
+      }
+      if (!company.leads || now - this.asked < TOLD) return
+    }
     const long = this.sectionAge
     if (!this.waiting && long > SHORTEST_SECTION_MS && (this.shape.moved || events.includes('drop') || long > LONGEST_SECTION_MS)) this.waiting = now
     if (!this.waiting) return
     const period = this.beats.period
+    if (company) {
+      let ahead = AHEAD
+      if (period !== null) { ahead = (1 - this.beats.read(now, 0).phase) * period; while (ahead < AHEAD) ahead += period }
+      this.moves = now + ahead; this.asked = now; this.waiting = 0
+      return
+    }
     if (period !== null && now - this.waiting < 700 && this.beats.read(now, 0).phase > 0.12) return
     this.waiting = 0; this.section++; this.sectionAge = 0
     this.shape.settle(); events.push('section')
@@ -405,17 +468,22 @@ export class ResonanceEngine {
     let sum = 0
     for (const v of this.signature) sum += v
     for (let i = 0; i < PITCHES; i++) this.total[i] = sum > 0 ? this.signature[i]! / sum : 0
-    const a = this.active, { bands, hits, beats } = this
+    const a = this.active, { bands, hits, beats, company } = this
+    // Counted between two beats, never at one: there a hair decides which side it falls.
+    if (company && !this.counted && beats.period !== null && beats.sure > 0.3 && Math.abs(phase - 0.5) < 0.25 && company.section.count === this.section && now >= company.section.at) {
+      const should = Math.round((now - company.section.at) / beats.period - phase)
+      this.counts += (((should - beats.count - this.counts) % ROUND_OF_BEATS) + ROUND_OF_BEATS) % ROUND_OF_BEATS; this.counted = true
+    }
     return {
       active: a, calm: 1 - a,
       sub: bands.sub * a, bass: bands.bass * a, mid: bands.mid * a, treble: bands.treble * a, low: bands.low * a,
-      beat, beatPhase: phase, beatCount: beats.count, bpm: beats.period === null ? null : Math.round(600000 / beats.period) / 10, beatSure: this.beatSure * a,
+      beat, beatPhase: phase, beatCount: beats.count + this.counts, bpm: beats.period === null ? null : Math.round(600000 / beats.period) / 10, beatSure: this.beatSure * a,
       hitLow: hits.low * a, hitMid: hits.mid * a, hitHigh: hits.high * a,
       energy: this.energy * a, intensity: big * (0.55 + 0.45 * unit(this.busy / 6)) * a, build: smooth(this.build) * a, surge: this.surge * a,
-      chroma: this.shown, harmony: this.harmony, signature: this.total, signatureSure: 1 - Math.exp(-sum / 14),
+      chroma: this.shown, harmony: this.harmony, signature: this.total, signatureSure: 1 - Math.exp(-(company ? this.known : sum) / 14),
       note: this.lead.pitch, home: this.noteSure > 0.05 ? strongest(this.harmony) : null, noteSure: this.noteSure * a,
       octaves: this.octaves, height: this.height,
-      section: this.section, sectionAge: this.sectionAge / 1000, position: this.position, piece: this.piece ?? null, events,
+      section: this.section, sectionAge: this.sectionAge / 1000, position: this.position, piece: this.piece ?? null, shared: !!company, events,
     }
   }
 }
@@ -425,5 +493,5 @@ export const SILENCE: Resonance = {
   active: 0, calm: 1, sub: 0, bass: 0, mid: 0, treble: 0, low: 0, beat: 0, beatPhase: 0, beatCount: 0, bpm: null, beatSure: 0,
   hitLow: 0, hitMid: 0, hitHigh: 0, energy: 0, intensity: 0, build: 0, surge: 0,
   chroma: new Float32Array(PITCHES), harmony: new Float32Array(PITCHES), signature: new Float32Array(PITCHES), signatureSure: 0, note: null, home: null, noteSure: 0,
-  octaves: new Float32Array(OCTAVES), height: 0.5, section: 0, sectionAge: 0, position: 0, piece: null, events: [],
+  octaves: new Float32Array(OCTAVES), height: 0.5, section: 0, sectionAge: 0, position: 0, piece: null, shared: false, events: [],
 }

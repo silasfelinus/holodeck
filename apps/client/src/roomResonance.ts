@@ -8,7 +8,7 @@ import type { HemisphericLight, Scene } from '@babylonjs/core'
 import {
   EffectRack, FLOOR_RIPPLES, GLOWING_TRIM, HueEase, LIVING_SKY, MotionField, PITCH_NAMES, RAINBOW, ROOM_LIGHT, ResonanceEngine, SILENCE, WorldColor, drawFlower, flowerMesh, followsMotion, hueOf, motionStyle, paceOf, paletteFor,
 } from '../../../packages/resonance/index.ts'
-import type { EffectProfile, FlowerMesh, MotionSamples, Resonance } from '../../../packages/resonance/index.ts'
+import type { EffectProfile, FlowerMesh, MotionSamples, Resonance, SongCompany } from '../../../packages/resonance/index.ts'
 import type { RoomSky } from './roomSky'
 import { createRoomEars } from './roomEars'
 import type { Source } from './roomEars'
@@ -78,6 +78,11 @@ export function createRoomResonance(options: Parameters<typeof createRoomEars>[0
   haptic?: (side: 'left' | 'right', strength: number) => void
   /** How much of everything shows while a film has the attention, 0 to 1 (theatre.ts). */
   hush?: () => number
+  /** Others who hear the same song at the same place, and what to do when it moves on for all of them (together.ts). */
+  company?: () => SongCompany | null
+  moves?: (at: number) => void
+  /** In words, whose music there is to hear, or why not. */
+  others?: () => string
 }) {
   const { scene, canvas, sky, ambient, trims, profiles } = options
   const engine = new ResonanceEngine()
@@ -151,7 +156,7 @@ export function createRoomResonance(options: Parameters<typeof createRoomEars>[0
       if (resolved.reduced) return following ? 'Reduced effects: only rare events follow the music, in a calmer version' : 'Not reacting to sound: reduced effects'
       if (!following) return 'Not reacting to sound'
       if (deaf) return 'This browser cannot listen to what is playing, so the sky moves by itself'
-      return listening ? words : 'Reacting to sound when something plays'
+      return listening ? words : options.others?.() || 'Reacting to sound when something plays'
     },
     /** Effects standing now; a world mounts its own on it. */
     rack,
@@ -171,7 +176,8 @@ export function createRoomResonance(options: Parameters<typeof createRoomEars>[0
       const heard = following ? ears.hear(resolved.follow, now) : null
       if (heard) shared = heard.shared
       hearing = engine.update({ quick: heard?.quick ?? null, careful: heard?.careful ?? null, sampleRate: heard?.sampleRate ?? 48000, nowMs: now,
-        position: heard?.position ?? 0, offsetMs: sky.settings().beatOffsetMs, piece: heard?.piece })
+        position: heard?.position ?? 0, offsetMs: sky.settings().beatOffsetMs, piece: heard?.piece, company: heard?.kind === 'music' ? options.company?.() : null })
+      if (engine.moves !== null) options.moves?.(engine.moves)
       sound = resolved.reduced ? SILENCE : hearing
       const next = heard?.quick && !resolved.reduced ? heard.kind : null
       deaf = !!heard && !heard.quick

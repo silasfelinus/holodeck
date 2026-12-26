@@ -23,7 +23,8 @@ else, folders and search, where the library is shown. With nothing on, **Shuffle
 
 A shelf opened here does not turn the page of the library on the tablet or the wall. All worlds share one desk, so
 what you were looking at is still there in the next. Like the rest of the player it is private: nobody else in the room
-sees or hears it.
+sees or hears it, unless **Play for the room** is pressed. That key, or **Listen along** when somebody else plays, stands
+beside the volume: [visiting together](visiting-together.md).
 
 ## Giving a world its own
 

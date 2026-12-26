@@ -42,7 +42,7 @@ gone for two minutes they are back at the door.
 | Read and write the room's text chat, marked "(guest)" | Voice (see below) |
 | Open, join and play WizBattle and Finders Keepers | The family's names on a records board, or a record of their own |
 | Play alone: the city, the toys, the couch | Kind Robots games, toy scores, the guestbook, songs that are saved |
-| What the public page shows anybody already | Any media library, *Watch together*, the PC's desktop, Steam, audiobooks, saved art and layouts |
+| What the public page shows anybody already | Any media library, music somebody plays for the room, *Watch together*, the PC's desktop, Steam, audiobooks, saved art and layouts |
 
 Anybody with the link can come in while it works, so a link is as private as the
 people it was sent to. *Who is here* shows everybody who has.
