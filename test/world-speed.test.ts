@@ -127,6 +127,8 @@ test('the PC that keeps the tests prints them, and the row a headset of that kin
     assert.deepEqual([results.map(r => r.at.slice(9, 10)).join(''), unread], ['321', 0], 'of every account, newest first')
     const text = print({ results, unread })
     assert.match(text, /Quest 3 in VR/); assert.match(text, /2 older/); assert.equal(rowOf(desk), null); assert.equal(rowOf(half), null, 'only a whole test in a headset speaks for others')
+    const alone = { ...quest, steps: quest.steps.map(m => ({ ...m, sisters: Math.min(1, m.sisters) })) }
+    assert.equal(rowOf(alone), null, 'nor one without both sisters'); assert.match(worldSpeedReport(alone), /not both at a booth/); assert.doesNotMatch(worldSpeedReport(quest), /not both/)
     const row = /quest2: (\{.*\}),/.exec(text)![1]!
     assert.deepEqual(parseWorldStart(JSON.parse(row)), suggestedStart(quest))
     assert.equal(roomsOf(['--rooms', root]), root); assert.equal(roomsOf([], { HOLODECK_ROOT: root }), root); assert.throws(() => roomsOf(['--rooms']))
