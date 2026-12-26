@@ -22,7 +22,7 @@ and texture budgets do not rise for Quest 3.
    Quest 2 already uses. A certificate warning means the device is not on the trusted
    path; stop rather than bypass it.
 4. Join the room, then press **Enter VR**. Allow the immersive-session prompt.
-5. Check: both gloves appear, the trigger selects, B or Y on either hand opens
+5. Check: both gloves appear, the trigger selects, Y + a left-stick click together opens
    the tablet, holding one of them talks after voice consent, and a Quest 2 in the same room sees you.
 6. Exit VR from the app and once with the system menu; the page should return to
    **Enter VR** with no hands left behind.

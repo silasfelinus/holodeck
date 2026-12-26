@@ -23,7 +23,7 @@ export type MousePart = 'left' | 'right' | 'drag' | 'wheel'
 /** `left`, `right` and `shown` are WizBattle's: a thumb on each side, and the buttons it draws (wizTouch.ts). `held` and `button` are the page's own two for powers, under the picture (powerButtons.ts). */
 export type TouchPart = 'drag' | 'two' | 'tap' | 'hold' | 'held' | 'button' | 'left' | 'right' | 'shown'
 export type MotionControl = 'stick' | 'click' | 'trigger' | 'grip' | 'lower' | 'upper'
-export type MotionPart = `${Side}-${MotionControl}` | 'both-clicks'
+export type MotionPart = `${Side}-${MotionControl}` | 'tablet-chord'
 /** `walk`: the stick that walks, as chosen. `turn`: the other one. `own` and `free`: the hand with the tablet, and the one without. */
 export type MotionRole = `${'walk' | 'turn'}-${'stick' | 'click'}` | `${'own' | 'free'}-${MotionControl}`
 
@@ -62,9 +62,7 @@ export type Place = { id: PlaceId; name: string; rows: readonly Row[]
 const WASD = ['KeyW', 'KeyA', 'KeyS', 'KeyD'] as const, ARROWS = ['ArrowUp', 'ArrowLeft', 'ArrowDown', 'ArrowRight'] as const
 const walk: Row = { act: 'walk', does: 'Walk', keys: WASD, pad: ['ls'], touch: 'two', motion: ['walk-stick'], stick: 'walk' }
 const look: Row = { act: 'look', does: 'Look round', keys: ARROWS, mouse: 'drag', pad: ['rs'], touch: 'drag', stick: 'look' }
-const tablet: Row = { act: 'tablet', does: 'Tablet', say: { motion: 'Tablet · hold: talk' }, keys: ['KeyM'], pad: ['menu'], motion: ['left-upper', 'right-upper'] }
-/** In a game B and Y open nothing, and both sticks clicked together are the tablet. */
-const tabletInGame: Row = { act: 'tablet', does: 'Tablet', say: { motion: 'Both sticks clicked: tablet', bare: 'Tablet' }, keys: ['KeyM'], pad: ['menu'], motion: ['both-clicks'] }
+const tablet: Row = { act: 'tablet', does: 'Tablet', say: { motion: 'Open / close', bare: 'Tablet' }, keys: ['KeyM'], pad: ['menu'], motion: ['tablet-chord'] }
 const talk: Row = { act: 'talk', does: 'Hold: talk', motion: ['left-upper', 'right-upper'] }
 const controls: Row = { act: 'controls', does: 'This map', say: { motion: 'Help card' }, keys: ['Slash'], pad: ['view'], motion: ['left-click'] }
 /** With one of the Assets tab's items in the hand (toyBox.ts), wherever they work. */
@@ -103,7 +101,7 @@ export const PLACES: readonly Place[] = [
     { act: 'scroll', does: 'Scroll, turn the list', say: { motion: 'Over it: scroll, next tab', bare: 'Over it: next tab' }, mouse: 'wheel', pad: ['rs'], touch: 'drag', motion: ['free-stick'] },
     { act: 'point', does: 'Point at it and press', motion: ['free-trigger', 'free-lower'] },
     { act: 'across', does: 'Take it across', motion: ['free-grip'] },
-    { act: 'away', does: 'Put it away', say: { keys: 'Back to the picture', mouse: 'Back to the picture', pad: 'Back to the picture' }, keys: ['KeyM', 'Escape'], pad: ['b', 'menu'], motion: ['own-upper'] },
+    { act: 'away', does: 'Put it away', say: { keys: 'Back to the picture', mouse: 'Back to the picture', pad: 'Back to the picture' }, keys: ['KeyM', 'Escape'], pad: ['b', 'menu'], motion: ['tablet-chord'] },
     { act: 'controls', does: 'This map', keys: ['Slash'], pad: ['view'] },
   ], note: { motion: 'Pointed elsewhere, the free stick moves you. A finger works the screen too.', bare: 'A finger works the screen too.' } },
   // The keys and the gamepad go on by the map of the place itself, which has the same two rows for them.
@@ -116,14 +114,14 @@ export const PLACES: readonly Place[] = [
   ], note: { motion: 'Toys are on the tablet’s Assets tab. The other hand works as ever.', bare: 'Toys are on the tablet’s Assets tab. The other hand works as ever.', keys: 'Toys are on the tablet’s Assets tab.', mouse: 'Toys are on the tablet’s Assets tab.', pad: 'Toys are on the tablet’s Assets tab.', touch: 'Toys are on the tablet’s Assets tab.' } },
   { id: 'city', name: 'Slime City', pulls: 'walk', rows: [
     { ...walk, does: 'Walk and steer' }, look,
-    { act: 'up', does: 'Jump · hold: jetpack, up', say: { motion: 'Jump, reel in, drop' }, keys: ['Space', 'KeyE'], pad: ['a'], motion: ['right-lower'] },
+    { act: 'up', does: 'Jump · hold: jetpack, up', say: { motion: 'Jump / reel in / drop' }, keys: ['Space', 'KeyE'], pad: ['a'], motion: ['right-lower'] },
     { act: 'down', does: 'Sink, duck', keys: ['KeyC', 'KeyQ'], pad: ['b'] },
     { act: 'fast', does: 'Hold: run, fly fast', keys: ['ShiftLeft', 'ShiftRight'], pad: ['lb'] },
-    { act: 'use', does: 'Use the power, press', say: { motion: 'Attack power, press', touch: 'Use the power, press, go there' }, keys: ['Enter'], mouse: 'left', pad: ['rt'], touch: 'tap', motion: ['right-trigger'], aims: 'left' },
-    { act: 'utility', does: 'Utility power, press', motion: ['left-trigger'] },
+    { act: 'use', does: 'Use the power, press', say: { motion: 'Attack / press a target', touch: 'Use the power, press, go there' }, keys: ['Enter'], mouse: 'left', pad: ['rt'], touch: 'tap', motion: ['right-trigger'], aims: 'left' },
+    { act: 'utility', does: 'Utility / press a target', motion: ['left-trigger'] },
     { act: 'line', does: 'Swing, leap, zip', say: { motion: 'Fly, swing, leap, zip', touch: 'Fly, swing, jump, leap' }, keys: ['KeyF'], mouse: 'right', pad: ['lt'], touch: 'held', motion: ['left-grip', 'right-grip'] },
-    { act: 'deck', does: 'Powers and games', say: { motion: 'Powers, games · hold: big power' }, keys: ['KeyP'], pad: ['x'], motion: ['left-lower'] },
-    { act: 'big', does: 'Big power', keys: ['KeyB'], pad: ['y'], touch: 'button' },
+    { act: 'deck', does: 'Powers and games', say: { motion: 'Powers and games' }, keys: ['KeyP'], pad: ['x'], motion: ['left-lower'] },
+    { act: 'big', does: 'Tap: big power', say: { keys: 'Big power', mouse: 'Big power', pad: 'Big power', touch: 'Big power', bare: 'Touch left wrist' }, keys: ['KeyB'], pad: ['y'], touch: 'button', motion: ['right-upper'] },
     { act: 'next-move', does: 'Next way to move', keys: ['BracketLeft'], pad: ['left'] },
     { act: 'next-power', does: 'Next power', keys: ['BracketRight'], pad: ['right'] },
     { act: 'next-spell', does: 'Next spell', keys: ['KeyN'], pad: ['rb'] },
@@ -134,7 +132,7 @@ export const PLACES: readonly Place[] = [
     ...toy,
     { act: 'turn', does: 'Turn', motion: ['turn-stick'] },
     tablet, controls,
-  ], note: { motion: 'The button on your left wrist is the big power too. In a game, both sticks clicked: tablet.', bare: 'The button on your left wrist is the big power too.', touch: 'The powers are on the tablet’s first tab.' } },
+  ], note: { motion: 'With the tablet put away, B taps the big power. You can also touch the left wrist meter. Hold B to talk, not cast.', bare: 'The button on your left wrist is the big power too.', touch: 'The powers are on the tablet’s first tab.' } },
   { id: 'abyss', name: 'Abyssal Symphony', rows: [
     { ...walk, does: 'Swim' }, look,
     { act: 'up', does: 'Up', keys: ['Space', 'KeyE'], pad: ['a'], motion: ['right-lower'] },
@@ -161,7 +159,7 @@ export const PLACES: readonly Place[] = [
     { act: 'pause', does: 'Pause', keys: ['Escape'], pad: ['menu'] },
     { act: 'end', does: 'End the match', keys: ['KeyG'] },
     { act: 'turn', does: 'Turn', motion: ['turn-stick'] },
-    { ...tabletInGame, keys: undefined, pad: undefined }, talk,
+    { ...tablet, keys: undefined, pad: undefined }, talk,
   ], note: { keys: 'Its own settings can move these keys: pause, then Settings.', mouse: 'Its own settings can move these keys: pause, then Settings.', pad: 'Between rounds the left, top and right buttons pick a mutation.' } },
   { id: 'couch', name: 'Space Couch', stickKeys: ['KeyW', 'KeyS', 'KeyA', 'KeyD'], rows: [
     { act: 'fly', does: 'Fly: ahead, back, turn', keys: [...WASD, ...ARROWS], pad: ['ls'], motion: ['left-stick'] },
@@ -180,7 +178,7 @@ export const PLACES: readonly Place[] = [
     { act: 'quick', does: 'Launch without the ride', keys: ['KeyK'], pad: ['right'] },
     { act: 'out', does: 'Twice: leave a mission', keys: ['KeyX'], pad: ['left'] },
     { act: 'stand', does: 'Stand up', keys: ['Escape'], pad: ['b'] },
-    tabletInGame, talk, controls,
+    tablet, talk, controls,
   ] },
   { id: 'guns', name: 'Zuzu’s shooters', pulls: 'none', rows: [
     walk, { ...look, say: { pad: 'Look and aim', keys: 'Look and aim' } },
@@ -188,13 +186,13 @@ export const PLACES: readonly Place[] = [
     { act: 'duck', does: 'Hold: get down', keys: ['KeyC'], pad: ['b', 'lt'] },
     { act: 'load', does: 'Hold: load', keys: ['KeyR'], pad: ['x'] },
     { act: 'teleport', does: 'Ahead: teleport · sideways: turn', motion: ['turn-stick'] },
-    tabletInGame, talk, controls,
+    tablet, talk, controls,
   ], note: { motion: 'Get down for real. A gun pointed at the ground loads itself.', bare: 'Get down for real. A gun pointed at the ground loads itself.' } },
   { id: 'hunt', name: 'Finders Keepers', pulls: 'none', rows: [
     { ...walk, motion: undefined }, look,
     { act: 'take', does: 'Take, throw, press', keys: ['Enter'], mouse: 'left', pad: ['a', 'rt'], touch: 'tap', motion: ['left-trigger', 'right-trigger', 'left-grip', 'right-grip'], aims: 'left' },
     { act: 'turn-it', does: 'Hold: look closer at it', keys: ['KeyE'], pad: ['x'] },
-    leave, tabletInGame, talk, controls,
+    leave, tablet, talk, controls,
   ], note: { motion: 'Walk with your own feet: the field is the size of your floor.', bare: 'Walk with your own feet: the field is the size of your floor.' } },
   { id: 'ward', name: 'Alien Midwife', pulls: 'none', stickKeys: ['KeyW', 'KeyS', 'KeyA', 'KeyD'], rows: [
     { act: 'step', does: 'Take a step', keys: WASD, pad: ['ls'], motion: ['walk-stick'] },
@@ -209,7 +207,7 @@ export const PLACES: readonly Place[] = [
     { act: 'hand-2', does: 'Hand: pull', keys: ['Digit2'], pad: ['right'] },
     { act: 'hand-3', does: 'Hand: tickle', keys: ['Digit3'], pad: ['down'] },
     { act: 'hand-4', does: 'Hand: punch', keys: ['Digit4'], pad: ['left'] },
-    { ...leave, pad: ['lb'] }, tabletInGame, talk, controls,
+    { ...leave, pad: ['lb'] }, tablet, talk, controls,
   ], note: { motion: 'Everything is within reach of where you stand.', bare: 'Everything is within reach of where you stand.', keys: 'With the Resonator in hand, 1 to 8 are its notes.', mouse: 'With the Resonator in hand, 1 to 8 are its notes.' } },
   { id: 'cube', name: 'Cube World practice', pulls: 'none', stickKeys: ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'], rows: [
     { act: 'aim', does: 'Move the aim', keys: ARROWS, pad: ['ls', 'up', 'down', 'left', 'right'] },
@@ -225,7 +223,7 @@ export const PLACES: readonly Place[] = [
     { act: 'strike-3', does: 'Right side of the triangle', keys: ['KeyL'], pad: ['b', 'rb'] },
     { act: 'breathe', does: 'Breathe', keys: ['Enter'], pad: ['y'] },
     { act: 'press', does: 'Press', mouse: 'left', pad: ['rt'], touch: 'tap', motion: ['left-trigger', 'right-trigger'], aims: 'left' },
-    tabletInGame, talk, controls,
+    tablet, talk, controls,
   ], note: { motion: 'Strike the triangle with either hand, and lean with your body.', bare: 'Strike the triangle with either hand, and lean with your body.' } },
   { id: 'screen', name: 'A game on a screen', pulls: 'none', stickKeys: ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'], rows: [
     { act: 'arrows', does: 'Arrow keys', keys: ARROWS, pad: ['ls', 'up', 'down', 'left', 'right'] },
@@ -236,7 +234,7 @@ export const PLACES: readonly Place[] = [
     { act: 'escape', does: 'Escape', keys: ['Escape'], pad: ['b'] },
     { act: 'wheel', does: 'Scroll', mouse: 'wheel', motion: ['left-stick', 'right-stick'] },
     { act: 'leave', does: 'Let go of the game', keys: ['F9'], pad: ['menu'] },
-    { ...tabletInGame, keys: undefined, pad: undefined }, talk,
+    { ...tablet, keys: undefined, pad: undefined }, talk,
   ], note: { keys: 'Every other key goes to the game too.', mouse: 'Every other key goes to the game too.', motion: 'A finger on the screen works too.', bare: 'A finger on the screen works too.' } },
 ]
 export const placeMap = (id: PlaceId) => PLACES.find(place => place.id === id)!
@@ -264,9 +262,10 @@ export function motionParts(row: Row, now: HandsNow): MotionPart[] {
 /** The same for bare hands: what each part of a controller is to them, as handPads.ts makes it and main.ts lets it be used there. */
 export function bareParts(place: Place, row: Row, now: HandsNow): `${Side}-${Gesture}`[] {
   const { walk } = movement(now.walk, null), turns = row.act === 'turn' || row.act === 'teleport'
+  if (place.id === 'city' && row.act === 'big') return [] // the other hand touches the wrist meter directly
   return motionParts(row, now).flatMap((part): `${Side}-${Gesture}`[] => {
-    // Two sticks to click are what a hand has not got: its wrist stays the way to the tablet.
-    if (part === 'both-clicks') return ['left-palm', 'right-palm']
+    // Bare hands use the wrist tablet instead of the controller chord.
+    if (part === 'tablet-chord') return ['left-palm', 'right-palm']
     const [side, what] = part.split('-') as [Side, MotionControl]
     if (what === 'stick') {
       const pull = place.id === 'tablet' ? side === now.tablet : place.pulls ? place.pulls === 'walk' && side === walk : true
