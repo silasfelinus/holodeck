@@ -128,8 +128,8 @@ async function playInXR(page, move) {
   const back = await at(page); await move(0.6 - back[0], -3 - back[2]); await settle(page, 6)
   const was = await sky(page); await pullAt(page, [0.4, 5, 5]); await skyHas(page, 'a light sent up by trigger', { sent: was.sent + 1 }); await skyHas(page, 'and it hangs there', { hung: 1 })
   let hits = (await sky(page)).hits
-  // It drifts, and the emulated headset draws slowly: a pull at where it is now, a few times over.
-  for (let i = 0; i < 6 && (await sky(page)).hits === hits; i++) { const { ball } = await sky(page); if (ball) await pullAt(page, ball) }
+  // It drifts, and the emulated headset draws slowly: the hand goes with it.
+  for (let i = 0; i < 6 && (await sky(page)).hits === hits; i++) await pullAfter(page, () => JSON.parse(document.querySelector('#world').dataset.abyssalSky).ball)
   assert.ok((await sky(page)).hits > hits, 'a bubble batted by trigger')
   hits = (await sky(page)).hits
   for (let i = 0; i < 8 && (await sky(page)).hits === hits; i++) {
