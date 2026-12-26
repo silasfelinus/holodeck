@@ -41,13 +41,13 @@ test('left X plays or pauses once, and twice is the next one', () => {
 const clicks = (frames: [number, boolean | null, boolean | null][], pairs = true, sticks = new StickPair()) =>
   frames.map(([at, left, right]) => { const c = sticks.step({ left, right }, at, pairs); return (c.left ? 'L' : '') + (c.right ? 'R' : '') + (c.both ? 'T' : '') || '.' }).join('')
 
-test('in a game both sticks clicked together are the tablet once, and neither does its own job', () => {
+test('Y and L3 together open or stow once, without a standalone action', () => {
   assert.equal(clicks([[0, false, false], [10, true, true], [40, true, true], [900, true, true], [910, false, true], [920, false, false]]), '.T....')
   assert.equal(clicks([[0, false, false], [10, true, false], [150, true, true], [200, false, true], [2000, false, true], [2010, false, false]]), '..T...', 'one a little after the other')
   assert.equal(clicks([[0, false, false], [10, true, true], [50, false, false], [90, true, true], [120, false, false]]), '.T.T.', 'and again to put it away')
 })
 
-test('in a game one stick by itself keeps its own job, and running with one pressed in never makes a pair', () => {
+test('Y and L3 alone never open the tablet, nor does a stale held input', () => {
   assert.equal(clicks([[0, false, false], [10, false, true], [90, false, false], [100, false, false]]), '..R.')
   assert.equal(clicks([[0, false, false], [10, true, false], [10 + PAIR_MS, true, false], [2000, true, true], [2080, true, false], [2500, false, false]]), '..L.R.', 'the walking stick leaned on while the other changes weapon')
   assert.equal(clicks([[0, false, false], [10, true, false], [90, false, true], [150, false, false]]), '..LR', 'one after the other is two clicks')

@@ -12,7 +12,7 @@ Roadmap: "Defaults for Quest 2 come from its numbers, with 72 frames a second as
 - Or open the page with `?speed-test=music` and go into VR. It begins by itself after five seconds.
 - On the page: Settings > Music effects > Speed test.
 
-It takes three to eight minutes. Look straight ahead: there is nothing to press. **Stop** on the card ends it. At the end it brings whoever
+It takes four to ten minutes. Look straight ahead: there is nothing to press. **Stop** on the card ends it. At the end it brings whoever
 ran it back to where they stood, with their own settings, and the card says what it found in a line for each world. Their settings
 are never written while it runs, nor what rare events remember.
 
@@ -21,7 +21,8 @@ once), so that every device is measured with the same music, signed in or not, a
 
 ## What is tried, in each world
 
-Nine metres before the booth, both sisters playing, nothing rare by itself.
+Nine metres before the booth, both sisters playing, nothing rare by itself. The Dream Theatre has no booth: there it is the floor before the sofa,
+with the screen hung and no film on it.
 
 1. The four presets.
 2. The largest rare event at its fullest, with Immersive, in a world that has one.

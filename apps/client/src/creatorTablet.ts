@@ -317,7 +317,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     context.fillStyle = '#a6c5d8'
     context.font = '22px sans-serif'
     context.fillText(controls?.control ? 'Typing on the PC' : 'No control of the PC', 240, 43, 290)
-    context.fillText('Shift, Ctrl and Alt apply to the next key · B or Y closes', 32, 496, 704)
+    context.fillText('Shift, Ctrl and Alt apply to the next key · Y + L3 closes', 32, 496, 704)
     shown()
   }
 
@@ -882,7 +882,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     if (state.page === 'library-player' && immersed()) {
       context.fillStyle = '#a6c5d8'
       context.font = '25px sans-serif'
-      context.fillText('B or Y: open or close · Grip it with the other hand: pass', 32, 505, 704)
+      context.fillText('Y + L3 together: open or close · Grip it with the other hand: pass', 32, 505, 704)
     }
     shown()
   }
@@ -1672,23 +1672,21 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         softLayer = 'letters'
         sync()
       },
-      /** B or Y on this hand: puts the tablet in it, or away if this hand has it. */
-      press(hand: Hand) {
+      /** Equip this hand, or stow if it already holds the tablet. */
+      press(hand: Hand, tool = state.preferredTool) {
         const controller = xr.input.controllers.find(input => input.inputSource.handedness === hand &&
           input.inputSource.targetRayMode === 'tracked-pointer' && input.grip && input.inputSource.gripSpace)
         if (!controller || xr.baseExperience.state !== WebXRState.IN_XR) return
         if (state.equipped && hand === (heldHand ?? state.hand)) stow()
         else {
-          state.equip(state.preferredTool)
+          state.equip(tool)
           heldHand = hand
           facingChecked = false
         }
         sync()
         void pulseToolkitFeedback(state.haptics, controller.inputSource.gamepad)
       },
-      /** Both sticks in a game: puts it away, or brings it up in the hand chosen under Comfort. */
-      toggle() { this.press(state.equipped ? heldHand ?? state.hand : state.hand) },
-      /** In a game B and Y only ever put it away. False when there was nothing to put away. */
+      /** Stow from either hand. False when there is nothing to put away. */
       putAway() { if (!state.equipped) return false; this.press(heldHand ?? state.hand); return true },
       /** Whether this controller is the hand holding the tablet right now. */
       holding(controller: WebXRInputSource) { return !!holder && root.isEnabled() && controller === holder },

@@ -40,8 +40,8 @@ export class Shelf {
     const real = this.recorded(id), have: readonly Take[] = real ? real.takes : [...this.takesOf(id).map(t => this.made.get(idOf(id, t))), ...[...this.extra.values()].filter(o => o.recipe === id).map(o => this.made.get(o.id))].filter((t): t is Take => !!t); if (!have.length) return null
     const name = real?.as ?? id; let bag = this.bags.get(name); if (!bag) this.bags.set(name, bag = new Bag(this.dice))
     if (note === undefined || (real ? have[0]!.note === null : !r.tuned)) return have[bag.draw(have.length)] ?? null
-    // Bending a sound a little is nobody's business; a lot makes it somebody else.
-    const notes = have.map(t => t.note ?? 0), near = Math.min(...notes.map(n => Math.abs(n - note))), gap = (Math.max(...notes) - Math.min(...notes)) / Math.max(1, new Set(notes).size - 1), i = bag.draw(have.length, k => Math.abs(notes[k]! - note) <= Math.max(near + 0.01, Math.min(4.6, Math.max(2.01, gap * 1.05)))); return have[i] ?? null
+    // Bending a sound a little is nobody's business; a lot makes it somebody else. A recording is bent as little as can be.
+    const notes = have.map(t => t.note ?? 0), near = Math.min(...notes.map(n => Math.abs(n - note))), gap = (Math.max(...notes) - Math.min(...notes)) / Math.max(1, new Set(notes).size - 1), i = bag.draw(have.length, k => Math.abs(notes[k]! - note) <= Math.max(near + 0.01, real ? 2.01 : Math.min(4.6, Math.max(2.01, gap * 1.05)))); return have[i] ?? null
   }
   /** Where every sound here came from. */
   manifest(): Origin[] { return [...this.recipes.values()].filter(r => !this.recorded(r.id)).flatMap(r => this.takesOf(r.id).map(t => originOf(r, t, this.rate))).concat([...this.extra.values()]) }

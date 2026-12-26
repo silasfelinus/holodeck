@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { Answer, BODY, Bag, Dice, MACHINE, Offstage, Orchestra, PaperDesk, Shelf, TOON, apart, chord, cook, fetchKit, idOf, lateness, limit, loudness, db, noteOf, originOf, originsOf, peak, pitchOf, portrait, rung, snap, unpack } from '../packages/organic-orchestra/index.ts'
+import { Answer, BODY, Bag, Dice, MACHINE, Offstage, Orchestra, PaperDesk, Shelf, TOON, apart, chord, cook, fetchKit, idOf, lateness, leadOf, limit, loudness, db, noteOf, originOf, originsOf, peak, pitchOf, portrait, rung, snap, unpack } from '../packages/organic-orchestra/index.ts'
 import type { KitFile, Layer, Recipe } from '../packages/organic-orchestra/index.ts'
 import { KITCHEN } from '../packages/alien-midwife/kitchen.ts'
 import { VOICES } from '../packages/alien-midwife/voices.ts'
@@ -66,6 +66,6 @@ test('a kit is only used whole, and is cut where the list says', async () => {
   assert.ok(await fetchKit(['/a', '/b'], serve({ '/b': list() })), 'the second place will do'); assert.ok(asked.includes('/b/k.mp3'))
   assert.equal(await fetchKit(['/a'], serve({ '/a': list({ sha256: '0'.repeat(64) }) })), null, 'other bytes are refused'); assert.equal(await fetchKit(['/a'], serve({ '/a': list({ file: '../k.mp3' }) })), null, 'so is another place')
   const long = new Float32Array(400).fill(0.01); long[130] = 0.9; assert.equal(lateness(long, 0.1, 1000), 30); assert.equal(lateness(new Float32Array(400), 0.1, 1000), 0)
-  const kit = list(), [take] = unpack(kit, long, 1000); assert.equal(take!.samples.length, 50); assert.equal(take!.note, 3)
+  const kit = list(), [take] = unpack(kit, long, 1000); assert.equal(take!.samples.length, 50); assert.equal(take!.note, 3); const slow = Float32Array.from({ length: 1000 }, (_, i) => Math.min(1, i / 80) * Math.sin(i)), quick = slow.map((_, i) => Math.sin(i)); assert.ok(leadOf(slow, 1000) > 0.02 && leadOf(slow, 1000) < 0.09); assert.equal(leadOf(quick, 1000), 0)
   assert.match(originsOf(kit)[0]!.from ?? '', /Lid.*someone.*CC0/)
 })

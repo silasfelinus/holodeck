@@ -340,7 +340,7 @@ export class WizBattle {
   /** Builds the place a little every frame. Called from the doorstep, so that it is there on arrival. */
   prepare() { this.work ??= this.build() }
   get ready() { return this.built }
-  /** A match is on, the choosing between its rounds included: both sticks are the tablet, and no button beside X is. */
+  /** A match is on, the choosing between its rounds included: the tablet uses the same left-hand chord as the hall. */
   get inPlay() { return this.mode === 'fight' }
   /** Where somebody stands who has just come in, and which way they look. */
   arrival(): { position: Vec3; target: Vec3; floor: number } {

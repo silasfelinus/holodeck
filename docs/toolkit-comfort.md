@@ -3,9 +3,8 @@
 The same private toolkit state controls the desktop/touch settings and the
 headset tablet. Comfort exposes snap angle, two fixed readable tablet sizes
 (regular or 30% larger), left/right hand selection, and opt-in controller
-haptics. B or Y opens the tablet in the hand that pressed it, whichever hand is
-selected; the selected hand is the one it appears in when a page or a room opens it
-by itself. Changing it stows the tool. Scaling applies to both shell and hit surface, not
+haptics. Y + L3 together opens the tablet in the left hand; the selected hand
+is the one used when a page or room opens it by itself. Changing it stows the tool. Scaling applies to both shell and hit surface, not
 the semantic hit map or controller pose. Defaults remain regular size, left
 hand, 30-degree snap and haptics off. These settings are session-local;
 fit and walking (below) are saved.
@@ -41,12 +40,10 @@ certification, and not imported style-kit grip offsets.
 ## Hand-off and microphone note
 
 The held screen faces the viewer while staying at the chosen grip position, so an
-angled wrist no longer makes it edge-on. Tap B or Y to open it in that
-hand (owner direction 2026-12-23: "Either hand should be able to reveal the tablet
-with b or y. Grips shouldn't also be the toggles"). The same hand's B or Y puts it
-away, and the other hand's brings it across. With the tablet out, the other hand
-can also take it by closing its grip on it; a grip never opens or closes it. Which
-hand has it is temporary and does not change the preferred hand. Both tracked gloves use original rounded
+angled wrist no longer makes it edge-on. Press Y and click the left stick
+together to open it in the left hand or stow it from either hand. With the tablet
+out, the other hand can take it by closing its grip on it; a grip never opens
+or closes it. Which hand has it is temporary and does not change the preferred hand. Both tracked gloves use original rounded
 procedural geometry with the same grip/trigger finger motion and equipment colors.
 The private tablet header shows the mic state and push-to-talk hint; there is no
 separate head-locked mute banner. Voice permissions and flat controls are unchanged.
@@ -62,7 +59,7 @@ tablet with them and `main.ts` asks it whose each stick and button is.
 | --- | --- |
 | Its own hand: stick | moves a highlight from button to button, tabs included; kept there, it goes on. In the Library it scrolls along |
 | Its own hand: trigger, or A or X | presses what is highlighted |
-| Its own hand: B or Y | puts it away, as ever; held, it is the room's voice. In a game both sticks clicked together do too |
+| Left Y + L3 together | Puts it away from either hand |
 | Free hand, pointing at it: trigger, or A or X | presses there |
 | Free hand, at it: stick | up and down scrolls the Library or turns a long list; left and right is the next tab |
 | Free hand: first finger on the screen | a press as it lifts, a pull in the Library |
@@ -84,26 +81,11 @@ a finger, the free hand's walking and turning, and hanging over the city. A phys
 headset, and the feel of touching the screen with a glove, are not tested.
 
 ## In a game
-
-Owner direction 2026-12-24, after a menu came up as he went to plant a mine: "Maybe we change
-tablet inside games to toggle to l and r 3 at same time?" While a game is on, clicking **both
-thumbsticks together** opens the tablet, in the hand chosen under Settings, and puts it away. B and
-Y, right above A and X, open nothing then: a tap puts away a tablet that is out, or else a line low in
-view says what opens it. Held, they are still the microphone.
-
-- **What counts as a game** is each game's own `inPlay`, listed once in `gamesHere` (`main.ts`): a
-  WizBattle match with the choosing between its rounds, the city's games and fights and Rush Hour, a
-  Finders Keepers hunt, the Space Couch off the ground, a song on the hero stage, the wasteland
-  wherever there are guns in your hands, and a Kind Robots game on a screen you stand at. Before and
-  after, B and Y are the tablet as everywhere. Beat Breaker and Cube Sprint have no tablet at all.
-- **Together** is within 0.3 seconds of each other (`StickPair` in `buttonPresses.ts`). One stick by itself
-  keeps its own job, done as it comes up or after those 0.3 seconds, so a stick leaned on while
-  running and a click of the other never make a pair.
-- **One controller, bare hands or sticks that do not click** leave B and Y as they are, so there is
-  always a way to the tablet. So do Steam's game keys, where the clicks are Shift and Enter on the PC.
-- **X** opens nothing in a game but the city's own deck of powers ([buttons](superfamous-city.md)).
-
-`data-xr-tablet-by` on the canvas says which it is now, `sticks` or `buttons`.
+The same left-hand shortcut works in a game and in the hall: press Y and click
+the left thumbstick together (Y + L3). Neither opens the tablet on its own, and
+the right thumbstick keeps its game action. Use a near grip to pass the open
+tablet to the other hand. The same chord stows it from either hand. With bare
+hands use the wrist tablet; voice still uses a hold on B or Y where available.
 
 ## Artwork collection discovery boundary
 

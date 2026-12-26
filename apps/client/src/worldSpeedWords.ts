@@ -19,5 +19,5 @@ export function cardView(test: Pick<WorldSpeedTest, 'view' | 'kept'>, offered: b
       buttons: [...(start && used !== result ? [{ id: 'use' as const, label: 'Use what it held', strong: true }] : []), { id: 'again', label: 'Run it again' }, { id: 'done', label: 'Done' }] }
   }
   if (message) return { title: 'Speed test', lines: [{ text: message }], buttons: [{ id: 'done', label: 'Done' }] }
-  return offered ? { title: 'Speed test of the music worlds', lines: [{ text: 'It takes you through every music world by itself, in three to eight minutes.' }, { text: 'It makes no sound, and brings you back here.', quiet: true }], buttons: [{ id: 'start', label: 'Start', strong: true }, { id: 'done', label: 'Not now' }] } : null
+  return offered ? { title: 'Speed test of the music worlds', lines: [{ text: 'It takes you through every music world by itself, in four to ten minutes.' }, { text: 'It makes no sound, and brings you back here.', quiet: true }], buttons: [{ id: 'start', label: 'Start', strong: true }, { id: 'done', label: 'Not now' }] } : null
 }

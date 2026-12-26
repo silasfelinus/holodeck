@@ -24,14 +24,14 @@ export type Mix = Record<Bus, number>
 export const EVEN: Mix = { clue: 1, foley: 0.85, voice: 0.85, toon: 0.8, score: 0.95 }
 
 export class Orchestra<S = unknown> {
-  readonly shelf: Shelf; readonly desk: Desk; readonly dice: Dice; private readonly score: Score<S> | null; private readonly steps: number; private readonly mix: Mix
+  readonly shelf: Shelf; readonly desk: Desk; readonly dice: Dice; private readonly score: Score<S> | null; private readonly steps: number; private readonly mix: Mix; private readonly hall: number
   private ear: Ear = { at: [0, 1.6, 0], ahead: [0, 0, 1] }
   /** The beat: the sixteenth that comes next, and when. */
   private i = 0; private next = -1; private tempo = 80; private readonly levels = new Map<string, number>(); private quietTill = 0; private bowed = 1
   scene: Scene = { name: 'nothing', tempo: 80, heat: 0, chords: [chord(0, 'six')] }
   /** For whoever is looking: layers that are not to be heard, or the only ones that are. */
   readonly muted = new Set<string>(); private readonly sitting = new Set<string>(); private phrase = -1; solo: string | null = null; missed = 0; readonly wanting = new Map<string, number>()
-  constructor(shelf: Shelf, desk: Desk, score: Score<S> | null = null, options: { seed?: number; mix?: Partial<Mix> } = {}) { this.shelf = shelf; this.desk = desk; this.score = score; this.steps = score?.bar ?? 16; this.dice = new Dice(options.seed ?? 1); this.mix = { ...EVEN, ...options.mix } }
+  constructor(shelf: Shelf, desk: Desk, score: Score<S> | null = null, options: { seed?: number; mix?: Partial<Mix>; /** How much of the room there is round the music. */ hall?: number } = {}) { this.hall = options.hall ?? 0.1; this.shelf = shelf; this.desk = desk; this.score = score; this.steps = score?.bar ?? 16; this.dice = new Dice(options.seed ?? 1); this.mix = { ...EVEN, ...options.mix } }
 
   // ---- Time
   get sixteenth() { return 60 / this.tempo / 4 }
@@ -53,7 +53,8 @@ export class Orchestra<S = unknown> {
   play(id: string, how: Play = {}): boolean {
     const r = this.shelf.recipes.get(id); if (!r) { this.missed++; this.wanting.set(id, (this.wanting.get(id) ?? 0) + 1); return false }
     const take = this.shelf.pick(id, how.note); if (!take) { this.missed++; return false }
-    const loose = how.loose ?? (take.note !== null ? 0 : 0.7), bend = how.note !== undefined && take.note !== null ? how.note - take.note : this.dice.between(-loose, loose), rate = 2 ** (bend / 12) * (how.speed ?? 1) * this.shelf.speed(id)
+    /* Whatever has a note of its own and was not told one takes the nearest that suits. */
+    const loose = how.loose ?? (take.note !== null ? 0 : 0.7), bend = take.note !== null && !r.tuned && how.note === undefined ? this.near(take.note) - take.note : how.note !== undefined && take.note !== null ? how.note - take.note : this.dice.between(-loose, loose), rate = 2 ** (bend / 12) * (how.speed ?? 1) * this.shelf.speed(id)
     const at = Math.max(this.desk.now, this.moment(how.when)) + (how.after ?? 0) + (how.steps ?? 0) * this.sixteenth
     return this.send(take.id, rate, at, r.level, how, id)
   }
@@ -65,7 +66,7 @@ export class Orchestra<S = unknown> {
     const near = from ? Math.min(1.25, 1.5 / (0.5 + far * (off ? 0.25 : 0.55))) : 1, loud = 10 ** (level / 20) * (how.much ?? 1) * near * (1 - inside * 0.35) * (1 - behind * 0.12) * this.mix[bus]
     if (loud < 0.004) return true
     const open = 14000 * (1 - behind * 0.45) / (1 + Math.max(0, far - 1.4) * 0.18), dull = Math.max(260, open * (1 - inside) ** 2.2 * (off ? 0.22 : 1) + inside * 420)
-    const v: Voice = { take, at, rate, gain: loud, bus, pan: pan * (1 - inside * 0.2), dull, wet: how.wet ?? Math.min(0.9, (bus === 'score' ? 0.10 : 0.12) + Math.max(0, far - 0.6) * 0.06 + off * 0.55 + inside * 0.1), rank: how.rank ?? RANK[bus], why: how.why ?? why, ...(way ? { way } : {}), ...(how.slide ? { glide: [rate * 2 ** (how.slide[0] / 12), how.slide[1]] as const } : {}), ...(how.in ? { in: how.in } : {}), ...(how.out ? { out: how.out } : {}), ...(how.stop ? { stop: how.stop } : {}) }
+    const v: Voice = { take, at, rate, gain: loud, bus, pan: pan * (1 - inside * 0.2), dull, wet: how.wet ?? Math.min(0.9, (bus === 'score' ? this.hall : 0.12) + Math.max(0, far - 0.6) * 0.06 + off * 0.55 + inside * 0.1), rank: how.rank ?? RANK[bus], why: how.why ?? why, ...(way ? { way } : {}), ...(how.slide ? { glide: [rate * 2 ** (how.slide[0] / 12), how.slide[1]] as const } : {}), ...(how.in ? { in: how.in } : {}), ...(how.out ? { out: how.out } : {}), ...(how.stop ? { stop: how.stop } : {}) }
     return this.desk.play(v)
   }
   /** A note of the chord that is on now, near this one. */
@@ -99,7 +100,8 @@ export class Orchestra<S = unknown> {
   private part(layer: string, m: Moment, id: string, how: Play) {
     const r = this.shelf.recipes.get(id); if (!r) { this.missed++; this.wanting.set(id, (this.wanting.get(id) ?? 0) + 1); return }
     const take = this.shelf.pick(id, how.note); if (!take) { this.missed++; return }
-    const loose = how.loose ?? (take.note !== null ? 0 : 0.4), bend = how.note !== undefined && take.note !== null ? how.note - take.note : this.dice.between(-loose, loose)
-    this.send(take.id, 2 ** (bend / 12) * (how.speed ?? 1) * this.shelf.speed(id), m.at + (how.after ?? 0) + (how.steps ?? 0) * m.long + this.dice.next() * 0.006, r.level, { bus: 'score', ...how, much: (how.much ?? 1) * m.level }, layer)
+    /* Nobody plays the same note the same way twice. */
+    const loose = how.loose ?? (take.note !== null ? 0 : 0.4), hand = take.note !== null ? this.dice.between(-0.07, 0.07) : 0, bend = how.note !== undefined && take.note !== null ? how.note - take.note : this.dice.between(-loose, loose)
+    this.send(take.id, 2 ** ((bend + hand) / 12) * (how.speed ?? 1) * this.shelf.speed(id), m.at - (take.lead ?? 0) + (how.after ?? 0) + (how.steps ?? 0) * m.long + this.dice.next() * 0.013, r.level, { bus: 'score', ...how, much: (how.much ?? 1) * m.level * this.dice.between(0.84, 1.08) }, layer)
   }
 }
