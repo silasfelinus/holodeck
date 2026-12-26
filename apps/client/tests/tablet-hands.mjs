@@ -1,4 +1,4 @@
-import { tabletChord } from './tablet-chord.mjs'
+import { stickTwice } from './stick-twice.mjs'
 // The tablet worked by hand in an emulated headset (Conductor holodeck/t-154): by the stick and
 // trigger of the hand that holds it, by a fingertip of the other, and whose stick moves you meanwhile.
 import assert from 'node:assert/strict'
@@ -51,7 +51,7 @@ export async function workTheTabletInXR(page) {
 
   // By the hand that has it: its stick moves a highlight, its trigger or X presses, and nobody goes anywhere.
   assert.equal(await world(page, 'xrTeleportHand'), 'right')
-  await tabletChord(page)
+  await stickTwice(page)
   await until(page, 'the tablet in the left hand', () => document.querySelector('#world').dataset.xrTabletHolder === 'left')
   await until(page, 'no teleporting', () => document.querySelector('#world').dataset.xrTeleportHand === 'none')
   const stood = await pose(), focus = () => world(page, 'xrTabletFocus')
@@ -98,7 +98,7 @@ export async function workTheTabletInXR(page) {
   // Put away with the stick still pushed over: nothing happens until it has been let go, and then it walks as before.
   await hands('ready')
   await page.evaluate(() => window.__holodeckTestDevice.controllers.left.updateAxes('thumbstick', 0, -1))
-  await tabletChord(page)
+  await stickTwice(page)
   await until(page, 'the tablet away', () => document.querySelector('#world').dataset.xrTool === 'none')
   await hands('frames', 4)
   assert.ok(apart(still, await pose()) < 0.02, 'a push that began on the tablet ends there')
@@ -120,7 +120,7 @@ export async function workTheTabletInXR(page) {
   const above = height => until(page, height + ' m up', height => Number(document.querySelector('#world').dataset.superfamousAt.split(',')[1]) > height, height, 60000)
   try {
     await above(street + 4)
-    await tabletChord(page)
+    await stickTwice(page)
     await until(page, 'the tablet', () => document.querySelector('#world').dataset.xrTabletHolder === 'left')
     await above(await high() + 1)
   } finally { await page.evaluate(() => { for (const hand of Object.values(window.__holodeckTestDevice.controllers)) hand.updateButtonValue('squeeze', 0) }) }
@@ -129,7 +129,7 @@ export async function workTheTabletInXR(page) {
   const hung = await high()
   await hands('frames', 8)
   assert.ok(hung > street + 4 && Math.abs(await high() - hung) < 0.3, 'hands off, with the tablet out, nobody falls: ' + [street, hung, await high()])
-  await hands('ready'); await tabletChord(page)
+  await hands('ready'); await stickTwice(page)
   await until(page, 'coming down once it is away', height => Number(document.querySelector('#world').dataset.superfamousAt.split(',')[1]) < height, hung - 2, 60000)
   await goTo(page, 'hall'); await stands('hub')
   await hands('frames', 6)

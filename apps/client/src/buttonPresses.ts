@@ -1,6 +1,6 @@
 // What a press on a headset controller's face buttons means, apart from
-// Babylon so it can be unit tested. Y and L3 on the left controller are
-// paired as the tablet shortcut; a grip is never a switch.
+// Babylon so it can be unit tested. Two clicks of a thumbstick are the
+// tablet; a grip is never a switch.
 
 /** Kept down this long, a button is held and no longer tapped. */
 export const HOLD_MS = 300
@@ -27,35 +27,30 @@ export class TapHold {
   }
 }
 
-/** Two buttons pressed within this long of each other form a chord. */
-export const PAIR_MS = 300
+/** Two clicks of one stick this close together, from down to down, are a double tap. A stick is stiffer than a button. */
+export const STICK_TWICE_MS = 450
+/** Or this few headset frames, so that a picture that stalls for a moment swallows nobody's second click. */
+export const STICK_TWICE_FRAMES = 3
 
 /**
- * The clicks of the two thumbsticks. Clicked together in a game they are the tablet
- * (owner direction 2026-12-24: "Maybe we change tablet inside games to toggle to l and r 3
- * at same time?"), and then neither does what it does by itself. So where `pairs` is true
- * a stick waits to see whether the other joins in: it has clicked by itself once it comes
- * up, or has been down too long to be half of a pair. A stick leaned on while running can
- * therefore never open the tablet when the other one is clicked. Anywhere else a stick
- * clicks as it goes down. One already down when first seen counts for nothing until let go.
+ * The click of one thumbstick (owner direction 2026-12-26: "double tap l3 or r3 to get it to appear in the
+ * respective hand"). Twice is the tablet, in that hand. `single` is a click that stayed alone, told once no second
+ * one can come any more; `first` is every click that may still become either, as it goes down, for a game that cannot
+ * wait. One already down when it is first seen counts for nothing until it is let go.
  */
-export class StickPair {
-  private state = { left: 'unseen', right: 'unseen' } as Record<'left' | 'right', 'unseen' | 'up' | 'waits' | 'spent'>
-  private since = { left: 0, right: 0 }
-  step(pressed: Record<'left' | 'right', boolean | null>, now: number, pairs: boolean): { left: boolean; right: boolean; both: boolean } {
-    const { state, since } = this, clicked = { left: false, right: false, both: false }
-    for (const side of ['left', 'right'] as const) {
-      const down = pressed[side]
-      if (down === null) state[side] = 'unseen'
-      else if (!down) { clicked[side] = state[side] === 'waits'; state[side] = 'up' }
-      else if (state[side] === 'up') { state[side] = 'waits'; since[side] = now }
-    }
-    if (pairs && state.left === 'waits' && state.right === 'waits' && Math.abs(since.left - since.right) < PAIR_MS) {
-      state.left = state.right = 'spent'
-      return { ...clicked, both: true }
-    }
-    for (const side of ['left', 'right'] as const) if (state[side] === 'waits' && (!pairs || now - since[side] >= PAIR_MS)) { state[side] = 'spent'; clicked[side] = true }
-    return clicked
+export class StickTaps {
+  private state: 'unseen' | 'up' | 'down' = 'unseen'
+  private since: { at: number; frames: number } | null = null
+  step(pressed: boolean | null, now: number): { first: boolean; single: boolean; twice: boolean } {
+    const said = { first: false, single: false, twice: false }
+    if (pressed === null) { this.state = 'unseen'; this.since = null; return said }
+    const fresh = pressed && this.state === 'up'
+    if (!pressed) this.state = 'up'
+    else if (fresh) this.state = 'down'
+    if (this.since && ++this.since.frames > STICK_TWICE_FRAMES && now - this.since.at > STICK_TWICE_MS) { this.since = null; said.single = true }
+    if (!fresh) return said
+    if (this.since) { this.since = null; said.twice = true } else { this.since = { at: now, frames: 0 }; said.first = true }
+    return said
   }
 }
 

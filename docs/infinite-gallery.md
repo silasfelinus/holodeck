@@ -333,7 +333,7 @@ and never stored.
   arrangement, size, density, flight and next spot in the Dreamscape; next room, next floor,
   picture size and another museum in the museum. It hides the way the Holodeck's help
   card does (owner direction 2026-12-22): up for 20 seconds on arriving, then away. A
-  click of the left thumbstick hides it, or brings it up in front of you, wherever you
+  single click of the left thumbstick hides it, or brings it up in front of you, wherever you
   are, for 60 seconds; every press on it starts another 60. One left behind in another
   room is brought over by the same click. In the gallery that click is the board's;
   everywhere else it is the help card's. With hands instead of controllers there is no

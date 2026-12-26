@@ -178,8 +178,8 @@ admin **All powers**, which switches the hidden one on without marking it found 
 keeps the big power charged (on to begin with, while powers are being tested). X also calls off a game, except in a fight, which waits while
 you choose another power. In VR, right trigger attacks, left trigger uses the
 utility power, and grip uses the movement power. Tap B for your big power or
-use the left wrist meter; holding B is for voice, not powers. Y + L3 together
-opens or stows the left-hand tablet. The deck also has a tablet tile. R on the page starts Rush Hour. The five best scores of each game are kept
+use the left wrist meter; holding B is for voice, not powers. A double tap on
+either stick opens the tablet in that hand or puts it away. The deck also has a tablet tile. R on the page starts Rush Hour. The five best scores of each game are kept
 on the device with three letters each, arcade style.
 
 ## Places to fight

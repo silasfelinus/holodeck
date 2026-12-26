@@ -1,6 +1,7 @@
 // WizBattle, in the page and in an emulated headset: up Splice Avenue to Cube World's door, past the doorman, out of one round,
 // one mutation, into the next, and out again; then a headset steps into the gate, opens a match, and the page comes to it from
 // elsewhere in the room: two people in one arena, through the room service.
+import { stickTwice } from './stick-twice.mjs'
 import assert from 'node:assert/strict'
 import { goTo, tap } from './page-tools.mjs'
 import { ringSigns } from '../../../packages/superfamous/town.ts'
@@ -331,14 +332,14 @@ export async function fightInXR(page, friend, bring) {
     await until(friend, 'the other one running', before => { const [, x, , z] = JSON.parse(document.querySelector('#world').dataset.wizbattle).seen[0]; return Math.hypot(x - before[1], z - before[3]) > 1 }, before)
   })
   assert.equal(await page.locator('#enter').textContent(), 'Exit VR')
-  // In a match Y + L3 is the tablet. Y and L3 alone do not open it.
+  // In a match two clicks of either stick are the tablet, in that hand. Y, and one click, do not open it.
   const world = page.locator('#world'), tool = () => world.getAttribute('data-xr-tool')
   const press = async (...buttons) => {
     const set = value => page.evaluate(([buttons, value]) => { for (const [hand, button] of buttons) window.__holodeckTestDevice.controllers[hand].updateButtonValue(button, value) }, [buttons, value])
     await set(1); await frames(2); await set(0); await frames(4)
   }
-  const Y = ['left', 'y-button'], X = ['left', 'x-button'], L3 = ['left', 'thumbstick'], CHORD = [Y, L3]
-  await until(page, 'the left tablet chord', () => document.querySelector('#world').dataset.xrTabletBy === 'left-chord')
+  const Y = ['left', 'y-button'], X = ['left', 'x-button'], L3 = ['left', 'thumbstick']
+  await until(page, 'the sticks open the tablet', () => document.querySelector('#world').dataset.xrTabletBy === 'sticks')
   await press(X); assert.equal(await tool(), 'none', 'X opens nothing')
   const hints = Number(await world.getAttribute('data-xr-hints'))
   await press(Y); assert.equal(await tool(), 'none', 'Y opens nothing in a match')
@@ -348,16 +349,16 @@ export async function fightInXR(page, friend, bring) {
   const round = async () => (await told(page)).wizbattle.round
   for (let go = 0, seen = [], began = null; ; go++) {
     began = await round()
-    if (await tool() === 'tablet') await press(...CHORD)
+    if (await tool() === 'tablet') await stickTwice(page, await world.getAttribute('data-xr-tablet-holder'))
     seen = []
-    for (const buttons of [CHORD, CHORD, CHORD, CHORD]) { await press(...buttons); seen.push(await tool()) }
+    for (const hand of ['left', 'left', 'right', 'left', 'left']) seen.push(await stickTwice(page, hand))
     await page.waitForTimeout(400)
     if (go < 4 && await round() !== began) continue
-    assert.deepEqual(seen, ['tablet', 'none', 'tablet', 'none'], 'the same chord opens and stows the tablet')
+    assert.deepEqual(seen, ['left', 'none', 'right', 'left', 'none'], 'each stick has it in its own hand, and puts it away from there')
     break
   }
-  if (card !== 'shown') assert.notEqual(await world.getAttribute('data-xr-help'), 'shown', 'a click of both is not a click of the left one')
-  await press(L3); assert.equal(await tool(), 'none', 'one stick is not the tablet')
+  if (card !== 'shown') assert.notEqual(await world.getAttribute('data-xr-help'), 'shown', 'two clicks are not one click of the left stick')
+  await press(L3); assert.equal(await tool(), 'none', 'one click is not the tablet')
   // The dock still takes anybody out, in the middle of whatever it is.
   await goTo(page, 'city'); await isIn(page, 'superfamous')
   assert.equal((await told(page)).wizbattle, null)
@@ -369,8 +370,8 @@ export async function fightInXR(page, friend, bring) {
   if (size) await friend.setViewportSize(size)
   await tap(friend, '#reset')
   await goTo(page, 'hall'); await isIn(page, 'hub')
-  await until(page, 'the same tablet chord back in the hall', () => document.querySelector('#world').dataset.xrTabletBy === 'left-chord')
-  await press(...CHORD); assert.equal(await tool(), 'tablet', 'the chord works out of the game'); await press(...CHORD)
-  console.log('PASS emulated Quest walks into WizBattle, grows something and walks at the table of the Laboratory without being moved, opens a match with the trigger, runs, shoots, has the tablet by Y + L3 and not by Y alone, and leaves, without leaving VR')
+  await until(page, 'the sticks open it back in the hall', () => document.querySelector('#world').dataset.xrTabletBy === 'sticks')
+  assert.equal(await stickTwice(page), 'left', 'two clicks work out of the game'); await stickTwice(page)
+  console.log('PASS emulated Quest walks into WizBattle, grows something and walks at the table of the Laboratory without being moved, opens a match with the trigger, runs, shoots, has the tablet by two clicks of either stick and not by one or by Y, and leaves, without leaving VR')
   console.log('PASS WizBattle among people: an emulated Quest opens a match with the trigger, a page elsewhere in the room joins it, both are in one arena and see each other, and one leaves without leaving VR')
 }

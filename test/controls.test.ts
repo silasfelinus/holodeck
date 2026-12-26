@@ -350,7 +350,7 @@ test('while something is changed every map still fits, and what there is to pres
 test('motion power map keeps the tablet and each power on the intended input', () => {
   const place = placeMap('city')
   const parts = (act: string) => motionParts(place.rows.find(row => row.act === act)!, NOW)
-  assert.deepEqual(parts('tablet'), ['tablet-chord'])
+  assert.deepEqual(parts('tablet'), ['left-click', 'right-click'])
   assert.deepEqual(parts('use'), ['right-trigger'])
   assert.deepEqual(parts('utility'), ['left-trigger'])
   assert.deepEqual(parts('line'), ['left-grip', 'right-grip'])
