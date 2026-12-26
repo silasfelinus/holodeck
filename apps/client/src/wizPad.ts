@@ -3,6 +3,9 @@
 // the same for an Xbox, PlayStation or Switch controller. Pure but for whoever
 // passes the controllers in.
 import { stick } from './wizAim.ts'
+import { PAD_BUTTONS } from './controls.ts'
+import type { PadButton } from './controls.ts'
+import { bindings as shared } from './rebind.ts'
 
 export type PadLike = { index: number; connected: boolean; mapping: string; axes: readonly number[]; buttons: readonly { pressed: boolean; value: number }[] }
 export type PadRead = {
@@ -19,7 +22,10 @@ export type PadRead = {
   busy: boolean
 }
 const B = { a: 0, b: 1, x: 2, y: 3, lb: 4, rb: 5, lt: 6, rt: 7, back: 8, start: 9, rs: 11, up: 12, down: 13, left: 14, right: 15 } as const
+const NAMES = Object.keys(PAD_BUTTONS) as PadButton[]
 export class WizPadReader {
+  private readonly bindings: typeof shared
+  constructor(bindings = shared) { this.bindings = bindings }
   private held = new Set<number>()
   private who = -1
   private flicked = false
@@ -29,14 +35,16 @@ export class WizPadReader {
     if (!pad) { this.held.clear(); this.who = -1; return null }
     if (pad.index !== this.who) { this.who = pad.index; this.held.clear() }
     const down = (i: number) => !!pad.buttons[i] && (pad.buttons[i]!.pressed || pad.buttons[i]!.value > 0.4), now = new Set(pad.buttons.map((_, i) => i).filter(down)), fresh = (i: number) => now.has(i) && !this.held.has(i)
-    const move = stick(pad.axes[0] ?? 0, pad.axes[1] ?? 0), look = stick(pad.axes[2] ?? 0, pad.axes[3] ?? 0)
+    // What a button does in the fight can be changed (rebind.ts); the menus and the cards stay with the button that is drawn on them.
+    const at = (i: number) => PAD_BUTTONS[this.bindings.at('wizbattle', 'pad', NAMES[i]!) as PadButton], crossed = this.bindings.at('wizbattle', 'pad', 'ls') === 'rs', does = (i: number) => down(at(i)), hits = (i: number) => fresh(at(i))
+    const one = stick(pad.axes[0] ?? 0, pad.axes[1] ?? 0), two = stick(pad.axes[2] ?? 0, pad.axes[3] ?? 0), [move, look] = crossed ? [two, one] : [one, two]
     // The left stick steps through buttons too, once for each push.
     let sx = (fresh(B.right) ? 1 : 0) - (fresh(B.left) ? 1 : 0), sy = (fresh(B.down) ? 1 : 0) - (fresh(B.up) ? 1 : 0)
     const push = Math.max(Math.abs(move[0]), Math.abs(move[1]))
     if (push > 0.6 && !this.flicked) { this.flicked = true; if (Math.abs(move[0]) > Math.abs(move[1])) sx ||= Math.sign(move[0]); else sy ||= Math.sign(move[1]) } else if (push < 0.3) this.flicked = false
     const read: PadRead = {
-      move: [move[0], 0 - move[1]], look: [look[0], 0 - look[1]], fire: down(B.rt), jump: down(B.a), dash: down(B.b) || down(B.lt), plant: down(B.x) || down(B.rb), tongue: down(B.lb),
-      weapon: fresh(B.y) || fresh(B.right) ? 1 : fresh(B.left) ? -1 : 0, before: fresh(B.lb), view: fresh(B.rs), pause: fresh(B.start), back: fresh(B.back), yes: fresh(B.a), no: fresh(B.b),
+      move: [move[0], 0 - move[1]], look: [look[0], 0 - look[1]], fire: does(B.rt), jump: does(B.a), dash: does(B.b) || does(B.lt), plant: does(B.x) || does(B.rb), tongue: does(B.lb),
+      weapon: hits(B.y) || hits(B.right) ? 1 : hits(B.left) ? -1 : 0, before: hits(B.lb), view: hits(B.rs), pause: hits(B.start), back: fresh(B.back), yes: fresh(B.a), no: fresh(B.b),
       card: fresh(B.x) ? 0 : fresh(B.y) ? 1 : fresh(B.b) ? 2 : null, step: [sx, sy], busy: touched(pad),
     }
     this.held = now

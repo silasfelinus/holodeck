@@ -112,7 +112,7 @@ export function publishLibrary(privateRoot, ledgerPath, { maxBytes = DEFAULT_MAX
   const entries = {}
   const taken = new Map() // "<pack>/<file lowercase>" -> digest
   for (const [id, entry] of Object.entries(before)) taken.set((entry.pack + '/' + entry.file).toLowerCase(), id)
-  const result = { folder, models: 0, packs: 0, copied: 0, unchanged: 0, heavy: 0, withdrawn: 0, unlicensed: 0, failed: [] }
+  const result = { folder, models: 0, packs: 0, copied: 0, unchanged: 0, heavy: 0, heavyModels: [], withdrawn: 0, unlicensed: 0, failed: [] }
 
   // Reading every model over the network on every run would take hours for a
   // big vault, so a file whose size and time are what the last run recorded
@@ -145,9 +145,11 @@ export function publishLibrary(privateRoot, ledgerPath, { maxBytes = DEFAULT_MAX
           bytes = runtime.bytes; triangles = runtime.triangles; want = runtime.sha256; runtimeSeen = [runtimeStat.size, runtimeStat.mtimeMs]
         } catch {}
       }
-      if (bytes > maxBytes || !(triangles <= maxTriangles)) { result.heavy++; continue }
       const source = sources[0]
       const pack = packName(source.source)
+      if (bytes > maxBytes || !(triangles <= maxTriangles)) {
+        result.heavy++; result.heavyModels.push({ pack, name: assetName(source.objectPath), bytes, triangles }); continue
+      }
       // Keep the name it had; otherwise its own asset name, made unique in the pack.
       let file = old?.pack === pack ? old.file : undefined
       if (!file) {

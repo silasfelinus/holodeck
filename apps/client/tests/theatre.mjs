@@ -74,7 +74,11 @@ export async function filmOnTheScreen(page, shots) {
   assert.equal(await page.locator('#world').getAttribute('data-cinema-visible'), 'false', 'it is drawn once')
   if (shots) { await page.waitForTimeout(1500); await page.screenshot({ path: shots + '/holodeck-theatre-film.png' }) }
   const paused = wanted => until(page, wanted ? 'paused' : 'playing', wanted => document.querySelector('#shared-media-video').paused === wanted, wanted)
-  await paused(false); await pressIt(page, ['Shift']); await paused(true); await pressIt(page); await paused(false)
+  await paused(false)
+  // Pressed in such a gap it is still the film that pauses, and not the library that opens.
+  await video.evaluate(el => Object.defineProperty(el, 'readyState', { configurable: true, get: () => 1 }))
+  try { await pressIt(page, ['Shift']); await paused(true) } finally { await video.evaluate(el => { delete el.readyState }) }
+  await pressIt(page); await paused(false)
   // It was short: the next one of its folder follows, and off is off.
   const title = await page.locator('#media-browser-now-title').textContent()
   await until(page, 'the current film is seekable before advancing', title => {
@@ -116,8 +120,9 @@ export async function screenInXR(page, eyes) {
   await page.evaluate(async way => {
     const device = window.__holodeckTestDevice, { right } = device.controllers, session = window.__holodeckTestSession, was = right.position.clone?.() ?? { ...right.position }
     const frames = async n => { for (let i = 0; i < n; i++) await new Promise(resolve => session.requestAnimationFrame(resolve)) }
-    const far = Math.hypot(...way), [x, y, z] = [way[0] / far, way[1] / far, -way[2] / far], long = Math.hypot(y, x, 1 - z)
-    right.position.set(device.position.x, device.position.y, device.position.z); right.quaternion.set(y / long, -x / long, 0, (1 - z) / long)
+    const hand = [0, -0.15, 0.3], from = way.map((v, i) => v - hand[i]), far = Math.hypot(...from), [x, y, z] = [from[0] / far, from[1] / far, -from[2] / far], long = Math.hypot(y, x, 1 - z)
+    // Before the chest: a hand exactly where the eyes are has no place on the picture, and Babylon's pointer then stops the frames.
+    right.position.set(device.position.x + hand[0], device.position.y + hand[1], device.position.z - hand[2]); right.quaternion.set(y / long, -x / long, 0, (1 - z) / long)
     await frames(3); right.updateButtonValue('trigger', 1); await frames(3); right.updateButtonValue('trigger', 0); await frames(3)
     right.quaternion.set(0, 0, 0, 1); right.position.set(was.x, was.y, was.z)
   }, big.position.map((v, i) => v - eyes[i]))

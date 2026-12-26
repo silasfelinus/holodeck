@@ -41,10 +41,27 @@ that place, or presses at the ring, so a gamepad can do nothing that a keyboard 
 the tablet and B gives it back. It is asleep in a headset, while the page is hidden, and in WizBattle, which reads its
 own gamepad, thumbs and keys (`wizPad.ts`, `wizTouch.ts`, `wizOptions.ts`): change its rows with those.
 
-Buttons cannot be given other jobs yet, but for the keys in WizBattle, which has settings of its own.
+## Giving a key or a button another job
+
+The owner said yes to this on 2026-12-24. **Change keys** on the keyboard's maps and **Change** on a gamepad's: press what
+to change (again for the next of its keys), then press the new key or button, or tap it on the picture. `Escape`
+leaves it as it was. What is changed is gold on every map. **Reset here** puts one place back, and **Reset all** the rest.
+It is kept in this browser (`holodeck.controls.v1`).
+
+- A change is a trade: whatever was on the new key gets the old one, so nothing is ever on two keys, or on none.
+- It holds for the place that is open. Walking, looking round, the tablet, this map, the way back out and a toy's two keys
+  go along to every place that had them on the same key, unless something of that place's own is on the new one.
+- The two sticks trade with each other, and with nothing else.
+- `Escape`, `Ctrl`, `Alt`, `Caps Lock` and the function keys stay the browser's.
+- WizBattle's keys stay in its own settings; its gamepad is changed here, but for the buttons drawn on its cards and
+  menus. A game on a screen gets every key as it is. A headset's buttons and the mouse's cannot be changed.
+
+`rebind.ts` holds the trades. `padPlay.ts` hears a key before the rest of the page does and passes on the standard one that
+it stands for, so whatever answers keys goes on answering the ones in `controls.ts`: write new code against those.
+Words that name a key on the page go through `bindings.words(place, text)`.
 
 ## Checked by
 
 `test/controls.test.ts` (no key or button with two jobs at a place, the right names on each kind, every map fits),
-`apps/client/tests/gamepad.mjs` in the browser smoke, with a stand-in gamepad, and `tablet-hands.mjs` in the emulated
+`apps/client/tests/gamepad.mjs` in the browser regression, with a stand-in gamepad, and `tablet-hands.mjs` in the emulated
 headset. Not tried with a real gamepad, on a real Steam Deck or in a real headset.

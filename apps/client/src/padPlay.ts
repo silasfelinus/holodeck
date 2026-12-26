@@ -4,6 +4,8 @@
 // answers keys and clicks answers a gamepad, a new game as well. The sticks walk and look as
 // far as they are pushed. Nothing here runs with a headset on, and nothing here needs Babylon.
 import { PAD_BUTTONS, actOf, keysOf, padKind, placeMap } from './controls.ts'
+import { bindings as shared } from './rebind.ts'
+import type { Bindings, Device } from './rebind.ts'
 import type { PadButton, PadKind, Place, PlaceId, Scheme } from './controls.ts'
 import { Steps } from './tabletInput.ts'
 import type { Point, Way } from './tabletInput.ts'
@@ -34,6 +36,13 @@ export class PadReader {
     const down = new Set(names.filter(([, i]) => pad.buttons[i] && (pad.buttons[i]!.pressed || pad.buttons[i]!.value > 0.4)).map(([name]) => name))
     return { kind: padKind(pad.id), id: pad.id, down, walk: stickOf(pad.axes[0], pad.axes[1]), look: stickOf(pad.axes[2], pad.axes[3]) }
   }
+}
+
+/** What is pressed on it, as the standard buttons and sticks that it stands for in a place (rebind.ts). */
+export function standard(bindings: Bindings, place: PlaceId, pad: PadNow): PadNow {
+  if (!bindings.changed(place, 'pad')) return pad
+  const crossed = bindings.means(place, 'pad', 'ls') === 'rs'
+  return { ...pad, down: new Set([...pad.down].map(button => bindings.means(place, 'pad', button) as PadButton)), ...(crossed ? { walk: pad.look, look: pad.walk } : {}) }
 }
 
 export type Sends = { keys: Set<string>; left: boolean; right: boolean }
@@ -69,6 +78,12 @@ export type PadHost = {
   eyes(): PadEyes | null
   /** What the table calls by name and no game listens for: the tablet, this map, playing and pausing, and so on. */
   act(name: string): boolean
+  /** Somebody has chosen what to change on the map of the controls, and the next key, button or stick is the one it goes to. */
+  asks?(): Device | 'stick' | null
+  /** That one; null where they think better of it. */
+  take?(device: Device, what: string | null): void
+  /** The keys are being typed somewhere else: on the PC's own desktop. */
+  typing?(): boolean
   /** The tablet beside the picture, worked without a mouse. */
   tablet: { step(way: Way | null): void; press(): void; tab(by: 1 | -1): void; scroll(tilt: number, seconds: number): void; list(by: 1 | -1): void; leave(): void }
 }
@@ -95,18 +110,65 @@ export class PadPlay {
   private readonly canvas: HTMLCanvasElement
   private readonly ring: HTMLElement
   private readonly host: PadHost
-  constructor(canvas: HTMLCanvasElement, face: HTMLElement, ring: HTMLElement, host: PadHost) {
-    this.canvas = canvas; this.ring = ring; this.host = host
+  private readonly bindings: Bindings
+  /** Keys that this class pressed itself: they are standard already. */
+  private readonly ours = new WeakSet<Event>()
+  /** What somebody's own keys are holding down in the place of others. */
+  private readonly changed = new Map<string, { code: string; target: EventTarget }>()
+  /** The gamepad's own buttons and sticks a frame ago. */
+  private touched: ReadonlySet<string> = new Set()
+  constructor(canvas: HTMLCanvasElement, face: HTMLElement, ring: HTMLElement, host: PadHost, bindings = shared) {
+    this.canvas = canvas; this.ring = ring; this.host = host; this.bindings = bindings
     const on = <E extends Event>(target: EventTarget, type: string, act: (event: E) => void, options?: AddEventListenerOptions) => { target.addEventListener(type, act as EventListener, options); this.undo.push(() => target.removeEventListener(type, act as EventListener, options)) }
     if (matchMedia('(pointer: coarse)').matches) this.used = 'touch'
+    // Before anybody else hears them.
+    on<KeyboardEvent>(window, 'keydown', event => this.first(event, face), { capture: true })
+    on<KeyboardEvent>(window, 'keyup', event => this.firstUp(event), { capture: true })
     on<KeyboardEvent>(canvas, 'keydown', event => this.key(event))
     on<KeyboardEvent>(window, 'keyup', event => this.keyUp(event.code))
-    on(window, 'blur', () => this.rest())
+    on(window, 'blur', () => { this.rest(); this.changed.clear() })
     on<KeyboardEvent>(face, 'keydown', event => this.faceKey(event))
     // A real hand on the mouse or the glass takes over from the ring in the middle.
     on<PointerEvent>(canvas, 'pointermove', event => { if (event.isTrusted && event.pointerType === 'mouse' && Math.abs(event.movementX) + Math.abs(event.movementY) > 2) this.used = 'mouse' })
     on<PointerEvent>(canvas, 'pointerdown', event => { if (event.isTrusted) this.used = event.pointerType === 'touch' ? 'touch' : 'mouse' }, { capture: true })
   }
+
+  // --- keys that somebody has changed ------------------------------------------
+  private first(event: KeyboardEvent, face: HTMLElement) {
+    if (this.ours.has(event) || event.defaultPrevented) return
+    const { code } = event, stop = () => { event.preventDefault(); event.stopImmediatePropagation() }, asks = this.host.asks?.()
+    if (asks && code === 'Escape') { stop(); this.host.take?.(asks === 'keys' ? 'keys' : 'pad', null); return }
+    if (event.ctrlKey || event.metaKey || event.altKey) return
+    if (asks === 'keys') { stop(); if (!event.repeat) this.host.take?.('keys', code); return }
+    if (this.host.typing?.()) return
+    const target = event.target as HTMLElement, own = target === this.canvas || target === face || target.tagName === 'BODY'
+    // A field is written in, and a button of the page's own is pressed by Enter and Space.
+    if (!own && (/^(?:INPUT|TEXTAREA|SELECT)$/.test(target.tagName) || target.isContentEditable || /^(?:Enter|Space|Tab|Arrow)/.test(code))) return
+    const to = event.repeat && this.changed.get(code)?.code || this.bindings.means(this.host.place(), 'keys', code)
+    if (to === code) return
+    stop()
+    this.changed.set(code, { code: to, target })
+    this.tell(target, 'keydown', to, event)
+  }
+  private firstUp(event: KeyboardEvent) {
+    if (this.ours.has(event)) return
+    const held = this.changed.get(event.code)
+    if (!held) return
+    event.preventDefault(); event.stopImmediatePropagation()
+    this.changed.delete(event.code)
+    this.tell(held.target, 'keyup', held.code, event)
+  }
+  /** Presses or lets go of a key, as a keyboard would. `real` is the one that it stands in for. */
+  private tell(target: EventTarget, type: 'keydown' | 'keyup', code: string, real?: KeyboardEvent, repeat = real?.repeat ?? false) {
+    const event = new KeyboardEvent(type, { code, key: keyOf(code), bubbles: true, cancelable: true, repeat, shiftKey: real?.shiftKey ?? false })
+    // The camera's own walk goes by the old numbers, which a made event has not got.
+    if (real) { Object.defineProperty(event, 'keyCode', { value: NUMBERS[code] ?? (/^(?:Key|Digit).$/.test(code) ? code.charCodeAt(code.length - 1) : 0) }); if (real.isTrusted) this.hands.add(event) }
+    this.ours.add(event)
+    target.dispatchEvent(event)
+  }
+  /** Made for a key that a hand pressed. */
+  private readonly hands = new WeakSet<Event>()
+  private byHand(event: Event) { return event.isTrusted || this.hands.has(event) }
 
   // --- the keyboard ---------------------------------------------------------
   private key(event: KeyboardEvent) {
@@ -115,7 +177,7 @@ export class PadPlay {
     if (!row || place.own) return
     // Off the couch Enter sits down, wherever it is looked at from.
     if (code === 'Enter' && this.canvas.dataset.zone === 'space-couch') return
-    if (event.isTrusted && (row.stick === 'look' || row.aims)) this.used = 'keys'
+    if (this.byHand(event) && (row.stick === 'look' || row.aims)) this.used = 'keys'
     if (row.stick) { this.keys.add(code); if (row.stick === 'look') event.preventDefault(); return }
     if (row.aims) {
       event.preventDefault()
@@ -133,7 +195,7 @@ export class PadPlay {
     const act = actOf('tablet', event.code), { tablet } = this.host
     if (!act) return
     event.preventDefault()
-    if (event.isTrusted) this.used = 'keys'
+    if (this.byHand(event)) this.used = 'keys'
     if (act === 'move') tablet.step(({ ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' } as const)[event.code as 'ArrowUp'])
     else if (act === 'scroll-up' || act === 'scroll-down') tablet.list(act === 'scroll-up' ? -1 : 1)
     else if (event.repeat) return
@@ -169,7 +231,7 @@ export class PadPlay {
     let pads: readonly (PadLike | null)[] = []
     // A page inside another may not be let near them.
     try { pads = navigator.getGamepads?.() ?? [] } catch { /* none then */ }
-    const pad = this.pad = this.reader.read(pads)
+    const read = this.reader.read(pads), pad = this.pad = read && standard(this.bindings, place, read)
     if (away) { this.rest(); this.show(false); return }
     if (pad && (pad.down.size || pad.walk.x || pad.walk.y || pad.look.x || pad.look.y)) this.used = 'pad'
     if (place !== this.before) {
@@ -178,6 +240,7 @@ export class PadPlay {
       this.aiming.clear(); this.keys.clear(); this.middles()
       this.spent = new Set(pad?.down); this.before = place
     }
+    if (this.asked(read, place)) { this.show(this.ring.hidden === false); return }
     for (const button of this.spent) if (!pad?.down.has(button)) this.spent.delete(button)
     const map = placeMap(place)
     if (place === 'tablet') { if (pad) this.onTablet(pad, seconds) } else this.send(pad ? sendsOf(map, pad, this.spent) : { keys: new Set(), left: false, right: false })
@@ -187,6 +250,20 @@ export class PadPlay {
     // What lies under the ring is told as it changes, so that things light up as under a mouse.
     if (ringed) this.pointer('pointermove', -1, (this.held.left ? 1 : 0) + (this.held.right ? 2 : 0))
     this.show(ringed)
+  }
+  /** The next button or stick is waited for: nothing else hears the gamepad until it is there. */
+  private asked(read: PadNow | null, place: PlaceId): boolean {
+    const far = ({ x, y }: Point) => Math.hypot(x, y) > 0.7, now = new Set<string>(read?.down)
+    if (read && far(read.walk)) now.add('ls')
+    if (read && far(read.look)) now.add('rs')
+    const fresh = [...now].filter(what => !this.touched.has(what)), asks = this.host.asks?.()
+    this.touched = now
+    if (!asks || asks === 'keys' || !read) return false
+    const what = fresh.find(what => (what === 'ls' || what === 'rs') === (asks === 'stick'))
+    if (what) this.host.take?.('pad', what)
+    // It is let go before it does anything, and by then it may be another one.
+    this.spent = new Set(standard(this.bindings, place, read).down)
+    return true
   }
   private moveEyes(eyes: PadEyes, map: Place, pad: PadNow | null, seconds: number) {
     const key = (i: number) => this.keys.has(keysOf(map.id, 'look')[i] ?? '') ? 1 : 0, dt = Math.min(seconds, 0.05)
@@ -215,7 +292,7 @@ export class PadPlay {
   private send(next: Sends) {
     const was = this.sent
     this.sent = next
-    const tell = (type: 'keydown' | 'keyup', code: string, repeat = false) => this.canvas.dispatchEvent(new KeyboardEvent(type, { code, key: PLAIN[code] ?? code.replace(/^Key/, '').toLowerCase(), bubbles: true, cancelable: true, repeat }))
+    const tell = (type: 'keydown' | 'keyup', code: string, repeat = false) => this.tell(this.canvas, type, code, undefined, repeat)
     for (const code of was.keys) if (!next.keys.has(code)) tell('keyup', code)
     for (const code of next.keys) if (!was.keys.has(code)) tell('keydown', code)
     if (this.before === 'cube') {
@@ -243,4 +320,7 @@ export class PadPlay {
   get stranger() { return this.reader.unknown }
   dispose() { this.rest(); for (const undo of this.undo) undo() }
 }
-const PLAIN: Readonly<Record<string, string>> = { Space: ' ', Enter: 'Enter', Escape: 'Escape', ShiftLeft: 'Shift', ShiftRight: 'Shift', Slash: '/', Comma: ',', Period: '.', BracketLeft: '[', BracketRight: ']' }
+const PLAIN: Readonly<Record<string, string>> = { Space: ' ', ShiftLeft: 'Shift', ShiftRight: 'Shift', Slash: '/', Comma: ',', Period: '.', BracketLeft: '[', BracketRight: ']', Backslash: '\\', Minus: '-', Equal: '=', Semicolon: ';', Quote: "'" }
+/** What a key writes or is called: `Enter` and `ArrowLeft` are their own names. */
+const keyOf = (code: string) => PLAIN[code] ?? (/^(?:Key|Digit)/.test(code) ? code.slice(-1).toLowerCase() : code)
+const NUMBERS: Readonly<Record<string, number>> = { Space: 32, Enter: 13, Escape: 27, Backspace: 8, Tab: 9, ShiftLeft: 16, ShiftRight: 16, ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40, PageUp: 33, PageDown: 34, Comma: 188, Period: 190, Slash: 191, Semicolon: 186, Quote: 222, BracketLeft: 219, Backslash: 220, BracketRight: 221, Minus: 189, Equal: 187 }
