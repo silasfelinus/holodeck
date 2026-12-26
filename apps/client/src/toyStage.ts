@@ -8,6 +8,8 @@ import type { Pad } from '../../../packages/toys/springs.ts'
 import type { Shape } from '../../../packages/toys/shapes.ts'
 import type { Vec3, World } from '../../../packages/toys/world.ts'
 import type { Crowd } from './toyClay'
+import type { PartySong } from '../../../packages/toys/song.ts'
+import type { PartyFx } from './partyFx'
 import type { ToyFx } from './toyFx'
 import type { ToySound } from './toySound'
 
@@ -31,6 +33,17 @@ export type Stage = {
   readonly pads: readonly Pad[]
   /** Out of this hand and that fast ahead, by itself. `charged`: its special goes with it. */
   toss(side: Side, speed: number, charged: boolean): void
+  /** What is playing, as items hear it, and what the ones for a party leave in the air. */
+  readonly song: PartySong
+  readonly party: PartyFx
+  /** A note that fits what is playing: 0 to 11, C first. */
+  note(): number
+  /** Hands with nothing in them, and the ends of whatever burns or swings: all that can touch something. */
+  touches(): { side: Side; at: Vec3; reach: number; hand: boolean }[]
+  /** On the page, where the pointer points while nothing is fired; null in a headset. */
+  readonly finger: { from: Vec3; way: Vec3 } | null
+  /** Where its owner stands, or null for somebody in the air. */
+  readonly feet: Vec3 | null
 }
 /** An item in a hand, as the hand has it this frame. */
 export type Grip = {
@@ -50,6 +63,12 @@ export interface Play {
   /** False when there was nothing to let go of, and it stays charged. */
   special(grip: Grip): boolean
   step(seconds: number): void
+  /** Each frame in a hand, before it is drawn: `on` while the trigger is held. For what is held and not fired. */
+  hold?(grip: Grip, seconds: number, on: boolean): void
+  /** Out of that hand, or gone from it for now. */
+  rest?(side: Side): void
+  /** The ends of it that can touch something. */
+  tips?(): { side: Side; at: Vec3; reach: number }[]
   /** In a hand, or lying about: then there is no grip, only where it is. A trampoline that lies about is a `pad`, this far open. */
   draw(frame: Matrix, kick: number, warm: number, ready: boolean, tone: number, pad?: Pad | null, open?: number): void
   /** Its own things in the air. */
