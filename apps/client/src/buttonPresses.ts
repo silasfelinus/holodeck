@@ -1,6 +1,6 @@
 // What a press on a headset controller's face buttons means, apart from
-// Babylon so it can be unit tested. Owner direction 2026-12-23: either hand
-// opens the tablet with B or Y, and a grip is never a switch.
+// Babylon so it can be unit tested. Y and L3 on the left controller are
+// paired as the tablet shortcut; a grip is never a switch.
 
 /** Kept down this long, a button is held and no longer tapped. */
 export const HOLD_MS = 300
@@ -27,7 +27,7 @@ export class TapHold {
   }
 }
 
-/** Two sticks clicked within this long of each other are one press of both. */
+/** Two buttons pressed within this long of each other form a chord. */
 export const PAIR_MS = 300
 
 /**

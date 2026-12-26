@@ -930,8 +930,8 @@ export class SuperfamousCity {
   }
   /** Something worth filming: it charges the big power. */
   private famous(much: number) { if (this.acts.fame.add(much)) this.full() }
-  private full() { this.audio.chime(9); this.say(`Fame: full. ${this.immersive ? 'Touch the button on your left wrist' : bindings.words('city', 'Press B')} for ${ACTS[this.loadout.picks.big].name}.`, 5) }
-  /** X held on the left controller, and B on the page: the big power, once it is charged, and away with it again. */
+  private full() { this.audio.chime(9); this.say(`Fame: full. ${this.immersive ? 'Tap B or touch the left wrist meter' : bindings.words('city', 'Press B')} for ${ACTS[this.loadout.picks.big].name}.`, 5) }
+  /** A tap of B in VR or B on the page: the big power, once it is charged, and away with it again. */
   bigPower() {
     if (!this.built || this.race) return
     if (this.acts.lent || this.acts.bout?.game === 'pads') { this.say('Finish this first, or call it off.', 2); return }
@@ -1394,7 +1394,7 @@ export class SuperfamousCity {
     this.canvas.dataset.superfamousAct = act
     if (slot !== 'big') { this.say(`${name}. ${this.immersive ? `${SLOTS[slot].hands}: ${how[0]!.toLowerCase()}${how.slice(1)}` : keys}`, 6); return }
     if (fame.on) { this.bigTurned(true); this.say(`${name}. ${this.immersive ? how : keys}`, 6); return }
-    this.say(`${name}. ${fame.ready ? `${this.immersive ? 'Touch the button on your left wrist' : bindings.words('city', 'Press B')} when you want it.` : `Your fame is at ${Math.floor(fame.charge * 100)}%.`}`, 5)
+    this.say(`${name}. ${fame.ready ? `${this.immersive ? 'Tap B or touch the left wrist meter' : bindings.words('city', 'Press B')} when you want it.` : `Your fame is at ${Math.floor(fame.charge * 100)}%.`}`, 5)
   }
   private readonly aiming = new Ray(new Vector3(), new Vector3(0, 0, 1), 100)
   /** Where the mouse points in the city, on the page. */

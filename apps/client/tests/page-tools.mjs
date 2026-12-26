@@ -1,3 +1,4 @@
+import { tabletChord } from './tablet-chord.mjs'
 // What the browser smoke does with the page round the picture: its side panels, its
 // list of places, and the tablet beside the picture, which is the headset's own.
 import assert from 'node:assert/strict'
@@ -124,16 +125,8 @@ export async function goByTablet(page) {
 export async function goByTabletInXR(page) {
   const world = page.locator('#world')
   const holder = () => world.getAttribute('data-xr-tablet-holder')
-  const toggleHand = side => page.evaluate(async side => {
-    const device = window.__holodeckTestDevice, session = window.__holodeckTestSession
-    const controller = device.controllers[side], button = side === 'left' ? 'y-button' : 'b-button'
-    const frames = async () => { for (let i = 0; i < 3; i++) await new Promise(resolve => session.requestAnimationFrame(resolve)) }
-    controller.updateButtonValue(button, 1)
-    try { await frames() } finally { controller.updateButtonValue(button, 0) }
-    await frames()
-  }, side)
   const wasHeld = await holder()
-  if (!wasHeld) await toggleHand('left')
+  if (!wasHeld) await tabletChord(page)
   assert.ok(await holder(), 'the headset tablet is out')
   await tablet(page, true)
   const tap = ({ x, y, width, height }) => page.locator('#tablet-face').evaluate((face, [x, y]) => {
@@ -155,7 +148,7 @@ export async function goByTabletInXR(page) {
   assert.equal(await page.locator('#enter').textContent(), 'Exit VR', 'going from place to place never ends the session')
   await tablet(page, false)
   if (!wasHeld) {
-    await toggleHand(await holder())
+    await tabletChord(page)
     assert.equal(await world.getAttribute('data-xr-tool'), 'none', 'the headset tablet is stowed again')
   }
   console.log('PASS the tablet\'s Places tab takes an emulated Quest to five places without leaving VR')
