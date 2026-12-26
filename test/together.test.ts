@@ -109,6 +109,16 @@ function room() {
 }
 const at = (page: Page) => page.player.view().position, title = (page: Page) => page.player.view().track?.title
 
+test('only the event and its time can be sent: nothing that was heard, and nothing else', () => {
+  const now = { item: { libraryId: 'music', itemId: hex(1) }, next: null, playing: true, position: 3, at: 5000 }, wonder = { type: 'song-wonder', world: 'abyssal', id: LEVIATHAN.id, seed: 0.5, lasts: 73, place: [0, 1.6, 0], called: false }
+  for (const command of [{ type: 'song-share', ...now }, { type: 'song-set', ...now }, { type: 'song-move', turn: 1, at: 5000 }, wonder]) {
+    assert.deepEqual(parseSongCommand(command), command)
+    for (const more of [{ spectrum: [0, 1] }, { title: 'x' }, { samples: 'AAAA' }]) assert.throws(() => parseSongCommand({ ...command, ...more }))
+  }
+  for (const wrong of [{ position: Infinity }, { position: -1 }, { item: { ...now.item, path: '/music/x.mp3' } }, { at: 0.5 }]) assert.throws(() => parseSongCommand({ type: 'song-set', ...now, ...wrong }))
+  for (const wrong of [{ seed: 2 }, { lasts: 1e6 }, { place: [0, 0] }, { id: 'no such name!' }]) assert.throws(() => parseSongCommand({ ...wonder, ...wrong }))
+})
+
 test('people can be seen in every music world, however far off it stands', () => {
   for (const { origin: [x, y, z] } of [ABYSS_SPACE, GLEN, CLUB, DREAM]) for (const off of [-60, 60]) {
     const head = { position: [x + off, y + 1.6, -(z + off)], rotation: [0, 0, 0, 1] }

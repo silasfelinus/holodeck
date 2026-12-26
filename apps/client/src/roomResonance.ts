@@ -81,6 +81,8 @@ export function createRoomResonance(options: Parameters<typeof createRoomEars>[0
   /** Others who hear the same song at the same place, and what to do when it moves on for all of them (together.ts). */
   company?: () => SongCompany | null
   moves?: (at: number) => void
+  /** In words, whose music there is to hear, or why not. */
+  others?: () => string
 }) {
   const { scene, canvas, sky, ambient, trims, profiles } = options
   const engine = new ResonanceEngine()
@@ -154,7 +156,7 @@ export function createRoomResonance(options: Parameters<typeof createRoomEars>[0
       if (resolved.reduced) return following ? 'Reduced effects: only rare events follow the music, in a calmer version' : 'Not reacting to sound: reduced effects'
       if (!following) return 'Not reacting to sound'
       if (deaf) return 'This browser cannot listen to what is playing, so the sky moves by itself'
-      return listening ? words : 'Reacting to sound when something plays'
+      return listening ? words : options.others?.() || 'Reacting to sound when something plays'
     },
     /** Effects standing now; a world mounts its own on it. */
     rack,
