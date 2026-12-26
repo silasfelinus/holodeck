@@ -14,15 +14,13 @@ export type TransportState = {
   comic?: boolean
   /** An audiobook: back and forward are 30 second skips. */
   book?: boolean
+  /** A slideshow: which picture of how many, and how long each stays. */
+  slides?: { at: number; count: number; seconds: number }
   /** The music player, with what else its buttons can say. */
   music?: MusicButtons
 }
-export const TABLET_TIMELINE = { x: 32, y: 254, width: 704, height: 52 }
-/** With music on, its cover stands at the left of the title and the timeline. */
-export const TABLET_MUSIC_TIMELINE = { x: 132, y: 254, width: 604, height: 52 }
-export const TABLET_MUSIC_ART = { x: 32, y: 222, width: 86, height: 86 }
 export const WALL_TIMELINE = { x: 624, y: 900, width: 708, height: 84 }
-export function scrubFraction(x: number, y: number, rect: typeof TABLET_TIMELINE): number | undefined {
+export function scrubFraction(x: number, y: number, rect: { x: number; y: number; width: number; height: number }): number | undefined {
   if (!Number.isFinite(x) || !Number.isFinite(y) || x < rect.x || x > rect.x + rect.width || y < rect.y || y >= rect.y + rect.height) return
   return (x - rect.x) / rect.width
 }

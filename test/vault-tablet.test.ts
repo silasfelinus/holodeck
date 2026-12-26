@@ -29,8 +29,8 @@ test('the shelf filters not imported, queued or all, and every search word must 
 })
 
 test('the vault page is reached from Assets and its rows and buttons hit where they are drawn', () => {
-  assert.equal(tabletActionAt('assets', VAULT_TABLET_ENTRY.x + 5, VAULT_TABLET_ENTRY.y + 5, false, false, false, true), 'vault')
-  assert.equal(tabletActionAt('assets', 40, 230, false, false, false, true), 'asset-refresh')
+  assert.equal(tabletActionAt('assets', VAULT_TABLET_ENTRY.x + 5, VAULT_TABLET_ENTRY.y + 5), 'vault')
+  assert.equal(tabletActionAt('assets', 40, 230), 'asset-refresh')
   const row = vaultRowRect(3)
   assert.equal(tabletActionAt('vault', row.x + 10, row.y + 10), 'vault-row-3')
   for (const [action, rect] of Object.entries(VAULT_TABLET_BUTTONS)) {

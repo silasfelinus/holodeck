@@ -52,6 +52,8 @@ export async function press(page, { x, y, width = 0, height = 0 }) {
 export const pageOf = page => page.locator('#world').getAttribute('data-xr-tablet-page')
 /** The tabs there are now: an administrator has Messages too. */
 export const tabsOf = async page => (await page.locator('#world').getAttribute('data-tablet-tabs')).split(',')
+/** A key of the Media tab, where it is drawn now. */
+export const mediaKey = async (page, id) => { const [x, y, width, height] = await page.evaluate(id => JSON.parse(document.querySelector('#world').dataset.tabletMedia).keys[id] ?? [], id); assert.ok(width, 'the Media tab has ' + id); return { x, y, width, height } }
 export const openTab = async (page, id) => { const tabs = await tabsOf(page); return { x: TAB_X(tabs.indexOf(id), tabs.length), y: 85, width: tabWidth(tabs.length), height: 64 } }
 /** Through every tab, and out of the two pages that cover the tabs. */
 export async function everyTab(page) {
@@ -79,6 +81,10 @@ export async function musicEffects(page, speed) {
   const now = () => page.locator('#world').evaluate(({ dataset: d }) => [d.xrTabletPage, d.effectWorld, d.effectPreset, d.effectStrength].join(' '))
   await press(page, await openTab(page, 'looks')); await press(page, { x: 392, y: 452, width: 344, height: 38 }); await press(page, { x: 392, y: 318, width: 344, height: 60 })
   assert.equal(await now(), 'effects rooms none 0.6', 'as strong as the hub is set to')
+  // The same strength stands on the Media tab, and the effects have a tab of their own.
+  await press(page, await openTab(page, 'library-player')); await press(page, await mediaKey(page, 'strength-up')); assert.equal(await now(), 'library-player rooms none 0.65')
+  await press(page, await mediaKey(page, 'strength-down')); assert.equal(await now(), 'library-player rooms none 0.6')
+  await press(page, await openTab(page, 'effects')); assert.equal(await now(), 'effects rooms none 0.6')
   await press(page, spot('preset|rave'))
   assert.equal(await now(), 'effects rooms rave 1')
   await page.locator('#effects-panel input[aria-label="Visual intensity"]').evaluate(slider => { slider.value = '40'; slider.dispatchEvent(new Event('input')) })
@@ -135,10 +141,10 @@ export async function goByTabletInXR(page) {
     for (const type of ['pointerdown', 'pointerup']) face.dispatchEvent(new PointerEvent(type, at))
   }, [x + width / 2, y + height / 2])
   // The theatre opens the full-screen Library. Stowing the tablet keeps that
-  // page, and its Menu must be used before the ordinary tabs can be pressed.
+  // page, and its way to Media must be used before the ordinary tabs can be pressed.
   if (await pageOf(page) === 'library') {
     await tap(libraryBar(false, false).find(row => row.action === 'menu').rect)
-    assert.equal(await pageOf(page), 'library-player', 'Menu brings back the ordinary tabs')
+    assert.equal(await pageOf(page), 'library-player', 'Media brings back the ordinary tabs')
   }
   for (const [id, zone] of [['space-couch', 'space-couch'], ['infinite-gallery', 'infinite-gallery'], ['cube-world', 'cube-world'], ['city', 'superfamous'], ['hall', 'hub']]) {
     await tap(await openTab(page, 'places'))

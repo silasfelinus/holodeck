@@ -87,7 +87,7 @@ test('the tab is there for administrators only, and goes with them', async () =>
     const tabs = tabletTabs(admin)
     assert.equal(tabs.some(([id]) => id === 'messages'), admin)
     assert.ok(TAB_X(tabs.length - 1, tabs.length) + tabWidth(tabs.length) <= 736)
-    tabs.forEach(([id], i) => assert.equal(tabletActionAt('comfort', TAB_X(i, tabs.length) + 5, 100, false, false, false, false, false, false, admin), id))
+    tabs.forEach(([id], i) => assert.equal(tabletActionAt('comfort', TAB_X(i, tabs.length) + 5, 100, { admin }), id))
   }
 })
 

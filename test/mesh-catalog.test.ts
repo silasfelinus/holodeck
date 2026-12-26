@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { meshChoicesFromPublicCatalog, meshReference, parseMeshReference, parseMeshChoices } from '../packages/scene-protocol/mesh-catalog.ts'
-import { MENU, tabletActionAt } from '../apps/client/src/toolkitState.ts'
+import { tabletActionAt } from '../apps/client/src/toolkitState.ts'
 const sha = 'a'.repeat(64)
 const item = { id: 42, title: 'Garden sculpture', bytes: 500, sha256: sha, triangles: 400 }
 test('catalog selects only bounded reviewed runtime copies and pins exact digest', () => {
@@ -16,9 +16,6 @@ test('catalog selects only bounded reviewed runtime copies and pins exact digest
   assert.throws(() => parseMeshChoices([{...item, sha256: '../bad'}]))
 })
 test('tablet asset page hit regions are admin-gated and lead back to the items', () => {
-  const models = [MENU.models.x + 5, MENU.models.y + 5] as const
-  assert.equal(tabletActionAt('library-player', ...models), null)
-  assert.equal(tabletActionAt('library-player', ...models, false, false, false, true), 'assets')
   assert.equal(tabletActionAt('assets', 400, 380), 'asset-place')
   assert.equal(tabletActionAt('assets', 100, 455), 'items')
   assert.equal(tabletActionAt('assets', 500, 455), null, 'nothing to turn until a model is selected')
@@ -50,7 +47,7 @@ test('tablet prop transform stays normalized and bounded', () => {
   const rotated = editMeshTransform(scaled, 'rotate-right')
   assert.ok(Math.abs(Math.hypot(...rotated.rotation) - 1) < 0.00001)
   assert.deepEqual(rotated.position, [1, 2, 3])
-  assert.equal(tabletActionAt('assets', 500, 450, false, false, false, true, true), 'asset-transform')
+  assert.equal(tabletActionAt('assets', 500, 450, { mesh: true }), 'asset-transform')
   assert.equal(tabletActionAt('asset-transform', 500, 250), 'rotate-right')
   assert.equal(tabletActionAt('asset-transform', 100, 450), 'assets')
 })

@@ -8,7 +8,7 @@ Roadmap: "Defaults for Quest 2 come from its numbers, with 72 frames a second as
 ## Running it
 
 - Join your private room first: both sisters play only for somebody who is signed in, and the result reaches the account at once.
-- In the headset, on the tablet: Looks > Sky and music > Music effects > Saved, more > **Speed test**.
+- In the headset, on the tablet: Effects > Saved, more > **Speed test**.
 - Or open the page with `?speed-test=music` and go into VR. It begins by itself after five seconds.
 - On the page: Settings > Music effects > Speed test.
 

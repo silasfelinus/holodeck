@@ -2,7 +2,7 @@
 // jetpack's hover. The room's two photos, one red and one blue, stand in for the art.
 import assert from 'node:assert/strict'
 import { tile, until } from './city-town.mjs'
-import { goTo, pressPower, tablet } from './page-tools.mjs'
+import { goTo, openTab, pageOf, press, pressPower, tablet } from './page-tools.mjs'
 
 const FOLDER = 'ab'.repeat(32), LEVEL = Math.atan2(0.95, 20)
 /** The share of the picture that is one of the two photos' own colours. */
@@ -64,7 +64,8 @@ export async function hangTheArt(page, shots) {
   await page.keyboard.press('h')
   await until(page, 'the street', () => Number(document.querySelector('#world').dataset.superfamousAt.split(',')[1]) < 1.8)
   // The tablet's first tab, on the tablet beside the picture: while they are tested every power is on, and a press chooses.
-  await tablet(page, true)
+  // Whoever has been in a music world finds it on Media, where it stays.
+  await tablet(page, true); await press(page, await openTab(page, 'powers')); assert.equal(await pageOf(page), 'powers')
   for (const move of ['swing', 'jet']) {
     await pressPower(page, move)
     await page.waitForFunction(move => document.querySelector('#world').dataset.superfamousMove === move, move)
