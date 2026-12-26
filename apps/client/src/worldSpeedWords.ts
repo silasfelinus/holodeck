@@ -12,7 +12,7 @@ export type CardView = { title: string; lines: { text: string; quiet?: boolean }
 export function cardView(test: Pick<WorldSpeedTest, 'view' | 'kept'>, offered: boolean, used: WorldSpeedResult | null): CardView | null {
   const { state, step, at, of, before, target, result, message } = test.view
   if (state === 'preparing' || (state === 'running' && !step)) return { title: 'Speed test', lines: [{ text: 'Getting ready\u2026' }, { text: 'Stay where you are and look ahead. The worlds change round you.', quiet: true }], buttons: [{ id: 'stop', label: 'Stop' }] }
-  if (step) return { title: 'Speed test \u00b7 ' + at + ' of ' + of + ' or more', lines: [{ text: stepLabel(step) }, ...(before ? [{ text: 'The last one: ' + Math.round(before.fps) + ' of ' + target + ' frames a second, ' + VERDICT_LABELS[before.verdict], quiet: true }] : []), { text: 'Look ahead at the booth. Nothing to do.', quiet: true }], buttons: [{ id: 'stop', label: 'Stop' }] }
+  if (step) return { title: 'Speed test \u00b7 ' + at + ' of ' + of + ' or more', lines: [{ text: stepLabel(step) }, ...(before ? [{ text: 'The last one: ' + Math.round(before.fps) + ' of ' + target + ' frames a second, ' + VERDICT_LABELS[before.verdict], quiet: true }] : []), { text: 'Look straight ahead. Nothing to do.', quiet: true }], buttons: [{ id: 'stop', label: 'Stop' }] }
   if (result) {
     const start = suggestedStart(result)
     return { title: worldSpeedTitle(result), lines: [...worldSpeedLines(result).map(text => ({ text })), { text: used === result ? 'In use here from now on.' : test.kept(result.id) ? 'Kept with your account.' : 'Kept on this device. Join your room and it goes to your account.', quiet: true }],
