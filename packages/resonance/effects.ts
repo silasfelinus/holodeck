@@ -74,6 +74,11 @@ const SHARP_SIGNALS = ['beat', 'hitLow', 'hitMid', 'hitHigh', 'surge'] as const
 const SHARP_EVENTS: ReadonlySet<ResonanceEvent> = new Set(['beat', 'hit-low', 'hit-mid', 'hit-high', 'drop'])
 /** And what it lets only swell. */
 const QUICK_SIGNALS = ['sub', 'bass', 'low', 'mid', 'treble'] as const
+/**
+ * What a setting gives. Above the middle it gives more than its number, so that everybody's first evening, at 75%, is not three quarters
+ * of a world, and below it a little less, so that Ambient stays ambient. Nothing stays nothing and all of it all of it, so the limits hold as they are.
+ */
+export const reach = (setting: number) => { const s = unit(setting); return unit(s + 1.5 * s * (1 - s) * (s - 0.36)) }
 const SOFT_UP_MS = 700
 const SOFT_DOWN_MS = 1200
 
@@ -152,7 +157,7 @@ export class EffectRack {
   }
   /** Bass response turns the low end up and down; reduced flashing takes the beats out and lets the rest only swell. */
   private feel(heard: Resonance, profile: EffectProfile, delta: number): Resonance {
-    const felt = Object.assign(this.felt, heard), bass = unit(profile.bass), soft = profile.settings.soft || !!profile.reduced
+    const felt = Object.assign(this.felt, heard), bass = reach(profile.bass), soft = profile.settings.soft || !!profile.reduced
     for (const key of BASS_SIGNALS) (felt[key] as number) = heard[key] * bass
     for (const key of QUICK_SIGNALS) {
       const now = felt[key]
@@ -178,7 +183,7 @@ export class EffectRack {
   update(heard: Resonance, profile: EffectProfile, deltaMs: number, doing: Motion = NO_MOTION) {
     const delta = Math.max(0, Math.min(250, Number.isFinite(deltaMs) ? deltaMs : 0))
     this.clock += delta
-    const strength = profile.reacting ? unit(profile.strength) : 0
+    const strength = profile.reacting ? reach(profile.strength) : 0
     const rests = !!profile.reduced && !profile.reacting, sound = this.feel(heard, profile, delta), motion = this.follow(profile.reacting ? doing : NO_MOTION, rests ? SILENCE : sound, profile, delta)
     const signal = (name: AnySignal): number => MOVES.has(name) ? motion[name as MotionSignal] : sound[name as Signal]
     for (const entry of this.mounted) {

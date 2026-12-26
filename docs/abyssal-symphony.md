@@ -41,7 +41,9 @@ the hall, tiles underfoot and footprints. Beside those:
 | A circle | Some of the plankton turns in a whirl beyond the hand for eleven seconds; drawn again it grows | Hold **V** and draw one |
 | A push straight away from the chest | A ring of plankton runs ahead and widens | |
 | A finger that points | The nearest school goes where it leads | Hold **V** and keep still |
-| The trigger on open water | A school comes there | **Shift-click** |
+| The trigger on open water, ahead or below | A school comes there | **Shift-click** |
+| The trigger up at the open water | A light goes up and opens overhead in a note of the song, and hangs there ([the sky show](sky-show.md)) | **Click** high up |
+| A hand or the trigger at a bubble | It sails off and sounds in tune with the song; hit hard and upward, it opens in the light above | **Click** it |
 | Three seconds without moving | Small jellyfish drift closer, and give room again at the next move | The same |
 
 `packages/abyssal/seaHands.ts` hears the shared recogniser through the effect rack; `handMagic.ts` beside it knows the push and the

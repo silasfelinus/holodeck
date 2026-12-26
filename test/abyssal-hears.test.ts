@@ -119,6 +119,6 @@ test('on a song: rings with the drums, figures with the tune, and more of everyt
   assert.ok(full.spark > quiet.spark * 1.5 && full.corals > quiet.corals); assert.ok(sea.now.mantas.sure > 0.5, 'and the mantas know the time')
   assert.ok(sea.went.ruin! >= 1, 'the drums are a new part of the song'); assert.equal(AWAKE[ROUND[1]]!.id, 'arch')
   const ambient = listen(chosen('ambient')), rave = listen(chosen('rave'))
-  assert.ok(ambient.full.spark < full.spark * 0.6 && rave.full.spark > full.spark * 1.2); assert.ok(ambient.full.corals < full.corals && full.corals < rave.full.corals)
+  assert.ok(ambient.full.spark < full.spark * 0.6 && rave.full.spark > full.spark * 1.08); assert.ok(ambient.full.corals < full.corals && full.corals < rave.full.corals)
   assert.equal(ambient.sea.went.ripple, undefined, 'nothing strikes in ambient'); assert.ok(rave.sea.went.figure! > sea.went.figure! * 1.5, 'the schools turn together')
 })
