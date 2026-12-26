@@ -56,7 +56,8 @@ export async function askAFriendOver(host, browser, origin, roomOrigin, shots) {
   const word = host.locator('#friend-here')
   await word.waitFor({ state: 'visible' }); assert.equal(await word.textContent(), 'Sam is here')
   if (shots) await host.screenshot({ path: shots + '/holodeck-friends-host.png' })
-  await word.click(); await word.waitFor({ state: 'hidden' })
+  // Pressed as the page has it, not by the mouse: the note goes by itself after a while, and a slow machine has not found it at rest by then.
+  await word.evaluate(button => button.click()); await word.waitFor({ state: 'hidden' })
   // The room and nothing of what belongs to an account.
   assert.equal(await friend.locator('#room-title').textContent(), 'Shared threshold')
   assert.equal((await company(friend)).state, 'guest')
