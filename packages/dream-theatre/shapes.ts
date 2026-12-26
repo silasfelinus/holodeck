@@ -13,13 +13,13 @@ import type { SeatId, Vec3 } from './plan.ts'
 import { HOOPS } from './hearing.ts'
 
 export type Shape = { positions: number[]; normals: number[]; colors: number[]; own: number[]; indices: number[] }
-type Own = readonly [number, number, number, number]
+export type Own = readonly [number, number, number, number]
 const TAU = Math.PI * 2
-const VELVET = hex('#8f1431'), WINE = hex('#5a0f2a'), GILT = hex('#e2a33a'), PALE = hex('#ffd98a'), OLD = hex('#a8691f'), WALNUT = hex('#6b3a1e'), DARK = hex('#2f1a1c'), CREAM = hex('#ffe9c4'), INK = hex('#1a1030'), BULB = hex('#ffcf7a'), TEAL = hex('#2f7f86'), BAKELITE = hex('#2a1713')
+export const VELVET = hex('#8f1431'), WINE = hex('#5a0f2a'), GILT = hex('#e2a33a'), PALE = hex('#ffd98a'), OLD = hex('#a8691f'), WALNUT = hex('#6b3a1e'), DARK = hex('#2f1a1c'), CREAM = hex('#ffe9c4'), INK = hex('#1a1030'), BULB = hex('#ffcf7a'), TEAL = hex('#2f7f86'), BAKELITE = hex('#2a1713')
 const lose = (i: number) => { const s = Math.sin(i * 12.9898 + 4.1) * 43758.5453; return s - Math.floor(s) }
 
 /** Pieces that are drawn at once. */
-class Cut {
+export class Cut {
   readonly shape: Shape = { positions: [], normals: [], colors: [], own: [], indices: [] }
   /** `glow`: how much of its colour is its own light. */
   add(own: Own, glow: number, draw: (s: Sculpt) => void, coarse = false) {
@@ -35,13 +35,13 @@ class Cut {
 }
 export const triangles = (s: Shape) => s.indices.length / 3
 /** Nothing of its own light, dull; and gilt. */
-const DULL: Own = [-1, 0, 0, 0], GILDED: Own = [-1, 0, 0, 1], POLISHED: Own = [-1, 0, 0, 0.45]
+export const DULL: Own = [-1, 0, 0, 0], GILDED: Own = [-1, 0, 0, 1], POLISHED: Own = [-1, 0, 0, 0.45]
 /** Small lights: `own.x` the note that lights it, or -1 for one that burns with the house lights. */
 const lit = (note = -1): Own => [note, 0, 0, 0.3]
 /** Wood with a grain along `axis`. */
-const wood = (color: Rgb, axis = 0) => (p: Vec3, _n?: Vec3): Rgb => { const q: Vec3 = [p[0] * 9, p[1] * 9, p[2] * 9]; q[axis]! *= 0.12; return times(color as Vec3, 0.72 + 0.5 * noise(q, 3)) }
+export const wood = (color: Rgb, axis = 0) => (p: Vec3, _n?: Vec3): Rgb => { const q: Vec3 = [p[0] * 9, p[1] * 9, p[2] * 9]; q[axis]! *= 0.12; return times(color as Vec3, 0.72 + 0.5 * noise(q, 3)) }
 /** Plush is darker in its folds and seams, where it faces down. */
-const plush = (color: Rgb): Paint => (_p, n) => times(color as Vec3, 0.8 + 0.24 * n[1])
+export const plush = (color: Rgb): Paint => (_p, n) => times(color as Vec3, 0.8 + 0.24 * n[1])
 
 // ----- the furniture -----
 function sofa(c: Cut, wide: number, buttons: number) {
@@ -341,7 +341,7 @@ export function projector(): Shape {
 /** Hoops of light, all of radius 1 about the middle and facing north. own.x: which one. */
 export function hoops(): Shape {
   const c = new Cut()
-  for (let i = 0; i < HOOPS; i++) c.add([i, 0, 0, 0], 1, s => { s.within({ pitch: Math.PI / 2 }, () => { s.torus(1, 0.028, [0, 0, 0], [1, 1, 1], 48, 2) }) })
+  for (let i = 0; i < HOOPS; i++) c.add([i, 0, 0, 0], 1, s => { s.within({ pitch: Math.PI / 2 }, () => { s.torus(1, 0.034, [0, 0, 0], [1, 1, 1], 48, 2) }) })
   return c.shape
 }
 

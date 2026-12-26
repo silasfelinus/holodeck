@@ -60,6 +60,48 @@ export const ARRIVAL = { feet: [0, 0, -9.3] as Vec3, look: [0, 4.2, 15] as Vec3 
 /** Whether somebody has walked through them. */
 export const leaves = (x: number, z: number) => z < DOORS.at[2] && Math.abs(x) < DOORS.half + 0.4
 
+// ----- what there is to play with, and what makes it lush (resonance-worlds t-030) -----
+/** The Toy Orchestra, wound up and waiting in front of the stage, and what each of them follows. Their conductor has his back to the hall, as conductors do. */
+export type PlayerId = 'bass' | 'drums' | 'squeezebox' | 'conductor' | 'cymbals' | 'fiddle' | 'trumpet'
+export type Player = { id: PlayerId; name: string; at: Vec3; yaw: number; /** How tall, for whoever points at them. */ tall: number }
+export const ORCHESTRA: readonly Player[] = ([
+  ['bass', 'The bear with the double bass', -43, 1.42], ['drums', 'The badger with the drums', -29, 1.2], ['squeezebox', 'The frog with the squeezebox', -14.5, 1.05], ['conductor', 'The heron who conducts', 0, 1.35],
+  ['cymbals', 'The hare with the cymbals', 14.5, 1.3], ['fiddle', 'The fox with the fiddle', 29, 1.2], ['trumpet', 'The toad with the trumpet', 43, 1.05],
+] as const).map(([id, name, turn, tall]) => {
+  const a = turn * Math.PI / 180, r = id === 'conductor' ? 8.05 : 9.1
+  // All but the conductor look at the sofa.
+  return { id, name, at: [Math.sin(a) * r, 0.12, -1 + Math.cos(a) * r], yaw: id === 'conductor' ? 0 : a + Math.PI, tall }
+})
+/** Six standards round the rim, and the arch: strings of bulbs hang from the chandelier to them and from each to the next, one string for each note. */
+export const MASTS: readonly Vec3[] = [-60, 60, 118, -118, 155, -155].map(turn => { const a = turn * Math.PI / 180; return [Math.sin(a) * 12.35, 10.2, Math.cos(a) * 12.35] })
+/** One string: from here to there, how far it sags, and the note that lights it. */
+export const FESTOONS: readonly { from: Vec3; to: Vec3; sag: number; note: number }[] = (() => {
+  const [nw, ne, se, sw, ses, sws] = MASTS as [Vec3, Vec3, Vec3, Vec3, Vec3, Vec3], ring = (to: Vec3): Vec3 => { const far = Math.hypot(to[0], to[2] - ORRERY[2]); return [to[0] / far * 5.5, ORRERY[1] - 0.05, ORRERY[2] + (to[2] - ORRERY[2]) / far * 5.5] }
+  const all: [Vec3, Vec3, number][] = [...[nw, ne, se, sw, ses, sws].map((m): [Vec3, Vec3, number] => [ring(m), m, 0.5]), [nw, [-ARCH.half - 0.9, 9.8, ARCH.z - 0.7], 0.9], [ne, [ARCH.half + 0.9, 9.8, ARCH.z - 0.7], 0.9], [nw, sw, 1.3], [ne, se, 1.3], [sw, sws, 0.7], [se, ses, 0.7]]
+  return all.map(([from, to, sag], i) => ({ from, to, sag, note: i * 7 % 12 }))
+})()
+export function alongString({ from, to, sag }: { from: Vec3; to: Vec3; sag: number }, t: number): Vec3 { return [from[0] + (to[0] - from[0]) * t, from[1] + (to[1] - from[1]) * t - sag * 4 * t * (1 - t), from[2] + (to[2] - from[2]) * t] }
+/** The stage hand's desk: five brass levers for what comes down from the flies. */
+export const DESK = { at: [8.0, 0, 1.6] as Vec3, yaw: Math.atan2(8.0, 1.6 + 4.6), width: 1.7, deep: 0.62, high: 0.92 }
+export const LEVERS = ['snow', 'petals', 'gold', 'lamps', 'encore'] as const
+export type LeverId = typeof LEVERS[number]
+/** The foot of each lever, on the desk's sloping top. */
+export const leverAt = (i: number): Vec3 => { const x = (i - 2) * 0.3, s = Math.sin(DESK.yaw), c = Math.cos(DESK.yaw), z = -0.04; return [DESK.at[0] + x * c + z * s, DESK.high + 0.03, DESK.at[2] - x * s + z * c] }
+/** Rose trees in gilt pots. */
+export const TREES: readonly { at: Vec3; size: number }[] = [[-2.3, -10.7, 1], [2.3, -10.7, 1], [-6.9, -8.4, 0.85], [6.9, -8.4, 0.85], [-10.6, -3.2, 0.9], [-9.7, 5.9, 0.8]].map(([x, z, size]) => ({ at: [x!, 0, z!], size: size! }))
+/** Where the paper comes from: a brass cannon at each end of the stage. */
+export const CANNONS: readonly Vec3[] = [-1, 1].map(k => [k * 9.0, STAGE.high + 0.5, STAGE.front + 1.5])
+/** The popcorn on the low table. */
+export const POPCORN: Vec3 = [2.2, 0.78, -4.12]
+/** Balloons with baskets, far out over the clouds, each with a note to itself. */
+export const AIRSHIPS: readonly { at: Vec3; size: number; note: number; look: number }[] = ([
+  [-27, 9, 17, 1.0, 0], [-34, 14, -4, 1.25, 1], [-24, 6.5, -21, 0.9, 2], [-8, 15, -36, 1.2, 3], [13, 8.5, -29, 0.95, 4], [30, 17, -22, 1.15, 0], [38, 12, 14, 1.1, 1], [24, 18, 30, 1.0, 2],
+] as const).map(([x, y, z, size, look], i) => ({ at: [x, y, z], size, note: i * 5 % 12, look }))
+/** The paper town on the clouds behind the hall, from the south-east round to the south-west. */
+export const TOWN = { near: 27, far: 40, from: 1.95, to: 4.33, foot: -9 }
+/** Where the big lamps stand that sweep the evening, and which way each leans. */
+export const LAMPS: readonly { at: Vec3; yaw: number }[] = [[-17, -4, 21, -0.35], [17, -4, 21, 0.35], [-25, -5, -12, -2.0], [25, -5, -14, 2.0]].map(([x, y, z, yaw]) => ({ at: [x!, y!, z!], yaw: yaw! }))
+
 /** What stands between somebody and a screen, as upright posts: none may be in the way from any seat. */
 export const POSTS: readonly { at: readonly [number, number]; radius: number; from: number; to: number; what: string }[] = [
   ...HORNS.map(h => ({ at: [h.at[0], h.at[2]] as const, radius: 0.6, from: 0, to: 1.7, what: 'the foot of a horn' })), ...HORNS.map(h => ({ at: [h.mouth[0], h.mouth[2]] as const, radius: 0.85, from: 1.5, to: 3.1, what: 'a horn' })),
@@ -67,6 +109,10 @@ export const POSTS: readonly { at: readonly [number, number]; radius: number; fr
   { at: [ORRERY[0], ORRERY[2]], radius: 5.6, from: ORRERY[1] - 1.1, to: ORRERY[1] + 1.4, what: 'the orrery' },
   { at: [0, -11.4], radius: 0.6, from: 0, to: 3.9, what: 'the doors' }, { at: [PROJECTOR[0], PROJECTOR[2]], radius: 1.4, from: 6.2, to: 8.4, what: 'the projector' },
   ...BOXES.map(({ at, size }, i) => ({ at: [at[0], at[2]] as const, radius: 1.75 * size, from: at[1] - 0.7 * size, to: at[1] + 3.3 * size, what: 'box ' + i })),
+  ...ORCHESTRA.map(p => ({ at: [p.at[0], p.at[2]] as const, radius: 0.5, from: 0, to: p.at[1] + p.tall, what: p.name })), ...MASTS.map(m => ({ at: [m[0], m[2]] as const, radius: 0.2, from: 0, to: m[1] + 0.4, what: 'a mast' })),
+  { at: [DESK.at[0], DESK.at[2]], radius: 0.95, from: 0, to: 1.65, what: 'the stage hand\'s desk' }, ...TREES.map(t => ({ at: [t.at[0], t.at[2]] as const, radius: 0.55 * t.size, from: 0, to: 1.9 * t.size, what: 'a rose tree' })),
+  // Strings of bulbs, a metre at a time.
+  ...FESTOONS.flatMap(f => Array.from({ length: 12 }, (_, i) => { const at = alongString(f, (i + 0.5) / 12); return { at: [at[0], at[2]] as const, radius: 0.5, from: at[1] - 0.2, to: at[1] + 0.2, what: 'a string of bulbs' } })),
   // The arch, whose legs stand well behind every picture.
   ...[-1, 1].map(s => ({ at: [s * ARCH.half, ARCH.z] as const, radius: 1.1, from: 0, to: ARCH.high, what: 'a leg of the arch' })),
 ]

@@ -347,10 +347,12 @@ export class Theatre {
     return true
   }
   /** While aiming, keep the screen from becoming a motion-magic target. */
-  hits(ray: Ray): boolean { return this.isUp && this.meets(ray) }
+  hits(ray: Ray): boolean { return this.isUp && this.meets(ray) < REACH }
+  /** How far along a ray the nearest screen is: nothing behind it is what they point at. */
+  far(ray: Ray): number { return this.isUp ? this.meets(ray) : Infinity }
   private meets(ray: Ray) {
     const from = ray.origin.subtract(this.origin).asArray() as Vec3, way = ray.direction.asArray() as Vec3
-    return this.poses.some(p => meetsScreen(p, from, way) < REACH)
+    return Math.min(Infinity, ...this.poses.map(p => meetsScreen(p, from, way)))
   }
   /** Where the film's sound comes from for somebody whose eyes are there: from the screen, but never from further off than a room is wide, or it would be faint. */
   speaker(eyes: Vector3): Vector3 | undefined {
