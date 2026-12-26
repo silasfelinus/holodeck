@@ -10,9 +10,9 @@ const world = (page, key) => page.evaluate(key => document.querySelector('#world
 const results = page => page.evaluate(() => JSON.parse(localStorage.getItem('holodeck:world-speed-tests') ?? '[]'))
 const mine = page => page.evaluate(() => JSON.stringify([localStorage.getItem('holodeck.effect-profiles'), JSON.parse(localStorage.getItem('holodeck.rare-events') ?? '{}').last ?? null]))
 /** From a test that has just begun until a step has been measured and it has been stopped. */
-async function measured(page, from, before, stop) {
+async function measured(page, from, before, was, stop) {
   await until(page, 'the first music world', () => document.querySelector('#world').dataset.zone === 'abyssal', undefined, 60000)
-  await until(page, 'a step of the speed test', () => JSON.parse(localStorage.getItem('holodeck:world-speed-tests') ?? '[]')[0]?.steps.length > 0, undefined, 150000)
+  await until(page, 'a step of the speed test', was => { const [r] = JSON.parse(localStorage.getItem('holodeck:world-speed-tests') ?? '[]'); return !!r && r.id !== was && r.steps.length > 0 }, was, 150000)
   if (await world(page, 'worldSpeed') !== 'idle') await stop()
   await until(page, 'the end of the speed test', () => document.querySelector('#world').dataset.worldSpeed === 'idle')
   await until(page, 'the way back', zone => document.querySelector('#world').dataset.zone === zone, from, 60000)
@@ -23,17 +23,17 @@ async function measured(page, from, before, stop) {
 }
 /** `button` is where the tablet beside the picture has it now. */
 export async function speedOnThePage(page, button) {
-  const from = await world(page, 'zone'), before = await mine(page)
+  const from = await world(page, 'zone'), before = await mine(page), was = (await results(page))[0]?.id
   await press(page, button)
   assert.notEqual(await world(page, 'worldSpeed'), '', 'one press on the tablet begins it')
-  const result = await measured(page, from, before, () => tap(page, '#world-speed-start'))
+  const result = await measured(page, from, before, was, () => tap(page, '#world-speed-start'))
   assert.equal(result.immersive, false); assert.match(await page.locator('#world-speed-report').textContent(), /abyssal\/ambient/)
   console.log('PASS the music worlds\u2019 speed test begins with one press on the tablet, measures the ocean, stops with one, and brings them back with their own settings')
 }
 export async function speedInXR(page, click, roomOrigin, bearer) {
-  const from = await world(page, 'zone'), before = await mine(page)
+  const from = await world(page, 'zone'), before = await mine(page), was = (await results(page))[0]?.id
   await click('#world-speed-start')
-  const result = await measured(page, from, before, () => click('#world-speed-start'))
+  const result = await measured(page, from, before, was, () => click('#world-speed-start'))
   assert.equal(result.immersive, true)
   let kept
   for (let i = 0; i < 20 && !kept?.results?.length; i++) {
