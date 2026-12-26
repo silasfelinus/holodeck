@@ -3574,6 +3574,7 @@ export async function start(onFirstFrame: () => void) {
         if (xr.baseExperience.state === WebXRState.IN_XR) {
           await xr.baseExperience.exitXRAsync()
         } else {
+          player.prepare()
           await xr.baseExperience.enterXRAsync(
             'immersive-vr',
             'local-floor',

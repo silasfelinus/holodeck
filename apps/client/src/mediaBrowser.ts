@@ -1329,14 +1329,18 @@ export class MediaBrowser {
     this.shuffling = true
     this.renderNow()
     try {
+      this.player.prepare()
+      let starting = true
       const found = await this.player.tune({ name: 'Shuffle', pick: async () => {
+        const first = starting
+        starting = false
         const track = await this.randomTrack(library, last)
-        last = track?.id ?? last
+        if (first && epoch !== this.playEpoch) return undefined
+        if (track) { last = track.id; if (first) this.makeWay() }
         return track
       } })
       if (epoch !== this.playEpoch) return
       if (!found) { this.say('No tracks to shuffle in this library.'); return }
-      this.makeWay()
     } catch {
       if (epoch === this.playEpoch) this.say('Could not shuffle these tracks. Try again.')
     } finally { this.shuffling = false; this.renderNow() }
@@ -1372,6 +1376,7 @@ export class MediaBrowser {
     const play = ++this.playEpoch, entry = this.recent.get(track.library, track.id)
     this.say('Starting ' + track.title + '…')
     this.pendingLibrary = track.library
+    this.player.prepare()
     const list = await around?.().catch(() => undefined)
     if (play !== this.playEpoch || !this.maturity.allows(track.library)) return
     this.pendingLibrary = undefined
