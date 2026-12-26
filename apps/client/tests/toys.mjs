@@ -129,6 +129,9 @@ export async function playWithToysInXR(page, shot = async () => {}) {
 export async function playPartyInXR(page, { tap, hold, frames, shot }) {
   const at = (hand, right, up, ahead, turn = [0, 0, 0, 1]) => page.evaluate(([hand, right, up, ahead, turn]) => { const { position: p, controllers } = window.__holodeckTestDevice; controllers[hand].position.set(p.x + right, p.y + up, p.z - ahead); controllers[hand].quaternion.set(...turn) }, [hand, right, up, ahead, turn])
   const eyes = () => page.evaluate(() => { const { xrPoseX, xrPoseY, xrPoseZ } = document.querySelector('#world').dataset; return [xrPoseX, xrPoseY, xrPoseZ].map(Number) })
+  // A hand that has the tablet is not empty: it is stowed for this, and given back afterwards.
+  const holder = await page.evaluate(() => { const { xrTool, xrTabletHolder } = document.querySelector('#world').dataset; return xrTool === 'tablet' ? xrTabletHolder : null })
+  if (holder) assert.notEqual(await stickTwice(page, holder), holder, 'the tablet is stowed')
   await at('left', -0.5, -0.5, 0.1); await at('right', -0.2, -0.2, 0.4)
   await tap(spot('shelf-party')); await tap(spot('right')); await tap(spot('item-rainbow')); await has(page, 'the brush in the right hand', "toys => toys.right === 'rainbow'"); await frames(2)
   await hold('right', 'trigger', 1)
@@ -155,5 +158,6 @@ export async function playPartyInXR(page, { tap, hold, frames, shot }) {
   await tap(spot('item-dancefloor')); await has(page, 'the box', "toys => toys.right === 'dancefloor'"); await at('right', 0.1, -0.4, 0.2, [-0.62, 0, 0, 0.785]); await frames(4); await hold('right', 'trigger', 1); await frames(2); await hold('right', 'trigger', 0)
   await has(page, 'a floor under their feet', "toys => toys.right === 'none' && toys.party.floors === 1 && toys.party.played >= 1"); await shot('xr-floor')
   await tap(spot('away')); await has(page, 'nothing of it left', 'toys => toys.loose === 0 && !toys.party.floors')
+  if (holder) assert.equal(await stickTwice(page, holder), holder, 'the tablet is back')
   console.log('PASS in the headset paint is played by the other hand, a poi goes round on the trigger, sparklers meet, a hand bursts a bubble, and a floor thrown down is played by feet')
 }
