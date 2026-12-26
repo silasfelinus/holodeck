@@ -821,11 +821,7 @@ try {
   assert.match(await page.evaluate(() => localStorage.getItem('holodeck:gallery-config')), /"only-giant-0"/)
   await page.locator('#gallery-screen-follow').click()
   assert.match(await page.locator('#gallery-screen-status').textContent(), /^Follows Giant screens/)
-  // Choosing folders starts with every category that fits a slideshow: pictures, and neither the comics nor, with the switch off, the mature library.
-  const pickable = () => page.evaluate(() => [...document.querySelectorAll('#gallery-pick-wall .media-tile__title')].map(title => title.textContent))
-  await page.waitForFunction(() => [...document.querySelectorAll('#gallery-pick-wall .media-tile__title')].some(title => title.textContent === 'Photos'), undefined, { timeout: 15000 })
-    .catch(async error => { console.log('folder wall:', await pickable(), await page.locator('#gallery-pick-wall').textContent()); throw error })
-  assert.ok(!(await pickable()).some(title => /comic|mature/i.test(title)), 'only what fits is offered: ' + await pickable())
+  assert.match(await page.locator('#gallery-pick-wall').textContent(), /Join a private room/, 'nobody has joined yet, so there are no folders to choose')
   for (const [tier, count] of [['midsize', '4'], ['small', '32'], ['auxiliary', '63']]) await page.locator('#gallery-count-' + tier).fill(count)
   await page.locator('#gallery-apply-fleet').click()
   await page.waitForFunction(() => document.querySelector('#world')?.dataset.galleryPlaced === '100', undefined, { timeout: 10000 }).catch(async error => {
@@ -1982,6 +1978,12 @@ try {
   assert.equal(await xrPage.locator('.media-browser__tab', { hasText: 'Mature audio' }).count(), 0)
   assert.equal(await xrPage.locator('#media-browser-shuffle-source').isVisible(), false)
   await xrPage.locator('#media-browser-close').click()
+  // Choosing what the gallery plays starts with every category that fits a slideshow: pictures, and neither films, comics nor music.
+  await show(page, '#gallery-panel')
+  const folderWall = () => page.evaluate(() => [document.querySelector('#gallery-pick-path').textContent, document.querySelector('#gallery-pick-wall').innerText, [...document.querySelectorAll('#gallery-pick-wall .media-tile__title')].map(title => title.textContent).join()])
+  await page.waitForFunction(() => [...document.querySelectorAll('#gallery-pick-wall .media-tile__title')].map(title => title.textContent).join() === 'Photos', undefined, { timeout: 15000 })
+    .catch(async () => assert.fail('The gallery offers only the photos for a slideshow, not ' + JSON.stringify(await folderWall())))
+  await show(page, '#gallery-panel', false)
   await tap(page, '#media-browser-open')
   const mature = page.locator('#media-mature-toggle')
   const pinDialog = page.locator('#media-pin-dialog')
