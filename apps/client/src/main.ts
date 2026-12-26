@@ -1122,7 +1122,7 @@ export async function start(onFirstFrame: () => void) {
   // The Dream Theatre, a picture palace in the clouds: behind its own front on Fuse Street (resonance-worlds t-021).
   const dream = new DreamTheatre(scene, canvas, {
     put: (eyes, look, floor) => { standAt(eyes, look, floor); if (immersive) faceTo(Math.atan2(look[0] - eyes[0], look[2] - eyes[2])); else stopWalking() },
-    leave: () => toStreet(DREAM_FRONT), music: { desk: mediaBrowser.desk, pictures: mediaBrowser.pictures },
+    leave: () => toStreet(DREAM_FRONT), haptic: (side, strength) => cityHaptic(side, strength), music: { desk: mediaBrowser.desk, pictures: mediaBrowser.pictures },
   })
   floors.push(dream.floor)
   const DREAM_FRONT = placeOf('dream-theatre')!
@@ -2127,8 +2127,10 @@ export async function start(onFirstFrame: () => void) {
   }, PointerEventTypes.POINTERTAP)
   scene.onPointerObservable.add(info => {
     if (!immersive && !cubeArena.active && zone === 'finders-keepers' && (info.event as PointerEvent).button === 0) hunt.tap(scene.createPickingRay(scene.pointerX, scene.pointerY, null, scene.activeCamera))
-    if (toyClick || immersive || cubeArena.active || (zone !== 'wasteland' && zone !== 'abyssal' && zone !== 'faerie') || (info.event as PointerEvent).button !== 0) return
+    if (toyClick || immersive || cubeArena.active || (zone !== 'wasteland' && zone !== 'abyssal' && zone !== 'faerie' && zone !== 'dream-theatre') || (info.event as PointerEvent).button !== 0) return
     if (zone !== 'wasteland' && pressWay(scene.createPickingRay(scene.pointerX, scene.pointerY, null, scene.activeCamera))) return
+    // Most of what there is to press there hangs in the air, over no floor.
+    if (zone === 'dream-theatre') { const ray = scene.createPickingRay(scene.pointerX, scene.pointerY, null, scene.activeCamera); if (!games.owns(scene.pick(scene.pointerX, scene.pointerY)?.pickedMesh) && !dream.press(ray, false, null, theatre.far(ray)) && !theatre.press(ray) && !dream.send(ray)) tapGround(); return }
     if (zone === 'faerie') {
       const ray = scene.createPickingRay(scene.pointerX, scene.pointerY, null, scene.activeCamera)
       if ((faerie.player.aim(ray) || !pressDjs(ray)) && !faerie.press(ray) && !theatre.press(ray) && !((info.event as PointerEvent).shiftKey ? faerie.plant(ray) : faerie.send(ray))) tapGround()
@@ -2166,10 +2168,9 @@ export async function start(onFirstFrame: () => void) {
     if (zone === 'space-couch' && spaceCouch.pick(info.pickInfo)) return
     if (zone === 'superfamous' || zone === 'finders-keepers') return
     if (zone === 'band-stage' && bandRoom.pick(info.pickInfo)) return
-    if ((zone === 'neon' || zone === 'dream-theatre') && pressWay(scene.createPickingRay(scene.pointerX, scene.pointerY, null, scene.activeCamera))) return
+    if (zone === 'neon' && pressWay(scene.createPickingRay(scene.pointerX, scene.pointerY, null, scene.activeCamera))) return
     if (zone === 'neon' && !immersive && pressClub(scene.createPickingRay(scene.pointerX, scene.pointerY, null, scene.activeCamera))) return
-    if (zone === 'dream-theatre') { const ray = scene.createPickingRay(scene.pointerX, scene.pointerY, null, scene.activeCamera); if (!dream.press(ray, false) && !theatre.press(ray)) tapGround(); return }
-    if (zone !== 'wasteland' && zone !== 'abyssal' && zone !== 'faerie' && !tapGround()) handlePlacementPick(info.pickInfo)
+    if (zone !== 'wasteland' && zone !== 'abyssal' && zone !== 'faerie' && zone !== 'dream-theatre' && !tapGround()) handlePlacementPick(info.pickInfo)
   }, PointerEventTypes.POINTERPICK)
   function joinRoom(service: string, roomId: string, bearer: string) {
     if (cubeArena.active) return
@@ -2629,7 +2630,7 @@ export async function start(onFirstFrame: () => void) {
       const at = dream.local(here)
       if (Math.hypot(at[0] - DREAM_DOORS.at[0], at[2] - DREAM_DOORS.at[2]) < 2.4) city.prepare()
       dream.show(theatre.lamp, theatre.playsFilm)
-      if (!immersive) dream.aim(fingers.matches ? null : scene.createPickingRay(scene.pointerX, scene.pointerY, null, scene.activeCamera))
+      if (!immersive) { const ray = fingers.matches ? null : scene.createPickingRay(scene.pointerX, scene.pointerY, null, scene.activeCamera); dream.aim(ray, ray ? theatre.far(ray) : Infinity) }
     }
     dream.update(zone === 'dream-theatre', resonance.rack, here, engine.getDeltaTime(), 1000 / (immersive ? headset?.currentFrameRate ?? 72 : 60))
     abyss.listen(resonance.rack, zone === 'abyssal'); faerie.listen(resonance.rack, zone === 'faerie')
@@ -3057,7 +3058,7 @@ export async function start(onFirstFrame: () => void) {
         if (!immersive || cubeArena.active || session.visibilityState !== 'visible') return
         const points = (at: (ray: Ray) => boolean) => xr.input.controllers.some(controller => { if (controller.inputSource.targetRayMode !== 'tracked-pointer' || tablet.holding(controller)) return false; controller.getWorldPointerRayToRef(seaRay); return !tablet.owns(seaRay) && at(seaRay) })
         if (effects.world.screens && !points(ray => ways.aim(ray))) ways.aim(null)
-        if (zone === 'dream-theatre') { if (!points(ray => dream.aim(ray))) dream.aim(null); return }
+        if (zone === 'dream-theatre') { dream.touch(playerHands.fingertips().filter(tip => tip.side !== tablet.hand())); if (!points(ray => dream.aim(ray, theatre.far(ray)))) dream.aim(null); return }
         if (zone === 'neon') { neon.touch(playerHands.fingertips().filter(tip => tip.side !== tablet.hand())); if (!points(ray => neon.aim(ray))) neon.aim(null); return }
         if (zone !== 'abyssal' && zone !== 'faerie') return
         const world = zone === 'abyssal' ? abyss : faerie, tips = playerHands.fingertips().filter(tip => tip.side !== tablet.hand())
@@ -3263,7 +3264,7 @@ export async function start(onFirstFrame: () => void) {
         if (zone === 'superfamous') { if (!pressHunt(ray)) city.pickRay(ray); return }
         if (zone === 'finders-keepers') return
         if (pressWay(ray)) { void pulseToolkitFeedback(canvas.dataset.toolHaptics === 'true', event.inputSource.gamepad); return }
-        if (zone === 'dream-theatre') { if (dream.press(ray, true) || theatre.press(ray)) void pulseToolkitFeedback(canvas.dataset.toolHaptics === 'true', event.inputSource.gamepad); return }
+        if (zone === 'dream-theatre') { const side = event.inputSource.handedness, hand = side === 'left' || side === 'right' ? side : null; if (dream.press(ray, true, hand, theatre.far(ray)) || theatre.press(ray) || dream.send(ray, hand)) void pulseToolkitFeedback(canvas.dataset.toolHaptics === 'true', event.inputSource.gamepad); return }
         if (zone === 'faerie') {
           const side = event.inputSource.handedness
           const hand = side === 'left' || side === 'right' ? side : null
