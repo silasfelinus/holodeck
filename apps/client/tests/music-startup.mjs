@@ -35,7 +35,12 @@ try {
         renew: async () => Date.now() + 300_000, close: async () => {} }) })
     player.connect('https://test.invalid', 'fixture')
     player.welcome(1)
-    player.subscribe(() => { document.querySelector('output').textContent = player.message })
+    player.keepGoing = false // Test the chosen track, not station prefetch.
+    player.subscribe(() => {
+      const view = player.view()
+      document.querySelector('output').textContent = player.message
+      document.body.dataset.playback = view.loading ? 'loading' : view.running ? 'playing' : view.track ? 'ready' : 'empty'
+    })
     const realPlay = audio[0].play.bind(audio[0])
     let picks = 0, first = true
     audio[0].play = () => {
@@ -51,7 +56,7 @@ try {
     document.querySelector('#play').addEventListener('click', () => { void player.play() })
   })
   await page.locator('#shuffle').click()
-  await page.waitForFunction(() => document.querySelector('output').textContent.includes('Press Play to retry'))
+  await page.waitForFunction(() => document.body.dataset.playback === 'ready')
   assert.equal(await page.locator('body').getAttribute('data-picks'), '1')
   await page.locator('#play').click()
   await page.waitForFunction(() => document.querySelector('audio').currentTime > 0.1)
