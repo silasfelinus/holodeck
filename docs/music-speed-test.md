@@ -40,6 +40,10 @@ step far too slow is stopped after three seconds, and livelier presets are then 
 - On the device: its last five, on the page under Music effects > Speed test, as text to copy.
 - With the account, once signed in to a private room: `POST /account/world-speed-tests` (`{"action":"load"}` or `{"action":"save","result":…}`), kept
   in `.world-speed-tests/<account>.json` beside the rooms. A test made while signed out goes there at the next sign-in. The room service has to be restarted once with the version that knows this route.
+- On a public page, `/speed-results.json` at the Holodeck's own address, for anybody to read (owner decision 2026-12-26): the headset model, the Holodeck
+  version and the frame rates of each step, of the ten newest tests in a headset with the song and both sisters. Nothing else gets there
+  (`packages/resonance/worldSpeedPublic.ts`): no account, room, name, time, screen size or setting. The page's own server reads the same folder,
+  so a test made before this existed is there too. From any computer: `node tools/speed-results.mjs --page https://<the Holodeck's address>`.
 - On the PC that keeps the rooms: `node tools/speed-results.mjs` (`--rooms <folder>` if it is not `D:/holodeck-rooms`, `--all` for older ones).
 
 A result holds counts, times, the kind of device and the build. No song, room, name or account.
@@ -60,5 +64,5 @@ to thin out) and a line in `speedPlaces` in `main.ts`. `test/world-speed.test.ts
 
 ## Checks
 
-`test/world-speed.test.ts` has the order, what a result speaks for, how it is kept, the song and the hands, with made-up devices. The browser check runs it from the
+`test/speed-page.test.ts` puts private things into everything that is kept and looks for them on the public page. `test/world-speed.test.ts` has the order, what a result speaks for, how it is kept, the song and the hands, with made-up devices. The browser check runs it from the
 tablet on the page and in the emulated Quest 3 until a step is measured, stops it, and looks for the result with the account.

@@ -150,8 +150,8 @@ export class SeaPlay {
     MANTAS.forEach((m, i) => ball('manta', i, roundAt(m, this.time), m.size * 1.5, 70)); TURTLES.forEach((m, i) => ball('turtle', i, roundAt(m, this.time), m.size * 0.7, 50))
     for (let i = 0; i < SQUID; i++) ball('squid', i, this.squid(i, this.time).at, SQUAD.size * 0.6, 50)
     // Not for beds that are far off: a press there is meant for the ground or for the fish.
-    const worms: Worm[] = this.worms.slice(0, this.many) as Worm[]
-    worms.forEach((w, i) => ball('worms', i, [w.at[0], w.at[1] + w.size * 0.7, w.at[2]], w.size * 0.6, 7))
+    // This runs every frame, so nothing is made for those out of reach.
+    for (let i = 0; i < Math.min(this.many, this.worms.length); i++) { const w = this.worms[i]!; if (Math.abs(w.at[0] - from[0]!) < 7 && Math.abs(w.at[2] - from[2]!) < 7) ball('worms', i, [w.at[0], w.at[1] + w.size * 0.7, w.at[2]], w.size * 0.6, 7) }
     return best
   }
   /** Something is struck, stroked or pointed at. */

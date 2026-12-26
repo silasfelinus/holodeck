@@ -72,6 +72,10 @@ import type { DesktopConnection, DesktopHost } from './desktop.ts'
 import { isDesktopInput, parseDesktopCommand } from '../../packages/scene-protocol/desktop.ts'
 import type { DesktopShareNotice } from '../../packages/scene-protocol/desktop.ts'
 import { GameHub } from './games.ts'
+import { Songs } from './songs.ts'
+import type { Song } from './songs.ts'
+import { parseSongCommand } from '../../packages/scene-protocol/together.ts'
+import type { SongMay, SongRef, SongTrack } from '../../packages/scene-protocol/together.ts'
 import { WizHall } from './wiz-hall.ts'
 import { WizRewardOutbox, type WizRoundReward } from './wiz-rewards.ts'
 import { RULES } from '../../packages/wizbattle/wire.ts'
@@ -148,7 +152,7 @@ type Options = {
 type LiveWatch = 'wiz' | 'hunt'
 type PrivatePreview = { baseRoomRevision: number; id: string; revision: number; instanceId: string }
 type Session = { preview?: PrivatePreview; /** A friend who came by a link: no account, and nothing here but what is opened to guests by name. */ guest?: Guest; name?: string; actor: Principal; bearer: string; roomId: string; until: number; appearance?: PlayerAppearance; appearanceCheckedAt?: number }
-type Peer = { origin: string; desktopWatch?: boolean; /** Games whose open matches this page wants to hear of. */ gameWatch?: Set<LiveWatch>; /** Whether it wants to hear who is here, and what it was last told. */ company?: string; /** Of the room's owner. */ owner?: boolean; mediaBehind?: boolean; id: string; lastPose?: { sequence: number; revision: number; at: number; pose: PlayerPose }; subscribed: boolean; lastPoseAt: number; lastChatAt: number; socket: WebSocket; session?: Session; alive: boolean; revision: number; busy: boolean; checking: boolean; closed: boolean }
+type Peer = { origin: string; desktopWatch?: boolean; /** Games whose open matches this page wants to hear of. */ gameWatch?: Set<LiveWatch>; /** Whether it wants to hear who is here, and what it was last told. */ company?: string; /** Of the room's owner. */ owner?: boolean; /** What it was last told about whose music can be heard along with, for a page that asked. */ songOpen?: string; /** Its song messages in the last ten seconds. */ songRate?: { from: number; count: number }; mediaBehind?: boolean; id: string; lastPose?: { sequence: number; revision: number; at: number; pose: PlayerPose }; subscribed: boolean; lastPoseAt: number; lastChatAt: number; socket: WebSocket; session?: Session; alive: boolean; revision: number; busy: boolean; checking: boolean; closed: boolean }
 const fail = (code: SceneError['code'], message: string): never => { throw new SceneError(code, message) }
 
 function exact(value: unknown, keys: string[]): Record<string, any> {
@@ -413,6 +417,7 @@ export function createRoomService(options: Options) {
     voiceLeave(peer)
     voiceRates.delete(peer)
     mediaDisconnect(peer)
+    songLeave(peer)
     leases.removeHolder(peer.id)
     peer.closed = true
     peer.session = undefined
@@ -465,7 +470,7 @@ export function createRoomService(options: Options) {
     const here = roomPeers(roomId), asked = here.filter(peer => peer.company !== undefined)
     if (closing || !asked.length) return
     const people = new Map<number, RoomPerson>()
-    for (const { session } of here) people.set(session!.actor.id, { id: session!.actor.id, name: session!.guest?.name ?? session!.name ?? 'Member ' + session!.actor.id, guest: !!session!.guest })
+    for (const { session } of here) people.set(session!.actor.id, { id: session!.actor.id, name: nameOf(session!), guest: !!session!.guest })
     const tell = (peer: Peer, invite?: Company['invite']) => {
       if (peer.closed || peer.session?.roomId !== roomId) return
       const message: Company = { type: 'company', roomId, people: [...people.values()], ...peer.owner ? { invite: invite ?? null } : {} }, text = JSON.stringify(message)
@@ -697,6 +702,104 @@ export function createRoomService(options: Options) {
         send(peer, { type: 'media-ended', sessionId: media.state.sessionId })
         if (peer.id === media.state.hostPeerId) { mediaEnd(roomId, media); return }
       }
+    }
+  }
+  // --- One person's music for the room (docs/visiting-together.md) --------------------
+  const songs = new Songs()
+  /** The last question under way for somebody; an earlier one's answer is thrown away. */
+  const songAsked = new WeakMap<Peer, object>()
+  const nameOf = ({ guest, name, actor }: Session) => guest?.name ?? name ?? 'Member ' + actor.id
+  /** What somebody may open of these, by their own sign-in and as the library names it. Undefined while Kind Robots does not answer. */
+  async function songTracks({ bearer, actor, guest }: Session, refs: readonly SongRef[]): Promise<SongTrack[] | undefined> {
+    if (guest || !options.media) return []
+    const found: SongTrack[] = [], words = (value: unknown) => typeof value === 'string' && value.trim() ? value.trim().slice(0, 300) : undefined
+    try {
+      await options.media.authorizedPlaylistTracks(bearer, actor.id, refs, (ref, item) => {
+        const { title, artist, album } = (item.metadata ?? {}) as Record<string, unknown>
+        found.push({ libraryId: ref.libraryId, itemId: ref.itemId, name: item.name.slice(0, 1000), ...words(title) && { title: words(title) }, ...words(artist) && { artist: words(artist) }, ...words(album) && { album: words(album) } })
+      })
+      return found
+    } catch (error) { return noAnswer(error) ? undefined : [] }
+  }
+  const songPeer = (song: Song, id: string) => roomPeers(song.roomId).find(peer => peer.id === id)
+  function tellSong(song: Song) {
+    for (const id of song.listeners.keys()) { const peer = songPeer(song, id); if (peer && !songAsked.has(peer)) send(peer, songs.view(song, id, Date.now())) }
+  }
+  /** Ask what a listener may open, and tell them. Whoever could open it already is told of a change at once and not only then. */
+  async function songAsk(song: Song, peer: Peer, quiet = false) {
+    const session = peer.session, listener = song.listeners.get(peer.id), asked = {}
+    if (!session || !listener) return
+    songAsked.set(peer, asked)
+    const heard = songs.hears(song, peer.id), tracks = await songTracks(session, song.next ? [song.item, song.next] : [song.item])
+    if (songAsked.get(peer) !== asked) return
+    songAsked.delete(peer)
+    if (peer.closed || peer.session !== session || songs.of(song.roomId) !== song || song.listeners.get(peer.id) !== listener) return
+    if (tracks) songs.opened(song, peer.id, tracks)
+    // Somebody who hears it now, or no longer, can change who draws the lots.
+    if (songs.hears(song, peer.id) !== heard) tellSong(song)
+    else if (!quiet) send(peer, songs.view(song, peer.id, Date.now()))
+  }
+  /** Whether there is music to listen along to, to a page that asked, when that is news. */
+  async function songOpen(peer: Peer) {
+    const session = peer.session
+    if (!session || peer.songOpen === undefined) return
+    const { roomId } = session, song = songs.of(roomId), turn = song?.turn
+    let may: SongMay = 'account'
+    if (song && !session.guest) may = songs.hears(song, peer.id) || (await songTracks(session, [song.item]))?.length ? 'yes' : 'track'
+    if (peer.closed || peer.session !== session || songs.of(roomId) !== song || song?.turn !== turn) return
+    const message = { type: 'song-open', roomId, open: song ? { id: song.id, by: song.by, mine: song.host === peer.id, may } : null }, text = JSON.stringify(message)
+    if (peer.songOpen !== text) { peer.songOpen = text; send(peer, message) }
+  }
+  const songOpens = (roomId: string) => { for (const peer of roomPeers(roomId)) void songOpen(peer) }
+  function songLeave(peer: Peer) {
+    const roomId = peer.session?.roomId, song = roomId ? songs.of(roomId) : undefined
+    if (!song?.listeners.has(peer.id)) return
+    const others = [...song.listeners.keys()]
+    songAsked.delete(peer)
+    if (!songs.leave(song, peer.id)) { tellSong(song); return }
+    for (const id of others) if (id !== peer.id) { const other = songPeer(song, id); if (other) send(other, { type: 'song-left' }) }
+    songOpens(song.roomId)
+  }
+  /** Beside the room's own commands, which wait for one another and for Kind Robots: this has to be quick. The heartbeat asks who may still be here, and every track is asked for by itself. */
+  function songCommand(peer: Peer, session: Session, message: unknown) {
+    const now = Date.now(), rate = peer.songRate && now - peer.songRate.from < 10_000 ? peer.songRate : peer.songRate = { from: now, count: 0 }
+    if (closing || now >= session.until || ++rate.count > 100) return
+    const command = parseSongCommand(message), { roomId } = session, song = songs.of(roomId), { type } = command
+    if (type === 'song-clock') { send(peer, { type, nonce: command.nonce, at: now }); return }
+    if (type === 'song-watch') { if (peer.songOpen === undefined) { peer.songOpen = ''; void songOpen(peer) } return }
+    // Music is for accounts: a guest hears of it, and that is all.
+    if (session.guest || !options.media) return fail('forbidden', 'Music needs an account')
+    if (type === 'song-share') {
+      const before = song?.turn, shared = songs.share(roomId, peer.id, nameOf(session), command, now)
+      if (!shared) return fail('conflict', 'Somebody else is playing for the room')
+      if (shared !== song || shared.turn !== before) songOpens(roomId)
+      for (const id of shared.listeners.keys()) { const other = songPeer(shared, id); if (other) void songAsk(shared, other) }
+      return
+    }
+    if (type === 'song-leave') { songLeave(peer); return }
+    if (!song) { send(peer, { type: 'song-left' }); return }
+    if (type === 'song-join') {
+      if (!songs.join(song, peer.id, command.world, now)) return fail('unavailable', 'Too many listeners')
+      void songAsk(song, peer).then(() => tellSong(song))
+      return
+    }
+    if (!song.listeners.has(peer.id)) { send(peer, { type: 'song-left' }); return }
+    if (type === 'song-set') {
+      if (song.host !== peer.id) return fail('forbidden', 'It is not your music')
+      const { turn } = song, asks = songs.set(song, command, now)
+      if (song.turn !== turn) songOpens(roomId)
+      for (const id of song.listeners.keys()) {
+        const other = songPeer(song, id)
+        if (!other) continue
+        if (!songAsked.has(other) && songs.hears(song, id)) send(other, songs.view(song, id, now))
+        if (asks) void songAsk(song, other)
+      }
+    } else if (type === 'song-world') { if (songs.travel(song, peer.id, command.world, now)) tellSong(song) }
+    else if (type === 'song-move') { if (songs.section(song, peer.id, command.turn, command.at, now)) tellSong(song) }
+    else if (type === 'song-wonder') { if (songs.wonder(song, peer.id, command, now)) tellSong(song) }
+    else {
+      const world = song.listeners.get(peer.id)!.world, keeper = songs.hears(song, peer.id) ? songs.keeper(song, world) : null, other = keeper && songPeer(song, keeper)
+      if (other) send(other, { type: 'song-call' })
     }
   }
   async function mediaCommand(peer: Peer, session: Session, current: Snapshot, cmd: MediaCommand) {
@@ -2087,7 +2190,7 @@ export function createRoomService(options: Options) {
     const joinTimeout = setTimeout(() => { if (!peer.session) drop(peer) }, 5000)
     socket.on('pong', () => { peer.alive = true })
     socket.on('error', () => drop(peer))
-    socket.on('close', () => { parting(peer); voiceLeave(peer); voiceRates.delete(peer); mediaDisconnect(peer); leases.removeHolder(peer.id); clearTimeout(joinTimeout); peer.closed = true; peer.session = undefined; peers.delete(peer) })
+    socket.on('close', () => { parting(peer); voiceLeave(peer); voiceRates.delete(peer); mediaDisconnect(peer); songLeave(peer); leases.removeHolder(peer.id); clearTimeout(joinTimeout); peer.closed = true; peer.session = undefined; peers.delete(peer) })
     socket.on('message', async (raw, binary) => {
       // One outstanding command per socket prevents unbounded queues.
       if (peer.closed || binary) { drop(peer); return }
@@ -2109,6 +2212,11 @@ export function createRoomService(options: Options) {
           return
         }
         const watch = tracking && typeof tracking === 'object' ? (tracking as { type?: string }).type : undefined
+        // Listening together (docs/visiting-together.md).
+        if (typeof watch === 'string' && watch.startsWith('song-') && !peer.session.preview) {
+          try { songCommand(peer, peer.session, tracking) } catch (error) { send(peer, { type: 'error', scope: 'song', code: error instanceof SceneError ? error.code : 'invalid' }) }
+          return
+        }
         // Opt in to word of who is here.
         if (watch === 'company-watch' && !peer.session.preview) {
           if (peer.company === undefined) { peer.company = ''; tellCompany(peer.session.roomId) }
@@ -2348,6 +2456,8 @@ export function createRoomService(options: Options) {
           peer.owner = roomRole(current.access, session.actor.id) === 'owner'
           snapshot(peer, current, 'revision')
           maybeRefreshAppearance(peer, session)
+          const song = songs.of(session.roomId)
+          if (song?.listeners.has(peer.id) && !songAsked.has(peer)) void songAsk(song, peer, true)
           const media = sharedMedia.get(session.roomId)
           if (media && media.members.has(peer.id)) {
             if (await mediaAuthorized(peer, media, media.state.hostPeerId === peer.id)) {
@@ -2431,7 +2541,7 @@ export function createRoomService(options: Options) {
       for (const record of desktopSockets) record.socket.terminate()
       playback?.close(); bookPlaces?.close(); comicPlaces?.close()
       options.plex?.close()
-      sharedMedia.clear()
+      sharedMedia.clear(); songs.clear()
       sprintRuns.clear()
       voiceMembers.clear()
       voiceRates.clear()

@@ -125,9 +125,11 @@ export class SeaHearing {
         }
       }),
       rack.mount(effects.MANTAS_IN_TIME, ({ values, fired, deltaMs }) => { now.mantas.sure = values.sure; now.mantas.power = values.power; now.mantas.loop += deltaMs / 1000; if (fired) { count('loop'); now.mantas.loop = 0 } }),
-      rack.mount(effects.RUINS_BY_SECTION, ({ values, fired, deltaMs }) => {
+      rack.mount(effects.RUINS_BY_SECTION, ({ values, fired, sound, deltaMs }) => {
         const [awake, before] = this.ruins, ease = (seconds: number) => 1 - Math.exp(-deltaMs / 1000 / seconds)
-        if (fired) { count('ruin'); Object.assign(before, { ruin: awake.ruin, glow: awake.glow }); before.tone = [...awake.tone]; this.part = (this.part + 1) % ROUND.length; awake.ruin = ROUND[this.part]!; awake.glow = 0 }
+        // Heard with others, it goes by the part of the song, so that somebody who comes late finds the same one awake.
+        const part = sound.shared ? sound.section % ROUND.length : fired ? (this.part + 1) % ROUND.length : this.part
+        if (part !== this.part) { count('ruin'); Object.assign(before, { ruin: awake.ruin, glow: awake.glow }); before.tone = [...awake.tone]; this.part = part; awake.ruin = ROUND[this.part]!; awake.glow = 0 }
         awake.glow += (values.glow - awake.glow) * ease(1.1); before.glow += (values.glow * 0.7 * now.wild - before.glow) * ease(1.4)
         // Each takes the colour of the song, one note of it further on at every turn.
         const goal = this.color.look.colors[this.part % 3]!; for (let i = 0; i < 3; i++) awake.tone[i]! += (goal[i]! - awake.tone[i]!) * ease(1.2)

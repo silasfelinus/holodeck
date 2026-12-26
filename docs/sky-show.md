@@ -19,7 +19,7 @@ send up there, and floating things to hit. The [Abyssal Symphony](abyssal-sympho
 Two or three lead in each part of a song (`PROGRAMMES`) and the others stay behind, so an album
 never looks like one long firework. With no music there is a faint, still sky.
 
-**A light of one's own.** Point up and press at nothing else: a light leaves the hand and opens
+**A light of one's own.** Point up (more than about 20 degrees) and press at nothing else: a light leaves the hand and opens
 overhead in a figure and a note that fits the chord. It hangs there for 45 seconds and lights when
 its note is played. Five at most; the oldest makes room. A press lower down does what it always did.
 

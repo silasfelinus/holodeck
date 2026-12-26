@@ -65,8 +65,27 @@ const USUAL: RareWish = { rarity: 'sometimes', gentle: false }
 /** Reduced effects stop everything else in a world; rare events still come then, gently, as they do with reduced flashing. */
 export const rareWish = ({ reacting, reduced, strength, settings }: EffectProfile): RareWish => ({ rarity: reacting || (reduced && strength > 0) ? settings.rare : null, gentle: settings.soft || !!reduced })
 
+type Place = [number, number, number]
+/**
+ * Others in the same world who hear the same song (resonance-worlds t-024). One of them draws the lots for all, with a rarity
+ * of their own. What begins is told to everybody, that one too, and begins here only once it is.
+ */
+export type RareCompany = {
+  /** Without anybody else here, everything is as it is alone. */
+  readonly on: boolean
+  /** This page draws the lots. */
+  readonly keeps: boolean
+  /** The last one told, with how many seconds ago it began; `key` tells it from another of its kind. */
+  now(): { key: string; id: string; seed: number; age: number; place: Place } | null
+  begin(one: { id: string; seed: number; lasts: number; place: Place; called: boolean }): void
+  /** Somebody here called: whoever draws the lots is to hear of it. */
+  call(): void
+}
+/** How long to wait for word of one that was asked for, in seconds. */
+const TOLD = 4
 export type Running = { readonly id: string; /** Seconds since it began. */ age: number; readonly lasts: number; /** 0 to 1, its own for this once: which side it comes from and the like. */ readonly seed: number
-  /** Somebody asked for this one. */ readonly called: boolean; /** It came in its calmer version, and stays so. */ readonly gentle: boolean }
+  /** Somebody asked for this one. */ readonly called: boolean; /** It came in its calmer version, and stays so. */ readonly gentle: boolean
+  /** With company: where it was called up, in the world's own metres, so that it goes the same way for everybody. */ readonly place?: Place }
 class Watch {
   held = 0
   /** Seconds since `after` was last fulfilled. */
@@ -106,6 +125,15 @@ export class RareDirector {
   /** Seconds of music heard here. */
   private music = 0
   private invited = -Infinity
+  company: RareCompany | null = null
+  /** Where somebody who draws the lots has their eyes. */
+  where: () => Place = () => [0, 0, 0]
+  private met: string | null = null
+  private asking = -Infinity
+  /** What this page itself has called for. */
+  private mine: string | null = null
+  /** The speed test tries a place out with a song of its own, which is nobody else's business. */
+  private get along() { return this.company?.on && !this.calendar.testing ? this.company : null }
   constructor(specs: readonly RareSpec[], random: () => number = Math.random, calendar = new RareCalendar()) { this.seats = specs.map(spec => ({ spec: defineRare(spec), watches: spec.moments.map(m => new Watch(m)), drawn: -Infinity, missed: 0 })); this.random = random; this.calendar = calendar }
 
   /**
@@ -117,17 +145,21 @@ export class RareDirector {
     const dt = Math.max(0, Math.min(0.25, deltaMs / 1000))
     this.wish = wish
     this.calendar.tick(sound, dt); if (sound.active > 0.5) this.music += dt
-    const { running } = this
+    const { running, along } = this
     if (running) { running.age += dt; if (running.age >= running.lasts) this.end() }
+    const word = along?.now()
+    if (word && word.key !== this.met) { const joined = this.join(word, can); if (joined) return joined }
+    // A page that stood still for a while has missed nothing but that while.
+    else if (word && this.running?.place && this.running.id === word.id && word.age - this.running.age > 1) this.running.age = Math.min(word.age, this.running.lasts)
     let begins: Seat | null = null
     // Everything goes on listening, whatever is going on, or what went before a moment would be missed.
     for (const seat of this.seats) { let now = false; for (const watch of seat.watches) if (watch.hear(sound, dt)) now = true; if (now && !begins && this.draws(seat, can)) begins = seat }
-    return begins ? this.begin(begins.spec.id, this.random(), 0, this.asked) : null
+    return begins ? this.start(begins.spec.id, this.asked) : null
   }
   private get asked() { return this.calendar.clock - this.invited < INVITED }
   private draws(seat: Seat, can: (id: string) => boolean): boolean {
     const { spec } = seat, { calendar, asked, wish: { rarity } } = this
-    if (this.running || !rarity || !can(spec.id)) return false
+    if (this.running || !rarity || !can(spec.id) || (this.along && (!this.along.keeps || calendar.clock - this.asking < TOLD))) return false
     const { luck, wait } = RARITY[rarity]
     // Never means never by itself: whoever calls still gets an answer.
     if ((!luck && !asked) || calendar.sinceAny < REST * wait || calendar.since(spec.id) < spec.cooldown * wait || calendar.taken) return false
@@ -145,17 +177,34 @@ export class RareDirector {
   /** Whether one that began now would be the calmer version. */
   get gentle() { return this.running?.gentle ?? this.wish.gentle }
   /** Somebody called: the next moment that would do is the one, unless nothing may come yet. */
-  invite() { this.invited = this.calendar.clock }
+  invite() { if (this.along && !this.along.keeps) this.along.call(); else this.invited = this.calendar.clock }
+  /** One is to begin now: here at once, or with company for everybody as soon as they are told. */
+  start(id: string, called: boolean, seed = this.random()): Running | null {
+    const { along } = this, seat = this.seats.find(s => s.spec.id === id)
+    if (!along) return this.begin(id, seed, 0, called)
+    if (!seat || this.calendar.clock - this.asking < TOLD) return null
+    this.asking = this.calendar.clock; this.mine = called ? id : null
+    along.begin({ id, seed, lasts: seat.spec.lasts, place: this.where(), called })
+    return null
+  }
+  /** One that has begun for everybody, a moment ago or a while. Whoever wants none of its kind is spared it. */
+  private join({ key, id, seed, age, place }: NonNullable<ReturnType<RareCompany['now']>>, can: (id: string) => boolean): Running | null {
+    const seat = this.seats.find(s => s.spec.id === id), called = this.mine === id
+    this.met = key; this.asking = -Infinity; this.mine = null
+    return seat && age < seat.spec.lasts - 1 && can(id) ? this.begin(id, seed, Math.max(0, age), called, this.wish.gentle, place) : null
+  }
   /** Begins one now, whatever the music does: for somebody who asked, for a visit that joins one under way, and for tests. */
-  begin(id: string, seed = this.random(), age = 0, called = true, gentle = this.wish.gentle): Running | null {
+  begin(id: string, seed = this.random(), age = 0, called = true, gentle = this.wish.gentle, place?: Place): Running | null {
     const seat = this.seats.find(s => s.spec.id === id)
     if (!seat) return null
     if (this.running) this.end()
     seat.missed = 0; this.invited = -Infinity; this.came[id] = (this.came[id] ?? 0) + 1
     this.calendar.begins(id, seat.spec.lasts - age)
-    return this.running = { id, age, lasts: seat.spec.lasts, seed, called, gentle }
+    return this.running = { id, age, lasts: seat.spec.lasts, seed, called, gentle, ...place && { place } }
   }
-  /** It is over, or whoever watched it has left. */
+  /** Whoever watched has left the world; back while it still goes on for the others, they find it again. */
+  leave() { this.end(); this.met = null; this.asking = -Infinity; this.mine = null }
+  /** It is over. */
   end() {
     if (this.running) this.calendar.ends(this.running.id)
     this.running = null
