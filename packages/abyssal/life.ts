@@ -17,6 +17,8 @@ export function poseAt(round: Round, now: number): Pose {
   const a = roundAt(round, now), b = roundAt(round, now + 0.35), c = roundAt(round, now + 0.7), yaw = Math.atan2(b[0] - a[0], b[2] - a[2]), next = Math.atan2(c[0] - b[0], c[2] - b[2]), turn = Math.atan2(Math.sin(next - yaw), Math.cos(next - yaw))
   return { at: a, yaw, pitch: -Math.atan2(b[1] - a[1], Math.hypot(b[0] - a[0], b[2] - a[2])), roll: Math.max(-0.7, Math.min(0.7, -turn * 5)) }
 }
+/** Seconds that a loop takes. */
+export const LOOPS = 4.2
 /** The same, but part of the way round a loop, 0 to 1: up, over on its back and down to where it was. */
 export function loopAt(pose: Pose, turn: number, size: number): Pose {
   if (!turn) return pose

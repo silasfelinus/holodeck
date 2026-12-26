@@ -2,6 +2,10 @@
 // one swims in it, what lives there, the gate where the drains end, and what it may cost.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { DRUMS, SEAHORSES, SQUID, WORMS, garlands, meadows } from '../packages/abyssal/play.ts'
+import { drum, garland, seahorse, squid, tuft, worm } from '../packages/abyssal/playShapes.ts'
+import { BLOOM_SPARKS } from '../packages/resonance/skyFigures.ts'
+import { SKY_TRIANGLES } from '../packages/resonance/skyShow.ts'
 import { abyssalStartingDetail, BUDGET, DETAILS, DetailKeeper, isModernQuest } from '../packages/abyssal/detail.ts'
 import * as effects from '../packages/abyssal/effects.ts'
 import { GIANTS, MANTAS, SCHOOLS, SMALL, TURTLES, clearance, drift } from '../packages/abyssal/life.ts'
@@ -114,6 +118,8 @@ test('light enough for a Quest 2: every shape is whole, and all of it together i
   const grown = growths()
   for (const kind of KINDS) { const mine = grown.filter(g => g.kind === kind), near = mine.filter(g => Math.hypot(g.at[0], g.at[2]) < 23).length; all += whole(kind, plant(kind, false)) * near + whole(kind, plant(kind, true)) * (mine.length - near) }
   all += whole('giant', jellyfish(26, 16, 3.2, 9, 20)) * GIANTS.length + whole('small', jellyfish(10, 5, 1.6, 6, 5)) * DETAILS[0]!.small + whole('fish', fish()) * DETAILS[0]!.fish + whole('manta', manta()) * MANTAS.length + whole('turtle', turtle()) * TURTLES.length
+  // What there is to play with, and the show overhead.
+  all += whole('squid', squid()) * SQUID + whole('seahorse', seahorse()) * SEAHORSES.length + whole('drum', drum(4)) * DRUMS.length + whole('worm', worm()) * WORMS + whole('garland', garland()) * garlands().length + whole('tuft', tuft()) * meadows().length + SKY_TRIANGLES(BLOOM_SPARKS)
   assert.ok(all < BUDGET.triangles, `${Math.round(all)} triangles`)
   assert.ok(DETAILS[0]!.motes < BUDGET.particles)
   for (const key of ['motes', 'shafts', 'fish', 'small', 'growth'] as const) for (let i = 1; i < DETAILS.length; i++) assert.ok(DETAILS[i]![key] < DETAILS[i - 1]![key], key)

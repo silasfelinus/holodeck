@@ -184,8 +184,13 @@ export class SkyShow {
 
   /** Opens one of somebody's own right there: something they threw has arrived. */
   hang(at: V3, note: number) { this.count('hung'); this.open(at, [...this.color.note(note)], 1, { size: 0.85, figure: this.next(), note, kept: true }); this.onOpen(at, note) }
+  /** From something that was struck, straight up: it opens overhead and is gone again. */
+  flare(from: V3, note: number) {
+    const { style } = this, high = Math.max(from[1] + 4, style.low + (style.high - style.low) * (0.25 + 0.3 * lose(++this.sent * 1.9))), tone: Rgb = [...this.color.note(note)]; this.count('flare')
+    this.fly({ from: [...from], to: [from[0] * 0.95, high, from[2] * 0.95], life: 0.4 + (high - from[1]) / 34, tone, strength: 0.9, opens: { size: 0.62, figure: -1, note, kept: false } })
+  }
   /** Whether a press that way is one for the sky: up, and at nothing else. */
-  static up(way: readonly number[]) { return way[1]! / (Math.hypot(way[0]!, way[1]!, way[2]!) || 1) > 0.45 }
+  static up(way: readonly number[]) { return way[1]! / (Math.hypot(way[0]!, way[1]!, way[2]!) || 1) > 0.36 }
   /** Sends one up from a hand. False when that way is no sky. */
   launch(from: V3, way: readonly number[]): boolean {
     if (!SkyShow.up(way)) return false
