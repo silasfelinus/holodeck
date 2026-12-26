@@ -57,7 +57,9 @@ export async function anEveningAtTheTheatre(page, shots) {
 /** By trigger and by hand in an emulated headset: a light sent up, a balloon batted, and a few of whatever else answers. */
 async function playInXR(page, move) {
   const rest = await page.evaluate(() => { const { right } = window.__holodeckTestDevice.controllers; return [right.position.x, right.position.y, right.position.z] })
-  const back = (await dream(page)).at; await move(5.4 - back[0], 0.4 - back[2]); await settle(page, 6)
+  // The mark over the hi-fi takes whoever pulls at it there: then back to where they were.
+  const spot = [5.4, 0.4], stay = async () => { const now = (await dream(page)).at; if (Math.hypot(now[0] - spot[0], now[2] - spot[1]) > 0.6) { await move(spot[0] - now[0], spot[1] - now[2]); await settle(page, 12); await page.waitForTimeout(400) } }
+  const back = (await dream(page)).at; await stay()
   const pull = async ([right, up, ahead]) => {
     // The controller lies a hand's breadth along what it points at.
     await page.evaluate(([right, up, ahead]) => { const { position, controllers: { right: hand } } = window.__holodeckTestDevice, far = Math.hypot(right, up, ahead) || 1, yaw = -Math.atan2(right, ahead) / 2, pitch = Math.atan2(up, Math.hypot(right, ahead)) / 2; hand.position.set(position.x + right / far * 0.1, position.y + up / far * 0.1, position.z - ahead / far * 0.1); hand.quaternion.set(Math.cos(yaw) * Math.sin(pitch), Math.sin(yaw) * Math.cos(pitch), -Math.sin(yaw) * Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch)) }, [right, up, ahead])
@@ -67,10 +69,10 @@ async function playInXR(page, move) {
   const { sent } = await toys(page); for (const way of [[0.4, 5, 5], [-2, 6, 3], [3, 6, 1]]) { if ((await toys(page)).sent > sent) break; await pull(way) } assert.ok((await toys(page)).sent > sent, 'a light sent up by trigger')
   // Balloons drift, and one may hang between: a pull at each until it answers.
   for (const kind of ['player', 'lever', 'horn', 'box', 'airship', 'whale']) {
-    const before = await times(page, kind); for (let i = 0; i < 9 && (await times(page, kind)) === before; i++) { const all = (await toys(page)).places[kind]; await pull(all[i % all.length]) }
+    const before = await times(page, kind); for (let i = 0; i < 9 && (await times(page, kind)) === before; i++) { await stay(); const all = (await toys(page)).places[kind].sort((a, b) => b[0] - a[0]); await pull(all[i % all.length]) }
     assert.ok((await times(page, kind)) > before, 'a trigger at the ' + kind)
   }
-  let { hits } = await toys(page); for (let i = 0; i < 8 && (await toys(page)).hits === hits; i++) { const { ball } = await toys(page); if (ball) await pull(ball) } assert.ok((await toys(page)).hits > hits, 'a balloon batted by trigger')
+  let { hits } = await toys(page); for (let i = 0; i < 8 && (await toys(page)).hits === hits; i++) { const { ball } = await toys(page); await stay(); if (ball) await pull(ball) } assert.ok((await toys(page)).hits > hits, 'a balloon batted by trigger')
   const hand = point => page.evaluate(([x, y, z]) => { const { position, controllers: { right } } = window.__holodeckTestDevice; right.position.set(position.x + x, position.y + y, position.z - z + 0.05) }, point)
   for (const kind of ['lever', 'player']) {
     const [x, , z] = (await toys(page)).places[kind][kind === 'lever' ? 0 : 5]; await move(x - (kind === 'lever' ? 0.4 : 0), z - 0.6); await settle(page, 6); const before = await times(page, kind)
