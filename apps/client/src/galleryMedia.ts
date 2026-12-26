@@ -9,6 +9,12 @@ import { authorizedGalleryItems } from '../../../packages/gallery-core/catalog'
 import type { CatalogBrowse, GalleryFolder } from '../../../packages/gallery-core/catalog'
 import type { GalleryImage } from '../../../packages/gallery-core/timeline'
 import type { Picture } from '../../../packages/gallery-core/pictureLevels.ts'
+import { artRef, categoryRef } from './libraryArt'
+import type { ArtRef, LibraryArt } from './libraryArt'
+import type { PickCover, PickFolder, PickKind, PickLibrary, PickPage, PickerMedia } from './folderPicker'
+import type { TileArt } from './libraryTileArt'
+import { isCategory, libraryCategory } from '../../../packages/media-catalog/category'
+import type { GalleryArt } from '../../../packages/media-catalog/gallery'
 import { MediaPlayback } from './mediaPlayback'
 import { PictureMaker } from './pictureMaker'
 import { parseGalleryConfig } from '../../../packages/gallery-core/screens'
@@ -17,8 +23,8 @@ import { parseSpeedResult } from '../../../packages/gallery-core/speedTest'
 import type { SpeedResult } from '../../../packages/gallery-core/speedTest'
 
 export type CatalogAccess = { origin: string; bearer: string }
-type Maturity = { allows(libraryId: string): boolean }
-export type LibraryChoice = { id: string; label: string; kinds: string[] }
+type Maturity = { allows(libraryId: string): boolean; learn?(origin: string, actor: unknown, libraries: unknown): void }
+export type LibraryChoice = PickLibrary
 export type FolderChoice = { id: string; name: string; parentId: string | null }
 /** One live video's player: the visitor's own library's (VideoDecoderSlot), or the speed test's. */
 export type VideoSlot = { readonly video: HTMLVideoElement; open(ref: GalleryImage, loop: boolean): Promise<void>; stop(): Promise<void> }
@@ -33,13 +39,20 @@ export type GallerySource = {
   /** Milliseconds the latest pictures took, from being asked for until decoded. */
   readonly pictureTimes: number[]
 }
+const whole = (value: unknown) => Number.isSafeInteger(value) && (value as number) >= 0 ? value as number : 0
+/** Where a poster's picture comes from, if what the room service said of it holds. */
+function posterArt(library: string, raw: unknown): ArtRef | undefined {
+  const art = raw as Extract<GalleryArt, { source: 'poster' | 'card' }> | undefined
+  if (!art || typeof art.id !== 'string' || !opaque.test(art.id)) return undefined
+  return art.source === 'card' ? artRef(library, { source: 'card', id: art.id }) : art.source === 'poster' && (art.of === 'items' || art.of === 'folders') ? artRef(library, { source: 'poster', of: art.of, id: art.id }) : undefined
+}
 const slug = /^[a-z][a-z0-9-]{0,63}$/
 const opaque = /^[0-9a-f]{64}$/
 /** Decoded pictures kept at once; the wall shows at most a few hundred. */
 const IMAGE_CACHE = 96
 const POOL_TTL = 60_000
 
-export class GalleryMedia implements GallerySource {
+export class GalleryMedia implements GallerySource, PickerMedia {
   readonly pictureTimes: number[] = []
   #images = new Map<string, Promise<ImageBitmap | undefined>>()
   #pictures = new Map<string, Promise<Picture | undefined>>()
@@ -50,10 +63,15 @@ export class GalleryMedia implements GallerySource {
   #naming = new Map<string, Promise<void>>()
   readonly #access: () => CatalogAccess | undefined
   readonly #maturity: Maturity
-  constructor(access: () => CatalogAccess | undefined, maturity: Maturity) {
+  readonly #posters?: { art: LibraryArt; pictures: TileArt }
+  /** `posters`: the library's own pictures, kept once for everything that shows them. */
+  constructor(access: () => CatalogAccess | undefined, maturity: Maturity, posters?: { art: LibraryArt; pictures: TileArt }) {
     this.#access = access
     this.#maturity = maturity
+    this.#posters = posters
   }
+  get pictures() { return this.#posters?.pictures }
+  get art() { return this.#posters?.art }
   get available() { return !!this.#access() }
   allows(libraryId: string) { return this.#maturity.allows(libraryId) }
 
@@ -62,14 +80,52 @@ export class GalleryMedia implements GallerySource {
     if (!access) throw Error('Join a private room to show your media')
     const res = await fetch(access.origin + path, { headers: { Authorization: 'Bearer ' + access.bearer }, credentials: 'omit', cache: 'no-store', redirect: 'error', signal: signal ?? AbortSignal.timeout(20000) })
     if (res.status === 403) throw new GalleryDenied()
+    if (res.status === 409) throw Object.assign(Error('Media changed'), { changed: true })
+    if (res.status === 503) throw Object.assign(Error('Media unavailable'), (await res.json().catch(() => ({}))).error === 'indexing' ? { indexing: true } : { busy: true })
     if (!res.ok) throw Error('Media unavailable')
     return await res.json()
   }
-  async libraries(): Promise<LibraryChoice[]> {
-    const data = await this.#json('/media/libraries')
-    return (Array.isArray(data.libraries) ? data.libraries : []).filter((l: LibraryChoice) => typeof l.id === 'string' && slug.test(l.id) && this.allows(l.id))
-      .map((l: LibraryChoice) => ({ id: l.id, label: String(l.label).slice(0, 80), kinds: Array.isArray(l.kinds) ? l.kinds.filter(k => typeof k === 'string') : [] }))
+  /** The libraries that may be shown now. A list kept from here goes out of date when mature media is switched on or off. */
+  async libraries(): Promise<LibraryChoice[]> { return (await this.shelves()).filter(l => this.allows(l.id)) }
+  /** Every library of this account: whoever shows them asks `allows` each time. */
+  async shelves(): Promise<PickLibrary[]> {
+    const access = this.#access(), data = await this.#json('/media/libraries')
+    // Which of them are mature is known from here on, though the library itself was never opened.
+    if (access && this.#access()?.bearer === access.bearer) this.#maturity.learn?.(access.origin, data.actorId, data.libraries)
+    return (Array.isArray(data.libraries) ? data.libraries : []).filter((l: PickLibrary) => typeof l?.id === 'string' && slug.test(l.id)).map((l: PickLibrary) => {
+      const row = { id: l.id, label: String(l.label).slice(0, 80), kinds: Array.isArray(l.kinds) ? l.kinds.filter(k => typeof k === 'string') : [], ...(typeof l.layout === 'string' ? { layout: l.layout } : {}), ...(l.mature === true ? { mature: true } : {}) }
+      return { ...row, category: isCategory(l.category) ? l.category : libraryCategory(row) }
+    })
   }
+  /** A small wait where the room service is only busy: it answers four of these at once. */
+  async #patient(path: string, signal?: AbortSignal) {
+    for (let attempt = 0; ; attempt++) {
+      try { return await this.#json(path, signal) } catch (error) {
+        if (!(error as { busy?: boolean }).busy || attempt >= 3) throw error
+        await new Promise(resolve => setTimeout(resolve, 500 * (attempt + 1)))
+      }
+    }
+  }
+  async cover(libraryId: string, kind: PickKind): Promise<PickCover> {
+    if (!slug.test(libraryId) || !this.allows(libraryId)) throw new GalleryDenied()
+    const data = await this.#patient('/media/libraries/' + libraryId + '/cover?show=' + kind)
+    return { count: whole(data.count), inside: whole(data.inside), art: posterArt(libraryId, data.art), ...(opaque.test(data.folder) ? { folder: data.folder as string } : {}) }
+  }
+  /** One stretch of the folders in a folder that hold pictures, or videos, as posters. */
+  async picks(libraryId: string, folderId: string | undefined, kind: PickKind, offset: number, limit: number, revision: string | undefined, signal: AbortSignal): Promise<PickPage> {
+    if (!slug.test(libraryId) || !this.allows(libraryId) || (folderId !== undefined && !opaque.test(folderId))) throw new GalleryDenied()
+    const q = new URLSearchParams({ pick: 'folders', show: kind, offset: String(offset), limit: String(limit) })
+    if (folderId) q.set('folderId', folderId)
+    if (revision) q.set('revision', revision)
+    const data = await this.#patient('/media/libraries/' + libraryId + '/gallery?' + q, AbortSignal.any([signal, AbortSignal.timeout(30000)]))
+    if (!opaque.test(data.revision) || !Number.isSafeInteger(data.total) || !Array.isArray(data.tiles)) throw Error('Invalid catalog')
+    const named = (f: { id?: unknown; name?: unknown } | null): f is { id: string; name: string } => !!f && typeof f.id === 'string' && opaque.test(f.id) && typeof f.name === 'string'
+    return { revision: data.revision, total: data.total, trail: (Array.isArray(data.trail) ? data.trail : []).filter(named).map((f: { id: string; name: string }) => ({ id: f.id, name: f.name.slice(0, 120) })),
+      letters: (Array.isArray(data.letters) ? data.letters : []).filter((l: { label: string; at: number }) => /^[A-Z#]$/.test(l?.label) && Number.isSafeInteger(l.at) && l.at >= 0).slice(0, 27),
+      tiles: data.tiles.map((f: PickFolder): PickFolder => { if (!named(f)) throw Error('Invalid catalog'); return { id: f.id, name: f.name.slice(0, 120), count: whole(f.count), inside: whole(f.inside), art: posterArt(libraryId, f.art) } }) }
+  }
+  async scene(id: PickLibrary['category']): Promise<ArtRef | undefined> { const ref = categoryRef(id); return await this.art?.load(ref) ? ref : undefined }
+  named(libraryId: string, folderId: string, name: string) { this.#folderNames.set(libraryId + ':' + folderId, name) }
   /** One level of a library's folders: 'root' for the top. */
   async folders(libraryId: string, parentId: string): Promise<FolderChoice[]> {
     if (!slug.test(libraryId) || (parentId !== 'root' && !opaque.test(parentId))) throw Error('Invalid folder')
@@ -90,8 +146,10 @@ export class GalleryMedia implements GallerySource {
    * number of pages; names live in memory only.
    */
   folderName(folder: GalleryFolder): string | undefined {
+    // A mature folder has no name either while mature media is switched off.
+    if (!this.available || !slug.test(folder.libraryId) || !this.allows(folder.libraryId)) return undefined
     const known = this.#folderNames.get(folder.libraryId + ':' + folder.folderId)
-    if (known !== undefined || !this.available || !this.allows(folder.libraryId) || !slug.test(folder.libraryId)) return known
+    if (known !== undefined) return known
     if (!this.#naming.has(folder.libraryId)) this.#naming.set(folder.libraryId, (async () => {
       let offset = 0
       for (let page = 0; page < 20; page++) {

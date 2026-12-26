@@ -1,7 +1,7 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {GalleryTimeline,galleryImages} from '../packages/gallery-core/timeline.ts'
-import {galleryFolders,authorizedGalleryImages} from '../packages/gallery-core/catalog.ts'
+import {galleryFolders,authorizedGalleryImages,authorizedGalleryItems} from '../packages/gallery-core/catalog.ts'
 import type {PrivateMediaCatalog} from '../packages/media-catalog/index.ts'
 const id=(n:number)=>n.toString(16).padStart(64,'0')
 const images=Array.from({length:9},(_,i)=>({libraryId:'art',itemId:id(i+1)}))
@@ -44,8 +44,28 @@ test('catalog uses authorized paginated folder selections and rejects revision d
  assert.deepEqual(await authorizedGalleryImages(catalog,'allowed',folders),images.slice(0,2))
  assert.equal(calls.length,4)
  assert.equal((calls[1] as any).options.revision,id(30))
- assert.equal((calls[2] as any).options.recursive,false)
+ assert.deepEqual(calls.map(call=>(call as any).options.recursive).sort(),[false,false,true,true])
  await assert.rejects(authorizedGalleryImages(catalog,'denied',folders))
  const drift={browse:async(...args:Parameters<typeof browse>)=>({...await browse(...args),revision:args[2].offset?id(31):id(30)})} as unknown as Pick<PrivateMediaCatalog,'browse'>
  await assert.rejects(authorizedGalleryImages(drift,'allowed',folders))
+})
+test('a folder with more pictures than a wall can hold takes turns instead of showing nothing',async()=>{
+ const sizes:Record<string,number>={[id(20)]:12_345,[id(21)]:30}
+ let asked:number[]=[]
+ const catalog={browse:async(_bearer:string,_library:string,{folderId,offset,limit}:{folderId:string;offset:number;limit:number})=>{
+   asked.push(offset)
+   const total=sizes[folderId]!,base=folderId===id(20)?100_000:500_000,items=Array.from({length:Math.max(0,Math.min(limit,total-offset))},(_,i)=>({kind:'image',id:id(base+offset+i)}))
+   return {revision:id(30),items,total,nextOffset:offset+limit<total?offset+limit:null}
+ }} as unknown as Pick<PrivateMediaCatalog,'browse'>
+ const folders=[{libraryId:'art',folderId:id(20),recursive:true},{libraryId:'art',folderId:id(21),recursive:true}]
+ const walk=async(day:number)=>{asked=[];const items=await authorizedGalleryItems(catalog,'b',folders,'image',day);assert.ok(asked.length<=80);return new Set(items.map(item=>parseInt(item.itemId,16)))}
+ const today=await walk(20_000)
+ assert.ok(today.size>3_500&&today.size<=4_000,String(today.size))
+ assert.equal([...today].filter(n=>n>=500_000).length,30,'a small folder beside it is there whole')
+ // From all over the large one, the same ones all day, and others tomorrow.
+ const spread=new Set([...today].filter(n=>n<500_000).map(n=>Math.floor((n-100_000)/2_000)));assert.equal(spread.size,7)
+ assert.deepEqual(await walk(20_000),today)
+ assert.notDeepEqual(await walk(20_001),today)
+ // Whatever fits is there whole.
+ sizes[id(20)]=3_970;assert.equal((await walk(20_000)).size,4_000)
 })

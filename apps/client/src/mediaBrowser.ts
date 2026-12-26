@@ -74,7 +74,9 @@ export type SurfaceRow = LibraryRow & { key: string; hue: number; open: () => vo
   /** On the viewer's Plex Watchlist or not; absent for what cannot be. */
   listed?: { saved: boolean; busy: boolean; toggle: () => void }
   /** Put a track at the end of the music queue. */
-  queue?: () => void }
+  queue?: () => void
+  /** Where folders are chosen to play (folderPicker.ts): how many are further in, and whether this one is chosen, on its own or with one around it. */
+  inside?: number; pick?: { state: 'in' | 'around' | 'out'; toggle: () => void } }
 /** What a surface lays out: how many tiles, how they are shaped, and each one once it is known. */
 export type TileSource = { key: string; total: number; shape: TileShape; layout: 'home' | 'grid' | 'tracks'
   /** The full-page picture behind the tiles: the category that is open. */
@@ -203,7 +205,7 @@ export class MediaBrowser {
   private tabletTried = false
   private sourceCache?: { view: View; version: number; source: TileSource }
   private version = 0
-  private art: LibraryArt
+  readonly art: LibraryArt
   /** The same pictures, decoded for the tablet and the wall. */
   readonly pictures = new TileArt((row, wanted) => row.art ? this.art.load(row.art, wanted) : Promise.resolve(undefined))
   private page: LibraryPage
@@ -235,7 +237,7 @@ export class MediaBrowser {
     this.clipButton.addEventListener('click', () => { this.models?.nextClip(); this.renderNow() })
     this.speedButton.addEventListener('click', () => { this.book.nextSpeed(); this.renderNow() })
     window.addEventListener('pagehide', () => this.book.close())
-    this.art = new LibraryArt(() => panel.catalogAccess(), ref => 'category' in ref ? this.categories.some(row => row.id === ref.category) : 'plex' in ref ? this.plex.linked : maturity.allows(ref.library), (access, ref) =>
+    this.art = new LibraryArt(() => panel.catalogAccess(), ref => 'category' in ref ? ref.category !== 'mature' || maturity.enabled : 'plex' in ref ? this.plex.linked : maturity.allows(ref.library), (access, ref) =>
       ref.art.source === 'model' ? modelPicture(access, { library: ref.library, item: ref.art.id, name: ref.art.name, bytes: ref.art.bytes }) : Promise.resolve(undefined))
     this.page = new LibraryPage(document.getElementById('media-browser-grid') as HTMLElement, this.art)
     this.shelves = new MusicShelves({ player, get: (path, signal) => this.get(path, signal), say: message => this.say(message), allows: library => this.maturity.allows(library),

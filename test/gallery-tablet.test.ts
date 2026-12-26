@@ -66,8 +66,13 @@ class FakeRoom implements GalleryTabletRoom {
 class GalleryConflictError extends Error { override name = 'GalleryConflictError' }
 const media = (over: Partial<GalleryTabletMedia> = {}): GalleryTabletMedia => ({
   available: true,
-  libraries: async () => [{ id: 'art', label: 'Art' }, { id: 'films', label: 'Films' }],
-  folders: async (library, parent) => parent === 'root' ? Array.from({ length: 6 }, (_, i) => ({ id: id(1000 + i), name: library + ' ' + i })) : parent === id(1002) ? [{ id: id(1100), name: 'inner' }] : [],
+  shelves: async () => [{ id: 'art', label: 'Art', kinds: ['image', 'video'], category: 'photos' }, { id: 'films', label: 'Films', kinds: ['video'], category: 'videos' }],
+  allows: () => true,
+  cover: async library => ({ count: 60, inside: 6, folder: id(library === 'art' ? 900 : 901) }),
+  picks: async (library, folder) => {
+    const tiles = folder === undefined ? Array.from({ length: 6 }, (_, i) => ({ id: id(1000 + i), name: library + ' ' + i, count: 10, inside: i === 2 ? 1 : 0 })) : folder === id(1002) ? [{ id: id(1100), name: 'inner', count: 4, inside: 0 }] : []
+    return { revision: 'r', total: tiles.length, tiles, trail: [{ id: id(900), name: 'Art' }, ...(folder ? [{ id: folder, name: 'a folder' }] : [])] }
+  },
   folderName: f => f.folderId === id(1001) ? 'art 1' : undefined,
   ...over,
 })
@@ -77,8 +82,17 @@ function tablet(room = new FakeRoom(), m = media()) {
   const find = (label: string) => t.view().buttons.find(b => b.label === label) ?? assert.fail(label + ' is not on the ' + t.page + ' page: ' + t.view().buttons.map(b => b.label).join(' | '))
   /** Press where the button is drawn, as the controller's ray does. */
   const press = (label: string) => { const b = find(label); assert.ok(!b.disabled, label + ' is off'); assert.ok(t.press(b.x + b.width / 2, b.y + b.height / 2)) }
+  /** Press a poster, or the corner that chooses it, where it is drawn. */
+  const poster = async (label: string, corner = false) => {
+    const { surface } = t.shelf ?? assert.fail('there are no posters on the ' + t.page + ' page')
+    t.shelf!.update(now)
+    const at = Array.from({ length: surface.grid.total }, (_, i) => i).find(i => surface.source.at(i)?.label === label) ?? assert.fail(label + ' is not on the wall: ' + JSON.stringify(t.shelf!.said()))
+    const { x, y, width, height } = surface.rect(at), hit = corner ? [x + width - 20, y + 20] as const : [x + width / 2, y + height * 0.6] as const
+    t.shelf!.press(...hit, now); assert.equal(t.shelf!.release(...hit, now), 'pressed')
+    await settle()
+  }
   const words = () => t.view().texts.map(x => x.text).join('\n')
-  return { t, room, press, find, words, later: (ms: number) => { now += ms } }
+  return { t, room, press, poster, find, words, later: (ms: number) => { now += ms } }
 }
 
 test('one screen gets its own program, keeps the rest as they were, and can go back or change group', () => {
@@ -240,13 +254,13 @@ test('the museum fits on the home page: where you are, the next room and the nex
 })
 
 test('every screen at once, leaving alone the ones set on their own until asked', async () => {
-  const { t, room, press, find, words } = tablet()
+  const { t, room, press, poster, find, words } = tablet()
   room.setConfig(withOwnProgram(room.config, 'small-3', { program: { kind: 'videos', folders: [folder(4)] } }))
   press('What plays: nothing chosen yet ▸')
   assert.equal(t.screen, null)
   press('Slideshow'); await settle()
-  press('art 1 ▸'); await settle()
-  press('All of art 1'); press('◀ Back')
+  await poster('Art')
+  await poster('art 1'); press('Done')
   assert.ok(room.config.groups.filter(g => g.id !== ownGroupId('small-3')).every(g => JSON.stringify(g.program) === JSON.stringify(slideshow(1))))
   assert.equal(ownGroup(room.config, 'small-3')!.program.kind, 'videos')
   assert.match(words(), /^Every screen\n1 screen keeps its own choice/)
@@ -260,12 +274,12 @@ test('every screen at once, leaving alone the ones set on their own until asked'
   room.setConfig(withProgram(room.config, 'giant', { kind: 'videos', folders: [folder(2)] }))
   press('What plays: different by size ▸')
   press('Folders: different by size ▸'); await settle()
-  t.activate('toggle|' + id(1003))
+  await poster('art 3')
   assert.deepEqual([...new Set(room.config.groups.map(g => JSON.stringify(g.program)))].length, 1)
 })
 
 test('from the wall to one screen playing its own folder, by pressing what is drawn', async () => {
-  const { t, room, press, find, words } = tablet()
+  const { t, room, press, poster, find, words } = tablet()
   t.openScreen('small-3')
   assert.equal(t.screen, 'small-3')
   assert.match(words(), /Small 4\nShowing a picture/)
@@ -273,11 +287,14 @@ test('from the wall to one screen playing its own folder, by pressing what is dr
   assert.equal(t.page, 'folders', 'a slideshow needs a folder first')
   assert.equal(t.screen, 'small-3', 'and the screen stays lit meanwhile')
   await settle()
-  press('art 2 ▸'); await settle()
-  assert.match(words(), /Art \/ art 2/)
-  press('All of art 2')
+  await poster('Art')
+  await poster('art 2')
+  assert.match(words(), /Art \/ art 2/, 'a folder with more inside opens')
+  press('+ All of art 2')
   assert.deepEqual(ownGroup(room.config, 'small-3')!.program, slideshow(2))
   assert.equal(groupOf(room.config, 'small-4')!.program.kind, 'pattern', 'no other screen changed')
+  press('◀ Back'); assert.match(words(), /^Art\n/, 'back is one step up')
+  press('◀ Back'); assert.match(words(), /^Pictures for/)
   press('◀ Back')
   assert.equal(t.page, 'screen')
   press('Videos')
@@ -291,7 +308,7 @@ test('from the wall to one screen playing its own folder, by pressing what is dr
   assert.deepEqual(room.config.overrides.map(o => [o.screen, o.scale]), [['small-3', 1.1]])
   // The same page programs its neighbours, one press away.
   press('Small screens'); press('Slideshow')
-  await settle(); t.activate('toggle|' + id(1005)); press('◀ Back')
+  await settle(); await poster('Art'); await poster('art 5', true); press('Done')
   assert.deepEqual(room.config.groups.find(g => g.id === 'small')!.program, slideshow(5))
   assert.deepEqual(ownGroup(room.config, 'small-3')!.program, slideshow(2), 'this one keeps its own')
   assert.equal(room.config.groups.find(g => g.id === 'giant')!.program.kind, 'pattern')
@@ -348,14 +365,16 @@ test('a screen that is gone never leaves its controls behind; a slow folder list
   const { t, room } = tablet()
   t.openScreen('auxiliary-19'); room.setFleet(0)
   assert.equal(t.view().page, 'home'); assert.equal(t.screen, null)
-  const waiting: ((v: { id: string; name: string }[]) => void)[] = []
-  const slow = tablet(new FakeRoom(), media({ folders: () => new Promise(resolve => { waiting.push(resolve) }) }))
-  slow.t.openScreen('giant-0'); slow.press('Slideshow'); await settle()
-  slow.t.activate('library|1'); await settle()
-  waiting[1]?.([{ id: id(2), name: 'new' }]); await settle()
-  waiting[0]!([{ id: id(1), name: 'old' }]); await settle()
-  assert.ok(slow.t.view().buttons.some(b => b.label === 'new ▸'))
-  const broken = tablet(new FakeRoom(), media({ libraries: async () => { throw Error('offline') } }))
+  const waiting: ((v: Awaited<ReturnType<GalleryTabletMedia['picks']>>) => void)[] = []
+  const list = (name: string, n: number) => ({ revision: 'r', total: 1, tiles: [{ id: id(n), name, count: 1, inside: 0 }], trail: [] })
+  const slow = tablet(new FakeRoom(), media({ picks: () => new Promise(resolve => { waiting.push(resolve) }) }))
+  slow.t.openScreen('giant-0'); slow.press('Videos'); await settle()
+  await slow.poster('Art'); slow.press('◀ Back'); await slow.poster('Films')
+  waiting[1]!(list('new', 2)); await settle()
+  waiting[0]!(list('old', 1)); await settle()
+  slow.t.shelf!.update(1)
+  assert.deepEqual(slow.t.shelf!.said().tiles.map(tile => tile.label), ['new'])
+  const broken = tablet(new FakeRoom(), media({ shelves: async () => { throw Error('offline') } }))
   broken.t.openScreen('giant-0'); broken.press('Slideshow'); await settle()
   broken.find('Try again')
 })

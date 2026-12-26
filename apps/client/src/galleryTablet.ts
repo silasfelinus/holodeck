@@ -16,6 +16,10 @@ import {
   toggleFolder, withFolders, withOwnProgram, withProgram,
 } from '../../../packages/gallery-core/editing.ts'
 import { FLEET_PRESETS, fleetPreset } from './galleryBoardLayout.ts'
+import { FolderPicker } from './folderPicker.ts'
+import type { PickerMedia } from './folderPicker.ts'
+import { FolderShelf } from './folderShelf.ts'
+import type { PosterPictures } from './folderShelf.ts'
 
 export type Rect = { x: number; y: number; width: number; height: number }
 export type TabletButtonView = Rect & { id: string; label: string; active?: boolean; disabled?: boolean; align?: 'left' | 'center'; size?: number }
@@ -52,12 +56,10 @@ export type GalleryTabletRoom = {
   refreshSaved(): Promise<void>; loadSaved(id: string): void; undoLoad(): void
   saveSetup(): Promise<void>; saveAs(name: string): Promise<void>; deleteSaved(id: string): Promise<void>
 }
-export type GalleryTabletMedia = {
-  readonly available: boolean
-  libraries(): Promise<{ id: string; label: string }[]>
-  folders(libraryId: string, parentId: string): Promise<{ id: string; name: string }[]>
-  /** The folder's name if it is known by now; asking starts the look-up. */
+export type GalleryTabletMedia = PickerMedia & {
+  /** The folder's name if it is known by now and may be shown; asking starts the look-up. */
   folderName(folder: GalleryFolder): string | undefined
+  readonly pictures?: PosterPictures
 }
 /** What is being programmed: the screen pointed at, the screens of its size, or all of them. */
 type Scope = 'one' | 'group' | 'every'
@@ -96,20 +98,20 @@ export class GalleryTablet {
   /** What a second press within a few seconds will do. */
   #confirm: { id: string; until: number } | null = null
   #busy = false
-  // Folder browser.
-  #libraries: { id: string; label: string }[] = []
-  #library = 0
-  #trail: { id: string; name: string }[] = []
-  #folders: { id: string; name: string }[] = []
-  #folderState: 'idle' | 'loading' | 'ready' | 'failed' = 'idle'
-  #request = 0
+  /** Choosing folders, and the wall of posters it is done on. */
+  readonly #picker: FolderPicker
+  readonly #shelf: FolderShelf
   #kind: 'slideshow' | 'videos' = 'slideshow'
   /** The folders a program had before it was switched off. */
   #remembered = new Map<string, GalleryFolder[]>()
 
   constructor(room: GalleryTabletRoom, media: GalleryTabletMedia, travel: { go(): void; leave(): void }, now: () => number = () => performance.now()) {
     this.#room = room; this.#media = media; this.#travel = travel; this.#now = now
+    this.#picker = new FolderPicker(media, { chosen: () => programFolders(this.#program() ?? { kind: 'pattern' }), toggle: folder => this.#toggle(folder), changed: () => { if (this.#page === 'folders') this.onChange() } })
+    this.#shelf = new FolderShelf(this.#picker, media.pictures)
   }
+  /** The wall of posters, while it is what the page shows. */
+  get shelf(): FolderShelf | undefined { return this.#page === 'folders' ? this.#shelf : undefined }
   get page() { return this.#page }
   /** The screen whose controls are open, for its lit frame. */
   get screen(): string | null { return this.#page === 'screen' || this.#page === 'folders' ? this.#screen : null }
@@ -122,11 +124,13 @@ export class GalleryTablet {
   openScreen(id: string) { this.#screen = id; this.#scope = 'one'; this.open('screen') }
   /** The private room was joined or left: folders and setups come from it. */
   accessChanged() {
-    this.#libraries = []; this.#trail = []; this.#folders = []; this.#folderState = 'idle'; this.#request++
-    if (this.#page === 'folders') void this.#browse()
+    this.#picker.forget()
+    if (this.#page === 'folders') this.#picker.open(this.#playing())
     if (this.#page === 'saved') this.open('saved')
     this.onChange()
   }
+  /** The mature switch was turned, or there are other libraries: what may be chosen, and named, changed with it. */
+  mediaChanged() { this.#picker.recheck(); this.onChange() }
   #say(text: string) { this.#message = text; this.#messageAt = this.#now() }
   get #notice() { return this.#now() - this.#messageAt < 6000 ? this.#message : '' }
 
@@ -182,29 +186,17 @@ export class GalleryTablet {
     return !folders.length ? 'none yet' : first ? first + (folders.length > 1 ? ' +' + (folders.length - 1) : '') : folders.length + (folders.length === 1 ? ' folder' : ' folders')
   }
 
-  // ----- folder browser -----
+  // ----- choosing folders -----
+  #playing() { return this.#kind === 'videos' ? 'video' as const : 'image' as const }
   #openFolders() {
     const p = this.#program()
     if (p?.kind === 'slideshow' || p?.kind === 'videos') this.#kind = p.kind
     this.#page = 'folders'; this.#list = 0
-    if (this.#folderState !== 'ready') void this.#browse()
+    this.#picker.open(this.#playing())
   }
-  async #browse() {
-    const mine = ++this.#request
-    this.#list = 0
-    if (!this.#media.available) { this.#folderState = 'idle'; return }
-    this.#folderState = 'loading'
-    try {
-      if (!this.#libraries.length) { const list = await this.#media.libraries(); if (mine !== this.#request) return; this.#libraries = list; this.#library = 0 }
-      const library = this.#libraries[this.#library]
-      const folders = library ? await this.#media.folders(library.id, this.#trail.at(-1)?.id ?? 'root') : []
-      if (mine !== this.#request) return
-      this.#folders = folders; this.#folderState = 'ready'
-    } catch {
-      if (mine !== this.#request) return
-      this.#folders = []; this.#folderState = 'failed'
-    }
-    this.onChange()
+  #toggle(folder: GalleryFolder) {
+    this.#message = ''
+    try { this.#setProgram(toggleFolder(this.#program() ?? { kind: 'pattern' }, folder, this.#kind)) } catch (error) { this.#say((error as Error).message) }
   }
 
   // ----- presses -----
@@ -232,7 +224,8 @@ export class GalleryTablet {
     const room = this.#room, config = room.config
     const [what, arg = ''] = id.split('|') as [string, string?]
     switch (what) {
-      case 'back': this.#page = this.#page === 'folders' ? 'screen' : 'home'; this.#list = 0; return
+      case 'back': if (this.#page === 'folders' && this.#picker.up()) return
+        this.#page = this.#page === 'folders' ? 'screen' : 'home'; this.#list = 0; return
       case 'page': this.#list = Math.max(0, this.#list + Number(arg)); return
       // Home.
       case 'layout': room.setConfig(withLayout(config, arg as GalleryLayout)); return
@@ -281,17 +274,11 @@ export class GalleryTablet {
       case 'size': if (this.#screen) room.setConfig(adjustScreen(config, this.#screen, { scale: screenScale(config, this.#screen) + Number(arg) })); return
       case 'follow': if (this.#screen) room.setConfig(followGroup(config, this.#screen)); return
       case 'include': room.setConfig(this.#apart().reduce(followGroup, config)); return
-      // Folder browser.
-      case 'library': this.#library = (this.#library + Number(arg) + this.#libraries.length) % this.#libraries.length; this.#trail = []; void this.#browse(); return
-      case 'into': { const f = this.#folders.find(x => x.id === arg); if (f) { this.#trail.push(f); void this.#browse() } return }
-      case 'up': if (this.#trail.length) { this.#trail.pop(); void this.#browse() } return
-      case 'retry': this.#libraries = []; this.#trail = []; void this.#browse(); return
-      case 'toggle': {
-        const library = this.#libraries[this.#library]
-        if (library) this.#setProgram(toggleFolder(this.#program() ?? { kind: 'pattern' }, { libraryId: library.id, folderId: arg, recursive: true }, this.#kind))
-        return
-      }
-      case 'clear': this.#remembered.delete(this.#key()); this.#setProgram({ kind: 'pattern' }); return
+      // Choosing folders: the posters answer for themselves (folderShelf.ts).
+      case 'here': { const { here } = this.#picker; if (here) { this.#toggle(here.folder); this.#picker.refresh() } return }
+      case 'retry': this.#picker.retry(); return
+      case 'done': this.#page = 'screen'; return
+      case 'clear': this.#remembered.delete(this.#key()); this.#setProgram({ kind: 'pattern' }); this.#picker.refresh(); return
       // Saved setups.
       case 'load': { const g = room.saved.list.find(x => x.id === arg); if (g) { room.loadSaved(g.id); this.#say(g.name + ' opened') } return }
       case 'undo': room.undoLoad(); this.#say('Back to the wall you had'); return
@@ -448,30 +435,16 @@ export class GalleryTablet {
         if (apart.length) button('include', apart.length === 1 ? 'Include the one set on its own' : 'Include the ' + apart.length + ' set on their own', full(y(row)))
       }
     },
+    // The wall of posters stands between the heading and the last row (FOLDER_VIEW).
     folders: d => {
-      const { button, text } = d, p = this.#program() ?? { kind: 'pattern' as const }, chosen = programFolders(p), library = this.#libraries[this.#library]
-      this.#top(d, 'Folders', chosen.length ? 'Chosen: ' + chosen.map(f => this.#media.folderName(f) ?? 'a folder in ' + f.libraryId).join(', ') : 'Add folders for ' + this.#name())
-      if (!this.#media.available) { text('Join a private room to choose from your folders.', 32, y(0) + 36, 704); return }
-      if (this.#folderState === 'failed') { text('Your folders did not load.', 32, y(0) + 36, 704); button('retry', 'Try again', half(0, y(1))); return }
-      if (this.#folderState !== 'ready') { text('Loading your folders…', 32, y(0) + 36, 704, 24, { tone: 'quiet' }); return }
-      if (!library) { text('No libraries on this account can be opened here.', 32, y(0) + 36, 704); return }
-      const here = this.#trail.at(-1), several = !here && this.#libraries.length > 1
-      if (here) button('up', '⬆ Up', { ...full(y(0)), width: 132 })
-      if (several) {
-        button('library|-1', '◀', { ...full(y(0)), width: 64 })
-        button('library|1', '▶', { ...full(y(0)), x: 672, width: 64 })
-      }
-      text([library.label, ...this.#trail.map(f => f.name)].slice(-2).join(' / '), here ? 180 : several ? 112 : 32, y(0) + 37, 540, 26, { bold: true })
-      // The open folder itself comes first, so it can be added from inside.
-      const rows = [...(here ? [{ id: here.id, name: 'All of ' + here.name, here: true }] : []), ...this.#folders.map(f => ({ ...f, here: false }))]
-      this.#pager(d, rows.length, third(0, y(5)), third(1, y(5)))
-      rows.slice(this.#list * ROWS, (this.#list + 1) * ROWS).forEach((f, i) => {
-        const added = hasFolder(p, { libraryId: library.id, folderId: f.id })
-        button(f.here ? 'toggle|' + f.id : 'into|' + f.id, f.name + (f.here ? '' : ' ▸'), { ...full(y(1 + i)), width: 552 }, { align: 'left' })
-        button('toggle|' + f.id, added ? '✓ Added' : 'Add', { ...full(y(1 + i)), x: 596, width: 140 }, { active: added, disabled: !added && chosen.length >= MAX_PROGRAM_FOLDERS })
-      })
-      if (!rows.length) text('No folders in this library.', 32, y(1) + 36, 704, 24, { tone: 'quiet' })
-      button('clear', 'Clear all', third(2, y(5)), { disabled: !chosen.length })
+      const { button } = d, p = this.#program() ?? { kind: 'pattern' as const }, chosen = programFolders(p), { path, here, message } = this.#picker
+      const of = this.#kind === 'videos' ? 'Videos' : 'Pictures'
+      this.#top(d, path.slice(-2).join(' / ') || of + ' for ' + this.#name(), chosen.length ? 'Chosen: ' + chosen.map(f => this.#media.folderName(f) ?? 'a folder').join(', ') : path.length ? '+ chooses a folder, ▸ has more inside' : 'Everything with ' + of.toLowerCase() + ' in it. Open one to choose folders')
+      const last = 448, added = !!here && hasFolder(p, here.folder)
+      if (message?.retry) button('retry', 'Try again', { x: 32, y: last, width: 328, height: 54 })
+      else if (here) button('here', (added ? '✓ All of ' : '+ All of ') + here.name, { x: 32, y: last, width: 328, height: 54 }, { active: added, disabled: !added && chosen.length >= MAX_PROGRAM_FOLDERS, size: 22 })
+      button('clear', 'Clear all', { x: 376, y: last, width: 168, height: 54 }, { disabled: !chosen.length, size: 22 })
+      button('done', 'Done', { x: 560, y: last, width: 176, height: 54 }, { active: true })
     },
     saved: d => {
       const { button, text } = d, room = this.#room, { list, state, hidden } = room.saved, setup = room.setup, off = !this.#media.available || this.#busy

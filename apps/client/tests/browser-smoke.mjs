@@ -821,6 +821,11 @@ try {
   assert.match(await page.evaluate(() => localStorage.getItem('holodeck:gallery-config')), /"only-giant-0"/)
   await page.locator('#gallery-screen-follow').click()
   assert.match(await page.locator('#gallery-screen-status').textContent(), /^Follows Giant screens/)
+  // Choosing folders starts with every category that fits a slideshow: pictures, and neither the comics nor, with the switch off, the mature library.
+  const pickable = () => page.evaluate(() => [...document.querySelectorAll('#gallery-pick-wall .media-tile__title')].map(title => title.textContent))
+  await page.waitForFunction(() => [...document.querySelectorAll('#gallery-pick-wall .media-tile__title')].some(title => title.textContent === 'Photos'), undefined, { timeout: 15000 })
+    .catch(async error => { console.log('folder wall:', await pickable(), await page.locator('#gallery-pick-wall').textContent()); throw error })
+  assert.ok(!(await pickable()).some(title => /comic|mature/i.test(title)), 'only what fits is offered: ' + await pickable())
   for (const [tier, count] of [['midsize', '4'], ['small', '32'], ['auxiliary', '63']]) await page.locator('#gallery-count-' + tier).fill(count)
   await page.locator('#gallery-apply-fleet').click()
   await page.waitForFunction(() => document.querySelector('#world')?.dataset.galleryPlaced === '100', undefined, { timeout: 10000 }).catch(async error => {

@@ -1206,6 +1206,8 @@ export class PrivateMediaCatalog {
   /** One stretch of a folder (or of a search) as picture tiles, with the length of the whole list. */
   async gallery(bearer: string, libraryId: string, options: {
     folderId?: string; query?: string; offset?: number; limit?: number; revision?: string; show?: readonly GalleryShow[]
+    /** Only the folders, for choosing which of them to play. */
+    pick?: 'folders'
   } = {}): Promise<{ library: Library; revision: string; folder: { id: string; name: string }; trail: { id: string; name: string }[]
     tiles: GalleryTile<Item>[]; total: number; shape?: 'poster'; letters?: { label: string; at: number }[] }> {
     const root = await this.#root(bearer, libraryId)
@@ -1225,10 +1227,12 @@ export class PrivateMediaCatalog {
     const gallery = this.#gallery(root, catalog, show)
     const folderId = options.folderId ?? gallery.root
     if (!folderId || !gallery.has(folderId)) forbidden()
-    const list = query ? gallery.search(query) : gallery.list(folderId)
+    const list = query ? gallery.search(query) : options.pick ? gallery.folders(folderId) : gallery.list(folderId)
     const trail = gallery.trail(folderId)
+    const shown = list.tiles.slice(offset, offset + limit)
+    const tiles = options.pick ? shown.map(tile => tile.type === 'folder' && !tile.art ? { ...tile, art: this.#anyArt(root, catalog, tile.id) } : tile) : shown
     return { library: publicRoot(root), revision, folder: trail[trail.length - 1]!, trail,
-      tiles: list.tiles.slice(offset, offset + limit), total: list.tiles.length, ...(known?.poster ? { shape: 'poster' as const } : {}),
+      tiles, total: list.tiles.length, ...(known?.poster ? { shape: 'poster' as const } : {}),
       ...(offset === 0 && list.letters.length ? { letters: list.letters } : {}) }
   }
 
@@ -1255,14 +1259,17 @@ export class PrivateMediaCatalog {
   }
 
   /** What a library or folder shows as its picture on the front page. */
-  async cover(bearer: string, libraryId: string, show?: readonly GalleryShow[]): Promise<{ art?: GalleryArt; count: number }> {
+  async cover(bearer: string, libraryId: string, show?: readonly GalleryShow[]): Promise<{ art?: GalleryArt; count: number; folder?: string; inside: number }> {
     const root = await this.#root(bearer, libraryId)
     if (show && (!show.length || !show.every(kind => kind === 'comic' || kinds.has(kind)))) throw new Error('Invalid media kind')
     const catalog = await this.#scan(root)
     await this.#root(bearer, libraryId)
     const gallery = this.#gallery(root, catalog, show ?? root.kinds)
-    return { art: gallery.root ? gallery.folderArt(gallery.root) : undefined, count: gallery.total }
+    const folder = gallery.root
+    return { art: folder ? gallery.folderArt(folder) ?? this.#anyArt(root, catalog, folder) : undefined, count: gallery.total, folder, inside: folder ? gallery.inside(folder) : 0 }
   }
+  /** A picture from inside a folder whose videos have none of their own. */
+  #anyArt(root: Root, catalog: Catalog, folderId: string) { return root.kinds.includes('image') ? this.#gallery(root, catalog, ['image']).folderArt(folderId) : undefined }
 
   // Bounded single-range reads, not whole-file buffering. The same opened
   // descriptor supplies the signature and returned bytes. Trusted read-only
