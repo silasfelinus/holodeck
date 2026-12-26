@@ -150,7 +150,10 @@ export async function playPartyInXR(page, { tap, hold, frames, shot }) {
   await at('right', 0.2, -0.2, 0.3); await frames(2); await hold('right', 'trigger', 1)
   try { await has(page, 'bubbles', 'toys => toys.party.bubbles >= 3') } finally { await hold('right', 'trigger', 0) }
   await has(page, 'one to burst', 'toys => !!toys.party.bubble'); await shot('xr-bubbles')
-  for (let i = 0; i < 12 && !(await now(page)).party.popped; i++) { const { bubble } = (await now(page)).party, eye = await eyes(); if (bubble) await at('left', bubble[0] - eye[0], bubble[1] - eye[1], bubble[2] - eye[2]); await frames(2) }
+  // Whoever has turned on the way here has their own right and ahead: a small step to the side tells which.
+  const aside = async by => { await page.evaluate(by => { window.__holodeckTestDevice.position.x += by }, by); await frames(3); return eyes() }
+  const from = await eyes(), beside = await aside(0.2), far = Math.hypot(beside[0] - from[0], beside[2] - from[2]) || 1, right = [(beside[0] - from[0]) / far, (beside[2] - from[2]) / far]; await aside(-0.2)
+  for (let i = 0; i < 12 && !(await now(page)).party.popped; i++) { const { bubble } = (await now(page)).party, eye = await eyes(); if (bubble) { const [x, y, z] = bubble.map((v, i) => v - eye[i]); await at('left', x * right[0] + z * right[1], y, z * right[0] - x * right[1]) } await frames(2) }
   assert.ok((await now(page)).party.popped > 0, 'a hand bursts a bubble')
   await at('left', -0.5, -0.5, 0.1); await at('right', 0.35, -0.3, 0.3); await tap(spot('item-confetti')); await has(page, 'the cannon', "toys => toys.right === 'confetti'"); await frames(3); await hold('right', 'trigger', 1); await frames(2); await hold('right', 'trigger', 0)
   await has(page, 'confetti', 'toys => toys.party.pops >= 1'); await shot('xr-confetti')
