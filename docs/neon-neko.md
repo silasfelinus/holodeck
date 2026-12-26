@@ -1,6 +1,6 @@
 # Neon Neko Underground
 
-A cyberpunk catgirl nightclub on a roof in the middle of a city (Conductor resonance-worlds t-018 and t-022). Its door is a
+A cyberpunk catgirl nightclub on a roof in the middle of a city (Conductor resonance-worlds t-018, t-022 and t-030). Its door is a
 narrow pink one off Splice Avenue in Chimera Heights; it is also in Places, and at `/?start=neon`. The plaque leads back to the
 same street. Nothing in it was downloaded or generated: every cat, dancer, tower and costume is made in code.
 
@@ -11,10 +11,11 @@ same street. Nothing in it was downloaded or generated: every cat, dancer, tower
 | What everything is doing, once a frame, and what hands do | `packages/neon/live.ts` |
 | The three rare events | `packages/neon/wonders.ts` |
 | Cats, dancers, pictures of pixels, the booth | `packages/neon/{cats,dancers,formations,booth}.ts`, moulded by `blob.ts` |
+| What there is to play with, and one thing on the roof for each part of the music | `packages/neon/play.ts`, shapes in `garden.ts` |
 | What the sisters wear | `packages/neon/costumes.ts` |
-| Drawing and sound | `apps/client/src/{neonClub,neonShaders,neonSound}.ts` |
+| Drawing and sound | `apps/client/src/{neonClub,neonShaders,neonGardenPaint,neonSound}.ts` |
 
-`live.ts` and `wonders.ts` are numbers alone, so node can play the club a song and wave at it (`test/neon-life.test.ts`).
+`live.ts` and `wonders.ts` are numbers alone, so node can play the club a song and wave at it (`test/neon-life.test.ts`, `test/neon-play.test.ts`).
 
 ## Music
 
@@ -24,6 +25,36 @@ floor, four dancers of light change their dance with each part of the song, and 
 part each. On a drop the pixels come together as a cat, a paw, a heart, a fish or a crown, and the beams make one of four figures.
 **Lounge, Groove and Midnight** on the visitor's own decks set how much of all this there is. The decks are the player: previous, play and
 next, with the list beside them. Without music the club goes on quietly.
+
+### One thing for each part of it
+
+After its owner's first visit in a headset ("every room needs more vibrant and expressive audio responses"), each part of the
+music got something large that no other part moves:
+
+| Heard | Seen |
+| --- | --- |
+| Kick | A ring of light runs from the booth over the whole roof, and the speakers punch |
+| Snare | The paper lanterns jump on their strings, and one neon sign after another flares |
+| Hi-hats, cymbals | Sparks along the rail, and the drones blink |
+| Chord | Eight cherry trees, a note each, light up from inside; light climbs the vines |
+| Melody | Each note sends a bike of light round the rail and a wave through the flying traffic; a line of light overhead |
+| Drop, crescendo, new part | Four fog cannons and confetti, a volley in the sky, other pictures on the great screens |
+
+Overhead is the shared [sky show](sky-show.md): a bar graph over the skyline, pixel cats and hearts, searchlights. Five great screens
+over the city show a cat that sings the song, its notes in a ring, its bars and its wave. A cat flies past, and is an airship.
+
+## To play with
+
+Nearly everything answers a trigger or a click, in a note that fits the chord that is playing; what stands on the roof answers a hand as well.
+
+- **The beat machine**, to the right: eight steps by five sounds (kick, clap, hat, meow, bass), in time with the song. Push a pad in or
+  point at it. One ear clears it, the other changes the beat. It goes on for 75 seconds after the last touch.
+- **The paw drum**, to the left: one great pad and four toes; louder the harder it is hit, and the great one sends a ring over the roof.
+- **Fog cannons** at the corners of the glass: a button on each head.
+- **Eight neon signs**: each goes out or comes on with a chord. The cloud is a switch for neon rain.
+- **Trees** shed blossom, **lanterns** ring, **drones** loop, **the airship** sounds its horn and sends up three lights.
+- **The glass**: a press plays that tile, higher toward the booth.
+- **Balls of light** to bat, and **a light of one's own**: point up at nothing else and press.
 
 ## Hands
 
@@ -61,13 +92,15 @@ A [theatre screen](theatre-screens.md) can hang over the booth or over the city,
 
 Played the hardest music at the highest settings and drawn, the picture has no flash at all as WCAG counts them, as a whole or in any ninth of it,
 with the Cat God or without. Broad light moves slowly and stays under `MAX_BRIGHTNESS_SWING`; waves over the floor are a third of a second apart at
-least, and pictures and beams swell. Reduced flashing takes drops out, slows the skyline and halves the pixels. There is no strobe.
+least, and pictures and beams swell. Reduced flashing takes drops out, slows the skyline and halves the pixels, and there are then no rings,
+fog or confetti by themselves and signs only swell. There is no strobe.
 
 ## What it costs, and what was tried
 
-About 13,000 to 17,000 triangles and 10 to 20 draws from most places, and 34,000 with the Cat God there; `CLUB_FX.cost` is the ceiling. The
-heavy shapes are made a piece a frame while somebody comes near the door.
+About 34,000 to 58,000 triangles and 22 to 38 draws from most places; `CLUB_FX.cost` and the costs in `play.ts` are the ceilings. The
+heavy shapes are made a piece a frame while somebody comes near the door. When frames come late the club thins out by itself, in four steps:
+fewer cars, drops and balls, a smaller show overhead, then no vines and nothing behind whoever comes in. The [speed test](music-speed-test.md) tries each.
 
-Tried: `test/neon-life.test.ts`, `test/neon-club.test.ts` and `test/costumes.test.ts`; the client's own code in a software renderer, from many
+Tried: `test/neon-life.test.ts`, `test/neon-play.test.ts`, `test/neon-club.test.ts` and `test/costumes.test.ts`; the client's own code in a software renderer, from many
 places, through all three events; and `apps/client/tests/neon.mjs` on the page and in an emulated Quest.
 Not tried: a physical headset, frame time on a Quest 2, and commercial recordings.
