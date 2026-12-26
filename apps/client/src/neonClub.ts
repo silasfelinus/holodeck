@@ -54,7 +54,7 @@ const CATS = 10
 const DOWN = -30
 /** What is drawn at each level of detail, 0 all of it to 3 the least: traffic, rain, balls, and the far sides of the garden. */
 const DETAILS = [{ cars: 1, rain: 1, balls: 14, vines: true, back: true }, { cars: 0.75, rain: 0.7, balls: 12, vines: true, back: true }, { cars: 0.5, rain: 0.45, balls: 9, vines: false, back: true }, { cars: 0.3, rain: 0.25, balls: 6, vines: false, back: false }] as const
-const CARS = 64, DROPS = 420
+const CARS = 64, DROPS = 1100
 type Side = 'left' | 'right'
 type Tip = { side: Side; at: Vector3 }
 const COLORS = ['#53d5d2', '#b698fa', '#f783b7']

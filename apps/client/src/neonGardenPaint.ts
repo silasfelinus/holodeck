@@ -158,12 +158,12 @@ void main() { if (vC.a < 0.02 || goneForShow(vP, eye, gl_FragCoord.xy) || (vK > 
 const RAIN_VERTEX = `precision highp float;
 attribute vec3 position; attribute vec4 seed; uniform mat4 viewProjection; uniform vec3 home; uniform vec3 eye; uniform float fall; uniform float wet; varying vec2 vU; varying float vL; varying vec3 vP; varying float vT;
 void main() {
-  float box = 17.0; vec2 at = mod(seed.xy * box - eye.xz + box * 0.5, box) - box * 0.5 + eye.xz; float y = 9.0 * (1.0 - fract(fall * (0.95 + 0.25 * seed.z) + seed.w)), tall = 0.24 + 0.16 * seed.z, far = length(at - eye.xz); vec3 side = normalize(vec3(eye.z - at.y, 0.0, at.x - eye.x) + vec3(0.0001, 0.0, 0.0)); vP = vec3(at.x, y, at.y);
-  vL = step(seed.z, wet) * smoothstep(0.6, 1.8, far) * smoothstep(8.5, 5.0, far) * wet; vU = position.xy; vT = seed.w; gl_Position = vL < 0.01 ? vec4(2.0, 2.0, 2.0, 1.0) : viewProjection * vec4(vP + home + side * position.x * (0.006 + far * 0.0016) + vec3(0.0, position.y * tall, 0.0), 1.0);
+  float box = 24.0; vec2 at = mod(seed.xy * box - eye.xz + box * 0.5, box) - box * 0.5 + eye.xz; float y = 9.0 * (1.0 - fract(fall * (0.95 + 0.25 * seed.z) + seed.w)), tall = 0.30 + 0.30 * seed.z, far = length(at - eye.xz); vec3 side = normalize(vec3(eye.z - at.y, 0.0, at.x - eye.x) + vec3(0.0001, 0.0, 0.0)); vP = vec3(at.x, y, at.y);
+  vL = step(seed.z, wet) * smoothstep(0.6, 1.8, far) * smoothstep(12.0, 8.0, far) * wet; vU = position.xy; vT = seed.w; gl_Position = vL < 0.01 ? vec4(2.0, 2.0, 2.0, 1.0) : viewProjection * vec4(vP + home + side * position.x * (0.007 + far * 0.0022) + vec3(0.0, position.y * tall, 0.0), 1.0);
 }`
 const RAIN_PAINT = `precision highp float; varying vec2 vU; varying float vL; varying vec3 vP; varying float vT;
 ${AIR}${SHOW}
-void main() { vec3 tone = vT > 0.66 ? vec3(1.0, 0.55, 0.88) : vT > 0.33 ? vec3(0.45, 0.90, 1.0) : vec3(0.75, 0.70, 1.0); gl_FragColor = vec4(tone * (1.0 - abs(vU.x)) * smoothstep(1.0, -1.0, vU.y) * vL * 0.85 * clearOfShow(vP, eye) * houseLights(vP, eye), 1.0); }`
+void main() { vec3 tone = vT > 0.66 ? vec3(1.0, 0.55, 0.88) : vT > 0.33 ? vec3(0.45, 0.90, 1.0) : vec3(0.75, 0.70, 1.0); gl_FragColor = vec4(tone * (1.0 - abs(vU.x)) * smoothstep(1.0, -1.0, vU.y) * vL * 1.0 * clearOfShow(vP, eye) * houseLights(vP, eye), 1.0); }`
 
 export class GardenPaint {
   readonly solid: ShaderMaterial; readonly boards: ShaderMaterial; readonly traffic: ShaderMaterial; readonly fog: ShaderMaterial; readonly bits: ShaderMaterial; readonly rain: ShaderMaterial

@@ -29,7 +29,7 @@ export const TUNE = defineEffect({ id: 'neon-tune', label: 'Each new note sends 
 export const BOARDS_PLAY = defineEffect({ id: 'neon-boards', label: 'Great screens over the city show the song: a cat that sings it, its notes in a ring, its bars and its wave', follows: 'Everything; each part of a song has another picture.',
   channels: { mouth: { mix: { noteSure: 0.7, mid: 0.4 }, up: 60, down: 260, light: false }, awake: { mix: { active: 1 }, up: 700, down: 2400 } }, cost: { draws: 3, triangles: 2700, particles: 0 } })
 export const FOG = defineEffect({ id: 'neon-fog', label: 'All four fog cannons go off, and confetti falls', follows: 'Drops, crescendos and a new part of the song.',
-  channels: { much: { mix: { intensity: 1 }, up: 0, down: 600, light: false } }, fires: { on: ['drop', 'crescendo', 'section'], gapMs: 5200 }, cost: { draws: 3, triangles: 1400, particles: 230 } })
+  channels: { much: { mix: { intensity: 1 }, up: 0, down: 600, light: false } }, fires: { on: ['drop', 'crescendo', 'section'], gapMs: 5200 }, cost: { draws: 3, triangles: 2800, particles: 230 } })
 export const PLAY_EFFECTS = [KICK, SNARE, HATS, GARDEN, TUNE, BOARDS_PLAY, FOG] as const
 
 /** Balls of light to bat about, over the open part of the floor and at the height of a hand. */
