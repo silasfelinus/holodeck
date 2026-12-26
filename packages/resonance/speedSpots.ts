@@ -1,5 +1,5 @@
 // Where the speed test puts somebody in each music world (Conductor resonance-worlds
-// t-025), in that world's own metres: in front of the booth, with as much of the place
+// t-025), in that world's own metres: in front of the booth where there is one, with as much of the place
 // behind the sisters as there is to see, because that is the view a headset has to
 // carry. A world in EFFECT_WORLDS that is not here fails test/world-speed.test.ts.
 import { boothPoint as seaBooth, under } from '../abyssal/plan.ts'
@@ -25,4 +25,6 @@ export const SPEED_SPOTS: Readonly<Record<string, SpeedSpot>> = {
   abyssal: { ...before(seaBooth, 9, (x, z) => under(x, z, 1)), event: { id: 'abyss-leviathan', age: 13 }, detail: true },
   faerie: { ...before(glenBooth, 9), event: { id: 'faerie-gathering', age: 40 }, detail: true },
   neon: { ...before(clubBooth, 9), event: { id: 'neon-cat-god', age: 24 }, detail: false },
+  // No booth and nothing rare: before the sofa, with the whole stage ahead.
+  theatre: { feet: [0, 0, -2.6], look: [0, 4.6, 10], event: null, detail: true },
 }

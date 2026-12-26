@@ -7,7 +7,7 @@
 import { VERDICT_LABELS } from '../gallery-core/speedTest.ts'
 import type { FrameTimes, SpeedEnd, SpeedResult, SpeedVerdict } from '../gallery-core/speedTest.ts'
 import { exact } from '../gallery-core/screens.ts'
-import { DEFAULT_SETTINGS, EFFECT_WORLDS, PRESETS, PRESET_IDS, ROOMS, withPreset } from './profiles.ts'
+import { EFFECT_WORLDS, PRESETS, PRESET_IDS, ROOMS, startOf, withPreset } from './profiles.ts'
 import type { EffectSettings, EffectWorld, PresetId } from './profiles.ts'
 import { SPEED_SPOTS } from './speedSpots.ts'
 
@@ -43,7 +43,7 @@ export const SPEED_WORLDS: readonly EffectWorld[] = EFFECT_WORLDS.filter(w => w.
 
 /** The settings of a step. Reduced flashing stays as the person has it; nothing rare comes by itself. */
 export function speedSettings(step: WorldStep, mine: Pick<EffectSettings, 'soft'>): EffectSettings {
-  const look = { ...withPreset(DEFAULT_SETTINGS, step.preset), rare: 'never' as const, soft: mine.soft }, down = (turn: Turn) => step.turn === turn || step.turn === 'all'
+  const look = { ...withPreset(startOf(step.world), step.preset), rare: 'never' as const, soft: mine.soft }, down = (turn: Turn) => step.turn === turn || step.turn === 'all'
   if (down('particles')) look.particles = Math.min(look.particles, LEFT)
   if (down('creatures')) look.creatures = Math.min(look.creatures, LEFT)
   if (down('sisters')) look.djs = 'none'

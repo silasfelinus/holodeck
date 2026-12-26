@@ -369,7 +369,7 @@ function drawPad(c: C, kind: PadKind, rows: readonly Row[], view: ControlsView) 
 const MOTION_AT: Readonly<Record<'stick' | 'click' | 'trigger' | 'grip' | 'lower' | 'upper', P>> = { stick: [34, 60], click: [34, 60], upper: [60, 44], lower: [66, 66], trigger: [22, 22], grip: [30, 112] }
 const HANDS_AT = { left: [LEFT + 188, MAP.top + 30] as P, right: [RIGHT - 188 - 110, MAP.top + 30] as P }
 export function motionSpot(part: MotionPart): P {
-  if (part === 'both-clicks') return motionSpot('right-stick')
+  if (part === 'tablet-chord') return motionSpot('left-upper')
   const [side, what] = part.split('-') as ['left' | 'right', keyof typeof MOTION_AT], [x, y] = MOTION_AT[what], [ox, oy] = HANDS_AT[side]
   return [ox + (side === 'left' ? 110 - x : x), oy + y]
 }
@@ -379,12 +379,12 @@ function drawMotion(c: C, rows: readonly Row[], now: HandsNow) {
   // One line for a button, though more than one row may have it.
   const calls = new Map<string, Call & { said: string[] }>()
   rows.forEach((row, i) => { for (const part of parts[i]!) {
-    const both = part === 'both-clicks', side = both ? 'right' as const : part.startsWith('left') ? 'left' as const : 'right' as const, what = part.split('-')[1] as keyof typeof MOTION_AT
-    const mark = both ? 'L + R' : what === 'upper' ? side === 'left' ? 'Y' : 'B' : what === 'lower' ? side === 'left' ? 'X' : 'A' : MARKS[what], had = calls.get(part)
+    const both = part === 'tablet-chord', side = both ? 'left' as const : part.startsWith('left') ? 'left' as const : 'right' as const, what = part.split('-')[1] as keyof typeof MOTION_AT
+    const mark = both ? 'Y + L3' : what === 'upper' ? side === 'left' ? 'Y' : 'B' : what === 'lower' ? side === 'left' ? 'X' : 'A' : MARKS[what], had = calls.get(part)
     if (had) { had.said.push(words(row, 'motion')); had.text = had.said.join(' · ') } else calls.set(part, { side, at: motionSpot(part), round: what === 'stick' || both ? 11 : what === 'click' ? 4 : what === 'upper' || what === 'lower' ? 9 : 0, badges: [mark], text: words(row, 'motion'), said: [words(row, 'motion')] })
   } })
   const laid = lay(c, [...calls.values()])
-  const on = (side: Side, what: keyof typeof MOTION_AT) => used.has(`${side}-${what}`) || ((what === 'stick' || what === 'click') && used.has('both-clicks'))
+  const on = (side: Side, what: keyof typeof MOTION_AT) => used.has(`${side}-${what}`) || (side === 'left' && (what === 'stick' || what === 'click' || what === 'upper') && used.has('tablet-chord'))
   const turned = (side: Side) => { c.translate(...(HANDS_AT[side] as [number, number])); if (side === 'left') { c.translate(110, 0); c.scale(-1, 1) } }
   for (const side of ['left', 'right'] as const) {
     c.save(); turned(side)

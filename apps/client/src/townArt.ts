@@ -43,6 +43,7 @@ export function wash(c: Ctx, color: string, [x, y, w, h]: Cell) {
 
 /** A look into a room that has no picture of its own: a corridor of its colour, with what it is for at the end. */
 function vista(c: Ctx, place: TownPlace, cell: Cell) {
+  if (place.id === 'dream-theatre') { picturePalace(c, cell); return }
   wash(c, place.color, cell)
   const [x, y, w, h] = cell, cx = x + w / 2, cy = y + h * 0.46
   c.strokeStyle = place.color; c.lineWidth = Math.max(1, h / 90)
@@ -51,6 +52,21 @@ function vista(c: Ctx, place: TownPlace, cell: Cell) {
   if (place.id === 'media-room') { box(0, -0.04, 0.24, '#fff6e8', 1.6); c.fillStyle = place.color; c.beginPath(); c.moveTo(cx - h * 0.045, cy - h * 0.11); c.lineTo(cx + h * 0.075, cy - h * 0.04); c.lineTo(cx - h * 0.045, cy + h * 0.03); c.fill() }
   else if (place.id === 'cube-world') for (const [dx, dy, size, color] of [[-0.13, 0.1, 0.15, '#5fe0e6'], [0.12, 0.12, 0.13, '#ffd23f'], [0, -0.09, 0.14, '#ff7a59'], [0.17, -0.16, 0.08, '#fff6e8'], [-0.18, -0.2, 0.07, '#fff6e8']] as const) box(dx, dy, size, color)
   else for (let i = 0; i < 9; i++) box((i % 3 - 1) * 0.14, (Math.floor(i / 3) - 1) * 0.13 - 0.04, 0.1, ['#ffdca3', '#5fe0e6', '#ff5fa2', '#b06cff'][i * 5 % 4]!, 1.2)
+}
+
+/** The Dream Theatre from its doors: velvet, a moon in a nightcap, and clouds for a floor. */
+function picturePalace(c: Ctx, [x, y, w, h]: Cell) {
+  const at = (u: number, v: number): [number, number] => [x + u * w, y + v * h], sky = c.createLinearGradient(x, y, x, y + h)
+  sky.addColorStop(0, '#1c1a4e'); sky.addColorStop(0.55, '#6a3f86'); sky.addColorStop(1, '#ff9d7a'); c.fillStyle = sky; c.fillRect(x, y, w, h)
+  c.fillStyle = '#ffe9c4'; for (let i = 0; i < 26; i++) { const [px, py] = at((i * 0.381966) % 1, (i * 0.2360679) % 0.55); c.fillRect(px, py, h * 0.012 * (1 + i % 3), h * 0.012 * (1 + i % 3)) }
+  const cx = x + w / 2, cy = y + h * 0.4, r = h * 0.25
+  c.lineJoin = 'round'; c.strokeStyle = INK; c.lineWidth = h * 0.022
+  c.beginPath(); c.arc(cx, cy, r, -1.05, 1.05, true); c.quadraticCurveTo(cx - r * 0.35, cy, cx + r * 0.5, cy - r * 0.87); c.closePath(); c.fillStyle = '#ffd98a'; c.stroke(); c.fill()
+  c.beginPath(); c.arc(cx - r * 0.42, cy, r * 0.17, 0.3, 2.8); c.stroke()
+  c.beginPath(); c.moveTo(cx + r * 0.5, cy - r * 0.9); c.quadraticCurveTo(cx - r * 0.7, cy - r * 1.65, cx - r * 1.25, cy - r * 0.3); c.quadraticCurveTo(cx - r * 0.6, cy - r * 0.95, cx + r * 0.5, cy - r * 0.9); c.closePath(); c.fillStyle = '#a8284e'; c.stroke(); c.fill()
+  for (const [row, color] of [[0, '#e59ab0'], [1, '#ffd2c0'], [2, '#fff1dc']] as const) for (let i = 0; i < 8; i++) { const [px, py] = at((i + (row % 2) / 2) / 7, 0.8 + row * 0.09); c.beginPath(); c.arc(px, py, h * (0.13 + 0.03 * ((i * 5 + row) % 3)), 0, 7); c.fillStyle = color; c.fill() }
+  for (const k of [-1, 1]) for (let i = 0; i < 4; i++) { const edge = cx + k * (w / 2 - i * h * 0.075), tie = cx + k * (w / 2 - i * h * 0.028); c.beginPath(); c.moveTo(edge, y); c.quadraticCurveTo(edge, y + h * 0.4, tie, y + h * 0.62); c.quadraticCurveTo(edge, y + h * 0.8, edge, y + h); c.lineTo(edge - k * h * 0.09, y + h); c.quadraticCurveTo(edge - k * h * 0.09, y + h * 0.8, tie - k * h * 0.035, y + h * 0.62); c.quadraticCurveTo(edge - k * h * 0.09, y + h * 0.4, edge - k * h * 0.09, y); c.closePath(); c.fillStyle = i % 2 ? '#7c1838' : '#b52c50'; c.fill() }
+  c.fillStyle = '#b52c50'; for (let i = 0; i < 6; i++) { c.beginPath(); c.arc(x + (i + 0.5) / 6 * w, y, w / 11, 0, Math.PI); c.fill() } c.fillStyle = '#f0b04a'; c.fillRect(x, y, w, h * 0.035)
 }
 
 /** A duck in a hat, up to its middle in foam. */

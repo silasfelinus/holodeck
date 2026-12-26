@@ -28,7 +28,7 @@ import { VOICES } from './voices.ts'
 
 export const BOOKS = [KITCHEN, BODY, MACHINE, TOON, VOICES] as const
 /** What is wanted before anybody has done anything. */
-export const FIRST = ['lub', 'dub', 'grumble', 'bloop', 'drip', 'tick-wet', 'airs', 'mum-in', 'mum-hoo', 'mum-hee', 'dad-in', 'dad-hoo', 'dad-hee', 'belly', 'squish', 'inhale', 'exhale', 'beep', 'chime', 'tiptoe', 'tick', 'mum-hello', 'dad-proud', 'stab', 'reso', 'skronk', 'door-slide', 'ding', 'mum-coo', 'mum-giggle', 'dad-hm', 'dad-chat', 'mum-chat', 'poff', 'ratchet', 'tickle-run', 'zap-low', 'grab', 'kiss', 'squelch', 'let-go', 'raspberry', 'creak', 'suck', 'clink', 'gurgle', 'tummy', 'burble', 'gloop', 'blup'] as const
+export const FIRST = ['lub', 'dub', 'grumble', 'bloop', 'drip', 'tick-wet', 'airs', 'breath-bass', 'sigh-horn', 'mum-in', 'mum-out', 'mum-hee', 'dad-in', 'dad-out', 'dad-hee', 'gulp-pizz', 'kiss-pizz', 'squelch-piano', 'nose-flute', 'drip-triangle', 'squish', 'inhale', 'exhale', 'beep', 'chime', 'tiptoe', 'tick', 'mum-hello', 'dad-proud', 'stab', 'reso', 'skronk', 'door-slide', 'ding', 'mum-coo', 'mum-giggle', 'dad-hm', 'dad-chat', 'mum-chat', 'poff', 'ratchet', 'tickle-run', 'zap-low', 'grab', 'kiss', 'squelch', 'let-go', 'raspberry', 'creak', 'suck', 'clink', 'gurgle', 'tummy', 'burble', 'gloop', 'blup'] as const
 /** Talking over somebody who is being taught a tune is rude, and so is humming another. */
 const TUNEFUL = new Set(['scale', 'tune', 'call'])
 /** Notes, and whatever hums them. */
@@ -41,7 +41,7 @@ export const FITS = { full: { share: 0.7, voices: 40 }, headset: { share: 0.5, v
 /** Puts the recordings on the shelf, once somebody has fetched them. */
 export const serveKitchen = (shelf: Shelf, kit: Kit, long: Float32Array, rate = kit.rate) => shelf.stock(unpack(kit, long, rate), originsOf(kit), INSTEAD)
 /** The recordings, by the name the files are kept under. */
-export const KIT = 'kitchen-orchestra'
+export const KIT = 'squish-band'
 export type Larder = { shelf: Shelf; close: () => void; /** Whether the recordings came. */ ready: Promise<boolean> }
 /** How long to wait for the recordings before making do, in milliseconds. */
 const PATIENCE = 15_000
@@ -60,7 +60,7 @@ export class Sound {
   private readonly rows = new Map<string, { n: number; at: number }>(); private bustle = 0; private quiet = 99; private riot = 1; private riotAt = 0; private corridor = 14; private clue = 0; private readonly stop: () => void; private music = 1; private loud = 1; ward: Ward | null = null
   constructor(ctx: AudioContext | null, options: SoundOptions = {}) {
     this.shelf = options.shelf ?? new Shelf(BOOKS, options); this.desk = options.desk ?? new WebDesk(ctx!, { rate: this.shelf.rate, ...(options.voices ? { voices: options.voices } : {}), ...(options.head ? { head: true } : {}), ...(options.to ? { to: options.to } : {}) })
-    this.orchestra = new Orchestra<Ward>(this.shelf, this.desk, SCORE); this.offstage = new Offstage(this.orchestra as unknown as Orchestra<never>, MISHAPS, this.orchestra.dice); this.answer = new Answer(this.orchestra.dice)
+    this.orchestra = new Orchestra<Ward>(this.shelf, this.desk, SCORE, { hall: 0.3 }); this.offstage = new Offstage(this.orchestra as unknown as Orchestra<never>, MISHAPS, this.orchestra.dice); this.answer = new Answer(this.orchestra.dice)
     this.stop = options.shelf ? () => {} : stockUp(this.shelf, this.shelf.list(FIRST), options.hire ?? (() => { throw new Error('nobody to hire') }))
   }
   /** Both from 0 to 1. */
