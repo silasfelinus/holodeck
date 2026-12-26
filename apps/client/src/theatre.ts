@@ -235,13 +235,17 @@ export class Theatre {
     if (this.isUp) this.dress(deltaMs)
     this.say(on, world.id)
   }
+  /** Which film was on it last. */
+  private filmed: string | null = null
   private down() {
     this.root.setEnabled(false); this.release(); this.hungAs = this.slateAs = ''; this.poses = []; this.stage = undefined; this.light.showing = 0; this.showing = 'card'
   }
   private show(input: TheatreInput) {
     const { frame, music, paused } = input, now = performance.now()
+    // A film between two pictures, as after a jump or while more of it comes, is still that film, with its last picture up: it may end just then, and the next one follows only a film.
+    if (!frame && this.showing === 'film' && input.film !== null && input.film === this.filmed) return
     const film = frame && frame.source instanceof HTMLVideoElement
-    this.showing = frame ? film ? 'film' : 'photo' : music ? 'cover' : 'card'
+    this.showing = frame ? film ? 'film' : 'photo' : music ? 'cover' : 'card'; this.filmed = film ? input.film : null
     const stereo = !!film && !!frame && !isFlatVideo(frame.stereo)
     const shape = !frame || frame.fit === 'cover' && !stereo ? 16 / 9 : stereo ? isImmersive(frame.stereo) ? 16 / 9 : eyeAspect(frame.width, frame.height, frame.stereo!.layout) : frame.width / frame.height
     // One picture for each eye there is only once.

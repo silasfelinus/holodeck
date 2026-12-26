@@ -82,6 +82,9 @@ export async function filmOnTheScreen(page, shots) {
   await pressIt(page); await paused(false)
   // It was short: the next one of its folder follows, and off is off.
   const title = await page.locator('#media-browser-now-title').textContent()
+  // It ends in such a gap too, as on a slow headset: that is still the end of a film.
+  await video.evaluate(el => Object.defineProperty(el, 'readyState', { configurable: true, get: () => 1 }))
+  await settle(page, 6); assert.equal((await look(page)).showing, 'film', 'its last picture stays up')
   await until(page, 'the current film is seekable before advancing', title => {
     const video = document.querySelector('#shared-media-video')
     const now = document.querySelector('#media-browser-now-title').textContent
@@ -94,6 +97,7 @@ export async function filmOnTheScreen(page, shots) {
     video.loop = false
     return true
   }, title, 30000)
+  try { await until(page, 'the one that follows', title => { const now = document.querySelector('#media-browser-now-title').textContent; return !!now && now !== title }, title, 60000) } finally { await video.evaluate(el => { delete el.readyState }) }
   await until(page, 'the next one', title => { const now = document.querySelector('#media-browser-now-title').textContent, video = document.querySelector('#shared-media-video'); return !!now && now !== title && video.currentTime > 0.2 && !video.paused }, title, 60000)
   await shows(page, { up: true, showing: 'film' })
   await turn(page); await shows(page, { on: false, up: false })
