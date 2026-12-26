@@ -117,6 +117,7 @@ import { createRoomSky } from './roomSky'
 import { createSkyPanel } from './skyPanel'
 import { EffectProfiles, skyProfiles } from './effectProfiles'
 import { EffectsTablet } from './effectsTablet'
+import { createStudioPanel } from './studioPanel'
 import { createEffectsPanel } from './effectsPanel'
 import { djsFor, worldAt } from '../../../packages/resonance/profiles'
 import { SPEED_WORLDS, suggestedStart } from '../../../packages/resonance/worldSpeed.ts'
@@ -1553,8 +1554,11 @@ export async function start(onFirstFrame: () => void) {
   const effectsTablet = new EffectsTablet(effects, skyPanel)
   effectsTablet.hint = motionHint
   effectsTablet.screenHere = screenHere
+  effectsTablet.studioSignals = () => resonance.sound
+  effectsTablet.studioAllowed = () => !sorter.hidden && !sorter.disabled
   toolkit.connectEffects(effectsTablet)
   createEffectsPanel(element('effects-panel'), effects, { here: screenHere, library: chooseVideo })
+  createStudioPanel(element('effects-panel'), effects, effectsTablet.studioSignals, effectsTablet.studioAllowed)
   // Virtual PC desktop (t-096): private to the signed-in admin unless they show it to the room.
   const desktop = new DesktopClient()
   const desktopScreen = new DesktopScreen(scene, canvas, desktop, focused => {
