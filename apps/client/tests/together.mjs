@@ -127,6 +127,9 @@ export async function listenTogether(browser, { key, cert, origin, scratch, bund
     await close(); await kim.locator('#enter').evaluate(button => button.click())
     assert.deepEqual([hers, theirs, guests], [[], [], []])
     console.log('PASS one song for the room: a page plays it, an emulated Quest listens along by the card and by the player in the room, both see one Fairy Gathering, a track that is not everybody\'s is not named, and a guest is told why they hear nothing')
+  } catch (cause) {
+    if (shots) for (const [i, context] of contexts.entries()) await context.pages()[0]?.screenshot({ path: shots + '/holodeck-together-failed-' + i + '.png' }).catch(() => {})
+    throw cause
   } finally {
     for (const context of contexts) await context.close()
     await service.close()
