@@ -20,7 +20,7 @@ The Dream Theatre has none on purpose: it is the one to sit still in.
 
 ## How often
 
-**Rare events** is on the tablet under Looks > Sky and music > Saved, more, and on the page under Settings > Music effects, in
+**Rare events** is on the tablet under Effects > Saved, more, and on the page under Settings > Music effects, in
 every world that has any. It is for a person, as reduced flashing is: chosen in one world, it holds in all of them, and no
 preset, reset or saved profile changes it.
 

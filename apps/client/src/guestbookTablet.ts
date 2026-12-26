@@ -4,7 +4,6 @@ type Book = 'holodeck' | 'superfamous'
 type Entry = { author: number; text: string }
 type Button = (label: string, x: number, y: number, w: number, h: number, active?: boolean, disabled?: boolean) => void
 type Key = { label: string; x: number; y: number; w: number; h: number; run(): void; disabled?: boolean; active?: boolean }
-export const GUESTBOOK_MENU = [512, 438, 224, 42] as const
 
 export class GuestbookTablet {
   private book: Book = 'holodeck'

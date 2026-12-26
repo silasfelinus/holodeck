@@ -5,6 +5,7 @@ import { HEAD_FEATURES, type HeadSlot } from '../../../packages/scene-protocol/h
 import type { AvatarAction } from './avatarWardrobe.ts'
 import { SHAPE_SLIDERS } from '../../../packages/scene-protocol/makeover.ts'
 import type { TransportAction, TransportState } from './mediaTransport.ts'
+import type { MediaShelf, MediaShelves } from './mediaTablet.ts'
 import type { SurfaceRow, TileSource } from './mediaBrowser.ts'
 import type { TileArt } from './libraryTileArt.ts'
 import { DESKTOP_TABLET_ENTRY, desktopTabletActionAt } from './desktopLayout.ts'
@@ -56,7 +57,7 @@ export type TabletPage = 'powers' | 'places' | 'account' | 'sheet' | 'items' | '
 // The Holodeck Media library on the tablet: the same libraries as the desktop
 // browser, as pictures (libraryTablet.ts). These are the presses beside them.
 export type LibraryTabletAction = 'lib-up' | TransportAction | 'lib-mature' | 'lib-pin' | `lib-pin-key-${MaturePinKey}` |
-  'lib-stop' | LibraryMusicAction | 'lib-model-place' | 'lib-model-remove' | 'lib-model-clip' | 'lib-model-back' | LibraryBookAction
+  'lib-stop' | LibraryMusicAction | 'lib-beside-toggle' | 'lib-beside-next' | 'lib-model-place' | 'lib-model-remove' | 'lib-model-clip' | 'lib-model-back' | LibraryBookAction
 export type LibraryMusicAction = 'lib-shuffle' | 'lib-repeat' | 'lib-favorite' | 'lib-queue' | 'lib-quieter' | 'lib-louder'
 export type LibraryBookAction = 'lib-book-back' | 'lib-book-chapters' | 'lib-book-chapter-previous' | 'lib-book-chapter-next' | 'lib-book-speed'
 export type LibraryRow = { label: string; detail: string; kind: 'folder' | 'image' | 'video' | 'audio' | 'model' | 'comic' | 'book'; picture?: string }
@@ -69,15 +70,21 @@ export type LibraryBookDetail = NonNullable<ReturnType<BookPlayer['view']>> & { 
 export type LibraryTabletState = {
   available: boolean; library: string; path: string; status: string; notice?: string
   up: boolean; libraries: number; playing: string; transport?: TransportState
+  /** What plays, and what is said of it, apart. */
+  title?: string; detail?: string
   matureAvailable?: boolean; matureEnabled?: boolean; pinLocked?: boolean; pin?: ReturnType<MatureMedia['view']>
   room?: boolean; roomHost?: boolean
+  /** The music that plays while pictures are on show. */
+  beside?: { title: string; running: boolean; volume: number }
   model?: LibraryModelDetail; book?: LibraryBookDetail
 }
 export type LibraryTabletControls = { tabletSnapshot(): LibraryTabletState; tabletActivate(action: LibraryTabletAction): void; seekFraction(fraction: number): void
+  /** What the Media tab can start (mediaTablet.ts). */
+  shelves(): MediaShelves; openShelf(id: MediaShelf['id']): void; shuffleAll(): void
   /** The tiles of the view that is open, and their pictures. */
   tiles(): TileSource; readonly pictures: TileArt }
 export function isLibraryTabletAction(action: unknown): action is LibraryTabletAction {
-  return typeof action === 'string' && /^lib-(up|stop|shuffle|repeat|favorite|queue|quieter|louder|previous|toggle|next|mature|pin|pin-key-(cancel|submit|clear|[0-9])|model-(?:place|remove|clip|back)|book-(?:back|chapters|chapter-previous|chapter-next|speed))$/.test(action)
+  return typeof action === 'string' && /^lib-(up|stop|shuffle|repeat|favorite|queue|quieter|louder|beside-toggle|beside-next|previous|toggle|next|mature|pin|pin-key-(cancel|submit|clear|[0-9])|model-(?:place|remove|clip|back)|book-(?:back|chapters|chapter-previous|chapter-next|speed))$/.test(action)
 }
 // The tablet's Sky page (t-105): this person's own sky choices, plus the owner's room default.
 // How strongly it follows music is on the Music effects pages (effectsTablet.ts).
@@ -117,7 +124,7 @@ export function isFitTabletAction(action: unknown): action is FitTabletAction {
  * The tablet's tabs, the one list of them: the tablet in the hand and the one beside the picture on the page are the
  * same canvas (creatorTablet.ts). Powers is first, and what it opens on (owner direction 2026-12-23: "Primary tab").
  */
-export const TABLET_TABS = [['powers', 'Powers'], ['places', 'Places'], ['items', 'Assets'], ['library-player', 'Menu'], ['library', 'Library'], ['gallery-tablet', 'Gallery'], ['looks', 'Looks'], ['comfort', 'Settings']] as const
+export const TABLET_TABS = [['powers', 'Powers'], ['places', 'Places'], ['items', 'Assets'], ['library-player', 'Media'], ['effects', 'Effects'], ['library', 'Library'], ['gallery-tablet', 'Gallery'], ['looks', 'Looks'], ['comfort', 'Settings']] as const
 /** Administrators have Messages too (messages.ts); the row then holds one more, a little narrower. */
 export const ADMIN_TABS = [...TABLET_TABS.slice(0, 3), ['messages', 'Messages'], ...TABLET_TABS.slice(3)] as const
 export type TabletTab = typeof ADMIN_TABS[number][0]
@@ -131,25 +138,10 @@ export function tabOf(page: TabletPage | 'controls'): TabletTab | undefined {
   if (page === 'assets' || page === 'asset-transform' || page === 'vault' || page === 'vault-search') return 'items'
   if (page === 'media-3d' || page === 'friends') return 'library-player'
   if (page === 'fit') return 'comfort'
-  if (page === 'sky' || isEffectsPage(page)) return 'looks'
+  if (isEffectsPage(page)) return 'effects'
+  if (page === 'sky') return 'looks'
   return ADMIN_TABS.find(([tab]) => tab === page)?.[0]
 }
-/**
- * The Menu page (owner direction 2026-12-22): the mature switch, what is playing now, and the way to the room's
- * 3D models. Shared media, personal music and room objects are run from the flat page.
- */
-export const MENU = {
-  mature: { x: 32, y: 158, width: 344, height: 56 }, pin: { x: 392, y: 158, width: 344, height: 56 },
-  previous: { x: 32, y: 324, width: 164, height: 52 }, toggle: { x: 212, y: 324, width: 164, height: 52 },
-  next: { x: 392, y: 324, width: 164, height: 52 }, stop: { x: 572, y: 324, width: 164, height: 52 },
-  stereo: { x: 32, y: 386, width: 344, height: 42 }, subtitles: { x: 392, y: 386, width: 344, height: 42 },
-  /** With music on, in the same place. */
-  shuffle: { x: 32, y: 386, width: 130, height: 42 }, repeat: { x: 170, y: 386, width: 130, height: 42 }, favorite: { x: 308, y: 386, width: 90, height: 42 },
-  queue: { x: 406, y: 386, width: 130, height: 42 }, quieter: { x: 544, y: 386, width: 92, height: 42 }, louder: { x: 644, y: 386, width: 92, height: 42 },
-  /** Only while someone in the room offers something to watch: in the place of the film's or the music's own buttons. */
-  join: { x: 32, y: 386, width: 704, height: 42 },
-  models: { x: 32, y: 438, width: 704, height: 42 },
-} as const
 export const TABLET_RETURN = [464, 18, 272, 54] as const
 export function isTabletReturn(x: number, y: number) {
   const [left, top, width, height] = TABLET_RETURN
@@ -157,10 +149,12 @@ export function isTabletReturn(x: number, y: number) {
 }
 /** What the tablet and the library's transport ask of the film on the screen, the visitor's own or the room's. */
 export type MediaTabletAction = 'join' | 'leave' | 'play' | 'pause' | 'enable' | 'host-back' | 'host-forward' | 'subtitles' |
-  'slide-previous' | 'slide-next' | 'slide-auto' | 'slide-interval' |
+  'slide-previous' | 'slide-next' | 'slide-auto' | 'slide-interval' | 'volume-down' | 'volume-up' |
   'stereo-next' | 'stereo-prev' | 'stereo-swap' | 'stereo-auto' | 'stereo-recenter'
 export type MediaTabletState = Record<MediaTabletAction, boolean> & {
   subtitleLabel: string; stereoLabel: string; stereoSwapped: boolean; stereoStatus: string; stereoImmersive: boolean
+  /** How loud the film is, or null while there is none. */
+  volume: number | null
 }
 export type MediaTabletControls = {
   snapshot(): MediaTabletState
@@ -208,7 +202,8 @@ export type VaultTabletControls = {
 export type TabletAction = 'controls' | MeshTransformAction | DesktopTabletAction | SteamTabletAction | VaultTabletAction | AvatarAction | MediaSearchAction | TabletPage | 'snap' | 'tablet-size' | 'haptics' | 'tablet-hand' | 'grip-placement' | MediaTabletAction | LibraryTabletAction | 'art-sorter' | 'gallery' | 'equipment-style' | 'station-style' | SkyTabletAction | FitTabletAction | 'art-refresh' | 'art-previous' | 'art-next' | 'art-select' | 'art-clear' | 'asset-refresh' | 'asset-prev' | 'asset-next' | 'asset-place' | LookId
 
 // Coordinates match the 768 x 512 texture. No actions in blank margins.
-export function tabletActionAt(page: TabletPage | 'controls', x: number, y: number, video = false, sorterAvailable = false, artworkAvailable = false, assetsAvailable = false, selectedMesh = false, music = false, admin = false): TabletAction | null {
+export function tabletActionAt(page: TabletPage | 'controls', x: number, y: number,
+  { sorter: sorterAvailable = false, artwork: artworkAvailable = false, mesh: selectedMesh = false, admin = false }: { sorter?: boolean; artwork?: boolean; mesh?: boolean; admin?: boolean } = {}): TabletAction | null {
   const inside = (left: number, top: number, width: number, height: number) =>
     x >= left && x < left + width && y >= top && y < top + height
   // The gallery's pages and the library have the whole face and do their own hit testing.
@@ -219,32 +214,10 @@ export function tabletActionAt(page: TabletPage | 'controls', x: number, y: numb
   if (page === 'desktop') return inside(STEAM_TABLET_ENTRY.x, STEAM_TABLET_ENTRY.y, STEAM_TABLET_ENTRY.width, STEAM_TABLET_ENTRY.height) ? 'steam' : desktopTabletActionAt(x, y)
   if (page === 'steam') return steamTabletActionAt(x, y)
   if (page === 'vault') return vaultTabletActionAt(x, y)
-  // The powers, the places, the items, the messages and the music effects find their own presses (powersTablet.ts, placesTablet.ts, toyTablet.ts, messagesTablet.ts, effectsTablet.ts), and
+  // The powers, the places, the items, the messages, the media and the music effects find their own presses (powersTablet.ts, placesTablet.ts, toyTablet.ts, messagesTablet.ts, mediaTablet.ts, effectsTablet.ts), and
   // so does the account (tabletCorner.ts); a sheet of the page's lies over what would be there (sidePanels.ts).
   if (isEffectsPage(page)) return null
-  if (page === 'desktop-keys' || page === 'powers' || page === 'places' || page === 'items' || page === 'messages' || page === 'friends' || page === 'account' || page === 'sheet') return null
-  const on = (rect: { x: number; y: number; width: number; height: number }) => inside(rect.x, rect.y, rect.width, rect.height)
-  if (page === 'library-player') {
-    if (on(MENU.mature)) return 'lib-mature'
-    if (on(MENU.pin)) return 'lib-pin'
-    if (on(MENU.previous)) return 'lib-previous'
-    if (on(MENU.toggle)) return 'lib-toggle'
-    if (on(MENU.next)) return 'lib-next'
-    if (on(MENU.stop)) return 'lib-stop'
-    if (video && on(MENU.stereo)) return 'media-3d'
-    if (video && on(MENU.subtitles)) return 'subtitles'
-    if (music) {
-      if (on(MENU.shuffle)) return 'lib-shuffle'
-      if (on(MENU.repeat)) return 'lib-repeat'
-      if (on(MENU.favorite)) return 'lib-favorite'
-      if (on(MENU.queue)) return 'lib-queue'
-      if (on(MENU.quieter)) return 'lib-quieter'
-      if (on(MENU.louder)) return 'lib-louder'
-    }
-    if (!video && !music && on(MENU.join)) return 'join'
-    if (assetsAvailable && on(MENU.models)) return 'assets'
-    return null
-  }
+  if (page === 'desktop-keys' || page === 'powers' || page === 'places' || page === 'items' || page === 'messages' || page === 'friends' || page === 'library-player' || page === 'account' || page === 'sheet') return null
   if (page === 'asset-transform') {
     if (inside(32, 220, 344, 72)) return 'rotate-left'
     if (inside(392, 220, 344, 72)) return 'rotate-right'

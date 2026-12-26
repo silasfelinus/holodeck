@@ -37,9 +37,11 @@ document, hidden, because the browser smoke moves shared objects with it.
 It is the headset's tablet, not a copy. `creatorTablet.ts` draws one 768 x 512 canvas, `#tablet-face`, which stands on
 the page; in a headset the tablet in the hand shows that same canvas as its texture. `pressAt` answers a press from a
 controller's ray, a finger or a mouse, so a new page or button needs building once. `TABLET_TABS` in `toolkitState.ts`
-is the only list of tabs: Powers, Places, Assets, Menu, Library, Gallery, Looks, Settings. An
+is the only list of tabs: Powers, Places, Assets, Media, Effects, Library, Gallery, Looks, Settings. An
 administrator has Messages too ([messages.md](messages.md)). The library scrolls by pulling it or with the
-wheel. The face is sent to the graphics card only while a headset is on.
+wheel. **Media** (`mediaTablet.ts`) starts and runs music, films and slideshows, and has the strength of the place's
+effects and its screen; coming into a music world turns the tablet to it, unless somebody is on another page than
+Powers or Places. The face is sent to the graphics card only while a headset is on.
 
 Putting the tablet away is remembered on the device. It hides the entire tablet, including any open sheet, and
 the world takes all its space. Reopening restores the sheet that was open. A click on a gallery screen while

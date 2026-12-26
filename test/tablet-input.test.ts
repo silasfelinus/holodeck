@@ -76,7 +76,7 @@ test('the stick reaches every button of a page and every tab, and gets back', ()
     // The page's own hit map, felt out on a fine grid: each answer's middle and size.
     const found = new Map<string, Spot>()
     for (let y = 2; y < 512; y += 4) for (let x = 2; x < 768; x += 4) {
-      const key = tabletActionAt(page, x, y, true, true, true)
+      const key = tabletActionAt(page, x, y, { sorter: true, artwork: true })
       if (!key) continue
       const was = found.get(key) ?? { key, x, y, width: 0, height: 0 }
       found.set(key, { ...was, width: Math.max(was.width, x - was.x), height: Math.max(was.height, y - was.y) })
@@ -93,7 +93,7 @@ test('the stick reaches every button of a page and every tab, and gets back', ()
 })
 
 test('every page knows its tab', () => {
-  assert.equal(tabOf('vault-search'), 'items'); assert.equal(tabOf('fit'), 'comfort'); assert.equal(tabOf('effects-saved'), 'looks')
+  assert.equal(tabOf('vault-search'), 'items'); assert.equal(tabOf('fit'), 'comfort'); assert.equal(tabOf('effects-saved'), 'effects'); assert.equal(tabOf('sky'), 'looks'); assert.equal(tabOf('friends'), 'library-player')
   assert.equal(tabOf('powers'), 'powers'); assert.equal(tabOf('desktop'), undefined)
 })
 

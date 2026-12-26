@@ -13,9 +13,9 @@ saved under a name. Each music world has one current set for each person.
 
 ## Where it is
 
-- **Tablet**, in the headset and beside the picture: Looks > Sky and music > Music effects. The first page
-  has the presets and the controls, **Hands** how the light of [hands and bodies](motion-magic.md) looks, and the last the saved profiles and what is listened to. In a music
-  world, Looks > Sky and music opens it directly.
+- **Tablet**, in the headset and beside the picture: the **Effects** tab. The first page
+  has the presets and the controls, **Hands** how the light of [hands and bodies](motion-magic.md) looks, and the last the saved profiles and what is listened to. The
+  strength alone, and a music world's screen, are on the **Media** tab too, beside what plays.
 - **Page:** Settings > Music effects.
 
 ## Presets

@@ -40,7 +40,7 @@ as a stick, and for a third of a second after.
 
 ## How it looks: the sandbox
 
-**Looks > Sky and music > Music effects > Hands** on the tablet, **Settings > Music effects > Hands and body** on the page:
+**Effects > Hands** on the tablet, **Settings > Music effects > Hands and body** on the page:
 
 - **Motion sensitivity** decides how fast a hand has to go: 1.1 metres a second at the 60% everybody begins with, 0.4 at 100%. At 0 nothing is even read.
 - **Timing**: on the beat (with music that has a clear one, and otherwise at once), at once, or on a slow inner beat of 66 that needs no music.
