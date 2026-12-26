@@ -48,6 +48,8 @@ Whoever chooses never in the middle of one sees it fade in about two seconds.
 **Asked for.** The conch and the lucky cat make the next moment that would do certain, for five minutes, whatever is chosen, never included.
 They hurry no cooldown and change no rule about places. The altar's **Call the fairies** begins a Gathering at once, once a visit.
 
+**With company.** When somebody plays [for the room](visiting-together.md), one person in each world draws the lots for all, with their own rarity and cooldowns.
+
 ## The calmer versions
 
 With **Reduced flashing** on, an event waits for the same music, drops included, and then comes in a version of its own. With **Reduced effects**
