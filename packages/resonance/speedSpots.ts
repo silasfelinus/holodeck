@@ -24,7 +24,7 @@ function before(booth: (p: Vec3) => Vec3, far: number, floor: (x: number, z: num
 export const SPEED_SPOTS: Readonly<Record<string, SpeedSpot>> = {
   abyssal: { ...before(seaBooth, 9, (x, z) => under(x, z, 1)), event: { id: 'abyss-leviathan', age: 13 }, detail: true },
   faerie: { ...before(glenBooth, 9), event: { id: 'faerie-gathering', age: 40 }, detail: true },
-  neon: { ...before(clubBooth, 9), event: { id: 'neon-cat-god', age: 24 }, detail: false },
+  neon: { ...before(clubBooth, 9), event: { id: 'neon-cat-god', age: 24 }, detail: true },
   // No booth and nothing rare: before the sofa, with the whole stage ahead.
   theatre: { feet: [0, 0, -2.6], look: [0, 4.6, 10], event: null, detail: true },
 }

@@ -21,6 +21,8 @@ export const DRUMS: readonly Drum[] = [[-1.16, 0.74, 0.225], [-0.58, 0.82, 0.205
   at: [DRUMMER.at[0] + Math.sin(DRUMMER.yaw + a!) * 0.78, high!, DRUMMER.at[1] + Math.cos(DRUMMER.yaw + a!) * 0.78] as Vec3, radius: radius!, turn: i, tone: ([[0.52, 0.34, 0.9], [0.24, 0.62, 0.96], [0.2, 0.86, 0.74], [1, 0.74, 0.4], [0.98, 0.42, 0.62]] as const)[i] as unknown as Vec3,
 }))
 
+/** Where the board that shows the way stands (resonance-worlds t-029): nothing grows through it or before it. */
+const BOARD = [-2.8, -25.1] as const, byBoard = (x: number, z: number) => Math.hypot(x - BOARD[0], z - BOARD[1]) < 1.9
 /** Fan worms: a crown of feathers on a stalk, open while nobody is near. */
 export type Worm = { at: Vec3; size: number; yaw: number; lean: Vec3; tone: Vec3; note: number }
 export const WORMS = 440
@@ -33,7 +35,7 @@ export function fanWorms(seed = 311): Worm[] {
   for (const { at } of [...SEATS.filter(s => s.id === 'edge'), ...PIECES.filter(p => ['clam', 'chimes', 'bell', 'lantern'].includes(p.id))]) for (const side of [-1, 1]) beds.push({ x: at[0] + side * 2.7, z: at[2] + (random() - 0.5) * 2, r: 0.7 })
   for (let tries = 0; all.length < WORMS && tries < 20_000; tries++) {
     const bed = beds[Math.floor(random() * beds.length)]!, a = random() * TAU, d = bed.r * Math.sqrt(random()) * 1.1, x = bed.x + Math.sin(a) * d, z = bed.z + Math.cos(a) * d
-    if (Math.hypot(x, z) < 14.4 || z > 30 || taken(x, z, 0.1) || all.some(w => Math.hypot(w.at[0] - x, w.at[2] - z) < 0.17)) continue
+    if (Math.hypot(x, z) < 14.4 || z > 30 || byBoard(x, z) || taken(x, z, 0.1) || all.some(w => Math.hypot(w.at[0] - x, w.at[2] - z) < 0.17)) continue
     const up = slope(x, z), tones = bedTones(bed.x, bed.z), tone = tones[Math.floor(random() * tones.length)]!, lean: Vec3 = [up[0] * 0.5 + (random() - 0.5) * 0.34, 1, up[2] * 0.5 + (random() - 0.5) * 0.34], long = Math.hypot(...lean)
     all.push({ at: [x, ground(x, z) - 0.02, z], size: 0.24 + 0.3 * random() ** 1.6, yaw: random() * TAU, lean: lean.map(v => v / long) as Vec3, tone, note: Math.floor(random() * 12) })
   }
@@ -44,7 +46,7 @@ export function meadows(many = 800, seed = 733): Garland[] {
   const random = seeded(seed), all: Garland[] = []
   for (let tries = 0; all.length < many && tries < many * 40; tries++) {
     const r = 15.6 + 33 * random() ** 1.25, a = random() * TAU, x = Math.sin(a) * r, z = Math.cos(a) * r, lies = noise(x * 0.13 + 60, z * 0.13 + 8)
-    if (lies < 0.5 + 0.1 * random() || z > 31 || taken(x, z, 0.3) || slope(x, z)[1] < 0.62) continue
+    if (lies < 0.5 + 0.1 * random() || z > 31 || byBoard(x, z) || taken(x, z, 0.3) || slope(x, z)[1] < 0.62) continue
     const tones = bedTones(x, z), k = 0.85 + 0.3 * random()
     all.push({ at: [x, ground(x, z) - 0.03, z], long: 0.35 + 0.65 * random() ** 1.4, tone: tones[0]!.map(v => v * k) as Vec3, note: Math.floor(noise(x * 0.09 + 5, z * 0.09 + 30) * 24) % 12 })
   }
