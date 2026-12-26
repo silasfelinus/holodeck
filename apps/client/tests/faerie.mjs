@@ -49,8 +49,8 @@ export async function walkTheGlen(page, shots) {
   await pressBoard(page, 3); await says(page, 'faerieWonder', '^faerie-gathering$')
   await pressBoard(page, 4); await says(page, 'faerieAnswer', '^oak:')
   if (shots) { await page.waitForTimeout(9000); await page.screenshot({ path: shots + '/holodeck-faerie-gathering.png' }) }
-  // Serendipity comes to the booth, dressed for the wood.
-  await until(page, 'Serendipity at the decks', () => /serendipity:desk/.test(document.querySelector('#world').dataset.djs ?? ''), undefined, 120000)
+  // Serendipity comes to the booth, dressed for the wood. A step of hers is at most a tenth of a second a frame, and here a frame can take over a second: some ten times as long as she needs in truth.
+  await until(page, 'Serendipity at the decks', () => /serendipity:desk/.test(document.querySelector('#world').dataset.djs ?? ''), undefined, 300000)
   assert.match(await world(page, 'djCostumes'), /serendipity:(The bellflower|no model)/, 'and her costume can be drawn')
   await until(page, 'the paint', () => document.querySelector('#world').dataset.faerieBroken !== undefined)
   assert.equal(await world(page, 'faerieBroken'), '')
