@@ -9,7 +9,7 @@ import { chimes } from '../../../packages/abyssal/shapes.ts'
 import { SLUICE } from '../../../packages/superfamous/sluice.ts'
 import { ABYSS_SPACE } from '../src/spaceLayout.ts'
 import { click, stepInto, until } from './city-town.mjs'
-import { pullAt } from './trigger.mjs'
+import { pullAfter, pullAt } from './trigger.mjs'
 import { screenByTablet, screenInXR } from './theatre.mjs'
 
 const world = (page, key) => page.evaluate(key => document.querySelector('#world').dataset[key] ?? '', key)
@@ -138,10 +138,10 @@ async function playInXR(page, move) {
     for (const aside of [-0.45, -0.2, 0, 0.2]) { await page.evaluate(([x, y, z]) => { const { position, controllers: { right } } = window.__holodeckTestDevice; right.position.set(position.x + x, position.y + y, position.z - z + 0.05) }, [ball[0] + aside, ball[1], ball[2]]); await settle(page, 1) }
   }
   assert.ok((await sky(page)).hits > hits, 'a bubble batted by hand')
-  // What else is there to play, by trigger: some of it swims, and a bubble may drift between, so a pull at each until it answers.
+  // What else is there to play, by trigger: some of it swims, and a bubble may drift between, so a hand that goes with each pulls until it answers.
   for (const kind of ['drum', 'pillar', 'seahorse', 'jelly', 'squid', 'manta']) {
     const before = await times(page, kind)
-    for (let i = 0; i < 9 && (await times(page, kind)) === before; i++) { const { toys } = await sky(page), all = toys[kind]; await pullAt(page, all[i % all.length]) }
+    for (let i = 0; i < 9 && (await times(page, kind)) === before; i++) await pullAfter(page, ([kind, i]) => { const all = JSON.parse(document.querySelector('#world').dataset.abyssalSky).toys[kind]; return all[i % all.length] }, [kind, i])
     assert.ok((await times(page, kind)) > before, 'a trigger at the ' + kind)
   }
   // And by hand: a blow on a drum from above, and a stroke for a seahorse.
