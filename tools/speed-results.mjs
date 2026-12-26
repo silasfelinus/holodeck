@@ -7,7 +7,7 @@
 import { readdir, readFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { WORLD_SPEED_FOLDER, parseWorldSpeed, suggestedStart, worldSpeedReport } from '../packages/resonance/worldSpeed.ts'
+import { WORLD_SPEED_FOLDER, bothPlayed, parseWorldSpeed, suggestedStart, worldSpeedReport } from '../packages/resonance/worldSpeed.ts'
 
 /** The folder of the rooms: the one that is named, HOLODECK_ROOT, or the one beside the media that holodeck-up.mjs makes. */
 export function roomsOf(args, env = {}) {
@@ -25,9 +25,9 @@ export async function readResults(rooms) {
   }
   return { results: results.sort((a, b) => a.at < b.at ? 1 : -1), unread }
 }
-/** The row for DEVICE_STARTS: only from a whole test in a headset that says what it is. */
+/** The row for DEVICE_STARTS: only from a whole test, with both sisters, in a headset that says what it is. */
 export function rowOf(result) {
-  const start = result.end === 'finished' && ['quest2', 'quest3'].includes(result.device) ? suggestedStart(result) : null
+  const start = result.end === 'finished' && bothPlayed(result) && ['quest2', 'quest3'].includes(result.device) ? suggestedStart(result) : null
   return start && '  ' + result.device + ': ' + JSON.stringify(start) + ', // ' + result.at.slice(0, 10) + ', build ' + result.build
 }
 export function print({ results, unread }, all = false) {

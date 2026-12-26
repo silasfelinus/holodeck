@@ -7,11 +7,12 @@ Roadmap: "Defaults for Quest 2 come from its numbers, with 72 frames a second as
 
 ## Running it
 
+- Join your private room first: both sisters play only for somebody who is signed in, and the result reaches the account at once.
 - In the headset, on the tablet: Looks > Sky and music > Music effects > Saved, more > **Speed test**.
 - Or open the page with `?speed-test=music` and go into VR. It begins by itself after five seconds.
 - On the page: Settings > Music effects > Speed test.
 
-It takes three to eight minutes. Look ahead at the booth: there is nothing to press. **Stop** on the card ends it. At the end it brings whoever
+It takes three to eight minutes. Look straight ahead: there is nothing to press. **Stop** on the card ends it. At the end it brings whoever
 ran it back to where they stood, with their own settings, and the card says what it found in a line for each world. Their settings
 are never written while it runs, nor what rare events remember.
 

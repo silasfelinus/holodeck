@@ -1757,7 +1757,7 @@ export async function start(onFirstFrame: () => void) {
     },
     inside: id => effects.world.id === id, built: id => speedPlaces[id]!.world.isBuilt,
     sisters: () => {
-      const wanted = djsFor(effects.resolved(), mature()).length, on = Object.values(residents.find(at => at.zone === zone)?.djs.residency.residents ?? {}).filter(r => r.place !== 'away')
+      const booth = residents.find(at => at.zone === zone)?.djs, wanted = booth ? djsFor(effects.resolved(), mature()).length : 0, on = Object.values(booth?.residency.residents ?? {}).filter(r => r.place !== 'away')
       return { wanted, there: wanted ? on.filter(r => r.place === 'floor' ? r.walker.arrived : r.working).length : on.length }
     },
     show: (step, settings, detail) => { effects.trial(step?.world ?? null, settings); for (const { world } of Object.values(speedPlaces)) if ('hold' in world) world.hold = detail; if (!step) rareCalendar.testing = false },

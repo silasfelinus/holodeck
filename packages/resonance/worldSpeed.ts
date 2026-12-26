@@ -167,6 +167,8 @@ export function suggestedStart(result: WorldSpeedResult, worlds: readonly Effect
   if (result.own > FLOOR_RATE && result.target === FLOOR_RATE && !worlds.every(({ id }) => smooth(of(id, 'own')))) start.rate = FLOOR_RATE
   return start
 }
+/** Both sisters were at a booth in some step: without that, what was measured is not the most there is. */
+export const bothPlayed = (result: Pick<WorldSpeedResult, 'steps'>) => result.steps.some(m => m.sisters > 1)
 const list = (words: readonly string[]) => words.length < 2 ? words.join('') : words.slice(0, -1).join(', ') + ' and ' + words.at(-1)
 /** What came of it, in a line for each world. */
 export function worldSpeedLines(result: WorldSpeedResult, worlds: readonly EffectWorld[] = SPEED_WORLDS): string[] {
@@ -184,6 +186,7 @@ export function worldSpeedLines(result: WorldSpeedResult, worlds: readonly Effec
   const own = result.steps.filter(m => stepOf(m.id)?.kind === 'own')
   if (own.length) lines.push(own.every(smooth) ? 'There is room for ' + result.own + ' frames a second' + (own.length < worlds.length ? ' in ' + list(own.map(m => nameOf(stepOf(m.id)!.world))) : '') + '.' : result.own + ' frames a second is too many for ' + list(own.filter(m => !smooth(m)).map(m => nameOf(stepOf(m.id)!.world))) + ': 72 is steadier.')
   if (!result.song) lines.push('Its song could not be heard here, so this was measured in silence.')
+  if (!bothPlayed(result)) lines.push('The sisters were not both at a booth, so it was easier than it gets. Join your room first and both play.')
   if (result.reduced) lines.push('Reduced effects is on here, so less moved than usual.')
   if (result.steps.some(m => m.turned > 40)) lines.push('The booth was out of view for part of it, so some of this may flatter.')
   if (result.end === 'interrupted') lines.push('The page closed before the end.')
