@@ -16,7 +16,7 @@ import type { Rgb } from './toyFx'
 import { out } from './toyStage'
 import type { Grip, Play, Stage } from './toyStage'
 
-const part = new Matrix(), size = Vector3.One(), at3 = Vector3.Zero(), way3 = Vector3.Zero(), over = Vector3.Zero(), turn = Quaternion.Identity()
+const part = new Matrix(), size = Vector3.One(), at3 = Vector3.Zero(), way3 = Vector3.Zero(), AHEAD = Vector3.Forward(), turn = Quaternion.Identity()
 const mix = (a: Rgb, b: Rgb, k: number): Rgb => [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k]
 const GOLD: Rgb = [1, 0.74, 0.30], WHITE: Rgb = [1, 0.96, 0.84]
 /** Any way at all, evenly. */
@@ -82,8 +82,8 @@ export class PartySparkler implements Play {
     for (let i = this.fountains.length - 1; i >= 0; i--) {
       const one = this.fountains[i]!; one.age += seconds
       if (one.age > 10) { this.fountains.splice(i, 1); continue }
-      const full = Math.min(1, one.age * 2) * Math.min(1, (10 - one.age) / 1.5), high = (3.4 + 3.2 * (song.on * song.low) + 0.8 * Math.sin(one.age * 2.2) * (1 - song.on)) * (0.4 + 0.6 * full), tone = mix(toneOf(one.note), toneNow(stage, stage.now), song.on * 0.8)
-      for (let n = some((song.still ? 40 : 170) * full, seconds); n > 0; n--) { const a = Math.random() * 6.2832, r = 0.75 * Math.sqrt(Math.random()), v = high * (0.75 + 0.35 * Math.random()); party.fly('spark', add(one.at, [0, 0.06, 0]), [Math.sin(a) * r, v, Math.cos(a) * r], Math.random() < 0.45 ? GOLD : tone, 0.012, 0.9 + 0.7 * Math.random(), 0.7, 6.2, one.at[1]) }
+      const full = Math.min(1, one.age * 2) * Math.min(1, (10 - one.age) / 1.5), high = (4.8 + 2.8 * (song.on * song.low) + 0.8 * Math.sin(one.age * 2.2) * (1 - song.on)) * (0.4 + 0.6 * full), tone = mix(toneOf(one.note), toneNow(stage, stage.now), song.on * 0.8)
+      for (let n = some((song.still ? 50 : 230) * full, seconds); n > 0; n--) { const a = Math.random() * 6.2832, r = 0.95 * Math.sqrt(Math.random()), v = high * (0.75 + 0.35 * Math.random()); party.fly('spark', add(one.at, [0, 0.06, 0]), [Math.sin(a) * r, v, Math.cos(a) * r], Math.random() < 0.45 ? GOLD : tone, 0.012 + 0.012 * Math.random(), 1.1 + 0.8 * Math.random(), 0.7, 6.2, one.at[1]) }
       if (Math.random() < seconds * 9) stage.sound.crackle(one.at, 0.8)
     }
   }
@@ -94,7 +94,7 @@ export class PartySparkler implements Play {
     stage.party.draw('core', tip, 0.085 + 0.02 * stage.song.high, held.tone, [0, 0, 0], 0.95)
     if (ready) stage.fx.air.draw('star', stage.fx.local(out([0, 0.02, -0.02], frame)), 0.018, [1, 0.75, 0.2], 1, null, false, stage.now * 2)
   }
-  drawAll() { for (const one of this.fountains) this.stage.party.draw('core', add(one.at, [0, 0.07, 0]), 0.22, GOLD, [0, 0, 0], Math.min(1, (10 - one.age) / 1.5)) }
+  drawAll() { for (const one of this.fountains) this.stage.party.draw('core', add(one.at, [0, 0.10, 0]), 0.34, GOLD, [0, 0, 0], Math.min(1, (10 - one.age) / 1.5)) }
   clear() { this.lit.clear(); this.fountains.length = 0 }
 }
 
@@ -214,8 +214,8 @@ export class PartyPoi implements Play {
     const { song } = stage, petals = one.flower > 0 && !song.still ? POI.petals : 1, tone = this.tone(one)
     this.heads(one, petals).forEach((at, i) => {
       const to = sub(at, one.ring), far = long(to) || 0.01
-      way3.copyFromFloats(to[0] / far, to[1] / far, to[2] / far); over.copyFromFloats(0, 1, 0); if (Math.abs(way3.y) > 0.95) over.copyFromFloats(1, 0, 0)
-      Quaternion.FromLookDirectionLHToRef(way3, over, turn)
+      // The cord is made along z: from there to where the ball is.
+      way3.copyFromFloats(to[0] / far, to[1] / far, to[2] / far); Quaternion.FromUnitVectorsToRef(AHEAD, way3, turn)
       if (!i) { size.copyFromFloats(1, 1, far); at3.copyFromFloats(...one.ring); Matrix.ComposeToRef(size, turn, at3, part); stage.crowd('poi-cord').add(part, 1, 1, 1, flash); size.setAll(POI.head); at3.copyFromFloats(...at); Matrix.ComposeToRef(size, turn, at3, part); stage.crowd('poi-head').add(part, 1, 1, 1, 0.25) }
       const own = petals > 1 ? toneOf(i * 12 / petals + Math.floor(stage.now)) : tone, big = 0.075 + 0.03 * one.flare + 0.035 * song.low * song.on
       stage.party.draw('fire', at, big, own, [one.poi.v[0], one.poi.v[1], one.poi.v[2]], i * 0.37 + 0.1); stage.party.draw('core', at, big * 2.2, own, [0, 0, 0], 0.4)
