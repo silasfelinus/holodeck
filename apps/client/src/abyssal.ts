@@ -4,7 +4,7 @@
 // everything that lives there is at any second are packages/abyssal's; this draws it, eases
 // it to what a headset can carry, and gives it to the hands, the mouse and the music.
 // Local only: nothing here is sent to a room.
-import { Matrix, Mesh, MeshBuilder, Quaternion, Ray, TransformNode, Vector3, VertexData } from '@babylonjs/core'
+import { Matrix, Mesh, MeshBuilder, Quaternion, Ray, TransformNode, Vector3, Vector4, VertexData } from '@babylonjs/core'
 import type { Scene, ShaderMaterial } from '@babylonjs/core'
 import { boothControls, boothStill } from '../../../packages/abyssal/booth.ts'
 import { BOOTH } from '../../../packages/abyssal/plan.ts'
@@ -37,6 +37,7 @@ import { RECIPES, fetchPieces } from './abyssModels'
 import type { Standing } from './abyssModels'
 import type { ShowLight } from './theatreLight'
 import { AbyssPaint } from './abyssShaders'
+import { AbyssPlay } from './abyssPlay'
 import { AbyssSound } from './abyssSound'
 import { AbyssWonders } from './abyssWonders'
 import type { BoothDesk } from './residentDjs'
@@ -127,6 +128,8 @@ export class AbyssalSymphony {
   sky: SkyShowMesh | null = null
   /** Bubbles that a hand can bat about, up into the light if it likes. */
   bubbles: FloaterMesh | null = null
+  /** Everything else that answers: drums, pillars, pipes, whatever swims, and the beds that close. */
+  toys: AbyssPlay | null = null
   /** Where in its stroke each manta is. */
   private readonly strokes = MANTAS.map(m => m.phase)
   /** Somebody's own settings for this world, as far as they do anything here: shares of what it can draw, its pace, and whose colours. */
@@ -204,7 +207,7 @@ export class AbyssalSymphony {
     this.motes(all.filter(g => g.kind === 'lamps' || g.kind === 'table' || g.kind === 'anemone').slice(0, 90).map(g => ({ at: [g.at[0], g.at[1] + g.size * 0.8, g.at[2]] as Vec3, size: 0.5 + g.size * 0.5, tone: g.tone })), all.filter(g => ['branch', 'brain', 'table', 'tubes', 'fan'].includes(g.kind))); yield
     this.shafts(); yield
     this.wonders = new AbyssWonders(scene, this.root, this.home, paint, this.canvas); this.wonders.tones(tones); this.wonders.sea.onVoice = (at, going, note) => this.sound.leviathan(at, going, note); yield
-    this.sky = new SkyShowMesh(scene, this.root, this.home, SKY_STYLES.abyssal, this.sea.color, 24); this.bubbles = new FloaterMesh(scene, this.root, this.home, 'abyssal', BUBBLES, this.sea.color, 31); this.joinUp(); yield
+    this.sky = new SkyShowMesh(scene, this.root, this.home, SKY_STYLES.abyssal, this.sea.color, 24); this.bubbles = new FloaterMesh(scene, this.root, this.home, 'abyssal', BUBBLES, this.sea.color, 31); this.toys = new AbyssPlay(scene, this.root, this.home, paint); this.toys.tones12(tones); this.joinUp(); yield
     for (const { id, at: spot, yaw } of PIECES) this.stand(id, spot, yaw)
     for (const seat of SEATS) { const paint_ = paint.another('seat-' + seat.id), mesh = this.mesh('seat-' + seat.id, part('seat'), paint_, false); mesh.position.set(...seat.at); mesh.rotation.y = Math.atan2(seat.look[0] - seat.at[0], seat.look[2] - seat.at[2]); this.seats.set(seat.id, { mesh, paint: paint_, glow: 0 }) }
     for (const { paint: p } of [...this.pieces.values(), ...this.seats.values()]) { p.setVector3('home', this.home); p.setArray3('noteTones', tones); p.setFloats('notes', new Array(12).fill(0)); p.setVector4('lamp', { x: 0, y: -99, z: 0, w: 0 } as never) }
@@ -225,6 +228,7 @@ export class AbyssalSymphony {
     show.onSend = at => this.sound.whoosh(at); show.onOpen = (at, note) => this.sound.pearls(note, at)
     floaters.onHit = (at, note, hard, side) => { this.struck[note] = Math.max(this.struck[note]!, 0.5 + 0.5 * hard); this.sound.drop(note, at, hard); if (side) this.host.haptic(side as Side, 0.2 + 0.5 * hard) }
     floaters.onOpen = (at, note) => show.hang(at, note)
+    this.toys!.join(this.sound, this.sea, (note, how) => { this.struck[note] = Math.max(this.struck[note]!, how) }, (from, note) => show.flare(from, note))
   }
   /** A press at nothing else, up into the open water: a light of their own goes there. */
   send(ray: Ray, side: Side | null = null): boolean {
@@ -248,7 +252,9 @@ export class AbyssalSymphony {
   private motes(lamps: readonly { at: Vec3; size: number; tone: Vec3 }[], corals: readonly { at: Vec3; size: number }[]) {
     const positions: number[] = [], colors: number[] = [], own: number[] = [], kinds: number[] = [], beds: number[] = [], indices: number[] = [], lose = (i: number) => { const s = Math.sin(i * 12.9898 + 4.1) * 43758.5453; return s - Math.floor(s) }
     const put = (at: Vec3, color: readonly number[], kind: readonly number[]) => { const first = positions.length / 3; for (const [x, y] of [[-1, -1], [1, -1], [1, 1], [-1, 1]] as const) { positions.push(...at); colors.push(...color); own.push(x, y); kinds.push(...kind) } indices.push(first, first + 1, first + 2, first, first + 2, first + 3) }
-    for (const { note, at, tall } of PILLARS) put([at[0], Math.min(tall * 0.6, 3.6), at[2]], [1, 1, 1, 0.2], [1, 2.6, note, 0])
+    for (const { note, at, tall } of PILLARS) put([at[0], Math.min(tall * 0.6, 3.6), at[2]], [1, 1, 1, 0.34], [1, 3.4, note, 0])
+    // The note stands round the foot of its pillar as well, like light on mist.
+    for (const { note, at } of PILLARS) put([at[0] * 0.94, 0.5, at[2] * 0.94], [1, 1, 1, 0.3], [1, 2.4, note, 0])
     for (const { at, tall, note } of organPipes()) { put([at[0], at[1] + tall, at[2]], [1, 1, 1, 0.34], [1, 1.5, note, 0]); for (let i = 0; i < 6; i++) put([at[0], at[1] + tall, at[2]], [0.62, 0.9, 1, 0.5], [2, 0.05 + 0.07 * lose(note * 9 + i), 15, lose(note * 13 + i * 3)]) }
     lamps.forEach(({ at, size, tone }, i) => put(at, [...tone, 0.24], [1, size * 1.3, -1, lose(i)]))
     // Somebody has the lights on, far out and far down.
@@ -302,7 +308,7 @@ export class AbyssalSymphony {
     if (!this.built) return
     const tones = PILLARS.flatMap(({ note }) => noteColor(note, palette, 0.55))
     for (const m of [this.paint.stone, this.paint.living, this.paint.mote, ...[...this.pieces.values(), ...this.seats.values()].map(p => p.paint)]) m.setArray3('noteTones', tones)
-    this.wonders?.tones(tones)
+    this.wonders?.tones(tones); this.toys?.tones12(tones)
   }
   private detail(level: number, again = false) {
     if ((level === this.level && !again) || !this.built || level < 0) return
@@ -314,6 +320,7 @@ export class AbyssalSymphony {
     many(this.school!, Math.round(d.fish * wish.creatures)); many(this.jellies[1]!.mesh, Math.round(d.small * wish.creatures)); many(this.jellies[0]!.mesh, Math.ceil(GIANTS.length * wish.creatures))
     for (const b of this.big) many(b.mesh, Math.round(b.rounds.length * wish.creatures))
     this.sky?.detail(level); if (this.bubbles) this.bubbles.floaters.many = [16, 14, 10, 7][level]!
+    this.toys?.detail(level, Math.round(d.small * wish.creatures), wish.creatures)
     for (const { mesh, many } of this.rows) mesh.thinInstanceCount = Math.max(1, Math.ceil(many * d.growth))
     this.canvas.dataset.abyssalDetail = String(level)
   }
@@ -369,13 +376,24 @@ export class AbyssalSymphony {
   /** Each tube of the singing coral: its foot, and how tall it is. */
   private tubes(): [number, number, number, number, number][] { const { at, yaw } = PIECES.find(p => p.id === 'chimes')!, s = Math.sin(yaw), c = Math.cos(yaw); return chimes().map(t => [at[0] + t.at[0] * c + t.at[2] * s, at[1] + t.at[1], at[2] - t.at[0] * s + t.at[2] * c, t.tall, t.note]) }
   /** Lights up what is pointed at; null when nothing points. */
-  aim(ray: Ray | null) { const atPlayer = this.player.aim(ray); this.aimed = ray && !atPlayer ? this.find(ray) : null; this.ball = ray && !atPlayer && !this.aimed && this.inside ? this.bubbles?.floaters.find(this.local(ray.origin), [ray.direction.x, ray.direction.y, ray.direction.z])?.floater ?? null : null; return atPlayer || !!this.aimed || !!this.ball }
+  aim(ray: Ray | null) { const atPlayer = this.player.aim(ray); this.aimed = ray && !atPlayer ? this.find(ray) : null; const free = ray && !atPlayer && !this.aimed && this.inside && this.built ? this.meets(ray) : null; this.ball = free?.ball ?? null; if (this.toys) this.toys.aimed = free?.toy ?? null; return atPlayer || !!this.aimed || !!free }
   private ball: unknown = null
+  /** What else a ray comes to first: a bubble, or something to play. */
+  private meets(ray: Ray) {
+    const from = this.local(ray.origin), ball = this.bubbles!.floaters.find(from, [ray.direction.x, ray.direction.y, ray.direction.z]), toy = this.toys!.aim(ray, from)
+    return ball && !(toy && toy.far < ball.far) ? { ball: ball.floater, toy: null } : toy ? { ball: null, toy } : null
+  }
   /** A click, or a trigger. True when something answered. */
   press(ray: Ray, side: Side | null = null): boolean {
     if (this.player.press(ray)) { if (side) this.host.haptic(side, 0.35); return true }
     const target = this.find(ray)
-    if (!target) return !!this.bubbles?.floaters.poke(this.local(ray.origin), [ray.direction.x, ray.direction.y, ray.direction.z], side)
+    if (!target) {
+      if (!this.built || !this.inside) return false
+      const first = this.meets(ray); if (!first) return false
+      if (first.ball) return this.bubbles!.floaters.poke(this.local(ray.origin), [ray.direction.x, ray.direction.y, ray.direction.z], side)
+      this.toys!.press(first.toy!); if (side) this.host.haptic(side, 0.35)
+      return true
+    }
     if (target.what === 'seat') this.settle(target.id); else this.answer(target.id, target.tube)
     if (side) this.host.haptic(side, 0.35)
     return true
@@ -406,19 +424,21 @@ export class AbyssalSymphony {
     const used = this.player.touch(tips)
     for (const side of used) this.host.haptic(side, 0.35)
     const free: { side: Side; at: Vec3 }[] = [], batted = this.bubbles!.floaters.touch(tips.filter(t => !used.includes(t.side)).map(t => ({ side: t.side, at: this.local(t.at) })), Math.min(0.1, (performance.now() - this.touched) / 1000)); this.touched = performance.now()
+    const played = this.toys!.touch(tips.filter(t => !used.includes(t.side) && !batted.includes(t.side)).map(t => ({ side: t.side, at: this.local(t.at) }))); for (const side of played) this.host.haptic(side as Side, 0.6)
     for (const { side, at } of tips) {
       const [x, y, z] = this.local(at); let on = '', tube = 0
       this.tubes().forEach(([a, b, c, tall], i) => { if (Math.hypot(x - a, z - c) < 0.15 && y > b && y < b + tall + 0.08) { on = 'chimes' + i; tube = i } })
       if (!on) for (const p of PIECES) { if (p.id === 'chimes' || p.id === 'console') continue; const l = this.lantern!.at, near = p.id === 'lantern' ? Math.hypot(x - l.x, y - l.y, z - l.z) < 0.2 : p.id === 'bell' ? Math.hypot(x - p.at[0], z - p.at[2]) < 0.52 && y > p.at[1] + 1.1 && y < p.at[1] + BELL.hangs : p.id === 'conch' ? Math.hypot(x - p.at[0], y - p.at[1] - 1.18, z - p.at[2]) < 0.24 : Math.hypot(x - p.at[0], z - p.at[2]) < 1 && y < p.at[1] + 1.1; if (near) on = p.id }
       if (on && on !== this.inHand[side]) { this.answer(on.startsWith('chimes') ? 'chimes' : on as PieceId, tube); this.host.haptic(side, 0.5) }
       this.inHand[side] = on
-      if (!on && !used.includes(side) && !batted.includes(side)) free.push({ side, at: [x, y, z] })
+      if (!on && !used.includes(side) && !batted.includes(side) && !played.includes(side)) free.push({ side, at: [x, y, z] })
     }
     for (const side of ['left', 'right'] as const) if (!tips.some(tip => tip.side === side)) this.inHand[side] = ''
     this.makeMagic(this.magic.hands(free, this.local(eyes), this.magicTime()))
   }
 
   private touched = 0
+  private lamp = new Vector4(0, -99, 0, 0)
   /** The height of the hall's floor for somebody who walks on it, where it is flat enough for light underfoot; null while they swim. */
   flatFloor(eyes: Vector3): number | null {
     const [x, , z] = this.local(eyes)
@@ -508,7 +528,7 @@ export class AbyssalSymphony {
   show(light: ShowLight) { if (this.built) { this.paint.show(light); this.sky?.light(light); this.bubbles?.light(light) } }
 
   /** What the engine hears now, for what floats about. */
-  private heard: Pick<Resonance, 'harmony' | 'active' | 'hitLow'> = SILENCE
+  private heard: Resonance = SILENCE
   /** Puts this world's effects on the rack, or takes them off again. */
   listen(rack: EffectRack, on: boolean) {
     if (on) this.sea.mount(rack, settings => this.follow(settings), sound => { this.heard = sound }); else this.sea.leave()
@@ -542,11 +562,14 @@ export class AbyssalSymphony {
     sea.now.startle = Math.max(sea.now.startle, this.wonders!.sea.now.flee)
     paint.hear(sea)
     const pillars: number[] = [], corals: number[] = []
+    const pointed = this.toys!.aimed
+    if (pointed?.kind === 'pillar' || pointed?.kind === 'pipe') this.struck[PILLARS[pointed.id]!.note] = Math.max(this.struck[PILLARS[pointed.id]!.note]!, 0.3)
     for (let n = 0; n < 12; n++) { this.struck[n]! *= Math.exp(-dt / 1.1); pillars.push(Math.min(1.4, sea.notes[n]! + this.struck[n]!)); corals.push(Math.min(1.2, sea.chord[n]! + this.struck[n]! * 0.5)) }
     this.wonders!.update(here, now, dt, pillars, immersive ? strength => { for (const side of ['left', 'right'] as const) this.host.haptic(side, strength) } : null)
     paint.stone.setFloats('notes', pillars); paint.mote.setFloats('notes', pillars); paint.living.setFloats('notes', corals)
     this.sky!.update(deltaMs, here, look ? [look.x, look.y, look.z] : [0, 0, 1], this.wish.pace * (this.calm ? 0.3 : 1))
     this.bubbles!.floaters.step(deltaMs, here, this.heard, this.wish.pace * (this.calm ? 0.3 : 1)); this.bubbles!.draw(deltaMs, here, sea.now.pillars, this.ball)
+    for (const side of this.toys!.update(deltaMs, now, here, sea, this.heard, corals, this.lamp)) this.host.haptic(side as Side, 0.12)
     this.player.update(eyes, performance.now()); this.saying(performance.now(), immersive)
     this.waterMoves(here, look, dt, covered)
     this.swim(now, dt); this.work_(here, look, dt, pillars)
@@ -561,7 +584,7 @@ export class AbyssalSymphony {
     this.said = now
     const keys = immersive ? {} : this.player.points(this.canvas), { available, running } = this.host.music.desk.now()
     const { went, blooms } = this.sky!.show, eyes = this.sky!.eyes
-    this.canvas.dataset.abyssalSky = JSON.stringify({ sent: went.sent ?? 0, hung: blooms.filter(b => b.kept && b.age < b.life).length, hits: this.bubbles!.floaters.hits, ball: this.bubbles!.floaters.shown.filter(f => f.there > 0.9 && !f.flies).map(f => f.at.map((v, i) => Math.round((v - eyes[i]!) * 100) / 100)).sort((a, b) => Math.hypot(...a) - Math.hypot(...b))[0] ?? null })
+    this.canvas.dataset.abyssalSky = JSON.stringify({ sent: went.sent ?? 0, hung: blooms.filter(b => b.kept && b.age < b.life).length, hits: this.bubbles!.floaters.hits, played: this.toys!.play.went, toys: this.toys!.places(eyes), ball: this.bubbles!.floaters.shown.filter(f => f.there > 0.9 && !f.flies).map(f => f.at.map((v, i) => Math.round((v - eyes[i]!) * 100) / 100)).sort((a, b) => Math.hypot(...a) - Math.hypot(...b))[0] ?? null })
     this.canvas.dataset.abyssalPlayer = JSON.stringify({ open: Object.keys(immersive ? this.player.places() : keys).length > 0, available, running, view: this.host.music.desk.view?.shelf ?? null, keys })
   }
   /** Everybody gives way to the Leviathan. */
@@ -580,7 +603,7 @@ export class AbyssalSymphony {
           Vector3.LerpToRef(at, to, this.welcome * (1 - Math.min(1, heard.startle)), at)
         }
         Quaternion.RotationYawPitchRollToRef(d.phase * 6 + now * 0.03, 0.14 * Math.sin(now * 0.13 + i), 0.14 * Math.cos(now * 0.11 + i * 2), q); Matrix.ComposeToRef(size.setAll(d.size), q, at, m); m.copyToArray(j.matrices, i * 16)
-        j.tint[i * 4 + 3] = s; j.lit[i] = 0.72 - 0.2 * heard.awake + 0.12 * Math.sin(now * 0.4 + i) + heard.beat * 1.05 + this.struck[d.note]! * 0.7
+        j.tint[i * 4 + 3] = s; j.lit[i] = 0.72 - 0.2 * heard.awake + 0.12 * Math.sin(now * 0.4 + i) + heard.beat * 1.35 + this.struck[d.note]! * 0.45 + this.toys!.play.jellies[(j.every === 1 ? GIANTS.length : 0) + i]! * 1.3
       })
       for (const name of ['matrix', 'tint', 'lit']) j.mesh.thinInstanceBufferUpdated(name)
     }
@@ -594,7 +617,7 @@ export class AbyssalSymphony {
         })
         b.mesh.thinInstanceBufferUpdated('tint')
       }
-      b.rounds.forEach((r, i) => { const { at: p, yaw, pitch, roll } = b.mantas ? loopAt(poseAt(r, now), this.sea.looping(i), r.size) : poseAt(r, now); Quaternion.RotationYawPitchRollToRef(yaw, pitch, roll, q); Matrix.ComposeToRef(size.setAll(r.size), q, at.set(...this.past(p)), m); m.copyToArray(b.matrices, i * 16) })
+      b.rounds.forEach((r, i) => { const { at: p, yaw, pitch, roll } = b.mantas ? loopAt(poseAt(r, now), Math.max(this.sea.looping(i), this.toys!.play.looping(i)), r.size) : poseAt(r, now); Quaternion.RotationYawPitchRollToRef(yaw, pitch, roll, q); Matrix.ComposeToRef(size.setAll(r.size), q, at.set(...this.past(p)), m); m.copyToArray(b.matrices, i * 16) })
       b.mesh.thinInstanceBufferUpdated('matrix')
     }
   }
@@ -615,7 +638,7 @@ export class AbyssalSymphony {
     const l = this.lantern!, node = this.pieces.get('lantern')!.root, now = this.seconds
     if (l.taken && look) { const flat = Math.hypot(look.x, look.z) || 1, x = look.x / flat, z = look.z / flat; l.at.addInPlace(new Vector3(here[0] + x * 1.05 + z * 0.62, here[1] - 0.34, here[2] + z * 1.05 - x * 0.62).subtractInPlace(l.at).scaleInPlace(ease(dt, 0.45))) }
     node.position.set(l.at.x, l.at.y + Math.sin(now * 0.9) * 0.05, l.at.z); node.rotation.z = Math.sin(now * 0.7) * 0.08
-    const lamp = { x: node.position.x, y: node.position.y, z: node.position.z, w: 0.95 + 0.08 * Math.sin(now * 2.3) + this.pieces.get('lantern')!.lit * 0.6 } as never
+    const lamp = this.lamp.set(node.position.x, node.position.y, node.position.z, 0.95 + 0.08 * Math.sin(now * 2.3) + this.pieces.get('lantern')!.lit * 0.6)
     for (const m of [paint.stone, paint.living, ...this.lone()]) m.setVector4('lamp', lamp)
   }
   /** The console's crystals: brighter while one is pressed, the middle one while music runs, and the ring round the cover with the beat. */

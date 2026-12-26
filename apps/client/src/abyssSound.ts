@@ -74,6 +74,22 @@ export class AbyssSound {
   whoosh(at: Vec3) { const on = this.ready; if (!on) return; const out = this.from(on, at); this.tone(out, 180, 720, 0, 0.8, 0.06, 0.12, 'triangle'); this.bubbles(on.master, at, 6) }
   /** And opens there: a handful of pearls, in the key of the song. */
   pearls(note: number, at: Vec3) { const on = this.ready; if (!on) return; const out = this.from(on, at); [0, 7, 12, 16, 19].forEach((step, i) => { const p = NOTE(note, 5) * 2 ** (step / 12); this.tone(out, p, p, i * 0.07, 2.2 - i * 0.25, 0.11 - i * 0.014, 0.006) }) }
+  /** A coral drum: a skin over water, `low` 0 to 1 for the smallest to the largest. */
+  drum(note: number, at: Vec3, hard: number, low: number) { const on = this.ready; if (!on) return; const out = this.from(on, at), p = NOTE(note, low > 0.5 ? 2 : 3); this.tone(out, p * 2.4, p, 0, 0.5 + 0.7 * low, 0.24 + 0.2 * hard, 0.003); this.tone(out, p * 3.1, p * 1.5, 0, 0.22, 0.12 * hard, 0.002, 'triangle'); this.tone(out, 900, 240, 0, 0.05, 0.08 * hard, 0.001, 'triangle') }
+  /** One of the twelve pillars: the stone itself, hummed. */
+  pillar(note: number, at: Vec3) { const on = this.ready; if (!on) return; const out = this.from(on, at), p = NOTE(note, 3); for (const [k, loud, long] of [[1, 0.2, 3.6], [2, 0.1, 2.8], [3, 0.05, 2], [4, 0.03, 1.4]] as const) this.tone(out, p * k, p * k, 0, long, loud, 0.05) }
+  /** A pipe of the organ: a breath, and then the note. */
+  pipe(note: number, at: Vec3) { const on = this.ready; if (!on) return; const out = this.from(on, at), p = NOTE(note, 2); for (const [k, loud] of [[1, 0.24], [2, 0.14], [3, 0.09], [5, 0.03]] as const) this.tone(out, p * k * 0.99, p * k, 0, 3.4, loud, 0.16, k > 1 ? 'sine' : 'triangle'); this.bubbles(on.master, at, 8) }
+  /** A jellyfish that was touched: the large ones hum and the small ones ring like glasses. */
+  jelly(note: number, at: Vec3, large: boolean) { const on = this.ready; if (!on) return; const out = this.from(on, at), p = NOTE(note, large ? 3 : 6); if (large) for (const off of [0.994, 1, 1.007]) this.tone(out, p * off * 0.97, p * off, 0, 4.2, 0.12, 0.35); else { this.tone(out, p, p, 0, 1.6, 0.09, 0.01); this.tone(out, p * 1.5, p * 1.5, 0.05, 1.1, 0.04, 0.01) } }
+  /** A manta or a turtle, answering. */
+  call(note: number, at: Vec3) { const on = this.ready; if (!on) return; const out = this.from(on, at), p = NOTE(note, 3); this.tone(out, p, p * 1.5, 0, 0.9, 0.16, 0.12); this.tone(out, p * 1.5, p * 2, 0.55, 1.3, 0.12, 0.15) }
+  /** Squid, off in all directions. */
+  squirt(note: number, at: Vec3) { const on = this.ready; if (!on) return; const out = this.from(on, at); [0, 7, 12, 19].forEach((step, i) => { const p = NOTE(note, 4) * 2 ** (step / 12); this.tone(out, p * 1.8, p * 0.9, i * 0.06, 0.32, 0.1, 0.006, 'triangle') }); this.bubbles(on.master, at, 12) }
+  /** A seahorse that likes it. */
+  purr(note: number, at: Vec3) { const on = this.ready; if (!on) return; const out = this.from(on, at); for (let i = 0; i < 5; i++) { const p = NOTE(note, 5) * [1, 1.25, 1.5, 2, 2.5][i]!; this.tone(out, p, p * 1.02, i * 0.075, 0.4, 0.075, 0.008) } }
+  /** A fan worm that closes: hardly more than a drop. */
+  pluck(note: number, high: number, at: Vec3) { const on = this.ready; if (!on) return; const out = this.from(on, at), p = NOTE(note, 5 + high); this.tone(out, p, p, 0, 0.5, 0.075, 0.003); this.tone(out, p * 3, p * 3, 0, 0.12, 0.02, 0.002) }
   /** Through the skin of water. */
   through() { const on = this.ready; if (on) this.bubbles(on.master, null, 22) }
   private bubbles(into: AudioNode, at: Vec3 | null, many = 9) { const on = this.ready; if (!on) return; const out = at ? this.from(on, at, into) : into; for (let i = 0; i < many; i++) { const p = 260 + Math.random() * 620; this.tone(out, p, p * 1.9, Math.random() * many * 0.06, 0.05 + Math.random() * 0.08, 0.05 + Math.random() * 0.05) } }
