@@ -39,6 +39,7 @@ import { GalleryConfigStore, GalleryConflict, parseGalleryUpdate } from '../../p
 import type { GalleryItemRef } from '../../packages/gallery-core/screens.ts'
 import { SpeedResultStore } from '../../packages/gallery-core/speedStore.ts'
 import { parseSpeedResult } from '../../packages/gallery-core/speedTest.ts'
+import { WORLD_SPEED_FOLDER, parseWorldSpeed } from '../../packages/resonance/worldSpeed.ts'
 import { PlaylistStore, PlaylistConflict, parsePlaylistUpdate } from '../../packages/media-catalog/playlists.ts'
 import { MediaFavoriteStore, FavoritesFull, parseFavoriteChange } from '../../packages/media-catalog/media-favorites.ts'
 import { BookPlaces } from '../../packages/media-catalog/book-places.ts'
@@ -251,6 +252,7 @@ export function createRoomService(options: Options) {
   const bandSongs = new BandSongStore(options.root)
   const bandRigs = new BandRigStore(options.root)
   const effectProfiles = new EffectProfileStore(options.root)
+  const worldSpeedTests = new SpeedResultStore(options.root, WORLD_SPEED_FOLDER, parseWorldSpeed)
   // Real drums and keys playing the Band Stage: notes pass between one account's own pages and are not kept.
   const gearRelay = new GearRelay()
   const gearSockets = new Map<WebSocket, { bearer: string; actorId: number; alive: boolean }>()
@@ -1184,6 +1186,31 @@ export function createRoomService(options: Options) {
           else if (error instanceof MediaAccessError) respond(res, 403, { error: 'forbidden' })
           else respond(res, httpStatus(error), { error: publicCode(error) })
         } else if (!res.destroyed) res.destroy()
+      } finally { playbackControls-- }
+      return
+    }
+    if (url === '/account/world-speed-tests' && !closing) {
+      // The music worlds' speed tests (resonance-worlds t-025), made in the headset and read at the desk: { action: 'load' } or { action: 'save', result }.
+      if (req.method !== 'POST') { respond(res, 405, { error: 'invalid' }); return }
+      if (playbackControls >= 4) { respond(res, 503, { error: 'busy' }); return }
+      playbackControls++
+      try {
+        const actor = await authenticate(bearerOf(req))
+        if (req.headers['content-type']?.split(';')[0]?.trim().toLowerCase() !== 'application/json') fail('invalid', 'Expected JSON')
+        const body = await readBody(req)
+        if (body?.action === 'load') {
+          exact(body, ['action'])
+          respond(res, 200, { results: await worldSpeedTests.load(actor.id) })
+        } else {
+          exact(body, ['action', 'result'])
+          if (body.action !== 'save') fail('invalid', 'Invalid action')
+          let result: ReturnType<typeof parseWorldSpeed>
+          try { result = parseWorldSpeed(body.result) } catch { fail('invalid', 'Invalid speed test') }
+          respond(res, 200, { results: await worldSpeedTests.save(actor.id, result!) })
+        }
+      } catch (error) {
+        if (!res.destroyed && !res.headersSent) respond(res, httpStatus(error), { error: publicCode(error) })
+        else if (!res.destroyed) res.destroy()
       } finally { playbackControls-- }
       return
     }

@@ -91,6 +91,10 @@ export class FaerieGlen {
   private seconds = 0
   private level = -1
   private keeper = new DetailKeeper()
+  /** The speed test holds the detail here, 0 to 3; null leaves it to the frames. */
+  hold: number | null = null
+  /** What this device was tested to begin with (worldStart.ts). */
+  begins: () => number | undefined = () => undefined
   private readonly calm = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false
   private wish = { motes: 1, creatures: 1, pace: 1, palette: '' }
   private palette: Palette = GLEN_PALETTE
@@ -348,9 +352,9 @@ export class FaerieGlen {
     if (!inside || !eyes) return
     if (!this.built) { const until = performance.now() + (covered ? 250 : 12); do this.prepare(); while (!this.built && performance.now() < until); if (!this.built) return }
     const dt = Math.min(0.1, deltaMs / 1000), { paint, scene, heard, wonders, hands, wish } = this
-    if (immersive !== this.worn) { this.worn = immersive; this.seated = null; this.keeper = new DetailKeeper(abyssalStartingDetail(immersive, modernQuest, matchMedia('(pointer: coarse)').matches)) }
-    if (!document.hidden) this.keeper.frame(deltaMs, 1000 / (immersive && Number.isFinite(hz) && hz > 0 ? hz : immersive ? 72 : 60))
-    this.detail(this.keeper.level)
+    if (immersive !== this.worn) { this.worn = immersive; this.seated = null; this.keeper = new DetailKeeper(this.begins() ?? abyssalStartingDetail(immersive, modernQuest, matchMedia('(pointer: coarse)').matches)) }
+    if (!document.hidden && this.hold === null) this.keeper.frame(deltaMs, 1000 / (immersive && Number.isFinite(hz) && hz > 0 ? hz : immersive ? 72 : 60))
+    this.detail(this.hold ?? this.keeper.level)
     if (this.seated && Math.hypot(here[0] - this.seated[0], here[2] - this.seated[2]) > 0.06) { this.seated = null; this.host.rise(this.home.y + STANDS) }
     this.seconds += dt * wish.pace * (this.calm ? 0.3 : 1)
     const now = this.seconds, wide = scene.activeCamera?.getWorldMatrix()

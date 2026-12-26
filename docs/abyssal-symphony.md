@@ -90,7 +90,7 @@ drifting specks. No live lights, shadows, reflections or screen passes; one smal
 1,024 px picture for each piece. `DetailKeeper` takes specks, shafts, fish and outer growth away in four steps when
 frames come late and gives them back once there has been room for a while. The fixed foveation that WizBattle uses is on here too.
 
-Widest view measured in a software renderer: 66 draws, 284,000 triangles, and 2,520 more since the plankton grew thicker. **Not measured on a physical headset.**
+Widest view measured in a software renderer: 66 draws, 284,000 triangles, and 2,520 more since the plankton grew thicker. **Not measured on a physical headset** ([the test for it](music-speed-test.md)).
 
 ## Evidence
 

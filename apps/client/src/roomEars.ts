@@ -92,6 +92,8 @@ export function createRoomEars(options: {
   band?: () => { node: AnalyserNode; position: number } | null
   /** A film plays on a world's own theatre screen (theatre.ts): there it is what one listens to, so it counts as the music. */
   onStage?: () => boolean
+  /** The speed test's own song (worldSpeedTest.ts): while it runs, nothing else is listened to. */
+  test?: () => { node: AnalyserNode; position: number; piece: string } | null
 }) {
   const { music, video, roomAnalyser, band, onStage } = options
   // Only until the player has an analyser of its own.
@@ -127,6 +129,8 @@ export function createRoomEars(options: {
     return ear
   }
   function pick(follow: SkyFollow): { kind: Source; position: number; shared: boolean; piece: string; node: AnalyserNode | undefined } | null {
+    const tested = options.test?.()
+    if (tested) return { kind: 'music', shared: false, ...tested }
     if (audible(video)) {
       const kind = video.videoWidth > 0 ? 'video' : 'music'
       if (follow[kind] || (follow.music && onStage?.())) return { kind, position: video.currentTime, shared: options.videoShared?.() ?? true, piece: options.videoPiece?.() ?? video.currentSrc, node: roomAnalyser() ?? videoTap?.analyser() }

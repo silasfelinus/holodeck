@@ -477,6 +477,7 @@ export class GalleryRoom {
   rendered(started: number, stamp?: number) {
     const interval = this.meter.end(started, stamp)
     if (this.#inside) this.speed.frame(interval)
+    return interval
   }
   /** Every second: ease off while the frame rate is behind, and come back. */
   #keepSmooth(t: number) {
