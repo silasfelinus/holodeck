@@ -1106,8 +1106,8 @@ export async function start(onFirstFrame: () => void) {
     standAt([x + CLUB.origin[0], y, z + CLUB.origin[2]], [CLUB.origin[0], 1.65, CLUB.origin[2] + 8], 0)
     if (immersive) faceTo(0)
   }
-  /** The decks when a ray is on them, then a sister, then what the club has of its own, then a screen. */
-  const pressClub = (ray: Ray) => (!neon.player.aim(ray) && pressDjs(ray)) || neon.press(ray) || theatre.press(ray)
+  /** The decks when a ray is on them, then a sister, then what the club has of its own, then a screen; and at nothing else the sky or the glass floor. */
+  const pressClub = (ray: Ray, side: 'left' | 'right' | null = null) => (!neon.player.aim(ray) && pressDjs(ray)) || neon.press(ray, side) || theatre.press(ray) || neon.send(ray, side)
   function crossNeon(here: Vector3) {
     const local = zone === 'superfamous' && !ladder.riding ? city.within(here) : null
     if (crossesClubDoor(clubWas, local)) { clubWas = null; stopRiding(); goNeon(); return }
@@ -2600,7 +2600,8 @@ export async function start(onFirstFrame: () => void) {
     if (abyss.wonders) together.shares('abyssal', abyss.wonders.sea.director)
     together.shares('faerie', faerie.wonders.director); together.shares('neon', neon.wonders.director)
     together.update(zone === 'abyssal' || zone === 'faerie' || zone === 'neon' || zone === 'dream-theatre' ? zone : null)
-    neon.update(zone === 'neon', resonance.rack, here, engine.getDeltaTime(), scene.activeCamera?.getForwardRay(1).direction)
+    if (!immersive && zone === 'neon') neon.aim(fingers.matches ? null : scene.createPickingRay(scene.pointerX, scene.pointerY, null, scene.activeCamera))
+    neon.update(zone === 'neon', resonance.rack, here, engine.getDeltaTime(), scene.activeCamera?.getForwardRay(1).direction, { worn: immersive, modern: modernQuest, hz: immersive ? headset?.currentFrameRate ?? 72 : 60 })
     // The theatre is made while somebody walks up to its front.
     if (lab && Math.hypot(lab[0] - DREAM_FRONT.at[0], lab[2] - DREAM_FRONT.at[1]) < 34) dream.prepare()
     if (zone === 'dream-theatre' && here) {
@@ -3035,6 +3036,7 @@ export async function start(onFirstFrame: () => void) {
         if (!immersive || cubeArena.active || session.visibilityState !== 'visible') return
         const points = (at: (ray: Ray) => boolean) => xr.input.controllers.some(controller => { if (controller.inputSource.targetRayMode !== 'tracked-pointer' || tablet.holding(controller)) return false; controller.getWorldPointerRayToRef(seaRay); return !tablet.owns(seaRay) && at(seaRay) })
         if (zone === 'dream-theatre') { if (!points(ray => dream.aim(ray))) dream.aim(null); return }
+        if (zone === 'neon') { neon.touch(playerHands.fingertips().filter(tip => tip.side !== tablet.hand())); if (!points(ray => neon.aim(ray))) neon.aim(null); return }
         if (zone !== 'abyssal' && zone !== 'faerie') return
         const world = zone === 'abyssal' ? abyss : faerie, tips = playerHands.fingertips().filter(tip => tip.side !== tablet.hand())
         if (zone === 'abyssal') abyss.touch(tips, xr.baseExperience.camera.position); else faerie.touch(tips)
@@ -3244,7 +3246,7 @@ export async function start(onFirstFrame: () => void) {
           if ((faerie.player.aim(ray) || !pressDjs(ray)) && !faerie.press(ray, side === 'left' || side === 'right' ? side : null) && theatre.press(ray)) void pulseToolkitFeedback(canvas.dataset.toolHaptics === 'true', event.inputSource.gamepad)
           return
         }
-        if (zone === 'neon') { if (pressClub(ray)) void pulseToolkitFeedback(canvas.dataset.toolHaptics === 'true', event.inputSource.gamepad); return }
+        if (zone === 'neon') { const side = event.inputSource.handedness; if (pressClub(ray, side === 'left' || side === 'right' ? side : null)) void pulseToolkitFeedback(canvas.dataset.toolHaptics === 'true', event.inputSource.gamepad); return }
         if (zone === 'wasteland') { wasteland.pickRay(ray); return }
         if (zone === 'abyssal') {
           const side = event.inputSource.handedness
