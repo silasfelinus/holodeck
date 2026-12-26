@@ -922,7 +922,7 @@ export async function start(onFirstFrame: () => void) {
     headsetPace = rate === null ? undefined : headsetPace ?? session.frameRate
     session.updateTargetFrameRate(ask).catch(() => { /* the headset keeps its own */ })
   }
-  const galleryMedia = new GalleryMedia(() => sharedMedia.catalogAccess(), maturity)
+  const galleryMedia = new GalleryMedia(() => sharedMedia.catalogAccess(), maturity, mediaBrowser)
   const galleryRoom = new GalleryRoom(scene, canvas, galleryMedia, {
     leave: () => leaveGallery(),
     stand: (to, target, floor) => standAt(to, target, floor),
@@ -1003,6 +1003,9 @@ export async function start(onFirstFrame: () => void) {
   }
   const galleryPanel = createGalleryPanel(element('gallery-panel'), galleryRoom, galleryMedia, () => goGallery(), leaveGallery)
   const galleryTablet = new GalleryTablet(galleryRoom, galleryMedia, { go: () => goGallery(), leave: leaveGallery })
+  // Every key of the PIN pad is told too: only what may be shown, or which libraries there are, matters to a wall of folders.
+  let foldersMay = ''
+  maturity.subscribe(() => { const may = maturity.enabled + ':' + maturity.catalogVersion; if (may !== foldersMay) { foldersMay = may; galleryTablet.mediaChanged(); galleryPanel.mediaChanged() } })
   // The city (t-053), Slime City since 2026-12-23: its own space, through its gate in the hall or from the dock.
   let cityHaptic: (side: 'left' | 'right', strength: number) => void = () => {}
   const citySet = new CitySet()

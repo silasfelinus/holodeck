@@ -28,8 +28,9 @@ export function modelLibrary(library: Pick<Shape, 'kinds'>) {
   return library.kinds.includes('model') && !library.kinds.includes('video') && !library.kinds.includes('audio')
 }
 
-export function libraryCategory(library: Shape): CategoryId {
-  if (matureLibrary(library)) return 'mature'
+export function libraryCategory(library: Shape): CategoryId { return matureLibrary(library) ? 'mature' : plainCategory(library) }
+/** What a library holds, a mature one too: what it would be filed under if it were not. */
+function plainCategory(library: Shape): Exclude<CategoryId, 'mature'> {
   if (isCategory(library.category) && library.category !== 'mature') return library.category
   if (library.layout === 'films') return 'movies'
   if (library.layout === 'series') return 'tv'
@@ -41,4 +42,12 @@ export function libraryCategory(library: Shape): CategoryId {
   if (library.kinds.every(kind => kind === 'video')) return 'videos'
   if (library.kinds.includes('audio')) return 'folders'
   return library.kinds.includes('image') ? 'photos' : 'folders'
+}
+
+/** What a wall of pictures or of videos can be made of: a comic's pages, a model's textures and an album's covers are pictures too, and not what somebody means by a slideshow. */
+const PLAYS: Record<'image' | 'video', ReadonlySet<CategoryId>> = { image: new Set(['photos', 'videos', 'folders']), video: new Set(['movies', 'tv', 'photos', 'videos', 'folders']) }
+export function playsAs(library: Shape, kind: 'image' | 'video') {
+  const holds = plainCategory(library)
+  // Mature graphic novels are plain picture files in folders, and most of what there is to show from there.
+  return library.kinds.includes(kind) && (PLAYS[kind].has(holds) || (holds === 'comics' && matureLibrary(library)))
 }
