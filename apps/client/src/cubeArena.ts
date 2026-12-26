@@ -488,7 +488,7 @@ export class CubeArena {
           ray.length = 20
           this.shoot(scene.pickWithRay(ray, mesh => this.isTarget(mesh))?.pickedMesh, ray)
         }
-        // A or X starts and pauses: a grip is for holding things, and B and Y are the tablet's everywhere else.
+        // A or X starts and pauses: a grip is for holding things, and the tablet is a separate shortcut.
         const lower = { left: new TapHold(), right: new TapHold() }
         const buttons = xr.baseExperience.sessionManager.onXRFrameObservable.add(() => {
           for (const side of ['left', 'right'] as const) {

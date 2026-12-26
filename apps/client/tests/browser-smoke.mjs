@@ -1,3 +1,4 @@
+import { tabletChord } from './tablet-chord.mjs'
 import { PhotoPreviewCache, localPhotoConverter } from '../../../packages/media-catalog/photo-previews.ts'
 import { verifyAvatarWardrobe } from './avatar-wardrobe.mjs'
 import { AvatarAccountError } from '../../../packages/kr-adapter/index.ts'
@@ -16,6 +17,7 @@ import { huntTogether } from './finders-keepers.mjs'
 import { askAFriendOver, bringFriend, friendsInXR } from './friends.mjs'
 import { crossTheTearInXR, walkTheWasteland } from './wasteland.mjs'
 import { swimInXR, swimTheSanctuary } from './abyssal.mjs'
+import { anEveningAtTheTheatre, theTheatreInXR } from './dream-theatre.mjs'
 import { clubInXR, nightAtTheClub } from './neon.mjs'
 import { gatherInXR, walkTheGlen } from './faerie.mjs'
 import { filmOnTheScreen } from './theatre.mjs'
@@ -689,6 +691,7 @@ try {
   await playWizBattle(page, shots)
   await walkTheWasteland(page, shots)
   await swimTheSanctuary(page, shots)
+  await anEveningAtTheTheatre(page, shots)
   await nightAtTheClub(page, shots)
   await walkTheGlen(page, shots)
   // Finders Keepers: a field of its own, a memo up and its first room filled, and back to where one stood.
@@ -2203,10 +2206,10 @@ try {
   await xrPage.waitForFunction(() => document.querySelector('#world')?.dataset.xrMic === 'muted')
   assert.equal(await xrPage.evaluate(() => window.__holodeckMicLabels.length), 0,
     'A stowed tablet draws no mute popup')
-  // Voice is joined, so a tap is the tablet and never the microphone, and a hold is the microphone and never the tablet.
-  assert.equal(await xrTap('left', 'y-button'), 'left')
+  // Voice is joined, so the tablet chord never opens the microphone, and a hold is the microphone and never the tablet.
+  assert.equal(await tabletChord(xrPage), 'left')
   await xrPage.waitForFunction(() => window.__holodeckMicLabels.includes('Mic muted · Hold B or Y to talk'))
-  assert.equal(await xrPage.locator('#voice-panel').getAttribute('data-talking'), 'false', 'a tap does not talk')
+  assert.equal(await xrPage.locator('#voice-panel').getAttribute('data-talking'), 'false', 'the tablet chord does not talk')
   for (const [hand, button] of [['left', 'y-button'], ['right', 'b-button']]) {
     await xrPage.evaluate(([hand, button]) => window.__holodeckTestDevice.controllers[hand].updateButtonValue(button, 1), [hand, button])
     await xrPage.waitForFunction(() => document.querySelector('#voice-panel')?.dataset.talking === 'true')
@@ -2363,9 +2366,12 @@ try {
       // Edge-on grip under a tilted wrist; the display needs to remain readable.
       controller.quaternion.set(0, Math.SQRT1_2, 0, Math.SQRT1_2)
     })
-    // Owner direction 2026-12-23: a grip is no switch, B and Y are.
+    // A squeeze, either upper face button, and L3 alone do not open the tablet.
     assert.equal(await xrTap('left', 'squeeze'), 'none', 'a grip does not open the tablet')
-    assert.equal(await xrTap('left', 'y-button'), 'left')
+    assert.equal(await xrTap('left', 'y-button'), 'none')
+    assert.equal(await xrTap('left', 'thumbstick'), 'none')
+    assert.equal(await xrTap('right', 'b-button'), 'none')
+    assert.equal(await tabletChord(xrPage), 'left')
     await xrPage.waitForFunction(tool => document.querySelector('#world')?.dataset.xrTool === tool, 'tablet')
     assert.equal(await xrPage.locator('#world').getAttribute('data-xr-tablet-page'), 'powers', 'the tablet opens on the superpowers')
     assert.equal(await xrPage.locator('#world').getAttribute('data-xr-equipment-shell'), '#79563e')
@@ -2381,9 +2387,8 @@ try {
     assert.equal(await xrPage.locator('#world').getAttribute('data-xr-grip-offset'), '0,0.115,0.13')
     if (cycle === 0) {
       assert.equal(await xrTap('left', 'squeeze'), 'left', 'a grip does not put it away')
-      assert.equal(await xrTap('right', 'b-button'), 'right', 'B brings it to the right hand')
-      assert.equal(await xrTap('left', 'y-button'), 'left', 'Y brings it back')
-      assert.equal(await xrTap('left', 'y-button'), 'none', 'Y again puts it away')
+      assert.equal(await xrTap('right', 'b-button'), 'left', 'B does not move it')
+      assert.equal(await tabletChord(xrPage), 'none', 'the chord again puts it away')
       await xrPage.waitForFunction(() => document.querySelector('#world')?.dataset.xrTool === 'none')
     }
     if (cycle === 1) {
@@ -2404,8 +2409,8 @@ try {
       await pass(true)
       await xrPage.waitForFunction(() => document.querySelector('#world')?.dataset.xrTabletHolder === 'right')
       await xrPage.waitForFunction(() => document.querySelector('#world')?.dataset.xrTabletFacing === 'viewer')
-      assert.equal(await xrTap('right', 'b-button'), 'none')
-      console.log('PASS tablet opens with B or Y in either hand, never by a grip, faces the viewer, rejects distant grabs, passes to the other hand, and stows from the new hand')
+      assert.equal(await tabletChord(xrPage), 'none')
+      console.log('PASS Y + L3 opens the left tablet, grip transfers it, and the chord stows it from either hand')
     }
     assert.equal(await xrPage.locator('#reset').isDisabled(), true)
     try {
@@ -2573,7 +2578,7 @@ try {
       console.log('PASS emulated Quest starts Cube World practice in its room, and walking out pauses it')
     }
     // Last, because sitting down turns the emulator's tracking space to face the TV.
-    if (cycle === 1) { await visitTheHouseInXR(xrPage); await crossTheTearInXR(xrPage); await swimInXR(xrPage); await gatherInXR(xrPage); await clubInXR(xrPage); await rideTheCouchInXR(xrPage); await fightInXR(xrPage, page, link => bringFriend(browser, roomOrigin, link, 'Sam')); await huntTogether(xrPage, page, shots); await goByTabletInXR(xrPage); await workTheTabletInXR(xrPage); await friendsInXR(xrPage) }
+    if (cycle === 1) { await visitTheHouseInXR(xrPage); await crossTheTearInXR(xrPage); await swimInXR(xrPage); await gatherInXR(xrPage); await clubInXR(xrPage); await theTheatreInXR(xrPage); await rideTheCouchInXR(xrPage); await fightInXR(xrPage, page, link => bringFriend(browser, roomOrigin, link, 'Sam')); await huntTogether(xrPage, page, shots); await goByTabletInXR(xrPage); await workTheTabletInXR(xrPage); await friendsInXR(xrPage) }
     // Exercise both app-driven exit and system-driven session termination.
     if (cycle === 0) await xrEnter.evaluate(button => button.click())
     else await xrPage.evaluate(() => window.__holodeckTestSession.end())
@@ -2850,10 +2855,7 @@ try {
   // The controls came up in the left hand: its stick works them, and the free hand's flies until they are put away.
   assert.equal(await quest3World.getAttribute('data-xr-tablet-holder'), 'left')
   assert.equal(await walked('right'), true, 'with flight on and the tablet out the free hand flies')
-  await quest3Page.evaluate(async () => {
-    const { left } = window.__holodeckTestDevice.controllers, session = window.__holodeckTestSession
-    for (const value of [0, 1, 0]) { left.updateButtonValue('y-button', value); for (let i = 0; i < 2; i++) await new Promise(resolve => session.requestAnimationFrame(resolve)) }
-  })
+  await tabletChord(quest3Page)
   await quest3Becomes('xrTool', 'none')
   assert.equal(await walked('left'), true, 'with flight on the stick flies')
   // The Wall of Wonders in space has no floor to see, and is still walked on.
