@@ -3,12 +3,23 @@
 // locale"): a picture for every place there is, the main ones first, then the city's
 // streets. The same list as the page's (placesList.ts). Layout, drawing and hit test only.
 import type { ListedPlace, PlaceGroup } from './placesList.ts'
+import { MUSIC_WORLDS } from './placesList.ts'
+import type { WayWorld } from '../../../packages/resonance/wayfinding.ts'
+import { drawMap, mapAt, mapSpots } from './wayDraw.ts'
+import type { WayNow, You } from './wayDraw.ts'
+
+/** The music world somebody is in, what there is to say of it, and where they are. */
+export type WorldHere = { world: WayWorld; now: WayNow; you: You | null }
 
 export type PlacesControls = {
   groups: readonly PlaceGroup[]
   /** The id of the place somebody is in, if it is on the list. */
   here(): string
   go(id: string): void
+  /** In a music world: its map comes first on the tab (Conductor resonance-worlds t-029). */
+  world?(): WorldHere | null
+  /** A press on the map's music player, or on its screen. */
+  way?(what: 'player' | 'screen'): void
 }
 /** A picture that can be drawn, or null while there is none. */
 export type PlacePicture = (place: ListedPlace) => CanvasImageSource & { width: number; height: number } | null
@@ -20,33 +31,40 @@ export const PLACES_BACK: Rect = { x: 32, y: 462, width: 130, height: 42 }
 export const PLACES_NEXT: Rect = { x: 606, y: 462, width: 130, height: 42 }
 const MOST = 12
 
-export type PlacesPage = { title: string; places: readonly ListedPlace[] }
+export type PlacesPage = { title: string; places: readonly ListedPlace[]; /** The map of this world, with the other ones beside it. */ here?: WorldHere }
+/** In a music world: its map, large, and a picture of each of the others. */
+export const worldPage = (here: WorldHere): PlacesPage => ({ title: here.world.name, places: MUSIC_WORLDS.filter(p => p.id !== here.world.id), here })
+export const PLACES_MAP: Rect = { x: VIEW.x, y: VIEW.y, width: VIEW.height, height: VIEW.height }
+/** What of the map changes it: a step or a turn, not a sway. */
+export const worldNow = (here: WorldHere | null | undefined) => here ? [here.world.id, here.now.screen.at, here.now.screen.on, here.you && [Math.round(here.you.x * 2), Math.round(here.you.z * 2), Math.round(here.you.yaw * 8)]].join('|') : ''
 /** One group a page; a group too long for one takes more. */
 export function placesPages(groups: readonly PlaceGroup[]): PlacesPage[] {
   return groups.flatMap(({ title, places }) => Array.from({ length: Math.ceil(places.length / MOST) }, (_, i) => ({ title, places: places.slice(i * MOST, (i + 1) * MOST) })))
 }
-/** Where each picture is: fewer places have larger ones. */
-export function placesLayout(places: readonly ListedPlace[]): { place: ListedPlace; rect: Rect }[] {
+/** Where each picture is: fewer places have larger ones, and beside a map they stand over one another. */
+export function placesLayout(places: readonly ListedPlace[], map = false): { place: ListedPlace; rect: Rect }[] {
+  if (map) { const x = VIEW.x + VIEW.height + 14, height = (VIEW.height - (places.length - 1) * GAP) / places.length; return places.map((place, i) => ({ place, rect: { x, y: VIEW.y + i * (height + GAP), width: VIEW.x + VIEW.width - x, height } })) }
   const columns = places.length <= 6 ? 3 : 4, rows = Math.max(1, Math.ceil(places.length / columns))
   const width = (VIEW.width - (columns - 1) * GAP) / columns, height = Math.min(200, (VIEW.height - (rows - 1) * GAP) / rows)
   return places.map((place, i) => ({ place, rect: { x: VIEW.x + i % columns * (width + GAP), y: VIEW.y + Math.floor(i / columns) * (height + GAP), width, height } }))
 }
 const within = ({ x, y, width, height }: Rect, px: number, py: number) => px >= x && px < x + width && py >= y && py < y + height
 /** What a press at this pixel means: a place, the page before or after, or nothing. */
-export function placesAt(page: PlacesPage, x: number, y: number): { go: string } | { turn: 1 | -1 } | null {
+export function placesAt(page: PlacesPage, x: number, y: number): { go: string } | { turn: 1 | -1 } | { way: 'player' | 'screen' } | null {
   if (within(PLACES_BACK, x, y)) return { turn: -1 }
   if (within(PLACES_NEXT, x, y)) return { turn: 1 }
-  const on = placesLayout(page.places).find(({ rect }) => within(rect, x, y))
-  return on ? { go: on.place.id } : null
+  const on = placesLayout(page.places, !!page.here).find(({ rect }) => within(rect, x, y)), way = page.here && mapAt(page.here.world, page.here.now, PLACES_MAP, x, y)
+  return on ? { go: on.place.id } : way ? { way } : null
 }
 
 /** Everything there is to press, for a highlight a thumbstick moves. */
-export const placesSpots = (page: PlacesPage) => [...placesLayout(page.places).map(({ place, rect }) => ({ ...rect, key: place.id })), { ...PLACES_BACK, key: 'back' }, { ...PLACES_NEXT, key: 'next' }]
+export const placesSpots = (page: PlacesPage) => [...placesLayout(page.places, !!page.here).map(({ place, rect }) => ({ ...rect, key: place.id })), ...(page.here ? mapSpots(page.here.world, page.here.now, PLACES_MAP) : []), { ...PLACES_BACK, key: 'back' }, { ...PLACES_NEXT, key: 'next' }]
 
 export function drawPlaces(c: CanvasRenderingContext2D, page: PlacesPage, at: number, of: number, here: string, picture: PlacePicture) {
   c.save()
   c.textBaseline = 'alphabetic'
-  for (const { place, rect: { x, y, width, height } } of placesLayout(page.places)) {
+  if (page.here) drawMap(c, page.here.world, PLACES_MAP, page.here.now, page.here.you)
+  for (const { place, rect: { x, y, width, height } } of placesLayout(page.places, !!page.here)) {
     const art = picture(place)
     c.save()
     c.beginPath(); c.rect(x, y, width, height); c.clip()
@@ -70,6 +88,6 @@ export function drawPlaces(c: CanvasRenderingContext2D, page: PlacesPage, at: nu
     c.fillStyle = '#ffffff'; c.font = 'bold 24px sans-serif'; c.fillText(label, x + width / 2, y + 30)
   }
   c.fillStyle = '#ffffff'; c.font = 'bold 24px sans-serif'; c.fillText(page.title, 384, 481, 420)
-  c.fillStyle = '#a6c5d8'; c.font = '17px sans-serif'; c.fillText(`${at + 1} of ${of}`, 384, 502)
+  c.fillStyle = '#a6c5d8'; c.font = '17px sans-serif'; c.fillText(page.here ? 'Press ♪ to go to the music, ▶ for the screen' : `${at + 1} of ${of}`, 384, 502)
   c.restore()
 }
