@@ -137,8 +137,10 @@ const BEDS: readonly (readonly Vec3[])[] = [
   [[0.96, 0.74, 0.4], [1, 0.86, 0.62], [0.9, 0.56, 0.36]],
 ]
 export const bedAt = (x: number, z: number) => Math.min(BEDS.length - 1, Math.floor(clamp((noise(x * 0.075 + 40, z * 0.075) - 0.16) / 0.68) * BEDS.length))
+/** The colours of the bed there. */
+export const bedTones = (x: number, z: number) => BEDS[bedAt(x, z)]!
 /** The lane, the pieces, the seats and the ruins are kept clear. */
-function taken(x: number, z: number, room: number) {
+export function taken(x: number, z: number, room: number) {
   if (z < 0 && Math.abs(x) < 2.6 + room * 0.6 && z > -40) return true
   if (z < GATE.at[2] + 5 && Math.abs(x) < 9) return true
   if (Math.hypot(x - TEMPLE.at[0], z - TEMPLE.at[2]) < TEMPLE.radius + room * (x > TEMPLE.at[0] ? 4 : 0.6)) return true

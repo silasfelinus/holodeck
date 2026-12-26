@@ -23,7 +23,7 @@ export type MousePart = 'left' | 'right' | 'drag' | 'wheel'
 /** `left`, `right` and `shown` are WizBattle's: a thumb on each side, and the buttons it draws (wizTouch.ts). `held` and `button` are the page's own two for powers, under the picture (powerButtons.ts). */
 export type TouchPart = 'drag' | 'two' | 'tap' | 'hold' | 'held' | 'button' | 'left' | 'right' | 'shown'
 export type MotionControl = 'stick' | 'click' | 'trigger' | 'grip' | 'lower' | 'upper'
-export type MotionPart = `${Side}-${MotionControl}` | 'tablet-chord'
+export type MotionPart = `${Side}-${MotionControl}`
 /** `walk`: the stick that walks, as chosen. `turn`: the other one. `own` and `free`: the hand with the tablet, and the one without. */
 export type MotionRole = `${'walk' | 'turn'}-${'stick' | 'click'}` | `${'own' | 'free'}-${MotionControl}`
 
@@ -62,9 +62,9 @@ export type Place = { id: PlaceId; name: string; rows: readonly Row[]
 const WASD = ['KeyW', 'KeyA', 'KeyS', 'KeyD'] as const, ARROWS = ['ArrowUp', 'ArrowLeft', 'ArrowDown', 'ArrowRight'] as const
 const walk: Row = { act: 'walk', does: 'Walk', keys: WASD, pad: ['ls'], touch: 'two', motion: ['walk-stick'], stick: 'walk' }
 const look: Row = { act: 'look', does: 'Look round', keys: ARROWS, mouse: 'drag', pad: ['rs'], touch: 'drag', stick: 'look' }
-const tablet: Row = { act: 'tablet', does: 'Tablet', say: { motion: 'Open / close', bare: 'Tablet' }, keys: ['KeyM'], pad: ['menu'], motion: ['tablet-chord'] }
+const tablet: Row = { act: 'tablet', does: 'Tablet', say: { motion: 'Twice: tablet', bare: 'Tablet' }, keys: ['KeyM'], pad: ['menu'], motion: ['left-click', 'right-click'] }
 const talk: Row = { act: 'talk', does: 'Hold: talk', motion: ['left-upper', 'right-upper'] }
-const controls: Row = { act: 'controls', does: 'This map', say: { motion: 'Help card' }, keys: ['Slash'], pad: ['view'], motion: ['left-click'] }
+const controls: Row = { act: 'controls', does: 'This map', say: { motion: 'Once: help card' }, keys: ['Slash'], pad: ['view'], motion: ['left-click'] }
 /** With one of the Assets tab's items in the hand (toyBox.ts), wherever they work. */
 const toy: readonly Row[] = [
   { act: 'toy-special', does: 'Toy: its special', keys: ['KeyT'], pad: ['r'] },
@@ -101,7 +101,8 @@ export const PLACES: readonly Place[] = [
     { act: 'scroll', does: 'Scroll, turn the list', say: { motion: 'Over it: scroll, next tab', bare: 'Over it: next tab' }, mouse: 'wheel', pad: ['rs'], touch: 'drag', motion: ['free-stick'] },
     { act: 'point', does: 'Point at it and press', motion: ['free-trigger', 'free-lower'] },
     { act: 'across', does: 'Take it across', motion: ['free-grip'] },
-    { act: 'away', does: 'Put it away', say: { keys: 'Back to the picture', mouse: 'Back to the picture', pad: 'Back to the picture' }, keys: ['KeyM', 'Escape'], pad: ['b', 'menu'], motion: ['tablet-chord'] },
+    { act: 'away', does: 'Put it away', say: { motion: 'Twice: put it away', bare: 'Put it away', keys: 'Back to the picture', mouse: 'Back to the picture', pad: 'Back to the picture' }, keys: ['KeyM', 'Escape'], pad: ['b', 'menu'], motion: ['own-click'] },
+    { act: 'over', does: 'Twice: to this hand', motion: ['free-click'] },
     { act: 'controls', does: 'This map', keys: ['Slash'], pad: ['view'] },
   ], note: { motion: 'Pointed elsewhere, the free stick moves you. A finger works the screen too.', bare: 'A finger works the screen too.' } },
   // The keys and the gamepad go on by the map of the place itself, which has the same two rows for them.
@@ -263,9 +264,9 @@ export function motionParts(row: Row, now: HandsNow): MotionPart[] {
 export function bareParts(place: Place, row: Row, now: HandsNow): `${Side}-${Gesture}`[] {
   const { walk } = movement(now.walk, null), turns = row.act === 'turn' || row.act === 'teleport'
   if (place.id === 'city' && row.act === 'big') return [] // the other hand touches the wrist meter directly
+  // Bare hands have the small tablet at the wrist in place of a stick to click.
+  if (row.act === 'tablet' || row.act === 'away') return ['left-palm', 'right-palm']
   return motionParts(row, now).flatMap((part): `${Side}-${Gesture}`[] => {
-    // Bare hands use the wrist tablet instead of the controller chord.
-    if (part === 'tablet-chord') return ['left-palm', 'right-palm']
     const [side, what] = part.split('-') as [Side, MotionControl]
     if (what === 'stick') {
       const pull = place.id === 'tablet' ? side === now.tablet : place.pulls ? place.pulls === 'walk' && side === walk : true

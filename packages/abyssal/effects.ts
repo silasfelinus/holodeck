@@ -10,8 +10,8 @@ import { MAX_BRIGHTNESS_SWING } from '../resonance/flash.ts'
 /** Every note's own colour, gathered a little toward the blue of deep water. */
 export const ABYSS_PALETTE = WORLD_PALETTES.abyssal
 const nothing = { draws: 0, triangles: 0, particles: 0 }
-/** Six puffs of ten bubbles, waiting in the mesh of the plankton. */
-export const PUFFS = 6, PUFF_BUBBLES = 10
+/** Eight puffs of twelve bubbles, waiting in the mesh of the plankton. */
+export const PUFFS = 8, PUFF_BUBBLES = 12
 
 export const DEEP_SWELL = defineEffect({
   id: 'abyss-deep-swell', label: 'Kelp, corals and drifting light lean over in one long swell', follows: 'Sub-bass, the lowest there is.',
@@ -38,7 +38,7 @@ export const CORAL_CHORDS = defineEffect({
   channels: { glow: { mix: { active: 0.5, mid: 0.35, intensity: 0.4 }, up: 200, down: 1200 } }, cost: nothing,
 })
 export const PLANKTON_SPARKS = defineEffect({
-  id: 'abyss-plankton-sparks', label: 'Plankton glitters', follows: 'Cymbals, strings and everything high.',
+  id: 'abyss-plankton-sparks', label: 'Plankton glitters, and the tips of the corals with it', follows: 'Cymbals, strings and everything high.',
   channels: { spark: { mix: { treble: 0.7, hitHigh: 0.5 }, up: 20, down: 260 } }, cost: nothing,
 })
 export const SCHOOL_FIGURES = defineEffect({
@@ -54,7 +54,7 @@ export const RUINS_BY_SECTION = defineEffect({
   channels: { glow: { mix: { active: 0.6, intensity: 0.5 }, up: 1400, down: 2600 } }, fires: { on: ['section'] }, cost: nothing,
 })
 export const DRUM_BUBBLES = defineEffect({
-  id: 'abyss-drum-bubbles', label: 'A puff of bubbles leaves the foot of a pillar, left and right by turns', follows: 'Snares, claps and struck chords.',
+  id: 'abyss-drum-bubbles', label: 'Bubbles leave the feet of two pillars, one left and one right, and the squid overhead jet off', follows: 'Snares, claps and struck chords.',
   channels: { size: { mix: { hitMid: 0.5, intensity: 0.6 }, up: 0, down: 400 } }, fires: { on: ['hit-mid'], gapMs: 380 }, cost: { draws: 0, triangles: PUFFS * PUFF_BUBBLES * 2, particles: PUFFS * PUFF_BUBBLES },
 })
 export const RISING_PLANKTON = defineEffect({
@@ -74,9 +74,14 @@ export const DAYLIGHT_OPENS = defineEffect({
   id: 'abyss-daylight-opens', label: 'The shafts of daylight open wide, and draw in again', follows: 'How big the music is.',
   channels: { wide: { mix: { intensity: 1.1 }, up: 900, down: 2400, light: false }, bright: { mix: { energy: 1 }, peak: MAX_BRIGHTNESS_SWING, up: 900, down: 2400 } }, fullField: true, cost: nothing,
 })
+export const LIGHTS_OUT = defineEffect({
+  // Slow both ways: this is an evening, not a lamp.
+  id: 'abyss-lights-out', label: 'The day draws in and what glows comes out; the skin of the water takes the colour of the song', follows: 'That there is music, and how big it is.',
+  channels: { dusk: { mix: { active: 1.3 }, up: 3500, down: 6000, light: false }, surface: { mix: { beat: 0.6, intensity: 0.5 }, peak: MAX_BRIGHTNESS_SWING, up: 260, down: 900 } }, fullField: true, cost: nothing,
+})
 export const SEA_AT_REST = defineEffect({
   id: 'abyss-sea-at-rest', label: 'The sea comes to rest: one slow light goes round the pillars, everything breathes together, and the fish string out in long lines', follows: 'Silence.',
   // How awake the sea is; what is left of it is rest, which is all there is for somebody with effects off.
   channels: { awake: { mix: { active: 1 }, up: 1500, down: 4500 } }, cost: nothing,
 })
-export const OCEAN_EFFECTS = [SONG_IN_THE_WATER, DEEP_SWELL, BASS_RIPPLES, GARDEN_DANCE, JELLYFISH_KEEP_TIME, TWELVE_PILLARS, CORAL_CHORDS, PLANKTON_SPARKS, SCHOOL_FIGURES, MANTAS_IN_TIME, RUINS_BY_SECTION, DRUM_BUBBLES, RISING_PLANKTON, DROP_WAVE, DAYLIGHT_OPENS, SEA_AT_REST] as const
+export const OCEAN_EFFECTS = [SONG_IN_THE_WATER, DEEP_SWELL, BASS_RIPPLES, GARDEN_DANCE, JELLYFISH_KEEP_TIME, TWELVE_PILLARS, CORAL_CHORDS, PLANKTON_SPARKS, SCHOOL_FIGURES, MANTAS_IN_TIME, RUINS_BY_SECTION, DRUM_BUBBLES, RISING_PLANKTON, DROP_WAVE, DAYLIGHT_OPENS, LIGHTS_OUT, SEA_AT_REST] as const

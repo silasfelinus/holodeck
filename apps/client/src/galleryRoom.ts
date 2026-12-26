@@ -1353,7 +1353,7 @@ export class GalleryRoom {
     ctx.fillStyle = '#9aa0c8'; ctx.font = '26px sans-serif'
     ctx.fillText(status, 24, 530, BOARD.width - 48)
     ctx.fillText(this.inMuseum ? 'Doors open as you walk up · pick a floating light to stand there, or any screen to change it' : this.dreaming ? 'Pick any screen to change what it plays, or a floating light to stand there' : 'Pick any screen to change what it plays · more on the tablet', 24, 570, BOARD.width - 48)
-    ctx.fillText(this.#immersive ? 'Click the left thumbstick to hide this board or bring it back' : 'Hide tablet, above the picture, hides this board too', 24, 610, BOARD.width - 48)
+    ctx.fillText(this.#immersive ? 'Click the left thumbstick once to hide this board or bring it back' : 'Hide tablet, above the picture, hides this board too', 24, 610, BOARD.width - 48)
     this.#boardTexture.update(); frameJob('board')
     this.#canvas.dataset.galleryBoard = 'drawn'
   }

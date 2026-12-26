@@ -266,7 +266,7 @@ export function plant(kind: Kind, coarse = false): Shape {
     const arms = coarse ? 12 : 24
     for (let i = 0; i < arms; i++) { const a = i * 2.399, r = 0.06 + 0.25 * Math.sqrt(i / arms), out = 0.2 + r * 1.5, s = Math.sin(a), c = Math.cos(a); m.tube([[s * r, 0.26, c * r], [s * (r + out * 0.3), 0.56, c * (r + out * 0.3)], [s * (r + out * 0.66), 0.84 - r * 0.5, c * (r + out * 0.66)]], t => (coarse ? 0.05 : 0.036) * (1 - 0.3 * t), 3, t => grey(0.6 + 0.4 * t, t * t), t => [0.28 * t * t, a], true) }
   } else if (kind === 'lamps') {
-    for (let i = 0; i < (coarse ? 5 : 7); i++) { const a = i * 2.4, r = 0.05 + i * 0.055, high = 0.95 - i * 0.09 + lost() * 0.1, s = Math.sin(a), c = Math.cos(a), top: Vec3 = [s * r * 2.1, high, c * r * 2.1]; m.at().tube([[s * r * 0.5, 0, c * r * 0.5], [s * r * 1.5, high * 0.55, c * r * 1.5], top], () => 0.018, 3, t => grey(0.35 + 0.2 * t), t => [0.12 * t * t, a], false); m.ball(top, [0.075, 0.09, 0.075], coarse ? 5 : 8, coarse ? 3 : 5, up => grey(1, 0.8 + 0.2 * up), () => [0.12, a]) }
+    for (let i = 0; i < (coarse ? 5 : 7); i++) { const a = i * 2.4, r = 0.05 + i * 0.055, high = 0.95 - i * 0.09 + lost() * 0.1, s = Math.sin(a), c = Math.cos(a), top: Vec3 = [s * r * 2.1, high, c * r * 2.1]; m.at().tube([[s * r * 0.5, 0, c * r * 0.5], [s * r * 1.5, high * 0.55, c * r * 1.5], top], () => 0.018, 3, t => grey(0.35 + 0.2 * t), t => [0.12 * t * t, a], false); m.ball(top, [0.075, 0.09, 0.075], coarse ? 5 : 6, coarse ? 3 : 4, up => grey(1, 0.8 + 0.2 * up), () => [0.12, a]) }
   } else if (kind === 'grass') {
     for (let i = 0; i < (coarse ? 5 : 8); i++) {
       const a = i * 2.4, r = 0.03 + 0.016 * i, high = 0.6 + lost() * 0.4, s = Math.sin(a), c = Math.cos(a), w = coarse ? 0.034 : 0.022, first = m.s.positions.length / 3

@@ -33,7 +33,7 @@ void main() {
   gl_Position = viewProjection * vec4(vP + home, 1.0);
 }`
 const FRAGMENT = `precision highp float;
-uniform vec3 eye; uniform float time; uniform float seen; uniform vec2 beat; uniform vec3 noteTones[12]; uniform float notes[12]; uniform vec3 songTone;
+uniform vec3 eye; uniform float time; uniform float seen; uniform vec2 beat; uniform vec3 noteTones[12]; uniform float notes[12];
 varying vec3 vP; varying vec3 vN; varying vec4 vC; varying vec4 vQ;
 ${SEA}${NET}
 float lose(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }

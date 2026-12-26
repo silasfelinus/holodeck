@@ -633,7 +633,7 @@ every library. The tool refuses otherwise.
 - In VR your hands are bright jointed gloves whose fingers follow the
   trigger (index) and grip (other fingers). A help card appears in front of
   you for 20 seconds on entering VR, with the controls, the room, whether each
-  controller is ready to teleport, and the build; click the left thumbstick
+  controller is ready to teleport, and the build; click the left thumbstick once
   to show or hide it (in the Infinite Gallery that click works its board instead). The page footer shows the same build (the Holodeck
   commit), in amber when the server was started before the last pull.
 - On Quest 2 and Quest 3 controllers, left **X** plays or pauses and,

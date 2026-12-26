@@ -35,7 +35,7 @@ starts every match equal.
 | Choose a mutation | 1, 2, 3, click, or arrows and Enter | X, Y, B, or the cross and A | tap | point and pull |
 | Pause, settings | Esc | Start | the button in the corner | *Comfort* on the console, and beside *End the match* between rounds |
 | End the match | G, or the pause menu | the pause menu | the pause menu | the board under the cards |
-| The tablet | with the page, when paused | with the page, when paused | with the page, when paused | Y + L3 together on the left controller; neither does it alone, and one that is out is put away as a round begins |
+| The tablet | with the page, when paused | with the page, when paused | with the page, when paused | a double tap on either stick, in that hand; one that is out is put away as a round begins |
 
 Drains wrap: down one is out of the one across, and shots go too.
 
