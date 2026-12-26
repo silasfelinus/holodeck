@@ -15,7 +15,7 @@ export type Recipe = {
   /** Louder or softer than its neighbours, in decibels, when it is played as it is. */ level: number
   make: (m: Making) => Bench
 }
-export type Take = { id: string; recipe: string; take: number; /** The note it sounds, if it has one. */ note: number | null; samples: Float32Array }
+export type Take = { id: string; recipe: string; take: number; /** The note it sounds, if it has one. */ note: number | null; samples: Float32Array; /** Seconds before it can properly be heard, if that is long enough to matter. */ lead?: number }
 export type Origin = { id: string; recipe: string; family: string; kind: Kind; tags: readonly string[]; take: number; seed: number; version: number; note: number | null; rate: number; by: 'recipe' | 'recording'; /** For something recorded or generated elsewhere: what made it, and what with. */ from?: string }
 
 const AIM = 0.16, TOP = 0.92
