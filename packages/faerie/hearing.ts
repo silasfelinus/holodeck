@@ -19,6 +19,8 @@ export const CLOUD_LIFE = 3.4
 /** Metres a second that a wave goes through the grass, and how long it is on its way. */
 export const WAVE_SPEED = 7.5, WAVE_LIFE = 2.6
 export const PETAL_LIFE = 11
+/** Rings of the kick drum in the moss at once, how fast they go and how long they last; and how long light takes down a strand of blossom. */
+export const KICKS = 2, KICK_SPEED = 11, KICK_LIFE = 1.7, RUN_DOWN = 1.15
 /** Seconds from one mushroom to the next. */
 export const RUN_STEP = 0.075
 const fresh = () => ({
@@ -28,6 +30,8 @@ const fresh = () => ({
   mist: 0, runes: 0, stones: 0, stonesTurn: 0, spark: 0, wide: 0, bright: 0,
   wave: { radius: 0, lit: 0 },
   petals: { age: PETAL_LIFE, strength: 0 },
+  kicks: Array.from({ length: KICKS }, () => ({ radius: 0, lit: 0 })), /** The great toadstools: 1 at a kick, and back. */ bounce: 0,
+  spires: 0, trees: 0, dew: 0, frogs: 0,
   fairies: { figure: 0, before: 0, turn: 1, beats: 0, sure: 0, lively: 0, come: 0 },
 })
 export class GlenHearing {
@@ -36,6 +40,9 @@ export class GlenHearing {
   readonly notes = new Float32Array(12)
   readonly blooms = new Float32Array(12)
   readonly caps = new Float32Array(12)
+  /** How far light has run down the blossom of each note: 0 at the top, 1 and past it gone; and how bright it runs. */
+  readonly runs = new Float32Array(12).fill(9)
+  readonly runLit = new Float32Array(12)
   readonly color = new WorldColor(effects.GLEN_PALETTE)
   /** Rings on the pool: where each began, how far it has run, how bright. */
   readonly rings = Array.from({ length: RINGS }, () => ({ at: [POOL.at[0], POOL.at[2]] as [number, number], age: RING_LIFE, strength: 0 }))
@@ -45,6 +52,10 @@ export class GlenHearing {
   private ring = 0; private cloud = 0; private handCloud = 0
   private run = { at: 0, goal: 0, wait: 0 }
   private wave = { age: WAVE_LIFE, strength: 0 }
+  private readonly beats = Array.from({ length: KICKS }, () => ({ age: KICK_LIFE, strength: 0 }))
+  private beat = 0
+  /** What plays now, for what somebody strikes to be in tune with. */
+  harmony: ArrayLike<number> | null = null
   private away: (() => void)[] = []
 
   get on() { return this.away.length > 0 }
@@ -54,6 +65,9 @@ export class GlenHearing {
   /** A cloud of light, by hand: it has its own two, so that no drum takes them. */
   puff(at: Vec3, tone: Rgb, size = 0.7) { const c = this.clouds[effects.CLOUDS - effects.HAND_CLOUDS + this.handCloud]!; this.handCloud = (this.handCloud + 1) % effects.HAND_CLOUDS; Object.assign(c, { at: [...at], age: 0, size, tone: [...tone] }) }
 
+  /** A drum of the glen's own is struck: a ring runs out through the moss for it as for any kick. */
+  thump(_at: Vec3, strength: number) { const b = this.beats[this.beat++ % KICKS]!; b.age = 0; b.strength = strength; this.now.bounce = Math.max(this.now.bounce, 0.5 * strength); this.count('thump') }
+
   /** Puts them on the rack. `follow` hears somebody's own settings, `each` everything the rack knows, once a frame. */
   mount(rack: EffectRack, follow: (settings: EffectSettings) => void, each: (frame: EffectFrame) => void = () => {}) {
     if (this.on) return
@@ -61,7 +75,7 @@ export class GlenHearing {
     this.away = [
       rack.mount(effects.MIST_BREATHES, frame => {
         const { values, sound, profile, deltaMs } = frame
-        follow(profile.settings); now.music = sound.active; now.wild = profile.reacting ? smooth(0.78, 1, profile.strength) : 0
+        follow(profile.settings); this.harmony = sound.active > 0.2 ? sound.harmony : null; now.music = sound.active; now.wild = profile.reacting ? smooth(0.78, 1, profile.strength) : 0
         this.color.setPalette(paletteFor(profile.settings, effects.GLEN_PALETTE)); this.color.update(sound, deltaMs, profile.reacting)
         now.mist = values.amount; each(frame as unknown as EffectFrame)
       }),
@@ -109,13 +123,28 @@ export class GlenHearing {
       rack.mount(effects.PETALS_FALL, ({ values, fired, deltaMs }) => { const p = now.petals; if (fired) { this.count('petals'); p.age = 0; p.strength = Math.min(1, 0.5 + values.strength) } p.age = Math.min(PETAL_LIFE, p.age + deltaMs / 1000) }),
       rack.mount(effects.MOONLIGHT, ({ values }) => { now.wide = values.wide; now.bright = values.bright }),
       rack.mount(effects.GLEN_AT_REST, ({ values }) => { now.awake = values.awake }),
+      rack.mount(effects.KICK_RINGS, ({ values, fired, profile, deltaMs }) => {
+        const dt = deltaMs / 1000, soft = profile.settings.soft || !!profile.reduced
+        if (fired) { this.count('kick'); const b = this.beats[this.beat++ % KICKS]!; b.age = 0; b.strength = (0.4 + 0.6 * values.strength) * (soft ? 0.5 : 1); now.bounce = Math.max(now.bounce, b.strength) }
+        now.bounce *= Math.exp(-dt / 0.16)
+        this.beats.forEach((b, i) => { b.age = Math.min(KICK_LIFE, b.age + dt); now.kicks[i]!.radius = 0.6 + b.age * KICK_SPEED; now.kicks[i]!.lit = b.strength * smooth(0, soft ? 0.4 : 0.07, b.age) * (1 - b.age / KICK_LIFE) ** 1.2 })
+      }),
+      rack.mount(effects.SPIRES_CLIMB, ({ values }) => { now.spires = values.much }),
+      rack.mount(effects.TREES_SING, ({ values }) => { now.trees = values.much }),
+      rack.mount(effects.VINES_RUN, ({ values, fired, sound, deltaMs }) => {
+        for (let n = 0; n < 12; n++) this.runs[n] = Math.min(9, this.runs[n]! + deltaMs / 1000 / RUN_DOWN)
+        if (fired && sound.note !== null) { this.count('strand'); this.runs[sound.note] = 0; this.runLit[sound.note] = 0.5 + 0.5 * values.much }
+      }),
+      rack.mount(effects.DEW, ({ values }) => { now.dew = values.glint }),
+      rack.mount(effects.FROGS_SING, ({ values }) => { now.frogs = values.swell }),
     ]
   }
   /** Takes them off again; the glen is at rest when somebody comes back. */
   leave() {
     if (!this.on) return
     for (const gone of this.away) gone()
-    this.away = []; Object.assign(this.now, fresh()); this.notes.fill(0); this.blooms.fill(0); this.caps.fill(0)
+    this.away = []; Object.assign(this.now, fresh()); this.notes.fill(0); this.blooms.fill(0); this.caps.fill(0); this.runs.fill(9); this.harmony = null
+    for (const b of this.beats) b.age = KICK_LIFE
     for (const r of this.rings) r.age = RING_LIFE
     for (const c of this.clouds) c.age = CLOUD_LIFE
     this.wave.age = WAVE_LIFE; this.run = { at: 0, goal: 0, wait: 0 }

@@ -42,8 +42,8 @@ function vein(m: Maker, path: readonly Vec3[], thick: number) { m.at().tube(path
 
 /** A great tree; the coarse one is for those that are only seen between the others. */
 export function tree(coarse = false): Shape {
-  const m = new Maker(), any = seeded(coarse ? 5 : 9), tall = 19, sides = coarse ? 8 : 13
-  const rings = coarse ? [[1.5, -0.6], [0.95, 1.4], [0.75, 6], [0.62, 12], [0.4, tall]] as const : [[2.05, -0.6], [1.5, 0.25], [1.12, 1.1], [0.94, 2.6], [0.84, 5], [0.8, 8], [0.72, 11.5], [0.55, 15], [0.3, tall]] as const
+  const m = new Maker(), any = seeded(coarse ? 5 : 9), tall = coarse ? 13 : 14.6, sides = coarse ? 8 : 13
+  const rings = coarse ? [[1.5, -0.6], [0.95, 1.4], [0.75, 6], [0.58, 10], [0.12, tall]] as const : [[2.05, -0.6], [1.5, 0.25], [1.12, 1.1], [0.94, 2.6], [0.84, 5], [0.8, 8], [0.66, 10.5], [0.40, 12.8], [0.06, tall]] as const
   const swell = (t: number, row: number) => 1 + (row < 3 ? 0.24 * (3 - row) / 3 : 0.05) * Math.sin(t * 5 + 0.8) + 0.06 * Math.sin(t * 11 + row)
   m.at().lathe(rings, sides, (row, t) => bark(0.86 + 0.16 * Math.sin(t * 9), row < 3 ? 0.55 * Math.max(0, Math.sin(t + 2)) : 0.25 * Math.max(0, Math.sin(t + 2) - 0.3)), () => none, { bump: swell })
   if (coarse) return faced(m.s)
@@ -51,7 +51,7 @@ export function tree(coarse = false): Shape {
   for (let i = 0; i < 5; i++) { const a = i / 5 * TAU + any(), long = 2.2 + any() * 1.3, bow = (any() - 0.5) * 1.2, p = (t: number): Vec3 => { const r = 0.9 + long * t; return [Math.sin(a + bow * t * 0.5) * r, 0.62 * (1 - t) ** 1.5 + 0.10 * Math.sin(t * 7 + i) - 0.12 * t, Math.cos(a + bow * t * 0.5) * r] }; m.tube([0, 0.3, 0.6, 1].map(p), t => 0.36 * (1 - 0.8 * t), 6, t => bark(0.94, 0.5 * (1 - t)), () => none) }
   for (let i = 0; i < 3; i++) { const a = i / 3 * TAU + 1 + any(), y = 8.6 + any() * 2, long = 3 + any() * 1.6; m.tube([0, 0.35, 0.7, 1].map((t): Vec3 => [Math.sin(a + t * 0.4) * (0.5 + long * t), y + 1.7 * t ** 1.4, Math.cos(a + t * 0.4) * (0.5 + long * t)]), t => 0.27 * (1 - 0.72 * t), 5, () => bark(0.9, 0.2), () => none) }
   // Four veins that wind up it, dark until the music climbs.
-  for (let i = 0; i < 4; i++) { const a0 = i / 4 * TAU + 0.4; vein(m, Array.from({ length: 13 }, (_, k): Vec3 => { const t = k / 12, y = 0.3 + t * 9.6, a = a0 + 0.55 * Math.sin(t * 4 + i * 2) + t * 0.5; let r = 0.8; for (let q = 1; q < rings.length; q++) if (y <= rings[q]![1]) { const [r0, y0] = rings[q - 1]!, [r1, y1] = rings[q]!; r = r0 + (r1 - r0) * (y - y0) / (y1 - y0); r *= swell(a, q - 1) + (swell(a, q) - swell(a, q - 1)) * (y - y0) / (y1 - y0); break } return [Math.sin(a) * (r + 0.012), y, Math.cos(a) * (r + 0.012)] }), 0.05) }
+  for (let i = 0; i < 4; i++) { const a0 = i / 4 * TAU + 0.4; vein(m, Array.from({ length: 13 }, (_, k): Vec3 => { const t = k / 12, y = 0.3 + t * 9.6, a = a0 + 0.55 * Math.sin(t * 4 + i * 2) + t * 0.5; let r = 0.8; for (let q = 1; q < rings.length; q++) if (y <= rings[q]![1]) { const [r0, y0] = rings[q - 1]!, [r1, y1] = rings[q]!; r = r0 + (r1 - r0) * (y - y0) / (y1 - y0); r *= swell(a, q - 1) + (swell(a, q) - swell(a, q - 1)) * (y - y0) / (y1 - y0); break } return [Math.sin(a) * (r + 0.012), y, Math.cos(a) * (r + 0.012)] }), 0.085) }
   // Brackets of fungus, each a note.
   for (let i = 0; i < 4; i++) { const a = 0.9 + i * 0.32, y = 1.5 + i * 0.55; m.at([Math.sin(a) * 0.93, y, Math.cos(a) * 0.93], a).lathe([[0.3 - i * 0.03, 0], [0.33 - i * 0.03, 0.04], [0.2, 0.09], [0.01, 0.11]], 7, r => r < 2 ? paint(CREAM, 0.85) : paint([0.80, 0.52, 0.34]), r => r < 2 ? [(i * 4) % 12, 1] : none, { from: -Math.PI / 2, to: Math.PI / 2 }) }
   return faced(m.s)
@@ -91,9 +91,9 @@ export function eye(): Shape {
 }
 
 /** A clump of leaves: a ball with a surface like a cloud, and loose leaves that stand off it. */
-export function clump(leaves = 74, seed = 3): Shape {
+export function clump(leaves = 62, seed = 3): Shape {
   const m = new Maker(), any = seeded(seed), lumps: Vec3[] = Array.from({ length: 9 }, (_, i) => { const y = 1 - 2 * (i + 0.5) / 9, r = Math.sqrt(1 - y * y); return [Math.sin(i * 2.4) * r, y, Math.cos(i * 2.4) * r] }), puff = (d: Vec3) => 0.74 + 0.26 * Math.max(...lumps.map(l => smooth(0.55, 1, d[0] * l[0] + d[1] * l[1] + d[2] * l[2])))
-  m.at().ball([0, 0, 0], [0.94, 0.74, 0.94], 11, 7, up => paint([1, 1, 1], 0, 0.62 + 0.38 * smooth(-0.8, 0.8, up)), up => [0.05, 0.5 + up * 0.5], puff)
+  m.at().ball([0, 0, 0], [0.94, 0.74, 0.94], 10, 6, up => paint([1, 1, 1], 0, 0.62 + 0.38 * smooth(-0.8, 0.8, up)), up => [0.05, 0.5 + up * 0.5], puff)
   for (let i = 0; i < leaves; i++) {
     const y = 1 - 1.7 * any(), r = Math.sqrt(Math.max(0, 1 - y * y)), a = any() * TAU, d: Vec3 = [Math.sin(a) * r, y, Math.cos(a) * r], out = puff(d) * (0.96 + any() * 0.16), at: Vec3 = [d[0] * 0.94 * out, d[1] * 0.74 * out, d[2] * 0.94 * out], side = unit(cross(d, [any() - 0.5, 0.4, any() - 0.5])), up = unit(cross(side, d)), size = 0.075 + any() * 0.075, k = 0.72 + 0.46 * smooth(-0.6, 0.9, y) + any() * 0.14
     const p = (u: number, v: number): Vec3 => [at[0] + side[0] * u * size + (up[0] + d[0] * 0.5) * v * size * 1.7, at[1] + side[1] * u * size + (up[1] + d[1] * 0.5) * v * size * 1.7, at[2] + side[2] * u * size + (up[2] + d[2] * 0.5) * v * size * 1.7], own: Own = [0.09, y]
@@ -102,6 +102,13 @@ export function clump(leaves = 74, seed = 3): Shape {
   return m.s
 }
 
+/** A crown that is only seen from far off: the same leaves with less in them. */
+export function crown(): Shape {
+  const m = new Maker(), any = seeded(17), puff = (d: Vec3) => 0.86 + 0.14 * Math.sin(d[0] * 4 + 1) * Math.cos(d[2] * 3 + d[1] * 4)
+  m.at().ball([0, 0, 0], [0.98, 0.70, 0.98], 9, 5, up => paint([1, 1, 1], 0, 0.60 + 0.40 * smooth(-0.8, 0.8, up)), up => [0.03, 0.5 + up * 0.5], puff)
+  for (let i = 0; i < 12; i++) { const y = 0.9 - 1.3 * any(), r = Math.sqrt(1 - y * y), a = any() * TAU, d: Vec3 = [Math.sin(a) * r, y, Math.cos(a) * r], c = Math.cos(a), s = Math.sin(a), k = 0.13 + 0.08 * any(), at: Vec3 = [d[0] * 0.95, d[1] * 0.70, d[2] * 0.95]; m.face(m.point(at, d, paint([1, 1, 1], 0, 0.8), [0.05, y]), m.point([at[0] + c * k * 0.6 + d[0] * k, at[1] + k * 0.5, at[2] - s * k * 0.6 + d[2] * k], d, paint([1, 1, 1], 0.12, 1.05), [0.05, y]), m.point([at[0] - c * k * 0.6 + d[0] * k, at[1] + k * 0.7, at[2] + s * k * 0.6 + d[2] * k], d, paint([1, 1, 1], 0.12, 1.1), [0.05, y])) }
+  return m.s
+}
 /** A tuft of grass; one in seven has a small star of a flower in it, which is lit by a note. */
 export function tuft(): Shape {
   const m = new Maker(), any = seeded(8); m.at()
@@ -146,13 +153,15 @@ export function bellflower(): Shape & { opened: number[] } {
   return { ...m.s, opened }
 }
 
+/** One toadstool of the size of one, to be made as high and as wide as somebody wants. */
+export function toadstool(): Shape { const m = new Maker(); mushroom(m, [0, 0, 0], 1, 1, [0.92, 0.46, 0.42], [0, 1], 20, 0, 0.28); return faced(m.s) }
 /** A mushroom with gills that shine down: at a place, with a cap so wide and so high. */
-function mushroom(m: Maker, [x, y, z]: Vec3, high: number, wide: number, cap: Vec3, own: Own, sides = 14, lean = 0) {
-  const yaw = x * 3 + z, low = high * 0.86, dome = wide * 0.62
+function mushroom(m: Maker, [x, y, z]: Vec3, high: number, wide: number, cap: Vec3, own: Own, sides = 14, lean = 0, dome = wide * 0.62) {
+  const yaw = x * 3 + z, low = high * 0.86
   m.at([x, y, z], yaw, lean).lathe([[wide * 0.30, 0], [wide * 0.2, high * 0.2], [wide * 0.17, high * 0.6], [wide * 0.22, low]], 8, r => paint(CREAM, 0, 0.7 + 0.1 * r), () => none)
   m.lathe([[wide * 0.2, low + dome * 0.12], [wide * 0.6, low + 0.004], [wide * 0.96, low - dome * 0.10]], sides, r => paint(blend(CREAM, cap, 0.25 * r), 0.95), () => own, { inward: true, bump: (t, r) => r ? 1 + 0.012 * Math.cos(t * sides) : 1 })
   m.lathe([[wide * 0.96, low - dome * 0.1], [wide, low], [wide * 0.86, low + dome * 0.42], [wide * 0.52, low + dome * 0.82], [0.01, low + dome]], sides, r => paint(cap, r < 2 ? 0.7 : 0.05, 0.86 + 0.05 * r), r => r < 2 ? own : none)
-  for (let i = 0; i < 6; i++) { const a = i * 2.4, k = 0.28 + 0.5 * ((i * 0.618) % 1), r = wide * k, up = low + dome * Math.sqrt(1 - (k * 0.94) ** 2); m.ball([Math.sin(a) * r, up, Math.cos(a) * r], [wide * 0.1, wide * 0.05, wide * 0.1], 6, 3, () => paint(CREAM, 0.75), () => own) }
+  for (let i = 0; i < 6; i++) { const a = i * 2.4, k = 0.28 + 0.5 * ((i * 0.618) % 1), r = wide * k, up = low + dome * Math.sqrt(1 - (k * 0.94) ** 2); m.ball([Math.sin(a) * r, up, Math.cos(a) * r], [wide * 0.1, wide * 0.05, wide * 0.1], 6, 3, () => paint(CREAM, 0.42), () => own) }
 }
 /** The twelve of the trail, in the colours of their notes when lit. */
 export function trail(): Shape {
@@ -195,7 +204,6 @@ export function things(): Shape {
   for (const { note, at } of LANTERNS) { const up = 9.5 + any() * 2; m.at().tube([0, 0.33, 0.66, 1].map((t): Vec3 => [at[0] + 0.2 * Math.sin(t * 6 + note), at[1] + 0.22 + (up - at[1]) * t, at[2] + 0.2 * Math.cos(t * 5 + note) - 0.2]), () => 0.014, 3, () => paint([0.36, 0.50, 0.30]), () => none, false); m.at([at[0], at[1], at[2]], note).lathe([[0.03, -0.24], [0.12, -0.2], [0.19, -0.02], [0.16, 0.12], [0.05, 0.22]], 10, r => paint(blend([1, 0.95, 0.8], [0.98, 0.72, 0.5], r / 5), 0.92), () => [note, 1], { bump: t => 1 + 0.06 * Math.cos(t * 5) }); for (let k = 0; k < 5; k++) { const b = k / 5 * TAU; m.tube([[Math.sin(b) * 0.03, 0.24, Math.cos(b) * 0.03], [Math.sin(b) * 0.15, 0.17, Math.cos(b) * 0.15], [Math.sin(b) * 0.22, 0.02, Math.cos(b) * 0.22]], t => 0.03 * (1 - 0.7 * t), 4, () => paint([0.44, 0.66, 0.34]), () => none) } }
   // ---- Puffballs, toadstools as tall as houses, a log and two cushions of moss.
   for (const [i, p] of PUFFS.entries()) for (let k = 0; k < 4; k++) { const a = k * 2.2 + i, r = k ? 0.2 + 0.06 * k : 0, size = k ? 0.09 : 0.17; m.at([p[0] + Math.sin(a) * r, 0, p[2] + Math.cos(a) * r]).ball([0, size * 0.7, 0], [size, size * 0.92, size], 10, 7, up => paint(blend(CREAM, [0.90, 0.76, 0.62], Math.max(0, -up)), up > 0.72 ? 0.8 : 0.08), () => [(i * 5) % 12, 1]) }
-  for (const [x, z, tall, wide, tone, note] of [[-14.6, 8.6, 5.2, 2.1, [0.76, 0.36, 0.42], 5], [-16.6, 5.8, 3.4, 1.4, [0.62, 0.40, 0.72], 9], [8.2, 13.6, 4.4, 1.8, [0.86, 0.52, 0.34], 2], [10.4, 15.4, 2.9, 1.1, [0.76, 0.36, 0.42], 7], [-12.2, -8.8, 3.8, 1.5, [0.52, 0.44, 0.78], 11]] as const) mushroom(m, [x, ground(x, z) - 0.1, z], tall, wide, [...tone] as Vec3, [note, 1], 22, 0.05 * Math.sin(x))
   const [log, pool, roots] = SEATS as [typeof SEATS[number], typeof SEATS[number], typeof SEATS[number]]
   m.at([log.at[0], 0.2, log.at[2]], 0.35).tube([[-1.05, 0, 0], [-0.4, 0.02, 0.03], [0.4, 0, 0], [1.05, 0.02, -0.03]], () => 0.24, 10, () => bark(1.05, 0.55), () => none, false); for (const s of [-1, 1]) { const c = m.point([s * 1.06, 0, 0], [s, 0, 0], paint(RING), none), ids = Array.from({ length: 10 }, (_, k) => m.point([s * 1.05, Math.cos(k / 10 * TAU) * 0.235, Math.sin(k / 10 * TAU) * 0.235], [s, 0, 0], paint(WOOD), none)); ids.forEach((id, k) => m.face(c, id, ids[(k + 1) % 10]!)) }
   for (const seat of [pool, roots]) m.at([seat.at[0], 0, seat.at[2]]).ball([0, 0.12, 0], [0.5, 0.24, 0.42], 14, 7, up => paint(blend(MOSS, [0.50, 0.70, 0.34], 0.5 + 0.5 * up), 0, 0.9), () => none, d => 1 + 0.05 * Math.sin(d[0] * 9) * Math.sin(d[2] * 8))

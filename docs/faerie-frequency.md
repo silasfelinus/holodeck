@@ -1,4 +1,4 @@
-# The Faerie Frequency (Conductor resonance-worlds t-016, t-017)
+# The Faerie Frequency (Conductor resonance-worlds t-016, t-017, t-030)
 
 An evening in a wood that has gone on for some hundred years. It is in Overflow Wood, through the ring of jade, and on the
 Places list; `?start=faerie` begins there. The way out is the arch of blossom behind whoever comes in, or off between the trees
@@ -21,7 +21,7 @@ mushrooms, fairies keep each to a tree of her own, fireflies come and go, and th
 No model was bought or generated and nothing is downloaded. The first glen (PR 427) borrowed a room of the Gallery and stood
 placeholder shapes in it; none of that is left.
 
-## Sixteen ways it hears music
+## Twenty-two ways it hears music
 
 | What you see | What does it |
 | --- | --- |
@@ -32,6 +32,12 @@ placeholder shapes in it; none of that is left.
 | Light climbs the veins of the great trees, and the oak opens its eyes | A long rise, as long as it climbs |
 | Ferns unroll and lean from side to side | Voices, guitars, everything in the middle |
 | A band of light goes up and down through the leaves | How high the melody lies |
+| A ring of light runs out through the moss, and the great toadstools bounce | Every kick drum |
+| Foxgloves light from the foot, each as high as its note is loud | The chord, like a graph of it |
+| Every great tree has a note, and light stands in its bark and leaves as high as that note | The chord that is held |
+| Light runs down the blossom that hangs from the branches | Each new note of the melody |
+| Dew glitters all over the moss | Hi-hats and shakers |
+| The frogs on the pool puff up and hum | The bass line |
 | Rings spread over the pool | Each bass note and kick drum |
 | Mist takes on the colour of the song | The harmony, and how full the music is |
 | Runes on the altar, and lanterns on their vines | The notes sounding now |
@@ -41,6 +47,14 @@ placeholder shapes in it; none of that is left.
 | Blossom comes down over the whole glen | A drop |
 | Shafts of moonlight widen | How big the music is |
 | Everything goes back to its own evening | Silence |
+
+Six of these came after Silas's first visit (t-030): each says one part of the music, so plainly that nobody has to look
+for it. Rings in the moss keep 0.43 s apart and are dim over most of the view, so no place in it flashes more than three times a second.
+
+## The sky
+
+The crowns of the trees stand back from the clearing, so there is a sky: the Milky Way, a bigger moon, and the show all music worlds share
+([sky-show](sky-show.md)) in the wood's own row, with northern lights, dandelion figures and the melody drawn in light.
 
 ## The altar
 
@@ -81,8 +95,9 @@ Off until somebody asks ([theatre-screens](theatre-screens.md)): before the old 
 
 ## What it costs
 
-About 180,000 triangles if all of it were in view at once, and about 120,000 to 140,000 from where people stand, in some 40 draws, and one mesh for
-every small light. Nothing is lit live. When frames come late, small lights, grass, ferns and leaves thin out (`DetailKeeper`), and a
+About 218,000 triangles if all of it were in view at once, with the sisters' 71,000 still within the 290,000 a world may have, and about
+125,000 to 140,000 from where people stand, in some 50 draws, and one mesh for
+every small light. Nothing is lit live. When frames come late, small lights, grass, ferns, leaves, foxgloves and dew thin out (`DetailKeeper`), and a
 headset of the first generation begins a step down.
 
 ## What was tried, and what was not

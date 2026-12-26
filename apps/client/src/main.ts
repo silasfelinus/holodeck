@@ -2103,7 +2103,7 @@ export async function start(onFirstFrame: () => void) {
     if (toyClick || immersive || cubeArena.active || (zone !== 'wasteland' && zone !== 'abyssal' && zone !== 'faerie') || (info.event as PointerEvent).button !== 0) return
     if (zone === 'faerie') {
       const ray = scene.createPickingRay(scene.pointerX, scene.pointerY, null, scene.activeCamera)
-      if ((faerie.player.aim(ray) || !pressDjs(ray)) && !faerie.press(ray) && !theatre.press(ray)) tapGround()
+      if ((faerie.player.aim(ray) || !pressDjs(ray)) && !faerie.press(ray) && !theatre.press(ray) && !((info.event as PointerEvent).shiftKey ? faerie.plant(ray) : faerie.send(ray))) tapGround()
       return
     }
     if (zone === 'abyssal') {
@@ -3230,7 +3230,11 @@ export async function start(onFirstFrame: () => void) {
         if (zone === 'dream-theatre') { if (dream.press(ray, true) || theatre.press(ray)) void pulseToolkitFeedback(canvas.dataset.toolHaptics === 'true', event.inputSource.gamepad); return }
         if (zone === 'faerie') {
           const side = event.inputSource.handedness
-          if ((faerie.player.aim(ray) || !pressDjs(ray)) && !faerie.press(ray, side === 'left' || side === 'right' ? side : null) && theatre.press(ray)) void pulseToolkitFeedback(canvas.dataset.toolHaptics === 'true', event.inputSource.gamepad)
+          const hand = side === 'left' || side === 'right' ? side : null
+          if ((faerie.player.aim(ray) || !pressDjs(ray)) && !faerie.press(ray, hand)) {
+            if (theatre.press(ray)) void pulseToolkitFeedback(canvas.dataset.toolHaptics === 'true', event.inputSource.gamepad)
+            else if (!faerie.send(ray, hand)) faerie.plant(ray, hand)
+          }
           return
         }
         if (zone === 'neon') { if (pressClub(ray)) void pulseToolkitFeedback(canvas.dataset.toolHaptics === 'true', event.inputSource.gamepad); return }

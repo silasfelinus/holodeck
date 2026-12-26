@@ -6,9 +6,9 @@ import assert from 'node:assert/strict'
 import { goTo, settle } from './page-tools.mjs'
 import { aimAt } from '../../../packages/faerie/hands.ts'
 import { capTop } from '../../../packages/faerie/life.ts'
-import { ARCH, CAPS, GLEN, WOOD_GATE, boothPoint } from '../../../packages/faerie/plan.ts'
+import { ARCH, CAPS, GLEN, WOOD_GATE, boothPoint, harpString } from '../../../packages/faerie/plan.ts'
 import { click, stepInto, until } from './city-town.mjs'
-import { askSerendipityDown } from './trigger.mjs'
+import { askSerendipityDown, pullAt } from './trigger.mjs'
 
 const world = (page, key) => page.evaluate(key => document.querySelector('#world').dataset[key] ?? '', key)
 const isIn = (page, zone) => until(page, 'zone ' + zone, zone => document.querySelector('#world').dataset.zone === zone, zone)
@@ -35,7 +35,9 @@ export async function walkTheGlen(page, shots) {
   await inTheGlen(page)
   assert.equal(await world(page, 'effectWorld'), 'faerie', 'with music effects of its own')
   if (shots) { await page.waitForTimeout(1500); await page.screenshot({ path: shots + '/holodeck-faerie.png' }) }
-  await click(page, flowerFrom(await at(page))); await says(page, 'faerieAnswer', '^(cup|glow):')
+  // A dandelion clock that drifts by may take the click for itself, and is off with it: then once more.
+  for (let i = 0; i < 4 && !/^(cup|glow):/.test(await world(page, 'faerieAnswer')); i++) { await click(page, flowerFrom(await at(page))); await page.waitForTimeout(900) }
+  await says(page, 'faerieAnswer', '^(cup|glow):')
   // Down the path to the altar.
   await page.locator('#world').focus(); await page.keyboard.down('w')
   try { await until(page, 'the altar', () => Number(document.querySelector('#world').dataset.faerieAt.split(',')[2]) > -4.6) } finally { await page.keyboard.up('w') }
@@ -61,6 +63,26 @@ export async function walkTheGlen(page, shots) {
   console.log('PASS the Faerie Frequency: in from the Places list, a flower opens, the boards change the evening, the Fairy Gathering comes when it is called, Serendipity plays, out under the arch and in again by the ring of jade')
 }
 
+const sky = page => page.evaluate(() => JSON.parse(document.querySelector('#world').dataset.faerieSky ?? '{"sent":0,"hung":0,"hits":0,"planted":0,"ball":null}'))
+/** By hand over the harp, then by trigger: a light up into the sky, a flower into the moss, and a dandelion clock on its way. */
+async function playInXR(page, move, from) {
+  const stand = [3.7, 2.9], hand = to => page.evaluate(([x, y, z]) => { const { position, controllers: { right } } = window.__holodeckTestDevice; right.quaternion.set(0, 0, 0, 1); right.position.set(position.x + x, y, position.z - z) }, to), a = harpString(0).foot, b = harpString(11).foot
+  await move(stand[0] - from[0], stand[1] - from[1]); await until(page, 'the harp', ([x, z]) => { const at = document.querySelector('#world').dataset.faerieAt.split(',').map(Number); return Math.hypot(at[0] - x, at[2] - z) < 0.3 }, stand); await settle(page, 6)
+  const [x, , z] = await at(page), strings = async () => { const [kind, n] = (await world(page, 'faerieAnswer')).split(':'); return kind === 'string' ? Number(n) : 0 }
+  for (let i = 0; i <= 9; i++) { const u = -0.1 + 1.2 * i / 9; await hand([a[0] + (b[0] - a[0]) * u - x, 1, a[2] + (b[2] - a[2]) * u - z]); await settle(page, 2) }
+  await settle(page, 6); assert.ok(await strings() >= 8, 'a hand over the harp plays it: ' + await world(page, 'faerieAnswer'))
+  await page.evaluate(() => { const [x, y, z] = window.__glenHand; window.__holodeckTestDevice.controllers.right.position.set(x, y, z) })
+  const free = [2.4, -5.2]; await move(free[0] - x, free[1] - z); await settle(page, 8)
+  const was = await sky(page), has = (what, more) => until(page, what, more => { const now = JSON.parse(document.querySelector('#world').dataset.faerieSky ?? '{}'); return Object.entries(more).every(([key, least]) => now[key] >= least) }, more)
+  // Something that hangs or drifts in between takes the trigger first, and rightly: then a little further aside.
+  for (let i = 0; i < 5 && (await sky(page)).sent === was.sent; i++) { await pullAt(page, [0.4 - 0.5 * i, 5, 4]); await page.waitForTimeout(400) }
+  await has('a light sent up by trigger', { sent: was.sent + 1 }); await has('and it hangs there', { hung: 1 })
+  for (let i = 0; i < 5 && (await sky(page)).planted === was.planted; i++) { await pullAt(page, [0.35 * (i % 2 ? -i : i), -1.6, 1.7]); await page.waitForTimeout(400) }
+  await has('a flower planted by trigger', { planted: was.planted + 1 })
+  const { hits } = await sky(page); for (let i = 0; i < 6 && (await sky(page)).hits === hits; i++) { const { ball } = await sky(page); if (ball) await pullAt(page, ball); await page.waitForTimeout(300) }
+  await has('a dandelion clock batted by trigger', { hits: hits + 1 })
+  const now = await at(page); await move(from[0] - now[0], from[1] - now[2]); await settle(page, 6)
+}
 /** A headset: one hand along the mushrooms, and a step under the arch and out. */
 export async function gatherInXR(page) {
   const move = (x, z) => page.evaluate(([x, z]) => { const d = window.__holodeckTestDevice; d.position.x += x; d.position.z -= z }, [x, z])
@@ -74,6 +96,7 @@ export async function gatherInXR(page) {
   assert.ok(CAPS.length === 12); await reach(1); await until(page, 'the next cap', n => { const [kind, count] = (document.querySelector('#world').dataset.faerieAnswer ?? '').split(':'); return kind === 'cap' && Number(count) > n }, first)
   await page.evaluate(() => { const [x, y, z] = window.__glenHand; window.__holodeckTestDevice.controllers.right.position.set(x, y, z) })
   assert.equal(await world(page, 'faerieBroken'), '')
+  await playInXR(page, move, side)
   // Before the booth a trigger at Serendipity asks her down to dance; then back to where they came in.
   const [bx, , bz] = boothPoint([0, 0, 6]); await move(bx - side[0], bz - side[1]); await settle(page, 6); await askSerendipityDown(page, GLEN.origin, boothPoint)
   await move(px - bx, pz - bz); await settle(page, 4)
@@ -86,5 +109,5 @@ export async function gatherInXR(page) {
   const east = () => page.evaluate(() => Number(document.querySelector('#world').dataset.xrPoseX)), from = await east()
   await move(0.4, 0); await settle(page, 6); const went = await east() - from; await move(-0.4, 0); await settle(page, 4)
   assert.ok(Math.abs(went - 0.4) < 0.05, 'a step east is a step east: ' + went)
-  console.log('PASS emulated Quest walks the Faerie Frequency, plays two mushrooms by hand, asks Serendipity down by trigger, and steps out under the arch')
+  console.log('PASS emulated Quest walks the Faerie Frequency, plays two mushrooms and the harp by hand, sends a light up, plants a flower and bats a dandelion clock by trigger, asks Serendipity down by trigger, and steps out under the arch')
 }
