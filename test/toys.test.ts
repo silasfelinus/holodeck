@@ -109,7 +109,7 @@ test('each weapon has its own board, under the letters of the city, and a damage
 })
 test('the list says everything the tablet needs of each item', () => {
   assert.equal(ITEM_ORDER[0], 'superball', 'the owner: "Start with superball launcher"')
-  for (const id of ITEM_ORDER) { const item = ITEMS[id]; assert.ok(isItem(id) && item.name.length <= 20 && item.line.length <= 40 && item.special.line.length <= 48 && item.every > 0, id) }
+  for (const id of ITEM_ORDER) { const item = ITEMS[id]; assert.ok(isItem(id) && item.name.length <= 20 && item.line.length <= 40 && item.special.line.length <= 48 && item.every > 0, id); assert.ok(item.board || item.tips?.length, id + ' says something under its name'); for (const tip of item.tips ?? []) assert.ok(tip.length <= 46, tip) }
   assert.ok(!isItem('toString') && !isItem(null))
 })
 

@@ -191,14 +191,102 @@ function ash() {
 /** A ball with a stripe round it, so that it is seen to turn; radius 1, white where it takes its own colour. */
 function rubber() { return new Clay().add(ball(12, 9), '#ffffff', { look: 'shine' }).add(lathe([[0.985, -0.17], [1.02, 0], [0.985, 0.17]], 14), '#ffffff', { look: 'glow' }).lump }
 
+// ----- for a party (Conductor resonance-worlds/t-031) -----
+const BANDS = ['#ff3345', '#ff8524', '#ffdb38', '#47db61', '#2ebdfa', '#5c66ff', '#bd52f5']
+/** A sparkler as long as a forearm, with a paper twist where it is held. It burns at the far end and never burns down. */
+function sparkler() {
+  const clay = new Clay()
+  clay.add(rod([[0, -0.03, -0.075], [0, 0.0, 0.02], [0, 0.028, 0.16], [0, 0.05, 0.27]], 0.0032, 6), '#b9b3c4', { look: 'shine' })
+  clay.add(rod([[0, 0.022, 0.13], [0, 0.036, 0.2], [0, 0.0555, 0.3]], [0.0062, 0.0078, 0.007], 8), '#6b6478').add(ball(8, 6), '#fff2b8', { at: [0, 0.057, 0.303], size: 0.0085, look: 'glow' })
+  for (let i = 0; i < 9; i++) { const k = i / 8; clay.add(ball(5, 4), i % 3 ? '#8d86a0' : '#d9d2e6', { at: [Math.sin(i * 2.4) * 0.006, 0.026 + k * 0.026 + Math.cos(i * 2.4) * 0.006, 0.142 + k * 0.142], size: 0.0036 }) }
+  clay.add(rod([[0, -0.034, -0.082], [0, -0.012, -0.02], [0, 0.006, 0.04]], [0.0105, 0.0125, 0.0095], 9), '#e02a77', { look: 'shine' })
+  for (const k of [-0.06, -0.03, 0.002, 0.028]) clay.add(hoop(0.0128, 0.0028, 12, 5), '#ffd23f', { at: [0, -0.0145 + k * 0.32, k], turn: [-0.3, 0, 0], look: 'glow' })
+  // Its tassel, in seven colours.
+  BANDS.forEach((color, i) => { const a = i / 7 * TAU, x = Math.sin(a) * 0.016; clay.add(rod([[0, -0.036, -0.084], [x, -0.05 + Math.cos(a) * 0.012, -0.1], [x * 1.7, -0.086 + Math.cos(a) * 0.014, -0.112]], [0.003, 0.0045, 0.002], 5), color, { look: 'shine' }) })
+  return clay.lump
+}
+/** A brush as wide as a hand, with a pot of each colour riding on its back. */
+function rainbow() {
+  const clay = new Clay()
+  handle(clay, '#6d3fc0', 0.22)
+  clay.add(rod([[0, 0.04, -0.02], [0, 0.05, 0.05], [0, 0.05, 0.1]], [0.017, 0.015, 0.02], 9), WOOD, { look: 'shine' }).add(ball(9, 6), BRASS, { at: [0, 0.038, -0.034], size: 0.02, look: 'shine' })
+  clay.add(box(0.3), BRASS, { at: [0, 0.05, 0.128], size: [0.078, 0.014, 0.026], look: 'shine' }).add(box(0.2), CREAM, { at: [0, 0.05, 0.111], size: [0.0795, 0.0155, 0.004] })
+  BANDS.forEach((color, i) => {
+    const x = (i - 3) * 0.0213
+    clay.add(rod([[x, 0.05, 0.15], [x * 1.02, 0.05, 0.19], [x * 1.0, 0.044, 0.226]], [0.0112, 0.0125, 0.003], 7), color, { look: 'glow' })
+    clay.add(lathe([[0.0085, 0], [0.0098, 0.004], [0.0098, 0.02], [0.0085, 0.024]], 9), '#efe0b8', { at: [x, 0.061, 0.128], turn: [-Math.PI / 2, 0, 0], look: 'shine' }).add(ball(7, 5), color, { at: [x, 0.084, 0.128], size: [0.0086, 0.006, 0.0086], look: 'glow' })
+  })
+  // It has been used before.
+  for (const [x, z, i, r] of [[0.03, 0.137, 0, 0.007], [-0.045, 0.12, 4, 0.006], [0.062, 0.123, 2, 0.005]] as const) clay.add(ball(6, 4), BANDS[i]!, { at: [x, 0.036, z], size: [r, 0.004, r], look: 'shine' })
+  return clay.lump
+}
+/** What a poi is held by, the ball at the other end, and a metre of cord, to be stretched. */
+function poi() {
+  const grip = new Clay(), head = new Clay(), cord = new Clay()
+  grip.add(hoop(0.026, 0.0075, 16, 7), '#e02a77', { at: [0, 0.012, 0.0], turn: [0, Math.PI / 2, 0], look: 'shine' }).add(hoop(0.022, 0.0065, 16, 7), '#ffd23f', { at: [0, 0.006, 0.034], turn: [0.35, Math.PI / 2, 0], look: 'shine' }).add(ball(8, 6), BRASS, { at: [0, -0.02, 0.018], size: 0.0115, look: 'shine' })
+  // Wick wound round a cage. Radius 1.
+  head.add(ball(12, 8), '#4a3326', { size: 0.86 })
+  for (let i = 0; i < 3; i++) head.add(hoop(0.86, 0.13, 16, 5), i === 1 ? '#ffb35a' : '#8a5a36', { turn: [i * 0.5, i * Math.PI / 3, 0.4], look: i === 1 ? 'glow' : 'dull' })
+  head.add(lathe([[0.34, 0.7], [0.36, 0.95], [0.18, 1.1], [0, 1.12]], 10), BRASS, { turn: [Math.PI, 0, 0], look: 'shine' })
+  cord.add(rod(Array.from({ length: 12 }, (_, i): Vec3 => [Math.sin(i * 2.1) * 0.0016, Math.cos(i * 2.1) * 0.0016, i / 11]), 0.0042, 5), '#cfc7dd', { look: 'shine' })
+  return { grip: grip.lump, head: head.lump, cord: cord.lump }
+}
+/** The confetti cannon: a party popper that got a grant. */
+function confetti() {
+  const TEAL = '#1fa394', clay = new Clay(), y = 0.085
+  handle(clay, '#2a7f7a', 0.26)
+  clay.add(rod([[0, 0.03, 0], [0, 0.062, 0.006]], 0.02, 7), IRON, { look: 'shine' })
+  // Stripes, wider to the front.
+  const line = [-0.12, -0.075, -0.03, 0.015, 0.06, 0.105, 0.15, 0.195, 0.24], wide = (z: number) => 0.036 + 0.036 * Math.max(0, (z + 0.12) / 0.36) ** 1.4
+  for (let i = 0; i < line.length - 1; i++) clay.add(lathe([[wide(line[i]!), line[i]!], [wide(line[i + 1]!), line[i + 1]!]], 18), i % 2 ? '#fff4d8' : i % 4 ? '#e02a77' : TEAL, { at: [0, y, 0], look: 'shine' })
+  clay.add(lathe([[0.072, 0.24], [0.081, 0.238], [0.084, 0.247], [0.079, 0.256], [0.067, 0.252]], 18), BRASS, { at: [0, y, 0], look: 'shine' }).add(lathe([[0.067, 0.252], [0.05, 0.2], [0, 0.185]], 14), DARK, { at: [0, y, 0] }).add(lathe([[0, -0.136], [0.024, -0.134], [0.036, -0.12]], 16), BRASS, { at: [0, y, 0], look: 'shine' })
+  // Full to the brim, and the string.
+  for (let i = 0; i < 16; i++) { const a = i * 2.4, r = 0.052 * Math.sqrt((i + 0.5) / 16); clay.add(box(0), BANDS[i % 7]!, { at: [Math.sin(a) * r, y + Math.cos(a) * r, 0.228 + (i % 3) * 0.006], size: [0.01, 0.007, 0.0012], turn: [i, i * 0.7, a], look: 'glow' }) }
+  clay.add(rod([[0, y, -0.135], [0.004, y - 0.02, -0.16], [-0.004, y - 0.055, -0.158]], 0.0022, 4), CREAM).add(hoop(0.012, 0.003, 12, 5), '#d33a2a', { at: [-0.004, y - 0.069, -0.158], look: 'shine' })
+  for (const k of [1, -1]) clay.add(box(0.2), '#ffd23f', { at: [k * 0.05, y + 0.012, 0.03], size: [0.004, 0.016, 0.016], turn: [Math.PI / 4, 0, 0], look: 'glow' })
+  return clay.lump
+}
+/** The bubble fish: brass lips, a bottle of soap on its back, and no idea what comes out of it. */
+function bubbleFish() {
+  const BLUE = '#2f86d8', PALE = '#9fdcf7', ORANGE = '#ff8a3c', clay = new Clay(), y = 0.085
+  handle(clay, '#23606f', 0.28)
+  clay.add(rod([[0, 0.034, 0], [0, 0.055, 0.006]], 0.02, 7), IRON, { look: 'shine' })
+  clay.add(lathe([[0.0, -0.13], [0.018, -0.12], [0.042, -0.07], [0.057, -0.01], [0.058, 0.05], [0.046, 0.105], [0.031, 0.14]], 18), BLUE, { at: [0, y, 0], look: 'shine' }).add(ball(12, 8), PALE, { at: [0, y - 0.018, 0.02], size: [0.046, 0.048, 0.1], look: 'shine' })
+  // Lips that were a trumpet once.
+  clay.add(lathe([[0.031, 0.138], [0.034, 0.15], [0.047, 0.164], [0.05, 0.174], [0.043, 0.181], [0.034, 0.174]], 18), BRASS, { at: [0, y, 0], look: 'shine' }).add(lathe([[0.034, 0.175], [0.024, 0.15], [0, 0.145]], 12), DARK, { at: [0, y, 0] })
+  for (const k of [1, -1]) {
+    clay.add(ball(10, 7), '#fbf6da', { at: [k * 0.043, y + 0.03, 0.082], size: [0.019, 0.022, 0.021], look: 'shine' }).add(ball(7, 5), DARK, { at: [k * 0.058, y + 0.031, 0.09], size: [0.007, 0.0115, 0.0105] }).add(ball(5, 4), '#ffffff', { at: [k * 0.064, y + 0.036, 0.094], size: 0.0034, look: 'glow' })
+    // Fins, and scales in rows.
+    clay.add(ball(8, 5), ORANGE, { at: [k * 0.066, y - 0.012, 0.0], size: [0.007, 0.018, 0.036], turn: [0.35, k * 0.5, 0], look: 'shine' }).add(ball(8, 5), ORANGE, { at: [k * 0.026, y + 0.012, -0.158], size: [0.0075, 0.034, 0.03], turn: [-0.5, k * -0.55, 0], look: 'shine' })
+    for (const [z, up] of [[-0.05, 0.012], [-0.02, 0.026], [-0.02, -0.004], [0.012, 0.012], [0.044, 0.004]] as const) clay.add(ball(6, 4), '#5fb4ee', { at: [k * (0.05 - Math.abs(z) * 0.09), y + up, z], size: [0.008, 0.0125, 0.0125], look: 'shine' })
+  }
+  // The bottle, two thirds full.
+  clay.add(lathe([[0, 0], [0.022, 0.001], [0.025, 0.008], [0.025, 0.052], [0.011, 0.064], [0.011, 0.074]], 14), '#ffd9f2', { at: [0, y + 0.05, -0.025], turn: [-Math.PI / 2, 0, 0], look: 'shine' }).add(lathe([[0.0258, 0.006], [0.0258, 0.034]], 14), '#ff6fb5', { at: [0, y + 0.05, -0.025], turn: [-Math.PI / 2, 0, 0], look: 'glow' }).add(lathe([[0.014, 0.07], [0.014, 0.084], [0, 0.086]], 12), '#ffd23f', { at: [0, y + 0.05, -0.025], turn: [-Math.PI / 2, 0, 0], look: 'shine' })
+  return clay.lump
+}
+/** The pocket disco: a small case with corners of brass and its floor on the lid. A square of that floor, half a metre less a finger, is its own. */
+function pocketDisco() {
+  const chest = new Clay(), square = new Clay(), NIGHT = '#2a1b46'
+  chest.add(box(0.12), NIGHT, { at: [0, 0.055, 0], size: [0.13, 0.055, 0.13], look: 'shine' })
+  for (const x of [-1, 1]) for (const z of [-1, 1]) for (const y of [0.01, 0.1]) chest.add(ball(8, 5), BRASS, { at: [x * 0.122, y, z * 0.122], size: 0.017, look: 'shine' })
+  for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) chest.add(box(0.15), BANDS[(i * 2 + j * 3) % 7]!, { at: [(i - 1.5) * 0.054, 0.112, (j - 1.5) * 0.054], size: [0.0235, 0.005, 0.0235], look: 'glow' })
+  // Speakers all round, a handle, and the stalk that the ball goes up on.
+  for (const [x, z, turn] of [[0, 0.131, 0], [0.131, 0, Math.PI / 2], [-0.131, 0, -Math.PI / 2]] as const) { chest.add(lathe([[0.04, 0], [0.043, 0.006], [0.036, 0.008], [0.012, 0.0]], 16), '#b9b3c4', { at: [x, 0.055, z], turn: [0, turn, 0], look: 'shine' }).add(ball(8, 5), '#ff4fa3', { at: [x * 1.02, 0.055, z * 1.02], size: 0.011, look: 'glow' }) }
+  chest.add(rod([[-0.045, 0.055, -0.13], [-0.045, 0.055, -0.158], [0.045, 0.055, -0.158], [0.045, 0.055, -0.13]], 0.0085, 7), BRASS, { look: 'shine' })
+  square.add(box(0.08), '#ffffff', { at: [0, 0, 0], size: [0.236, 0.012, 0.236], look: 'glow' })
+  return { chest: chest.lump, square: square.lump }
+}
+
 export type Shape = 'superball' | 'superball-barrel' | 'superball-crank' | 'upper' | 'lower' | 'brow' | 'crate' | 'spring' | 'head' | 'gasbag' | 'rubber' |
-  'laser' | 'laser-rings' | 'cat' | 'cat-coat' | 'cat-face' | 'cat-left' | 'cat-right' | 'cat-tail' | 'trampoline' | 'trampoline-mat' | 'disco' | 'ash' | 'ash-eyes'
+  'laser' | 'laser-rings' | 'cat' | 'cat-coat' | 'cat-face' | 'cat-left' | 'cat-right' | 'cat-tail' | 'trampoline' | 'trampoline-mat' | 'disco' | 'ash' | 'ash-eyes' |
+  'sparkler' | 'rainbow' | 'poi' | 'poi-head' | 'poi-cord' | 'confetti' | 'bubble-fish' | 'dancefloor' | 'square'
 const made = new Map<string, Lump>()
 function all(): Map<string, Lump> {
   if (made.size) return made
-  const gun = superball(), box = jack(), ray = laser(), puss = cat(), bouncer = trampoline(), dust = ash()
+  const gun = superball(), box = jack(), ray = laser(), puss = cat(), bouncer = trampoline(), dust = ash(), fire = poi(), night = pocketDisco()
   for (const [name, lump] of Object.entries({ superball: gun.body, 'superball-barrel': gun.barrel, 'superball-crank': gun.crank, upper: jaw(true), lower: jaw(false), brow: brow(), crate: box.crate, spring: box.spring, head: box.head, gasbag: gasbag(), rubber: rubber(),
-    laser: ray.body, 'laser-rings': ray.rings, cat: bazooka(), 'cat-coat': puss.coat, 'cat-face': puss.face, 'cat-left': puss.left, 'cat-right': puss.right, 'cat-tail': puss.tail, trampoline: bouncer.frame, 'trampoline-mat': bouncer.mat, disco: disco(), ash: dust.heap, 'ash-eyes': dust.eyes } satisfies Record<Shape, Lump>)) made.set(name, lump)
+    laser: ray.body, 'laser-rings': ray.rings, cat: bazooka(), 'cat-coat': puss.coat, 'cat-face': puss.face, 'cat-left': puss.left, 'cat-right': puss.right, 'cat-tail': puss.tail, trampoline: bouncer.frame, 'trampoline-mat': bouncer.mat, disco: disco(), ash: dust.heap, 'ash-eyes': dust.eyes,
+    sparkler: sparkler(), rainbow: rainbow(), poi: fire.grip, 'poi-head': fire.head, 'poi-cord': fire.cord, confetti: confetti(), 'bubble-fish': bubbleFish(), dancefloor: night.chest, square: night.square } satisfies Record<Shape, Lump>)) made.set(name, lump)
   return made
 }
 export const shape = (name: Shape): Lump => all().get(name)!
@@ -214,3 +302,14 @@ export const BAZOOKA = { muzzle: [0, 0.12, 0.32] as Vec3 }
 export const CAT = { hips: [0, 0.112, 0] as Vec3, tail: [0, 0.175, -0.125] as Vec3 }
 /** How high the canvas is over the trampoline's feet. */
 export const CANVAS = 0.4
+/** Where a sparkler burns, where a brush paints and how wide, where confetti and bubbles come out, and what a cord is tied to. */
+export const SPARKLER = { tip: [0, 0.057, 0.306] as Vec3 }
+export const BRUSH = { tip: [0, 0.046, 0.222] as Vec3 }
+export const POPPER = { muzzle: [0, 0.085, 0.27] as Vec3 }
+export const FISH = { muzzle: [0, 0.085, 0.19] as Vec3 }
+export const LOOP = { ring: [0, -0.02, 0.018] as Vec3 }
+/** What each item looks like put down, for its picture: these shapes, each at a place and this big. */
+export const PICTURED: Readonly<Record<string, readonly { shape: Shape; at?: Vec3; size?: number }[]>> = {
+  sparkler: [{ shape: 'sparkler' }], rainbow: [{ shape: 'rainbow' }], confetti: [{ shape: 'confetti' }], bubbles: [{ shape: 'bubble-fish' }], dancefloor: [{ shape: 'dancefloor' }],
+  poi: [{ shape: 'poi' }, { shape: 'poi-cord', at: [0, -0.02, 0.02], size: 0.16 }, { shape: 'poi-head', at: [0, -0.02, 0.23], size: 0.055 }],
+}
