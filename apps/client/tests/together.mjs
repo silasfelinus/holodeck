@@ -15,7 +15,7 @@ import { bringFriend, copied, keepCopies, spot } from './friends.mjs'
 import { press, settle, show, tablet, tabletAway } from './page-tools.mjs'
 import { eyesIn, pullAt } from './trigger.mjs'
 
-const ROOM = '5f0c7c1e-7a41-4c7e-9d55-1f2f6a0b9c3d', RATE = 22050
+const ROOM = '5f0c7c1e-7a41-4c7e-9d55-1f2f6a0b9c3d', RATE = 11025
 /** Chords over a slow beat, made here: nobody's recording. */
 function song(seconds, root) {
   const samples = RATE * seconds, wave = Buffer.alloc(44 + samples * 2)
@@ -41,7 +41,7 @@ const wonder = (page, id) => until(page, 'the wonder ' + id, id => (document.que
 export async function listenTogether(browser, { key, cert, origin, scratch, bundle, shots }) {
   const root = join(scratch, 'together'), libraries = ['music', 'own'].map(id => join(root, id))
   for (const path of libraries) await mkdir(path, { recursive: true })
-  await writeFile(join(libraries[0], 'a-first-tide.wav'), song(240, 45)); await writeFile(join(libraries[0], 'b-second-tide.wav'), song(120, 50)); await writeFile(join(libraries[1], 'c-only-robins.wav'), song(120, 40))
+  await writeFile(join(libraries[0], 'a-first-tide.wav'), song(420, 45)); await writeFile(join(libraries[0], 'b-second-tide.wav'), song(420, 50)); await writeFile(join(libraries[1], 'c-only-robins.wav'), song(180, 40))
   const names = { 'mock.jwt.robin': [1, 'Robin'], 'mock.jwt.kim': [2, 'Kim'] }
   const identity = { async identify(bearer) { const who = names[bearer]; return who ? { id: who[0], admin: who[0] === 1 } : null }, async authorize(_bearer, ref) { return ref.kind !== 'asset' }, async playerName(bearer) { return names[bearer]?.[1] ?? null }, async showsMature() { return false } }
   const media = await PrivateMediaCatalog.create({ identity, idKey: Buffer.alloc(32, 17), roots: libraries.map((path, i) => ({ id: ['music', 'own'][i], root: path, label: ['Music', 'My own'][i], enabled: true, allowedUserIds: i ? [1] : [1, 2], classification: 'reviewed-general', kinds: ['audio'] })) })
