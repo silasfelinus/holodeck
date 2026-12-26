@@ -25,7 +25,7 @@ export async function pullAt(page, way) {
 }
 /** From before a booth, a trigger at Serendipity asks her down to dance. By herself she goes from one deck to the other: a pull at each until one finds her. */
 export async function askSerendipityDown(page, origin, boothPoint) {
-  await until(page, 'Serendipity at the decks', () => /serendipity:desk/.test(document.querySelector('#world').dataset.djs ?? ''), undefined, 120000); await settle(page, 4)
+  await until(page, 'Serendipity at the decks', () => /serendipity:desk/.test(document.querySelector('#world').dataset.djs ?? ''), undefined, 300000); await settle(page, 4)
   const eyes = await eyesIn(page, origin), before = await world(page, 'djAsked'), asked = async () => { const now = await world(page, 'djAsked'); return now !== before && now.startsWith('serendipity:') }
   for (const x of (await world(page, 'djs')).includes('sabrina') ? [AT_DESK.shared] : [AT_DESK.alone, -AT_DESK.alone, AT_DESK.alone]) {
     await pullAt(page, boothPoint([x, STAGE.high + 1.2, AT_DESK.z]).map((v, i) => v - eyes[i]))

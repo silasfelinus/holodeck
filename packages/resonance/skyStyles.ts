@@ -34,7 +34,7 @@ export const SKY_STYLES = {
     words: { veils: 'Curtains of light hang down from the waves', rings: 'Rings run out under the surface', blooms: 'Pearls burst into jellyfish, starfish, seahorses and rays overhead', stars: 'Lights glimmer high in the water', line: 'The tune swims by as a ribbon of light', comets: 'Something quick and bright darts past' },
   },
   faerie: {
-    id: 'faerie', middle: [0, 0, 0], radius: 38, low: 13, high: 34, facing: 0, round: 5.2, veil: 'aurora', spark: 'petal', bloom: 5.8, rises: 0.35, comets: 1, haze: [0.004, 0.003, 0.005], strength: 0.95,
+    id: 'faerie', middle: [0, 0, 0], radius: 44, low: 17, high: 50, facing: 0, round: 5.6, veil: 'aurora', spark: 'petal', bloom: 6.8, rises: 0.35, comets: 1, haze: [0.003, 0.002, 0.004], strength: 1.35,
     figures: [FIGURES.butterfly, FIGURES.flower, FIGURES.dandelion, FIGURES.toadstool],
     words: { veils: 'Northern lights over the treetops', rings: 'The night ripples like a pond', blooms: 'Seeds of light open into flowers and butterflies', stars: 'Stars come out, each for one note', line: 'The tune is written across the stars', comets: 'A star falls' },
   },

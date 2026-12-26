@@ -70,6 +70,23 @@ export class FaerieSound {
   blossom(at: Vec3) { const on = this.ready; if (!on) return; const out = this.from(on, at); for (let i = 0; i < 9; i++) { const p = NOTE([0, 2, 4, 7, 9][i % 5]!, 6 + (i > 4 ? 1 : 0)); this.tone(out, p, p, i * 0.045 + Math.random() * 0.03, 0.9, 0.022) } }
   /** Something very old clears its throat. */
   oak(at: Vec3) { const on = this.ready; if (!on) return; const out = this.from(on, at); for (let i = 0; i < 7; i++) this.tone(out, 62 + Math.random() * 22, 48, 0.1 + i * 0.16 + Math.random() * 0.08, 0.16, 0.14, 0.01, 'sawtooth'); for (const [n, loud] of [[0, 0.16], [7, 0.1], [12, 0.05]] as const) this.tone(out, NOTE(n, 2) * 0.97, NOTE(n, 2), 0.9, 4.2, loud, 0.9) }
+  /** A string of light: a harp with more air in it than wood. `step` counts semitones from the lowest C. */
+  string(step: number, at: Vec3, hard: number) { const on = this.ready; if (!on) return; const out = this.from(on, at), p = NOTE(step, 3), loud = 0.07 + 0.13 * hard; this.tone(out, p, p, 0, 2.6, loud, 0.003, 'triangle'); this.tone(out, p * 2.003, p * 2, 0, 1.7, loud * 0.45, 0.003); this.tone(out, p * 3.01, p * 3, 0, 0.7, loud * 0.22, 0.002) }
+  /** A cap that is drummed on: deep, soft and round, with a little skin at the front of it. */
+  drum(note: number, at: Vec3, hard: number) { const on = this.ready; if (!on) return; const out = this.from(on, at), p = NOTE(note, note > 6 ? 1 : 2), loud = 0.22 + 0.30 * hard; this.tone(out, p * 1.9, p, 0, 0.75, loud, 0.003); this.tone(out, p * 3.2, p * 1.6, 0, 0.13, loud * 0.45, 0.002, 'triangle'); this.tone(out, p * 2, p * 1.5, 0.01, 0.35, loud * 0.25, 0.004) }
+  /** What a frog has to say, twice. */
+  frog(note: number, at: Vec3, size: number) { const on = this.ready; if (!on) return; const out = this.from(on, at), p = NOTE(note, size > 1.05 ? 2 : 3); for (const [t, k] of [[0, 1], [0.21, 1.5]] as const) for (let i = 0; i < 5; i++) this.tone(out, p * k * (0.94 + 0.03 * i), p * k, t + i * 0.030, 0.05, 0.10, 0.006, 'triangle') }
+  /** A lantern rung like a bell. */
+  bell(note: number, at: Vec3) { const on = this.ready; if (!on) return; const out = this.from(on, at), p = NOTE(note, 5); for (const [k, loud, long] of [[1, 0.13, 3.4], [2.01, 0.06, 2.2], [2.76, 0.045, 1.4], [5.4, 0.02, 0.6]] as const) this.tone(out, p * k, p * k, 0, long, loud, 0.004) }
+  /** Knuckles on a small door, a latch, and a word from whoever opens. */
+  door(at: Vec3) { const on = this.ready; if (!on) return; const out = this.from(on, at); for (const t of [0, 0.16, 0.32]) this.tone(out, 320, 210, t, 0.07, 0.22, 0.002, 'triangle'); this.tone(out, 900, 640, 0.72, 0.05, 0.05, 0.002, 'square'); [9, 12, 16].forEach((n, i) => this.tone(out, NOTE(n, 5) * 0.96, NOTE(n, 5), 1.0 + i * 0.13, 0.16, 0.07, 0.02)) }
+  /** A flower comes up. */
+  sprout(note: number, at: Vec3) { const on = this.ready; if (!on) return; const out = this.from(on, at), p = NOTE(note, 4); this.tone(out, p * 0.5, p, 0, 0.45, 0.11, 0.05); [0, 7, 12].forEach((n, i) => this.tone(out, NOTE(note + n, 5), NOTE(note + n, 5), 0.28 + i * 0.08, 1.3, 0.05, 0.01)) }
+  /** A dandelion clock that is batted: breath, and one clear note. */
+  puff(note: number, at: Vec3, hard: number) { const on = this.ready; if (!on) return; const out = this.from(on, at), p = NOTE(note, hard > 0.55 ? 6 : 5); this.tone(out, p, p, 0, 1.0, 0.07 + 0.07 * hard, 0.012); this.tone(out, p * 1.5, p * 1.5, 0.05, 0.7, 0.03, 0.01) }
+  /** A light goes up into the night, and opens there. */
+  whoosh(at: Vec3) { const on = this.ready; if (!on) return; const out = this.from(on, at); this.tone(out, 220, 980, 0, 0.8, 0.05, 0.14, 'triangle'); this.tone(out, 330, 1470, 0.05, 0.75, 0.025, 0.14) }
+  bloom(note: number, at: Vec3) { const on = this.ready; if (!on) return; const out = this.from(on, at); [0, 4, 7, 12, 16, 19].forEach((n, i) => { const p = NOTE(note + n, 5); this.tone(out, p, p, i * 0.06, 2.4 - i * 0.25, 0.10 - i * 0.012, 0.008) }) }
   private owl() { const on = this.ready, night = this.night; if (!on || !night) return; const a = Math.random() * 6.28, out = this.from(on, [Math.sin(a) * 26, 11, Math.cos(a) * 26], night); for (const [t, long] of [[0, 0.34], [0.62, 0.16], [0.84, 0.16], [1.12, 0.62]] as const) this.tone(out, 392, 372, t, long, 0.24, 0.05) }
   /** The rare events: bells far off that come nearer, small feet, and the oak. */
   wonder(id: GlenWonderId, part: number) {

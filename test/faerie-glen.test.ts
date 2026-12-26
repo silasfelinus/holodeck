@@ -5,13 +5,14 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { boothControls, boothStill } from '../packages/faerie/booth.ts'
 import { CLOUDS, CLOUD_SPECKS, GLEN_EFFECTS } from '../packages/faerie/effects.ts'
-import { GlenHands, aimAt } from '../packages/faerie/hands.ts'
+import { AT_HOME, GlenHands, LEAP, PLANTED, aimAt, groundAt, tuning } from '../packages/faerie/hands.ts'
 import type { GlenBody } from '../packages/faerie/hands.ts'
-import { GlenHearing } from '../packages/faerie/hearing.ts'
+import { GlenHearing, KICK_LIFE } from '../packages/faerie/hearing.ts'
 import { FAIRIES, FIGURES, FOLK, FOLK_LASTS, LIGHTS, capTop, fairyAt, fairyHome, folkAt, gatherAt, mothAt } from '../packages/faerie/life.ts'
-import { ARCH, BOOTH, BUSHES, CAPS, EDGE, FERNS, FLOWERS, GLEN, GRASS, LANTERNS, LEAVES, OAK, POOL, SEATS, STONES, TREES, WOOD_GATE, ground, leaves, noise } from '../packages/faerie/plan.ts'
+import { ARCH, BOOTH, BUSHES, CAPS, CROWNS, DAISIES, DOORS, DRUMS, EDGE, EMBERS, FERNS, FLOWERS, FROGS, GLEN, GRASS, HARP, LANTERNS, LEAVES, OAK, POOL, SEATS, SHRUBS, SPIRES, STONES, TOADSTOOLS, TREES, VINES, WOOD_GATE, drumTop, ground, harpString, leaves, noise, plantable, taken } from '../packages/faerie/plan.ts'
 import type { Vec3 } from '../packages/faerie/plan.ts'
-import { acornFolk, bellflower, clump, eye, fern, floor, flyer, oak, things, trail, tree, tuft, water } from '../packages/faerie/shapes.ts'
+import { daisy, door, frog, harp, shrub, spire, vine } from '../packages/faerie/lush.ts'
+import { acornFolk, bellflower, clump, crown, eye, fern, floor, flyer, oak, things, toadstool, trail, tree, tuft, water } from '../packages/faerie/shapes.ts'
 import type { Shape } from '../packages/faerie/shapes.ts'
 import { FAIRY_GATHERING, GLEN_WONDERS, GROVE_WAKES, GlenWonders, LANTERN_MIGRATION } from '../packages/faerie/wonders.ts'
 import { FLOOR } from '../packages/choreography/index.ts'
@@ -42,6 +43,7 @@ test('it is made in code, whole, and light enough for a Quest 2', () => {
   const near = TREES.filter(t => !t.far).length, parts: Record<string, [Shape, number]> = {
     floor: [floor(), 1], things: [things(), 1], trail: [trail(), 1], oak: [oak(), 1], eyes: [eye(), 2], water: [water(), 1], trees: [tree(), near], farTrees: [tree(true), TREES.length - near], leaves: [clump(), LEAVES.length], bushes: [clump(56, 11), BUSHES.length],
     grass: [tuft(), GRASS.length], ferns: [fern(), FERNS.length], flowers: [bellflower(), FLOWERS.length], fairies: [flyer('fairy'), FAIRIES], moths: [flyer('moth'), 3], folk: [acornFolk(), FOLK], booth: [boothStill(), 1], desk: [boothControls().shape, 1],
+    crowns: [crown(), CROWNS.length], daisies: [daisy(), DAISIES.length], spires: [spire(), SPIRES.length], vines: [vine(), VINES.length], shrubs: [shrub(), SHRUBS.length], harp: [harp(), 1], frogs: [frog(), FROGS.length], doors: [door(), DOORS.length], toadstools: [toadstool(), TOADSTOOLS.length + DRUMS.length], planted: [bellflower(), PLANTED],
   }
   let sum = 0
   for (const [name, [s, many]] of Object.entries(parts)) {
@@ -51,7 +53,7 @@ test('it is made in code, whole, and light enough for a Quest 2', () => {
     sum += triangles(s) * many
   }
   // Both sisters in costume are about 71,000 of the 290,000 that a world may have.
-  assert.ok(sum < 215_000, 'with nothing left out for being behind somebody: ' + sum)
+  assert.ok(sum + 2 * (EMBERS.length + HARP.strings) < 219_000, 'with nothing left out for being behind somebody: ' + sum)
   assert.ok(520 + LIGHTS + 160 + CLOUDS * CLOUD_SPECKS < 2300, 'small lights')
   const f = bellflower(); assert.equal(f.opened.length, f.positions.length); assert.ok(f.opened.some((v, i) => Math.abs(v - f.positions[i]!) > 0.02), 'it opens')
 })
@@ -62,9 +64,9 @@ test('at least twelve things in the glen follow music, each something of its own
   assert.equal(rack.list().length, GLEN_EFFECTS.length)
   play(rack, 6, () => SILENCE); assert.ok(glen.now.awake < 0.05 && glen.now.bloom < 0.05 && glen.now.climb < 0.05, 'in silence it keeps its own evening')
   let seen = 0; play(rack, 24, (t, f) => { const notes = [0, 4, 7, 11][Math.floor(t) % 4]!; return loud(t * 2, { note: notes, chroma: chord(notes), build: Math.max(0, (t - 12) / 12), height: 0.5 + 0.4 * Math.sin(t), events: [...every(0.5, f, 'beat', 'hit-low'), ...every(0.7, f, 'hit-mid'), ...every(1, f, 'note'), ...(f === 1430 ? ['crescendo' as const] : []), ...(f === 900 ? ['section' as const] : []), ...(f === 1200 ? ['drop' as const] : [])] }) }, FULL_PROFILE, () => { seen = Math.max(seen, glen.now.wave.lit) })
-  for (const what of ['run', 'figure', 'spores', 'wake', 'ripple', 'wave', 'petals']) assert.ok(glen.went[what]! > 0, what)
+  for (const what of ['run', 'figure', 'spores', 'wake', 'ripple', 'wave', 'petals', 'kick', 'strand']) assert.ok(glen.went[what]! > 0, what)
   const { now } = glen
-  for (const [what, v] of Object.entries({ bloom: now.bloom, ferns: now.ferns, leaves: now.leaves, climb: now.climb, mist: now.mist, runes: now.runes, stones: now.stones, spark: now.spark, wide: now.wide, wave: seen, dance: now.fairies.come })) assert.ok(v > 0.25, what + ' ' + v)
+  for (const [what, v] of Object.entries({ bloom: now.bloom, ferns: now.ferns, leaves: now.leaves, climb: now.climb, mist: now.mist, runes: now.runes, stones: now.stones, spark: now.spark, wide: now.wide, wave: seen, dance: now.fairies.come, spires: now.spires, trees: now.trees, dew: now.dew, frogs: now.frogs })) assert.ok(v > 0.25, what + ' ' + v)
   glen.leave(); assert.equal(rack.list().length, 0); assert.equal(glen.now.bloom, 0)
 })
 test('flowers open for the notes that sound, and light runs along the mushrooms by semitones', () => {
@@ -150,4 +152,59 @@ test('a booth, screens and the presets of its own', () => {
   assert.ok(far(OAK.at, BOOTH.at) > 10)
   for (const control of ['motion', 'particles', 'creatures', 'movement', 'dance', 'djs', 'screen'] as const) assert.ok(controlsOf(FAERIE).includes(control), control)
   for (const id of ['ambient', 'immersive', 'rave'] as const) assert.ok(offersPreset(FAERIE, id) && PRESETS[id])
+})
+
+test('the kick drum sends a ring out through the moss and the toadstools bounce, never more than twice in a second and a half', () => {
+  const rack = new EffectRack(), glen = new GlenHearing(); glen.mount(rack, () => {})
+  let most = 0, bounced = 0; const far_: number[] = []
+  play(rack, 9, (t, f) => loud(t * 3, { events: every(1 / 3, f, 'beat', 'hit-low') }), FULL_PROFILE, () => { most = Math.max(most, ...glen.now.kicks.map(k => k.lit)); bounced = Math.max(bounced, glen.now.bounce); far_.push(glen.now.kicks[0]!.radius) })
+  assert.ok(most > 0.5 && bounced > 0.6, most + " " + bounced); assert.ok(Math.max(...far_) > 15, 'as far as the trees'); assert.ok(glen.went.kick! <= 9 / 0.43 + 1 && glen.went.kick! > 9, String(glen.went.kick))
+  const soft = new EffectRack(), calm = new GlenHearing(); calm.mount(soft, () => {}); let least = 0
+  play(soft, 6, (t, f) => loud(t * 2, { events: every(0.5, f, 'beat', 'hit-low') }), { ...FULL_PROFILE, settings: { ...FULL_PROFILE.settings, soft: true } }, () => { least = Math.max(least, ...calm.now.kicks.map(k => k.lit)) })
+  assert.ok(least < 0.5 * most, 'with reduced flashing hardly any of it: ' + least)
+  glen.leave(); glen.mount(rack, () => {}); play(rack, 0.1, () => SILENCE); assert.ok(glen.now.kicks.every(k => k.lit < 0.01) && KICK_LIFE < 2)
+})
+test('light runs down the blossom of the note that has come, and of no other', () => {
+  const rack = new EffectRack(), glen = new GlenHearing(); glen.mount(rack, () => {})
+  play(rack, 0.6, (_, f) => loud(0, { note: 7, events: f === 0 ? ['note'] : [] }))
+  assert.ok(glen.runs[7]! > 0.3 && glen.runs[7]! < 0.8 && glen.runLit[7]! > 0.4, String(glen.runs[7])); assert.ok(glen.runs.every((v, n) => n === 7 || v > 2))
+})
+test('there is more to grow, and none of it in the way', () => {
+  for (const [name, list] of Object.entries({ SPIRES, SHRUBS })) { assert.ok(list.length > 60, name); assert.equal(new Set(list.map(g => g.note)).size, 12, name); for (const g of list) assert.ok(!taken(g.at[0], g.at[2]), name + ' ' + g.at) }
+  assert.ok(VINES.length > 60 && VINES.every(v => v.at[1] - v.size > 3.3), 'nobody has blossom in the face'); assert.ok(DAISIES.length > 1000 && DAISIES.every(d => !taken(d.at[0], d.at[2], -0.1))); assert.ok(CROWNS.length > 40 && EMBERS.every(e => Math.hypot(e.at[0], e.at[2]) > 17))
+  // The board by the way in (t-029) stands at -2.2, -7.3 and wants 1.2 m to either side.
+  for (const g of SPIRES) assert.ok(Math.hypot(g.at[0] + 2.2, g.at[2] + 7.3) > 1.3, 'before the guide board: ' + g.at)
+  const spots: [string, Vec3, number][] = [['harp', HARP.at, 0.9], ...DRUMS.map((d, i): [string, Vec3, number] => ['drum' + i, d.at, d.wide]), ...TOADSTOOLS.map((d, i): [string, Vec3, number] => ['toadstool' + i, d.at, d.wide * 0.3])]
+  for (const [name, at, r] of spots) { if (!name.startsWith('toadstool')) assert.ok(!taken(at[0], at[2]), name); for (const t of TREES) assert.ok(Math.hypot(t.at[0] - at[0], t.at[2] - at[2]) > r + 1, name) }
+  for (const f of FROGS) assert.ok(Math.hypot(f.at[0] - POOL.at[0], f.at[2] - POOL.at[2]) < POOL.wide - 0.3)
+  for (const d of DOORS) { assert.ok(d.at[1] - ground(d.at[0], d.at[2]) > 0.7 && d.at[1] - ground(d.at[0], d.at[2]) < 1.4 && !leaves(d.at[0], d.at[2]), 'a door is where a hand can knock'); const out: Vec3 = [d.at[0] + Math.sin(d.yaw), 0, d.at[2] + Math.cos(d.yaw)]; for (const t of TOADSTOOLS) assert.ok(Math.hypot(t.at[0] - out[0], t.at[2] - out[2]) > 0.8, 'and nothing stands before it') }
+})
+test('a harp, three drums, four frogs, three doors and flowers of one\'s own', () => {
+  const glen = new GlenHands(), said: { kind: string; index?: number }[] = [], go = (b: GlenBody | null, seconds: number) => { for (let f = 0; f < seconds * 60; f++) said.push(...glen.step(eyes, b, 1 / 60)) }, count = (kind: string) => said.filter(e => e.kind === kind).length
+  // Tuned to the song, and always upward.
+  for (const harmony of [null, chord(0, 4, 7), chord(2, 5, 9)]) { const t = tuning(harmony); assert.equal(t.length, HARP.strings); assert.ok(t.every((n, i) => !i || n > t[i - 1]!), t.join()); if (harmony) assert.ok(t.every(n => harmony[n % 12]! > 0), t.join()) }
+  // A hand drawn across it plays every string once, in order, and back again the other way.
+  const from = harpString(0).foot, to = harpString(11).foot, along = (u: number): Vec3 => [from[0] + (to[0] - from[0]) * u, 0.95, from[2] + (to[2] - from[2]) * u]
+  for (let f = 0; f <= 40; f++) said.push(...glen.step(eyes, body({ hands: [hand(along(-0.08 + 1.16 * f / 40), 1.5)] }), 1 / 60))
+  assert.deepEqual(said.filter(e => e.kind === 'string').map(e => e.index), Array.from({ length: 12 }, (_, i) => i)); assert.ok(glen.strings[11]! > 0.5); said.length = 0
+  for (let f = 40; f >= 0; f--) said.push(...glen.step(eyes, body({ hands: [hand(along(-0.08 + 1.16 * f / 40), 1.5)] }), 1 / 60)); assert.deepEqual(said.filter(e => e.kind === 'string').map(e => e.index), Array.from({ length: 12 }, (_, i) => 11 - i))
+  // A drum answers once for each blow.
+  go(null, 0.1); for (let n = 0; n < 3; n++) { const [x, y, z] = drumTop(0); go(body({ hands: [hand([x, y, z], 2)] }), 0.1); go(body({ hands: [hand([x, y + 0.4, z], 2)] }), 0.1) } assert.equal(count('drum'), 3)
+  // A frog that is touched leaps, comes down on its own pad with a ring on the water, and may be asked again.
+  const f = FROGS[1]!; go(body({ hands: [hand([f.at[0], 0.2, f.at[2]])] }), 0.1); assert.equal(count('frog'), 1); assert.ok(glen.frogs[1]! < LEAP); said.length = 0; go(null, LEAP); assert.ok(count('ripple') === 1 && glen.frogs[1] === LEAP)
+  // Whoever is knocked for comes out and goes in again.
+  go(body({ hands: [hand(DOORS[0]!.at)] }), 0.1); assert.equal(count('door'), 1); go(null, 3); assert.ok(glen.doors[0]!.out > 0.9 && glen.doors[1]!.out === 0); go(null, AT_HOME); assert.equal(glen.doors[0]!.out, 0)
+  // Flowers grow where nothing else is, and the first makes room for the twenty-fifth.
+  assert.ok(plantable(3, -5) && !plantable(GLEN.altar[0], GLEN.altar[2]) && !plantable(POOL.at[0], POOL.at[2]) && !plantable(HARP.at[0], HARP.at[2])); assert.equal(glen.plant(3, -5).length, 1); assert.equal(glen.plant(3.05, -5).length, 0, 'not on top of one another')
+  let sown = 1; for (let i = 0; i < 400; i++) { const a = i * 2.4, r = 2 + i * 0.03; sown += glen.plant(Math.sin(a) * r, Math.cos(a) * r - 1).length } assert.ok(sown > PLANTED); assert.equal(glen.planted.length, PLANTED); assert.notDeepEqual(glen.planted[0]!.at, [3, 0, -5])
+  glen.reset(); assert.ok(!glen.planted.length && glen.strings.every(v => v === 0) && glen.frogs.every(v => v === LEAP))
+})
+test('all of it answers a trigger from further off as well', () => {
+  const glen = new GlenHands(), press = (stand: Vec3, to: Vec3) => { const d = to.map((v, i) => v - stand[i]!) as Vec3, l = Math.hypot(...d), found = aimAt(stand, d.map(v => v / l) as Vec3); return found ? glen.press(found.what)[0]! : null }
+  for (const i of [0, 5, 11]) { const { foot, top } = harpString(i), e = press([2.6, 1.65, 1.2], [foot[0], (foot[1] + top[1]) / 2, foot[2]])!; assert.ok(e.kind === 'string' && e.index === i, 'string ' + i + ' ' + JSON.stringify(e)) }
+  DRUMS.forEach((d, i) => { const e = press([d.at[0] + 0.4, 1.65, d.at[2] - 1.4], drumTop(i))!; assert.ok(e.kind === 'drum' && e.index === i, 'drum ' + i + ' ' + JSON.stringify(e)) })
+  FROGS.forEach((f, i) => { const e = press([-6.4, 1.65, 0.1], [f.at[0], 0.12, f.at[2]])!; assert.ok(e.kind === 'frog' && e.index === i, JSON.stringify(e)) })
+  DOORS.forEach((d, i) => { const e = press([d.at[0] + Math.sin(d.yaw) * 2, 1.65, d.at[2] + Math.cos(d.yaw) * 2], d.at)!; assert.ok(e.kind === 'door' && e.index === i, JSON.stringify(e)) })
+  for (const l of LANTERNS) { const e = press([l.at[0] * 0.4, 1.65, l.at[2] * 0.4], l.at)!; assert.ok(e.kind === 'bell' && e.note === l.note, JSON.stringify(e)) }
+  assert.deepEqual(groundAt([0, 2, 0], [0, -1, 0]), [0, 0]); assert.equal(groundAt([0, 2, 0], [0, 0.2, 0.98]), null)
 })
