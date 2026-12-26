@@ -39,6 +39,8 @@ export type TheatreInput = {
   frame: CinemaFrame | undefined
   film: string | null
   paused: boolean
+  /** In a private room, whose library is their own. */
+  joined?: boolean
   music: NowPlaying | null
   ground?: (x: number, z: number) => number
   deltaMs: number
@@ -163,6 +165,8 @@ export class Theatre {
 
   /** The big screen's own light, for the shaders of the world it hangs in. */
   get lamp(): ShowLight { return { pose: this.poses[0] && this.light.showing > 0 ? this.poses[0] : null, on: this.light.showing, down: this.light.showing * this.dark, tone: this.light.tone } }
+  /** The big screen while it is up, in the metres of its world: the guide hangs its bar under it (guideBoard.ts). */
+  get big(): SurfacePose | null { return this.isUp ? this.poses[0] ?? null : null }
   private dark = 0
   private pressed = 0
   /** How much everything else here does meanwhile: less of it, so that the film is what one looks at. Pictures and covers go with music, and leave it as it is. */
@@ -245,7 +249,7 @@ export class Theatre {
     // The film's own two pictures are drawn by stereoScreen.ts, on this very spot.
     this.face.setEnabled(!stereo)
     if (film && frame && !stereo) this.film(frame)
-    else { if (!film) this.release(); if (!stereo) this.still_(frame, music) }
+    else { if (!film) this.release(); if (!stereo) this.still_(frame, music, input.joined !== false) }
     this.write(film ? frame?.caption || (paused ? 'Paused' : '') : '')
     if (now - this.lookedAt >= LOOK_MS && !(this.still && !film)) this.look(film ? frame!.source as HTMLVideoElement : this.slate.getContext().canvas as HTMLCanvasElement, !film)
   }
@@ -277,14 +281,14 @@ export class Theatre {
   }
 
   /** What hangs there with no film: a photo, the cover of the music, or a word on how to begin. */
-  private still_(frame: CinemaFrame | undefined, music: NowPlaying | null) {
-    const image = frame?.source as HTMLImageElement | undefined, as = image ? 'photo:' + image.src + ':' + frame!.fit + frame!.zoom : music ? 'cover:' + music.key + music.title : 'card'
+  private still_(frame: CinemaFrame | undefined, music: NowPlaying | null, joined: boolean) {
+    const image = frame?.source as HTMLImageElement | undefined, as = image ? 'photo:' + image.src + ':' + frame!.fit + frame!.zoom : music ? 'cover:' + music.key + music.title : 'card' + joined
     this.paint.setTexture('picture', this.slate); this.paint.setVector4('crop', new Vector4(0, 0, 1, 1))
     if (as === this.slateAs) return
     this.slateAs = as; this.still = false; this.lookedAt = -Infinity
     const turn = ++this.turn, c = this.slate.getContext() as unknown as CanvasRenderingContext2D, [W, H] = SLATE, done = () => { this.slate.update(); this.still = false; this.lookedAt = -Infinity }
     if (image) { fill(c, image, image.naturalWidth, image.naturalHeight, W, H, frame!.fit === 'cover' ? 'cover' : 'whole', frame!.zoom); done(); return }
-    if (!music) { card(c, W, H); done(); return }
+    if (!music) { card(c, W, H, joined); done(); return }
     cover(c, W, H, music, null); done()
     void music.cover().then(async url => {
       if (!url || turn !== this.turn) return
@@ -400,10 +404,10 @@ function cover(c: CanvasRenderingContext2D, W: number, H: number, { title, detai
   lines.forEach((line, i) => c.fillText(line, left, top + i * 68)); c.fillStyle = 'rgba(255,255,255,0.78)'; c.font = '400 36px sans-serif'; c.fillText(shorter(c, detail, most), left, top + lines.length * 68 + 6)
 }
 /** Nothing yet: what to do about it. */
-function card(c: CanvasRenderingContext2D, W: number, H: number) {
+function card(c: CanvasRenderingContext2D, W: number, H: number, joined: boolean) {
   const back = c.createRadialGradient(W / 2, H * 0.42, 40, W / 2, H / 2, W * 0.62); back.addColorStop(0, '#1d4a5c'); back.addColorStop(0.55, '#10283c'); back.addColorStop(1, '#080f20'); c.fillStyle = back; c.fillRect(0, 0, W, H)
   c.strokeStyle = 'rgba(190,240,240,0.7)'; c.lineWidth = 6; c.beginPath(); c.arc(W / 2, H * 0.36, 74, 0, 7); c.stroke()
   c.fillStyle = 'rgba(210,250,245,0.9)'; c.beginPath(); c.moveTo(W / 2 - 24, H * 0.36 - 38); c.lineTo(W / 2 + 42, H * 0.36); c.lineTo(W / 2 - 24, H * 0.36 + 38); c.fill()
   c.textAlign = 'center'; c.textBaseline = 'alphabetic'; c.fillStyle = '#f2fbfa'; c.font = '700 56px sans-serif'; c.fillText('Press to choose something to watch', W / 2, H * 0.66)
-  c.fillStyle = 'rgba(214,238,240,0.78)'; c.font = '400 34px sans-serif'; c.fillText('Music videos, concerts and films from your library play here.', W / 2, H * 0.75); c.fillText('With music on, the album’s cover hangs here.', W / 2, H * 0.82)
+  c.fillStyle = 'rgba(214,238,240,0.78)'; c.font = '400 34px sans-serif'; c.fillText(joined ? 'Music videos, concerts, films and slideshows from your library play here.' : 'Sign in to your private room first to play your own films and music here.', W / 2, H * 0.75); c.fillText('With music on, the album’s cover hangs here.', W / 2, H * 0.82)
 }

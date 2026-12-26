@@ -12,20 +12,27 @@ const CITY: ListedPlace = { id: 'city', name: 'Slime City', line: 'The middle of
 const HALL: ListedPlace = { id: 'hall', name: 'The old hall', line: 'A doorway to every room', color: '#4fd8c8', art: 'images/channels/projects/holodeck' }
 const HUNT: ListedPlace = { id: 'finders-keepers', name: 'Finders Keepers', line: 'Something is lost in the hay', color: '#f2bd2e' }
 const WARD: ListedPlace = { id: 'alien-midwife', name: 'Alien Midwife', line: 'Your first delivery', color: '#ff9c7a', art: 'alien-midwife/alien-midwife-highlight' }
-const NEON: ListedPlace = { id: 'neon', name: 'Neon Neko Underground', line: 'Follow the pink light in Chimera Heights', color: '#ed7abc' }
-const FAERIE: ListedPlace = { id: 'faerie', name: 'The Faerie Frequency', line: 'Where music wakes Overflow Wood', color: '#97db93' }
+/** The music worlds, with pictures of the worlds themselves (Conductor resonance-worlds t-029). */
+const worldArt = (id: string) => `holodeck-worlds/${id}`
+const NEON: ListedPlace = { id: 'neon', name: 'Neon Neko Underground', line: 'Follow the pink light in Chimera Heights', color: '#ed7abc', art: worldArt('neon') }
+const FAERIE: ListedPlace = { id: 'faerie', name: 'The Faerie Frequency', line: 'Where music wakes Overflow Wood', color: '#97db93', art: worldArt('faerie') }
 /** Rooms that have an address in the city too: from this list somebody lands inside. */
 export const ROOMS = ['media-room', 'infinite-gallery', 'cube-world', 'band-stage', 'space-couch', 'slime-city', 'zuzu-wasteland', 'superfamous', 'abyssal', 'dream-theatre'] as const
+/** What the first page of the tab has room for beside the city, the hall and the music worlds. */
+const FIRST: readonly string[] = ['media-room', 'infinite-gallery', 'cube-world', 'band-stage', 'space-couch', 'zuzu-wasteland']
 
 const from = (id: string): ListedPlace => {
   const place = PLACES.find(p => p.id === id)!, { name, line, color, art } = place
   // The room under the manhole and the city round it share a name.
   return { id, name: id === 'slime-city' ? 'Slime City sewer' : name, line, color, ...(art ? { art } : {}) }
 }
+const world = (id: string): ListedPlace => ({ ...from(id), art: worldArt(id) })
+/** The four of them, side by side on the first page. */
+export const MUSIC_WORLDS: readonly ListedPlace[] = [world('abyssal'), FAERIE, NEON, world('dream-theatre')]
 export function placeGroups(): PlaceGroup[] {
   const rooms = new Set<string>(ROOMS)
   return [
-    { title: 'Main places', places: [CITY, HALL, ...ROOMS.map(from), FAERIE, NEON, HUNT, WARD] },
+    { title: 'Main places', places: [CITY, HALL, ...MUSIC_WORLDS, ...FIRST.map(from), ...ROOMS.filter(id => !FIRST.includes(id) && !MUSIC_WORLDS.some(w => w.id === id)).map(from), HUNT, WARD] },
     ...(Object.keys(AVENUES) as Avenue[]).map(avenue => ({ title: AVENUES[avenue].name, places: PLACES.filter(p => p.avenue === avenue && !rooms.has(p.id)).map(p => from(p.id)) })),
   ]
 }
