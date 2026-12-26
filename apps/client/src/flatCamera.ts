@@ -46,7 +46,8 @@ export function lookByTouch(camera: UniversalCamera, canvas: HTMLCanvasElement, 
     if (from !== null) walk(twoFingerWalk(from, height()))
   })
   for (const name of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) canvas.addEventListener(name, lift)
-  return (reserveRightButton: boolean) => { mouse.buttons = reserveRightButton ? [0, 1] : [0, 1, 2] }
+  /** `drawing`: the left button, or a finger, moves what is in the hand, and the view stays where it is. */
+  return (reserveRightButton: boolean, drawing = false) => { mouse.buttons = [0, 1, 2].filter(button => button === 0 ? !drawing : button !== 2 || !reserveRightButton) }
 }
 
 /** The spot on a floor that a ray meets before anything else, moved clear of walls; null when it meets none near enough. */

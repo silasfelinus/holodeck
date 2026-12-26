@@ -85,6 +85,18 @@ export class ToySound {
   plop(where: Vec3) { this.note(where, 300, 0.12, 0.25, 'sine', 2.4); this.note(where, 900, 0.05, 0.08, 'triangle', 1, 0.09) }
   scratch(where: Vec3) { for (const k of [0, 0.05, 0.1]) this.hiss(where, 0.04, 7000, 2500, 0.2, k) }
   sproing(where: Where, hard: number) { this.note(where, 90 + hard * 60, 0.5, 0.4, 'sine', 3.2); for (const [i, k] of [0, 0.07, 0.13, 0.18, 0.22].entries()) this.note(where, 240 + i * 60 + hard * 160, 0.1, 0.14, 'triangle', 1.5, k) }
+  /** What burns on a wire: little cracks, more of them the more it spits. */
+  crackle(where: Where, hard: number) { this.hiss(where, 0.03 + Math.random() * 0.04, 9000, 3500, 0.05 + 0.10 * hard); if (Math.random() < 0.4) this.note(where, 3200 + Math.random() * 2600, 0.02, 0.03 + 0.03 * hard, 'square', 0.8) }
+  /** Something struck in tune: a small bell. */
+  ring(where: Where, pitch: number, loud = 1) { this.note(where, pitch, 0.9, 0.16 * loud, 'sine', 1); this.note(where, pitch * 2, 0.5, 0.07 * loud, 'triangle', 1); this.note(where, pitch * 3.01, 0.16, 0.03 * loud, 'sine', 1) }
+  /** Fire that goes past. */
+  whoosh(where: Where, hard: number) { this.hiss(where, 0.28, 300 + 900 * hard, 180, 0.12 + 0.22 * hard) }
+  pop(where: Where, hard: number) { this.note(where, 210, 0.12, 0.35 + 0.2 * hard, 'sine', 0.35); this.hiss(where, 0.16 + 0.2 * hard, 5200, 600, 0.35 + 0.2 * hard); for (const k of [0.1, 0.18, 0.27]) this.hiss(where, 0.05, 7000, 4000, 0.05, k) }
+  blub(where: Where, high: number) { this.note(where, 300 + 500 * high, 0.09, 0.10, 'sine', 1.9) }
+  /** A bubble bursts, and its note is free. */
+  burst(where: Where, pitch: number, big: boolean) { this.hiss(where, 0.03, 8000, 5000, 0.2); this.ring(where, pitch, big ? 1.5 : 1); if (big) for (const [i, k] of [1.25, 1.5, 2].entries()) this.ring(where, pitch * k, 0.8) }
+  /** A floor that comes out of a box. */
+  unfold(where: Where) { for (let i = 0; i < 9; i++) this.note(where, 220 * 2 ** ([0, 2, 4, 7, 9, 12, 14, 16, 19][i]! / 12), 0.16, 0.14, 'triangle', 1, i * 0.09); this.hiss(where, 0.7, 500, 2600, 0.16) }
   wave(n: number, boss: boolean) { for (const [i, f] of (boss ? [196, 185, 175, 131] : [262, 330, 392]).entries()) this.note(null, f, boss ? 0.34 : 0.17, 0.2, boss ? 'sawtooth' : 'triangle', 1, i * (boss ? 0.2 : 0.09)); if (n === 1) this.chomp(null) }
   heart() { for (const [i, f] of [523, 784].entries()) this.note(null, f, 0.2, 0.17, 'sine', 1.05, i * 0.1) }
   bitten() { this.chomp(null); this.note(null, 180, 0.4, 0.4, 'sawtooth', 0.4) }

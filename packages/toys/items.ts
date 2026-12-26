@@ -1,31 +1,48 @@
 // The items that do something (Conductor holodeck/t-158; the owner on 2026-12-24: "Our
 // assets tab needs to start with actual generatable items. These are special ones that
-// have in game abilities"). This list is what the tablet's Assets tab shows, in this
-// order. A new item is an entry here, a shape in the client's toyShapes.ts and
-// what its trigger does in toyBox.ts; holding, dropping, throwing, the horde and its
-// leaderboard then come with it.
+// have in game abilities"), and the ones for a party (resonance-worlds/t-031; the owner on
+// 2026-12-26: "I want things that will make good dance party effects"). This list is what
+// the tablet's Assets tab shows, in this order, on two shelves. A new item is an entry
+// here, a shape in shapes.ts and what its trigger does, named in toyBox.ts; holding,
+// dropping, throwing, the special's bar and, for a weapon, the horde then come with it.
 
-export type ItemId = 'superball' | 'laser' | 'cat' | 'trampoline'
+export type ItemId = 'superball' | 'laser' | 'cat' | 'trampoline' | 'sparkler' | 'rainbow' | 'poi' | 'confetti' | 'bubbles' | 'dancefloor'
+export type Shelf = 'toys' | 'party'
 export type Item = {
   name: string
   /** One line for the tablet: what it is. */
   line: string
   color: string
+  shelf: Shelf
   /** Has a horde to try it on. */
   weapon: boolean
-  /** What its leaderboard ranks: hordes, or the highest anybody went. */
-  board: 'horde' | 'height'
+  /** What its leaderboard ranks: hordes, or the highest anybody went. A party has none. */
+  board: 'horde' | 'height' | null
   /** Seconds from one shot to the next while the trigger is held. */
   every: number
+  /** What the trigger does, in a word or two. */
+  does: string
+  /** Its trigger is held and not fired: no kick, and on the page the hand goes where the pointer goes. */
+  wand?: true
+  /** What else to know of it, for the tablet, where others have their leaderboard. */
+  tips?: readonly string[]
   special: { name: string; line: string }
 }
 export const ITEMS: Readonly<Record<ItemId, Item>> = {
-  superball: { name: 'Superball launcher', line: 'Every bounce hits harder.', color: '#ff4fa3', weapon: true, board: 'horde', every: 0.17, special: { name: 'The Big One', line: 'One huge ball that flattens the lot.' } },
-  laser: { name: 'Laser gun', line: 'It comes off the walls.', color: '#7a4be0', weapon: true, board: 'horde', every: 0.22, special: { name: 'Mirror ball', line: 'It hangs there and finds everybody.' } },
-  cat: { name: 'Cat bazooka', line: 'Nine cats, who enjoy it and walk back.', color: '#8f9a3a', weapon: true, board: 'horde', every: 0.42, special: { name: 'Nine lives', line: 'Every cat at once.' } },
-  trampoline: { name: 'Trampoline', line: 'Higher every bounce, up to the roofs.', color: '#e02a77', weapon: false, board: 'height', every: 0.6, special: { name: 'To the moon', line: 'The next bounce clears everything.' } },
+  superball: { name: 'Superball launcher', line: 'Every bounce hits harder.', color: '#ff4fa3', shelf: 'toys', weapon: true, board: 'horde', every: 0.17, does: 'fire', special: { name: 'The Big One', line: 'One huge ball that flattens the lot.' } },
+  laser: { name: 'Laser gun', line: 'It comes off the walls.', color: '#7a4be0', shelf: 'toys', weapon: true, board: 'horde', every: 0.22, does: 'fire', special: { name: 'Mirror ball', line: 'It hangs there and finds everybody.' } },
+  cat: { name: 'Cat bazooka', line: 'Nine cats, who enjoy it and walk back.', color: '#8f9a3a', shelf: 'toys', weapon: true, board: 'horde', every: 0.42, does: 'fire', special: { name: 'Nine lives', line: 'Every cat at once.' } },
+  trampoline: { name: 'Trampoline', line: 'Higher every bounce, up to the roofs.', color: '#e02a77', shelf: 'toys', weapon: false, board: 'height', every: 0.6, does: 'throw it down', special: { name: 'To the moon', line: 'The next bounce clears everything.' } },
+  sparkler: { name: 'Sparkler', line: 'Hold the trigger and write with light.', color: '#ffb02e', shelf: 'party', weapon: false, board: null, every: 0.1, does: 'write with light', wand: true, tips: ['Cymbals make it spit.', 'One in each hand: touch the tips together.'], special: { name: 'Fountain', line: 'Sparks from the floor, as high as the bass.' } },
+  rainbow: { name: 'Rainbow brush', line: 'Paint the air. Each band has its notes.', color: '#e0529c', shelf: 'party', weapon: false, board: null, every: 0.1, does: 'paint', wand: true, tips: ['It lights up with the song and stays a while.', 'Run your other hand through it: it plays.'], special: { name: 'Over the rainbow', line: 'A whole one, over where you point.' } },
+  poi: { name: 'Fire poi', line: 'A ball of fire on a cord. Swing it.', color: '#ff6a2b', shelf: 'party', weapon: false, board: null, every: 0.1, does: 'spin it in time', wand: true, tips: ['Swing it yourself, or let the trigger do it.', 'One in each hand is the idea.'], special: { name: 'Fire flower', line: 'Five petals of fire for eight seconds.' } },
+  confetti: { name: 'Confetti cannon', line: 'It goes off. Nobody sweeps.', color: '#27b6a6', shelf: 'party', weapon: false, board: null, every: 0.42, does: 'pop', tips: ['Saved for the drop, it is twice as much.', 'What falls is gone after a while.'], special: { name: 'Ticker tape', line: 'It rains on the whole floor.' } },
+  bubbles: { name: 'Bubble fish', line: 'Every bubble holds a note of the song.', color: '#3f9be8', shelf: 'party', weapon: false, board: null, every: 0.15, does: 'blow bubbles', tips: ['Pop them with a hand or a sparkler: they ring.', 'On the page, the pointer pops them.'], special: { name: 'The Whale', line: 'One huge one, with ten small ones in it.' } },
+  dancefloor: { name: 'Pocket disco', line: 'Throw it down: a dance floor opens.', color: '#8c4bff', shelf: 'party', weapon: false, board: null, every: 0.6, does: 'throw it down', tips: ['Each square is a note. Your feet play them.', 'Close a hand at the box to pack it up.'], special: { name: 'Big night', line: 'With beams, and confetti at every drop.' } },
 }
 export const ITEM_ORDER = Object.keys(ITEMS) as ItemId[]
+export const SHELVES: readonly { id: Shelf; name: string }[] = [{ id: 'toys', name: 'Toys' }, { id: 'party', name: 'Party' }]
+export const shelfOf = (shelf: Shelf) => ITEM_ORDER.filter(id => ITEMS[id].shelf === shelf)
 export const isItem = (id: unknown): id is ItemId => typeof id === 'string' && Object.hasOwn(ITEMS, id)
 
 /** What fills a weapon's special: a little by waiting, more by hitting. */
