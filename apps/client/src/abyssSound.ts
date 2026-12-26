@@ -68,6 +68,12 @@ export class AbyssSound {
   clam(at: Vec3, opens: boolean) { const on = this.ready; if (!on) return; this.bubbles(on.master, at); const out = this.from(on, at); ;(opens ? [4, 7, 11] : [11, 4]).forEach((n, i) => this.tone(out, NOTE(n, 4), NOTE(n, 4), i * 0.12, 1.8, 0.07, 0.03)) }
   /** Taken along, or left behind. */
   lantern(at: Vec3, taken: boolean) { const on = this.ready; if (!on) return; const out = this.from(on, at); ;(taken ? [0, 7] : [7, 0]).forEach((n, i) => this.tone(out, NOTE(n, 5), NOTE(n, 5), i * 0.1, 1.1, 0.08, 0.01)) }
+  /** A bubble that was hit: round and short, and a small one after it. */
+  drop(note: number, at: Vec3, hard: number) { const on = this.ready; if (!on) return; const out = this.from(on, at), p = NOTE(note, 4 + (hard > 0.55 ? 1 : 0)); this.tone(out, p * 0.72, p, 0, 0.9, 0.12 + 0.14 * hard, 0.012); this.tone(out, p * 2, p * 2.02, 0.03, 0.5, 0.05); this.tone(out, p * 1.5, p * 3, 0.09, 0.09, 0.04) }
+  /** Something goes up through the water. */
+  whoosh(at: Vec3) { const on = this.ready; if (!on) return; const out = this.from(on, at); this.tone(out, 180, 720, 0, 0.8, 0.06, 0.12, 'triangle'); this.bubbles(on.master, at, 6) }
+  /** And opens there: a handful of pearls, in the key of the song. */
+  pearls(note: number, at: Vec3) { const on = this.ready; if (!on) return; const out = this.from(on, at); [0, 7, 12, 16, 19].forEach((step, i) => { const p = NOTE(note, 5) * 2 ** (step / 12); this.tone(out, p, p, i * 0.07, 2.2 - i * 0.25, 0.11 - i * 0.014, 0.006) }) }
   /** Through the skin of water. */
   through() { const on = this.ready; if (on) this.bubbles(on.master, null, 22) }
   private bubbles(into: AudioNode, at: Vec3 | null, many = 9) { const on = this.ready; if (!on) return; const out = at ? this.from(on, at, into) : into; for (let i = 0; i < many; i++) { const p = 260 + Math.random() * 620; this.tone(out, p, p * 1.9, Math.random() * many * 0.06, 0.05 + Math.random() * 0.08, 0.05 + Math.random() * 0.05) } }

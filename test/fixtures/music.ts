@@ -116,3 +116,20 @@ export function perform(id: string, seconds: number, from = 0, volume = 1) {
   }
   return { song, samples }
 }
+/** A pop song of our own, squeezed as records are until it is loud all the time: what a level that only knows a peak hears as one long note. */
+export function loudRecord(bars = 16, bpm = 112) {
+  const B = 60 / bpm, s = silence(bars * 4 * B + 1), at = (b: number, q: number) => (b * 4 + q) * B
+  const chords = [[57, 60, 64, 69], [53, 57, 60, 65], [48, 55, 60, 64], [55, 59, 62, 67]], low = [33, 29, 36, 31], tune = [76, 74, 72, 69, 72, 76, 81, 79, 76, 72, 67, 71, 74, 79, 76, 72]
+  for (let b = 0; b < bars; b++) {
+    const c = chords[b % 4]!, big = b >= 8 && b < 16 || b >= 20 ? 1 : .6
+    for (const n of c) { play(s, n, at(b, 0), at(b, 4), .05 * big + .02); play(s, n + 12, at(b, 0), at(b, 4), .02 * big) }
+    for (let q = 0; q < 8; q++) play(s, low[b % 4]!, at(b, q / 2), at(b, q / 2 + .48), .22, [1, .7, .4, .2])
+    for (let q = 0; q < 4; q++) { kick(s, at(b, q), .55); hat(s, at(b, q + .5), .22); hat(s, at(b, q), .1); if (q % 2) for (let i = 0, o = Math.round(at(b, q) * RATE); i < RATE * .16; i++) s[o + i]! += .3 * Math.exp(-i / RATE * 22) * noise() }
+    for (let q = 0; q < 4; q++) play(s, tune[(b * 4 + q) % 16]!, at(b, q), at(b, q + .92), .11, [1, .8, .6, .5, .4, .3, .2])
+  }
+  // Air and room, then a compressor and a limiter, as at a mastering desk.
+  let env = 0, low_ = 0
+  for (let i = 0; i < s.length; i++) { low_ += (noise() - low_) * .5; s[i]! += low_ * .02 }
+  for (let i = 0; i < s.length; i++) { const v = Math.abs(s[i]!); env += (v - env) * (v > env ? .02 : .00012); s[i] = Math.tanh(s[i]! * (.42 / Math.max(.08, env)) * .9) * .92 }
+  return s
+}

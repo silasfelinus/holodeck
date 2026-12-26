@@ -2121,7 +2121,7 @@ export async function start(onFirstFrame: () => void) {
     if (zone === 'abyssal') {
       const ray = scene.createPickingRay(scene.pointerX, scene.pointerY, null, scene.activeCamera)
         if ((abyss.player.aim(ray) || !pressDjs(ray)) && !abyss.press(ray) && !theatre.press(ray)) {
-        if ((info.event as PointerEvent).shiftKey) abyss.pointSchool(ray); else tapGround()
+        if ((info.event as PointerEvent).shiftKey) abyss.pointSchool(ray); else if (!abyss.send(ray)) tapGround()
       }
       return
     }
@@ -3256,7 +3256,7 @@ export async function start(onFirstFrame: () => void) {
           const side = event.inputSource.handedness
           if ((abyss.player.aim(ray) || !pressDjs(ray)) && !abyss.press(ray, side === 'left' || side === 'right' ? side : null)) {
             if (theatre.press(ray)) void pulseToolkitFeedback(canvas.dataset.toolHaptics === 'true', event.inputSource.gamepad)
-            else abyss.pointSchool(ray)
+            else if (!abyss.send(ray, side === 'left' || side === 'right' ? side : null)) abyss.pointSchool(ray)
           }
           return
         }

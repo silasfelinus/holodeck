@@ -5,6 +5,7 @@ import assert from 'node:assert/strict'
 import {
   APART_GAP_MS, BodyMotion, DEFAULT_SETTINGS, EffectRack, FIELD_MS, FULL_PROFILE, INNER_BPM, MAGIC, MARKS, MAX_BRIGHTNESS_SWING, MOTION_EFFECTS, MotionBeat, MotionField, PRESETS, PRESET_IDS, RAINBOW, SILENCE, SpiralBook, TILES, WAVE_MS, WORLD_PALETTES,
   aimPoint, betweenNotes, colorGap, defineEffect, fieldGlow, groove, handColor, lattice, motionStyle, nearestTile, placeNote, sizeOf, spiralMs, sweepSpeed, tileGlow, tileMiddles, trailMs, withPreset, WorldColor,
+  reach,
 } from '../packages/resonance/index.ts'
 import type { BodySample, EffectProfile, HandSample, MarkKind, Motion, MotionMark, Resonance, V3 } from '../packages/resonance/index.ts'
 import { DeskBody, isPointing } from '../apps/client/src/motionBody.ts'
@@ -189,7 +190,7 @@ test('effects follow movement through the registry, with no music at all', () =>
   rack.mount(spec, ({ values, fired: now }) => { glow = Math.max(glow, values.glow); if (now) fired++ })
   const draw = (settings: EffectProfile, reset = true) => { if (reset) glow = fired = 0; play(field, 2.6, t => ({ right: [0.3 * Math.cos(t * 6), 1.4 + 0.3 * Math.sin(t * 6), 0.5] }), { each: now => rack.update(SILENCE, settings, DT, now) }) }
   draw(profile()); assert.ok(glow > 0.9 && fired >= 1, glow + ' ' + fired)
-  draw({ ...profile(), strength: 0.3 }); assert.ok(glow <= 0.3, 'as strong as they like it')
+  draw({ ...profile(), strength: 0.3 }); assert.ok(glow <= reach(0.3), 'as strong as they like it')
   draw({ ...profile(), reacting: false }); assert.ok(glow < 0.01 && !fired, 'reduced effects stop it')
   for (const bad of [{ channels: { a: { mix: { wave: 1 } } } }, { fires: { on: ['circle'] }, fullField: true }, { channels: { a: { mix: { spread: 1 }, peak: 0.1 } }, fullField: true }]) assert.throws(() => defineEffect({ ...spec, ...bad } as never))
 })

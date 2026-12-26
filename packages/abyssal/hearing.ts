@@ -5,6 +5,7 @@
 import { paletteFor } from '../resonance/profiles.ts'
 import type { EffectSettings } from '../resonance/profiles.ts'
 import type { EffectRack } from '../resonance/effects.ts'
+import type { Resonance } from '../resonance/engine.ts'
 import { WorldColor } from '../resonance/worldColor.ts'
 import type { Rgb } from '../resonance/color.ts'
 import { smooth } from '../space-couch/sculpt.ts'
@@ -80,12 +81,12 @@ export class SeaHearing {
 
   get on() { return this.away.length > 0 }
   /** Puts them on the rack. `follow` hears somebody's own settings. */
-  mount(rack: EffectRack, follow: (settings: EffectSettings) => void) {
+  mount(rack: EffectRack, follow: (settings: EffectSettings) => void, hears: (sound: Resonance) => void = () => {}) {
     if (this.on) return
     const { now } = this, count = (id: string) => { this.went[id] = (this.went[id] ?? 0) + 1 }
     this.away = [
       rack.mount(effects.SONG_IN_THE_WATER, ({ values, sound, profile, deltaMs }) => {
-        follow(profile.settings); now.music = sound.active; now.wild = profile.reacting ? smooth(0.78, 1, profile.strength) : 0
+        follow(profile.settings); hears(sound); now.music = sound.active; now.wild = profile.reacting ? smooth(0.78, 1, profile.strength) : 0
         this.color.setPalette(paletteFor(profile.settings, effects.ABYSS_PALETTE)); this.color.update(sound, deltaMs, profile.reacting)
         now.tide = values.amount
       }),

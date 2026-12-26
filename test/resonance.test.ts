@@ -8,6 +8,7 @@ import {
   CAREFUL_EVERY_MS, CAREFUL_FFT, CAREFUL_MAX_DB, CAREFUL_MIN_DB, EffectRack, FLASH_LEVEL, FLOOR_RIPPLES, FULL_PROFILE, FlashGuard, GLOWING_TRIM, HueEase,
   LIVING_SKY, MAX_BRIGHTNESS_SWING, MAX_FLASHES_PER_SECOND, PITCH_HUES, PitchReader, QUICK_FFT, QUICK_MAX_DB, QUICK_MIN_DB, RAINBOW, ROOM_LIGHT,
   ResonanceEngine, SILENCE, bandLevel, chordColors, concentration, defineEffect, noteColor, strongest, worldHue, BANDS,
+  reach,
 } from '../packages/resonance/index.ts'
 import type { Resonance, ResonanceEvent } from '../packages/resonance/index.ts'
 import { beatTime, timeBeat } from '../packages/hero/tempo.ts'
@@ -321,7 +322,7 @@ test('the rack eases channels, fires bursts apart, answers a person\'s settings 
   assert.ok(size > 0.85, 'falls slowly')
   for (let i = 0; i < 200; i++) rack.update(hit, { ...FULL_PROFILE, bass: 0.3 }, 20)
   assert.equal(fired, 2, 'too little bass left to set it off')
-  assert.ok(Math.abs(size - (0.2 + 0.8 * 0.3)) < 0.01)
+  assert.ok(Math.abs(size - (0.2 + 0.8 * reach(0.3))) < 0.01)
   for (let i = 0; i < 200; i++) rack.update(hit, { ...FULL_PROFILE, reacting: false }, 20)
   assert.ok(Math.abs(size - 0.2) < 1e-3 && fired === 2, 'reduced effects: at rest')
   away()
