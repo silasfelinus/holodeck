@@ -43,7 +43,7 @@ export async function listenTogether(browser, { key, cert, origin, scratch, bund
   for (const path of libraries) await mkdir(path, { recursive: true })
   await writeFile(join(libraries[0], 'a-first-tide.wav'), song(240, 45)); await writeFile(join(libraries[0], 'b-second-tide.wav'), song(120, 50)); await writeFile(join(libraries[1], 'c-only-robins.wav'), song(120, 40))
   const names = { 'mock.jwt.robin': [1, 'Robin'], 'mock.jwt.kim': [2, 'Kim'] }
-  const identity = { async identify(bearer) { const who = names[bearer]; return who ? { id: who[0], admin: false } : null }, async authorize(_bearer, ref) { return ref.kind !== 'asset' }, async playerName(bearer) { return names[bearer]?.[1] ?? null }, async showsMature() { return false } }
+  const identity = { async identify(bearer) { const who = names[bearer]; return who ? { id: who[0], admin: who[0] === 1 } : null }, async authorize(_bearer, ref) { return ref.kind !== 'asset' }, async playerName(bearer) { return names[bearer]?.[1] ?? null }, async showsMature() { return false } }
   const media = await PrivateMediaCatalog.create({ identity, idKey: Buffer.alloc(32, 17), roots: libraries.map((path, i) => ({ id: ['music', 'own'][i], root: path, label: ['Music', 'My own'][i], enabled: true, allowedUserIds: i ? [1] : [1, 2], classification: 'reviewed-general', kinds: ['audio'] })) })
   const service = createRoomService({ root: join(root, 'rooms'), origins: [origin], identity, tls: { key, cert }, media }), roomOrigin = 'https://127.0.0.1:' + (await service.listen(0)).port
   const contexts = []
@@ -127,6 +127,9 @@ export async function listenTogether(browser, { key, cert, origin, scratch, bund
     await close(); await kim.locator('#enter').evaluate(button => button.click())
     assert.deepEqual([hers, theirs, guests], [[], [], []])
     console.log('PASS one song for the room: a page plays it, an emulated Quest listens along by the card and by the player in the room, both see one Fairy Gathering, a track that is not everybody\'s is not named, and a guest is told why they hear nothing')
+  } catch (cause) {
+    if (shots) for (const [i, context] of contexts.entries()) await context.pages()[0]?.screenshot({ path: shots + '/holodeck-together-failed-' + i + '.png' }).catch(() => {})
+    throw cause
   } finally {
     for (const context of contexts) await context.close()
     await service.close()

@@ -52,6 +52,8 @@ export class Together {
   private readonly now: () => number
   private readonly clock = new MediaClock()
   private live = false
+  /** The room service answers about songs: one from before this does not, and is asked nothing more. */
+  private known = false
   private open: Open = null
   private state: SongState | null = null
   private wants: 'share' | 'join' | null = null
@@ -74,7 +76,7 @@ export class Together {
   /** The line to the room is there; whoever was in the middle of something goes on with it. */
   connected() {
     if (this.live) return
-    this.live = true; this.clock.clear(); this.pings = 0; this.pingAt = 0
+    this.live = true; this.known = false; this.clock.clear(); this.pings = 0; this.pingAt = 0
     this.hooks.send({ type: 'song-watch' })
     this.hooks.changed()
   }
@@ -91,7 +93,7 @@ export class Together {
     if (event.type === 'song-clock') { if (event.nonce === this.asked.nonce) { this.clock.sample(this.asked.at, this.now(), event.at); this.asked.nonce = '' } return }
     if (event.type === 'song-call') { if (this.world !== null) this.worlds.get(this.world)?.invite(); return }
     if (event.type === 'song-open') {
-      this.open = event.open
+      this.open = event.open; this.known = true
       if (this.open && !this.open.mine && !this.wants && this.open.by === this.last.by && this.now() < this.last.until) this.wants = 'join'
       if (this.open && !this.open.mine && this.wants === 'share') this.wants = null
       // Nobody plays now. Whoever did may be back in a moment, and somebody else is another matter.
@@ -125,7 +127,7 @@ export class Together {
   update(world: string | null) {
     if (!this.live) return
     const now = this.now()
-    if (now >= this.pingAt) {
+    if (this.known && now >= this.pingAt) {
       const first = this.pings < PINGS.first
       this.pingAt = now + (first ? PINGS.soon : this.state ? PINGS.on : PINGS.idle)
       this.asked = { nonce: (this.hooks.nonce ?? nonce)(), at: now }

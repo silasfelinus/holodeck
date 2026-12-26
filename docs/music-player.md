@@ -83,8 +83,8 @@ Without Web Audio the elements play by themselves; only the even loudness is mis
 
 ## Limits
 
-- Each listener hears only their own music. Playing the same music for a whole room is a
-  later phase, through the room's shared media.
+- Each listener hears only their own music, unless somebody plays it for the room and they listen
+  along, each from their own copy: [visiting together](visiting-together.md).
 - The files, the access checks and the playback grants are the private catalog's, as
   before ([personal-music.md](personal-music.md), [holodeck-media.md](holodeck-media.md)).
   Tracks from mature libraries are never written into the saved queue, and stop when mature
