@@ -52,7 +52,7 @@ import { frameJob } from './galleryPerformance'
 import { drawPowers, powerAt, powersSignature, powersSpots } from './powersTablet'
 import type { PowersControls } from './powersTablet'
 import { PowerPictures } from './powerPictures'
-import { drawPlaces, placesAt, placesPages, placesSpots } from './placesTablet'
+import { drawPlaces, placesAt, placesPages, placesSpots, worldNow, worldPage } from './placesTablet'
 import type { PlacesControls, PlacesPage } from './placesTablet'
 import { PlacePictures } from './placePictures'
 import { MessagesTablet, messagesAt, messagesSpots, messagesTabLabel } from './messagesTablet'
@@ -178,10 +178,16 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
   const powersNow = () => powersSignature(powers?.view(), powerPictures.revision)
   // Places: the second tab, to go anywhere from anywhere.
   let places: PlacesControls | undefined
-  let placesPage: PlacesPage[] = [], placesOpen = 0
+  let placesListed: PlacesPage[] = [], placesOpen = 0, placesIn: string | undefined
+  /** The pages of the tab. In a music world its map is the first of them, and the one that is open after coming in. */
+  const placesPage = () => {
+    const here = places?.world?.()
+    if (here?.world.id !== placesIn) { placesOpen = here ? 0 : Math.max(0, placesOpen - (placesIn ? 1 : 0)); placesIn = here?.world.id }
+    return here ? [worldPage(here), ...placesListed] : placesListed
+  }
   const placePictures = new PlacePictures()
   let drawnPlaces = '', placesCheck = 0
-  const placesNow = () => [placesOpen, places?.here(), placePictures.revision].join('|')
+  const placesNow = () => [placesOpen, places?.here(), placePictures.revision, placesPage()[placesOpen]?.here ? worldNow(places?.world?.()) : ''].join('|')
   // Messages: an administrator's own conversations and voice notes, after Assets.
   let messages: Messages | undefined, faces: MessageFaces | undefined
   const talk = new MessagesTablet()
@@ -535,10 +541,10 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       }
     }
     if (state.page === 'places' && places) {
-      const page = placesPage[placesOpen]!
+      const pages = placesPage(), page = pages[placesOpen]!
       if (inUse()) placePictures.want(page.places)
       drawnPlaces = placesNow()
-      drawPlaces(context as unknown as CanvasRenderingContext2D, page, placesOpen, placesPage.length, places.here(), placePictures.get)
+      drawPlaces(context as unknown as CanvasRenderingContext2D, page, placesOpen, pages.length, places.here(), placePictures.get)
       spots.push(...placesSpots(page))
     }
     if (state.page === 'account' && account) drawAccount(context as unknown as CanvasRenderingContext2D, account.view(), button)
@@ -966,7 +972,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
   /** The page after or before in a long list, where a page has one. */
   function turnList(by: 1 | -1) {
     const listed = gallery?.controls.view().buttons.find(button => button.id === 'page|' + by && !button.disabled)
-    if (state.page === 'places' && placesPage.length > 1) placesOpen = (placesOpen + by + placesPage.length) % placesPage.length
+    if (state.page === 'places' && placesPage().length > 1) placesOpen = (placesOpen + by + placesPage().length) % placesPage().length
     else if (state.page === 'messages' && messages?.scrolls) void messages.press((messages.view === 'thread') === by > 0 ? 'newer' : 'older')
     else if (state.page === 'controls') controlsPages.turn(controlsNow(), by)
     else if (state.page === 'steam' && (steam?.snapshot().pages ?? 0) > 1) steam!.activate(by > 0 ? 'steam-next' : 'steam-prev')
@@ -1068,10 +1074,11 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       }
     }
     if (state.page === 'places' && places) {
-      const pressed = placesAt(placesPage[placesOpen]!, x, y)
+      const pages = placesPage(), pressed = placesAt(pages[placesOpen]!, x, y)
       if (pressed) {
         if ('go' in pressed) places.go(pressed.go)
-        else placesOpen = (placesOpen + pressed.turn + placesPage.length) % placesPage.length
+        else if ('way' in pressed) places.way?.(pressed.way)
+        else placesOpen = (placesOpen + pressed.turn + pages.length) % pages.length
         sync()
         felt()
         return
@@ -1848,13 +1855,15 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     /** Whether the Steam shelf is open on the tablet now. */
     steamOpen() { return inUse() && (state.page === 'steam' || state.page === 'steam-search') },
     connectToys(controls: ToyControls) { toys = controls; sync() },
-    connectPlaces(controls: PlacesControls) { places = controls; placesPage = placesPages(controls.groups); sync() },
+    connectPlaces(controls: PlacesControls) { places = controls; placesListed = placesPages(controls.groups); sync() },
     connectMessages(value: Messages, pictures: MessageFaces) { messages = value; faces = pictures; sync() },
     /** What somebody can see now: the tablet at all, and its Messages. */
     seen: () => ({ tablet: inUse() && !document.hidden, messages: inUse() && !document.hidden && state.page === 'messages' }),
     /** Where they are and what they play with, for the maps of the controls. */
     connectControls(now: NonNullable<typeof playing>) { playing = now; sync() },
     showControls() { controlsPages.open(); state.page = 'controls'; sync() },
+    /** Who is signed in, in the hand. */
+    showAccount() { if (immersed()) state.equip('tablet'); state.page = 'account'; sync() },
     /** The tablet on the page, worked by keys or a gamepad (tabletKeys.ts). */
     byKeys: { face, page: () => state.page, spots: () => state.page === 'library' ? shelf.spots(canReturn(), wall?.state() ?? 'none') : spots, press: (x: number, y: number) => pressAt(x, y, () => {}), tab: flipTab, list: turnList,
       
