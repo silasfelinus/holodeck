@@ -13,7 +13,8 @@ import { until } from './city-town.mjs'
 import { openTab, pageOf, press, settle, tablet } from './page-tools.mjs'
 
 const look = page => page.evaluate(() => JSON.parse(document.querySelector('#world').dataset.theatre))
-const shows = (page, wanted) => until(page, 'the screen: ' + JSON.stringify(wanted), wanted => { const now = JSON.parse(document.querySelector('#world').dataset.theatre); return Object.entries(wanted).every(([key, value]) => now[key] === value) }, wanted)
+const shows = (page, wanted, timeout) => until(page, 'the screen: ' + JSON.stringify(wanted), wanted => { const now = JSON.parse(document.querySelector('#world').dataset.theatre); return Object.entries(wanted).every(([key, value]) => now[key] === value) }, wanted, timeout)
+  .catch(async error => { console.error('The screen is', await look(page)); throw error })
 /** The page's own switch, which is there in a headset too. */
 const turn = page => page.locator('#theatre-panel input[type=checkbox]').evaluate(box => box.click())
 const pressIt = async (page, modifiers = []) => {
@@ -139,6 +140,7 @@ export async function screenInXR(page, eyes) {
       await until(page, 'the theatre tablet stowed again', () => document.querySelector('#world').dataset.xrTool === 'none')
     }
   }
-  await turn(page); await shows(page, { on: false, up: false })
+  // Its light goes out over twenty frames at least, and a slow runner can take seconds over each of them here.
+  await turn(page); await shows(page, { on: false }); await shows(page, { up: false }, 180000)
   console.log('PASS emulated Quest answers a trigger on the theatre screen, with ' + showing + ' on it')
 }

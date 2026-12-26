@@ -52,7 +52,7 @@ export async function handleMediaRequest(catalog: PrivateMediaCatalog, req: Inco
     }
     const gallery = /^\/media\/libraries\/([a-z][a-z0-9-]{0,63})\/(?:(gallery|cover)|items\/([0-9a-f]{64})\/neighbours)$/.exec(url.pathname)
     if (gallery) {
-      const accepted = gallery[2] === 'gallery' ? ['folderId', 'query', 'offset', 'limit', 'revision', 'show'] : gallery[2] === 'cover' ? ['show'] : ['folderId', 'show']
+      const accepted = gallery[2] === 'gallery' ? ['folderId', 'query', 'offset', 'limit', 'revision', 'show', 'pick'] : gallery[2] === 'cover' ? ['show'] : ['folderId', 'show']
       for (const key of url.searchParams.keys()) if (!accepted.includes(key) || url.searchParams.getAll(key).length !== 1) throw new MediaAccessError()
       const shown = url.searchParams.get('show')?.split(',')
       if (shown && !shown.every(isShow)) throw new MediaAccessError()
@@ -60,9 +60,9 @@ export async function handleMediaRequest(catalog: PrivateMediaCatalog, req: Inco
       const folderId = url.searchParams.get('folderId') ?? undefined
       if (gallery[3]) { json(res, 200, await catalog.neighbours(bearer, gallery[1]!, gallery[3], { folderId, show })); return }
       if (gallery[2] === 'cover') { json(res, 200, await catalog.cover(bearer, gallery[1]!, show)); return }
-      const limit = number(url.searchParams.get('limit'), 60)
-      if (limit < 1 || limit > 200) throw new MediaAccessError()
-      json(res, 200, await catalog.gallery(bearer, gallery[1]!, { folderId, show, limit, offset: number(url.searchParams.get('offset'), 0),
+      const limit = number(url.searchParams.get('limit'), 60), pick = url.searchParams.get('pick') ?? undefined
+      if (limit < 1 || limit > 200 || (pick !== undefined && pick !== 'folders')) throw new MediaAccessError()
+      json(res, 200, await catalog.gallery(bearer, gallery[1]!, { folderId, show, pick, limit, offset: number(url.searchParams.get('offset'), 0),
         query: url.searchParams.get('query') ?? undefined, revision: url.searchParams.get('revision') ?? undefined }))
       return
     }

@@ -37,7 +37,9 @@ export type GalleryArt =
   /** No picture saved beside this 3D model: the client may draw one from the file. */
   | { source: 'model'; id: string; name: string; bytes: number }
 export type GalleryTile<I extends GalleryItem = GalleryItem> =
-  | { type: 'folder'; id: string; name: string; count: number; art?: GalleryArt }
+  | { type: 'folder'; id: string; name: string; count: number; art?: GalleryArt
+    /** How many folders are further in; only where folders are being chosen (`folders`). */
+    inside?: number }
   | { type: 'item'; title?: string; item: I; art?: GalleryArt }
 export type GalleryList<I extends GalleryItem = GalleryItem> = { tiles: GalleryTile<I>[]; letters: { label: string; at: number }[] }
 
@@ -279,6 +281,26 @@ export class Gallery<I extends GalleryItem> {
     ])
     if (this.#lists.size >= 64) this.#lists.delete(this.#lists.keys().next().value!)
     this.#lists.set(id, list)
+    return list
+  }
+
+  /** How many folders a folder opens on. */
+  inside(id: string) { return this.#kids(id).length }
+
+  /** The folders in one and nothing else, for choosing whole folders to play. A folder of one film is called by the film. */
+  folders(id: string): GalleryList<I> {
+    const key = '/' + id
+    const known = this.#lists.get(key)
+    if (known) return known
+    const list = this.#arrange(this.#kids(id).map(folder => {
+      let at = folder
+      for (let depth = 0; depth < 48 && !this.#items.get(at.id)?.length && this.#kids(at.id).length === 1; depth++) at = this.#kids(at.id)[0]!
+      const items = this.#items.get(at.id) ?? [], inside = this.inside(at.id)
+      const film = this.#source.layout === 'films' && items.length === 1 && !inside ? items[0] : undefined
+      return { type: 'folder' as const, id: at.id, name: film ? this.title(film) : folder.name, count: this.#count(at.id), inside, art: film ? this.itemArt(film) : this.folderArt(folder.id) }
+    }))
+    if (this.#lists.size >= 64) this.#lists.delete(this.#lists.keys().next().value!)
+    this.#lists.set(key, list)
     return list
   }
 

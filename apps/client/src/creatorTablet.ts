@@ -212,6 +212,10 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
   // The Infinite Gallery (t-032): there and back, and its own pages of controls.
   let gallery: { inside(): boolean; go(): void; controls: GalleryTablet } | undefined
   let drawnGallery = false
+  /** The open page's own wall of pictures, pulled and lit like the library's, if it has one. */
+  const wallNow = () => state.page === 'library' ? shelf : state.page === 'gallery-tablet' ? gallery?.controls.shelf : undefined
+  const viewOf = () => wallNow()?.surface.view
+  const letWallGo = () => { shelf.cancel(); gallery?.controls.shelf?.cancel() }
   let look: LookId = 'original'
   // Fit and walking: this headset's own mesh corrections and walking stick,
   // read once and saved on every change (no room or account state).
@@ -482,12 +486,15 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       const view = gallery?.controls.view()
       lastGalleryState = gallery?.controls.signature() ?? ''
       button('Menu ▸', GALLERY_EXIT.x, GALLERY_EXIT.y, GALLERY_EXIT.width, GALLERY_EXIT.height)
-      drawMic(93)
+      if (!gallery?.controls.shelf) drawMic(93)
       if (view) {
         canvas.dataset.galleryTabletPage = view.page
         canvas.dataset.galleryTabletScreen = gallery?.controls.screen ?? 'none'
         drawGalleryTablet(context as unknown as CanvasRenderingContext2D, view)
         for (const { id, x, y, width, height, disabled } of view.buttons) if (!disabled) spot(x, y, width, height, id)
+        const folders = gallery?.controls.shelf
+        folders?.draw(context as unknown as CanvasRenderingContext2D, mic === 'live', performance.now())
+        canvas.dataset.galleryTabletFolders = JSON.stringify(folders?.said() ?? null)
       }
       shown()
       return
@@ -925,6 +932,8 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       galleryCheck = performance.now()
       if (lastGalleryState !== (gallery?.controls.signature() ?? '')) draw()
     }
+    const folders = state.page === 'gallery-tablet' ? gallery?.controls.shelf : undefined
+    if (folders) { const now = performance.now(); hand(now); if (folders.update(now)) draw() }
     if (state.page === 'sky' && lastSkyState !== JSON.stringify(sky?.snapshot() ?? null)) draw()
     if (isEffectsPage(state.page) && performance.now() - effectsCheck > 250) {
       effectsCheck = performance.now()
@@ -956,6 +965,8 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     }
     if (state.page === 'media-3d' ? lastMediaState !== JSON.stringify(media?.snapshot() ?? null) : state.page === 'library-player' && lastMediaState !== menuMedia(media?.snapshot())) draw()
   }
+
+  const spotsNow = () => state.page === 'library' ? shelf.spots(canReturn(), wall?.state() ?? 'none') : [...spots, ...(state.page === 'gallery-tablet' && gallery?.controls.shelf?.spots() || [])]
 
   function openTab(tab: TabletTab) {
     if (tab === 'gallery-tablet') { if (!gallery) return; gallery.controls.open('home') }
@@ -1009,6 +1020,11 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       const { x: left, y: top, width, height } = GALLERY_EXIT
       if (x >= left && x < left + width && y >= top && y < top + height) state.page = 'library-player'
       else if (gallery?.controls.press(x, y)) felt()
+      else {
+        const folders = gallery?.controls.shelf, now = performance.now()
+        folders?.press(x, y, now)
+        if (folders?.release(x, y, now)) felt()
+      }
       sync()
       return
     }
@@ -1349,7 +1365,6 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       })
       bars.thinInstanceBufferUpdated('matrix')
     }
-    const spotsNow = () => state.page === 'library' ? shelf.spots(canReturn(), wall?.state() ?? 'none') : spots
     function choose(next: Spot | undefined, by: 'stick' | 'point') {
       focus = next && { ...next, by }
       canvas.dataset.xrTabletFocus = focus?.key ?? 'none'
@@ -1361,7 +1376,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       const next = !focus || !way ? all.find(spot => spot.key.startsWith('tile-') ? spot.y >= 66 : spot.y >= 150) ?? all[0] : nextSpot(tiles, focus, way) ?? nextSpot(all, focus, way)
       if (!next) return
       choose(next, 'stick')
-      if (next.key.startsWith('tile-')) shelf.reveal(next)
+      if (next.key.startsWith('tile-')) wallNow()?.reveal(next)
     }
     /** Where the highlight belongs on the page as it is drawn now. */
     function keepFocus() {
@@ -1370,7 +1385,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       if (!same) { choose(undefined, 'stick'); frame(undefined); return }
       if (same.key !== focus.key || same.x !== focus.x || same.y !== focus.y || same.width !== focus.width) choose(same, focus.by)
       // A tile slides under the bar and off the foot of the page.
-      const top = same.key.startsWith('tile-') ? Math.max(66, same.y) : same.y, foot = Math.min(511, same.y + same.height)
+      const view = same.key.startsWith('tile-') ? viewOf() : undefined, top = Math.max(view?.y ?? same.y, same.y), foot = Math.min(511, view ? view.y + view.height : 511, same.y + same.height)
       frame(foot - top > 8 ? { x: same.x, y: top, width: same.width, height: foot - top } : undefined)
     }
     let fingertips: () => readonly { side: Side; at: Vector3 }[] = () => []
@@ -1400,7 +1415,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       if (!holds) for (const side of SIDES) {
         steps[side].step({ x: 0, y: 0 }, 0)
         // Put away from under a finger: what it had hold of is let go.
-        if (touches[side].step(null, false)) shelf.cancel()
+        if (touches[side].step(null, false)) letWallGo()
       }
     }
     function work(now: number, seconds: number) {
@@ -1415,14 +1430,14 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
             if (!focus) walkFocus(null)
             else {
               // The other hand may have scrolled the tile away since: it is shown before it is opened.
-              if (focus.key.startsWith('tile-')) { shelf.reveal(focus); keepFocus() }
+              if (focus.key.startsWith('tile-')) { wallNow()?.reveal(focus); keepFocus() }
               pressAt(focus.x + focus.width / 2, focus.y + focus.height / 2, felt); keepFocus()
             }
           }
           continue
         }
-        const scrolls = state.page === 'library' && Math.abs(mine.y) > Math.abs(mine.x)
-        if (scrolls) shelf.stick(mine.y, seconds)
+        const pictures = wallNow()
+        if (pictures && Math.abs(mine.y) > Math.abs(mine.x)) pictures.stick(mine.y, seconds)
         else if (way && (way === 'left' || way === 'right' ? flipTab(way === 'right' ? 1 : -1) : turnList(way === 'down' ? 1 : -1))) { choose(undefined, 'stick'); felt() }
         const at = aims[side]
         if (at && mine.face) pressAt(at.x, at.y, felt)
@@ -1439,12 +1454,12 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     let lastPointed = ''
     /** A finger on the screen, as on a phone. */
     function touch(side: Side, now: number, felt: () => void, closed: boolean) {
-      const event = touches[side].step(tips[side], closed)
+      const event = touches[side].step(tips[side], closed), pictures = wallNow()
       if (!event || pulling) return
-      if (event.kind === 'down') { felt(); if (state.page === 'library') shelf.press(event.at.x, event.at.y, now); return }
-      if (event.kind === 'move') { if (state.page === 'library') shelf.move(event.at.x, event.at.y, now); return }
-      if (shelf.surface.held) {
-        if (event.kind === 'up' && state.page === 'library') shelf.release(event.at.x, event.at.y, now, canReturn()); else shelf.cancel()
+      if (event.kind === 'down') { felt(); pictures?.press(event.at.x, event.at.y, now); return }
+      if (event.kind === 'move') { pictures?.move(event.at.x, event.at.y, now); return }
+      if (pictures?.surface.held) {
+        if (event.kind === 'up') pictures.release(event.at.x, event.at.y, now, canReturn()); else letWallGo()
         draw()
       } else if (event.kind === 'up' && !touches[side].slid) pressAt(event.at.x, event.at.y, () => {})
     }
@@ -1559,18 +1574,18 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       watch(now => {
         if (pulling) {
           const at = screenPoint(pulling)
-          if (at) shelf.move(at.x, at.y, now)
+          if (at) wallNow()?.move(at.x, at.y, now)
         } else {
           let at: ReturnType<typeof screenPoint>
           for (const input of xr.input.controllers) if (!at && input.inputSource.targetRayMode === 'tracked-pointer') at = screenPoint(input)
-          shelf.point(at?.x, at?.y)
+          wallNow()?.point(at?.x, at?.y)
         }
       })
-      if (pulling && state.page !== 'library') { pulling = undefined; shelf.cancel() }
+      if (pulling && !wallNow()) { pulling = undefined; letWallGo() }
       work(performance.now(), scene.getEngine().getDeltaTime() / 1000)
     })
     const removed = xr.input.onControllerRemovedObservable.add(controller => {
-      if (controller === pulling) { pulling = undefined; shelf.cancel() }
+      if (controller === pulling) { pulling = undefined; letWallGo() }
       if (controller === holder || controller.inputSource.handedness === (heldHand ?? state.hand)) stow()
     })
     const stateObserver = xr.baseExperience.onStateChangedObservable.add(value => {
@@ -1615,15 +1630,16 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       session.addEventListener('squeezeend', releaseGrip)
       // The trigger going down takes hold of the pictures; its release is the select below.
       const take = (event: XRInputSourceEvent) => {
-        if (state.page !== 'library' || state.equipped !== 'tablet' || pulling || event.inputSource.targetRayMode !== 'tracked-pointer') return
+        const pictures = wallNow()
+        if (!pictures || state.equipped !== 'tablet' || pulling || event.inputSource.targetRayMode !== 'tracked-pointer') return
         const controller = xr.input.controllers.find(input => input.inputSource === event.inputSource)
         const at = controller && screenPoint(controller)
         if (!controller || !at) return
-        shelf.press(at.x, at.y, performance.now())
-        if (shelf.surface.held) pulling = controller
+        pictures.press(at.x, at.y, performance.now())
+        if (pictures.surface.held) pulling = controller
       }
       // A release that never became a select (a lost controller, say) lets go without opening anything.
-      const drop = (event: XRInputSourceEvent) => { if (pulling?.inputSource === event.inputSource) { pulling = undefined; shelf.cancel() } }
+      const drop = (event: XRInputSourceEvent) => { if (pulling?.inputSource === event.inputSource) { pulling = undefined; letWallGo() } }
       session.addEventListener('selectstart', take)
       session.addEventListener('selectend', drop)
       session.addEventListener('end', () => {
@@ -1714,7 +1730,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
           // The end of a pull may point anywhere, and still belongs to the tablet.
           pulling = undefined
           const at = screenPoint(controller)
-          if (shelf.release(at?.x ?? -1, at?.y ?? -1, performance.now(), canReturn()) === 'pressed') void pulseToolkitFeedback(state.haptics, controller.inputSource.gamepad)
+          if (wallNow()?.release(at?.x ?? -1, at?.y ?? -1, performance.now(), canReturn()) === 'pressed') void pulseToolkitFeedback(state.haptics, controller.inputSource.gamepad)
           draw()
           return true
         }
@@ -1749,7 +1765,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     if (!onPage) return
     if (!immersed()) watch(() => {})
     // The library is pulled with a finger; everywhere else a finger may scroll the page.
-    const touch = state.page === 'library' ? 'none' : 'pan-y'
+    const touch = wallNow() ? 'none' : 'pan-y'
     if (face.style.touchAction !== touch) face.style.touchAction = touch
     watching = requestAnimationFrame(watchPage)
   }
@@ -1757,22 +1773,21 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     if (event.button || !event.isPrimary) return
     const at = facePoint(event)
     pressed = { id: event.pointerId, ...at }
-    if (state.page !== 'library') return
-    shelf.press(at.x, at.y, performance.now())
-    if (shelf.surface.held) { pagePull = event.pointerId; face.setPointerCapture(event.pointerId) }
+    const pictures = wallNow()
+    pictures?.press(at.x, at.y, performance.now())
+    if (pictures?.surface.held) { pagePull = event.pointerId; face.setPointerCapture(event.pointerId) }
   })
   face.addEventListener('pointermove', event => {
-    if (state.page !== 'library') return
-    const at = facePoint(event)
-    if (pagePull === event.pointerId) shelf.move(at.x, at.y, performance.now())
-    else if (event.pointerType === 'mouse') shelf.point(at.x, at.y)
+    const pictures = wallNow(), at = facePoint(event)
+    if (pagePull === event.pointerId) pictures?.move(at.x, at.y, performance.now())
+    else if (event.pointerType === 'mouse') pictures?.point(at.x, at.y)
   })
   face.addEventListener('pointerup', event => {
     const from = pressed, at = facePoint(event)
     pressed = undefined
     if (pagePull === event.pointerId) {
       pagePull = undefined
-      shelf.release(at.x, at.y, performance.now(), canReturn())
+      wallNow()?.release(at.x, at.y, performance.now(), canReturn())
       draw()
     } else if (from?.id === event.pointerId && Math.hypot(at.x - from.x, at.y - from.y) < 40) pressAt(from.x, from.y, () => {})
   })
@@ -1789,14 +1804,15 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     event.preventDefault(); event.stopImmediatePropagation()
     draw()
   }, true)
-  const letGo = () => { pressed = undefined; if (pagePull !== undefined) { pagePull = undefined; shelf.cancel() } }
+  const letGo = () => { pressed = undefined; if (pagePull !== undefined) { pagePull = undefined; letWallGo() } }
   face.addEventListener('pointercancel', letGo)
   face.addEventListener('blur', () => { if (controlsPages.drop()) sync() })
-  face.addEventListener('pointerleave', () => { if (pagePull === undefined) shelf.point() })
+  face.addEventListener('pointerleave', () => { if (pagePull === undefined) wallNow()?.point() })
   face.addEventListener('wheel', event => {
-    if (state.page !== 'library') return
+    const pictures = wallNow()
+    if (!pictures) return
     event.preventDefault()
-    shelf.wheel(event.deltaY * (event.deltaMode === 1 ? 32 : 1))
+    pictures.wheel(event.deltaY * (event.deltaMode === 1 ? 32 : 1))
   }, { passive: false })
 
   return {
@@ -1865,11 +1881,11 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     /** Who is signed in, in the hand. */
     showAccount() { if (immersed()) state.equip('tablet'); state.page = 'account'; sync() },
     /** The tablet on the page, worked by keys or a gamepad (tabletKeys.ts). */
-    byKeys: { face, page: () => state.page, spots: () => state.page === 'library' ? shelf.spots(canReturn(), wall?.state() ?? 'none') : spots, press: (x: number, y: number) => pressAt(x, y, () => {}), tab: flipTab, list: turnList,
+    byKeys: { face, page: () => state.page, wall: viewOf, spots: spotsNow, press: (x: number, y: number) => pressAt(x, y, () => {}), tab: flipTab, list: turnList,
       
       /** Whether a key, a button or a stick is waited for by the page of the controls, and what it was. */
       asks: () => state.page === 'controls' && inUse() && document.activeElement === face ? controlsPages.asks(controlsNow()) : null, take: (device: Device, what: string | null) => { controlsPages.take(controlsNow(), device, what); sync() },
-      reveal: (at: Spot) => shelf.reveal(at), scroll: (tilt: number, seconds: number) => { if (state.page === 'library') shelf.stick(tilt, seconds) } },
+      reveal: (at: Spot) => wallNow()?.reveal(at), scroll: (tilt: number, seconds: number) => wallNow()?.stick(tilt, seconds) },
     connectPowers(controls: PowersControls) { powers = controls; sync() },
     connectAccount(controls: AccountControls) { account = controls; sync() },
     /** A sheet of the page's lies on the face, under the tabs, or none does any more. A tab pressed meanwhile stays. */

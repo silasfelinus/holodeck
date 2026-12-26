@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { PrivateMediaCatalog } from '../packages/media-catalog/index.ts'
 import { Gallery, assetKey, assetPicture } from '../packages/media-catalog/gallery.ts'
 import type { GalleryFolder, GalleryItem, GalleryTile } from '../packages/media-catalog/gallery.ts'
-import { libraryCategory } from '../packages/media-catalog/category.ts'
+import { libraryCategory, playsAs } from '../packages/media-catalog/category.ts'
 
 const name = (tile: GalleryTile) => tile.type === 'folder' ? tile.name + '/' : tile.title ?? tile.item.name
 const tree = (paths: string[], extra: (path: string) => Partial<GalleryItem> = () => ({})) => {
@@ -124,4 +124,41 @@ test('the catalog serves galleries in stretches, with covers, neighbours and the
     await assert.rejects(catalog.gallery('1', 'music', { revision: 'f'.repeat(64) }), /changed/i)
     assert.ok(!JSON.stringify(top).includes(root))
   } finally { await rm(root, { recursive: true, force: true }) }
+})
+
+test('choosing folders to play: only those with that kind in them, whole, each with a picture', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'holodeck-picks-'))
+  try {
+    const jpg = Buffer.from('ffd8ffe000ffd9', 'hex'), mp4 = Buffer.from('000000186674797069736f6d0000000069736f6d69736f32', 'hex')
+    for (const file of ['Trips/Rome/a.jpg', 'Trips/Rome/b.jpg', 'Trips/Oslo/c.jpg', 'Trips/Oslo/walk.mp4', 'One/only.jpg', 'Deep/Deeper/x.jpg', 'Deep/Deeper/y.jpg', 'Clips/z.mp4', 'loose.jpg']) {
+      await mkdir(dirname(join(root, file)), { recursive: true }); await writeFile(join(root, file), file.endsWith('.jpg') ? jpg : mp4)
+    }
+    const identity = { async identify(bearer: string) { return bearer === '1' ? { id: 1, admin: false } : null }, async authorize() { return false } }
+    const catalog = await PrivateMediaCatalog.create({ identity, idKey: Buffer.alloc(32, 9), roots: [
+      { id: 'photos', label: 'Photos', root, enabled: true, allowedUserIds: [1], classification: 'reviewed-general', kinds: ['image', 'video'] }] })
+    const says = (page: Awaited<ReturnType<typeof catalog.gallery>>) => page.tiles.map(tile => tile.type === 'folder' ? [tile.name, tile.count, tile.inside, tile.art?.source] : ['not a folder'])
+    const top = await catalog.gallery('1', 'photos', { show: ['image'], pick: 'folders' })
+    // A folder with one picture is still a folder here, and one that only holds another stands for it.
+    assert.deepEqual(says(top), [['Deep', 2, 0, 'card'], ['One', 1, 0, 'card'], ['Trips', 3, 2, 'card']])
+    assert.equal(top.total, 3)
+    const trips = top.tiles[2]!, deep = top.tiles[0]!
+    assert.ok(trips.type === 'folder' && deep.type === 'folder')
+    assert.deepEqual(says(await catalog.gallery('1', 'photos', { show: ['image'], pick: 'folders', folderId: trips.id })), [['Oslo', 1, 0, 'card'], ['Rome', 2, 0, 'card']])
+    // What is chosen is what plays.
+    assert.equal((await catalog.browse('1', 'photos', { kind: 'image', folderId: deep.id, recursive: true })).total, 2)
+    const films = await catalog.gallery('1', 'photos', { show: ['video'], pick: 'folders' })
+    assert.deepEqual(says(films), [['Clips', 1, 0, undefined], ['Trips', 1, 0, 'card']], 'a video with no picture borrows one from beside it')
+    const cover = await catalog.cover('1', 'photos', ['image'])
+    assert.deepEqual([cover.count, cover.inside, cover.folder], [7, 3, top.trail[0]!.id], 'the library itself can be chosen, loose files and all')
+    await assert.rejects(catalog.gallery('2', 'photos', { show: ['image'], pick: 'folders' }), /unavailable/i)
+  } finally { await rm(root, { recursive: true, force: true }) }
+})
+
+test('a slideshow is offered photos, and videos films: never comics, 3D assets or album covers', () => {
+  const lib = (id: string, label: string, kinds: string[], more = {}) => ({ id, label, kinds, ...more })
+  const all = [lib('photos', 'Photos', ['image']), lib('scans', 'My folders', ['image', 'video', 'audio']), lib('comics', 'Comics', ['document', 'image']), lib('assets', '3D assets', ['model', 'image']), lib('music', 'Music', ['audio', 'image'], { category: 'music' }),
+    lib('movies', 'Movies', ['video', 'image'], { layout: 'films' }), lib('tv', 'TV', ['video']), lib('literotica', 'Stories', ['audio']), lib('personal-vault', 'Personal · Vault', ['image', 'video'], { mature: true }), lib('personal-graphic-novels', 'Personal · Graphic novels', ['image'], { mature: true }), lib('personal-models', 'Personal · Models', ['image', 'model'], { mature: true })]
+  const plays = (kind: 'image' | 'video') => all.filter(l => playsAs(l, kind)).map(l => l.id)
+  assert.deepEqual(plays('image'), ['photos', 'scans', 'personal-vault', 'personal-graphic-novels'])
+  assert.deepEqual(plays('video'), ['scans', 'movies', 'tv', 'personal-vault'])
 })
