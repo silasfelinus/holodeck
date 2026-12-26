@@ -8,7 +8,7 @@ import { aimAt } from '../../../packages/faerie/hands.ts'
 import { capTop } from '../../../packages/faerie/life.ts'
 import { ARCH, CAPS, DOORS, DRUMS, FROGS, GLEN, LANTERNS, WOOD_GATE, boothPoint, drumTop, harpString, plantable } from '../../../packages/faerie/plan.ts'
 import { click, stepInto, until } from './city-town.mjs'
-import { askSerendipityDown, pullAt } from './trigger.mjs'
+import { askSerendipityDown, pullAfter, pullAt } from './trigger.mjs'
 
 const world = (page, key) => page.evaluate(key => document.querySelector('#world').dataset[key] ?? '', key)
 const isIn = (page, zone) => until(page, 'zone ' + zone, zone => document.querySelector('#world').dataset.zone === zone, zone)
@@ -78,23 +78,32 @@ export function openSpot(kind, places, high) {
   }
   return assert.fail('nowhere to stand for a ' + kind)
 }
+/** From here on, all that answers is kept, not only the last: a frog comes down again within a second, and moths go up from wherever a hand goes. */
+const listen = page => page.evaluate(() => {
+  const canvas = document.querySelector('#world'), heard = window.__glenHeard = []
+  window.__glenEar?.disconnect(); window.__glenEar = new MutationObserver(records => { for (const { oldValue } of records.slice(1)) heard.push(oldValue ?? ''); heard.push(canvas.dataset.faerieAnswer ?? '') })
+  window.__glenEar.observe(canvas, { attributeFilter: ['data-faerie-answer'], attributeOldValue: true })
+})
+/** How often one kind has answered by now, as the glen counts them, since it was listened to. */
+const heard = (page, kind) => page.evaluate(kind => Math.max(0, ...window.__glenHeard.filter(said => said.startsWith(kind + ':')).map(said => Number(said.split(':')[1]))), kind)
+const hears = (page, kind, least = 1) => until(page, kind + ' answers', ([kind, least]) => window.__glenHeard.some(said => said.startsWith(kind + ':') && Number(said.split(':')[1]) >= least), [kind, least])
 /** By hand over the harp, then by trigger: a light up into the sky, a flower into the moss, and a dandelion clock on its way. */
 async function playInXR(page, move, from) {
   const stand = [3.7, 2.9], hand = to => page.evaluate(([x, y, z]) => { const { position, controllers: { right } } = window.__holodeckTestDevice; right.quaternion.set(0, 0, 0, 1); right.position.set(position.x + x, y, position.z - z) }, to), a = harpString(0).foot, b = harpString(11).foot
   await move(stand[0] - from[0], stand[1] - from[1]); await until(page, 'the harp', ([x, z]) => { const at = document.querySelector('#world').dataset.faerieAt.split(',').map(Number); return Math.hypot(at[0] - x, at[2] - z) < 0.3 }, stand); await settle(page, 6)
-  const [x, , z] = await at(page), strings = async () => { const [kind, n] = (await world(page, 'faerieAnswer')).split(':'); return kind === 'string' ? Number(n) : 0 }
+  const [x, , z] = await at(page)
   for (let i = 0; i <= 9; i++) { const u = -0.1 + 1.2 * i / 9; await hand([a[0] + (b[0] - a[0]) * u - x, 1, a[2] + (b[2] - a[2]) * u - z]); await settle(page, 2) }
-  await settle(page, 6); assert.ok(await strings() >= 8, 'a hand over the harp plays it: ' + await world(page, 'faerieAnswer'))
+  await settle(page, 6); assert.ok(await heard(page, 'string') >= 8, 'a hand over the harp plays it: ' + await page.evaluate(() => window.__glenHeard.join(' ')))
   await page.evaluate(() => { const [x, y, z] = window.__glenHand; window.__holodeckTestDevice.controllers.right.position.set(x, y, z) })
   // A drum under the other hand's blow, and with the trigger a frog, a lantern and a door, each from where it is the first thing in the way.
   const drum = [DRUMS[0].at[0] + 0.55, DRUMS[0].at[2] - 0.75]; await move(drum[0] - x, drum[1] - z); await settle(page, 6)
-  const top = drumTop(0), by = await at(page); await hand([top[0] - by[0], top[1] + 0.35, top[2] - by[2]]); await settle(page, 4); await hand([top[0] - by[0], top[1] + 0.02, top[2] - by[2]]); await says(page, 'faerieAnswer', '^drum:')
+  const top = drumTop(0), by = await at(page); await hand([top[0] - by[0], top[1] + 0.35, top[2] - by[2]]); await settle(page, 4); await hand([top[0] - by[0], top[1] + 0.02, top[2] - by[2]]); await hears(page, 'drum')
   await page.evaluate(() => { const [x, y, z] = window.__glenHand; window.__holodeckTestDevice.controllers.right.position.set(x, y, z) }); await settle(page, 4)
   let here = await at(page)
   for (const [kind, places] of [['frog', FROGS.map(f => [f.at[0], 0.13 * f.size, f.at[2]])], ['bell', LANTERNS.map(l => l.at)], ['door', DOORS.map(d => d.at)]]) {
     const spot = openSpot(kind, places, here[1]); await move(spot.x - here[0], spot.z - here[2]); await settle(page, 6); here = await at(page)
-    for (let i = 0; i < 4 && !(await world(page, 'faerieAnswer')).startsWith(kind + ':'); i++) { await pullAt(page, spot.to.map((v, k) => v - here[k])); await page.waitForTimeout(400) }
-    await says(page, 'faerieAnswer', '^' + kind + ':')
+    for (let i = 0; i < 4 && !await heard(page, kind); i++) { await pullAt(page, spot.to.map((v, k) => v - here[k])); await page.waitForTimeout(400) }
+    assert.ok(await heard(page, kind), 'a trigger at a ' + kind + ' is answered: ' + await page.evaluate(() => window.__glenHeard.join(' ')))
   }
   const free = [2.4, -5.2]; await move(free[0] - here[0], free[1] - here[2]); await settle(page, 8)
   const was = await sky(page), has = (what, more) => until(page, what, more => { const now = JSON.parse(document.querySelector('#world').dataset.faerieSky ?? '{}'); return Object.entries(more).every(([key, least]) => now[key] >= least) }, more)
@@ -103,7 +112,7 @@ async function playInXR(page, move, from) {
   await has('a light sent up by trigger', { sent: was.sent + 1 }); await has('and it hangs there', { hung: 1 })
   for (let i = 0; i < 5 && (await sky(page)).planted === was.planted; i++) { await pullAt(page, [0.35 * (i % 2 ? -i : i), -1.6, 1.7]); await page.waitForTimeout(400) }
   await has('a flower planted by trigger', { planted: was.planted + 1 })
-  const { hits } = await sky(page); for (let i = 0; i < 6 && (await sky(page)).hits === hits; i++) { const { ball } = await sky(page); if (ball) await pullAt(page, ball); await page.waitForTimeout(300) }
+  const { hits } = await sky(page); for (let i = 0; i < 6 && (await sky(page)).hits === hits; i++) { await pullAfter(page, () => JSON.parse(document.querySelector('#world').dataset.faerieSky).ball); await page.waitForTimeout(300) }
   await has('a dandelion clock batted by trigger', { hits: hits + 1 })
   const now = await at(page); await move(from[0] - now[0], from[1] - now[2]); await settle(page, 6)
 }
@@ -116,8 +125,8 @@ export async function gatherInXR(page) {
   await move(side[0] - px, side[1] - pz); await until(page, 'the mushrooms', ([x, z]) => { const at = document.querySelector('#world').dataset.faerieAt.split(',').map(Number); return Math.hypot(at[0] - x, at[2] - z) < 0.3 }, side); await settle(page, 6)
   await page.evaluate(() => { const { right } = window.__holodeckTestDevice.controllers; window.__glenHand = [right.position.x, right.position.y, right.position.z] })
   const reach = async note => { const to = capTop(note), now = await at(page); await page.evaluate(([x, y, z]) => { const { position, controllers: { right } } = window.__holodeckTestDevice; right.quaternion.set(0, 0, 0, 1); right.position.set(position.x + x, y, position.z - z) }, [to[0] - now[0], to[1], to[2] - now[2]]); await settle(page, 6) }
-  await reach(0); await says(page, 'faerieAnswer', '^cap:'); const first = Number((await world(page, 'faerieAnswer')).split(':')[1])
-  assert.ok(CAPS.length === 12); await reach(1); await until(page, 'the next cap', n => { const [kind, count] = (document.querySelector('#world').dataset.faerieAnswer ?? '').split(':'); return kind === 'cap' && Number(count) > n }, first)
+  await listen(page); await reach(0); await hears(page, 'cap'); const first = await heard(page, 'cap')
+  assert.ok(CAPS.length === 12); await reach(1); await hears(page, 'cap', first + 1)
   await page.evaluate(() => { const [x, y, z] = window.__glenHand; window.__holodeckTestDevice.controllers.right.position.set(x, y, z) })
   assert.equal(await world(page, 'faerieBroken'), '')
   await playInXR(page, move, side)

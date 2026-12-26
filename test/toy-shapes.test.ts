@@ -19,6 +19,7 @@ test('every toy is right side out, painted, and light enough for a headset', () 
   }
 })
 const view = (more: Partial<ToyView> = {}): ToyView => ({
+  shelves: [{ id: 'toys', name: 'Toys', open: true }, { id: 'party', name: 'Party', open: false }], does: 'fire', wand: false, tips: [],
   cards: [{ id: 'superball', name: 'Superball launcher', color: '#ff4fa3', chosen: true, hands: [] }], name: 'Superball launcher', line: '', special: { name: 'The Big One', line: '' },
   side: 'right', headset: true, away: false, horde: { on: false, wave: 0, score: 0 }, board: { kind: 'horde', room: false, rows: [] }, who: 'CAT', fresh: null, limit: 24, out: 0, ...more,
 })
@@ -34,6 +35,7 @@ test('the Assets tab begins with the items: a press on one asks for it, and the 
   }
   const press = (key: string, models = true, of = view({ out: 1 })) => { const spot = toySpots(of, models).find(one => one.key === key); return spot ? toyAt(of, models, spot.x + 2, spot.y + 2) : null }
   assert.equal(press('models'), 'models'); assert.equal(press('models', false), null, 'only for whoever may place them')
+  assert.equal(press('shelf-party'), 'party'); assert.equal(press('letter-0', true, view({ horde: null, board: null })), null, 'no letters where nobody counts')
   assert.equal(press('left'), 'left'); assert.equal(press('horde'), 'horde'); assert.deepEqual(press('letter-2'), { letter: 2 })
   assert.equal(press('away', true, view()), null, 'nothing out, nothing to put away')
   assert.equal(press('horde', true, view({ horde: null })), null, 'no horde for what is no weapon')

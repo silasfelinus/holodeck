@@ -36,6 +36,28 @@ their own: there an item waits until its owner comes out.
 | Cat bazooka | Nine cats, all volunteers. They land on their feet or on somebody, whom they ride and scratch, and then stroll back and climb in again. Nothing can happen to a cat: there is no rule for it. With all nine out it is empty until one is home | Nine lives: every cat that is in, at once, each hitting harder |
 | Trampoline | Thrown down by the trigger, it opens. Whoever comes down on it goes higher every time, up to about 27 metres, which is over many of the city's roofs. In a room it is a hop. The horde, cats and balls go up as well | To the moon: thrown down charged, its first bounce is 40 metres |
 
+### The Party shelf
+
+Asked for on 2026-12-26 ("things that will make good dance party effects. Sparklers, air painting
+with rainbows, etc."). The buttons over the pictures choose the shelf; in a music world Party is
+the one that is open. While a song plays there these follow it: how loud it is, its beat, its
+notes and its drops (`apps/client/src/toySong.ts` rides on the Resonance Engine). Without one they
+do everything they do, to a slow time of their own.
+
+| | what it does | special |
+| --- | --- | --- |
+| Sparkler | Writes in the air while the trigger is held; the writing stays seven seconds. It spits harder with the song. Touch two tips together and they burst | Fountain |
+| Rainbow brush | Paints a rainbow in the air that stays 45 seconds, facing whoever paints it. Each of its bands lights with its own notes. An empty hand run through it plays it, as strings | Over the rainbow: a whole one, where it points |
+| Fire poi | Swings from the hand and leaves its trail; the held trigger spins it in time | Fire flower: five petals for eight seconds |
+| Confetti cannon | Confetti, and about twice as much on a drop | Ticker tape: it rains from above |
+| Bubble fish | Bubbles, each with a note in it. A hand, a sparkler or a poi bursts them; on the page the pointer does | The Whale: one the size of a car, full of small ones |
+| Pocket disco | Thrown down by the trigger it opens as a floor of squares, each a note under anybody's feet, and a mirror ball over it. Close a hand at the box to pack it up | Big night: beams, and confetti on the drops |
+
+Nothing here strobes: a square or a band starts a new flash at most three times a second, and
+Reduced flashing and Reduced effects slow and thin all of it. Paint, sparks, bubbles and confetti
+live in rings of a fixed size (`ribbons.ts`, `partyFx.ts`), so the oldest goes first and a room
+never fills up. What a Quest really makes of them has not been measured.
+
 ## Horde mode
 
 Only when somebody asks for it, on the tab. What Slim City ever recalled comes back and wants a
@@ -59,8 +81,10 @@ While a horde is on, a double tap on either stick still opens or stows the table
 
 An entry in `packages/toys/items.ts`, a shape in `packages/toys/shapes.ts`, and what its trigger
 does as a `Play` (`apps/client/src/toyStage.ts`), named in `toyBox.ts`. Holding, throwing, the
-special's bar, the horde and its board come with it. Its picture is asked for at
-`/kr-item/<id>.webp`; until there is one its colour stands in.
+special's bar, the horde and its board come with it. An item says its `shelf`; one that is no weapon
+has no board and says its `tips` instead. A `Play` may also have `hold` (every frame in a hand),
+`rest` (when it leaves one) and `tips` (the ends of it that can touch something). Its picture is asked for at `/kr-item/<id>.webp`; a party item's
+is painted from its own shape (`toyPicture.ts`).
 
 `packages/toys` is rules and shapes only and is tested without a browser (`test/toys.test.ts`,
 `test/toy-shapes.test.ts`). Every shape is made in code when the first item is called up: there
@@ -68,6 +92,6 @@ are no model files.
 
 ## Not there yet
 
-- Every visitor has their own: others in a room do not see an item, its shots or a horde.
+- Every visitor has their own: others in a room do not see an item, its shots, a horde, or what is painted in the air.
 - Checked in a browser and an emulated headset only. How they lie in a real hand, and the frame
   rate on a Quest 2 with a full wave, are untried.
