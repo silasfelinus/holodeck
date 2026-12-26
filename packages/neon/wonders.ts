@@ -4,7 +4,8 @@
 // holographic feline materializes above the nightclub during a dramatic musical drop."
 import { defineEffect } from '../resonance/effects.ts'
 import type { EffectRack } from '../resonance/effects.ts'
-import { RareDirector, defineRare } from '../resonance/rare.ts'
+import { RareDirector, defineRare, rareWish } from '../resonance/rare.ts'
+import type { RareCalendar } from '../resonance/rareCalendar.ts'
 import { smooth } from '../space-couch/sculpt.ts'
 import type { Vec3 } from './blob.ts'
 import { GOD } from './cats.ts'
@@ -12,10 +13,12 @@ import { PODIUMS, SPEAKERS, TOWERS, WALL, godPoint } from './plan.ts'
 
 export const CAT_GOD = defineRare({
   id: 'neon-cat-god', label: 'A cat of light as tall as the city rises behind it, leans on the roofs, looks for whoever is there, and beckons',
-  follows: 'A drop after a rise or a quiet part, or a drop that brings the whole song up with it.',
+  follows: 'A drop: after a rise or a quiet part, or as the lowest notes come back with everything else.',
   moments: [
     { on: ['drop'], now: { least: { active: 0.8 }, seconds: 0 }, after: { least: { build: 0.25 }, seconds: 1.2, within: 10 } },
     { on: ['drop'], now: { least: { active: 0.8 }, seconds: 0 }, after: { most: { intensity: 0.45 }, least: { active: 0.8 }, seconds: 3, within: 8 } },
+    // Most drops are no sudden leap to the engine, because the rise before them was loud too. What tells them is the lowest octave: nothing in it for a while, and then all of it, with the whole song at its height.
+    { now: { least: { sub: 0.6, intensity: 0.75 }, seconds: 0.4 }, after: { most: { sub: 0.15 }, least: { active: 0.7 }, seconds: 5, within: 4 } },
   ],
   chance: 0.3, lasts: 72, cooldown: 1200,
 })
@@ -37,6 +40,7 @@ export const CITY_DREAMS = defineRare({
 export const WONDERS = [CAT_GOD, NINE_LIVES, CITY_DREAMS] as const
 export type WonderId = typeof WONDERS[number]['id']
 export const RARE_IN_THE_CLUB = defineEffect({
+  whenReduced: true,
   id: 'neon-rare-events', label: 'Now and then something that may not come again tonight', follows: 'The shape of the music, and luck.',
   channels: { heard: { mix: { active: 1 }, up: 900, down: 1600 } }, cost: { draws: 3, triangles: 10_400, particles: 260 },
 })
@@ -104,15 +108,15 @@ export class ClubWonders {
   private rung = 0
   private landed = 0
   private swing = 0
-  constructor(random?: () => number) { this.director = new RareDirector(WONDERS, random) }
+  constructor(random?: () => number, calendar?: RareCalendar) { this.director = new RareDirector(WONDERS, random, calendar) }
   get on(): WonderId | null { return this.director.running?.id as WonderId | undefined ?? null }
   mount(rack: EffectRack, eyes: () => Vec3) {
     if (this.off) return
-    this.off = rack.mount(RARE_IN_THE_CLUB, ({ sound, profile, deltaMs }) => {
+    this.off = rack.mount(RARE_IN_THE_CLUB, ({ sound, heard, profile, deltaMs }) => {
       const { creatures } = profile.settings, dt = deltaMs / 1000
       // No cat comes to somebody who has asked for none. The city may still dream.
-      if (this.director.update(sound, deltaMs, profile.reacting ? 0.5 : 0, id => id === CITY_DREAMS.id || creatures >= 0.05)) this.begins()
-      this.wanted += ((profile.reacting ? 1 : 0) - this.wanted) * (1 - Math.exp(-dt / 0.7))
+      if (this.director.update(heard, deltaMs, rareWish(profile), id => id === CITY_DREAMS.id || creatures >= 0.05)) this.begins()
+      this.wanted += (this.director.wanted - this.wanted) * (1 - Math.exp(-dt / 0.7))
       this.tell(eyes(), dt, sound.beatCount + sound.beatPhase, sound.beatSure, sound.bpm, sound.home ?? sound.note, sound.chroma, sound.noteSure)
     })
   }
@@ -121,10 +125,16 @@ export class ClubWonders {
   invite() { this.director.invite() }
   /** Begins one whatever plays: for tests and pictures, and later for a visit that comes into the middle of one. */
   show(id: WonderId, seed?: number, age = 0) { this.director.begin(id, seed, age); this.begins(); this.wanted = 1 }
+  /** One of the nine now, whichever way they came. */
+  runner(i: number): Runner {
+    const { running, gentle } = this.director
+    if (!gentle) return runnerAt(i, this.now.hops)
+    return { at: [...STARS[i]!], yaw: 0, pitch: 0, stride: 0, size: SIZES[i]!, shown: 0, star: smooth(2 + i * 2.6, 7 + i * 2.6, running?.age ?? 0) }
+  }
   private begins() { this.rung = 0; this.landed = 0; this.swing = 0; Object.assign(this.now, calm()); this.windows.fill(0) }
 
   private tell(eyes: Vec3, dt: number, beats: number, sure: number, bpm: number | null, note: number | null, chroma: ArrayLike<number>, noteSure: number) {
-    const { now, director: { running }, windows } = this, age = running?.age ?? 0, want = this.wanted, id = running?.id
+    const { now, director: { running }, windows } = this, { gentle } = this.director, age = running?.age ?? 0, want = this.wanted, id = running?.id
     // The god
     if (id === CAT_GOD.id) {
       const gone = smooth(61, 71, age)
@@ -133,15 +143,24 @@ export class ClubWonders {
       now.open = smooth(13, 14.6, age) * (1 - 0.94 * smooth(52.5, 54, age) * smooth(56.4, 55, age)) * (1 - 0.9 * smooth(59.5, 61, age)) * (1 - 0.95 * Math.max(0, 1 - Math.abs(age - 27.2) / 0.16) - 0.95 * Math.max(0, 1 - Math.abs(age - 41.4) / 0.16))
       const at = godPoint(GOD.head), dx = eyes[0] - at[0], dz = at[2] - eyes[2], aim = -Math.atan2(dx, Math.max(6, dz)), down = Math.atan2(at[1] - eyes[1], Math.hypot(dx, dz)), k = 1 - Math.exp(-dt / 0.9), awake = smooth(14, 17, age) * smooth(62, 59, age), look = 0.07 * Math.sin(age * 0.43)
       now.yaw += ((Math.max(-0.55, Math.min(0.55, aim)) + look) * awake - now.yaw) * k; now.pitch += (Math.max(-0.1, Math.min(0.5, down * 0.8)) * awake - now.pitch) * k
+      // Gently it comes slowly out of the dark where it stands, looks once round, and holds up its paw in greeting: no wave of light, no wink.
+      if (gentle) {
+        now.made = smooth(0.4, 24, age); now.sunk = 0; now.hush *= 0.5; now.open = smooth(22, 28, age) * smooth(62, 56, age); now.pitch *= 0.5; now.nod = 0; now.beckoned = 99
+        now.paw = 0.7 * smooth(28, 36, age) * smooth(58, 50, age)
+      } else {
       // The paw goes in time: up on one beat and down on the next but one, and slowly by itself without any.
       this.swing = follow(this.swing, 3.2, beats / 4, sure, dt)
       const turn = this.swing - Math.floor(this.swing), was = now.paw, beckons = smooth(17, 20, age) * smooth(60, 57, age)
       now.paw = beckons * smooth(0, 0.35, turn) * smooth(1, 0.55, turn); now.nod = beckons * 0.035 * Math.sin(this.swing * 2 * TAU)
       now.beckoned += dt; if (was > 0.8 && now.paw <= 0.8 && now.paw < was && beckons > 0.9) now.beckoned = 0
+      }
       if (this.rung === 0 && age > 14.2) { this.rung = 1; this.onBell(note, false) } else if (this.rung === 1 && age > 59) { this.rung = 2; this.onBell(note, true) }
     } else if (now.god) Object.assign(now, { god: 0, made: 0, kept: 1, open: 0, paw: 0, nod: 0, yaw: 0, pitch: 0, beckoned: 99 })
     // The nine: a hop to a beat, or to every other one when the music hurries.
-    if (id === NINE_LIVES.id) {
+    if (id === NINE_LIVES.id && gentle) {
+      // No running: the nine are stars from the first, and come out one after another.
+      now.hops = 0; now.nine = want * smooth(NINE_LIVES.lasts, NINE_LIVES.lasts - 8, age); now.lines = smooth(29, 36, age) * now.nine
+    } else if (id === NINE_LIVES.id) {
       const beat = bpm ? bpm / 60 : 0, rate = sure > 0.35 && beat ? (beat > 2.5 ? beat / 2 : beat < 1.1 ? beat * 2 : beat) : 1.9, before = now.hops
       now.nine = want * smooth(NINE_LIVES.lasts, NINE_LIVES.lasts - 2, age); now.hops += dt * rate
       if (sure > 0.35 && beat && rate === beat) { const off = ((beats - now.hops) % 1 + 1.5) % 1 - 0.5; now.hops += off * (1 - Math.exp(-dt / 0.4)) }
@@ -151,7 +170,7 @@ export class ClubWonders {
     } else { now.nine = 0; now.lines = 0; now.hops = 0 }
     // The city
     if (id === CITY_DREAMS.id) {
-      now.night = over(age, CITY_DREAMS.lasts, 9, 11) * want; now.picture = smooth(24, 42, age) * smooth(75, 66, age) * want; now.hush = 0.7 * now.night
+      now.night = (gentle ? 0.7 * over(age, CITY_DREAMS.lasts, 20, 20) : over(age, CITY_DREAMS.lasts, 9, 11)) * want; now.picture = smooth(24, 42, age) * smooth(75, 66, age) * want; now.hush = 0.7 * now.night
       if (age > 8) for (let n = 0; n < 12; n++) windows[n] = Math.min(1, windows[n]! + chroma[n]! ** 2 * Math.min(1, noteSure * 1.6) * dt * 0.75)
       if (age > 70) for (let n = 0; n < 12; n++) windows[n] = windows[n]! * Math.exp(-dt / 3)
     } else if (now.night) { now.night = 0; now.picture = 0; windows.fill(0) }

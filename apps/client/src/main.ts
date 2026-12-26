@@ -1501,7 +1501,7 @@ export async function start(onFirstFrame: () => void) {
   const resonance = createRoomResonance({ scene, canvas, sky: roomSky, ambient, profiles: effects,
     music: () => player.heard(),
     video: document.querySelector<HTMLVideoElement>('#shared-media-video'),
-    roomAnalyser: () => sharedMedia.roomAnalyser(), trims: [hub, cinema.station],
+    roomAnalyser: () => sharedMedia.roomAnalyser(), videoPiece: () => sharedMedia.piece, trims: [hub, cinema.station],
     band: () => bandRoom.isPlaying ? bandRoom.pulseSource() : null, motion: bodySamples, haptic: (side, strength) => cityHaptic(side, strength), onStage: () => theatre.playsFilm, hush: () => theatre.hush })
   const skyPanel = createSkyPanel(roomSky, spec => connection.requestSky(spec), () => resonance.status(), () => effects.followRoom())
   toolkit.connectSky(skyPanel)

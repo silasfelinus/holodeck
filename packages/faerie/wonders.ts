@@ -5,7 +5,8 @@
 // Owner design: "Hundreds of tiny lights assemble into a spectacular dance around the glen."
 import { defineEffect } from '../resonance/effects.ts'
 import type { EffectRack } from '../resonance/effects.ts'
-import { RareDirector, defineRare } from '../resonance/rare.ts'
+import { RareDirector, defineRare, rareWish } from '../resonance/rare.ts'
+import type { RareCalendar } from '../resonance/rareCalendar.ts'
 import { smooth } from '../space-couch/sculpt.ts'
 import { FOLK, FOLK_LASTS, LIGHTS } from './life.ts'
 import type { Gathering } from './life.ts'
@@ -40,6 +41,7 @@ export const GROVE_WAKES = defineRare({
 export const GLEN_WONDERS = [FAIRY_GATHERING, LANTERN_MIGRATION, GROVE_WAKES] as const
 export type GlenWonderId = typeof GLEN_WONDERS[number]['id']
 export const RARE_IN_THE_GLEN = defineEffect({
+  whenReduced: true,
   id: 'faerie-rare-events', label: 'Now and then something that may not come again tonight', follows: 'The shape of the music, and luck.',
   channels: { heard: { mix: { active: 1 }, up: 900, down: 1600 } }, cost: { draws: 1, triangles: FOLK * 900 + LIGHTS * 2, particles: LIGHTS },
 })
@@ -50,6 +52,8 @@ const calm = () => ({
   petals: 0, petalAge: 0,
   /** Seconds since the first of the acorn folk set out, or -1, and how bright their lanterns are. */
   folk: -1, lanterns: 0,
+  /** How much they rock from foot to foot. */
+  sway: 1,
 })
 export class GlenWonders {
   readonly now = calm()
@@ -61,17 +65,17 @@ export class GlenWonders {
   private parts = 0
   /** The altar calls one Gathering each time somebody comes. */
   private called = false
-  constructor(random?: () => number) { this.director = new RareDirector(GLEN_WONDERS, random) }
+  constructor(random?: () => number, calendar?: RareCalendar) { this.director = new RareDirector(GLEN_WONDERS, random, calendar) }
   get on(): GlenWonderId | null { return this.director.running?.id as GlenWonderId | undefined ?? null }
   /** Whether the altar can still call. */
   get canCall() { return !this.called && !this.director.running }
   mount(rack: EffectRack) {
     if (this.off) return
-    this.off = rack.mount(RARE_IN_THE_GLEN, ({ sound, profile, deltaMs }) => {
+    this.off = rack.mount(RARE_IN_THE_GLEN, ({ sound, heard, profile, deltaMs }) => {
       const { creatures } = profile.settings
       // Nobody comes to somebody who wants the wood to themselves; the trees wake all the same.
-      if (this.director.update(sound, deltaMs, profile.reacting ? 0.5 : 0, id => id === GROVE_WAKES.id || creatures >= 0.05)) this.parts = 0
-      const here = profile.reacting || this.called && this.on === FAIRY_GATHERING.id ? 1 : 0
+      if (this.director.update(heard, deltaMs, rareWish(profile), id => id === GROVE_WAKES.id || creatures >= 0.05)) this.parts = 0
+      const here = this.director.wanted || (!profile.reacting && this.called && this.on === FAIRY_GATHERING.id ? 1 : 0)
       this.wanted += (here - this.wanted) * (1 - Math.exp(-deltaMs / 700))
       this.tell(deltaMs / 1000, sound.beatSure > 0.3 && sound.bpm ? sound.bpm / 60 : 1.2)
     })
@@ -83,19 +87,25 @@ export class GlenWonders {
   show(id: GlenWonderId, seed?: number) { this.director.begin(id, seed); this.parts = 0; this.wanted = Math.max(this.wanted, 0.01) }
 
   private tell(dt: number, beats: number) {
-    const { now, director: { running } } = this, age = running?.age ?? 0, want = this.wanted, is = (id: GlenWonderId) => running?.id === id
+    const { now, director: { running } } = this, age = running?.age ?? 0, want = this.wanted, { gentle } = this.director, is = (id: GlenWonderId) => running?.id === id
     const gathering = is(FAIRY_GATHERING.id), g = now.gather
     if (gathering) {
       const L = FAIRY_GATHERING.lasts
       // A few first, and when nothing has frightened them, everybody.
-      g.come = (0.16 * smooth(0, 5, age) + 0.84 * smooth(6, 18, age)) * smooth(L, L - 11, age) * want
-      g.tower = smooth(32, 42, age); g.flower = smooth(48, 57, age); g.turn += dt * (0.10 + 0.13 * beats) * (1 - 0.6 * g.flower)
+      if (gentle) {
+        // Fewer of them, who hardly turn, do not wind up into a tower, and open slowly.
+        g.come = 0.6 * smooth(0, 22, age) * smooth(L, L - 18, age) * want
+        g.tower = 0; g.flower = smooth(32, 58, age); g.turn += dt * 0.04
+      } else {
+        g.come = (0.16 * smooth(0, 5, age) + 0.84 * smooth(6, 18, age)) * smooth(L, L - 11, age) * want
+        g.tower = smooth(32, 42, age); g.flower = smooth(48, 57, age); g.turn += dt * (0.10 + 0.13 * beats) * (1 - 0.6 * g.flower)
+      }
     } else { g.come = 0; g.tower = g.flower = 0; g.turn %= Math.PI * 200 }
-    now.dim = gathering ? smooth(4, 14, age) * smooth(FAIRY_GATHERING.lasts, FAIRY_GATHERING.lasts - 9, age) * want : 0
+    now.dim = gathering ? (gentle ? 0.5 * smooth(2, 24, age) * smooth(FAIRY_GATHERING.lasts, FAIRY_GATHERING.lasts - 18, age) : smooth(4, 14, age) * smooth(FAIRY_GATHERING.lasts, FAIRY_GATHERING.lasts - 9, age)) * want : 0
     const grove = is(GROVE_WAKES.id)
-    now.grove = grove ? smooth(0, 6, age) * smooth(GROVE_WAKES.lasts, GROVE_WAKES.lasts - 12, age) * want : 0
-    now.petals = grove ? want : 0; now.petalAge = grove ? age % 11 : 0
-    const walk = is(LANTERN_MIGRATION.id); now.folk = walk ? age : -1; now.lanterns = walk ? want : 0
+    now.grove = grove ? (gentle ? 0.6 * smooth(0, 16, age) * smooth(GROVE_WAKES.lasts, GROVE_WAKES.lasts - 18, age) : smooth(0, 6, age) * smooth(GROVE_WAKES.lasts, GROVE_WAKES.lasts - 12, age)) * want : 0
+    now.petals = grove && !gentle ? want : 0; now.petalAge = grove ? age % 11 : 0
+    const walk = is(LANTERN_MIGRATION.id); now.folk = walk ? age : -1; now.lanterns = walk ? (gentle ? 0.65 * smooth(0, 8, age) : 1) * want : 0; now.sway = gentle ? 0 : 1
     const at = gathering ? [0, 32, 50] : grove ? [0] : walk ? [0] : []
     if (running && this.parts < at.length && age >= at[this.parts]!) this.onVoice(running.id as GlenWonderId, this.parts++)
   }

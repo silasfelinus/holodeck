@@ -12,6 +12,7 @@ import type { WonderId } from '../../../packages/abyssal/wonders.ts'
 import type { EffectRack } from '../../../packages/resonance/effects.ts'
 import { DAYLIGHT, NET, SEA } from './abyssShaders'
 import type { AbyssPaint } from './abyssShaders'
+import { rareCalendar } from './rareCalendar'
 
 const VERTEX = `precision highp float;
 attribute vec3 position; attribute vec3 normal; attribute vec4 color; attribute vec2 own;
@@ -74,7 +75,7 @@ void main() {
 }`
 
 export class AbyssWonders {
-  readonly sea = new SeaWonders()
+  readonly sea = new SeaWonders(undefined, rareCalendar)
   private readonly mesh: Mesh
   private readonly paint: AbyssPaint
   private readonly skin: ShaderMaterial

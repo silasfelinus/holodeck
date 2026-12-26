@@ -11,6 +11,8 @@ import { ABYSS_SCREENS } from '../abyssal/screens.ts'
 import { DREAM_SCREENS } from '../dream-theatre/screens.ts'
 import { CLUB_SCREENS } from '../neon/plan.ts'
 import { FAERIE_SCREENS } from '../faerie/screens.ts'
+import { RARITIES, rarityOf } from './rarity.ts'
+import type { Rarity } from './rarity.ts'
 import { DEFAULT_SCREENS, SCREEN_AFTERS, SCREEN_SHAPES, isScreenSpot } from './screenSettings.ts'
 import type { ScreenSettings, WorldScreens } from './screenSettings.ts'
 
@@ -57,6 +59,8 @@ export type EffectSettings = HandSettings & ScreenSettings & {
   locomotion: Locomotion
   djs: DjChoice
   screen: boolean
+  /** How often rare events come (rare.ts). */
+  rare: Rarity
   /** Reduced flashing: no beats or strikes in the light, everything swells slowly. */
   soft: boolean
 }
@@ -67,8 +71,11 @@ const AMOUNTS = ['bass', 'motion', 'particles', 'creatures', 'movement', 'dance'
 const unit = (value: number) => Math.max(0, Math.min(1, value))
 const hundredth = (value: number) => Math.round(unit(value) * 100) / 100
 
-/** The parts a preset sets. How somebody moves about, a screen and how it hangs, reduced flashing and what their hands make are theirs, and stay as they are. */
-export type PresetLook = Omit<ResolvedSettings, 'locomotion' | 'screen' | 'soft' | keyof HandSettings | keyof ScreenSettings>
+/** What belongs to a person and not to a place: set in one world, it is so in all of them, and no preset, reset or saved profile changes it. */
+export const mineOf = (current: readonly EffectSettings[]): Pick<EffectSettings, 'soft' | 'rare'> => ({ soft: current.some(s => s.soft), rare: rarityOf(current.map(s => s.rare)) })
+
+/** The parts a preset sets. How somebody moves about, a screen and how it hangs, how often rare events come, reduced flashing and what their hands make are theirs, and stay as they are. */
+export type PresetLook = Omit<ResolvedSettings, 'locomotion' | 'screen' | 'rare' | 'soft' | keyof HandSettings | keyof ScreenSettings>
 export const PRESET_IDS = ['ambient', 'immersive', 'rave', 'sandbox'] as const
 export type PresetId = typeof PRESET_IDS[number]
 export const PRESETS: Readonly<Record<PresetId, { label: string; short: string; look: PresetLook }>> = {
@@ -84,7 +91,7 @@ export const PRESETS: Readonly<Record<PresetId, { label: string; short: string; 
 }
 export const DEFAULT_HANDS: Readonly<HandSettings> = { handTiming: 'beat', handColor: 'place', handSize: 0.5, handTrail: 0.5, handMirror: 1, ribbons: true, sparks: true, fields: true, spirals: true, guides: true, footprints: true }
 /** Where everybody begins: immersive listening, as strong as the place is set to. */
-export const DEFAULT_SETTINGS: EffectSettings = { ...PRESETS.immersive.look, music: null, intensity: null, locomotion: 'world', screen: false, soft: false, ...DEFAULT_HANDS, ...DEFAULT_SCREENS }
+export const DEFAULT_SETTINGS: EffectSettings = { ...PRESETS.immersive.look, music: null, intensity: null, locomotion: 'world', screen: false, rare: 'sometimes', soft: false, ...DEFAULT_HANDS, ...DEFAULT_SCREENS }
 
 export function withPreset(settings: EffectSettings, id: PresetId): EffectSettings { return { ...settings, ...PRESETS[id].look } }
 export function sameSettings(a: EffectSettings, b: EffectSettings) {
@@ -95,11 +102,11 @@ export function presetOf(settings: EffectSettings): PresetId | null {
   return PRESET_IDS.find(id => sameSettings(settings, withPreset(settings, id))) ?? null
 }
 
-export type Control = 'intensity' | 'bass' | 'motion' | 'particles' | 'creatures' | 'movement' | 'dance' | 'palette' | 'locomotion' | 'djs' | 'screen' | 'music' | 'soft'
+export type Control = 'intensity' | 'bass' | 'motion' | 'particles' | 'creatures' | 'movement' | 'dance' | 'palette' | 'locomotion' | 'djs' | 'screen' | 'music' | 'rare' | 'soft'
 /** In the order they are shown. */
 export const CONTROL_LABELS: Readonly<Record<Control, string>> = {
   intensity: 'Visual intensity', bass: 'Bass response', motion: 'Motion sensitivity', particles: 'Particles', creatures: 'Creatures', movement: 'Movement',
-  dance: 'Dance floor', palette: 'Colors', music: 'Reacts to sound', soft: 'Reduced flashing', djs: 'Resident DJ', screen: 'Theatre screen', locomotion: 'Getting about',
+  dance: 'Dance floor', palette: 'Colors', music: 'Reacts to sound', rare: 'Rare events', soft: 'Reduced flashing', djs: 'Resident DJ', screen: 'Theatre screen', locomotion: 'Getting about',
 }
 export const CONTROLS = Object.keys(CONTROL_LABELS) as Control[]
 /** What hands and bodies make has a page of its own, wherever motion does something. */
@@ -143,16 +150,16 @@ export const ROOMS: EffectWorld = {
 /** The Abyssal Symphony (packages/abyssal). */
 export const ABYSSAL: EffectWorld = {
   id: 'abyssal', label: 'The Abyssal Symphony', zones: ['abyssal'], own: { music: true, intensity: 0.75 },
-  controls: ['bass', 'motion', 'particles', 'creatures', 'movement', 'dance', 'palette', 'djs', 'screen'], screens: ABYSS_SCREENS,
+  controls: ['bass', 'motion', 'particles', 'creatures', 'movement', 'dance', 'palette', 'rare', 'djs', 'screen'], screens: ABYSS_SCREENS,
 }
 /** The Faerie Frequency (packages/faerie): hands leave trails there, and have the wood to play with. */
 export const FAERIE: EffectWorld = {
   id: 'faerie', label: 'The Faerie Frequency', zones: ['faerie'], own: { music: true, intensity: .68 },
-  controls: ['bass', 'motion', 'particles', 'creatures', 'movement', 'dance', 'palette', 'djs', 'screen'], screens: FAERIE_SCREENS,
+  controls: ['bass', 'motion', 'particles', 'creatures', 'movement', 'dance', 'palette', 'rare', 'djs', 'screen'], screens: FAERIE_SCREENS,
 }
 export const NEON: EffectWorld = {
   id: 'neon', label: 'Neon Neko Underground', zones: ['neon'], own: { music: true, intensity: .67 },
-  controls: ['bass', 'motion', 'particles', 'creatures', 'movement', 'dance', 'palette', 'djs', 'screen'], screens: CLUB_SCREENS,
+  controls: ['bass', 'motion', 'particles', 'creatures', 'movement', 'dance', 'palette', 'rare', 'djs', 'screen'], screens: CLUB_SCREENS,
 }
 /** The Dream Theatre (packages/dream-theatre): a place for films, so its screen hangs there from the first visit. */
 export const DREAM_THEATRE: EffectWorld = {
@@ -228,6 +235,7 @@ export function parseSettings(value: unknown): EffectSettings {
   if (has('locomotion')) result.locomotion = pick('locomotion', LOCOMOTIONS)
   if (has('djs')) result.djs = pick('djs', DJ_CHOICES)
   if (has('screen')) result.screen = flag('screen')
+  if (has('rare')) result.rare = pick('rare', RARITIES)
   if (has('soft')) result.soft = flag('soft')
   if (has('handTiming')) result.handTiming = pick('handTiming', HAND_TIMINGS)
   if (has('handColor')) result.handColor = pick('handColor', HAND_COLORS)

@@ -14,7 +14,8 @@ import { dancer } from '../../../packages/neon/dancers.ts'
 import { BEAMS, ClubLife, PIXELS } from '../../../packages/neon/live.ts'
 import { BOOTH, DECKS, HEADS, LUCKY, PODIUMS, TOWERS, godPoint } from '../../../packages/neon/plan.ts'
 import { GOD } from '../../../packages/neon/cats.ts'
-import { ClubWonders, runnerAt } from '../../../packages/neon/wonders.ts'
+import { ClubWonders } from '../../../packages/neon/wonders.ts'
+import { rareCalendar } from './rareCalendar'
 import type { WonderId } from '../../../packages/neon/wonders.ts'
 import type { EffectRack } from '../../../packages/resonance/effects.ts'
 import { NeonPaint, four, two } from './neonShaders'
@@ -72,7 +73,7 @@ export class NeonClub {
   /** What the sisters' hands move on their desk; null until the club has been built. */
   desk: BoothDesk | null = null
   readonly life = new ClubLife()
-  readonly wonders = new ClubWonders()
+  readonly wonders = new ClubWonders(undefined, rareCalendar)
   readonly sound = new NeonSound()
   private readonly home = new Vector3(...CLUB.origin)
   private readonly root: TransformNode
@@ -227,7 +228,7 @@ export class NeonClub {
     floor.setVector4('dot_', four(life.dot.at[0], 0, life.dot.at[2], life.dot.much)); floor.setVector4('small', four(cat.at[0], cat.at[1], cat.at[2], life.creatures >= 0.05 ? 1 : 0))
     city.setFloats('bands', bands); city.setFloats('crests', Array.from(life.crests)); city.setFloats('windows', Array.from(this.wonders.windows)); city.setFloat('picture', now.picture); city.setFloat('grow', now.picture ** 0.5 * (1 - this.showing)); city.setFloat('skyline', values.skyline); city.setFloat('beckoned', now.god > 0 ? now.beckoned : 99); city.setVector2('breath', two(0.055 * Math.sin(time * 0.85), 0.35 * Math.max(0, Math.sin(time * 0.61) - 0.86) / 0.14))
     sky.setFloat('lines', now.lines)
-    this.drawCats(now.nine, now.hops); this.drawHeads()
+    this.drawCats(now.nine); this.drawHeads()
     // The dancers
     const { dancers } = life, { dancer: girls, pixel, beam, hoop, glitter, god } = paint
     dancers.forEach((d, i) => d.figure.ways.forEach((way, k) => this.ways.set(way, (i * 8 + k) * 3)))
@@ -246,16 +247,16 @@ export class NeonClub {
     glitter.setVector4('rises', rises); const eye = this.scene.activeCamera
     if (eye) { glitter.setVector3('across', eye.getDirection(Vector3.RightReadOnly)); glitter.setVector3('above', eye.getDirection(Vector3.UpReadOnly)) }
     // So large that one feels it rise.
-    this.felt -= dt; if (now.made < 1 && this.felt <= 0) { this.felt = 0.8; for (const side of ['left', 'right'] as const) this.host.haptic?.(side, 0.12 + 0.1 * now.made) }
+    this.felt -= dt; if (now.made < 1 && this.felt <= 0 && !this.wonders.director.gentle) { this.felt = 0.8; for (const side of ['left', 'right'] as const) this.host.haptic?.(side, 0.12 + 0.1 * now.made) }
   }
-  private drawCats(nine: number, hops: number) {
+  private drawCats(nine: number) {
     if (!this.buffers.cats) return
     const { cats, life } = this, { cat } = life, put = (i: number, ...v: number[]) => cats.set(v, i * 12), stars: number[] = []
     const dx = cat.look[0] - cat.at[0], dz = cat.look[2] - cat.at[2], turn = Math.atan2(Math.sin(Math.atan2(dx, dz) - cat.yaw), Math.cos(Math.atan2(dx, dz) - cat.yaw)), jumps = cat.jump >= 0
     put(0, ...cat.at, cat.yaw, cat.stride % 1, jumps ? 1 : cat.low > 0.3 && cat.speed < 0.5 ? -cat.low : Math.min(1, cat.speed / 3.2), cat.sit, jumps ? 0.5 * Math.cos(Math.PI * cat.jump) : 0, 1.35, life.creatures >= 0.05 ? 1 : 0, 0, Math.max(-1.1, Math.min(1.1, turn)))
     for (let i = 0; i < 9; i++) {
       if (nine <= 0.001) { put(i + 1, 0, -99, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0); stars.push(0); continue }
-      const r = runnerAt(i, hops); put(i + 1, ...r.at, r.yaw, r.stride * 0.5 + 0.12, 1, 0, r.pitch, r.size, r.shown * nine, i / 9, 0); stars.push(r.star * nine)
+      const r = this.wonders.runner(i); put(i + 1, ...r.at, r.yaw, r.stride * 0.5 + 0.12, 1, 0, r.pitch, r.size, r.shown * nine, i / 9, 0); stars.push(r.star * nine)
     }
     this.buffers.cats.updateDirectly(cats, 0); this.paint!.sky.setFloats('starLit', stars); this.paint!.cat.setVector2('blink', two(cat.mood === 'purrs' ? 0.25 : 1, 0))
     this.catMesh.forcedInstanceCount = nine > 0.001 ? CATS : 1

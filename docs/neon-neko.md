@@ -36,11 +36,11 @@ The magic of the [motion engine](resonance-engine.md) works here, and the club h
 5. **Dance or sweep your arms:** the dancers do as you do, and each step on the glass sends light out over it.
 6. **Stand still:** the small cat comes, sits down beside you and purrs.
 
-Pressed or touched: the small cat, the two heads (they wink and turn over), and the lucky cat by the way in, which makes the next rare event likelier.
+Pressed or touched: the small cat, the two heads (they wink and turn over), and the lucky cat by the way in, which calls the next [rare event](rare-events.md).
 
 ## Rare events
 
-One at a time, never in the first minute of music, each with a cooldown of 18 minutes or more, a musical moment it waits for, and a draw
+By the shared director: [how, how often, and the calmer version of each](rare-events.md). Each has a musical moment it waits for, and a draw
 that it often loses.
 
 - **The Neon Cat God:** after a rise or a quiet part, a drop. A cat of light 27 metres tall builds itself behind the city line by line,

@@ -85,6 +85,8 @@ export function createRoomEars(options: {
   music: () => { element: HTMLMediaElement; node?: AnalyserNode; position: number; piece: string } | null; video: HTMLVideoElement | null
   /** The shared media element's spatial graph analyser, when that graph is attached. */
   roomAnalyser: () => AnalyserNode | undefined
+  /** What the shared media element plays, by a name that stays the same the next time. */
+  videoPiece?: () => string | null
   /** The Band Stage's own sound while the band plays (t-111): its analyser and clock. */
   band?: () => { node: AnalyserNode; position: number } | null
   /** A film plays on a world's own theatre screen (theatre.ts): there it is what one listens to, so it counts as the music. */
@@ -126,7 +128,7 @@ export function createRoomEars(options: {
   function pick(follow: SkyFollow): { kind: Source; position: number; shared: boolean; piece: string; node: AnalyserNode | undefined } | null {
     if (audible(video)) {
       const kind = video.videoWidth > 0 ? 'video' : 'music'
-      if (follow[kind] || (follow.music && onStage?.())) return { kind, position: video.currentTime, shared: true, piece: video.currentSrc, node: roomAnalyser() ?? videoTap?.analyser() }
+      if (follow[kind] || (follow.music && onStage?.())) return { kind, position: video.currentTime, shared: true, piece: options.videoPiece?.() ?? video.currentSrc, node: roomAnalyser() ?? videoTap?.analyser() }
     }
     const own = follow.music ? music() : null
     if (own && audible(own.element)) return { kind: 'music', position: own.position, shared: false, piece: own.piece, node: own.node ?? tapped(own.element) }

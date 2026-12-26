@@ -22,6 +22,9 @@ async function theClub(page) {
 }
 export async function nightAtTheClub(page, shots) {
   await theClub(page)
+  // How often rare events come is one answer for every world.
+  const rare = page.locator('#effects-panel select[aria-label="Rare events"]'), choose = how => rare.evaluate((list, how) => { list.value = how; list.dispatchEvent(new Event('change')) }, how), chosen = () => page.evaluate(() => Object.values(JSON.parse(localStorage.getItem('holodeck.effect-profiles')).current).map(s => s.rare))
+  assert.equal(await rare.inputValue(), 'sometimes'); await choose('never'); assert.ok((await chosen()).every(how => how === 'never')); await choose('sometimes'); assert.ok((await chosen()).every(how => how === 'sometimes'))
   if (shots) { await page.waitForTimeout(1500); await page.screenshot({ path: shots + '/holodeck-neon-neko.png' }) }
   await goTo(page, 'city'); await isIn(page, 'superfamous')
   assert.doesNotMatch(await world(page, 'djs'), /desk|floor/, 'the booth is left behind')

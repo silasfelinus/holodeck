@@ -11,28 +11,12 @@ Owner design 2026-12-24: "Some events should feel genuinely special rather than 
 
 ## When they come
 
-`RareDirector` (`packages/resonance/rare.ts`) is for every world. A world declares its events as data:
-
-```ts
-export const LEVIATHAN = defineRare({
-  id: 'abyss-leviathan', label: '...', follows: '...',
-  moments: [{ on: ['crescendo'], now: { least: { active: 0.8 }, seconds: 0 } }, /* or another moment that would do */],
-  chance: 0.25, lasts: 73, cooldown: 1200,
-})
-const began = director.update(sound, deltaMs, often, id => mayCome(id))   // once a frame; director.running says what is on
-```
-
-- A **moment** is signals held between bounds for some seconds, an event of the engine, what went before, or all of these.
-- Each moment that would do draws **lots**: one in four, one in seven and one in five. One that passes without it makes the next
-  8 in a hundred likelier. One draw for each event in a minute.
-- **Cooldowns:** 20 minutes for the whale and 18 for the others, from the end of one to the next of its kind; five minutes between
-  any two; and none in the first minute of music. They stand still while somebody is elsewhere, and start afresh with the page.
-- **The conch calls.** Blown in the last five minutes, the next moment that would do is certain. It hurries no cooldown.
-- `often` is 0 for never, 0.5 as declared, 1 for twice as likely. Here it is 0.5 while effects follow the music; the
-  control for it, and cooldowns that outlast the page, are t-023. `begin(id, seed)` starts one that somebody else's page has begun (t-024).
+By the director that all worlds share: [rare events, everywhere](rare-events.md) has its lots, cooldowns, the setting for how often, and the
+calmer version of each. One in four, one in seven and one in five are the first chances here; 20 minutes for the whale and 18 for the others are the
+cooldowns. **The conch calls:** blown in the last five minutes, the next moment that would do is certain. It hurries no cooldown.
 
 An event outlives the music that called it. With effects turned off it fades within two seconds, and with Creatures at 0
-only the moon comes. Reduced flashing leaves out drops, so the spiral comes there with a long beat.
+only the moon comes.
 
 ## How they are made
 

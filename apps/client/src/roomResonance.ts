@@ -92,6 +92,8 @@ export function createRoomResonance(options: Parameters<typeof createRoomEars>[0
   const magic = new MotionMagic(scene, rack)
   let moving = false, told = ''
   let sound: Resonance = SILENCE
+  /** With reduced effects only rare events hear the music, and only where there are any; everybody else is told of silence. */
+  let hearing: Resonance = SILENCE
   let listening: Source | null = null
   /** Something followed is playing, but this browser gives no way to listen to it. */
   let deaf = false
@@ -146,7 +148,7 @@ export function createRoomResonance(options: Parameters<typeof createRoomEars>[0
     status(): string {
       const resolved = sky.resolved()
       if (!resolved.visible) return ''
-      if (resolved.reduced) return 'Not reacting to sound: reduced effects'
+      if (resolved.reduced) return following ? 'Reduced effects: only rare events follow the music, in a calmer version' : 'Not reacting to sound: reduced effects'
       if (!following) return 'Not reacting to sound'
       if (deaf) return 'This browser cannot listen to what is playing, so the sky moves by itself'
       return listening ? words : 'Reacting to sound when something plays'
@@ -162,14 +164,16 @@ export function createRoomResonance(options: Parameters<typeof createRoomEars>[0
       const resolved = sky.resolved()
       const settings = profiles.resolved()
       // Effects off and reduced effects are this device's own switches, and stop everything in every world.
-      const profile: EffectProfile = { reacting: resolved.visible && !resolved.reduced && settings.intensity > 0, strength: settings.intensity * (options.hush?.() ?? 1), bass: settings.bass, settings }
+      const profile: EffectProfile = { reacting: resolved.visible && !resolved.reduced && settings.intensity > 0, reduced: resolved.reduced, strength: resolved.visible ? settings.intensity * (options.hush?.() ?? 1) : 0, bass: settings.bass, settings }
       // With sound off, only hands and bodies move things.
-      following = profile.reacting && settings.music
+      const gently = resolved.visible && resolved.reduced && settings.intensity > 0 && settings.rare !== 'never' && profiles.world.controls.includes('rare')
+      following = (profile.reacting || gently) && settings.music
       const heard = following ? ears.hear(resolved.follow, now) : null
       if (heard) shared = heard.shared
-      sound = engine.update({ quick: heard?.quick ?? null, careful: heard?.careful ?? null, sampleRate: heard?.sampleRate ?? 48000, nowMs: now,
+      hearing = engine.update({ quick: heard?.quick ?? null, careful: heard?.careful ?? null, sampleRate: heard?.sampleRate ?? 48000, nowMs: now,
         position: heard?.position ?? 0, offsetMs: sky.settings().beatOffsetMs, piece: heard?.piece })
-      const next = heard?.quick ? heard.kind : null
+      sound = resolved.reduced ? SILENCE : hearing
+      const next = heard?.quick && !resolved.reduced ? heard.kind : null
       deaf = !!heard && !heard.quick
       if (next !== listening || (next && now - wordsAt > 2000)) {
         if (next !== listening) canvas.dataset.skyListening = next ?? 'none'
@@ -184,7 +188,7 @@ export function createRoomResonance(options: Parameters<typeof createRoomEars>[0
       moving = !!samples
       const doing = field.update(samples ?? { me: null }, samples ? settings.motion : 0, deltaMs)
       magic.begin({ style: { ...style, palette: paletteFor(settings, style.palette) }, colors, haptic: options.haptic }, deltaMs)
-      rack.update(sound, profile, deltaMs, doing)
+      rack.update(hearing, profile, deltaMs, doing)
       if (scene.activeCamera) magic.end(settings.handMirror, field.now.me, scene.activeCamera.globalPosition, deltaMs)
       const { done } = magic, tell = moving ? [done.together, done.apart, done.circle, done['dance-step'], done.point, done.step].join() : 'off'
       if (tell !== told) canvas.dataset.motionDone = told = tell

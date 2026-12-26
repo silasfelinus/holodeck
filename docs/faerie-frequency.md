@@ -55,7 +55,7 @@ step gets up again. In a headset nobody is made shorter than they are.
 
 ## Three rare events
 
-They come by the shared director ([how](abyssal-wonders.md)): never more than one, seldom, and only on a moment of their own.
+They come by the shared director ([how, how often, and the calmer version of each](rare-events.md)): never more than one, seldom, and only on a moment of their own.
 
 - **The Fairy Gathering** (78 seconds), on a crescendo or a long sure beat: a few of 960 small lights come from between the trees, and
   then all of them. They dance in three rings round the glen, wind up into a tower over the altar, and open there as a flower of

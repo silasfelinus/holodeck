@@ -894,6 +894,11 @@ export class SharedMediaPanel {
     if (this.privateKind) return this.privateAudio || this.slideComic ? null : this.privateLibrary + ':' + (this.privateKind === 'image' ? this.slideItems[0] ?? this.privateItem : this.privateItem)
     return this.state && this.accepted && this.state.kind !== 'audio' ? 'room:' + (this.state.kind === 'video' ? this.state.item.itemId : 'image') : null
   }
+  /** What this plays, named as the music player names its tracks: an address is new each time it is opened, and this is not. */
+  get piece(): string | null {
+    if (this.privateKind) return this.privateLibrary + ':' + this.privateItem
+    return this.state && this.accepted ? this.state.item.libraryId + ':' + this.state.item.itemId : null
+  }
   /** Stable selection for the cinema, independent of decoding/buffering a frame. */
   get cinemaShowing(): string | null { return this.cinema.checked ? this.showing : null }
   /** Current private viewing, for the browser's now-playing strip. */

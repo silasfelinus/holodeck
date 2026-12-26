@@ -176,7 +176,7 @@ attribute vec3 position; attribute vec3 normal; attribute vec4 color; attribute 
 uniform mat4 viewProjection; uniform vec3 home; uniform vec3 eye; uniform float time;
 uniform vec4 middles[${schools}]; uniform vec4 rounds[${schools}]; uniform vec4 looks[${schools}];
 uniform vec4 handCurrent[${schools}];
-uniform vec4 figures[${schools}]; uniform vec4 wears[${schools}]; uniform vec4 spreads[${schools}]; uniform vec4 stages[${schools}]; uniform float tune[${TUNE}]; uniform float startle; uniform float spiral;
+uniform vec4 figures[${schools}]; uniform vec4 wears[${schools}]; uniform vec4 spreads[${schools}]; uniform vec4 stages[${schools}]; uniform float tune[${TUNE}]; uniform float startle; uniform float spiral; uniform float turned;
 varying vec3 vP; varying vec3 vN; varying vec4 vC;
 vec3 along(int s, float now) { vec4 m = middles[s], r = rounds[s]; float t = (now / r.w + m.w) * 6.2831853; return vec3(m.x + sin(t) * r.x + sin(t * 2.0 + 1.0) * r.x * 0.12, m.y + sin(t * 3.0 + m.w * 9.0) * r.z, m.z + cos(t) * r.y + cos(t * 3.0) * r.y * 0.07); }
 /** The tune as it was a moment ago: newest at the head of the ribbon. */
@@ -202,7 +202,7 @@ vec3 swum(int s, float now, float lag, vec2 off) {
   }
   // The great spiral: strandAt of packages/abyssal/wonders.ts. They come to it one after another, the lowest first.
   if (spiral > 0.0) {
-    float u = place.z / spreads[s].x * 0.5 + 0.5, high = 3.6 + u * 9.6, r = 8.9 + off.x * 0.3 + max(0.0, high - 8.6) * 0.75, a = float(s) * 2.0943951 + high * 0.62 - now * 0.24 + off.x * 0.06;
+    float u = place.z / spreads[s].x * 0.5 + 0.5, high = 3.6 + u * 9.6, r = 8.9 + off.x * 0.3 + max(0.0, high - 8.6) * 0.75, a = float(s) * 2.0943951 + high * 0.62 - turned + off.x * 0.06;
     float k = smoothstep(u * 0.5, u * 0.5 + 0.5, spiral); p = mix(p, vec3(sin(a) * r, high + off.y * 0.5, cos(a) * r), k); c = mix(c, vec3(0.0, high, 0.0), k);
   }
   // A drop sends them off in all directions.
@@ -298,7 +298,7 @@ void main() {
     float t = joins(wonder.x), s = joins(wonder.y * 0.75), p = joins(pearls.x * 0.62); light *= smoothstep(0.0, 0.08, abs(t)) * smoothstep(0.0, 0.08, abs(s)) * smoothstep(0.0, 0.08, abs(p));
     if (t > 0.0) {
       // Between the fish of the great spiral, and all the way down to the floor.
-      float k = floor(position.x * 3.0), high = 0.7 + position.y * 13.5, a = k * 2.0943951 + high * 0.62 - time * 0.24 + (position.z - 0.5) * 0.8, r = 8.9 + (position.x * 3.0 - k - 0.5) * 2.4 + max(0.0, high - 8.6) * 0.75;
+      float k = floor(position.x * 3.0), high = 0.7 + position.y * 13.5, a = k * 2.0943951 + high * 0.62 - wonder.z + (position.z - 0.5) * 0.8, r = 8.9 + (position.x * 3.0 - k - 0.5) * 2.4 + max(0.0, high - 8.6) * 0.75;
       at = vec3(sin(a) * r, high, cos(a) * r); light = color.a * smoothstep(0.0, 0.08, t) * step(seed, share) * (0.75 + 0.5 * sin(high * 0.9 - time * 2.2)); size = max(0.06 + 0.07 * fract(seed * 23.0), length(at - eye) * 0.0042);
     } else if (s > 0.0) {
       // Snow from the Leviathan: it leaves the belly as that goes by, and sinks through the hall.
@@ -481,7 +481,7 @@ export class AbyssPaint {
     const solid = ['position', 'normal', 'color', 'own'], twelve = ['noteTones', 'notes']
     this.stone = this.make('stone', STONE_VERTEX, STONE, { attributes: solid, uniforms: [...twelve, 'open', ...RUIN] })
     this.living = this.make('living', LIVING_VERTEX, LIVING, { attributes: [...solid, 'tint'], uniforms: [...twelve, 'swell', 'dance', 'pearls'], both: true })
-    this.fish = this.make('fish', FISH_VERTEX(schools), SWIMMER, { attributes: [...solid, 'place'], uniforms: ['middles', 'rounds', 'looks', 'handCurrent', 'figures', 'wears', 'spreads', 'stages', 'tune', 'startle', 'spiral'], both: true })
+    this.fish = this.make('fish', FISH_VERTEX(schools), SWIMMER, { attributes: [...solid, 'place'], uniforms: ['middles', 'rounds', 'looks', 'handCurrent', 'figures', 'wears', 'spreads', 'stages', 'tune', 'startle', 'spiral', 'turned'], both: true })
     this.swimmer = this.make('swimmer', SWIMMER_VERTEX, SWIMMER, { attributes: [...solid, 'tint'] })
     this.jelly = this.make('jelly', JELLY_VERTEX, JELLY, { attributes: [...solid, 'tint', 'lit'], uniforms: ['swell'], blend: Constants.ALPHA_PREMULTIPLIED, both: true })
     this.mote = this.make('mote', MOTE_VERTEX, MOTE, { attributes: ['position', 'color', 'own', 'kind', 'bed'], uniforms: [...twelve, 'across', 'above', 'spark', 'swell', 'share', 'rising', 'puffs', 'wonder', 'pearls', 'trail', 'handPull', 'handBurst', 'handRing', 'handRingWay', 'handWhirl', 'handWhirlWay', 'handSigns', 'handTone'], blend: Constants.ALPHA_ONEONE, both: true })
@@ -529,8 +529,8 @@ export class AbyssPaint {
   wonder({ now, trail, shadow }: { now: SeaWonders['now']; trail: SeaWonders['trail']; shadow: readonly number[] }) {
     const under = new Vector4(...shadow as [number, number, number, number]), cast = new Vector2(7.5, 0.62 * now.flee), pearls = new Vector2(now.pearls, now.spawned), rise = 0.05 + 0.40 * now.moon, flat = Math.cos(rise)
     for (const material of this.made) { material.setFloat('night', now.night); material.setVector4('under', under); material.setVector2('cast_', cast) }
-    this.fish.setFloat('spiral', now.spiral); this.living.setVector2('pearls', pearls); this.dome.setVector4('moon', new Vector4(0.03 * flat, Math.sin(rise), flat, now.night))
-    this.mote.setVector4('wonder', new Vector4(now.spiral, now.snow, 0, 0)); this.mote.setVector2('pearls', pearls); this.mote.setArray4('trail', trail.length ? trail.flat() : NOWHERE)
+    this.fish.setFloat('spiral', now.spiral); this.fish.setFloat('turned', now.turned); this.living.setVector2('pearls', pearls); this.dome.setVector4('moon', new Vector4(0.03 * flat, Math.sin(rise), flat, now.night))
+    this.mote.setVector4('wonder', new Vector4(now.spiral, now.snow, now.turned, 0)); this.mote.setVector2('pearls', pearls); this.mote.setArray4('trail', trail.length ? trail.flat() : NOWHERE)
   }
   /** A theatre screen, or none: the lights go down round it, its own light falls, and nothing swims across it. */
   show(light: ShowLight) { showOn(this.made, light) }

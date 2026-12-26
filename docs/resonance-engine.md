@@ -15,7 +15,7 @@ music worlds on it is the [Abyssal Symphony](abyssal-symphony.md).
 | The song's flower, a flat ring of light | `packages/resonance/flower.ts` |
 | The flash limit | `packages/resonance/flash.ts` |
 | Declaring and running effects | `packages/resonance/effects.ts` |
-| Rare events: moments in the music, lots and cooldowns ([how](abyssal-wonders.md)) | `packages/resonance/rare.ts` |
+| Rare events: moments in the music, lots, cooldowns and how often ([how](rare-events.md)) | `packages/resonance/rare.ts`, `rareCalendar.ts`, `rarity.ts` |
 | Effects any room can use | `packages/resonance/roomEffects.ts` |
 | Those effects at work in the rooms | `apps/client/src/roomResonance.ts` |
 | What hands and bodies do, and the light they make | `packages/resonance/motion.ts`, [hands and bodies](motion-magic.md) |
@@ -115,7 +115,8 @@ the function that takes the effect away.
 - A colour that fills the view travels at most 150 degrees of the colour circle a second.
 - Reduced flashing takes beats, strikes and drops out of `frame.sound` and lets the bands only swell,
   so read the sound from the frame, and movement from `frame.motion`. Things that dance can still follow `beatPhase` and `bpm`.
-- Reduced effects, or sky effects off, bring every effect to rest.
+- Reduced effects, or sky effects off, bring every effect to rest. With reduced effects one marked `whenReduced` goes on hearing, for a calmer version of its own:
+  only [rare events](rare-events.md) are.
 
 ## What it listens to, and what it never does
 

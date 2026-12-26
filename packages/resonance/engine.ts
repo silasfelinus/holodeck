@@ -83,6 +83,8 @@ export type Resonance = {
   sectionAge: number
   /** Seconds into what is playing. */
   position: number
+  /** Which piece that is, as the page names it; null when nobody can say. */
+  piece: string | null
   events: readonly ResonanceEvent[]
 }
 
@@ -413,7 +415,7 @@ export class ResonanceEngine {
       chroma: this.shown, harmony: this.harmony, signature: this.total, signatureSure: 1 - Math.exp(-sum / 14),
       note: this.lead.pitch, home: this.noteSure > 0.05 ? strongest(this.harmony) : null, noteSure: this.noteSure * a,
       octaves: this.octaves, height: this.height,
-      section: this.section, sectionAge: this.sectionAge / 1000, position: this.position, events,
+      section: this.section, sectionAge: this.sectionAge / 1000, position: this.position, piece: this.piece ?? null, events,
     }
   }
 }
@@ -423,5 +425,5 @@ export const SILENCE: Resonance = {
   active: 0, calm: 1, sub: 0, bass: 0, mid: 0, treble: 0, low: 0, beat: 0, beatPhase: 0, beatCount: 0, bpm: null, beatSure: 0,
   hitLow: 0, hitMid: 0, hitHigh: 0, energy: 0, intensity: 0, build: 0, surge: 0,
   chroma: new Float32Array(PITCHES), harmony: new Float32Array(PITCHES), signature: new Float32Array(PITCHES), signatureSure: 0, note: null, home: null, noteSure: 0,
-  octaves: new Float32Array(OCTAVES), height: 0.5, section: 0, sectionAge: 0, position: 0, events: [],
+  octaves: new Float32Array(OCTAVES), height: 0.5, section: 0, sectionAge: 0, position: 0, piece: null, events: [],
 }

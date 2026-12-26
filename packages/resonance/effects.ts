@@ -2,6 +2,7 @@
 // data what it follows, how it eases, what sets it off and what it costs; a
 // room mounts it with one function that draws. So a new world is a list of
 // effects, and nothing in a world listens to the music by itself.
+import { SILENCE } from './engine.ts'
 import type { Resonance, ResonanceEvent } from './engine.ts'
 import { MAX_BRIGHTNESS_SWING } from './flash.ts'
 import { MOTION_SIGNALS, NO_MOTION } from './motion.ts'
@@ -47,6 +48,8 @@ export type EffectSpec = {
   fires?: { on: readonly (ResonanceEvent | MarkKind)[]; gapMs?: number; when?: Partial<Record<AnySignal, number>> }
   /** It lights or colours most of what somebody sees, so it follows only what cannot flash. */
   fullField?: true
+  /** It has a calmer version of its own, so it goes on hearing for somebody who has asked for reduced effects, while every other effect rests. */
+  whenReduced?: true
   /** Draw calls, triangles and particles at most, for the world's budget. */
   cost: { draws: number; triangles: number; particles: number }
 }
@@ -55,6 +58,8 @@ export type EffectSpec = {
 export type EffectProfile = {
   /** False stops every effect: sound is off, or effects are reduced. */
   reacting: boolean
+  /** Effects are reduced: nothing reacts, and only what is marked `whenReduced` still hears. */
+  reduced?: boolean
   /** 0..1 each. */
   strength: number
   bass: number
@@ -62,7 +67,7 @@ export type EffectProfile = {
   settings: ResolvedSettings
 }
 export const FULL_PROFILE: EffectProfile = { reacting: true, strength: 1, bass: 1,
-  settings: { ...DEFAULT_HANDS, ...PRESETS.rave.look, palette: 'world', locomotion: 'world', screen: false, soft: false, ...DEFAULT_SCREENS } }
+  settings: { ...DEFAULT_HANDS, ...PRESETS.rave.look, palette: 'world', locomotion: 'world', screen: false, rare: 'sometimes', soft: false, ...DEFAULT_SCREENS } }
 
 /** What reduced flashing takes out of the sound: what comes with a beat, a strike or a drop. */
 const SHARP_SIGNALS = ['beat', 'hitLow', 'hitMid', 'hitHigh', 'surge'] as const
@@ -108,6 +113,8 @@ export type EffectFrame<T extends EffectSpec = EffectSpec> = {
   fired: boolean
   /** Everything the engine hears, for shapes and colours, with the person's bass response and reduced flashing already in it. */
   sound: Resonance
+  /** The same before any of that, for deciding when something slow begins. Never light anything by it. */
+  heard: Resonance
   /** What hands and bodies do, with the person's own timing in it: its marks come on the beat for whoever asked for that. */
   motion: FeltMotion
   profile: EffectProfile
@@ -133,7 +140,7 @@ export class EffectRack {
     const values: Record<string, number> = {}, weights: Record<string, number> = {}
     for (const [name, channel] of Object.entries(spec.channels) as [string, Channel][]) { values[name] = channel.rest ?? 0; weights[name] = 0 }
     const entry: Mounted = { spec, handler: handler as unknown as EffectHandler, weights, lastFired: -Infinity,
-      frame: { values, fired: false, sound: undefined as unknown as Resonance, motion: this.moved, profile: FULL_PROFILE, deltaMs: 0 } }
+      frame: { values, fired: false, sound: undefined as unknown as Resonance, heard: SILENCE, motion: this.moved, profile: FULL_PROFILE, deltaMs: 0 } }
     this.mounted.push(entry)
     return () => { const at = this.mounted.indexOf(entry); if (at >= 0) this.mounted.splice(at, 1) }
   }
@@ -145,7 +152,7 @@ export class EffectRack {
   }
   /** Bass response turns the low end up and down; reduced flashing takes the beats out and lets the rest only swell. */
   private feel(heard: Resonance, profile: EffectProfile, delta: number): Resonance {
-    const felt = Object.assign(this.felt, heard), bass = unit(profile.bass), soft = profile.settings.soft
+    const felt = Object.assign(this.felt, heard), bass = unit(profile.bass), soft = profile.settings.soft || !!profile.reduced
     for (const key of BASS_SIGNALS) (felt[key] as number) = heard[key] * bass
     for (const key of QUICK_SIGNALS) {
       const now = felt[key]
@@ -172,7 +179,7 @@ export class EffectRack {
     const delta = Math.max(0, Math.min(250, Number.isFinite(deltaMs) ? deltaMs : 0))
     this.clock += delta
     const strength = profile.reacting ? unit(profile.strength) : 0
-    const sound = this.feel(heard, profile, delta), motion = this.follow(profile.reacting ? doing : NO_MOTION, sound, profile, delta)
+    const rests = !!profile.reduced && !profile.reacting, sound = this.feel(heard, profile, delta), motion = this.follow(profile.reacting ? doing : NO_MOTION, rests ? SILENCE : sound, profile, delta)
     const signal = (name: AnySignal): number => MOVES.has(name) ? motion[name as MotionSignal] : sound[name as Signal]
     for (const entry of this.mounted) {
       const { spec, frame } = entry
@@ -193,7 +200,7 @@ export class EffectRack {
         for (const key in spec.fires.when) if (signal(key as AnySignal) < spec.fires.when[key as AnySignal]!) ready = false
         if (ready) { frame.fired = true; entry.lastFired = this.clock }
       }
-      frame.sound = sound; frame.profile = profile; frame.deltaMs = delta
+      frame.sound = rests && !spec.whenReduced ? SILENCE : sound; frame.heard = rests && !spec.whenReduced ? SILENCE : heard; frame.profile = profile; frame.deltaMs = delta
       entry.handler(frame)
     }
   }
