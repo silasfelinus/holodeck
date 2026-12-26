@@ -111,7 +111,7 @@ export class WorldSpeedTest {
   #from = 0
   #asked = 0
   #settle = SETTLE_MS
-  /** The sisters did not come in this world: it is not waited for again. */
+  /** The sisters did not come, or did not leave, in time for this step: it goes on without. */
   #given = false
   #restarts = 0
   #intervals: number[] = []
@@ -196,11 +196,11 @@ export class WorldSpeedTest {
     const { kind } = this.#step ?? {}
     if (kind === 'event') this.#host.event(null)
     if (kind === 'own') this.#host.rate(result.target)
-    this.#step = step; this.#restarts = 0
+    this.#step = step; this.#restarts = 0; this.#given = false
     this.#host.show(step, speedSettings(step, { soft: result.soft }), speedDetail(step))
     if (step.kind === 'own') this.#host.rate(result.own)
     const moved = step.world !== this.#world
-    if (moved) { this.#world = step.world; this.#given = false; this.#host.place(step.world) }
+    if (moved) { this.#world = step.world; this.#host.place(step.world) }
     this.#settle = moved ? FIRST_MS : SETTLE_MS
     this.#begin()
     this.onChange()
@@ -231,7 +231,9 @@ export class WorldSpeedTest {
     if (!this.#host.inside(step.world)) { this.stop('left'); return }
     if (interval === undefined) {
       // They looked away, or a single frame took over a second. Once is forgiven; a world that does it again and again is too much.
-      if (++this.#restarts > 2) { if (!this.#intervals.length) this.#intervals = [AWAY_MS]; this.#finish('stopped') } else this.#begin()
+      // While it settles that is what a new place costs once, and it is half as bad.
+      this.#restarts += this.#from ? 1 : 0.5
+      if (this.#restarts > 2) { this.#intervals = [AWAY_MS]; this.#finish('stopped') } else this.#begin()
       return
     }
     if (now - this.#ready < this.#settle) return
