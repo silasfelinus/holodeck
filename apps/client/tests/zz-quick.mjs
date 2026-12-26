@@ -421,7 +421,7 @@ try {
       await xrPage.waitForTimeout(700)
       const now = await xrPage.evaluate(() => { const d = document.querySelector('#world').dataset; return { speed: d.worldSpeed, zone: d.zone, status: document.querySelector('#world-speed-status')?.textContent } })
       if (now.status !== last) { last = now.status; console.log(Math.round((Date.now() - began) / 1000), JSON.stringify(now))
-        if (/(Ambient|Immersive|Rave|event)\b[^,]*(, with its largest rare event)?\. Leave/.test(now.status) && /Immersive\. Leave|event\. Leave/.test(now.status)) { await xrPage.waitForTimeout(6000); await xrPage.screenshot({ path: shots + '/' + which + '-' + now.zone + (/event/.test(now.status) ? '-event' : '') + '.png', timeout: 60000 }).catch(e => console.log('no picture', e.message.slice(0, 80))) } }
+        if (/Immersive listening(, with its largest rare event)?\. Leave/.test(now.status)) { await xrPage.waitForTimeout(6000); await xrPage.screenshot({ path: shots + '/' + which + '-' + now.zone + (/event/.test(now.status) ? '-event' : '') + '.png', timeout: 60000 }).catch(e => console.log('no picture', e.message.slice(0, 80))) } }
       const r = await list()
       if (r && r.steps.length !== seen) { seen = r.steps.length; console.log('STEP', JSON.stringify(r.steps.at(-1))) }
       if (now.speed === 'idle' && r?.steps.length) break

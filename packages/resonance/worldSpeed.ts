@@ -96,13 +96,13 @@ export function takenApart(done: readonly Pick<WorldMeasure, 'id' | 'verdict'>[]
 export function nextWorldStep(done: readonly Done[], can: Can, worlds: readonly EffectWorld[] = SPEED_WORLDS): WorldStep | null {
   const of = (step: WorldStep) => done.find(d => d.id === step.id)
   for (const { id: world, controls } of worlds) {
-    const at = (preset: PresetId, more: Parameters<typeof speedStep>[2] = null) => speedStep(world, preset, more), stopped = (preset: PresetId) => of(at(preset))?.verdict === 'stopped'
+    const at = (preset: PresetId, more: Parameters<typeof speedStep>[2] = null) => speedStep(world, preset, more), stopped = (_: PresetId) => false
     for (const preset of PRESET_IDS) {
       if (of(at(preset)) || (preset === 'immersive' && stopped('ambient')) || (preset === 'rave' && (stopped('ambient') || stopped('immersive')))) continue
       return at(preset)
     }
     const usual = of(at('immersive'))
-    if (usual && usual.verdict !== 'stopped' && SPEED_SPOTS[world]?.event && !of(at('immersive', 'event'))) return at('immersive', 'event')
+    if (usual && SPEED_SPOTS[world]?.event && !of(at('immersive', 'event'))) return at('immersive', 'event')
     const apart = takenApart(done, world)
     if (apart) {
       const whole = of(at(apart))!, look = PRESETS[apart].look
