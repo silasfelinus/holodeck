@@ -30,20 +30,25 @@ async function pull(page, name) {
   await answered(page, name.replace(/^(board|map)-/, ''), count)
 }
 /** In one world: its screen opens and shuts by trigger, with every button of the bar that changes how it hangs. */
-async function screenByTrigger(page, world) {
+async function screenByTrigger(page, world, every) {
   if (world.id === 'dream-theatre') { await screen(page, { up: true }); await pull(page, 'strip-close'); await screen(page, { on: false, up: false }) }
   await pull(page, 'shut'); await screen(page, { on: true, up: true, world: world.effects, broken: '' })
   const before = await wide(page); await pull(page, 'strip-smaller'); await until(page, 'a smaller screen', before => JSON.parse(document.querySelector('#world').dataset.theatre).wide < before, before)
   await pull(page, 'strip-larger'); await until(page, 'the size it was', before => Math.abs(JSON.parse(document.querySelector('#world').dataset.theatre).wide - before) < 0.11, before)
+  // Before them, and back to the world's own place for it.
+  const far = async () => { const at = await find(page, 'strip-close'), from = await eyes(page); return Math.hypot(...at.map((v, i) => v - from[i])) }, hung = await far()
+  await pull(page, 'strip-here'); await settle(page, 12); await page.waitForTimeout(400); const near = await far(); assert.ok(near < 10 && near < hung, `it came to them, from ${hung} m to ${near} m`)
+  await pull(page, 'strip-place'); await settle(page, 12); await page.waitForTimeout(400); assert.ok(Math.abs(await far() - hung) < 0.6, 'and went back')
+  if (every) for (const name of ['strip-toggle', 'strip-next']) await pull(page, name)
   await pull(page, 'board-screen'); await screen(page, { on: false, up: false })
   if (world.id === 'dream-theatre') { await pull(page, 'board-screen'); await screen(page, { on: true, up: true }) }
 }
-/** `every`: each of the twelve pictures, and not only the four that go round. */
+/** `every`: each of the twelve pictures and every button of the bar, and not only what changes something with nothing playing. */
 export async function findTheWayInXR(page, every = false, worlds = WAY_WORLDS) {
   await page.evaluate(() => window.__holodeckTestDevice.quaternion.set(0, 0, 0, 1))
   await goTo(page, worlds[0].id); await isIn(page, worlds[0].id); await settle(page, 6)
   for (const world of worlds) {
-    await screenByTrigger(page, world)
+    await screenByTrigger(page, world, every)
     if (every) for (const to of otherWorlds(world.id)) { await pull(page, 'board-go-' + to.id); await isIn(page, to.id); await settle(page, 4); await goTo(page, world.id); await isIn(page, world.id); await settle(page, 4) }
     // The mark over the player is there for whoever has just come in, and gone for whoever stands there.
     await pull(page, 'sign')
