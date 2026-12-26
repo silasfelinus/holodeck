@@ -416,7 +416,7 @@ marked `blocked-dependencies` with its top hold reasons, never `done`, and is
 re-planned for free on later runs so a policy change unblocks it.
 `node .\tools\unreal-vault.mjs report 'D:\holodeck-work'` prints the per-pack
 table and the hold reasons added up across the vault. CinemAI
-project mounts are held until they have a per-mount source. Not yet: resuming
+project folders are held until `tools/vault-bring-in.mjs` has copied them out (see below). Not yet: resuming
 a half-finished individual item inside a window. The scheduler reclaims only
 scratch it made itself: after each inventory it keeps the report under
 `vault-inventories\` and removes that staged package copy, and each batch is
@@ -443,6 +443,28 @@ unmoving models says "animated only" until its animals are in. To convert just
 one pack, put `pack NAME` before the inventory argument, for example
 `node tools/unreal-vault.mjs pack unicorn latest ...`. Cloth and fur
 simulation do not transfer.
+
+### Chosen packs, all the way into the 3D library (t-091)
+
+One command converts the packs you name, adds the finished models to the 3D
+library and says per pack what arrived, what is too heavy and what failed:
+
+~~~powershell
+node tools/vault-bring-in.mjs --media D:\holodeck-media --license personal --from-project CuteKitten --from-project StylizedCreaturesBundle 'LowPoly Cats'
+~~~
+
+Plain names are Fab downloads. `--from-project` is for a pack that exists only
+as a folder in the CinemAI project. The project is read, never changed: its
+Unreal package files (no config, plugins or scripts) are copied, each checked by
+digest, to `D:\holodeck-project-packs\<Folder>\Content\<Folder>`, and one
+record per folder is added to `fab-entitlements.json`, with the previous ledger
+kept beside it. Running the command with `--license` is the owner's statement
+that these folders are in their own Fab library under that licence; every other
+project folder stays held. A model that uses files from another project folder
+is held and named. Finished packs are skipped, and a run that stops early
+carries on when the same line runs again. Workspace, editor and delivery folder
+come from what `holodeck-up` remembers (`--work`, `--editor`, `--private`
+override them).
 
 ### Models that use Unreal's built-in textures
 
