@@ -112,7 +112,9 @@ export function ecosystem({ node, name, ip, port, clientPort, rooms, media, key,
         ...(vault ? { HOLODECK_VAULT_WORKSPACE: vault } : {}) } },
     { name: 'holodeck-client', script: join('node_modules', 'vite', 'bin', 'vite.js'), args: ['preview', '--host', ip, '--port', String(clientPort), '--strictPort', '--outDir', clientBuild],
       cwd: join(repo, 'apps', 'client'), interpreter: node, windowsHide: true,
-      min_uptime: '10s', max_restarts: 5, restart_delay: 3000, env: { ...tls, ...clientEnv(name, port, publicHosts), HOLODECK_GUEST_MEDIA_DIR: join(media, 'guest-media') } },
+      min_uptime: '10s', max_restarts: 5, restart_delay: 3000, env: { ...tls, ...clientEnv(name, port, publicHosts), HOLODECK_GUEST_MEDIA_DIR: join(media, 'guest-media'),
+        // Headset model, frame rates and version of the speed tests, for anybody to read (owner decision 2026-12-26): packages/resonance/worldSpeedPublic.ts.
+        HOLODECK_SPEED_TESTS_DIR: join(rooms, '.world-speed-tests') } },
     // Vault converter: drains the tablet's Import requests. Arguments go in a list,
     // so no shell or pm2 command line ever parses them.
     ...(vault && converter ? [{ name: 'holodeck-import', script: join(repo, 'tools', 'unreal-vault.mjs'), cwd: repo, interpreter: node, windowsHide: true,

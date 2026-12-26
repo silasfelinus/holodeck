@@ -98,7 +98,7 @@ import { CubeArena } from './cubeArena'
 import { attachControllerHands } from './controllerHands'
 import { createToolkit } from './creatorTablet'
 import { editMediaSearch, pulseToolkitFeedback } from './toolkitState'
-import { QuickMedia, StickPair, TapHold } from './buttonPresses'
+import { QuickMedia, StickTaps, TapHold } from './buttonPresses'
 import { GripLatch, SnapTurn, movement } from './tabletInput'
 import type { Movement } from './tabletInput'
 import { loadBuild } from './buildStamp'
@@ -138,6 +138,7 @@ import { WizBattle } from './wizBattle'
 import type { WizHand } from './wizBattle'
 import { LAB_MOUTH, WizGate } from './wizGate'
 import { GameInvite } from './gameInvite'
+import { SONG_CARD, Together, paintSong } from './together'
 import { INVITE as WIZ_CARD, paintInvite as paintWizCard } from './wizHud'
 import { paperMaterial } from './wizShaders'
 import { INVITE as HUNT_CARD, paintAsk } from './huntBoard'
@@ -1177,6 +1178,11 @@ export async function start(onFirstFrame: () => void) {
     name: 'friend-here', words: who => who.name + ' is here', card: ARRIVED, paint: (ctx, who) => paintArrived(ctx, who.name),
     material: (scene, picture) => { const paint = paperMaterial(scene, 'friend-here'); paint.setTexture('picture', picture); return paint }, lower: 0.5,
   }, () => { arrivals.heard(null); if (!immersive) pageLayout.showTablet(true); toolkit.showFriends() })
+  // Somebody plays music for the whole room (docs/visiting-together.md): asked once, and in every music player after that.
+  const songHere = new GameInvite<{ id: string; full: boolean; by: string }>(scene, element<HTMLButtonElement>('song-here'), {
+    name: 'song-here', words: song => song.by + ' plays music for the room. Listen along', card: SONG_CARD, paint: (ctx, song) => paintSong(ctx, song.by),
+    material: (scene, picture) => { const paint = paperMaterial(scene, 'song-here'); paint.setTexture('picture', picture); return paint }, lower: 0.25,
+  }, () => { if (together.view().action === 'join') together.press() })
   let arrivalTimer = 0
   const arrived = (id: number, name: string) => { arrivals.heard([{ id: String(id), full: false, name }]); clearTimeout(arrivalTimer); arrivalTimer = window.setTimeout(() => arrivals.heard(null), 15_000) }
   function leaveWiz() {
@@ -1520,7 +1526,7 @@ export async function start(onFirstFrame: () => void) {
     music: () => player.heard(),
     video: document.querySelector<HTMLVideoElement>('#shared-media-video'),
     roomAnalyser: () => sharedMedia.roomAnalyser(), videoPiece: () => sharedMedia.piece, trims: [hub, cinema.station],
-    band: () => bandRoom.isPlaying ? bandRoom.pulseSource() : null, motion: bodySamples, haptic: (side, strength) => cityHaptic(side, strength), onStage: () => theatre.playsFilm, hush: () => theatre.hush, test: () => worldSpeed?.heard ?? null })
+    band: () => bandRoom.isPlaying ? bandRoom.pulseSource() : null, motion: bodySamples, haptic: (side, strength) => cityHaptic(side, strength), onStage: () => theatre.playsFilm, hush: () => theatre.hush, company: () => together.company(), moves: at => together.moves(at), others: () => together.view().line, test: () => worldSpeed?.heard ?? null })
   const skyPanel = createSkyPanel(roomSky, spec => connection.requestSky(spec), () => resonance.status(), () => effects.followRoom())
   toolkit.connectSky(skyPanel)
   const motionHint = () => handsTaken() ? MOTION_HINTS.away : immersive ? MOTION_HINTS.headset : bindings.words(stands(), MOTION_HINTS.desk)
@@ -1693,12 +1699,12 @@ export async function start(onFirstFrame: () => void) {
     voice.setAvailable(state === 'connected' && !visiting)
     if (state !== 'connected' && mediaBrowserAvailable) { mediaBrowserAvailable = false; mediaBrowser.setAvailable(false); guestMedia.setPrivateRoom(false) }
     if (state === 'connected') {
-      connection.watchGames(); connection.watchCompany()
+      connection.watchGames(); connection.watchCompany(); together.connected()
       if (!visiting) { void refreshSorter(); connection.watchDesktop(); void connection.companions.refresh().catch(() => {}) }
       // A guest's games open only once they stand in the room.
       else { wiz.link.again(); hunt.link.again() }
     }
-    else { sorterCheck++; sorter.hidden = true; sorter.disabled = true }
+    else { sorterCheck++; sorter.hidden = true; sorter.disabled = true; together.gone(state === 'denied' || state === 'disconnected') }
     if (state !== 'connected') { wizInvite.heard(null); huntInvite.heard(null) }
     if (state === 'denied' || state === 'disconnected') { wiz.link.signOut(); hunt.link.signOut(); if (state === 'denied') { music.forget(); player.forget() } else if (joining) music.setAvailable(false); else { music.disconnect(); player.leave() } sharedMedia.disconnect(); desktop.clear(); steam.clear(); vault.clear(); bandRoom.disconnectSongs(); effects.disconnect(); games.client.disconnect() }
     else music.setAvailable(state === 'connected' && !visiting)
@@ -1733,6 +1739,12 @@ export async function start(onFirstFrame: () => void) {
       stopWalk.disabled = !active
       followCharacter.disabled = active || characterWalk.disabled
     })
+  // One song, one world: whoever plays for the room leads everybody who listens along, each with their own copy.
+  const together = new Together({ player, send: command => connection.sendSong(command), changed: () => { music.renderNow(); mediaBrowser.musicChanged(); const { offer } = together; songHere.heard(offer ? [offer] : null) } })
+  connection.onSong = event => together.receive(event)
+  connection.onSongRefused = () => together.refused()
+  music.together = mediaBrowser.together = together
+  window.setInterval(() => { const now = together.check(); if (canvas.dataset.together !== now) canvas.dataset.together = now }, 250)
   const wardrobe = new AvatarWardrobe(connection.avatarDraft, () => {
     try { return window.localStorage } catch { return undefined }
   }, connection.companions)
@@ -2120,7 +2132,7 @@ export async function start(onFirstFrame: () => void) {
     if (zone === 'abyssal') {
       const ray = scene.createPickingRay(scene.pointerX, scene.pointerY, null, scene.activeCamera)
         if ((abyss.player.aim(ray) || !pressDjs(ray)) && !abyss.press(ray) && !theatre.press(ray)) {
-        if ((info.event as PointerEvent).shiftKey) abyss.pointSchool(ray); else tapGround()
+        if ((info.event as PointerEvent).shiftKey) abyss.pointSchool(ray); else if (!abyss.send(ray)) tapGround()
       }
       return
     }
@@ -2567,6 +2579,7 @@ export async function start(onFirstFrame: () => void) {
     wiz.update(zone === 'wizbattle', scene.activeCamera, engine.getDeltaTime(), immersive, eyeHeight())
     wizInvite.update(here, scene.activeCamera?.getForwardRay(1).direction, immersive, zone === 'wizbattle' || cubeArena.active || hunt.takesPart)
     arrivals.update(here, scene.activeCamera?.getForwardRay(1).direction, immersive, ((zone === 'wizbattle' || zone === 'alien-midwife') && immersive) || cubeArena.active || hunt.takesPart)
+    songHere.update(here, scene.activeCamera?.getForwardRay(1).direction, immersive, ((zone === 'wizbattle' || zone === 'alien-midwife') && immersive) || cubeArena.active || hunt.takesPart)
     huntInvite.update(here, scene.activeCamera?.getForwardRay(1).direction, immersive, zone === 'wizbattle' || cubeArena.active || hunt.takesPart)
     bandRoom.update(zone === 'band-stage', zone === 'hub')
     if (zone === 'space-couch' && city.isBuilt) spaceCouch.inCity(spaceCouch.byStreet)
@@ -2611,6 +2624,10 @@ export async function start(onFirstFrame: () => void) {
     if (zone === 'abyssal') abyss.show(theatre.lamp)
     if (zone === 'neon') neon.show(theatre.lamp)
     if (zone === 'faerie') faerie.show(theatre.lamp)
+    // The rare events of a world come to everybody there at once.
+    if (abyss.wonders) together.shares('abyssal', abyss.wonders.sea.director)
+    together.shares('faerie', faerie.wonders.director); together.shares('neon', neon.wonders.director)
+    together.update(zone === 'abyssal' || zone === 'faerie' || zone === 'neon' || zone === 'dream-theatre' ? zone : null)
     neon.update(zone === 'neon', resonance.rack, here, engine.getDeltaTime(), scene.activeCamera?.getForwardRay(1).direction)
     // The theatre is made while somebody walks up to its front.
     if (lab && Math.hypot(lab[0] - DREAM_FRONT.at[0], lab[2] - DREAM_FRONT.at[1]) < 34) dream.prepare()
@@ -2726,7 +2743,7 @@ export async function start(onFirstFrame: () => void) {
     wizGate.dispose(); labDoor.dispose()
     wizInvite.dispose()
     huntInvite.dispose()
-    clearTimeout(arrivalTimer); arrivals.dispose()
+    clearTimeout(arrivalTimer); arrivals.dispose(); songHere.dispose()
     wiz.dispose()
     bandRoom.dispose()
     spaceCouch.dispose()
@@ -2848,10 +2865,10 @@ export async function start(onFirstFrame: () => void) {
       yours: side => toys.holds(side) ? { ...toolTablet.yours(side), trigger: false, face: false } : toolTablet.yours(side),
     }
     wizStow = () => { if (immersive) tablet.putAway() }
-    // Left Y + L3 is the only controller shortcut for the tablet. The left click on its
-    // own still asks for help; the right click still belongs to the active game.
-    let sticks = { left: false, right: false }, cityBigTap = false, tabletChordHeld = false
-    const help = attachXRHelp(scene, xr, canvas, () => sticks.left, () => ({ powers: zone === 'superfamous', build: build.note + (build.date ? ' · ' + build.date.slice(0, 16).replace('T', ' ') : ''),
+    // Two clicks of a stick are the tablet, in that hand or away again; nothing else on a controller opens it. One
+    // click of the left stick, once no second has followed, asks for help; a game may take one as it goes down.
+    let clicked = { left: false, right: false }, helpAsked = false, cityBigTap = false
+    const help = attachXRHelp(scene, xr, canvas, () => helpAsked, () => ({ powers: zone === 'superfamous', build: build.note + (build.date ? ' · ' + build.date.slice(0, 16).replace('T', ' ') : ''),
       stale: build.stale, room: current ? current.name ?? 'Private room' : null, walk: walking.walk, sea: zone === 'abyssal' }), {
       here: () => zone === 'infinite-gallery', near: head => galleryRoom.boardNear(head), call: (head, ahead) => galleryRoom.callBoard(head, ahead),
       hide: () => galleryRoom.putBoardAway(), stay: () => galleryRoom.keepBoard(CARD_SECONDS.arriving),
@@ -2908,7 +2925,7 @@ export async function start(onFirstFrame: () => void) {
         faceTo(Math.atan2(heading.x, heading.z) + way * (xr.teleportation?.rotationAngle ?? Math.PI / 6))
       }
       // A hold on an upper face button is the microphone, not a tablet press or a power.
-      const upper = { left: new TapHold(), right: new TapHold() }, pair = new StickPair(), rightClick = new TapHold()
+      const upper = { left: new TapHold(), right: new TapHold() }, taps = { left: new StickTaps(), right: new StickTaps() }
       const voiceFrame = manager.onXRFrameObservable.add(() => {
         const now = performance.now(), heard = voice.microphoneState(), talks = heard === 'muted' || heard === 'live'
         let talk: boolean | null = null
@@ -2917,17 +2934,11 @@ export async function start(onFirstFrame: () => void) {
         const leftInput = source('left'), rightInput = source('right')
         const left = leftInput?.hand ? undefined : standardPad(leftInput)
         const right = rightInput?.hand ? undefined : standardPad(rightInput)
-        const l3 = awake ? left?.buttons[3]?.pressed ?? null : null
-        const y = awake ? left?.buttons[5]?.pressed ?? null : null
-        const canChord = l3 !== null && y !== null
-        const chord = pair.step({ left: l3, right: y }, now, canChord)
-        sticks = { left: chord.left, right: rightClick.step(awake ? right?.buttons[3]?.pressed ?? null : null, now, false).tap }
-        if (!y) tabletChordHeld = false
-        if (chord.both) {
-          tabletChordHeld = true
-          if (!tablet.putAway()) tablet.press('left', 'tablet')
-        }
-        const by = canChord ? 'left-chord' : 'wrist'
+        const l3 = awake ? left?.buttons[3]?.pressed ?? null : null, r3 = awake ? right?.buttons[3]?.pressed ?? null : null
+        const click = { left: taps.left.step(l3, now), right: taps.right.step(r3, now) }
+        clicked = { left: click.left.first, right: click.right.first }; helpAsked = click.left.single
+        for (const side of ['left', 'right'] as const) if (click[side].twice) tablet.press(side, 'tablet')
+        const by = l3 !== null || r3 !== null ? 'sticks' : 'wrist'
         if (canvas.dataset.xrTabletBy !== by) canvas.dataset.xrTabletBy = by
         cityBigTap = false
         for (const side of ['left', 'right'] as const) {
@@ -2935,7 +2946,7 @@ export async function start(onFirstFrame: () => void) {
           const ready = awake && !!button
           const tongue = side === 'right' && zone === 'wizbattle' && wiz.licks && !tablet.hand()
           const cityBig = side === 'right' && zone === 'superfamous' && !!right
-          const gesture = upper[side].step(ready && !tongue && !(side === 'left' && tabletChordHeld) ? button.pressed : null, now, talks || cityBig)
+          const gesture = upper[side].step(ready && !tongue ? button.pressed : null, now, talks || cityBig)
           if (gesture.tap && input?.hand) tablet.press(side)
           else if (gesture.tap && side === 'left') help.hint()
           if (cityBig && gesture.tap && !tablet.hand() && !gameHands.right) cityBigTap = true
@@ -3001,7 +3012,7 @@ export async function start(onFirstFrame: () => void) {
           if (holds) { if (side !== holds) { pad.walk = { x: 0, y: yours.y }; pad.turn = { x: Math.abs(yours.x) > Math.abs(yours.y) ? yours.x : 0, y: 0 } } }
           else if (side === runs) pad.walk = yours; else pad.turn = yours
           if (side === 'right') { pad.jump = yours.face; pad.tongue = !holds && buttons.buttons[5]?.pressed === true } else pad.deploy = yours.face
-          if (sticks[side] && side !== runs) pad.swap = true
+          if (clicked[side] && side !== runs && !holds) pad.swap = true
         }
         head.getDirectionToRef(AHEAD, heading)
         wiz.headset(head.position, heading, hands, pad, turn => faceTo(Math.atan2(heading.x, heading.z) + turn), Math.min(engine.getDeltaTime(), 100) / 1000)
@@ -3119,7 +3130,7 @@ export async function start(onFirstFrame: () => void) {
         }
         const left = pad('left'), right = pad('right')
         steam.holdKeys(gameKeysHeld({
-          left: { x: tablet.yours('left').x, y: tablet.yours('left').y, stick: left?.buttons[3]?.pressed === true && left.buttons[5]?.pressed !== true && !tabletChordHeld },
+          left: { x: tablet.yours('left').x, y: tablet.yours('left').y, stick: left?.buttons[3]?.pressed === true },
           right: { x: tablet.yours('right').x, y: tablet.yours('right').y, stick: right?.buttons[3]?.pressed === true, a: tablet.yours('right').face },
         }))
       })
@@ -3232,7 +3243,7 @@ export async function start(onFirstFrame: () => void) {
         controller.getWorldPointerRayToRef(ray)
         ray.length = 20
         if (!tablet.owns(ray) && pressSpeedCard(ray)) return
-        if (tablet.select(controller, ray) || wizInvite.pickRay(ray) || huntInvite.pickRay(ray) || arrivals.pickRay(ray) || zone === 'wizbattle' || zone === 'alien-midwife') return
+        if (tablet.select(controller, ray) || wizInvite.pickRay(ray) || huntInvite.pickRay(ray) || arrivals.pickRay(ray) || songHere.pickRay(ray) || zone === 'wizbattle' || zone === 'alien-midwife') return
         const worldHit = scene.pickWithRay(ray)
         // Pressed as it went down, by the frame above.
         if (games.owns(worldHit?.pickedMesh)) return
@@ -3267,7 +3278,7 @@ export async function start(onFirstFrame: () => void) {
           const side = event.inputSource.handedness
           if ((abyss.player.aim(ray) || !pressDjs(ray)) && !abyss.press(ray, side === 'left' || side === 'right' ? side : null)) {
             if (theatre.press(ray)) void pulseToolkitFeedback(canvas.dataset.toolHaptics === 'true', event.inputSource.gamepad)
-            else abyss.pointSchool(ray)
+            else if (!abyss.send(ray, side === 'left' || side === 'right' ? side : null)) abyss.pointSchool(ray)
           }
           return
         }
@@ -3470,7 +3481,7 @@ export async function start(onFirstFrame: () => void) {
       })
       session.addEventListener('end', () => {
         manager.onXRFrameObservable.remove(voiceFrame); headsetHands = null
-        sticks = { left: false, right: false }; cityBigTap = false; tabletChordHeld = false
+        clicked = { left: false, right: false }; helpAsked = cityBigTap = false
         manager.onXRFrameObservable.remove(floorFrame)
         floorPending = undefined
         manager.onXRFrameObservable.remove(walkFrame)
@@ -3589,7 +3600,7 @@ export async function start(onFirstFrame: () => void) {
       reset.disabled = state !== WebXRState.NOT_IN_XR
       enter.textContent = state === WebXRState.IN_XR ? 'Exit VR' : 'Enter VR'
       if (state === WebXRState.IN_XR) {
-        xrStatus.textContent = 'Tablet: Y + left-stick click together · grip: take the tablet across, turn or move a comic · trigger: select · X: play/pause, twice for next · hold B or Y to talk after joining voice · ' +
+        xrStatus.textContent = 'Tablet: double tap L3 or R3, for that hand · grip: take the tablet across, turn or move a comic · trigger: select · X: play/pause, twice for next · hold B or Y to talk after joining voice · ' +
           (walking.walk === 'off' ? 'thumbstick: teleport / turn' : walking.walk + ' stick: walk · other stick: teleport / turn')
       } else if (state === WebXRState.NOT_IN_XR) {
         xrStatus.textContent = 'Immersive VR available · controller teleport'

@@ -59,7 +59,12 @@ function drawKey(ctx: Ctx, spot: DeskSpot, look: DeskLook, signs: Parameters<typ
   if (lit) { roundBox(ctx, { x: spot.x + spot.width / 2 - 20, y: spot.y + spot.height - 16, width: 40, height: 6 }, 3); ctx.fill() }
   const [x, y] = middle(spot)
   if (SIGNED.has(spot.key)) drawSign(ctx, spot.key, x, y, Math.min(spot.height * 0.34, 34), { ...signs, lit: spot.lit })
-  else if (spot.label) { ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; 
+  else if (spot.key === 'together') {
+    // In two lines where it is narrow.
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.font = '700 27px ' + look.font
+    const lines = wrapText(ctx, spot.label!, spot.width - 16, 2), up = lit ? 5 : 0
+    lines.forEach((line, i) => ctx.fillText(line, x, y + 1 - up + (i - (lines.length - 1) / 2) * 31))
+  } else if (spot.label) { ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; 
     const size = spot.key === 'shuffle-all' ? 38 : 29, room = spot.width - 16
     ctx.font = '700 ' + size + 'px ' + look.font
     // A long word gets smaller before it gets cut.
@@ -118,7 +123,10 @@ export function drawDesk(ctx: Ctx, desk: MusicDesk, look: DeskLook, pictures: De
     const under = WORDS.y + 34 + lines.length * 62
     const small = now.playing ? wrapText(ctx, now.detail, WORDS.width, said ? 1 : 2) : []
     small.forEach((line, i) => ctx.fillText(line, WORDS.x, under + i * 42))
-    if (said) { ctx.fillStyle = look.soft; ctx.fillText(fitText(ctx, now.loading ? 'One moment…' : said, WORDS.width), WORDS.x, under + small.length * 42) }
+    if (said) {
+      const from = under + small.length * 42, room = Math.max(1, Math.floor((WORDS.y + WORDS.height + 6 - from) / 42) + 1)
+      ctx.fillStyle = look.soft; wrapText(ctx, now.loading ? 'One moment…' : said, WORDS.width, room).forEach((line, i) => ctx.fillText(line, WORDS.x, from + i * 42))
+    }
     if (now.playing) {
       const { x, y, width: wide, height: high } = TIMELINE
       roundBox(ctx, { x, y: y + high / 2 - 9, width: wide, height: 18 }, 9); ctx.fillStyle = look.barBack; ctx.fill()

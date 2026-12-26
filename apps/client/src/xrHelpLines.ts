@@ -13,7 +13,7 @@ export type HelpStatus = {
   controllers: { left: boolean; right: boolean }; teleport: { left: boolean; right: boolean }
 }
 type Line = { text: string; tone: 'title' | 'body' | 'warn' | 'dim' }
-export const TABLET_HINT = 'Tablet: press Y + left-stick click together'
+export const TABLET_HINT = 'Double tap L3 or R3: the tablet, in that hand'
 export function helpLines(status: HelpStatus): Line[] {
   const mark = (ok: boolean) => ok ? 'yes' : 'no'
   const walk = status.walk === 'left' || status.walk === 'right' ? status.walk : null
@@ -37,7 +37,7 @@ export function helpLines(status: HelpStatus): Line[] {
     { text: 'Point a finger: a school of fish follows' + (status.bare ? '' : ' (grip) · Trigger on open water: call one'), tone: 'body' },
     { text: 'Press the seashell for music · a sister, and she comes down to dance', tone: 'body' },
     { text: 'Touch the coral pipes, the bell, the clam, the conch and the lantern', tone: 'body' },
-    { text: status.bare ? 'Look at your palm: touch the small tablet by your wrist to open yours' : 'Y + L3 together: tablet | X: music | L3 alone: this card', tone: 'dim' },
+    { text: status.bare ? 'Look at your palm: touch the small tablet by your wrist to open yours' : 'Double tap L3 or R3: tablet in that hand | X: music | L3 once: this card', tone: 'dim' },
     ...foot,
   ]
   if (status.bare) return [
@@ -63,7 +63,7 @@ export function helpLines(status: HelpStatus): Line[] {
     { text: status.powers ? 'X: powers menu | tap B: big power | grip: movement power' : 'Left X: play or pause · twice: next one', tone: 'body' },
     // Photosensitivity note (t-105); kept small so the card still fits its 640 px texture.
     { text: 'Skies move and can pulse with sound · Tablet > Looks > Sky turns them down or off', tone: 'dim' },
-    { text: 'Click the left thumbstick to show or hide this card, or the Infinite Gallery\'s board in there', tone: 'dim' },
+    { text: 'L3 is a click of the left stick, R3 of the right · L3 once: this card, or the Infinite Gallery\'s board', tone: 'dim' },
     ...foot,
   ]
   return lines

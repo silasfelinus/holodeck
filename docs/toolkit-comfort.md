@@ -3,7 +3,7 @@
 The same private toolkit state controls the desktop/touch settings and the
 headset tablet. Comfort exposes snap angle, two fixed readable tablet sizes
 (regular or 30% larger), left/right hand selection, and opt-in controller
-haptics. Y + L3 together opens the tablet in the left hand; the selected hand
+haptics. A double tap on either thumbstick opens the tablet in that hand; the selected hand
 is the one used when a page or room opens it by itself. Changing it stows the tool. Scaling applies to both shell and hit surface, not
 the semantic hit map or controller pose. Defaults remain regular size, left
 hand, 30-degree snap and haptics off. These settings are session-local;
@@ -59,7 +59,8 @@ tablet with them and `main.ts` asks it whose each stick and button is.
 | --- | --- |
 | Its own hand: stick | moves a highlight from button to button, tabs included; kept there, it goes on. In the Library it scrolls along |
 | Its own hand: trigger, or A or X | presses what is highlighted |
-| Left Y + L3 together | Puts it away from either hand |
+| Its own stick, clicked twice | Puts it away |
+| The free hand's stick, clicked twice | Takes it to that hand |
 | Free hand, pointing at it: trigger, or A or X | presses there |
 | Free hand, at it: stick | up and down scrolls the Library or turns a long list; left and right is the next tab |
 | Free hand: first finger on the screen | a press as it lifts, a pull in the Library |
@@ -81,11 +82,14 @@ a finger, the free hand's walking and turning, and hanging over the city. A phys
 headset, and the feel of touching the screen with a glove, are not tested.
 
 ## In a game
-The same left-hand shortcut works in a game and in the hall: press Y and click
-the left thumbstick together (Y + L3). Neither opens the tablet on its own, and
-the right thumbstick keeps its game action. Use a near grip to pass the open
-tablet to the other hand. The same chord stows it from either hand. With bare
-hands use the wrist tablet; voice still uses a hold on B or Y where available.
+Owner direction 2026-12-26: "double tap l3 or r3 to get it to appear in the respective hand". It took the place of
+Y + L3, and is the same in a game and in the hall. The rules are in `buttonPresses.ts` (`StickTaps`): two clicks of one
+stick within 450 ms from down to down, or within three headset frames when the picture stalls, are the tablet. One
+click of the left stick still brings the help card or the Infinite Gallery's board, once 450 ms have shown that no
+second one follows. In WizBattle a click of the turning stick changes weapon as it goes down, because a fight cannot
+wait; the second of two then opens the tablet and changes nothing. With the tablet out a click is not a weapon change.
+A near grip still passes the open tablet across. A tap on Y says how the tablet opens. With bare hands use the wrist
+tablet; voice still uses a hold on B or Y where available.
 
 ## Artwork collection discovery boundary
 

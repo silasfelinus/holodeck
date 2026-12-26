@@ -35,7 +35,7 @@
         <canvas id="world" tabindex="0" aria-label="Three-dimensional threshold room"></canvas>
         <button id="flat-game-play" class="flat-game-play" type="button" hidden>Play</button>
         <div id="aim-ring" class="aim-ring" aria-hidden="true" hidden></div>
-        <div class="invites"><button id="wiz-invite" class="wiz-invite" type="button" hidden></button><button id="hunt-invite" class="wiz-invite hunt-invite" type="button" hidden></button><button id="friend-here" class="wiz-invite friend-here" type="button" hidden></button></div>
+        <div class="invites"><button id="wiz-invite" class="wiz-invite" type="button" hidden></button><button id="hunt-invite" class="wiz-invite hunt-invite" type="button" hidden></button><button id="friend-here" class="wiz-invite friend-here" type="button" hidden></button><button id="song-here" class="wiz-invite friend-here" type="button" hidden></button></div>
       </section>
       <aside id="side" class="side drawers" aria-label="Tablet" inert>
         <section id="tablet" class="tablet" aria-label="Holodeck tablet">
@@ -161,6 +161,7 @@
             <label><input id="music-shuffle" type="checkbox" /> Shuffle</label>
             <label>Repeat <select id="music-repeat"><option value="off">Off</option><option value="track">Track</option><option value="queue">Queue</option></select></label>
           </div>
+          <div class="music-line"><button id="music-room" type="button" hidden></button><span id="music-room-line" class="hint" role="status"></span></div>
           <div class="music-line"><button id="music-mute" type="button" aria-pressed="false">Mute</button><input id="music-volume" type="range" min="0" max="1" step="0.01" value="0.5" aria-label="Music volume" /></div>
           <div class="music-controls"><strong>Queue</strong><button id="music-clear" type="button" disabled>Clear</button></div>
           <ul id="music-queue" aria-label="Music queue"></ul>
