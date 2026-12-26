@@ -11,6 +11,8 @@ import { parseMediaCommand, parseMediaEvent } from '../../../packages/scene-prot
 import { parseVoiceCommand, parseVoiceEvent } from '../../../packages/scene-protocol/voice'
 import type { VoiceCommand, VoiceEvent } from '../../../packages/scene-protocol/voice'
 import type { MediaCommand, MediaEvent } from '../../../packages/scene-protocol/media'
+import { parseSongEvent } from '../../../packages/scene-protocol/together'
+import type { SongCommand, SongEvent } from '../../../packages/scene-protocol/together'
 import { parsePresenceFrame } from '../../../packages/scene-protocol/presence'
 import { parseDesktopShare } from '../../../packages/scene-protocol/desktop'
 import type { DesktopShareNotice } from '../../../packages/scene-protocol/desktop'
@@ -104,6 +106,15 @@ export class RoomConnection {
   onCompany: (company: Company | null) => void = () => {}
   onCompanyRefused: () => void = () => {}
   private companyTold?: WebSocket
+  /** Music somebody plays for the whole room (together.ts). */
+  onSong: (event: SongEvent) => void = () => {}
+  onSongRefused: () => void = () => {}
+  sendSong(command: SongCommand): boolean {
+    const ws = this.socket
+    if (!this.revision || !ws || ws.readyState !== WebSocket.OPEN || ws.bufferedAmount > 64 * 1024) return false
+    ws.send(JSON.stringify(command))
+    return true
+  }
   watchCompany() {
     const ws = this.socket
     if (!this.revision || !ws || ws.readyState !== WebSocket.OPEN || this.companyTold === ws) return
@@ -660,6 +671,7 @@ export class RoomConnection {
           }
           if (data.type === 'error') {
             if (data.scope === 'company') { this.onCompanyRefused(); return }
+            if (data.scope === 'song') { this.onSongRefused(); return }
             if (data.scope === 'voice') { this.voiceError(String(data.code)); return }
             if (data.scope === 'media') { this.mediaError(String(data.code)); return }
             if (data.scope === 'sky') {
@@ -689,6 +701,12 @@ export class RoomConnection {
             const frame = parseVoiceEvent(data)
             if (!this.revision || frame.roomId !== credentials.room) throw Error('Invalid room voice')
             this.voice(frame)
+            return
+          }
+          if (typeof data.type === 'string' && data.type.startsWith('song-')) {
+            const event = parseSongEvent(data)
+            if (!this.revision || ('roomId' in event && event.roomId !== credentials.room)) throw Error('Invalid room music')
+            this.onSong(event)
             return
           }
           if (typeof data.type === 'string' && data.type.startsWith('media-')) {

@@ -55,6 +55,10 @@ const calm = () => ({
   /** How much they rock from foot to foot. */
   sway: 1,
 })
+/** When each is heard: as it begins, and in the middle of it. */
+const PARTS: Record<GlenWonderId, readonly number[]> = { 'faerie-gathering': [0, 32, 50], 'faerie-lantern-migration': [0], 'faerie-grove-wakes': [0] }
+/** How fast the gathering turns, to so many beats a second and with its flower so far open. */
+const gatherTurn = (beats: number, flower: number) => (0.10 + 0.13 * beats) * (1 - 0.6 * flower)
 export class GlenWonders {
   readonly now = calm()
   readonly director: RareDirector
@@ -74,17 +78,26 @@ export class GlenWonders {
     this.off = rack.mount(RARE_IN_THE_GLEN, ({ sound, heard, profile, deltaMs }) => {
       const { creatures } = profile.settings
       // Nobody comes to somebody who wants the wood to themselves; the trees wake all the same.
-      if (this.director.update(heard, deltaMs, rareWish(profile), id => id === GROVE_WAKES.id || creatures >= 0.05)) this.parts = 0
+      if (this.director.update(heard, deltaMs, rareWish(profile), id => id === GROVE_WAKES.id || creatures >= 0.05)) this.begins(sound.beatSure > 0.3 && sound.bpm ? sound.bpm / 60 : 1.2)
       const here = this.director.wanted || (!profile.reacting && this.called && this.on === FAIRY_GATHERING.id ? 1 : 0)
       this.wanted += (here - this.wanted) * (1 - Math.exp(-deltaMs / 700))
       this.tell(deltaMs / 1000, sound.beatSure > 0.3 && sound.bpm ? sound.bpm / 60 : 1.2)
     })
   }
-  leave() { if (!this.off) return; this.off(); this.off = null; this.director.end(); Object.assign(this.now, calm()); this.wanted = 0; this.called = false }
+  leave() { if (!this.off) return; this.off(); this.off = null; this.director.leave(); Object.assign(this.now, calm()); this.wanted = 0; this.called = false }
   /** Somebody asked at the altar. Once a visit, and never over another. */
-  call(): boolean { if (!this.off || !this.canCall) return false; this.called = true; this.show(FAIRY_GATHERING.id); return true }
+  call(): boolean { if (!this.off || !this.canCall) return false; this.called = true; if (this.director.start(FAIRY_GATHERING.id, true)) this.shown(); return true }
   /** Begins one whatever plays: for the altar and the tests, and later for a visit that comes into the middle of one. */
-  show(id: GlenWonderId, seed?: number) { this.director.begin(id, seed); this.parts = 0; this.wanted = Math.max(this.wanted, 0.01) }
+  show(id: GlenWonderId, seed?: number) { this.director.begin(id, seed); this.shown() }
+  private shown() { this.parts = 0; this.wanted = Math.max(this.wanted, 0.01) }
+  /** One begins, or somebody comes into the middle of one: then what was heard is over, and the dance has turned as far as it has for the others. */
+  private begins(beats: number) {
+    const { id, age, place } = this.director.running!
+    this.parts = (PARTS[id as GlenWonderId]).filter(at => age > at + 1).length
+    if (!place || id !== FAIRY_GATHERING.id) return
+    const g = this.now.gather; g.turn = 0
+    for (let at = 0; at < age; at += 0.25) g.turn += 0.25 * (this.director.gentle ? 0.04 : gatherTurn(beats, smooth(48, 57, at)))
+  }
 
   private tell(dt: number, beats: number) {
     const { now, director: { running } } = this, age = running?.age ?? 0, want = this.wanted, { gentle } = this.director, is = (id: GlenWonderId) => running?.id === id
@@ -98,7 +111,7 @@ export class GlenWonders {
         g.tower = 0; g.flower = smooth(32, 58, age); g.turn += dt * 0.04
       } else {
         g.come = (0.16 * smooth(0, 5, age) + 0.84 * smooth(6, 18, age)) * smooth(L, L - 11, age) * want
-        g.tower = smooth(32, 42, age); g.flower = smooth(48, 57, age); g.turn += dt * (0.10 + 0.13 * beats) * (1 - 0.6 * g.flower)
+        g.tower = smooth(32, 42, age); g.flower = smooth(48, 57, age); g.turn += dt * gatherTurn(beats, g.flower)
       }
     } else { g.come = 0; g.tower = g.flower = 0; g.turn %= Math.PI * 200 }
     now.dim = gathering ? (gentle ? 0.5 * smooth(2, 24, age) * smooth(FAIRY_GATHERING.lasts, FAIRY_GATHERING.lasts - 18, age) : smooth(4, 14, age) * smooth(FAIRY_GATHERING.lasts, FAIRY_GATHERING.lasts - 9, age)) * want : 0
@@ -106,7 +119,7 @@ export class GlenWonders {
     now.grove = grove ? (gentle ? 0.6 * smooth(0, 16, age) * smooth(GROVE_WAKES.lasts, GROVE_WAKES.lasts - 18, age) : smooth(0, 6, age) * smooth(GROVE_WAKES.lasts, GROVE_WAKES.lasts - 12, age)) * want : 0
     now.petals = grove && !gentle ? want : 0; now.petalAge = grove ? age % 11 : 0
     const walk = is(LANTERN_MIGRATION.id); now.folk = walk ? age : -1; now.lanterns = walk ? (gentle ? 0.65 * smooth(0, 8, age) : 1) * want : 0; now.sway = gentle ? 0 : 1
-    const at = gathering ? [0, 32, 50] : grove ? [0] : walk ? [0] : []
+    const at = running ? PARTS[running.id as GlenWonderId] : []
     if (running && this.parts < at.length && age >= at[this.parts]!) this.onVoice(running.id as GlenWonderId, this.parts++)
   }
 }

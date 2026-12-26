@@ -114,13 +114,14 @@ export class ClubWonders {
     if (this.off) return
     this.off = rack.mount(RARE_IN_THE_CLUB, ({ sound, heard, profile, deltaMs }) => {
       const { creatures } = profile.settings, dt = deltaMs / 1000
+      this.director.where = eyes
       // No cat comes to somebody who has asked for none. The city may still dream.
-      if (this.director.update(heard, deltaMs, rareWish(profile), id => id === CITY_DREAMS.id || creatures >= 0.05)) this.begins()
+      if (this.director.update(heard, deltaMs, rareWish(profile), id => id === CITY_DREAMS.id || creatures >= 0.05)) this.begins(sound.bpm)
       this.wanted += (this.director.wanted - this.wanted) * (1 - Math.exp(-dt / 0.7))
       this.tell(eyes(), dt, sound.beatCount + sound.beatPhase, sound.beatSure, sound.bpm, sound.home ?? sound.note, sound.chroma, sound.noteSure)
     })
   }
-  leave() { if (!this.off) return; this.off(); this.off = null; this.director.end(); Object.assign(this.now, calm()); this.windows.fill(0); this.wanted = 0 }
+  leave() { if (!this.off) return; this.off(); this.off = null; this.director.leave(); Object.assign(this.now, calm()); this.windows.fill(0); this.wanted = 0 }
   /** Somebody asked the lucky cat. */
   invite() { this.director.invite() }
   /** Begins one whatever plays: for tests and pictures, and later for a visit that comes into the middle of one. */
@@ -131,7 +132,14 @@ export class ClubWonders {
     if (!gentle) return runnerAt(i, this.now.hops)
     return { at: [...STARS[i]!], yaw: 0, pitch: 0, stride: 0, size: SIZES[i]!, shown: 0, star: smooth(2 + i * 2.6, 7 + i * 2.6, running?.age ?? 0) }
   }
-  private begins() { this.rung = 0; this.landed = 0; this.swing = 0; Object.assign(this.now, calm()); this.windows.fill(0) }
+  private begins(bpm: number | null = null) {
+    this.rung = 0; this.landed = 0; this.swing = 0; Object.assign(this.now, calm()); this.windows.fill(0)
+    // Somebody who comes into the middle of one has missed its bells, and finds the nine as far as they have run.
+    const { id, age, place, gentle } = this.director.running!
+    if (!place || age < 1) return
+    if (id === CAT_GOD.id) this.rung = age > 59 ? 2 : age > 15 ? 1 : 0
+    if (id === NINE_LIVES.id && !gentle) { this.now.hops = age * hopsIn(bpm ? bpm / 60 : 0); this.landed = Math.min(HOPS.length - 1, Math.floor(this.now.hops)) }
+  }
 
   private tell(eyes: Vec3, dt: number, beats: number, sure: number, bpm: number | null, note: number | null, chroma: ArrayLike<number>, noteSure: number) {
     const { now, director: { running }, windows } = this, { gentle } = this.director, age = running?.age ?? 0, want = this.wanted, id = running?.id
@@ -141,7 +149,8 @@ export class ClubWonders {
       now.god = want; now.made = smooth(0.4, 13, age); now.kept = 1 - gone; now.sunk = 13 * (1 - smooth(0, 15, age)); now.hush = 0.62 * smooth(0, 5, age) * smooth(72, 62, age) * want
       // It opens its eyes when all of it is there, and before it goes shuts them slowly at whoever is there, as cats do with friends.
       now.open = smooth(13, 14.6, age) * (1 - 0.94 * smooth(52.5, 54, age) * smooth(56.4, 55, age)) * (1 - 0.9 * smooth(59.5, 61, age)) * (1 - 0.95 * Math.max(0, 1 - Math.abs(age - 27.2) / 0.16) - 0.95 * Math.max(0, 1 - Math.abs(age - 41.4) / 0.16))
-      const at = godPoint(GOD.head), dx = eyes[0] - at[0], dz = at[2] - eyes[2], aim = -Math.atan2(dx, Math.max(6, dz)), down = Math.atan2(at[1] - eyes[1], Math.hypot(dx, dz)), k = 1 - Math.exp(-dt / 0.9), awake = smooth(14, 17, age) * smooth(62, 59, age), look = 0.07 * Math.sin(age * 0.43)
+      // With company it looks at the one it came to, for everybody.
+      const seen = running!.place ?? eyes, at = godPoint(GOD.head), dx = seen[0] - at[0], dz = at[2] - seen[2], aim = -Math.atan2(dx, Math.max(6, dz)), down = Math.atan2(at[1] - seen[1], Math.hypot(dx, dz)), k = 1 - Math.exp(-dt / 0.9), awake = smooth(14, 17, age) * smooth(62, 59, age), look = 0.07 * Math.sin(age * 0.43)
       now.yaw += ((Math.max(-0.55, Math.min(0.55, aim)) + look) * awake - now.yaw) * k; now.pitch += (Math.max(-0.1, Math.min(0.5, down * 0.8)) * awake - now.pitch) * k
       // Gently it comes slowly out of the dark where it stands, looks once round, and holds up its paw in greeting: no wave of light, no wink.
       if (gentle) {
@@ -161,7 +170,7 @@ export class ClubWonders {
       // No running: the nine are stars from the first, and come out one after another.
       now.hops = 0; now.nine = want * smooth(NINE_LIVES.lasts, NINE_LIVES.lasts - 8, age); now.lines = smooth(29, 36, age) * now.nine
     } else if (id === NINE_LIVES.id) {
-      const beat = bpm ? bpm / 60 : 0, rate = sure > 0.35 && beat ? (beat > 2.5 ? beat / 2 : beat < 1.1 ? beat * 2 : beat) : 1.9, before = now.hops
+      const beat = bpm ? bpm / 60 : 0, rate = hopsIn(sure > 0.35 ? beat : 0), before = now.hops
       now.nine = want * smooth(NINE_LIVES.lasts, NINE_LIVES.lasts - 2, age); now.hops += dt * rate
       if (sure > 0.35 && beat && rate === beat) { const off = ((beats - now.hops) % 1 + 1.5) % 1 - 0.5; now.hops += off * (1 - Math.exp(-dt / 0.4)) }
       now.hops = Math.max(now.hops, before)
@@ -177,6 +186,8 @@ export class ClubWonders {
     if (id !== CAT_GOD.id && id !== CITY_DREAMS.id) now.hush = 0
   }
 }
+/** Hops a second to so many beats a second; 0 for none that can be told. */
+const hopsIn = (beat: number) => !beat ? 1.9 : beat > 2.5 ? beat / 2 : beat < 1.1 ? beat * 2 : beat
 /** Turns once in `seconds`, or with `turns` of the music as far as it is sure of them; always onward. */
 export function follow(at: number, seconds: number, turns: number, sure: number, dt: number): number {
   const off = ((turns - at) % 1 + 1.5) % 1 - 0.5

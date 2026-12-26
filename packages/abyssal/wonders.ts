@@ -55,6 +55,8 @@ export const RARE_IN_THE_SEA = defineEffect({
 /** Seconds from the first pearl to the last bed's, and how long one is on its way up. */
 export const SPAWNING = 14, RISES = 24
 const TAU = Math.PI * 2
+/** When the whale calls, as it comes and as it goes. */
+const VOICES = [3.5, 31] as const
 const over = (age: number, lasts: number, comes: number, goes: number) => smooth(0, comes, age) * smooth(lasts, lasts - goes, age)
 const calm = () => ({
   /** 0 to 1: how much there is of each, for as long as it is there. */
@@ -93,6 +95,7 @@ export class SeaWonders {
     this.off = rack.mount(RARE_IN_THE_SEA, ({ values, sound, heard, profile, deltaMs }) => {
       const { creatures } = profile.settings, dt = deltaMs / 1000
       // Nothing large comes to somebody who wants the sea to themselves.
+      this.director.where = eyes
       const began = this.director.update(heard, deltaMs, rareWish(profile), id => id === CORAL_MOON.id || !(creatures < 0.05))
       if (began) this.begins(eyes())
       this.now.pulse = values.pulse; this.now.run = sound.beatCount + sound.beatPhase
@@ -101,12 +104,19 @@ export class SeaWonders {
       this.tell(eyes(), dt, sound.home ?? sound.note)
     })
   }
-  leave() { if (!this.off) return; this.off(); this.off = null; this.director.end(); Object.assign(this.now, calm()); this.back = []; this.wanted = 0 }
+  leave() { if (!this.off) return; this.off(); this.off = null; this.director.leave(); Object.assign(this.now, calm()); this.back = []; this.wanted = 0 }
   /** Somebody blew the conch. */
   invite() { this.director.invite() }
   /** Begins one whatever plays: for the tests, and later for a visit that comes into the middle of one. */
   show(id: WonderId, eyes: Vec3, seed?: number) { this.director.begin(id, seed); this.begins(eyes) }
-  private begins(eyes: Vec3) { this.course = (this.director.gentle ? besideTo : courseTo)(eyes, this.director.running!.seed); this.voices = 0 }
+  private begins(eyes: Vec3) {
+    const { gentle } = this.director, { seed, place, age } = this.director.running!
+    // One whale for everybody: over the one it came to. The calmer one keeps its distance from whoever it is shown to.
+    this.course = gentle ? besideTo(eyes, seed) : courseTo(place ?? eyes, seed)
+    // Whoever comes into the middle of it has missed its voice, and sees the spiral turned as far as it is.
+    this.voices = VOICES.filter(at => age > at + 1).length
+    if (place) this.now.turned = age * (gentle ? 0.05 : 0.24) % TAU
+  }
 
   private tell(eyes: Vec3, dt: number, note: number | null) {
     const { now, director: { running } } = this, age = running?.age ?? 0, want = this.wanted, { gentle } = this.director, is = (id: WonderId) => running?.id === id
@@ -121,9 +131,9 @@ export class SeaWonders {
     if (age > CROSSING) { this.back = []; now.whale = 0 }
     else {
       // It follows whoever it came to until it is nearly over them.
-      if (age < 15 && !gentle) { const to = courseTo(eyes, running!.seed).to, k = 1 - Math.exp(-dt / 2.5); for (let i = 0; i < 3; i++) this.course.to[i]! += (to[i]! - this.course.to[i]!) * k }
+      if (age < 15 && !gentle && !running!.place) { const to = courseTo(eyes, running!.seed).to, k = 1 - Math.exp(-dt / 2.5); for (let i = 0; i < 3; i++) this.course.to[i]! += (to[i]! - this.course.to[i]!) * k }
       this.back = backAt(this.course, age, this.stroke)
-      for (const [i, at] of [3.5, 31].entries()) if (this.voices === i && age > at) { this.voices++; this.onVoice(this.back[1]!.at, i > 0, note) }
+      for (const [i, at] of VOICES.entries()) if (this.voices === i && age > at) { this.voices++; this.onVoice(this.back[1]!.at, i > 0, note) }
     }
     this.trail = trailAt(this.course, age)
   }

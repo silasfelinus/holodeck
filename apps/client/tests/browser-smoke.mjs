@@ -20,6 +20,7 @@ import { swimInXR, swimTheSanctuary } from './abyssal.mjs'
 import { anEveningAtTheTheatre, theTheatreInXR } from './dream-theatre.mjs'
 import { clubInXR, nightAtTheClub } from './neon.mjs'
 import { gatherInXR, walkTheGlen } from './faerie.mjs'
+import { listenTogether } from './together.mjs'
 import { filmOnTheScreen } from './theatre.mjs'
 import { packTheCouch, rideTheCouchFlat, rideTheCouchInXR } from './space-couch-room.mjs'
 import { verifyTarot } from './tarot-preview.mjs'
@@ -2936,6 +2937,7 @@ try {
   assert.deepEqual(xrErrors, [])
   await context.close()
   await xrContext.close()
+  await listenTogether(browser, { key, cert, origin, scratch, bundle, shots })
 } finally {
   await browser?.close()
   await roomService?.close()

@@ -18,6 +18,7 @@ import type { BookPlace } from './bookPlayer'
 import type { BookMetadata } from '../../../packages/media-catalog/books'
 import type { ComicView } from './comicStand'
 import { MusicDesk } from './musicDesk'
+import type { Together } from './together'
 import { MatureMedia, PIN_KEYS, PIN_MIN, type MaturePinKey } from './matureMedia'
 import type { ModelViewer } from './modelViewer'
 import type { Vector3 } from '@babylonjs/core'
@@ -262,7 +263,7 @@ export class MediaBrowser {
         begin: (track, tracks, at) => void this.playMusic(track, () => Promise.resolve({ tracks, at })) })
         return { open: (...what) => shelves.open(...what), tiles: view => shelves.tiles(view), empty: view => view.shelf === 'favorites' && (this.favoriteState === 'loading' || this.favoriteState === 'idle') ? 'Loading favorites…' : shelves.empty(view) }
       } })
-    player.subscribe(() => { const drawn = this.shelves.drawn(); if (drawn !== this.musicDrawn) { this.musicDrawn = drawn; if (this.view?.at === 'music' && (this.view.shelf === 'home' || this.view.shelf === 'queue')) { this.version++; this.render() } } this.renderNow() })
+    player.subscribe(() => this.musicChanged())
     player.onProgress((track, seconds, duration) => this.recent.progress(track.library, track.id, seconds, duration))
     this.matureButton.addEventListener('click', () => maturity.toggle('flat'))
     this.pinButton.addEventListener('click', () => maturity.manage('flat'))
@@ -1213,6 +1214,14 @@ export class MediaBrowser {
     else if (action === 'lib-queue') this.openQueue()
   }
 
+  /** What plays for the whole room can be had from the desk in the worlds and from the front of the music shelves. */
+  set together(together: Pick<Together, 'view' | 'press'>) { this.desk.together = this.shelves.together = together }
+  musicChanged() {
+    const drawn = this.shelves.drawn()
+    if (drawn !== this.musicDrawn) { this.musicDrawn = drawn; if (this.view?.at === 'music' && (this.view.shelf === 'home' || this.view.shelf === 'queue')) { this.version++; this.render() } }
+    this.renderNow()
+  }
+
   /** The desk in the worlds, for the browser smoke and for support. */
   deskSnapshot() {
     const { available, music, playing, running, shuffle, title, detail } = this.desk.now(), { track, position, duration } = this.player.view()
@@ -1407,7 +1416,7 @@ export class MediaBrowser {
   }
   private musicWords(track: Track) {
     const now = this.player.view()
-    return [trackDetail(track), now.station ?? (now.count > 1 ? 'track ' + (now.index + 1) + ' of ' + now.count : '')].filter(Boolean).join(' · ')
+    return [now.with && 'With ' + now.with, trackDetail(track), now.station ?? (now.count > 1 ? 'track ' + (now.index + 1) + ' of ' + now.count : '')].filter(Boolean).join(' · ')
   }
   private musicLibrary() { return this.libraries.find(row => row.id === GENERAL_MUSIC && isMusic(row)) ?? this.libraries.find(isMusic) ?? this.libraries.find(row => row.kinds.includes('audio')) }
 
@@ -1439,8 +1448,8 @@ export class MediaBrowser {
     if (book) return { kind: 'audio', book: true, running: book.running, previous: true, next: true, toggle: true, position: book.position, duration: book.duration }
     if (this.musicShown()) {
       const music = this.player.view(), { settings } = this.player
-      return { kind: 'audio', running: music.running, previous: true, next: music.next, toggle: true, position: Math.floor(music.position), duration: music.duration,
-        music: { title: music.track!.title, detail: [trackDetail(music.track!), music.station].filter(Boolean).join(' · '), shuffle: settings.shuffle, repeat: settings.repeat, volume: settings.volume, muted: settings.muted, saved: this.heart(music.track!)?.saved, queued: music.count,
+      return { kind: 'audio', running: music.running, previous: !music.with, next: music.next, toggle: true, position: Math.floor(music.position), duration: music.duration,
+        music: { title: music.track!.title, detail: [music.with && 'With ' + music.with, trackDetail(music.track!), music.station].filter(Boolean).join(' · '), shuffle: settings.shuffle, repeat: settings.repeat, volume: settings.volume, muted: settings.muted, saved: this.heart(music.track!)?.saved, queued: music.count,
           tile: musicTile(music.track!) } }
     }
     if (!now) return
