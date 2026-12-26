@@ -8,7 +8,7 @@ test('in the sea the card says how one swims and what hands do, and is no longer
   const base = { build: 'b', stale: false, room: null, walk: 'left' as const, controllers: { left: true, right: true }, teleport: { left: false, right: true } }, said = (more: object) => helpLines({ ...base, ...more }).map(l => l.text)
   const sea = said({ sea: true }), bare = said({ sea: true, bare: true })
   assert.match(sea.join('\n'), /Hold A: swim up/); assert.match(sea.join('\n'), /Left stick: swim the way you look/); assert.match(sea.join('\n'), /seashell for music/)
-  assert.match(sea.join('\n'), /Y \+ L3 together: tablet/)
+  assert.match(sea.join('\n'), /Double tap L3 or R3: tablet in that hand/)
   assert.doesNotMatch(bare.join('\n'), /Hold A|Trigger|B or Y/); assert.match(bare.join('\n'), /left hand: swim/)
   assert.ok(sea.length <= said({}).length && bare.length <= said({ bare: true }).length + 1); for (const line of [...sea, ...bare]) assert.ok(line.length <= 88, line)
 })
@@ -27,7 +27,7 @@ test('fingers rest slightly bent and curl with trigger and squeeze', () => {
 test('help card names the controls, the room and what is running', () => {
   const lines = helpLines({ build: 'build abc1234', stale: true, room: null, controllers: { left: true, right: false }, teleport: { left: true, right: false } })
   const text = lines.map(l => l.text).join('\n')
-  assert.match(text, /Tablet: press Y \+ left-stick click together/)
+  assert.match(text, /Double tap L3 or R3: the tablet, in that hand/)
   assert.match(text, /Hold B or Y: talk/)
   assert.match(text, /Grip: take the tablet across, turn a comic by its edge/)
   assert.match(text, /Left X: play or pause · twice: next/)
@@ -56,6 +56,6 @@ test('build stamp spots a server that has not restarted since the pull', () => {
 
 test('Slime City help names each controller role and never shows the X media prompt', () => {
   const text = helpLines({ build: 'test', stale: false, room: null, powers: true, controllers: { left: true, right: true }, teleport: { left: false, right: false } }).map(l => l.text).join('\n')
-  for (const phrase of ['Y + left-stick click', 'Right trigger: attack', 'left trigger: utility', 'X: powers menu', 'tap B: big power', 'grip: movement power']) assert.ok(text.includes(phrase), phrase)
+  for (const phrase of ['Double tap L3 or R3', 'Right trigger: attack', 'left trigger: utility', 'X: powers menu', 'tap B: big power', 'grip: movement power']) assert.ok(text.includes(phrase), phrase)
   assert.doesNotMatch(text, /play or pause/)
 })
