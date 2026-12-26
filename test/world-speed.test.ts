@@ -20,6 +20,7 @@ import { WONDERS as SEA } from '../packages/abyssal/wonders.ts'
 import { GLEN_WONDERS } from '../packages/faerie/wonders.ts'
 import { WONDERS as CLUB_WONDERS } from '../packages/neon/wonders.ts'
 import { EffectProfiles } from '../apps/client/src/effectProfiles.ts'
+import { print, readResults, roomsOf, rowOf } from '../tools/speed-results.mjs'
 import { cardView } from '../apps/client/src/worldSpeedWords.ts'
 
 /** A made-up device: how many frames a second each step makes. For the rules only; no number in here was ever measured. */
@@ -34,6 +35,9 @@ function pretend(fps: Pretend, more: Partial<WorldSpeedResult> = {}): WorldSpeed
   return result
 }
 
+/** How many of the worlds have a rare event of their own. */
+const EVENTS = SPEED_WORLDS.filter(w => SPEED_SPOTS[w.id]?.event).length
+
 test('every music world has a place to be tested from, an event of its own, and every preset is tried', () => {
   assert.deepEqual(SPEED_WORLDS.map(w => w.id), EFFECT_WORLDS.filter(w => w !== ROOMS).map(w => w.id))
   const events: Record<string, readonly { id: string; lasts: number }[]> = { abyssal: SEA, faerie: GLEN_WONDERS, neon: CLUB_WONDERS }
@@ -42,14 +46,14 @@ test('every music world has a place to be tested from, an event of its own, and 
     assert.ok(spot, id + ' says where somebody stands while its speed is tested (speedSpots.ts)')
     const far = Math.hypot(spot.look[0] - spot.feet[0], spot.look[2] - spot.feet[2])
     assert.ok(far > 5 && far < 16, id + ': the booth is before them, ' + far)
-    const event = events[id]?.find(e => e.id === spot.event.id)
-    assert.ok(!events[id] || (event && spot.event.age + 12 < event.lasts), id + ': its event is there, and goes on while it is measured')
+    const event = events[id]?.find(e => e.id === spot.event?.id)
+    assert.ok(!events[id] === !spot.event && (!spot.event || (event && spot.event.age + 12 < event.lasts)), id + ': its event is there, and goes on while it is measured')
   }
   const all = pretend(() => 90)
   for (const { id } of SPEED_WORLDS) for (const preset of PRESET_IDS) assert.ok(all.steps.some(m => m.id === speedStep(id, preset).id), id + ' ' + preset)
-  assert.equal(all.steps.length, SPEED_WORLDS.length * 6, 'four presets, an event and the headset\u2019s own rate')
+  assert.equal(all.steps.length, SPEED_WORLDS.length * 5 + EVENTS, 'four presets, an event where there is one, and the headset\u2019s own rate')
   assert.equal(leastSteps(all), all.steps.length)
-  assert.equal(leastSteps({ corners: false, target: 60, own: 60 }), SPEED_WORLDS.length * 5)
+  assert.equal(leastSteps({ corners: false, target: 60, own: 60 }), SPEED_WORLDS.length * 4 + EVENTS)
   // One world after another: nobody is sent back to one they have left.
   const order = all.steps.map(m => stepOf(m.id)!.world); assert.deepEqual([...new Set(order)], order.filter((w, i) => w !== order[i - 1]))
 })
@@ -110,6 +114,22 @@ test('a result is checked, and kept for each account apart from the gallery\u201
     assert.deepEqual(await new SpeedResultStore(root).load(1), [], 'the gallery\u2019s are somewhere else')
     for (let i = 0; i < 14; i++) await store.save(1, { ...result, id: result.id.slice(0, -2) + String(10 + i) })
     assert.equal((await store.load(1)).length, 12, 'the longest ones there are still fit')
+  } finally { await rm(root, { recursive: true, force: true }) }
+})
+
+test('the PC that keeps the tests prints them, and the row a headset of that kind begins with', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'holodeck-speed-results-')), store = new SpeedResultStore(root, WORLD_SPEED_FOLDER, parseWorldSpeed), day = (n: number, more: Partial<WorldSpeedResult>) => pretend(() => 72, { id: '00000000-0000-4000-8000-00000000001' + n, at: '2026-01-0' + n + 'T00:00:00.000Z', ...more })
+  try {
+    assert.match(print(await readResults(root)), /No speed test is kept here yet/)
+    const quest = day(1, { device: 'quest2' }), desk = day(2, { device: 'desktop', immersive: false }), half = day(3, { device: 'quest3', end: 'stopped' })
+    await store.save(1, quest); await store.save(2, desk); await store.save(1, half)
+    const { results, unread } = await readResults(root)
+    assert.deepEqual([results.map(r => r.at.slice(9, 10)).join(''), unread], ['321', 0], 'of every account, newest first')
+    const text = print({ results, unread })
+    assert.match(text, /Quest 3 in VR/); assert.match(text, /2 older/); assert.equal(rowOf(desk), null); assert.equal(rowOf(half), null, 'only a whole test in a headset speaks for others')
+    const row = /quest2: (\{.*\}),/.exec(text)![1]!
+    assert.deepEqual(parseWorldStart(JSON.parse(row)), suggestedStart(quest))
+    assert.equal(roomsOf(['--rooms', root]), root); assert.equal(roomsOf([], { HOLODECK_ROOT: root }), root); assert.throws(() => roomsOf(['--rooms']))
   } finally { await rm(root, { recursive: true, force: true }) }
 })
 

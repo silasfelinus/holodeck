@@ -102,7 +102,7 @@ export function nextWorldStep(done: readonly Done[], can: Can, worlds: readonly 
       return at(preset)
     }
     const usual = of(at('immersive'))
-    if (usual && usual.verdict !== 'stopped' && !of(at('immersive', 'event'))) return at('immersive', 'event')
+    if (usual && usual.verdict !== 'stopped' && SPEED_SPOTS[world]?.event && !of(at('immersive', 'event'))) return at('immersive', 'event')
     const apart = takenApart(done, world)
     if (apart) {
       const whole = of(at(apart))!, look = PRESETS[apart].look

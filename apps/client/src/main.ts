@@ -1763,8 +1763,10 @@ export async function start(onFirstFrame: () => void) {
     show: (step, settings, detail) => { effects.trial(step?.world ?? null, settings); for (const { world } of Object.values(speedPlaces)) if ('hold' in world) world.hold = detail; if (!step) rareCalendar.testing = false },
     event: id => {
       if (!id) { for (const { rare } of Object.values(speedPlaces)) { const { director } = rare() ?? {}; if (director?.running) director.end() } return }
-      const { id: event, age } = SPEED_SPOTS[id]!.event; speedPlaces[id]!.show(event)
-      const running = speedPlaces[id]!.rare()?.director.running; if (running) running.age = age
+      const rare = SPEED_SPOTS[id]!.event
+      if (!rare) return
+      speedPlaces[id]!.show(rare.id)
+      const running = speedPlaces[id]!.rare()?.director.running; if (running) running.age = rare.age
     },
     rate: ask => { const session = headset?.session; if (session?.supportedFrameRates?.includes(ask)) session.updateTargetFrameRate?.(ask).catch(() => { /* the headset keeps its own */ }) },
     facing: id => { const { look } = onBooth(id), here = scene.activeCamera!.globalPosition, way = new Vector3(look[0] - here.x, 0, look[2] - here.z).normalize(), ahead = aheadNow(); return way.x * ahead.x + way.z * ahead.z > 0.64 },

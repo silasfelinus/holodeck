@@ -10,8 +10,8 @@ type Vec3 = [number, number, number]
 export type SpeedSpot = {
   /** The floor they stand on, and what they look at. */
   feet: Vec3; look: Vec3
-  /** Its largest rare event, and how old it is when there is most of it. */
-  event: { id: string; age: number }
+  /** Its largest rare event, and how old it is when there is most of it; null in a world that has none. */
+  event: { id: string; age: number } | null
   /** It thins out by itself when frames come late (abyssal's DetailKeeper), so that its amounts can be tried one by one. */
   detail: boolean
 }

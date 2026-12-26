@@ -72,7 +72,7 @@ const stands = async (page, zone) => {
   catch (cause) { throw new Error('the tablet leads to ' + zone + ': ' + await page.evaluate(() => { const { zone, xrTabletPage, wentTo } = document.querySelector('#world').dataset; return JSON.stringify({ zone, xrTabletPage, wentTo }) }), { cause }) }
 }
 /** Looks, Sky, Music effects: a preset by the tablet, a slider on the page, and back with Undo and Reset (resonance-worlds t-004). */
-export async function musicEffects(page) {
+export async function musicEffects(page, speed) {
   const pages = new EffectsTablet(new EffectProfiles(undefined), { snapshot: () => ({ enabled: true, offsetMs: 0 }), activate() {} })
   const spot = id => pages.view('effects').buttons.find(b => b.id === id)
   const now = () => page.locator('#world').evaluate(({ dataset: d }) => [d.xrTabletPage, d.effectWorld, d.effectPreset, d.effectStrength].join(' '))
@@ -87,6 +87,7 @@ export async function musicEffects(page) {
   await press(page, spot('go|effects-hands')); assert.match(await now(), /^effects-hands /)
   await press(page, pages.view('effects-hands').buttons.find(b => b.id === 'go|effects'))
   await press(page, spot('go|effects-saved')); assert.match(await now(), /^effects-saved /)
+  await speed?.(pages.view('effects-saved').buttons.find(b => b.id === 'speed'))
   await press(page, await openTab(page, 'powers'))
 }
 /** Hands on the page (resonance-worlds t-006): both together, thrown apart, and a sweep, drawn by shaders that this browser takes; and the sandbox preset. */
