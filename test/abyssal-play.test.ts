@@ -73,6 +73,6 @@ test('what lives there keeps clear of the ground, and comes back', () => {
 
 test('the beds and meadows are the same every time, stand on the ground, and leave room to be', () => {
   const worms = fanWorms(), grass = meadows(); assert.equal(worms.length, WORMS); assert.deepEqual(fanWorms(), worms); assert.deepEqual(meadows(), grass); assert.ok(grass.length > 500 && garlands().length >= 48)
-  for (const { at } of [...worms, ...grass]) { assert.ok(Math.abs(at[1] - ground(at[0], at[2])) < 0.1); for (const s of [...SEATS.map(s => s.at), ARRIVAL.feet]) assert.ok(Math.hypot(at[0] - s[0], at[2] - s[2]) > 0.9) }
+  for (const { at } of [...worms, ...grass]) { assert.ok(Math.abs(at[1] - ground(at[0], at[2])) < 0.1); for (const s of [...SEATS.map(s => s.at), ARRIVAL.feet]) assert.ok(Math.hypot(at[0] - s[0], at[2] - s[2]) > 0.9); assert.ok(Math.hypot(at[0] + 2.8, at[2] + 25.1) > 1.8, 'clear of the guide board') }
   for (const s of [squid(), seahorse(), drum(4), worm(), garland(), tuft()]) { for (const list of [s.positions, s.normals, s.colors, s.own]) assert.ok(list.every(Number.isFinite)); assert.ok(s.indices.every(i => i < s.positions.length / 3)) }
 })
