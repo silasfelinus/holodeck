@@ -138,7 +138,7 @@ export function helped(result: Pick<WorldSpeedResult, 'steps'>, world: string): 
   const apart = takenApart(result.steps, world), whole = apart && result.steps.find(m => m.id === speedStep(world, apart).id)
   if (!apart || !whole) return []
   return TURNS.flatMap(turn => { const measure = result.steps.find(m => m.id === speedStep(world, apart, turn).id); return measure ? [{ turn, measure, smooth: smooth(measure) }] : [] })
-    .filter(t => t.smooth || t.measure.fps >= whole.fps * HELPS).sort((a, b) => Number(b.smooth) - Number(a.smooth) || (a.smooth ? 0 : b.measure.fps - a.measure.fps))
+    .filter(t => t.smooth || t.measure.verdict !== 'stopped' && t.measure.fps >= whole.fps * HELPS).sort((a, b) => Number(b.smooth) - Number(a.smooth) || (a.smooth ? 0 : b.measure.fps - a.measure.fps))
 }
 /** What a device should begin with in the music worlds. */
 export type WorldStart = {

@@ -15,7 +15,7 @@ export class WorldSpeedCard {
   constructor(scene: Scene) {
     const mesh = this.#mesh = MeshBuilder.CreatePlane('world-speed-card', { width: WIDE, height: WIDE * H / W }, scene), paint = new StandardMaterial('world-speed-card', scene)
     const picture = this.#picture = new DynamicTexture('world-speed-card', { width: W, height: H }, scene, true)
-    paint.disableLighting = true; paint.diffuseColor = paint.specularColor = Color3.Black(); paint.emissiveColor = Color3.White(); paint.emissiveTexture = picture; paint.backFaceCulling = false
+    paint.disableLighting = true; paint.diffuseColor = paint.specularColor = paint.emissiveColor = Color3.Black(); paint.emissiveTexture = picture; paint.backFaceCulling = false
     mesh.material = paint; mesh.isPickable = false; mesh.checkCollisions = false; mesh.renderingGroupId = 1; mesh.setEnabled(false)
   }
   get shown() { return this.#mesh.isEnabled(false) }
@@ -25,7 +25,7 @@ export class WorldSpeedCard {
     if (way.lengthSquared() < 1e-4) way.set(0, 0, 1)
     way.normalize()
     this.#mesh.position.copyFrom(eyes).addInPlace(way.scale(reading ? 1.35 : 1.25)); this.#mesh.position.y -= reading ? 0.12 : 0.82
-    this.#mesh.rotationQuaternion = null; this.#mesh.rotation.set(reading ? 0.06 : 0.62, Math.atan2(way.x, way.z), 0)
+    this.#mesh.scaling.setAll(reading ? 1 : 0.8); this.#mesh.rotationQuaternion = null; this.#mesh.rotation.set(reading ? 0.06 : 0.62, Math.atan2(way.x, way.z), 0)
   }
   show(view: CardView | null) {
     if (this.#mesh.isEnabled(false) !== !!view) this.#mesh.setEnabled(!!view)
