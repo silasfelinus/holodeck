@@ -105,7 +105,9 @@ export async function listenTogether(browser, { key, cert, origin, scratch, bund
     await shares(kim, 'one gathering for both', 'now.wonder === "faerie-gathering" && Math.abs(now.off) < 60')
     // And they see each other there: a place in the room is told only while it is one the service takes.
     await Promise.all([robin, kim].map(page => until(page, 'the other in the glen', () => document.querySelector('#world').dataset.remotePlayers === '1')))
-    await robin.waitForTimeout(12000); assert.deepEqual(await Promise.all([robin, kim].map(page => page.evaluate(() => document.querySelector('#world').dataset.remotePlayers))), ['1', '1'], 'still there')
+    // Later still, too. The service leaves out whoever has not said where they are for three seconds, which a slow machine
+    // does between two of its frames, and a refused place does for good: so it is asked for again, not only once.
+    await robin.waitForTimeout(12000); await Promise.all([robin, kim].map(page => until(page, 'the other, still in the glen', () => document.querySelector('#world').dataset.remotePlayers === '1')))
     if (shots) { await robin.screenshot({ path: shots + '/holodeck-together-robin.png' }); await kim.screenshot({ path: shots + '/holodeck-together-kim.png' }) }
 
     // A track of Robin's own is not for Kim to hear, who is told so and no more; the next one brings them back.

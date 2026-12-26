@@ -274,6 +274,6 @@ test('presses on the tablet do what they say', async () => {
   press('effects-saved', 'delete|' + id); await settle(p); assert.equal(p.saved.length, 1, 'asks first')
   now += 6000; press('effects-saved', 'delete|' + id); await settle(p); assert.equal(p.saved.length, 1, 'and again after a while')
   press('effects-saved', 'delete|' + id); await settle(p); assert.equal(p.saved.length, 0)
-  p.enter(SEA); assert.equal(press('effects', 'go|looks'), 'looks')
+  p.enter(SEA); assert.equal(press('effects', 'go|library-player'), 'library-player')
   p.disconnect()
 })

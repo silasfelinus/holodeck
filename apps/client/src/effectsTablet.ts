@@ -11,6 +11,7 @@ import {
 import { HAND_TIMINGS } from '../../../packages/resonance/motionTiming.ts'
 import { RARITIES, RARITY_LABELS } from '../../../packages/resonance/rarity.ts'
 import type { AmountControl, Control, HandEffect, HandSettings, PresetId } from '../../../packages/resonance/profiles.ts'
+import { AMOUNT_STEP } from './effectProfiles.ts'
 import type { EffectProfiles } from './effectProfiles.ts'
 import type { Rect, TabletButtonView, TabletTextView } from './galleryTablet.ts'
 import { pressTheatre, theatrePage } from './theatreTablet.ts'
@@ -21,7 +22,7 @@ export type EffectsTabletView = { buttons: TabletButtonView[]; texts: TabletText
 /** What the sky's own settings say of listening (skyPanel.ts): they belong to the device, not to a profile. */
 export type ListeningControls = { snapshot(): SkyTabletState; activate(action: SkyTabletAction): void }
 /** Where a press leads outside these pages. */
-export type EffectsExit = EffectsPage | 'sky' | 'looks' | 'library'
+export type EffectsExit = EffectsPage | 'sky' | 'library-player' | 'library'
 
 /** The first page has room for this many controls. */
 const FIRST = 8
@@ -76,6 +77,19 @@ export class EffectsTablet {
     if (page === 'effects-hands') return all.filter(control => control === 'motion' || control === 'dance')
     return page === 'effects' ? all.slice(0, FIRST) : all.slice(FIRST)
   }
+  /** What the Media tab shows of the place: how strongly it answers the music, and its screen. */
+  place() {
+    const p = this.#profiles, now = p.resolved()
+    return { world: !this.inRooms, strength: now.music ? now.intensity : 0, screen: p.world.screens ? now.screen : null }
+  }
+  /** From there, a press on the bar, or on minus and plus. Asking for more also has it listen. */
+  strength(to: number | 'up' | 'down') {
+    const p = this.#profiles, { music, intensity } = p.resolved()
+    if (!music) p.change({ music: true, intensity: to === 'up' ? AMOUNT_STEP : to === 'down' ? 0 : to })
+    else if (typeof to === 'string') p.step('intensity', to === 'up' ? 1 : -1)
+    else if (to !== intensity) p.change({ intensity: to })
+  }
+  toggleScreen() { this.#turn('screen') }
   signature(page: EffectsPage) { return JSON.stringify(this.view(page)) }
 
   view(page: EffectsPage): EffectsTabletView {
@@ -106,7 +120,7 @@ export class EffectsTablet {
       PRESET_IDS.forEach((id, i) => button('preset|' + id, PRESETS[id].short, theatre ? quarter(i, 204, 46) : quarter(i, 194, 50), { size: 24, active: id === preset, disabled: !offersPreset(p.world, id) }))
       this.#controls(page).forEach((control, i) => place(control, half(i, 256 + Math.floor(i / 2) * 50)))
       const hands = followsMotion(p.world), foot = hands ? fifth : quarter
-      if (this.inRooms) button('go|sky', '← Which sky', foot(0, FOOT)); else button('go|looks', '← Looks', foot(0, FOOT))
+      if (this.inRooms) button('go|sky', '← Which sky', foot(0, FOOT)); else button('go|library-player', '← Media', foot(0, FOOT))
       button('undo', 'Undo', foot(1, FOOT), { disabled: !p.canUndo })
       button('reset', 'Reset', foot(2, FOOT), { disabled: !p.canReset })
       if (hands) button('go|effects-hands', 'Hands ▸', foot(3, FOOT))

@@ -1467,7 +1467,7 @@ export async function start(onFirstFrame: () => void) {
     tabletSnapshot: () => {
       const lib = librarySurface().tabletSnapshot()
       const room = !lib.playing && sharedMedia.roomTransport()
-      return { ...lib, ...(room || {}) }
+      return { ...lib, ...(room ? { title: undefined, detail: undefined, ...room } : {}) }
     },
     tabletActivate: action => {
       if (!librarySurface().tabletSnapshot().playing && sharedMedia.activateRoomTransport(action)) return
@@ -1477,6 +1477,7 @@ export async function start(onFirstFrame: () => void) {
       if (!librarySurface().tabletSnapshot().playing && sharedMedia.roomTransport()) sharedMedia.seekRoomFraction(fraction)
       else librarySurface().seekFraction(fraction)
     },
+    shelves: () => librarySurface().mediaShelves(), openShelf: id => { if (mediaBrowserAvailable) mediaBrowser.openCategory(id) }, shuffleAll: () => { if (mediaBrowserAvailable) mediaBrowser.shuffleAll() },
     tiles: () => librarySurface().tiles(),
     get pictures() { return librarySurface().pictures },
   })
@@ -2555,7 +2556,7 @@ export async function start(onFirstFrame: () => void) {
     // The doorway of a room entered from the city's street is that street's, not the hall's.
     if (nextZone === 'hub' && cityDoor && cityDoor.door.kind === 'room' && cityDoor.door.room === zone) { toStreet(cityDoor); if (here) nextZone = spaceZone([here.x, here.y, here.z]) }
     // Down to WizBattle and back up is still the same visit to Cube World.
-    if (nextZone !== zone) { if (cityDoor && nextZone !== 'superfamous' && nextZone !== 'wizbattle' && !(cityDoor.door.kind === 'room' && cityDoor.door.room === nextZone)) cityDoor = null; zone = nextZone; canvas.dataset.zone = zone; applyEnvironment(); toolkit.galleryEntered(zone === 'infinite-gallery') }
+    if (nextZone !== zone) { if (cityDoor && nextZone !== 'superfamous' && nextZone !== 'wizbattle' && !(cityDoor.door.kind === 'room' && cityDoor.door.room === nextZone)) cityDoor = null; zone = nextZone; canvas.dataset.zone = zone; applyEnvironment(); toolkit.galleryEntered(zone === 'infinite-gallery'); toolkit.worldEntered(!effectsTablet.inRooms) }
     hub.update(here, true, engine.getDeltaTime())
     cubeRoom.update(zone === 'cube-world', engine.getDeltaTime())
     // The arena is built while somebody is still in the studio.

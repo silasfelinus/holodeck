@@ -94,9 +94,9 @@ the ones heard in the music.
 ### Controls
 
 How strongly the room follows sound, its bass response, pace, floor rings and colors, and whether it
-follows sound at all, are a person's [effect profile](effect-profiles.md): **Looks > Sky and music >
-Music effects** on the tablet, **Settings > Music effects** on the page. The sky's own settings
-(Settings > Sky and what it listens to; on the tablet, the second page of Music effects) keep:
+follows sound at all, are a person's [effect profile](effect-profiles.md): the
+**Effects** tab of the tablet, **Settings > Music effects** on the page. The sky's own settings
+(Settings > Sky and what it listens to; on the tablet, Effects > Saved, more) keep:
 
 - **Follows / Listens to**: music, films, both or nothing.
 - **Beat offset**: from -250 to +250 ms in 10 ms steps; positive makes pulses

@@ -427,7 +427,8 @@ export class SharedMediaPanel {
       playing: this.title.textContent || 'Room media', room: true, roomHost: host,
       transport: { kind: state.kind, running: state.kind === 'image' ? this.slideRunning : state.playing,
         previous: slides || duration > 0, next: slides || duration > 0, toggle: slides || (host && state.kind === 'video'),
-        position: duration && now !== undefined ? Math.min(duration, Math.floor(mediaPosition(state, now))) : 0, duration },
+        position: duration && now !== undefined ? Math.min(duration, Math.floor(mediaPosition(state, now))) : 0, duration,
+        ...(slides ? { slides: { at: this.slideIndex, count: this.slideItems.length, seconds: this.slideSeconds } } : {}) },
     }
   }
 
@@ -460,8 +461,10 @@ export class SharedMediaPanel {
       'slide-previous': !this.slidePrevious.disabled, 'slide-next': !this.slideNext.disabled,
       'slide-auto': !this.slideAuto.disabled, 'slide-interval': !this.slideInterval.disabled,
       'host-back': seekable, 'host-forward': seekable,
+      'volume-down': !this.volume.disabled && this.loud > 0, 'volume-up': !this.volume.disabled && this.loud < 1, volume: this.volume.disabled ? null : this.loud,
     }
   }
+  private get loud() { return this.mute.checked ? 0 : this.volume.valueAsNumber }
   activate(action: MediaTabletAction) {
     if (!this.snapshot()[action]) return
     if (action === 'subtitles') this.subtitleButton.click()
@@ -473,6 +476,12 @@ export class SharedMediaPanel {
     else if (action === 'slide-next') this.slideNext.click()
     else if (action === 'slide-auto') this.slideAuto.click()
     else if (action === 'slide-interval') this.slideInterval.click()
+    else if (action === 'volume-down' || action === 'volume-up') {
+      const loud = Math.max(0, Math.min(10, Math.round(this.loud * 10) + (action === 'volume-up' ? 1 : -1))) / 10
+      if (this.mute.checked) this.mute.click()
+      this.volume.value = String(loud)
+      this.updateMix(this.speechActive)
+    }
     else if (action === 'host-back' || action === 'host-forward') {
       if (this.privateKind === 'video') {
         this.control('seek', this.mediaTime() + (action === 'host-back' ? -15 : 15)); return
@@ -770,7 +779,9 @@ export class SharedMediaPanel {
     // A comic turns whether or not the page has arrived; the stand says when one is still on its way.
     const photoLoaded = this.slideComic || (!!this.playback && !this.pending && this.image.complete && this.image.naturalWidth > 0)
     const slides = (this.privateKind === 'image' || (this.sharedSlides() && !this.sharedStep)) && this.slideItems.length > 1 && photoLoaded
-    this.slidePrevious.disabled = this.slideNext.disabled = this.slideAuto.disabled = this.slideInterval.disabled = !slides
+    this.slidePrevious.disabled = this.slideNext.disabled = !slides
+    // Pausing it and its pace need no picture: they answer while the next one is on its way too.
+    this.slideAuto.disabled = this.slideInterval.disabled = !slides && !(this.privateKind === 'image' && this.slideItems.length > 1)
     if (this.slideComic) {
       this.slideAuto.disabled = this.slideInterval.disabled = true
       if (this.slideIndex === 0) this.slidePrevious.disabled = true

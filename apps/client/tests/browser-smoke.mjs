@@ -8,6 +8,7 @@ import { messagesOnTheTablet, messagesStandIn } from './messages.mjs'
 import { goByTabletInXR, goTo, layoutOfThePage, motionLight, musicEffects, press, show, tablet, tabletAway, tap } from './page-tools.mjs'
 import { workTheTabletInXR } from './tablet-hands.mjs'
 import { flyByGamepad, playByGamepad } from './gamepad.mjs'
+import { mediaInXR } from './media-tab.mjs'
 import { playWithToys } from './toys.mjs'
 import { downThePlughole, until, visitTheHouseInXR, walkTheTown } from './city-town.mjs'
 import { useBareHands } from './bare-hands.mjs'
@@ -2586,7 +2587,7 @@ try {
       console.log('PASS emulated Quest starts Cube World practice in its room, and walking out pauses it')
     }
     // Last, because sitting down turns the emulator's tracking space to face the TV.
-    if (cycle === 1) { await visitTheHouseInXR(xrPage); await crossTheTearInXR(xrPage); await swimInXR(xrPage); await gatherInXR(xrPage); await clubInXR(xrPage); await theTheatreInXR(xrPage); await findTheWayInXR(xrPage); await rideTheCouchInXR(xrPage); await fightInXR(xrPage, page, link => bringFriend(browser, roomOrigin, link, 'Sam')); await huntTogether(xrPage, page, shots); await goByTabletInXR(xrPage); await workTheTabletInXR(xrPage); await friendsInXR(xrPage) }
+    if (cycle === 1) { await mediaInXR(xrPage, shots); await visitTheHouseInXR(xrPage); await crossTheTearInXR(xrPage); await swimInXR(xrPage); await gatherInXR(xrPage); await clubInXR(xrPage); await theTheatreInXR(xrPage); await findTheWayInXR(xrPage); await rideTheCouchInXR(xrPage); await fightInXR(xrPage, page, link => bringFriend(browser, roomOrigin, link, 'Sam')); await huntTogether(xrPage, page, shots); await goByTabletInXR(xrPage); await workTheTabletInXR(xrPage); await friendsInXR(xrPage) }
     // Exercise both app-driven exit and system-driven session termination.
     if (cycle === 0) await xrEnter.evaluate(button => button.click())
     else await xrPage.evaluate(() => window.__holodeckTestSession.end())

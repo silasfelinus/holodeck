@@ -17,7 +17,7 @@ worlds". The Abyssal Symphony has them first. The Dream Theatre itself is a late
 
 - **In the world:** the sign **Open the theatre screen** hangs where the screen will be, and the guide board by the way in
   has a row for it. An open one has a bar at its foot ([Finding your way](finding-your-way.md)).
-- **Tablet:** Looks > Sky and music, in a world that has them, then **Theatre screen**.
+- **Tablet:** on and off on the **Media** tab, in a world that has them; the rest under Effects > **Theatre screen**.
 - **Page:** Settings > Music effects > Theatre screen.
 
 On and off; one screen, three side by side or six all round; one of the world's own places or **Before me**,
