@@ -1081,6 +1081,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       const pressed = cornerAt(!immersed(), x, y), out = state.page === 'account' ? accountAt(account.view(), x, y) : null
       if (pressed && !immersed()) { account.sheet(pressed); felt(); return }
       if (pressed) state.page = 'account'
+      else if (out === 'rejoin') account.rejoin()
       else if (out === 'leave') account.leave()
       else if (out) account.signOut()
       if (pressed || out) { sync(); felt(); return }

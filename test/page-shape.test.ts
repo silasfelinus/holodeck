@@ -30,3 +30,11 @@ test('the corner has the account on every tablet, and more only on the page', ()
   assert.equal(accountAt(view, ACCOUNT_LEAVE.x + 5, ACCOUNT_LEAVE.y + 5), 'leave')
   assert.equal(accountAt(view, ACCOUNT_SIGN_OUT.x + 5, ACCOUNT_SIGN_OUT.y + 5), null, 'nothing to sign out of')
 })
+
+test('a signed-in tablet outside its room offers Rejoin, not Leave', () => {
+  const view = { state: 'busy', line: '', room: '', canLeave: false, canSignOut: true, canRejoin: true } as const
+  const [x, y] = [ACCOUNT_LEAVE.x + 5, ACCOUNT_LEAVE.y + 5]
+  assert.equal(accountAt(view, x, y), 'rejoin')
+  assert.equal(accountAt({ ...view, canRejoin: false }, x, y), null, 'no duplicate request while connecting')
+  assert.equal(accountAt(view, ACCOUNT_SIGN_OUT.x + 5, ACCOUNT_SIGN_OUT.y + 5), 'sign-out')
+})
