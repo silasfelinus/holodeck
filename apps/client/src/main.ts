@@ -2,6 +2,7 @@ import { isModernQuest } from '../../../packages/abyssal/detail.ts'
 import { boxWorld } from '../../../packages/toys/world.ts'
 import { ToyBox } from './toyBox'
 import type { ToyHand } from './toyBox'
+import { hearSong } from './toySong'
 import { MeshWorld } from './toyWorlds'
 import { WalkingCamera } from './walkingCamera'
 import { blink, floorUnder, lookByTouch } from './flatCamera'
@@ -116,6 +117,7 @@ import { createRoomSky } from './roomSky'
 import { createSkyPanel } from './skyPanel'
 import { EffectProfiles, skyProfiles } from './effectProfiles'
 import { EffectsTablet } from './effectsTablet'
+import { createStudioPanel } from './studioPanel'
 import { createEffectsPanel } from './effectsPanel'
 import { djsFor, worldAt } from '../../../packages/resonance/profiles'
 import { SPEED_WORLDS, suggestedStart } from '../../../packages/resonance/worldSpeed.ts'
@@ -924,7 +926,7 @@ export async function start(onFirstFrame: () => void) {
     headsetPace = rate === null ? undefined : headsetPace ?? session.frameRate
     session.updateTargetFrameRate(ask).catch(() => { /* the headset keeps its own */ })
   }
-  const galleryMedia = new GalleryMedia(() => sharedMedia.catalogAccess(), maturity)
+  const galleryMedia = new GalleryMedia(() => sharedMedia.catalogAccess(), maturity, mediaBrowser)
   const galleryRoom = new GalleryRoom(scene, canvas, galleryMedia, {
     leave: () => leaveGallery(),
     stand: (to, target, floor) => standAt(to, target, floor),
@@ -1005,6 +1007,9 @@ export async function start(onFirstFrame: () => void) {
   }
   const galleryPanel = createGalleryPanel(element('gallery-panel'), galleryRoom, galleryMedia, () => goGallery(), leaveGallery)
   const galleryTablet = new GalleryTablet(galleryRoom, galleryMedia, { go: () => goGallery(), leave: leaveGallery })
+  // Every key of the PIN pad is told too: only what may be shown, or which libraries there are, matters to a wall of folders.
+  let foldersMay = ''
+  maturity.subscribe(() => { const may = maturity.enabled + ':' + maturity.catalogVersion; if (may !== foldersMay) { foldersMay = may; galleryTablet.mediaChanged(); galleryPanel.mediaChanged() } })
   // The city (t-053), Slime City since 2026-12-23: its own space, through its gate in the hall or from the dock.
   let cityHaptic: (side: 'left' | 'right', strength: number) => void = () => {}
   const citySet = new CitySet()
@@ -1125,7 +1130,7 @@ export async function start(onFirstFrame: () => void) {
   // The Dream Theatre, a picture palace in the clouds: behind its own front on Fuse Street (resonance-worlds t-021).
   const dream = new DreamTheatre(scene, canvas, {
     put: (eyes, look, floor) => { standAt(eyes, look, floor); if (immersive) faceTo(Math.atan2(look[0] - eyes[0], look[2] - eyes[2])); else stopWalking() },
-    leave: () => toStreet(DREAM_FRONT), music: { desk: mediaBrowser.desk, pictures: mediaBrowser.pictures },
+    leave: () => toStreet(DREAM_FRONT), haptic: (side, strength) => cityHaptic(side, strength), music: { desk: mediaBrowser.desk, pictures: mediaBrowser.pictures },
   })
   floors.push(dream.floor)
   const DREAM_FRONT = placeOf('dream-theatre')!
@@ -1470,7 +1475,7 @@ export async function start(onFirstFrame: () => void) {
     tabletSnapshot: () => {
       const lib = librarySurface().tabletSnapshot()
       const room = !lib.playing && sharedMedia.roomTransport()
-      return { ...lib, ...(room || {}) }
+      return { ...lib, ...(room ? { title: undefined, detail: undefined, ...room } : {}) }
     },
     tabletActivate: action => {
       if (!librarySurface().tabletSnapshot().playing && sharedMedia.activateRoomTransport(action)) return
@@ -1480,6 +1485,7 @@ export async function start(onFirstFrame: () => void) {
       if (!librarySurface().tabletSnapshot().playing && sharedMedia.roomTransport()) sharedMedia.seekRoomFraction(fraction)
       else librarySurface().seekFraction(fraction)
     },
+    shelves: () => librarySurface().mediaShelves(), openShelf: id => { if (mediaBrowserAvailable) mediaBrowser.openCategory(id) }, shuffleAll: () => { if (mediaBrowserAvailable) mediaBrowser.shuffleAll() },
     tiles: () => librarySurface().tiles(),
     get pictures() { return librarySurface().pictures },
   })
@@ -1551,8 +1557,13 @@ export async function start(onFirstFrame: () => void) {
   const effectsTablet = new EffectsTablet(effects, skyPanel)
   effectsTablet.hint = motionHint
   effectsTablet.screenHere = screenHere
+  effectsTablet.studioSignals = () => resonance.sound
+  effectsTablet.studioAllowed = () => !sorter.hidden && !sorter.disabled
   toolkit.connectEffects(effectsTablet)
   createEffectsPanel(element('effects-panel'), effects, { here: screenHere, library: chooseVideo })
+  createStudioPanel(element('effects-panel'), effects, effectsTablet.studioSignals, effectsTablet.studioAllowed, () => {
+    element<HTMLDetailsElement>('flat-settings').open = true
+  })
   // Virtual PC desktop (t-096): private to the signed-in admin unless they show it to the room.
   const desktop = new DesktopClient()
   const desktopScreen = new DesktopScreen(scene, canvas, desktop, focused => {
@@ -1699,6 +1710,16 @@ export async function start(onFirstFrame: () => void) {
   const guestbookTablet = new GuestbookTablet(body => connection.guestbook(body))
   toolkit.connectGuestbook(guestbookTablet, () => zone === 'superfamous')
   let accountState: AccountState = 'out'
+  let savedSignIn = false, retryingRoom = false, signInAttempt = 0
+  const rejoinRoom = element<HTMLButtonElement>('kr-room-rejoin')
+  const canRejoinRoom = () => savedSignIn && !visiting && accountState === 'out' && !retryingRoom
+  const showRoomRetry = () => { rejoinRoom.hidden = !canRejoinRoom() }
+  mediaBrowser.roomNotice = () => savedSignIn && !visiting
+    ? accountState === 'in' ? 'Waiting for your music library' :
+      accountState === 'busy' || retryingRoom ? 'Connecting to your room…' :
+      accountState === 'trouble' ? 'Room access ended. Open Account.' : 'Signed in. Rejoin from Account.'
+    : 'Join a private room to play music'
+  player.roomNotice = mediaBrowser.roomNotice
   const connection = new RoomConnection(renderShared, state => {
     guestbookTablet.setAvailable(state === 'connected' && !visiting)
     toys.joined(state === 'connected' && !visiting ? body => connection.toyScores(body) : null)
@@ -1725,6 +1746,7 @@ export async function start(onFirstFrame: () => void) {
     }
     status.textContent = labels[state]
     accountState = state === 'connected' ? 'in' : state === 'denied' ? 'trouble' : state === 'disconnected' ? 'out' : 'busy'
+    showRoomRetry()
     element('connection').hidden = state === 'connected'
     // In: the tablet is its own again. Turned away: its first screen is signing in, as for anybody who is not.
     if (state === 'connected') { toAsk = false; if (sidePanels.covered === 'account-panel') sidePanels.close() }
@@ -2074,6 +2096,7 @@ export async function start(onFirstFrame: () => void) {
   // The items of the tablet's Assets tab (toyBox.ts): on the page the pointer shoots while there is one in the hand.
   const toys = new ToyBox(scene, canvas, storage(), matchMedia('(prefers-reduced-motion: reduce)').matches), toyRooms = new MeshWorld(scene, mesh => floors.includes(mesh as (typeof floors)[number])), cityToys = boxWorld(city.solids, CITY_SPACE.origin)
   toolkit.connectToys(toys)
+  toys.song = hearSong(resonance.rack, resonance.colors)
   toyInHand = () => toys.holds('left') || toys.holds('right')
   /** From an armed press until the next one: that click is the item's, and nothing behind it answers. */
   let toyClick = false
@@ -2104,8 +2127,8 @@ export async function start(onFirstFrame: () => void) {
     eyes.getDirectionToRef(AHEAD_ON_PAGE, toyWay); eyes.getDirectionToRef(TO_RIGHT, toyRight)
     if (zone === 'superfamous') { hop.high = hop.up = 0; hop.zone = zone } else hopOn(eyes, seconds)
     const inCity = zone === 'superfamous', tall = immersive ? eyeHeight() : 1.65, floor = inCity ? 0 : Math.round((here.y - hop.high - tall) * 10) / 10
-    if (!immersive) { const ray = scene.createPickingRay(scene.pointerX, scene.pointerY, null, eyes); toys.pointer = { from: ray.origin, way: ray.direction } }
-    toys.update(seconds, { eyes: here, way: toyWay, right: toyRight, tall, floor, world: toyWorld(here, floor), camera: eyes, immersive,
+    if (!immersive) { const ray = scene.createPickingRay(scene.pointerX, scene.pointerY, null, eyes); toys.pointer = { from: ray.origin, way: ray.direction }; reserveWebButton(inCity, toys.waves) }
+    toys.update(seconds, { eyes: here, way: toyWay, right: toyRight, tall, floor, world: toyWorld(here, floor), camera: eyes, immersive, dancing: !!effects.world.screens,
       rising: inCity ? city.rising : hop.up, grounded: inCity ? city.onFeet : !hop.high && hop.up <= 0,
       // The roofs are in the city; a room is for a hop.
       jump: (up, x, z) => { if (inCity) city.launch(up, x, z); else hop.up = Math.min(8.4, up) } })
@@ -2130,8 +2153,10 @@ export async function start(onFirstFrame: () => void) {
   }, PointerEventTypes.POINTERTAP)
   scene.onPointerObservable.add(info => {
     if (!immersive && !cubeArena.active && zone === 'finders-keepers' && (info.event as PointerEvent).button === 0) hunt.tap(scene.createPickingRay(scene.pointerX, scene.pointerY, null, scene.activeCamera))
-    if (toyClick || immersive || cubeArena.active || (zone !== 'wasteland' && zone !== 'abyssal' && zone !== 'faerie') || (info.event as PointerEvent).button !== 0) return
+    if (toyClick || immersive || cubeArena.active || (zone !== 'wasteland' && zone !== 'abyssal' && zone !== 'faerie' && zone !== 'dream-theatre') || (info.event as PointerEvent).button !== 0) return
     if (zone !== 'wasteland' && pressWay(scene.createPickingRay(scene.pointerX, scene.pointerY, null, scene.activeCamera))) return
+    // Most of what there is to press there hangs in the air, over no floor.
+    if (zone === 'dream-theatre') { const ray = scene.createPickingRay(scene.pointerX, scene.pointerY, null, scene.activeCamera); if (!games.owns(scene.pick(scene.pointerX, scene.pointerY)?.pickedMesh) && !dream.press(ray, false, null, theatre.far(ray)) && !theatre.press(ray) && !dream.send(ray)) tapGround(); return }
     if (zone === 'faerie') {
       const ray = scene.createPickingRay(scene.pointerX, scene.pointerY, null, scene.activeCamera)
       if ((faerie.player.aim(ray) || !pressDjs(ray)) && !faerie.press(ray) && !theatre.press(ray) && !((info.event as PointerEvent).shiftKey ? faerie.plant(ray) : faerie.send(ray))) tapGround()
@@ -2169,10 +2194,9 @@ export async function start(onFirstFrame: () => void) {
     if (zone === 'space-couch' && spaceCouch.pick(info.pickInfo)) return
     if (zone === 'superfamous' || zone === 'finders-keepers') return
     if (zone === 'band-stage' && bandRoom.pick(info.pickInfo)) return
-    if ((zone === 'neon' || zone === 'dream-theatre') && pressWay(scene.createPickingRay(scene.pointerX, scene.pointerY, null, scene.activeCamera))) return
+    if (zone === 'neon' && pressWay(scene.createPickingRay(scene.pointerX, scene.pointerY, null, scene.activeCamera))) return
     if (zone === 'neon' && !immersive && pressClub(scene.createPickingRay(scene.pointerX, scene.pointerY, null, scene.activeCamera))) return
-    if (zone === 'dream-theatre') { const ray = scene.createPickingRay(scene.pointerX, scene.pointerY, null, scene.activeCamera); if (!dream.press(ray, false) && !theatre.press(ray)) tapGround(); return }
-    if (zone !== 'wasteland' && zone !== 'abyssal' && zone !== 'faerie' && !tapGround()) handlePlacementPick(info.pickInfo)
+    if (zone !== 'wasteland' && zone !== 'abyssal' && zone !== 'faerie' && zone !== 'dream-theatre' && !tapGround()) handlePlacementPick(info.pickInfo)
   }, PointerEventTypes.POINTERPICK)
   function joinRoom(service: string, roomId: string, bearer: string) {
     if (cubeArena.active) return
@@ -2240,10 +2264,11 @@ export async function start(onFirstFrame: () => void) {
     view: () => ({
       state: accountState === 'out' && !signOut.hidden ? 'busy' : accountState,
       line: (accountState === 'out' && !signOut.hidden ? signInStatus.textContent : status.textContent) ?? '',
-      room: accountState === 'in' ? roomName : '', canLeave: sharedMode, canSignOut: !signOut.hidden,
+      room: accountState === 'in' ? roomName : '', canLeave: sharedMode && !canRejoinRoom(),
+      canSignOut: !signOut.hidden, canRejoin: canRejoinRoom(),
     }),
     sheet: which => sidePanels.toggle(which === 'account' ? 'account-panel' : 'more-panel'),
-    leave: () => leave.click(), signOut: () => signOut.click(),
+    leave: () => leave.click(), rejoin: () => rejoinRoom.click(), signOut: () => signOut.click(),
   })
   function offerRooms(rooms: readonly RoomChoice[]) {
     roomChoice.replaceChildren(new Option('Choose a room', ''), ...rooms.map(r => new Option(r.name + ' · ' + r.role, r.roomId)))
@@ -2267,11 +2292,14 @@ export async function start(onFirstFrame: () => void) {
     username.hidden = password.hidden = loginSubmit.hidden = signedIn
     element<HTMLButtonElement>('kr-google').hidden = signedIn
     signOut.hidden = !signedIn
+    savedSignIn = signedIn
+    showRoomRetry()
   }
   // One path for every way in: list this account's rooms, join the remembered
   // or only one, else offer a choice. A remembered session the room service
   // refuses is forgotten, so the box asks again instead of failing quietly.
   async function enterWith(bearer: string, remembered: boolean) {
+    const attempt = ++signInAttempt
     const service = endpoint.value.trim()
     if (!service) {
       joinOther.open = true
@@ -2281,6 +2309,7 @@ export async function start(onFirstFrame: () => void) {
     }
     try {
       const rooms = await roomsForSignIn(service, bearer)
+      if (attempt !== signInAttempt) return
       rememberSession(storage(), bearer)
       showSignedIn(true)
       const pick = pickRoom(rooms, room.value.trim() || rememberedRoom(storage()))
@@ -2294,6 +2323,7 @@ export async function start(onFirstFrame: () => void) {
         signInStatus.textContent = 'Signed in. Choose a room.'
       } else signInStatus.textContent = 'Signed in, but this account is not a member of any room here. An admin can sign in once to make one.'
     } catch (error) {
+      if (attempt !== signInAttempt) return
       if (sessionRefused(error)) {
         forgetSession(storage())
         showSignedIn(false)
@@ -2320,7 +2350,18 @@ export async function start(onFirstFrame: () => void) {
         : 'Kind Robots could not be reached. Try again in a moment.'
     } finally { loginSubmit.disabled = false }
   })
+  rejoinRoom.addEventListener('click', async () => {
+    if (!canRejoinRoom() || cubeArena.active) return
+    const bearer = rememberedSession(storage())
+    if (!bearer) { showSignedIn(false); askWho(); return }
+    retryingRoom = true
+    showRoomRetry()
+    signInStatus.textContent = 'Rejoining your room…'
+    try { await enterWith(bearer, true) }
+    finally { retryingRoom = false; showRoomRetry() }
+  })
   signOut.addEventListener('click', () => {
+    signInAttempt++
     forgetSession(storage())
     showSignedIn(false)
     if (sharedMode) leave.click()
@@ -2558,7 +2599,7 @@ export async function start(onFirstFrame: () => void) {
     // The doorway of a room entered from the city's street is that street's, not the hall's.
     if (nextZone === 'hub' && cityDoor && cityDoor.door.kind === 'room' && cityDoor.door.room === zone) { toStreet(cityDoor); if (here) nextZone = spaceZone([here.x, here.y, here.z]) }
     // Down to WizBattle and back up is still the same visit to Cube World.
-    if (nextZone !== zone) { if (cityDoor && nextZone !== 'superfamous' && nextZone !== 'wizbattle' && !(cityDoor.door.kind === 'room' && cityDoor.door.room === nextZone)) cityDoor = null; zone = nextZone; canvas.dataset.zone = zone; applyEnvironment(); toolkit.galleryEntered(zone === 'infinite-gallery') }
+    if (nextZone !== zone) { if (cityDoor && nextZone !== 'superfamous' && nextZone !== 'wizbattle' && !(cityDoor.door.kind === 'room' && cityDoor.door.room === nextZone)) cityDoor = null; zone = nextZone; canvas.dataset.zone = zone; applyEnvironment(); toolkit.galleryEntered(zone === 'infinite-gallery'); toolkit.worldEntered(!effectsTablet.inRooms) }
     hub.update(here, true, engine.getDeltaTime())
     cubeRoom.update(zone === 'cube-world', engine.getDeltaTime())
     // The arena is built while somebody is still in the studio.
@@ -2632,7 +2673,7 @@ export async function start(onFirstFrame: () => void) {
       const at = dream.local(here)
       if (Math.hypot(at[0] - DREAM_DOORS.at[0], at[2] - DREAM_DOORS.at[2]) < 2.4) city.prepare()
       dream.show(theatre.lamp, theatre.playsFilm)
-      if (!immersive) dream.aim(fingers.matches ? null : scene.createPickingRay(scene.pointerX, scene.pointerY, null, scene.activeCamera))
+      if (!immersive) { const ray = fingers.matches ? null : scene.createPickingRay(scene.pointerX, scene.pointerY, null, scene.activeCamera); dream.aim(ray, ray ? theatre.far(ray) : Infinity) }
     }
     dream.update(zone === 'dream-theatre', resonance.rack, here, engine.getDeltaTime(), 1000 / (immersive ? headset?.currentFrameRate ?? 72 : 60))
     abyss.listen(resonance.rack, zone === 'abyssal'); faerie.listen(resonance.rack, zone === 'faerie')
@@ -3060,7 +3101,7 @@ export async function start(onFirstFrame: () => void) {
         if (!immersive || cubeArena.active || session.visibilityState !== 'visible') return
         const points = (at: (ray: Ray) => boolean) => xr.input.controllers.some(controller => { if (controller.inputSource.targetRayMode !== 'tracked-pointer' || tablet.holding(controller)) return false; controller.getWorldPointerRayToRef(seaRay); return !tablet.owns(seaRay) && at(seaRay) })
         if (effects.world.screens && !points(ray => ways.aim(ray))) ways.aim(null)
-        if (zone === 'dream-theatre') { if (!points(ray => dream.aim(ray))) dream.aim(null); return }
+        if (zone === 'dream-theatre') { dream.touch(playerHands.fingertips().filter(tip => tip.side !== tablet.hand())); if (!points(ray => dream.aim(ray, theatre.far(ray)))) dream.aim(null); return }
         if (zone === 'neon') { neon.touch(playerHands.fingertips().filter(tip => tip.side !== tablet.hand())); if (!points(ray => neon.aim(ray))) neon.aim(null); return }
         if (zone !== 'abyssal' && zone !== 'faerie') return
         const world = zone === 'abyssal' ? abyss : faerie, tips = playerHands.fingertips().filter(tip => tip.side !== tablet.hand())
@@ -3266,7 +3307,7 @@ export async function start(onFirstFrame: () => void) {
         if (zone === 'superfamous') { if (!pressHunt(ray)) city.pickRay(ray); return }
         if (zone === 'finders-keepers') return
         if (pressWay(ray)) { void pulseToolkitFeedback(canvas.dataset.toolHaptics === 'true', event.inputSource.gamepad); return }
-        if (zone === 'dream-theatre') { if (dream.press(ray, true) || theatre.press(ray)) void pulseToolkitFeedback(canvas.dataset.toolHaptics === 'true', event.inputSource.gamepad); return }
+        if (zone === 'dream-theatre') { const side = event.inputSource.handedness, hand = side === 'left' || side === 'right' ? side : null; if (dream.press(ray, true, hand, theatre.far(ray)) || theatre.press(ray) || dream.send(ray, hand)) void pulseToolkitFeedback(canvas.dataset.toolHaptics === 'true', event.inputSource.gamepad); return }
         if (zone === 'faerie') {
           const side = event.inputSource.handedness
           const hand = side === 'left' || side === 'right' ? side : null
@@ -3617,6 +3658,7 @@ export async function start(onFirstFrame: () => void) {
         if (xr.baseExperience.state === WebXRState.IN_XR) {
           await xr.baseExperience.exitXRAsync()
         } else {
+          player.prepare()
           await xr.baseExperience.enterXRAsync(
             'immersive-vr',
             'local-floor',

@@ -5,12 +5,14 @@
 // The headset has the everyday ones on the gallery tablet (galleryTablet.ts).
 import { defaultGalleryConfig, ARRANGEMENTS, ARRANGEMENT_LABELS, ASPECTS, DREAMSCAPE_LIMITS, ENVIRONMENT_LABELS, FRAME_CHOICES, FRAME_LABELS, FURNISHINGS, FURNISHING_LABELS, GALLERY_ENVIRONMENTS, GALLERY_LAYOUTS, GALLERY_TIERS, LAYOUT_LABELS, MAX_GALLERY_GROUPS, MUSEUM_LIMITS, MAX_GALLERY_VIDEOS, PERFORMANCE_PROFILES, VIDEO_RATES, profileSettings, SLIDESHOW_SECONDS, TIER_SPEC, WALL_LIMITS, floorShown, parseScreenId, withFloor, withLayout } from '../../../packages/gallery-core/screens'
 import type { Arrangement, Aspect, GalleryConfig, GalleryEnvironment, GalleryGroup, GalleryLayout, EdgeDetail, FrameChoice, Furnishing, HeadsetPace, GalleryProgram, MuseumSettings, PerformanceProfile, PerformanceSettings, PictureDetail, WallSettings } from '../../../packages/gallery-core/screens'
-import { adjustScreen, followGroup, groupOf, isOwnGroup, moveToGroup, ownGroup, ownGroupId, programLabel, screenAspect, screenLabel, screenScale, withOwnProgram } from '../../../packages/gallery-core/editing'
+import { adjustScreen, followGroup, groupOf, isOwnGroup, MAX_PROGRAM_FOLDERS, moveToGroup, ownGroup, ownGroupId, programLabel, screenAspect, screenLabel, screenScale, withOwnProgram } from '../../../packages/gallery-core/editing'
 import { galleryScreens } from '../../../packages/gallery-core/screens'
 import type { GalleryFolder } from '../../../packages/gallery-core/catalog'
 import { speedReport, speedTitle, suggestedSettings } from '../../../packages/gallery-core/speedTest'
 import type { GalleryRoom } from './galleryRoom'
-import type { FolderChoice, GalleryMedia, LibraryChoice } from './galleryMedia'
+import { FolderPicker } from './folderPicker'
+import { LibraryPage } from './libraryPage'
+import type { GalleryMedia } from './galleryMedia'
 
 const WALL_FIELDS: { key: keyof WallSettings; label: string; step: number }[] = [
   { key: 'rows', label: 'Rows', step: 1 }, { key: 'columns', label: 'Columns', step: 1 }, { key: 'cell', label: 'Cell width (m)', step: 0.1 },
@@ -135,11 +137,11 @@ export function createGalleryPanel(root: HTMLElement, room: GalleryRoom, media: 
   const muted = el('input', { type: 'checkbox', id: 'gallery-muted' })
   const volume = el('input', { type: 'range', id: 'gallery-volume', min: '0', max: '1', step: '0.05' })
   const folderList = el('ul', { id: 'gallery-folders', className: 'gallery-folders' })
-  const library = el('select', { id: 'gallery-library' })
-  const folder = el('select', { id: 'gallery-folder' })
+  // The same wall of posters as the gallery tablet's, in the panel's own column.
+  const pickPath = el('strong', { id: 'gallery-pick-path' }), pickWall = el('div', { id: 'gallery-pick-wall', className: 'gallery-pick' })
   const recursive = el('input', { type: 'checkbox', id: 'gallery-recursive', checked: true })
-  const open = el('button', { type: 'button', textContent: 'Open ▸' }), up = el('button', { type: 'button', textContent: '⬆ Up' })
-  const add = el('button', { type: 'button', id: 'gallery-add-folder', textContent: 'Add folder' })
+  const up = el('button', { type: 'button', id: 'gallery-pick-up', textContent: '‹ Back' })
+  const all = el('button', { type: 'button', id: 'gallery-pick-all' }), again = el('button', { type: 'button', textContent: 'Try again' })
   const applyGroup = el('button', { type: 'button', id: 'gallery-apply-group', textContent: 'Apply group' })
   const newName = el('input', { type: 'text', id: 'gallery-new-group', placeholder: 'New group name', maxLength: 80 })
   const addGroup = el('button', { type: 'button', textContent: 'Add group' }), removeGroup = el('button', { type: 'button', textContent: 'Remove group' })
@@ -149,8 +151,8 @@ export function createGalleryPanel(root: HTMLElement, room: GalleryRoom, media: 
     el('div', { className: 'gallery-row' }, labelled('Shortest (s)', minSeconds), labelled('Longest (s)', maxSeconds)),
     el('div', { className: 'gallery-row' }, labelled('Synchronized', synced), labelled('Muted', muted), labelled('Volume', volume)),
     el('p', { className: 'hint', textContent: 'Folders for this group' }), folderList,
-    el('div', { className: 'gallery-row' }, labelled('Library', library), labelled('Folder', folder)),
-    el('div', { className: 'gallery-row' }, up, open, labelled('Include subfolders', recursive), add),
+    el('div', { className: 'gallery-row' }, up, pickPath, all, again), pickWall,
+    labelled('Include subfolders of what I choose', recursive),
     applyGroup, el('div', { className: 'gallery-row' }, newName, addGroup, removeGroup),
     el('div', { className: 'gallery-row' }, pause, next, shuffle))
 
@@ -200,8 +202,8 @@ export function createGalleryPanel(root: HTMLElement, room: GalleryRoom, media: 
   /** The group being edited, so another group appearing above it never moves the choice. */
   let selectedId: string | undefined
   let editFolders: GalleryFolder[] = []
-  let libraries: LibraryChoice[] = []
-  let trail: string[] = ['root']
+  const picker = new FolderPicker(media, { chosen: () => editFolders, toggle: f => toggleFolder(f), changed: () => drawPicker() })
+  const posters = media.art && new LibraryPage(pickWall, media.art, { home: 150, poster: 112 })
   const say = (text: string) => { status.textContent = text }
   const notSaved = (error: unknown) => say((error as Error)?.name === 'GalleryConflictError' ? 'Another device saved first; your list is refreshed, save again' : 'Not saved: ' + (error as Error).message)
   const current = (): GalleryConfig => structuredClone(room.config)
@@ -344,41 +346,42 @@ export function createGalleryPanel(root: HTMLElement, room: GalleryRoom, media: 
   }
   function drawFolders() {
     folderList.replaceChildren(...editFolders.map((f, i) => {
-      const name = folderNames.get(f.libraryId + ':' + f.folderId) ?? media.folderName(f) ?? 'Folder in ' + f.libraryId
+      const name = media.folderName(f) ?? (media.allows(f.libraryId) ? 'A folder' : 'A folder that is not shown now')
       const drop = el('button', { type: 'button', textContent: 'Remove' })
       drop.addEventListener('click', () => { editFolders.splice(i, 1); drawFolders() })
       return el('li', {}, name + (f.recursive ? ' (with subfolders)' : '') + ' ', drop)
     }))
+    picker.refresh(); drawPicker()
   }
-  const folderNames = new Map<string, string>()
-  async function loadLibraries() {
-    if (!media.available) { library.replaceChildren(new Option('Join a private room first', '')); folder.replaceChildren(); return }
+  const kindNow = () => program.value === 'videos' ? 'video' as const : 'image' as const
+  function toggleFolder(f: GalleryFolder) {
+    const at = editFolders.findIndex(x => x.libraryId === f.libraryId && x.folderId === f.folderId)
+    if (at < 0 && editFolders.length >= MAX_PROGRAM_FOLDERS) { say('A program takes ' + MAX_PROGRAM_FOLDERS + ' folders at most'); return }
+    if (at >= 0) editFolders.splice(at, 1); else editFolders.push({ ...f, recursive: recursive.checked })
+    // Folders are for a slideshow or videos: the first one says so.
+    if (editFolders.length && program.value !== 'slideshow' && program.value !== 'videos') program.value = 'slideshow'
+    say('Press Apply group to play ' + (editFolders.length === 1 ? 'this folder' : 'these folders'))
+    drawFolders()
+  }
+  let drawing = false
+  function drawPicker() {
+    // Asked for by the wall itself while it draws: once is enough.
+    if (drawing || !(root as HTMLDetailsElement).open) return
+    drawing = true
     try {
-      libraries = await media.libraries()
-      library.replaceChildren(...libraries.map(l => new Option(l.label, l.id)))
-      trail = ['root']
-      await loadFolders()
-    } catch { library.replaceChildren(new Option('Libraries unavailable', '')) }
+      if (picker.kind !== kindNow()) picker.open(kindNow())
+      const { path, here, message } = picker, added = !!here && editFolders.some(f => f.libraryId === here.folder.libraryId && f.folderId === here.folder.folderId)
+      up.hidden = !path.length
+      pickPath.textContent = path.join(' / ') || (kindNow() === 'video' ? 'Everything with videos' : 'Everything with pictures')
+      all.hidden = !here; all.textContent = (added ? '✓ All of ' : '+ All of ') + (here?.name ?? ''); all.setAttribute('aria-pressed', String(added))
+      again.hidden = !message?.retry
+      posters?.show(picker.tiles(), message?.text)
+    } finally { drawing = false }
   }
-  async function loadFolders() {
-    const lib = library.value
-    if (!lib) return
-    try {
-      const list: FolderChoice[] = await media.folders(lib, trail[trail.length - 1]!)
-      for (const f of list) folderNames.set(lib + ':' + f.id, (libraries.find(l => l.id === lib)?.label ?? lib) + ' / ' + f.name)
-      folder.replaceChildren(...list.map(f => new Option(f.name, f.id)))
-      up.disabled = trail.length <= 1
-    } catch { folder.replaceChildren(new Option('Folders unavailable', '')) }
-  }
-  library.addEventListener('change', () => { trail = ['root']; void loadFolders() })
-  open.addEventListener('click', () => { if (folder.value) { trail.push(folder.value); void loadFolders() } })
-  up.addEventListener('click', () => { if (trail.length > 1) { trail.pop(); void loadFolders() } })
-  add.addEventListener('click', () => {
-    if (!library.value || !folder.value) return
-    const f = { libraryId: library.value, folderId: folder.value, recursive: recursive.checked }
-    if (editFolders.length >= 8 || editFolders.some(x => x.libraryId === f.libraryId && x.folderId === f.folderId)) return
-    editFolders.push(f); drawFolders()
-  })
+  up.addEventListener('click', () => picker.up())
+  again.addEventListener('click', () => picker.retry())
+  all.addEventListener('click', () => { if (picker.here) toggleFolder(picker.here.folder) })
+  program.addEventListener('change', () => drawPicker())
   groupSelect.addEventListener('change', () => { selected = Number(groupSelect.value); selectedId = group()?.id; fill() })
   applyFleet.addEventListener('click', () => {
     const c = current()
@@ -510,7 +513,7 @@ export function createGalleryPanel(root: HTMLElement, room: GalleryRoom, media: 
     if (filledConfig !== room.config) { filledConfig = room.config; filledSaved = savedKey; fill() }
     else if (filledSaved !== savedKey) { filledSaved = savedKey; fillStatus() }
   })
-  root.addEventListener('toggle', () => { watchChip(); if ((root as HTMLDetailsElement).open) { fill(); fillSpeed(); void loadLibraries(); void room.refreshSaved() } })
+  root.addEventListener('toggle', () => { watchChip(); if ((root as HTMLDetailsElement).open) { fill(); fillSpeed(); picker.open(kindNow()); drawPicker(); void room.refreshSaved() } })
   fill(); drawDiagnostics(); fillSpeed()
   return {
     /** The screen being edited, for its lit frame. */
@@ -526,6 +529,8 @@ export function createGalleryPanel(root: HTMLElement, room: GalleryRoom, media: 
       setTimeout(() => one.scrollIntoView({ block: 'start' }))
     },
     /** The private room was joined or left: catalog access changed. */
-    accessChanged() { if ((root as HTMLDetailsElement).open) { void loadLibraries(); void room.refreshSaved(); fill() } },
+    accessChanged() { picker.forget(); if ((root as HTMLDetailsElement).open) { picker.open(kindNow()); void room.refreshSaved(); fill() } },
+    /** The mature switch was turned, or there are other libraries. */
+    mediaChanged() { picker.recheck(); drawFolders() },
   }
 }

@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { scrubFraction, shuffleTracks, TABLET_TIMELINE, timeLabel, WALL_TIMELINE } from '../apps/client/src/mediaTransport.ts'
+import { scrubFraction, shuffleTracks, timeLabel, WALL_TIMELINE } from '../apps/client/src/mediaTransport.ts'
 
 test('wall and tablet timelines map to the full position and reject clicks outside', () => {
-  for (const rect of [TABLET_TIMELINE, WALL_TIMELINE]) {
+  for (const rect of [WALL_TIMELINE]) {
     assert.equal(scrubFraction(rect.x, rect.y, rect), 0)
     assert.equal(scrubFraction(rect.x + rect.width * .5, rect.y + 10, rect), .5)
     assert.equal(scrubFraction(rect.x + rect.width, rect.y + 10, rect), 1)

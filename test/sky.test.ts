@@ -8,7 +8,7 @@ import {
 } from '../apps/client/src/skyModel.ts'
 import { HUE_SPEED } from '../packages/resonance/color.ts'
 import { SKY_FRAGMENT } from '../apps/client/src/skyShader.ts'
-import { tabletActionAt, isSkyTabletAction } from '../apps/client/src/toolkitState.ts'
+import { TAB_X, tabletActionAt, isSkyTabletAction } from '../apps/client/src/toolkitState.ts'
 
 const sky = { version: 1, preset: 'aurora', seed: 42, reactive: true, intensity: 0.5, follow: { music: true, video: false } }
 const scene = (environment: unknown) => ({ spawn: { position: [0, 1.65, 4], rotation: [0, 0, 0, 1] }, environment, lights: [], objects: [] })
@@ -251,7 +251,7 @@ test('the tablet reaches the Sky page from Looks', () => {
   assert.equal(tabletActionAt('sky', 100, 340), 'sky-reduced')
   assert.equal(tabletActionAt('sky', 100, 470), 'looks')
   assert.equal(tabletActionAt('sky', 500, 470), 'sky-save')
-  assert.equal(tabletActionAt('sky', 580, 100), 'looks', 'tabs still work')
+  assert.equal(tabletActionAt('sky', TAB_X(7) + 5, 100), 'looks', 'tabs still work')
   assert.equal(isSkyTabletAction('sky-toggle'), true)
   assert.equal(isSkyTabletAction('sky'), false)
 })

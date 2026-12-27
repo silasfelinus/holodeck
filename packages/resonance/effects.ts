@@ -11,6 +11,7 @@ import { MotionBeat } from './motionTiming.ts'
 import { DEFAULT_HANDS, PRESETS } from './profiles.ts'
 import { DEFAULT_SCREENS } from './screenSettings.ts'
 import type { ResolvedSettings } from './profiles.ts'
+import { studioChannel } from './studio.ts'
 import { ease, unit } from './spectrum.ts'
 
 export const SIGNALS = ['active', 'calm', 'sub', 'bass', 'mid', 'treble', 'low', 'beat', 'hitLow', 'hitMid', 'hitHigh',
@@ -189,7 +190,7 @@ export class EffectRack {
     for (const entry of this.mounted) {
       const { spec, frame } = entry
       for (const name in spec.channels) {
-        const channel = spec.channels[name]!
+        const channel = studioChannel(spec.id, name, spec.channels[name]!, profile.settings.studio)
         let target = 0
         for (const key in channel.mix) target += channel.mix[key as AnySignal]! * signal(key as AnySignal)
         target = unit(target) * strength

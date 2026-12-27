@@ -54,7 +54,7 @@ shared-session endpoint rather than the personal library issue endpoint.
 ## Shared media headset host controls
 
 > By owner direction (2026-12-22) the tablet no longer has these pages. Hosting,
-> the room mix and handoff are on the flat page. The tablet's Menu page offers one
+> the room mix and handoff are on the flat page. The tablet's Media tab offers one
 > button, **Watch with the room**, only while someone is showing something.
 
 The tablet's Media page now links to Browse / host. Eligible room hosts can

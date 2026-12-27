@@ -12,10 +12,12 @@ import { ARRIVAL, DECK, DOORS, DREAM, HIFI, MOON, ORRERY, SEATS, eyesIn, leaves,
 import type { SeatId, Vec3 } from '../../../packages/dream-theatre/plan.ts'
 import * as shapes from '../../../packages/dream-theatre/shapes.ts'
 import type { Shape } from '../../../packages/dream-theatre/shapes.ts'
+import { walls as playWalls } from '../../../packages/dream-theatre/playShapes.ts'
 import type { EffectRack } from '../../../packages/resonance/effects.ts'
 import { smooth } from '../../../packages/space-couch/sculpt.ts'
 import { paceOf, paletteFor } from '../../../packages/resonance/profiles.ts'
 import type { EffectSettings } from '../../../packages/resonance/profiles.ts'
+import { DreamToys, models } from './dreamPlay'
 import { DreamPaint } from './dreamShaders'
 import type { MusicDesk } from './musicDesk'
 import type { ShowLight } from './theatreLight'
@@ -41,11 +43,13 @@ export const CONSOLE: PlayerBody = {
   knobs: (['previous', 'toggle', 'next'] as const).map((does, i) => ({ does, at: shapes.HIFI_KEYS[i]!, radius: 0.115 })),
   cover: { at: [shapes.TURNTABLE[0], shapes.TURNTABLE[1] + 0.004, shapes.TURNTABLE[2]], radius: 0.25, lean: Math.PI / 2, record: true },
 }
+type Side = 'left' | 'right'
 type Host = {
   /** Puts them down here, eyes and what they look at; `floor` is what they stand or sit on. */
   put(eyes: Vec3, look: Vec3, floor: number): void
   /** Out by the doors, back to the street. */
   leave(): void
+  haptic(side: Side, strength: number): void
   music: { desk: MusicDesk; pictures: Pictures }
 }
 
@@ -57,6 +61,8 @@ export class DreamTheatre {
   private readonly root: TransformNode
   private readonly home = new Vector3(...DREAM.origin)
   private paint!: DreamPaint
+  /** What there is to play with, and the show overhead (dreamPlay.ts). */
+  toys: DreamToys | null = null
   private work: Generator<void> | null = null
   private built = false
   private inside = false
@@ -77,7 +83,7 @@ export class DreamTheatre {
   /** What this device was tested to begin with (worldStart.ts). */
   begins: () => number | undefined = () => undefined
   private drawn = -1
-  private wish = { motes: 1, pace: 1, palette: '' }
+  private wish = { motes: 1, creatures: 1, pace: 1, palette: '' }
   private light: ShowLight | null = null
   private film = false
   /** How far the house is hushed for a film, and how long ago they came in. */
@@ -137,10 +143,11 @@ export class DreamTheatre {
       const [wide, high, deep] = seatOf(id)!.box
       this.seats.set(id, { paint: own, glow: 0, wall: this.wall('seat-' + id, [at[0], high / 2, at[2], wide, high, deep, yaw]) }); yield
     }
-    shapes.walls().forEach((w, i) => this.wall('wall-' + i, w))
+    const toys = new DreamToys(scene, this.root, this.home, paint, this.dream, yield* models(), (...what) => this.mesh(...what), (side, strength) => this.host.haptic(side, strength)); yield
+    [...shapes.walls(), ...playWalls()].forEach((w, i) => this.wall('wall-' + i, w))
     this.hangMoon(); this.signs(); yield
     this.air(); yield
-    this.built = true; this.detail(); this.canvas.dataset.dreamTheatre = 'built'
+    this.toys = toys; this.built = true; this.detail(); this.canvas.dataset.dreamTheatre = 'built'
   }
   /** Something to bump into, that nobody sees. */
   private wall(name: string, [x, y, z, width, height, depth, yaw]: readonly [number, number, number, number, number, number, number]) {
@@ -214,14 +221,14 @@ export class DreamTheatre {
   point([x, y, z]: Vec3): Vec3 { return [this.home.x + x, this.home.y + y, this.home.z + z] }
   arrival() { const { feet, look } = ARRIVAL; return { position: this.point([feet[0], STANDS, feet[2]]), target: this.point(look), floor: 0 } }
   /** They were put somewhere by something else: a teleport, the Places list, a tap. */
-  arrived() { this.sat = null }
+  arrived() { this.sat = null; this.toys?.arrived() }
 
   /** Down on a seat. On the page they sit; whoever wears a headset is as high over this floor as over their own. */
   private settle(id: SeatId, worn: boolean) {
     const seat = seatOf(id)!, eyes = eyesIn(seat); if (worn) eyes[1] = STANDS
     this.sat = worn ? null : { id, eyes: this.point(eyes) }
     this.host.put(this.point(eyes), this.point(seat.look), 0)
-    this.canvas.dataset.dreamSeat = id
+    this.canvas.dataset.dreamSeat = id; this.toys?.arrived()
   }
   /** The page, after its keys: whoever sits stays there until they mean to walk, and then stands in front of the seat. True when it has put them somewhere. */
   desktop(position: Vector3): boolean {
@@ -243,34 +250,47 @@ export class DreamTheatre {
   }
   /** What a ray points at that would answer: the nearest seat, or the doors. */
   private find(ray: Ray): SeatId | 'doors' | null {
-    if (!this.built || !this.inside) return null
+    this.far = Infinity; if (!this.built || !this.inside) return null
     const from = this.local(ray.origin), way = ray.direction; let best: SeatId | 'doors' | null = null, least = REACH
     const ball = (x: number, y: number, z: number, r: number, id: SeatId | 'doors') => { const ox = x - from[0], oy = y - from[1], oz = z - from[2], along = ox * way.x + oy * way.y + oz * way.z, miss = Math.hypot(ox - way.x * along, oy - way.y * along, oz - way.z * along); if (along > 0.3 && along < least && miss < r) { least = along; best = id } }
     for (const { id, at, box: [wide] } of SEATS) if (this.sat?.id !== id) for (const k of wide > 2 ? [-0.32, 0, 0.32] : [0]) ball(at[0] + k * wide, id === 'cushions' ? 0.25 : 0.62, at[2], id === 'cushions' ? 0.6 : 0.62, id)
     ball(DOORS.at[0], 1.4, DOORS.at[2], 1.15, 'doors')
+    if (best) this.far = least
     return best
   }
-  /** Lights up what a ray points at. */
-  aim(ray: Ray | null): boolean { this.aimed = ray && !this.player.aim(ray) ? this.find(ray) : null; return this.aimed !== null }
+  /** How far off what `find` found is. */
+  private far = Infinity
+  /** Lights up what a ray points at. `screen`: how far along it a theatre screen hangs, which hides what is behind it. */
+  aim(ray: Ray | null, screen = Infinity): boolean {
+    const free = ray && !this.player.aim(ray) ? ray : null; this.aimed = free ? this.find(free) : null
+    if (this.built && this.inside && this.toys!.aim(free, free ? this.local(free.origin) : [0, 0, 0], Math.min(this.far, screen))) this.aimed = null
+    return this.aimed !== null || !!this.toys?.aims
+  }
   /** A click, a trigger or a pinch. `worn`: with a headset on. */
-  press(ray: Ray, worn: boolean): boolean {
+  press(ray: Ray, worn: boolean, side: Side | null = null, screen = Infinity): boolean {
     if (!this.inside) return false
     if (this.player.press(ray)) return true
     const target = this.find(ray)
+    if (this.built && this.toys!.press(ray, this.local(ray.origin), side, Math.min(this.far, screen))) return true
     if (!target) return false
     if (target === 'doors') this.host.leave(); else this.settle(target, worn)
     return true
   }
 
+  /** A press at nothing else, up over the hall: a light of their own goes there. */
+  send(ray: Ray, side: Side | null = null): boolean { return this.built && this.inside && this.toys!.send(ray, this.local(ray.origin), side) }
+  /** Fingertips, in the world. */
+  touch(tips: readonly { side: Side; at: Vector3 }[]) { if (this.built && this.inside) this.toys!.touch(tips.map(t => ({ side: t.side, at: this.local(t.at) }))) }
+
   /** The film's own light, and how far the house lights are down. `film`: something comes out of the projector. */
-  show(light: ShowLight, film: boolean) { this.light = light; this.film = film; if (this.built && this.inside) this.paint.show({ ...light, down: light.down * this.hush }, film) }
+  show(light: ShowLight, film: boolean) { this.light = light; this.film = film; if (this.built && this.inside) { const lit = { ...light, down: light.down * this.hush }; this.paint.show(lit, film); this.toys!.light(lit) } }
   private follow(settings: EffectSettings) {
     const { wish } = this; wish.pace = paceOf(settings, this.calm)
     if (wish.palette !== settings.palette) { wish.palette = settings.palette; this.paint.tones(paletteFor(settings, DREAM_PALETTE)) }
     const motes = Math.sqrt(settings.particles)
-    if (motes !== wish.motes) { wish.motes = motes; this.detail() }
+    if (motes !== wish.motes || settings.creatures !== wish.creatures) { wish.motes = motes; wish.creatures = settings.creatures; this.detail() }
   }
-  private detail() { this.paint.all('share', SHARES[this.drawn = this.hold ?? this.keeper.level]! * this.wish.motes); this.canvas.dataset.dreamDetail = String(this.drawn) }
+  private detail() { this.paint.all('share', SHARES[this.drawn = this.hold ?? this.keeper.level]! * this.wish.motes); this.toys?.detail(this.drawn, this.wish.motes, this.wish.creatures); this.canvas.dataset.dreamDetail = String(this.drawn) }
 
   /** Once a frame. `eyes` in the world; `target`: how many milliseconds a frame may take. */
   update(on: boolean, rack: EffectRack, eyes: Vector3 | undefined, deltaMs: number, target: number) {
@@ -278,10 +298,10 @@ export class DreamTheatre {
       this.inside = on; this.root.setEnabled(on); this.floor.setEnabled(on)
       this.since = 0; this.hush = 0.3; this.shut = { z: eyes?.z ?? 0, at: performance.now() }
       if (on) { while (!this.built) this.prepare(); const level = this.begins(); if (level !== undefined) this.keeper = new DetailKeeper(level); this.player.stand(new Vector3(...this.point(HIFI.at)), Quaternion.RotationAxis(Vector3.UpReadOnly, HIFI.yaw)) }
-      else { this.player.away(); this.dream.leave(); this.sat = null; this.aimed = null; delete this.canvas.dataset.dreamSeat }
+      else { this.player.away(); this.toys?.listen(rack, false); this.toys?.quiet(); this.dream.leave(); this.sat = null; this.aimed = null; delete this.canvas.dataset.dreamSeat }
     }
     if (!on || !eyes) return
-    if (!this.dream.on) this.dream.mount(rack, settings => this.follow(settings))
+    if (!this.dream.on) { this.dream.mount(rack, settings => this.follow(settings)); this.toys!.listen(rack, true); this.toys!.arrived() }
     const { dream, reels, needles } = this, { now } = dream, dt = Math.max(0, Math.min(100, deltaMs)) / 1000, here = this.local(eyes)
     // Music alone leaves the lamps their light; only a film gets the dark.
     this.hush += ((this.film ? 1 : 0.3) - this.hush) * ease(dt, 1.2); this.since += Math.min(1, deltaMs / 1000)
@@ -295,10 +315,11 @@ export class DreamTheatre {
     this.reelSpeed += ((this.running ? 2.4 : 0) - this.reelSpeed) * ease(dt, 0.7); reels.x = (reels.x + this.reelSpeed * dt) % (Math.PI * 200)
     // A needle has a little weight.
     needles.left += (now.left - needles.left) * ease(dt, 0.07); needles.right += (now.right - needles.right) * ease(dt, 0.07); reels.y = -0.75 + 1.5 * needles.left; reels.z = -0.75 + 1.5 * needles.right
-    const view = this.scene.activeCamera!.getWorldMatrix(), house = 1 - 0.72 * (this.light?.down ?? 0) * this.hush
-    this.paint.frame(this.seconds, here, house, this.film, dream, reels, this.drift, Vector3.TransformNormal(Vector3.RightReadOnly, view), Vector3.TransformNormal(Vector3.UpReadOnly, view))
+    const view = this.scene.activeCamera!.getWorldMatrix(), toys = this.toys!, house = (1 - 0.72 * (this.light?.down ?? 0) * this.hush) * (1 - 0.8 * toys.play.lampsDown) * (1 - 0.18 * now.dusk) + 0.35 * toys.play.lamp, look = this.scene.activeCamera!.getForwardRay(1).direction
+    toys.update(deltaMs, this.seconds, here, [look.x, look.y, look.z], this.wish.pace, now.rise * MOON.up)
+    this.paint.frame(this.seconds, here, house, this.film, dream, reels, this.drift, Vector3.TransformNormal(Vector3.RightReadOnly, view), Vector3.TransformNormal(Vector3.UpReadOnly, view), toys.play)
     const { node, paint } = this.moon, up = now.rise * MOON.up
-    node.position.set(MOON.at[0] + 0.25 * Math.sin(this.seconds * 0.23), MOON.at[1] + up, MOON.at[2]); node.rotation.z = 0.035 * Math.sin(this.seconds * 0.41); paint.setFloat('wake', Math.min(1, Math.max(0, now.wake * 1.8 - 0.35))); paint.setFloat('lit', now.rise); this.paint.halo.setFloat('lit', now.rise)
+    node.position.set(MOON.at[0] + 0.25 * Math.sin(this.seconds * 0.23), MOON.at[1] + up, MOON.at[2]); node.rotation.z = 0.035 * Math.sin(this.seconds * 0.41); paint.setFloat('wake', Math.min(1, Math.max(0, now.wake * 1.8 - 0.35 + toys.play.moon * 1.6))); paint.setFloat('lit', now.rise); this.paint.halo.setFloat('lit', now.rise)
     const sails = dream.sailing(); this.ship.setEnabled(sails !== null)
     if (sails !== null) { this.ship.position.set(sails * 19, 3.4 + 0.35 * Math.sin(this.seconds * 0.9), 27.2); this.ship.rotation.z = 0.06 * Math.sin(this.seconds * 0.7) }
     for (const [id, seat] of this.seats) {
@@ -314,10 +335,10 @@ export class DreamTheatre {
     if (now - this.saidAt < 250) return
     this.saidAt = now
     const { now: d, went } = this.dream, two = (v: number) => Math.round(v * 100) / 100
-    const said = JSON.stringify({ at: here.map(two), sat: this.sat?.id ?? null, doors: !this.shut, open: two(d.open), effects: this.dream.on, went, player: this.player.points(this.canvas), broken: this.paint.broken() })
+    const said = JSON.stringify({ at: here.map(two), sat: this.sat?.id ?? null, doors: !this.shut, open: two(d.open), effects: this.dream.on, went, player: this.player.points(this.canvas), broken: this.paint.broken() || this.toys!.broken(), toys: this.toys!.says(here) })
     if (said !== this.said) this.canvas.dataset.dream = this.said = said
   }
-  dispose() { this.dream.leave(); this.player.dispose(); if (this.paint) this.paint.dispose(); this.root.dispose() }
+  dispose() { this.dream.leave(); this.toys?.dispose(); this.player.dispose(); if (this.paint) this.paint.dispose(); this.root.dispose() }
 }
 
 /** A crescent in gouache, with a nightcap: asleep, or with an eye open. */

@@ -24,6 +24,12 @@ ten minutes, it goes on by itself; later than that, or on the next visit, it wai
 Play. **Stop** forgets the queue's place. Signing out leaves nothing of it on the page.
 Nothing else ever starts sound without a press.
 
+Entering VR readies the browser audio graph but does not play anything.
+If Shuffle finds a song but the browser blocks playback, press **Play** on
+that selection. If the media element takes more than ten seconds to start,
+the player stops waiting and gives the same retry control without picking a
+new song. Library access and media-format errors are reported separately.
+
 ## Finding music
 
 **Music** in the library opens on its shelves, the same on the page, the tablet and the
@@ -52,8 +58,9 @@ files once more.
 - **Page**: the Music panel has the cover, place in the track, volume, queue, search,
   playlists and star. Its **Sound** part has the crossfade and even loudness, and saves
   the settings to the account.
-- **Tablet**: the Menu page shows the cover, title and timeline, and with music on one
-  row: Shuffle, Repeat, star, Queue, volume down and up. The rest is in the Library.
+- **Tablet**: the **Media** tab shows the cover, title and timeline, and with music on one
+  row: Shuffle, Repeat, star, Queue, volume down and up. **Shuffle my music** starts it from
+  nothing, also under a slideshow. The rest is in the Library.
 - **Jukebox**, and later the console of each music world: all of it, with shelves on its
   own face ([world-player.md](world-player.md)). The sound does not come from the cabinet.
 - **Controller**: X plays and pauses, twice for the next track.

@@ -11,9 +11,13 @@ import {
 import { HAND_TIMINGS } from '../../../packages/resonance/motionTiming.ts'
 import { RARITIES, RARITY_LABELS } from '../../../packages/resonance/rarity.ts'
 import type { AmountControl, Control, HandEffect, HandSettings, PresetId } from '../../../packages/resonance/profiles.ts'
+import { AMOUNT_STEP } from './effectProfiles.ts'
 import type { EffectProfiles } from './effectProfiles.ts'
 import type { Rect, TabletButtonView, TabletTextView } from './galleryTablet.ts'
 import { pressTheatre, theatrePage } from './theatreTablet.ts'
+import { STUDIO_SIGNALS, STUDIO_TARGETS, DEFAULT_STUDIO } from '../../../packages/resonance/studio.ts'
+import { SILENCE } from '../../../packages/resonance/engine.ts'
+import type { Resonance } from '../../../packages/resonance/engine.ts'
 import type { EffectsPage, SkyTabletAction, SkyTabletState } from './toolkitState.ts'
 
 export type TabletBarView = Rect & { id: string; value: number }
@@ -21,7 +25,7 @@ export type EffectsTabletView = { buttons: TabletButtonView[]; texts: TabletText
 /** What the sky's own settings say of listening (skyPanel.ts): they belong to the device, not to a profile. */
 export type ListeningControls = { snapshot(): SkyTabletState; activate(action: SkyTabletAction): void }
 /** Where a press leads outside these pages. */
-export type EffectsExit = EffectsPage | 'sky' | 'looks' | 'library'
+export type EffectsExit = EffectsPage | 'sky' | 'library-player' | 'library'
 
 /** The first page has room for this many controls. */
 const FIRST = 8
@@ -47,6 +51,8 @@ export class EffectsTablet {
   /** Hangs the theatre screen before whoever holds the tablet (t-020). */
   screenHere: () => void = () => {}
   /** Starts the music worlds' speed test (worldSpeedTest.ts). */
+  studioSignals: () => Resonance = () => SILENCE
+  studioAllowed: () => boolean = () => false
   speedTest: () => void = () => {}
   #profiles: EffectProfiles
   #listening: ListeningControls
@@ -76,6 +82,19 @@ export class EffectsTablet {
     if (page === 'effects-hands') return all.filter(control => control === 'motion' || control === 'dance')
     return page === 'effects' ? all.slice(0, FIRST) : all.slice(FIRST)
   }
+  /** What the Media tab shows of the place: how strongly it answers the music, and its screen. */
+  place() {
+    const p = this.#profiles, now = p.resolved()
+    return { world: !this.inRooms, strength: now.music ? now.intensity : 0, screen: p.world.screens ? now.screen : null }
+  }
+  /** From there, a press on the bar, or on minus and plus. Asking for more also has it listen. */
+  strength(to: number | 'up' | 'down') {
+    const p = this.#profiles, { music, intensity } = p.resolved()
+    if (!music) p.change({ music: true, intensity: to === 'up' ? AMOUNT_STEP : to === 'down' ? 0 : to })
+    else if (typeof to === 'string') p.step('intensity', to === 'up' ? 1 : -1)
+    else if (to !== intensity) p.change({ intensity: to })
+  }
+  toggleScreen() { this.#turn('screen') }
   signature(page: EffectsPage) { return JSON.stringify(this.view(page)) }
 
   view(page: EffectsPage): EffectsTabletView {
@@ -106,7 +125,7 @@ export class EffectsTablet {
       PRESET_IDS.forEach((id, i) => button('preset|' + id, PRESETS[id].short, theatre ? quarter(i, 204, 46) : quarter(i, 194, 50), { size: 24, active: id === preset, disabled: !offersPreset(p.world, id) }))
       this.#controls(page).forEach((control, i) => place(control, half(i, 256 + Math.floor(i / 2) * 50)))
       const hands = followsMotion(p.world), foot = hands ? fifth : quarter
-      if (this.inRooms) button('go|sky', '← Which sky', foot(0, FOOT)); else button('go|looks', '← Looks', foot(0, FOOT))
+      if (this.inRooms) button('go|sky', '← Which sky', foot(0, FOOT)); else button('go|library-player', '← Media', foot(0, FOOT))
       button('undo', 'Undo', foot(1, FOOT), { disabled: !p.canUndo })
       button('reset', 'Reset', foot(2, FOOT), { disabled: !p.canReset })
       if (hands) button('go|effects-hands', 'Hands ▸', foot(3, FOOT))
@@ -134,11 +153,29 @@ export class EffectsTablet {
       button('undo', 'Undo', quarter(1, FOOT), { disabled: !p.canUndo })
       return view
     }
+    if (page === 'effects-studio') {
+      if (!this.studioAllowed()) { button('go|effects', 'Back to effects', quarter(0, FOOT)); return view }
+      const binding = p.resolved().studio ?? DEFAULT_STUDIO, signal = this.studioSignals()
+      text('Resonance Studio', 32, 180, 300, 25, { bold: true })
+      text(signal.active > 0.05 ? 'Listening to this track' : 'Start music to see live signals', 344, 180, 392, 21)
+      STUDIO_SIGNALS.forEach((key, i) => text(key + ' ' + Math.round(signal[key] * 10) * 10 + '%', 32 + i * 115, 220, 115, 17))
+      button('studio|target', 'Target: ' + binding.target, half(0, 248))
+      button('studio|signal', 'Signal: ' + binding.signal, half(1, 248))
+      button('studio|gain', 'Strength: ' + percent(binding.gain), half(0, 300))
+      button('studio|smooth', 'Smoothing: ' + binding.smoothMs + ' ms', half(1, 300))
+      place('palette', half(0, 352))
+      button('studio|reset', 'Use original binding', half(1, 352), { disabled: !p.resolved().studio })
+      button('go|effects', 'Effects', quarter(0, FOOT))
+      button('undo', 'Undo', quarter(1, FOOT), { disabled: !p.canUndo })
+      button('go|effects-saved', 'Saved versions', half(1, FOOT))
+      return view
+    }
     const heard = this.#listening.snapshot(), controls = this.#controls(page), { opened, state, saved } = p
     text('Saved profiles', 32, 180, 240, 25, { bold: true })
+    if (this.studioAllowed()) button('go|effects-studio', 'Studio', {x: 622, y: 153, width: 114, height: 38})
     const words = notice || (this.#busy ? 'Saving…' : state === 'signed-out' ? 'Join a private room to save and open profiles' : state === 'loading' ? 'Loading your profiles…'
       : state === 'unavailable' ? 'Your profiles did not load' : opened ? opened.name + (opened.changed ? ' · changed' : ' · open') : saved.length ? 'One press opens it' : 'Nothing saved yet')
-    text(words, 284, 180, 452, 21, { tone: notice ? 'notice' : 'quiet' })
+    text(words, 284, 180, this.studioAllowed() ? 326 : 452, 21, { tone: notice ? 'notice' : 'quiet' })
     // What is left of the controls and what is listened to stand at the foot, the saved profiles fill the rest.
     const above = Math.ceil(controls.length / 2), top = FOOT - 8 - (above + 1) * WAY, foot = top + above * WAY
     controls.forEach((control, i) => place(control, half(i, top + Math.floor(i / 2) * WAY)))
@@ -184,7 +221,18 @@ export class EffectsTablet {
     const p = this.#profiles, [what, arg = ''] = id.split('|') as [string, string?], confirming = this.#confirm
     this.#confirm = null; this.#message = ''
     switch (what) {
-      case 'go': return arg as EffectsExit
+      case 'go': return arg === 'effects-studio' && !this.studioAllowed() ? 'stay' : arg as EffectsExit
+      case 'studio': {
+        if (!this.studioAllowed()) return 'stay'
+        const binding = p.resolved().studio ?? DEFAULT_STUDIO
+        const cycle = <T,>(list: readonly T[], value: T) => list[(list.indexOf(value) + 1) % list.length]!
+        if (arg === 'reset') p.change({ studio: null })
+        if (arg === 'target') p.change({ studio: { ...binding, target: cycle(STUDIO_TARGETS, binding.target) } })
+        if (arg === 'signal') p.change({ studio: { ...binding, signal: cycle(STUDIO_SIGNALS, binding.signal) } })
+        if (arg === 'gain') p.change({ studio: { ...binding, gain: cycle([0, 0.25, 0.5, 0.75, 1], binding.gain) } })
+        if (arg === 'smooth') p.change({ studio: { ...binding, smoothMs: cycle([300, 600, 900, 1500], binding.smoothMs) } })
+        break
+      }
       case 'preset': p.usePreset(arg as PresetId); break
       case 'down': case 'up': p.step(arg as AmountControl, what === 'up' ? 1 : -1); break
       case 'turn': this.#turn(arg as Control); break

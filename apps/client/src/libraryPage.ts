@@ -23,7 +23,7 @@ type Cell = { element: HTMLElement; row?: SurfaceRow; index: number }
 const same = (a: SurfaceRow | undefined, b: SurfaceRow | undefined) => a === b || (!!a && !!b && a.key === b.key && a.label === b.label &&
   a.detail === b.detail && a.art?.key === b.art?.key && a.picture === b.picture && a.progress === b.progress && !!a.read === !!b.read && !!a.favorite === !!b.favorite &&
   a.favorite?.saved === b.favorite?.saved && a.favorite?.busy === b.favorite?.busy && a.resume === b.resume && a.watched === b.watched &&
-  a.listed?.saved === b.listed?.saved && a.listed?.busy === b.listed?.busy)
+  a.listed?.saved === b.listed?.saved && a.listed?.busy === b.listed?.busy && a.inside === b.inside && a.pick?.state === b.pick?.state && !a.pick === !b.pick)
 
 export class LibraryPage {
   #cells = new Map<number, Cell>()
@@ -39,8 +39,10 @@ export class LibraryPage {
 
   readonly #scroller: HTMLElement
   readonly #art: LibraryArt
-  constructor(scroller: HTMLElement, art: LibraryArt) {
-    this.#scroller = scroller; this.#art = art
+  readonly #aim?: { home: number; poster: number }
+  /** `aim`: the tile widths to aim for in a narrow column of the page, in place of a whole page's. */
+  constructor(scroller: HTMLElement, art: LibraryArt, aim?: { home: number; poster: number }) {
+    this.#scroller = scroller; this.#art = art; this.#aim = aim
     this.#letters.setAttribute('aria-label', 'Jump to a letter')
     scroller.addEventListener('scroll', () => {
       if (this.#source) this.#scrolls.set(this.#source.key, scroller.scrollTop)
@@ -95,6 +97,10 @@ export class LibraryPage {
   #layout(source: TileSource): Grid {
     const width = this.#scroller.clientWidth, view = this.#scroller.clientHeight
     if (source.layout === 'tracks') return { columns: 1, rows: source.total, total: source.total, tile: width - 32, art: TRACK_ROW - 6, row: TRACK_ROW, gap: 6, pad: 16, height: source.total * TRACK_ROW + 26 }
+    if (this.#aim) {
+      const home = source.layout === 'home'
+      return gridFor(source.total, width, { aim: home ? this.#aim.home : this.#aim.poster, shape: source.shape, caption: home ? 0 : 42, gap: 10, pad: 10, least: 2 })
+    }
     // The front page fills the view with a few full-size pictures.
     if (source.layout === 'home') return tallGrid(gridFor(source.total, width, { aim: width < 700 ? 300 : 430, shape: 'wide', caption: 0, gap: 16, pad: 16 }), view)
     const small = width < 600
@@ -116,10 +122,10 @@ export class LibraryPage {
       let cell = this.#cells.get(index)
       // A replaced row (its cover or progress changed) is drawn again in place.
       if (!cell || (!this.#pressed && !same(cell.row, row))) {
-        const element = row ? source.layout === 'tracks' ? this.#track(row, index) : this.#tile(row, source.layout) : this.#placeholder(source.layout)
+        const element = row ? source.layout === 'tracks' ? this.#track(row, index) : row.pick || row.inside ? this.#pickCell(row, this.#tile(row, source.layout)) : this.#tile(row, source.layout) : this.#placeholder(source.layout)
         if (cell) {
           const focused = cell.element.contains(document.activeElement)
-          const corner = document.activeElement?.classList.contains('media-listed') ? '.media-listed' : document.activeElement?.classList.contains('media-favorite') ? '.media-favorite:not(.media-listed)' : ''
+          const corner = document.activeElement?.classList.contains('media-pick') ? '.media-pick' : document.activeElement?.classList.contains('media-listed') ? '.media-listed' : document.activeElement?.classList.contains('media-favorite') ? '.media-favorite:not(.media-listed)' : ''
           cell.element.replaceWith(element)
           if (focused) (corner ? element.querySelector<HTMLButtonElement>(corner) :
             element.matches('button') ? element : element.querySelector('button'))?.focus({ preventScroll: true })
@@ -187,6 +193,24 @@ export class LibraryPage {
     if (row.convert3d || row.favorite || row.listed) return this.#favoriteCell(row, tile)
     if (!row.remove) return tile
     return this.#removable(row, tile)
+  }
+
+  /** A folder to play from: its corner chooses it, the rest of it opens it. */
+  #pickCell({ label, inside, pick }: SurfaceRow, tile: HTMLElement) {
+    const cell = node('div', 'media-recent' + (pick && pick.state !== 'out' ? ' is-picked' : ''))
+    cell.append(tile)
+    if (inside) { const more = node('span', 'media-inside', '▸ ' + inside); more.setAttribute('aria-hidden', 'true'); tile.querySelector('.media-tile__art')?.append(more) }
+    tile.title = inside ? 'Open ' + label : pick?.state === 'in' ? 'Take ' + label + ' away' : 'Choose ' + label
+    if (!pick) return cell
+    const corner = node('button', 'media-favorite media-pick', pick.state === 'out' ? '+' : '✓')
+    corner.type = 'button'
+    corner.dataset.state = pick.state
+    corner.setAttribute('aria-pressed', String(pick.state === 'in'))
+    corner.title = pick.state === 'in' ? 'Take all of ' + label + ' away' : pick.state === 'around' ? label + ' plays with the folder around it' : 'Choose all of ' + label
+    corner.setAttribute('aria-label', corner.title)
+    corner.addEventListener('click', () => pick.toggle())
+    cell.append(corner)
+    return cell
   }
 
   #removable(row: SurfaceRow, tile: HTMLButtonElement) {
@@ -265,7 +289,7 @@ export class LibraryPage {
   }
 
   #drawLetters(source: TileSource) {
-    if (source.letters.length < 4 || source.layout !== 'grid') { this.#letters.remove(); return }
+    if (source.letters.length < 4 || source.layout !== 'grid' || this.#aim) { this.#letters.remove(); return }
     if (this.#letters.dataset.for !== source.key || !this.#letters.isConnected) {
       this.#letters.dataset.for = source.key
       this.#letters.replaceChildren(...source.letters.map(({ label, at }) => {

@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { FRIENDS_BACK, FRIENDS_MENU, Friends, drawFriends } from '../apps/client/src/friends.ts'
+import { FRIENDS_BACK, Friends, drawFriends } from '../apps/client/src/friends.ts'
 import { DoorError, askDoor } from '../apps/client/src/guestDoor.ts'
 import type { Company, CompanyCommand, RoomPerson } from '../packages/scene-protocol/guests.ts'
 
@@ -78,7 +78,6 @@ test('nothing on the page is under anything else, with eight guests and a device
     for (const guest of eight) assert.ok(texts.some(t => t.text === guest.name && t.y < 512))
   }
   // The 3D models end at 256, and the guestbook (guestbookTablet.ts) begins at 512.
-  assert.ok(FRIENDS_MENU[0] >= 256 && FRIENDS_MENU[0] + FRIENDS_MENU[2] <= 512, 'the ways in from the menu are side by side')
   assert.ok(FRIENDS_BACK[0] + FRIENDS_BACK[2] <= 768)
 })
 test('the door: what it says, and nothing it does not mean', async () => {

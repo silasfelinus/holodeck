@@ -345,17 +345,17 @@ export async function fightInXR(page, friend, bring) {
   await press(Y); assert.equal(await tool(), 'none', 'Y opens nothing in a match')
   assert.equal(Number(await world.getAttribute('data-xr-hints')), hints + 1, 'and the wearer is told what does')
   const card = await world.getAttribute('data-xr-help')
-  // A round that begins puts the tablet away by itself: when one began in the middle of this, what was seen says nothing, and it is done once more.
-  const round = async () => (await told(page)).wizbattle.round
-  for (let go = 0, seen = [], began = null; ; go++) {
-    began = await round()
-    if (await tool() === 'tablet') await stickTwice(page, await world.getAttribute('data-xr-tablet-holder'))
-    seen = []
-    for (const hand of ['left', 'left', 'right', 'left', 'left']) seen.push(await stickTwice(page, hand))
-    await page.waitForTimeout(400)
-    if (go < 4 && await round() !== began) continue
-    assert.deepEqual(seen, ['left', 'none', 'right', 'left', 'none'], 'each stick has it in its own hand, and puts it away from there')
-    break
+  // A round that begins puts the tablet away by itself. When one began during a double tap, what was seen says nothing and that one is done again: only it, since a slow machine sees a round begin during nearly any five.
+  const round = async () => (await told(page)).wizbattle.round, held = async () => await tool() === 'tablet' ? await world.getAttribute('data-xr-tablet-holder') : 'none'
+  for (const [from, hand, to] of [['none', 'left', 'left'], ['left', 'left', 'none'], ['none', 'right', 'right'], ['right', 'left', 'left'], ['left', 'left', 'none']]) {
+    for (let go = 0; ; go++) {
+      const now = await held(); if (now !== from) await stickTwice(page, from === 'none' ? now : from)
+      const began = await round(), before = await held(), after = await stickTwice(page, hand)
+      await page.waitForTimeout(400)
+      if (go < 12 && (before !== from || await round() !== began)) continue
+      assert.deepEqual([before, after], [from, to], 'each stick has it in its own hand, and puts it away from there')
+      break
+    }
   }
   if (card !== 'shown') assert.notEqual(await world.getAttribute('data-xr-help'), 'shown', 'two clicks are not one click of the left stick')
   await press(L3); assert.equal(await tool(), 'none', 'one click is not the tablet')

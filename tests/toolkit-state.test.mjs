@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { Toolkit, MENU, TABLET_TABS, TAB_X, TOOLS, tabletActionAt, editMediaSearch, isMediaSearchAction, TABLET_SCALE, GRIP_PLACEMENTS, pulseToolkitFeedback, isToolId, isTabletReturn, isLibraryTabletAction } from '../apps/client/src/toolkitState.ts'
+import { Toolkit, TABLET_TABS, TAB_X, TOOLS, tabletActionAt, editMediaSearch, isMediaSearchAction, TABLET_SCALE, GRIP_PLACEMENTS, pulseToolkitFeedback, isToolId, isTabletReturn, isLibraryTabletAction } from '../apps/client/src/toolkitState.ts'
 import { LOOKS, isLookId } from '../apps/client/src/visualLooks.ts'
 import { EquipmentPaletteChoice } from '../apps/client/src/equipmentPalette.ts'
 import { nexusStyleKits } from '../packages/scene-protocol/style-kit.ts'
@@ -47,8 +47,8 @@ test('the tablet keeps only the current room objects and drops the selection wit
 })
 
 test('tablet hit areas route tabs and actions without treating whitespace as a control', () => {
-  assert.deepEqual(TABLET_TABS.map(([page]) => page), ['powers', 'places', 'items', 'library-player', 'library', 'gallery-tablet', 'looks', 'comfort'])
-  for (const [index, [page]] of TABLET_TABS.entries()) assert.equal(tabletActionAt('comfort', TAB_X(index) + 80, 100), page)
+  assert.deepEqual(TABLET_TABS.map(([page]) => page), ['powers', 'places', 'items', 'library-player', 'effects', 'library', 'gallery-tablet', 'looks', 'comfort'])
+  for (const [index, [page]] of TABLET_TABS.entries()) assert.equal(tabletActionAt('comfort', TAB_X(index) + 70, 100), page)
   assert.equal(tabletActionAt('comfort', TAB_X(1) - 3, 100), null, 'the gap between tabs')
   assert.equal(tabletActionAt('comfort', 755, 100), null, 'the right margin stays blank')
   assert.equal(tabletActionAt('comfort', 300, 230), 'snap')
@@ -69,15 +69,15 @@ test('local look choices are finite and have disjoint tablet hit targets', () =>
 
 test('private Art Sorter handoff is only targetable when drawn as available', () => {
   assert.equal(tabletActionAt('comfort', 100, 430), null)
-  assert.equal(tabletActionAt('comfort', 100, 430, false, true), 'art-sorter')
-  assert.equal(tabletActionAt('comfort', 500, 399, false, true), null)
+  assert.equal(tabletActionAt('comfort', 100, 430, { sorter: true }), 'art-sorter')
+  assert.equal(tabletActionAt('comfort', 500, 399, { sorter: true }), null)
   // The Art Sorter row ends at 450; the Infinite Gallery's own row (t-032) starts at 458.
-  assert.equal(tabletActionAt('comfort', 500, 454, false, true), null)
-  assert.equal(tabletActionAt('comfort', 500, 464, false, true), 'gallery')
+  assert.equal(tabletActionAt('comfort', 500, 454, { sorter: true }), null)
+  assert.equal(tabletActionAt('comfort', 500, 464, { sorter: true }), 'gallery')
   assert.equal(tabletActionAt('comfort', 100, 480), 'gallery', 'reachable whether or not the sorter shows')
-  assert.equal(tabletActionAt('comfort', 100, 230, false, true), 'snap')
-  assert.equal(tabletActionAt('looks', 100, 430, false, true), 'equipment-style')
-  assert.equal(tabletActionAt('looks', 100, 450, false, true), null)
+  assert.equal(tabletActionAt('comfort', 100, 230, { sorter: true }), 'snap')
+  assert.equal(tabletActionAt('looks', 100, 430, { sorter: true }), 'equipment-style')
+  assert.equal(tabletActionAt('looks', 100, 450, { sorter: true }), null)
 })
 
 
@@ -99,7 +99,7 @@ test('comfort settings share finite size, hand and opt-in haptics controls', () 
   assert.equal(tabletActionAt('comfort', 100, 350), 'tablet-hand')
   assert.equal(tabletActionAt('comfort', 380, 290), null)
   assert.equal(tabletActionAt('comfort', 100, 390), null)
-  assert.equal(tabletActionAt('comfort', 100, 430, false, true), 'art-sorter')
+  assert.equal(tabletActionAt('comfort', 100, 430, { sorter: true }), 'art-sorter')
 })
 
 test('haptic feedback never pulses without opt-in and tolerates missing or failed hardware', async () => {
@@ -192,10 +192,10 @@ test('the search keyboard accepts bounded text and disjoint hit regions', () => 
 })
 
 test('XR artwork actions are distinct and never overlap the private Art Sorter', () => {
-  assert.equal(tabletActionAt('comfort', 100, 430, false, false, true), 'artwork')
-  assert.equal(tabletActionAt('comfort', 100, 430, false, true, true), 'art-sorter')
-  assert.equal(tabletActionAt('comfort', 500, 430, false, true, true), 'artwork')
-  assert.equal(tabletActionAt('comfort', 380, 430, false, true, true), null)
+  assert.equal(tabletActionAt('comfort', 100, 430, { artwork: true }), 'artwork')
+  assert.equal(tabletActionAt('comfort', 100, 430, { sorter: true, artwork: true }), 'art-sorter')
+  assert.equal(tabletActionAt('comfort', 500, 430, { sorter: true, artwork: true }), 'artwork')
+  assert.equal(tabletActionAt('comfort', 380, 430, { sorter: true, artwork: true }), null)
   for (const [x, y, action] of [
     [100, 240, 'art-refresh'], [100, 305, 'art-previous'], [500, 305, 'art-next'],
     [100, 385, 'art-select'], [500, 385, 'art-clear'], [100, 455, 'comfort'],
@@ -203,27 +203,10 @@ test('XR artwork actions are distinct and never overlap the private Art Sorter',
   ]) assert.equal(tabletActionAt('artwork', x, y), action)
 })
 
-// The Library page itself is pictures with its own hit testing (test/library-surface.test.ts).
-// Silas, Dec 22: the maturity switch is what he uses here; shared media and room commands went to the flat page.
-test('the Menu page: mature switch, the player, and only what suits what is playing', () => {
-  const at = (rect, ...flags) => tabletActionAt('library-player', rect.x + rect.width / 2, rect.y + rect.height / 2, ...flags)
-  for (const [name, action] of [['mature', 'lib-mature'], ['pin', 'lib-pin'], ['previous', 'lib-previous'], ['toggle', 'lib-toggle'], ['next', 'lib-next'], ['stop', 'lib-stop']])
-    for (const film of [false, true]) assert.equal(at(MENU[name], film), action)
-  assert.equal(at(MENU.stereo, true), 'media-3d')
-  assert.equal(at(MENU.subtitles, true), 'subtitles')
-  assert.equal(at(MENU.join, false), 'join')
-  for (const [name, action] of [['shuffle', 'lib-shuffle'], ['repeat', 'lib-repeat'], ['favorite', 'lib-favorite'], ['queue', 'lib-queue'], ['quieter', 'lib-quieter'], ['louder', 'lib-louder']]) {
-    assert.equal(at(MENU[name], false, false, false, false, false, true), action)
-    assert.ok(isLibraryTabletAction(action))
-    // Without music the row belongs to the film, or to the room's invitation.
-    assert.notEqual(at(MENU[name], true), action)
-  }
-  assert.equal(at(MENU.models, false), null)
-  assert.equal(at(MENU.models, false, false, false, true), 'assets')
-  for (const rect of Object.values(MENU)) assert.ok(rect.x >= 32 && rect.y >= 149 && rect.x + rect.width <= 736 && rect.y + rect.height <= 512)
-  assert.equal(isLibraryTabletAction('lib-stop'), true)
-  assert.equal(isLibraryTabletAction('lib-row-3'), false)
-  assert.equal(isLibraryTabletAction('play'), false)
+// The Library page itself is pictures with its own hit testing (test/library-surface.test.ts), and so is the Media tab (test/media-tablet.test.ts).
+test('the library takes only its own actions', () => {
+  for (const action of ['lib-stop', 'lib-toggle', 'lib-shuffle', 'lib-queue', 'lib-beside-toggle', 'lib-beside-next', 'lib-mature']) assert.equal(isLibraryTabletAction(action), true, action)
+  for (const action of ['lib-row-3', 'play', 'shelf-music', 'seek']) assert.equal(isLibraryTabletAction(action), false, action)
 })
 
 test('3D and 360 degree video page leads back to the menu', () => {

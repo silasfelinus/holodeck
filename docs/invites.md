@@ -6,7 +6,7 @@ on a phone, a computer or a headset's browser, say what they are called, and are
 ## For the owner
 
 Sign in to your own room. Then, on the page, *More > Invite friends*; in a headset,
-the tablet's *Menu > Friends*. It is the same page of the same tablet.
+the tablet's *Media > Friends*. It is the same page of the same tablet.
 
 - **Make an invite link**, then **Copy link** and paste it to a friend. On a phone
   **Send…** opens the phone's own way to pass it on.

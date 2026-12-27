@@ -8,6 +8,7 @@ import { messagesOnTheTablet, messagesStandIn } from './messages.mjs'
 import { goByTabletInXR, goTo, layoutOfThePage, motionLight, musicEffects, press, show, tablet, tabletAway, tap } from './page-tools.mjs'
 import { workTheTabletInXR } from './tablet-hands.mjs'
 import { flyByGamepad, playByGamepad } from './gamepad.mjs'
+import { mediaInXR } from './media-tab.mjs'
 import { playWithToys } from './toys.mjs'
 import { downThePlughole, until, visitTheHouseInXR, walkTheTown } from './city-town.mjs'
 import { useBareHands } from './bare-hands.mjs'
@@ -821,6 +822,7 @@ try {
   assert.match(await page.evaluate(() => localStorage.getItem('holodeck:gallery-config')), /"only-giant-0"/)
   await page.locator('#gallery-screen-follow').click()
   assert.match(await page.locator('#gallery-screen-status').textContent(), /^Follows Giant screens/)
+  assert.match(await page.locator('#gallery-pick-wall').textContent(), /Join a private room/, 'nobody has joined yet, so there are no folders to choose')
   for (const [tier, count] of [['midsize', '4'], ['small', '32'], ['auxiliary', '63']]) await page.locator('#gallery-count-' + tier).fill(count)
   await page.locator('#gallery-apply-fleet').click()
   await page.waitForFunction(() => document.querySelector('#world')?.dataset.galleryPlaced === '100', undefined, { timeout: 10000 }).catch(async error => {
@@ -1977,6 +1979,12 @@ try {
   assert.equal(await xrPage.locator('.media-browser__tab', { hasText: 'Mature audio' }).count(), 0)
   assert.equal(await xrPage.locator('#media-browser-shuffle-source').isVisible(), false)
   await xrPage.locator('#media-browser-close').click()
+  // Choosing what the gallery plays starts with every category that fits a slideshow: pictures, and neither films, comics nor music.
+  await show(page, '#gallery-panel')
+  const folderWall = () => page.evaluate(() => [document.querySelector('#gallery-pick-path').textContent, document.querySelector('#gallery-pick-wall').innerText, [...document.querySelectorAll('#gallery-pick-wall .media-tile__title')].map(title => title.textContent).join()])
+  await page.waitForFunction(() => [...document.querySelectorAll('#gallery-pick-wall .media-tile__title')].map(title => title.textContent).join() === 'Photos', undefined, { timeout: 15000 })
+    .catch(async () => assert.fail('The gallery offers only the photos for a slideshow, not ' + JSON.stringify(await folderWall())))
+  await show(page, '#gallery-panel', false)
   await tap(page, '#media-browser-open')
   const mature = page.locator('#media-mature-toggle')
   const pinDialog = page.locator('#media-pin-dialog')
@@ -2586,7 +2594,7 @@ try {
       console.log('PASS emulated Quest starts Cube World practice in its room, and walking out pauses it')
     }
     // Last, because sitting down turns the emulator's tracking space to face the TV.
-    if (cycle === 1) { await visitTheHouseInXR(xrPage); await crossTheTearInXR(xrPage); await swimInXR(xrPage); await gatherInXR(xrPage); await clubInXR(xrPage); await theTheatreInXR(xrPage); await findTheWayInXR(xrPage); await rideTheCouchInXR(xrPage); await fightInXR(xrPage, page, link => bringFriend(browser, roomOrigin, link, 'Sam')); await huntTogether(xrPage, page, shots); await goByTabletInXR(xrPage); await workTheTabletInXR(xrPage); await friendsInXR(xrPage) }
+    if (cycle === 1) { await mediaInXR(xrPage, shots); await visitTheHouseInXR(xrPage); await crossTheTearInXR(xrPage); await swimInXR(xrPage); await gatherInXR(xrPage); await clubInXR(xrPage); await theTheatreInXR(xrPage); await findTheWayInXR(xrPage); await rideTheCouchInXR(xrPage); await fightInXR(xrPage, page, link => bringFriend(browser, roomOrigin, link, 'Sam')); await huntTogether(xrPage, page, shots); await goByTabletInXR(xrPage); await workTheTabletInXR(xrPage); await friendsInXR(xrPage) }
     // Exercise both app-driven exit and system-driven session termination.
     if (cycle === 0) await xrEnter.evaluate(button => button.click())
     else await xrPage.evaluate(() => window.__holodeckTestSession.end())

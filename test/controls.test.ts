@@ -214,7 +214,7 @@ test('the highlight on the page\'s tablet goes where a thumbstick\'s would, and 
   let spots = [{ x: 32, y: 85, width: 98, height: 64, key: 'tab' }, { x: 32, y: 200, width: 100, height: 50, key: 'one' }, { x: 200, y: 200, width: 100, height: 50, key: 'two' }]
   const face = { focus() { (globalThis as { document?: unknown }).document = { activeElement: face } }, clientWidth: 384, clientHeight: 256, offsetLeft: 10, offsetTop: 10, dataset: {} as Record<string, string> }
   ;(globalThis as { document?: unknown }).document = { activeElement: null }
-  const keys = new TabletKeys({ face: face as never, page: () => 'powers', spots: () => spots, press: (x, y) => { pressed.push([x, y]) }, tab: () => true, list: () => true, reveal() {}, scroll() {} }, mark as never, () => {})
+  const keys = new TabletKeys({ face: face as never, page: () => 'powers', wall: () => undefined, spots: () => spots, press: (x, y) => { pressed.push([x, y]) }, tab: () => true, list: () => true, reveal() {}, scroll() {} }, mark as never, () => {})
   keys.update(true); assert.equal(mark.hidden, true)
   keys.take(); keys.update(true); assert.equal(face.dataset.on, 'one', 'it begins under the tabs'); assert.deepEqual(mark.style, { left: '26px', top: '110px', width: '50px', height: '25px' })
   keys.step('right'); keys.press(); assert.deepEqual(pressed, [[250, 225]])

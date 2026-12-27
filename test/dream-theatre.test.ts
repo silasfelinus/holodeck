@@ -5,6 +5,7 @@ import assert from 'node:assert/strict'
 import { DREAM_EFFECTS } from '../packages/dream-theatre/effects.ts'
 import { COMET_LIFE, DreamHearing, HOOPS, SHIP_SECONDS } from '../packages/dream-theatre/hearing.ts'
 import { ARRIVAL, BOXES, DECK, DOORS, DREAM, FOOTLIGHTS, HIFI, SEATS, eyesIn, leaves, seatOf } from '../packages/dream-theatre/plan.ts'
+import * as playful from '../packages/dream-theatre/playShapes.ts'
 import * as shapes from '../packages/dream-theatre/shapes.ts'
 import { CONTROLS, DREAM_THEATRE, EFFECT_WORLDS, EffectRack, FULL_PROFILE, MAX_BRIGHTNESS_SWING, PRESETS, SILENCE, controlsOf, worldAt } from '../packages/resonance/index.ts'
 import type { EffectProfile, Resonance, ResonanceEvent } from '../packages/resonance/index.ts'
@@ -17,7 +18,7 @@ import { spaceZone } from '../apps/client/src/spaceLayout.ts'
 const [X, , Z] = DREAM.origin
 /** Whether somebody's shoulders fit here: nothing to bump into within `room` metres. */
 const seats = SEATS.map(({ id, at, box: [wide, high, deep] }) => ({ id, wall: [at[0], high / 2, at[2], wide, high, deep, shapes.seatPlace(id).yaw] as const }))
-const bumps = (x: number, z: number, room = 0.28, but?: string) => [...shapes.walls().map(wall => ({ id: 'a wall', wall })), ...seats].filter(({ id, wall: [wx, , wz, wide, , deep, yaw] }) => {
+const bumps = (x: number, z: number, room = 0.28, but?: string) => [...[...shapes.walls(), ...playful.walls()].map(wall => ({ id: 'a wall', wall })), ...seats].filter(({ id, wall: [wx, , wz, wide, , deep, yaw] }) => {
   const dx = x - wx, dz = z - wz, across = Math.cos(yaw) * dx - Math.sin(yaw) * dz, along = Math.sin(yaw) * dx + Math.cos(yaw) * dz
   return id !== but && Math.abs(across) < wide / 2 + room && Math.abs(along) < deep / 2 + room
 }).map(b => b.id)

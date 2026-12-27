@@ -274,8 +274,9 @@ Everything comes through the existing authorized catalog, with no second index:
   fails is skipped.
 - Folder lists are walked through the same capped, revision-pinned walk the
   server uses (8 folders, 80 pages, 4,000 items) and asked for again every two
-  minutes, so a revoked folder empties its screens. Mature libraries follow the
-  device's mature-media switch.
+  minutes, so a revoked folder empties its screens. A choice with more in it than
+  that plays 4,000 at a time, taken evenly from all of it, and a different 4,000
+  each day. Mature libraries follow the device's mature-media switch.
 - Phase 1 viewing is private to you; nothing is sent to the room.
 
 ## Saved setups
@@ -300,8 +301,8 @@ and never stored.
 
 - **Flat page:** the **Infinite Gallery** panel: layout and surroundings, screens
   per tier and shapes, the chosen layout's own settings, one screen (click it in the
-  gallery and the panel opens on it), groups (screens, program, folders browsed from your
-  libraries, timing, sync, mute, volume), sound focus, **Performance** (below),
+  gallery and the panel opens on it), groups (screens, program, folders chosen from a wall of
+  posters, timing, sync, mute, volume), sound focus, **Performance** (below),
   saved setups (save, save as, load, undo, rename, delete) and a
   diagnostics line: placed screens, live and wanted videos, texture memory
   estimate, frame rate and how the arrangement was built.
@@ -310,7 +311,7 @@ and never stored.
 - **Headset, the gallery tablet** (`galleryTablet.ts`, drawn by
   `galleryTabletView.ts`): opens by itself on the gallery's pages when gripped in
   the gallery. Four pages, by owner direction (2026-12-21, after a first version had
-  fifteen), with the tablet's whole face to themselves; **Menu ▸** leads to
+  fifteen), with the tablet's whole face to themselves; **Media ▸** leads to
   everything else, and the **Gallery** tab there leads back. The page has the same tablet beside the
   picture ([the page](flat-page.md)), and a click on a screen turns it to that screen.
   - *Home*: layout, floor, surroundings, 16 / 36 / 64 / 100 screens, what plays, pause,
@@ -321,7 +322,8 @@ and never stored.
     change, next and sound; for one screen also keep this one, size and *Play what the
     others do*. A screen set on its own keeps its choice when the rest change, until
     *Include* brings it back.
-  - *Folders*: browse and add, subfolders always included.
+  - *Folders*: the poster wall below, subfolders always included. It scrolls like
+    the Library: pull it, wheel it or use the stick.
   - *Saved setups*: one press opens, undo, save, save as new (it names itself after
     the first folder it shows, or the layout), delete with a second press.
   - Only in the desktop panel: counts and shapes by size, wall spacing, the museum's floors and rooms, custom groups,
@@ -341,8 +343,26 @@ and never stored.
   the tablet beside the picture, with **Hide tablet** and **Show tablet**. `timedCard.ts` keeps
   the time for both cards.
 
-Not possible yet: choosing files that lie directly in a library's top level (a
-program takes folders), and picking a fixed picture by name.
+### Choosing folders
+
+Owner direction (2026-12-26): one wall of posters on the tablet and in the desktop
+panel (`folderPicker.ts`; drawn by `folderShelf.ts` and `galleryPanel.ts`), with the
+Library's own pictures, picture cache and scrolling.
+
+- The first page is every category at once. A category holds its libraries, a library
+  its folders, a folder its folders. Press a poster to go in, or its corner to choose
+  all of it; a poster with nothing inside is chosen by pressing it anywhere. *▸ 4*
+  means four folders inside.
+- Only what fits the program is offered (`playsAs`): a slideshow offers photo, video and
+  mixed libraries, random videos also films and television. Libraries of 3D models,
+  music, comics, books and games are left out, and so is one that holds
+  nothing of that kind. A mature library is offered by what is in it, not by its label.
+- Mature categories, folders and names show only while the device's switch is on. The
+  wall follows the switch at once, whichever way it goes. What was already chosen stays
+  chosen, unnamed and not playing, while it is off.
+
+Not possible yet: choosing loose files on their own (choose the folder or library
+they are in), and picking a fixed picture by name.
 
 ## Performance
 

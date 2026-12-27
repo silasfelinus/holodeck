@@ -42,7 +42,7 @@ reset on disconnect before another account can connect.
 ## Private headset playback controls
 
 > By owner direction (2026-12-22) the tablet no longer has these pages. Music plays
-> from the tablet's Library, with play, skip and stop on its Menu page; playlists,
+> from the tablet's Library, with play, skip and stop on its Media tab; playlists,
 > search and account settings are on the flat page.
 
 The creator tablet's Media page now opens a distinct Personal music panel.

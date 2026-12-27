@@ -25,8 +25,7 @@ export type FriendsView = {
   site: string; code: string; until: string; status: string; toMatch: boolean
   people: readonly RoomPerson[]; buttons: FriendsButton[]
 }
-/** The way to it on the tablet's Menu, between the 3D models and the guestbook. */
-export const FRIENDS_MENU = [272, 438, 224, 42] as const
+/** The way back to the tablet's Media tab, where its button is. */
 export const FRIENDS_BACK = [600, 158, 136, 42] as const
 /** Eight guests at most: two columns of four. */
 export const guestRow = (index: number) => ({ x: 32 + (index % 2) * 360, y: 366 + Math.floor(index / 2) * 35, width: 344, height: 31 })
@@ -117,7 +116,7 @@ type Paint = Pick<CanvasRenderingContext2D, 'font' | 'fillStyle' | 'fillText' | 
 export function drawFriends(c: Paint, view: FriendsView, button: (label: string, x: number, y: number, width: number, height: number, active?: boolean, disabled?: boolean) => void) {
   const say = (text: string, y: number, font = '23px', color = '#a6c5d8', x = 32, width = 704) => { c.fillStyle = color; c.font = font + ' sans-serif'; c.fillText(text, x, y, width) }
   say('Friends', 192, 'bold 32px', '#ffffff', 32, 540)
-  button('← Menu', ...FRIENDS_BACK)
+  button('← Media', ...FRIENDS_BACK)
   if (view.state === 'away') { say('Sign in to your room first. Then you can invite friends to it.', 240); return }
   if (view.state === 'owner') {
     if (view.code) {

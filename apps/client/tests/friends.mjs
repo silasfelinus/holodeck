@@ -6,8 +6,8 @@ import { FRIENDS_BACK, Friends } from '../src/friends.ts'
 import { pageOf, press, settle, show, tablet, tabletAway } from './page-tools.mjs'
 
 const company = page => page.evaluate(() => JSON.parse(document.querySelector('#world').dataset.company ?? 'null'))
-async function until(page, what, test, arg) {
-  try { await page.waitForFunction(test, arg, { timeout: 60000 }) } catch (error) { console.error('Friends: waiting for ' + what, JSON.stringify([await company(page), await page.locator('#status').textContent(), await page.locator('#guest-door').textContent()])); throw error }
+async function until(page, what, test, arg, timeout = 120000) {
+  try { await page.waitForFunction(test, arg, { timeout }) } catch (error) { console.error('Friends: waiting for ' + what, JSON.stringify([await company(page), await page.locator('#status').textContent(), await page.locator('#guest-door').textContent()])); throw error }
 }
 const here = (page, people) => until(page, people.join(' and '), want => { const now = JSON.parse(document.querySelector('#world').dataset.company ?? 'null'); return JSON.stringify(now?.people?.toSorted()) === want }, JSON.stringify(people.toSorted()))
 /** Where the tablet's page has a button, going by what is on it. */
@@ -31,7 +31,8 @@ export async function bringFriend(browser, roomOrigin, link, name) {
   const page = await context.newPage(), errors = []
   page.on('pageerror', error => errors.push(error.message))
   await page.goto(link, { waitUntil: 'load' })
-  await until(page, 'the card at the door', () => /^Robin invited you$/.test(document.querySelector('#guest-door-title')?.textContent ?? ''))
+  // The page is taken up with building the hall, for minutes where others are drawn beside it, and asks again when it could not hear the first answer.
+  await until(page, 'the card at the door', () => /^Robin invited you$/.test(document.querySelector('#guest-door-title')?.textContent ?? ''), undefined, 240000)
   assert.equal(await page.evaluate(() => location.hash + location.search), '', 'the code is out of the address bar')
   assert.equal(await page.locator('#world').getAttribute('data-room-revision'), null, 'nobody is in before they say who they are')
   await page.locator('#guest-name').fill(name); await page.keyboard.press('Enter')
@@ -55,7 +56,8 @@ export async function askAFriendOver(host, browser, origin, roomOrigin, shots) {
   const word = host.locator('#friend-here')
   await word.waitFor({ state: 'visible' }); assert.equal(await word.textContent(), 'Sam is here')
   if (shots) await host.screenshot({ path: shots + '/holodeck-friends-host.png' })
-  await word.click(); await word.waitFor({ state: 'hidden' })
+  // Pressed as the page has it, not by the mouse: the note goes by itself after a while, and a slow machine has not found it at rest by then.
+  await word.evaluate(button => button.click()); await word.waitFor({ state: 'hidden' })
   // The room and nothing of what belongs to an account.
   assert.equal(await friend.locator('#room-title').textContent(), 'Shared threshold')
   assert.equal((await company(friend)).state, 'guest')

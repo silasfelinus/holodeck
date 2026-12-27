@@ -7,6 +7,8 @@ import type { Spot, Way } from './tabletInput.ts'
 export type KeyedTablet = {
   face: HTMLElement
   page(): string
+  /** Where the pictures of the open page stand, if it has a wall of them that runs along. */
+  wall(): { y: number; height: number } | undefined
   /** Everything there is to press now, on the 768 x 512 face. */
   spots(): readonly Spot[]
   press(x: number, y: number): void
@@ -49,7 +51,7 @@ export class TabletKeys {
   scroll(tilt: number, seconds: number) {
     this.tablet.scroll(tilt, seconds)
     if (Math.abs(tilt) < 0.35) this.turned = false
-    else if (Math.abs(tilt) > 0.7 && !this.turned) { this.turned = true; if (this.tablet.page() !== 'library') this.tablet.list(tilt > 0 ? 1 : -1) }
+    else if (Math.abs(tilt) > 0.7 && !this.turned) { this.turned = true; if (!this.tablet.wall()) this.tablet.list(tilt > 0 ? 1 : -1) }
   }
   leave() { this.back() }
   /** What the highlight is on, on the page as it is drawn now. */
@@ -60,8 +62,8 @@ export class TabletKeys {
   }
   /** Every frame: the mark follows what it is on. `shown` while keys or a gamepad are what is played with. */
   update(shown: boolean) {
-    const at = shown && this.on ? this.keep() : undefined, { face } = this.tablet
-    const top = at ? Math.max(at.key.startsWith('tile-') ? 66 : 0, at.y) : 0, foot = at ? Math.min(511, at.y + at.height) : 0
+    const at = shown && this.on ? this.keep() : undefined, { face } = this.tablet, wall = at?.key.startsWith('tile-') ? this.tablet.wall() : undefined
+    const top = at ? Math.max(wall?.y ?? 0, at.y) : 0, foot = at ? Math.min(511, wall ? wall.y + wall.height : 511, at.y + at.height) : 0
     const wide = face.clientWidth / 768, high = face.clientHeight / 512
     const now = at && foot - top > 8 ? [face.offsetLeft + at.x * wide, face.offsetTop + top * high, at.width * wide, (foot - top) * high].map(v => Math.round(v)).join() : ''
     if (now === this.drawn) return

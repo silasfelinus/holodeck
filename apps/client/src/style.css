@@ -409,6 +409,17 @@ button.media-browser__crumb { cursor: pointer; text-decoration: underline dotted
 #gallery-performance { min-width: 0; grid-template-columns: minmax(0, 1fr); }
 #gallery-performance select { max-width: 100%; }
 .gallery-panel .gallery-report { max-height: 14rem; overflow: auto; margin: .3rem 0 0; font-size: .72rem; line-height: 1.35; user-select: text; }
+.gallery-panel .gallery-pick { position: relative; height: min(30rem, 62vh); overflow-y: auto; overscroll-behavior: contain; border-radius: .7rem; background: #0b0a14b0; scrollbar-width: thin; }
+.gallery-panel .gallery-pick .media-tile__title { font-size: .85rem; }
+.gallery-panel .gallery-pick .media-tile__detail { font-size: .74rem; }
+.gallery-panel .gallery-pick .media-tile--large .media-tile__words { padding: 2rem .6rem .5rem; }
+.gallery-panel .gallery-pick .media-tile--large .media-tile__title { font-size: 1.05rem; }
+.gallery-panel .gallery-pick .media-browser__empty { padding: 1rem; }
+.media-pick { width: 2.5rem; height: 2.5rem; }
+.media-pick[data-state=in] { background: #65e6cf; border-color: #65e6cf; color: #102438; }
+.media-pick[data-state=around] { color: #65e6cf; border-color: #65e6cf; }
+.is-picked .media-tile__art { box-shadow: 0 0 0 3px #65e6cf; }
+.media-inside { position: absolute; top: .4rem; left: .4rem; padding: .1rem .45rem; border-radius: 999px; background: #0b0a14d8; color: #d3ecfe; font: 700 .75rem/1.4 system-ui, sans-serif; }
 .gallery-panel .gallery-folders li { display: flex; gap: .5rem; align-items: center; justify-content: space-between; }
 /* Alien Midwife without a headset: what an empty hand does, and a few words. */
 .midwife-hud { position: absolute; inset: 0; z-index: 2; pointer-events: none; color: #1b0e25; font: 700 .95rem/1.25 ui-rounded, "Trebuchet MS", system-ui, sans-serif; }

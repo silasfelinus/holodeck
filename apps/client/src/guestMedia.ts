@@ -1,5 +1,6 @@
 import { nextClassic, parseGuestManifest, type GuestRow } from '../../../packages/media-catalog/guest-media'
 import type { LibraryTabletAction, LibraryTabletState } from './toolkitState'
+import type { MediaShelves } from './mediaTablet'
 import type { SurfaceRow, TileSource } from './mediaBrowser'
 import { TileArt } from './libraryTileArt'
 import { posterHue } from './mediaLibrary'
@@ -188,6 +189,8 @@ export class GuestMedia {
         this.film.currentTime = Math.max(0, Math.min(this.film.duration, this.film.currentTime + (action === 'lib-next' ? 15 : -15)))
     }
   }
+  /** A visitor's library has no shelves of its own kinds. */
+  mediaShelves(): MediaShelves { return { shelves: [], shuffle: false } }
   seekFraction(fraction: number) {
     if (this.current?.play === 'classic' && Number.isFinite(this.film.duration) && Number.isFinite(fraction))
       this.film.currentTime = this.film.duration * Math.max(0, Math.min(1, fraction))

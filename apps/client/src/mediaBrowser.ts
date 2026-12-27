@@ -37,6 +37,8 @@ import type { ComicMetadata, GalleryArt, GalleryTile } from '../../../packages/m
 import { readComicName } from '../../../packages/media-catalog/gallery'
 import { libraryCategory } from '../../../packages/media-catalog/category'
 import type { CategoryId } from '../../../packages/media-catalog/category'
+import { MEDIA_SHELVES } from './mediaTablet'
+import type { MediaShelves } from './mediaTablet'
 import { MusicShelves, readTrack, SHELF_NAMES } from './musicShelves'
 import type { MusicView } from './musicShelves'
 import type { MusicPlayer } from './musicPlayer'
@@ -75,7 +77,9 @@ export type SurfaceRow = LibraryRow & { key: string; hue: number; open: () => vo
   /** On the viewer's Plex Watchlist or not; absent for what cannot be. */
   listed?: { saved: boolean; busy: boolean; toggle: () => void }
   /** Put a track at the end of the music queue. */
-  queue?: () => void }
+  queue?: () => void
+  /** Where folders are chosen to play (folderPicker.ts): how many are further in, and whether this one is chosen, on its own or with one around it. */
+  inside?: number; pick?: { state: 'in' | 'around' | 'out'; toggle: () => void } }
 /** What a surface lays out: how many tiles, how they are shaped, and each one once it is known. */
 export type TileSource = { key: string; total: number; shape: TileShape; layout: 'home' | 'grid' | 'tracks'
   /** The full-page picture behind the tiles: the category that is open. */
@@ -210,7 +214,7 @@ export class MediaBrowser {
   private tabletTried = false
   private sourceCache?: { view: View; version: number; source: TileSource }
   private version = 0
-  private art: LibraryArt
+  readonly art: LibraryArt
   /** The same pictures, decoded for the tablet and the wall. */
   readonly pictures = new TileArt((row, wanted) => row.art ? this.art.load(row.art, wanted) : Promise.resolve(undefined))
   private page: LibraryPage
@@ -243,7 +247,7 @@ export class MediaBrowser {
     this.clipButton.addEventListener('click', () => { this.models?.nextClip(); this.renderNow() })
     this.speedButton.addEventListener('click', () => { this.book.nextSpeed(); this.renderNow() })
     window.addEventListener('pagehide', () => this.book.close())
-    this.art = new LibraryArt(() => panel.catalogAccess(), ref => 'category' in ref ? this.categories.some(row => row.id === ref.category) : 'plex' in ref ? this.plex.linked : maturity.allows(ref.library), (access, ref) =>
+    this.art = new LibraryArt(() => panel.catalogAccess(), ref => 'category' in ref ? ref.category !== 'mature' || maturity.enabled : 'plex' in ref ? this.plex.linked : maturity.allows(ref.library), (access, ref) =>
       ref.art.source === 'model' ? modelPicture(access, { library: ref.library, item: ref.art.id, name: ref.art.name, bytes: ref.art.bytes }) : Promise.resolve(undefined))
     this.page = new LibraryPage(document.getElementById('media-browser-grid') as HTMLElement, this.art)
     this.shelves = new MusicShelves({ player, get: (path, signal) => this.get(path, signal), say: message => this.say(message), allows: library => this.maturity.allows(library),
@@ -259,7 +263,7 @@ export class MediaBrowser {
         const available = !this.launcher.disabled
         if (available && !this.catalog.length && !this.view && !this.tabletTried) { this.tabletTried = true; void this.loadLibraries() }
         const library = available ? this.musicLibrary() : undefined
-        return { available, library: library && { id: library.id, label: library.label }, shuffle: this.canShuffle() }
+        return { available, library: library && { id: library.id, label: library.label }, shuffle: available && this.canShuffle(), unavailable: available ? undefined : this.roomNotice() }
       },
       heart: track => this.heart(track), favorites: () => !!this.favoriteActor,
       shuffleAll: () => void this.shufflePlay(),
@@ -326,6 +330,8 @@ export class MediaBrowser {
   setModelSpot(spot: () => Vector3 | undefined) { this.modelSpot = spot }
   get modelOpen() { return !!this.models?.shown }
   closeModel() { this.models?.close(); this.renderNow() }
+
+  roomNotice: () => string = () => 'Join a private room to play music'
 
   /** Enabled once a private room connection grants catalog access. */
   setAvailable(available: boolean) {
@@ -579,7 +585,20 @@ export class MediaBrowser {
     })
   }
 
-  private openCategory(id: CategoryId) {
+  /** What the tablet's Media tab can start. */
+  mediaShelves(): MediaShelves {
+    if (this.launcher.disabled) return { shelves: [], shuffle: false }
+    const here = this.categories
+    return { shelves: MEDIA_SHELVES.flatMap(id => { const shelf = here.find(row => row.id === id); return shelf ? [{ id, label: shelf.label }] : [] }), shuffle: this.canShuffle() }
+  }
+  shuffleAll() { void this.shufflePlay() }
+  /** The music that plays while pictures or a comic are looked at. */
+  private beside() {
+    const { track, running } = this.player.view(), { settings } = this.player
+    return track && this.panel.privateNow()?.kind === 'image' ? { title: track.title, running, volume: settings.muted ? 0 : settings.volume } : undefined
+  }
+
+  openCategory(id: CategoryId) {
     this.epoch++
     const shelf = this.categories.find(row => row.id === id)
     if (!shelf) return
@@ -1188,8 +1207,8 @@ export class MediaBrowser {
       // Something went wrong or is on its way: worth more than where you are.
       notice: this.view && status !== (this.emptyMessage() ?? this.summary()) ? status : '',
       up: available && !!this.up(), libraries: this.libraries.length,
-      playing: playing || (model ? '3D · ' + model.source.name : ''),
-      transport: this.transportState(), convert3d: !!this.currentVideoGen(), convertBusy: this.videoGenBusy, convertMessage: this.videoGenMessage,
+      playing: playing || (model ? '3D · ' + model.source.name : ''), title: playing ? this.nowTitle.textContent ?? '' : undefined, detail: playing ? this.nowDetail.textContent ?? '' : undefined,
+      transport: this.transportState(), beside: this.beside(), convert3d: !!this.currentVideoGen(), convertBusy: this.videoGenBusy, convertMessage: this.videoGenMessage,
       matureAvailable: this.hasMatureMedia && this.maturity.ready, matureEnabled: this.maturity.enabled,
       pinLocked: this.maturity.locked,
     }
@@ -1220,6 +1239,8 @@ export class MediaBrowser {
     else if (action === 'lib-shuffle') this.player.set({ shuffle: !this.player.settings.shuffle })
     else if (action === 'lib-repeat') this.player.cycleRepeat()
     else if (action === 'lib-quieter' || action === 'lib-louder') this.player.set({ volume: Math.round(10 * Math.max(0, Math.min(1, this.player.settings.volume + (action === 'lib-louder' ? .1 : -.1)))) / 10, muted: false })
+    else if (action === 'lib-beside-toggle') this.player.toggle()
+    else if (action === 'lib-beside-next') void this.player.next()
     else if (action === 'lib-favorite') { const { track } = this.player.view(); if (track) this.heart(track)?.toggle() }
     else if (action === 'lib-queue') this.openQueue()
   }
@@ -1348,14 +1369,22 @@ export class MediaBrowser {
     this.shuffling = true
     this.renderNow()
     try {
+      this.player.prepare()
+      let starting = true
+      const accessAtStart = this.panel.catalogAccess()
+      if (!accessAtStart) { this.say(this.roomNotice()); return }
       const found = await this.player.tune({ name: 'Shuffle', pick: async () => {
+        const first = starting
+        starting = false
         const track = await this.randomTrack(library, last)
-        last = track?.id ?? last
+        const accessNow = this.panel.catalogAccess()
+        if (first && (epoch !== this.playEpoch || !accessNow ||
+            accessNow.origin !== accessAtStart.origin || accessNow.bearer !== accessAtStart.bearer)) return undefined
+        if (track) { last = track.id; if (first) this.makeWay() }
         return track
       } })
       if (epoch !== this.playEpoch) return
       if (!found) { this.say('No tracks to shuffle in this library.'); return }
-      this.makeWay()
     } catch {
       if (epoch === this.playEpoch) this.say('Could not shuffle these tracks. Try again.')
     } finally { this.shuffling = false; this.renderNow() }
@@ -1391,6 +1420,7 @@ export class MediaBrowser {
     const play = ++this.playEpoch, entry = this.recent.get(track.library, track.id)
     this.say('Starting ' + track.title + '…')
     this.pendingLibrary = track.library
+    this.player.prepare()
     const list = await around?.().catch(() => undefined)
     if (play !== this.playEpoch || !this.maturity.allows(track.library)) return
     this.pendingLibrary = undefined
@@ -1470,6 +1500,7 @@ export class MediaBrowser {
       previous: now.kind === 'image' ? now.count > 1 : timed,
       next: now.kind === 'image' ? now.count > 1 : timed,
       toggle: now.kind !== 'image' || now.count > 1,
+      ...(now.kind === 'image' && now.count > 1 ? { slides: { at: now.index, count: now.count, seconds: now.seconds } } : {}),
       position: timed && Number.isFinite(position.seconds) ? Math.floor(position.seconds) : 0,
       duration: timed ? position.duration : 0 }
   }
