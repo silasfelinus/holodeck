@@ -590,7 +590,7 @@ export class MusicPlayer {
     await this.#start(to, to.audio)
     this.#save(true)
   }
-  async #start(deck: Deck, audio: HTMLAudioElement) {
+  async #start(deck: Deck, audio: HTMLAudioElement, recovered = false) {
     deck.cancelStart?.()
     const { turn } = deck
     let cancel!: () => void
@@ -613,6 +613,26 @@ export class MusicPlayer {
       if (result === 'stopped' || !ready()) return
       this.#loading = false
       if (result === 'deadline') {
+        // A follower already opted in. Reset a stalled media element once with a
+        // fresh grant, starting unseeked; normal drift correction catches up
+        // after the browser can decode. Explicit Play is still required after
+        // a second stall, or immediately if the browser rejects autoplay.
+        const lead = this.#lead, track = deck.track
+        if (!recovered && deck === this.#active && track && lead?.track && lead.playing &&
+          !lead.alone && !this.#resting && !this.#holds.size && trackKey(lead.track) === trackKey(track) &&
+          this.#host.gate.allows(track.library)) {
+          this.#loading = true
+          this.#say('Reconnecting to room audio.')
+          this.#clear(deck)
+          const recoveryTurn = deck.turn
+          this.#open(deck, track, 0)
+          this.#changed()
+          const loaded = await deck.ready!
+          if (deck.turn !== recoveryTurn || deck !== this.#active || !this.#wanted) return
+          if (loaded === 'ready') { await this.#start(deck, audio, true); return }
+          this.#lost(track, loaded)
+          return
+        }
         this.#wanted = false
         if (this.#lead) this.#resting = true
         audio.pause()

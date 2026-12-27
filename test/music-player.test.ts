@@ -286,3 +286,30 @@ test('a saved song without a verified room explains the room handoff and opens n
   assert.equal(player.view().running, false)
   assert.deepEqual(log.opened, [])
 })
+
+
+test('room audio recovers once with a fresh grant after a stalled allowed track', async t => {
+  const { player, elements, playing, log, enter } = setup({ startTimeoutMs: 20 })
+  t.after(() => player.stop())
+  enter()
+  const follow = (value: Track | null) => player.follow({ by: 'Robin', track: value, next: null, playing: true, position: () => 0 })
+  follow(track(1)); await settle()
+  follow(null); await settle()
+  assert.equal(playing().length, 0, 'a track outside the listener library stays silent')
+  let starts = 0
+  for (const el of elements) {
+    const normal = el.play.bind(el)
+    el.play = () => ++starts === 1 ? new Promise<void>(() => {}) : normal()
+  }
+  follow(track(2))
+  await new Promise<void>((resolve, reject) => {
+    const deadline = setTimeout(() => reject(Error('room audio did not recover')), 1000)
+    player.subscribe(() => {
+      if (player.view().loading || !playing().length) return
+      clearTimeout(deadline); resolve()
+    })
+  })
+  assert.equal(starts, 2)
+  assert.deepEqual(log.opened, [hex(1), hex(2), hex(2)])
+  assert.equal(player.view().track?.id, hex(2))
+})

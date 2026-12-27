@@ -15,7 +15,7 @@ try {
   const page = await browser.newPage()
   await page.route(origin + '/music-startup-fixture', route => route.fulfill({
     contentType: 'text/html',
-    body: '<button id="shuffle">Shuffle</button><button id="play">Play</button><output></output><audio></audio><audio></audio>',
+    body: '<button id="shuffle">Shuffle</button><button id="play">Play</button><button id="follow">Follow</button><output></output><audio></audio><audio></audio>',
   }))
   await page.goto(origin + '/music-startup-fixture')
   await page.evaluate(async () => {
@@ -54,6 +54,12 @@ try {
       } })
     })
     document.querySelector('#play').addEventListener('click', () => { void player.play() })
+    document.querySelector('#follow').addEventListener('click', () => {
+      const base = { by: 'Host', next: null, playing: true, position: () => 0 }
+      player.follow({ ...base, track: null })
+      first = true
+      player.follow({ ...base, track: { library: 'tones', id: '2'.repeat(64), title: 'Second tone' } })
+    })
   })
   await page.locator('#shuffle').click()
   await page.waitForFunction(() => document.body.dataset.playback === 'ready')
@@ -62,6 +68,10 @@ try {
   await page.waitForFunction(() => document.querySelector('audio').currentTime > 0.1)
   assert.equal(await page.locator('body').getAttribute('data-picks'), '1')
   console.log('The first Shuffle stalls; Play starts the same selection on a real browser media clock.')
+  await page.locator('#follow').click()
+  await page.waitForFunction(() => document.body.dataset.playback === 'playing' && document.querySelector('audio').currentTime > 0.1)
+  assert.equal(await page.locator('body').getAttribute('data-picks'), '1')
+  console.log('Room playback recovers a stalled authorized track without another click.')
 } finally {
   await browser?.close()
   await vite.close()
