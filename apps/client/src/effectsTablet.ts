@@ -16,6 +16,7 @@ import type { EffectProfiles } from './effectProfiles.ts'
 import type { Rect, TabletButtonView, TabletTextView } from './galleryTablet.ts'
 import { pressTheatre, theatrePage } from './theatreTablet.ts'
 import { STUDIO_SIGNALS, STUDIO_TARGETS, DEFAULT_STUDIO, STUDIO_LABELS, selectStudioTarget, resetStudioTarget } from '../../../packages/resonance/studio.ts'
+import { appendRecipeLayer, DEFAULT_RECIPE, editRecipe, GARDEN_RECIPE, MAX_RECIPE_LAYERS, RECIPE_FIGURES, RECIPE_MOTIONS, RECIPE_PARTICLES, RECIPE_SIGNALS, removeRecipeLayer } from '../../../packages/resonance/composer.ts'
 import { SILENCE } from '../../../packages/resonance/engine.ts'
 import type { Resonance } from '../../../packages/resonance/engine.ts'
 import type { EffectsPage, SkyTabletAction, SkyTabletState } from './toolkitState.ts'
@@ -64,6 +65,7 @@ export class EffectsTablet {
   /** The profile a second press within a few seconds deletes. */
   #confirm: { id: string; until: number } | null = null
   #busy = false
+  #composeLayer = 0
 
   constructor(profiles: EffectProfiles, listening: ListeningControls, now: () => number = () => performance.now()) {
     this.#profiles = profiles; this.#listening = listening; this.#now = now
@@ -166,8 +168,36 @@ export class EffectsTablet {
       button('studio|limit', 'Max swing: ' + percent(binding.limit ?? 1), half(0, 352))
       place('palette', half(1, 352))
       button('studio|reset', 'Restore target', half(0, 404), { disabled: !p.resolved().studio })
-      text('Safety limits are locked', 402, 428, 334, 18)
+      button('go|effects-compose', 'Compose effect ▸', half(1, 404))
       button('go|effects', 'Effects', quarter(0, FOOT))
+      button('undo', 'Undo', quarter(1, FOOT), { disabled: !p.canUndo })
+      button('go|effects-saved', 'Saved versions', half(1, FOOT))
+      return view
+    }
+    if (page === 'effects-compose') {
+      if (!this.studioAllowed()) { button('go|effects', 'Back to effects', quarter(0, FOOT)); return view }
+      const recipe = p.resolved().recipe
+      text('Compose an effect', 32, 180, 300, 25, { bold: true })
+      text(recipe?.name ?? 'Choose a shape and the music it follows', 344, 180, 392, 21)
+      if (!recipe) {
+        button('compose|new', 'Create effect', half(0, 220))
+        button('compose|example', 'Constellation Garden', half(1, 220))
+        text('Up to three layers. The world keeps its safety limits.', 32, 284, 704, 19)
+      } else {
+        const at = Math.min(this.#composeLayer, recipe.layers.length - 1), layer = recipe.layers[at]!
+        button('compose|layer', 'Layer ' + (at + 1) + ' of ' + recipe.layers.length + ' ▸', third(0, 204), { disabled: recipe.layers.length < 2 })
+        button('compose|add', 'Add layer', third(1, 204), { disabled: recipe.layers.length >= MAX_RECIPE_LAYERS })
+        button('compose|remove', 'Remove layer', third(2, 204))
+        button('compose|figure', 'Figure: ' + layer.figure, half(0, 254))
+        button('compose|motion', 'Motion: ' + layer.motion, half(1, 254))
+        button('compose|particle', 'Particle: ' + layer.particle, half(0, 304))
+        button('compose|signal', 'Signal: ' + layer.signal, half(1, 304))
+        button('compose|strength', 'Strength: ' + percent(layer.strength), half(0, 354))
+        place('palette', half(1, 354))
+        button('compose|clear', 'Clear effect', half(0, 404))
+        text('Share recipe text in the browser', 402, 430, 334, 18)
+      }
+      button('go|effects-studio', '← Studio', quarter(0, FOOT))
       button('undo', 'Undo', quarter(1, FOOT), { disabled: !p.canUndo })
       button('go|effects-saved', 'Saved versions', half(1, FOOT))
       return view
@@ -223,7 +253,7 @@ export class EffectsTablet {
     const p = this.#profiles, [what, arg = ''] = id.split('|') as [string, string?], confirming = this.#confirm
     this.#confirm = null; this.#message = ''
     switch (what) {
-      case 'go': return arg === 'effects-studio' && !this.studioAllowed() ? 'stay' : arg as EffectsExit
+      case 'go': return (arg === 'effects-studio' || arg === 'effects-compose') && !this.studioAllowed() ? 'stay' : arg as EffectsExit
       case 'studio': {
         if (!this.studioAllowed()) return 'stay'
         const binding = p.resolved().studio ?? DEFAULT_STUDIO
@@ -234,6 +264,26 @@ export class EffectsTablet {
         if (arg === 'gain') p.change({ studio: { ...binding, gain: cycle([0, 0.25, 0.5, 0.75, 1], binding.gain) } })
         if (arg === 'smooth') p.change({ studio: { ...binding, smoothMs: cycle([300, 600, 900, 1500], binding.smoothMs) } })
         if (arg === 'limit') p.change({ studio: { ...binding, limit: cycle([0, 0.25, 0.5, 0.75, 1], binding.limit ?? 1) } })
+        break
+      }
+      case 'compose': {
+        if (!this.studioAllowed()) return 'stay'
+        const recipe = p.resolved().recipe
+        const cycle = <T,>(list: readonly T[], value: T) => list[(list.indexOf(value) + 1) % list.length]!
+        if (arg === 'new' && !recipe) { this.#composeLayer = 0; p.change({ recipe: DEFAULT_RECIPE }, 'recipe-new'); break }
+        if (arg === 'example') { this.#composeLayer = 0; p.change({ recipe: GARDEN_RECIPE }, 'recipe-example'); break }
+        if (!recipe) break
+        const at = Math.min(this.#composeLayer, recipe.layers.length - 1), layer = recipe.layers[at]!
+        const change = (next: typeof recipe | null) => p.change({ recipe: next }, 'recipe-' + arg + '-' + at)
+        if (arg === 'layer') this.#composeLayer = (at + 1) % recipe.layers.length
+        if (arg === 'clear') { this.#composeLayer = 0; change(null) }
+        if (arg === 'add' && recipe.layers.length < MAX_RECIPE_LAYERS) { this.#composeLayer = recipe.layers.length; change(appendRecipeLayer(recipe)) }
+        if (arg === 'remove') { this.#composeLayer = Math.max(0, at - 1); change(removeRecipeLayer(recipe, at)) }
+        if (arg === 'figure') change(editRecipe(recipe, at, { figure: cycle(RECIPE_FIGURES, layer.figure) }))
+        if (arg === 'motion') change(editRecipe(recipe, at, { motion: cycle(RECIPE_MOTIONS, layer.motion) }))
+        if (arg === 'particle') change(editRecipe(recipe, at, { particle: cycle(RECIPE_PARTICLES, layer.particle) }))
+        if (arg === 'signal') change(editRecipe(recipe, at, { signal: cycle(RECIPE_SIGNALS, layer.signal) }))
+        if (arg === 'strength') change(editRecipe(recipe, at, { strength: cycle([0, 0.25, 0.5, 0.75, 1], layer.strength) }))
         break
       }
       case 'preset': p.usePreset(arg as PresetId); break

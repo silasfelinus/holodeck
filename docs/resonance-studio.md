@@ -4,4 +4,14 @@ While signed in as an administrator in Holodeck, open the browser's Music effect
 
 Choose an effect, then its input signal, strength, smoothing and maximum swing. You can tune several targets independently: select another target to work on it, and use **Use original binding** (tablet: **Restore target**) to clear only that target. Room lighting, sky and trim share the same engine; Abyssal kelp, Faerie ferns, Neon roof and Dream Theatre clouds have their own editable channels. World-specific overrides have no effect outside the corresponding world. The original palette, Undo and Saved profiles controls apply to the current world and preserve its set of bindings. Maximum swing is a fraction of the effect's original cap, so it cannot increase brightness, animation travel or cost beyond the existing budget. The flash and reduced-effects safeguards still apply.
 
-There is not yet a no-code effect or world composer, or a separate Kind Robots admin portal.
+Open the Admin Resonance Studio entry in Kind Robots to reach the same live workbench. No second audio analyzer or profile store is used.
+
+## Compose a constellation
+
+Choose **Compose a constellation → Create effect** in the browser, or **Studio → Compose effect** on the tablet. Choose an existing figure, movement (breathe, orbit or wave), particle appearance, audio signal and strength. The effect appears as a small anchored ensemble ahead of you; it does not follow your head. Add up to three independent layers. The browser's **Constellation Garden** example combines a flower, butterfly and moon using these same controls. Play an authorized track to see them respond.
+
+Use **Save named version** or the existing Saved profiles controls to save the full look to your account. Enter another music world and open that saved version to reuse the effect there. To share only the recipe with someone in your household, use **Export share text** or **Copy recipe**, then have them paste it into their own Studio and choose **Import share text**. This is an explicit transfer of validated recipe data, not a public share link or access to your account or music library. Undo also works on recipe edits.
+
+The recipe can consume at most three draw calls, 156 particles and 1,248 triangles. It cannot add executable code, custom shaders, arbitrary assets, rapid signal triggers or exposure changes. The device's reduced-effects switch hides it, and the current profile's particle budget and palette remain in control.
+
+The example is an authored composition that can be used in any existing world; a separate discoverable proof-world location is still outstanding.
