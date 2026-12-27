@@ -252,6 +252,8 @@ export async function run(options, { log = console.log, convert = runVault, libr
   const result = convert(inventory, work, editor, ledgerPath, privateRoot,
     { ids: chosen.map(row => row.pack.id), maxPacks: 100, maxHours: options.hours, waitForGpu: true },
     { progress: line => log(new Date().toLocaleTimeString() + '  ' + line), ...steps })
+  if (chosen.every(row => JSON.parse(readFileSync(result.statePath, 'utf8')).packs[row.pack.id]?.status === 'done'))
+    log('All the packs you named are converted.')
   log('Adding finished models to the 3D library (the first time copies everything converted so far, so it can take a while)…')
   // A library problem must not hide what the conversion did.
   let published = { folder: join(privateRoot, LIBRARY_FOLDER), heavyModels: [] }

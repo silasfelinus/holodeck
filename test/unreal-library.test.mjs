@@ -84,6 +84,34 @@ test('delivered models land as named files per pack, rerun copies nothing, and a
   assert.equal(existsSync(pack), false)
 })
 
+test('a first copy that was cut off is taken over: no second names, no failures, spare copies removed', t => {
+  const f = delivered(t)
+  const pack = join(f.priv, 'unreal-library', 'Forest Pack')
+  publishLibrary(f.priv, f.ledgerPath)
+  const manifest = join(f.priv, 'unreal-library', '.library.json')
+  // Cut off before the list was written, three times over.
+  for (let i = 0; i < 3; i++) {
+    rmSync(manifest)
+    const again = publishLibrary(f.priv, f.ledgerPath)
+    assert.deepEqual([again.models, again.copied, again.unchanged, again.failed], [2, 0, 2, []])
+    assert.deepEqual(readdirSync(pack).sort(), ['SM_Fern.glb', 'SM_Log.glb'])
+  }
+  // A spare that an older version made under a second name goes; anything else stays.
+  const fern = f.delivery.delivered.find(row => readFileSync(row.modelPath).equals(glb(1))).sha256.slice(0, 8)
+  writeFileSync(join(pack, 'SM_Fern-' + fern + '.glb'), glb(1))
+  writeFileSync(join(pack, 'SM_Log-' + fern + '.glb'), 'my own file')
+  rmSync(manifest)
+  assert.equal(publishLibrary(f.priv, f.ledgerPath).models, 2)
+  assert.deepEqual(readdirSync(pack).sort(), ['SM_Fern.glb', 'SM_Log-' + fern + '.glb', 'SM_Log.glb'].sort())
+})
+
+test('the list is saved along the way and progress is told', t => {
+  const f = delivered(t), seen = []
+  const manifest = join(f.priv, 'unreal-library', '.library.json')
+  publishLibrary(f.priv, f.ledgerPath, { everyMs: 0, progress: row => seen.push([row.checked, row.total, Object.keys(JSON.parse(readFileSync(manifest, 'utf8')).entries).length]) })
+  assert.deepEqual(seen, [[1, 2, 1], [2, 2, 2]])
+})
+
 test('a file someone else put there is never overwritten, and heavy models stay out', t => {
   const f = delivered(t)
   const pack = join(f.priv, 'unreal-library', 'Forest Pack')
