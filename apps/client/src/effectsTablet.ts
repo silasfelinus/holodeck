@@ -15,7 +15,7 @@ import { AMOUNT_STEP } from './effectProfiles.ts'
 import type { EffectProfiles } from './effectProfiles.ts'
 import type { Rect, TabletButtonView, TabletTextView } from './galleryTablet.ts'
 import { pressTheatre, theatrePage } from './theatreTablet.ts'
-import { STUDIO_SIGNALS, STUDIO_TARGETS, DEFAULT_STUDIO } from '../../../packages/resonance/studio.ts'
+import { STUDIO_SIGNALS, STUDIO_TARGETS, DEFAULT_STUDIO, STUDIO_LABELS, selectStudioTarget, resetStudioTarget } from '../../../packages/resonance/studio.ts'
 import { SILENCE } from '../../../packages/resonance/engine.ts'
 import type { Resonance } from '../../../packages/resonance/engine.ts'
 import type { EffectsPage, SkyTabletAction, SkyTabletState } from './toolkitState.ts'
@@ -158,13 +158,15 @@ export class EffectsTablet {
       const binding = p.resolved().studio ?? DEFAULT_STUDIO, signal = this.studioSignals()
       text('Resonance Studio', 32, 180, 300, 25, { bold: true })
       text(signal.active > 0.05 ? 'Listening to this track' : 'Start music to see live signals', 344, 180, 392, 21)
-      STUDIO_SIGNALS.forEach((key, i) => text(key + ' ' + Math.round(signal[key] * 10) * 10 + '%', 32 + i * 115, 220, 115, 17))
-      button('studio|target', 'Target: ' + binding.target, half(0, 248))
+      STUDIO_SIGNALS.forEach((key, i) => text(key + ' ' + Math.round(signal[key] * 10) * 10 + '%', 32 + (i % 4) * 180, 208 + Math.floor(i / 4) * 20, 180, 17))
+      button('studio|target', 'Target: ' + STUDIO_LABELS[binding.target], half(0, 248))
       button('studio|signal', 'Signal: ' + binding.signal, half(1, 248))
       button('studio|gain', 'Strength: ' + percent(binding.gain), half(0, 300))
       button('studio|smooth', 'Smoothing: ' + binding.smoothMs + ' ms', half(1, 300))
-      place('palette', half(0, 352))
-      button('studio|reset', 'Use original binding', half(1, 352), { disabled: !p.resolved().studio })
+      button('studio|limit', 'Max swing: ' + percent(binding.limit ?? 1), half(0, 352))
+      place('palette', half(1, 352))
+      button('studio|reset', 'Restore target', half(0, 404), { disabled: !p.resolved().studio })
+      text('Safety limits are locked', 402, 428, 334, 18)
       button('go|effects', 'Effects', quarter(0, FOOT))
       button('undo', 'Undo', quarter(1, FOOT), { disabled: !p.canUndo })
       button('go|effects-saved', 'Saved versions', half(1, FOOT))
@@ -226,11 +228,12 @@ export class EffectsTablet {
         if (!this.studioAllowed()) return 'stay'
         const binding = p.resolved().studio ?? DEFAULT_STUDIO
         const cycle = <T,>(list: readonly T[], value: T) => list[(list.indexOf(value) + 1) % list.length]!
-        if (arg === 'reset') p.change({ studio: null })
-        if (arg === 'target') p.change({ studio: { ...binding, target: cycle(STUDIO_TARGETS, binding.target) } })
+        if (arg === 'reset') p.change({ studio: resetStudioTarget(p.resolved().studio) })
+        if (arg === 'target') p.change({ studio: selectStudioTarget(p.resolved().studio, cycle(STUDIO_TARGETS, binding.target)) })
         if (arg === 'signal') p.change({ studio: { ...binding, signal: cycle(STUDIO_SIGNALS, binding.signal) } })
         if (arg === 'gain') p.change({ studio: { ...binding, gain: cycle([0, 0.25, 0.5, 0.75, 1], binding.gain) } })
         if (arg === 'smooth') p.change({ studio: { ...binding, smoothMs: cycle([300, 600, 900, 1500], binding.smoothMs) } })
+        if (arg === 'limit') p.change({ studio: { ...binding, limit: cycle([0, 0.25, 0.5, 0.75, 1], binding.limit ?? 1) } })
         break
       }
       case 'preset': p.usePreset(arg as PresetId); break
