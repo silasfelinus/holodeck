@@ -5,6 +5,8 @@
 // effect rack hands them to every effect. Nothing here can lift the flash limit.
 import { RAINBOW } from './color.ts'
 import { parseStudioBinding } from './studio.ts'
+import { parseRecipe } from './composer.ts'
+import type { EffectRecipe } from './composer.ts'
 import type { StudioBinding } from './studio.ts'
 import type { Palette } from './color.ts'
 import { HAND_TIMINGS } from './motionTiming.ts'
@@ -58,6 +60,7 @@ export type EffectSettings = HandSettings & ScreenSettings & {
   /** Patterns under the feet and round a dancer. */
   dance: number
   studio?: StudioBinding | null
+  recipe?: EffectRecipe | null
   palette: PaletteChoice
   locomotion: Locomotion
   djs: DjChoice
@@ -94,11 +97,11 @@ export const PRESETS: Readonly<Record<PresetId, { label: string; short: string; 
 }
 export const DEFAULT_HANDS: Readonly<HandSettings> = { handTiming: 'beat', handColor: 'place', handSize: 0.5, handTrail: 0.5, handMirror: 1, ribbons: true, sparks: true, fields: true, spirals: true, guides: true, footprints: true }
 /** Where everybody begins: immersive listening, as strong as the place is set to. */
-export const DEFAULT_SETTINGS: EffectSettings = { ...PRESETS.immersive.look, music: null, intensity: null, locomotion: 'world', screen: false, rare: 'sometimes', soft: false, ...DEFAULT_HANDS, ...DEFAULT_SCREENS, studio: null }
+export const DEFAULT_SETTINGS: EffectSettings = { ...PRESETS.immersive.look, music: null, intensity: null, locomotion: 'world', screen: false, rare: 'sometimes', soft: false, ...DEFAULT_HANDS, ...DEFAULT_SCREENS, studio: null, recipe: null }
 
 export function withPreset(settings: EffectSettings, id: PresetId): EffectSettings { return { ...settings, ...PRESETS[id].look } }
 export function sameSettings(a: EffectSettings, b: EffectSettings) {
-  return (Object.keys(DEFAULT_SETTINGS) as (keyof EffectSettings)[]).every(key => key === 'studio' ? JSON.stringify(a.studio ?? null) === JSON.stringify(b.studio ?? null) : a[key] === b[key])
+  return (Object.keys(DEFAULT_SETTINGS) as (keyof EffectSettings)[]).every(key => key === 'studio' || key === 'recipe' ? JSON.stringify(a[key] ?? null) === JSON.stringify(b[key] ?? null) : a[key] === b[key])
 }
 /** The preset these settings are, untouched since. */
 export function presetOf(settings: EffectSettings): PresetId | null {
@@ -235,6 +238,7 @@ export function parseSettings(value: unknown): EffectSettings {
   if (has('intensity')) result.intensity = row.intensity === null ? null : amount('intensity')
   for (const key of AMOUNTS) if (has(key)) result[key] = amount(key)
   if (has('studio')) result.studio = parseStudioBinding(row.studio)
+  if (has('recipe')) result.recipe = parseRecipe(row.recipe)
   if (has('palette')) result.palette = pick('palette', PALETTE_CHOICES)
   if (has('locomotion')) result.locomotion = pick('locomotion', LOCOMOTIONS)
   if (has('djs')) result.djs = pick('djs', DJ_CHOICES)

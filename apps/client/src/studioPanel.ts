@@ -1,6 +1,7 @@
 import { DEFAULT_STUDIO, STUDIO_SIGNALS, STUDIO_TARGETS, STUDIO_LABELS, selectStudioTarget, resetStudioTarget } from '../../../packages/resonance/studio.ts'
 import type { Resonance } from '../../../packages/resonance/engine.ts'
 import type { EffectProfiles } from './effectProfiles'
+import { createComposerPanel } from './composerPanel'
 
 export function createStudioPanel(root: HTMLElement, profiles: EffectProfiles, sound: () => Resonance, allowed: () => boolean, entry?: () => void) {
   const bench = document.createElement('details'), label = document.createElement('summary'), meter = document.createElement('p')
@@ -19,6 +20,7 @@ export function createStudioPanel(root: HTMLElement, profiles: EffectProfiles, s
   const note = document.createElement('p')
   note.textContent = 'World-specific targets take effect in their named world. Maximum swing can only reduce the original effect limit.'
   bench.append(reset, note)
+  createComposerPanel(bench, profiles, allowed)
   root.append(bench)
   const current = () => profiles.resolved().studio ?? DEFAULT_STUDIO
   const render = () => {
