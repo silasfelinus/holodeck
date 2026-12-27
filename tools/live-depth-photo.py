@@ -71,20 +71,48 @@ def render(photo):
 
 
 def main():
-    if len(sys.argv) != 1:
+    if len(sys.argv) != 4:
         return 1
     os.environ.update(HF_HUB_OFFLINE="1", TRANSFORMERS_OFFLINE="1",
                       HF_HUB_DISABLE_PROGRESS_BARS="1", HF_HUB_VERBOSITY="error")
     try:
+        import importlib.util
+        from pathlib import Path
+
+        module_path, lease_path, quarantine = (Path(arg) for arg in sys.argv[1:])
+        if not all(path.is_absolute() for path in (module_path, lease_path, quarantine)):
+            raise ValueError("invalid paths")
+        if module_path.name != "gpu_lease.py" or not lease_path.is_file() or not quarantine.parent.is_dir():
+            raise ValueError("missing admission config")
+        if lease_path.resolve() == quarantine.resolve():
+            raise ValueError("invalid quarantine")
+        for key, path in (("KR_GPU_LEASE_FILE", lease_path), ("KR_GPU_QUARANTINE_FILE", quarantine)):
+            if os.environ.get(key) and Path(os.environ[key]).resolve() != path.resolve():
+                raise ValueError("admission config mismatch")
+        spec = importlib.util.spec_from_file_location("conductor_gpu_lease", module_path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
         data = sys.stdin.buffer.read(INPUT_MAX + 1)
         if not 0 < len(data) <= INPUT_MAX:
             raise ValueError("invalid size")
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore")
-            png = render(open_photo(data))
-        if not 0 < len(png) <= OUTPUT_MAX:
-            raise ValueError("invalid output size")
-        sys.stdout.buffer.write(png)
+        with module.GpuLease("holodeck depth photo", path=lease_path).hold("Live 3D photo") as held:
+            if not held:
+                return 75
+            # Missing is the only clear state. An unreadable or invalid marker
+            # must not let us launch CUDA, and we never clear it here.
+            try:
+                quarantine.lstat()
+            except FileNotFoundError:
+                pass
+            else:
+                return 75
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")
+                png = render(open_photo(data))
+            if not 0 < len(png) <= OUTPUT_MAX:
+                raise ValueError("invalid output size")
+            sys.stdout.buffer.write(png)
+            sys.stdout.buffer.flush()
         return 0
     except Exception:
         sys.stderr.write("Live 3D photo unavailable.\n")
