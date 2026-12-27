@@ -169,9 +169,9 @@ export function publishLibrary(privateRoot, ledgerPath, { maxBytes = DEFAULT_MAX
       }
       // Keep the name it had; otherwise its own asset name, made unique in the pack.
       let file = old?.pack === pack ? old.file : undefined
+      const base = assetName(source.objectPath), names = [base + '.glb', base + '-' + id.slice(0, 8) + '.glb']
       if (!file) {
-        const base = assetName(source.objectPath)
-        for (const name of [base + '.glb', base + '-' + id.slice(0, 8) + '.glb']) {
+        for (const name of names) {
           const key = (pack + '/' + name).toLowerCase()
           const there = join(folder, pack, name)
           // Taken by another model, or a file this tool did not make.
@@ -179,11 +179,11 @@ export function publishLibrary(privateRoot, ledgerPath, { maxBytes = DEFAULT_MAX
           file = name; break
         }
         check(file, 'No free file name in ' + pack)
-        // Cut-off runs of an older version left the same model under its second name too.
-        const spare = base + '-' + id.slice(0, 8) + '.glb'
-        if (file !== spare && !taken.has((pack + '/' + spare).toLowerCase()) && ours(join(folder, pack, spare), bytes, want))
-          unlinkSync(join(folder, pack, spare))
       }
+      // Cut-off runs of an older version left the same model under its other name too.
+      for (const spare of names)
+        if (spare !== file && !taken.has((pack + '/' + spare).toLowerCase()) && ours(join(folder, pack, spare), bytes, want))
+          unlinkSync(join(folder, pack, spare))
       const target = join(folder, pack, file)
       mkdirSync(join(folder, pack), { recursive: true })
       folderAt(join(folder, pack))

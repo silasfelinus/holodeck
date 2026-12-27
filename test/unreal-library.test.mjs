@@ -103,6 +103,12 @@ test('a first copy that was cut off is taken over: no second names, no failures,
   rmSync(manifest)
   assert.equal(publishLibrary(f.priv, f.ledgerPath).models, 2)
   assert.deepEqual(readdirSync(pack).sort(), ['SM_Fern.glb', 'SM_Log-' + fern + '.glb', 'SM_Log.glb'].sort())
+  // The older version listed the second name and forgot the first: one copy is left here too.
+  const list = JSON.parse(readFileSync(manifest, 'utf8')), row = Object.values(list.entries).find(entry => entry.file === 'SM_Fern.glb')
+  row.file = 'SM_Fern-' + fern + '.glb'
+  writeFileSync(manifest, JSON.stringify(list))
+  writeFileSync(join(pack, row.file), glb(1))
+  assert.deepEqual([publishLibrary(f.priv, f.ledgerPath).models, readdirSync(pack).filter(name => name.startsWith('SM_Fern'))], [2, ['SM_Fern-' + fern + '.glb']])
 })
 
 test('the list is saved along the way and progress is told', t => {
