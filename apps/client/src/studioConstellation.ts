@@ -81,6 +81,8 @@ export class StudioConstellation {
     })
   }
 
+  get layerCount() { return this.planes.length }
+
   private clear() {
     this.release?.(); this.release = null
     for (const { mesh, material } of this.planes) { mesh.dispose(); material.dispose() }

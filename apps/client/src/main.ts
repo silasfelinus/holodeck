@@ -10,6 +10,8 @@ import { lockDesktopLook } from './desktopLook'
 import { HERE, placeGroups } from './placesList'
 import { createPlacesPanel } from './placesPanel'
 import { MUSIC_WORLDS } from './placesList'
+import { CONSTELLATION_GARDEN, studioArrival } from '../../../packages/resonance/studioWorld.ts'
+import { buildStudioWorld } from './studioWorld'
 import { PlacePictures } from './placePictures'
 import { Wayfinder } from './guideBoard'
 import { createSidePanels } from './sidePanels'
@@ -580,6 +582,7 @@ export async function start(onFirstFrame: () => void) {
     else if (!pose && startAt === 'faerie') goFaerie()
     else if (!pose && startAt === 'neon') goNeon()
     else if (!pose && startAt === 'dream-theatre') goDream()
+    else if (!pose && startAt === CONSTELLATION_GARDEN.id) goGarden()
     else if (!pose && startInCity) goCity()
     else if (!pose) {
       camera.position.set(...HUB_SPAWN.position)
@@ -635,7 +638,7 @@ export async function start(onFirstFrame: () => void) {
     roomSky.setRoom(zone === 'media-room' ? current : null)
     const environment = zone === 'media-room' ? current?.scene.environment : undefined
     // A gallery environment brings its own panorama and tints this light; everywhere else it is plain.
-    roomSky.cover(zone === 'dream-theatre' || zone === 'neon' || zone === 'faerie' || zone === 'space-couch' || zone === 'superfamous' || zone === 'wizbattle' || zone === 'wasteland' || zone === 'abyssal' || zone === 'finders-keepers' || zone === 'alien-midwife' || (zone === 'infinite-gallery' && galleryRoom.config.environment !== 'void'))
+    roomSky.cover(zone === 'constellation-garden' || zone === 'dream-theatre' || zone === 'neon' || zone === 'faerie' || zone === 'space-couch' || zone === 'superfamous' || zone === 'wizbattle' || zone === 'wasteland' || zone === 'abyssal' || zone === 'finders-keepers' || zone === 'alien-midwife' || (zone === 'infinite-gallery' && galleryRoom.config.environment !== 'void'))
     ambient.diffuse = Color3.White(); ambient.groundColor = Color3.Black()
     if (environment) {
       const bg = Color3.FromHexString(environment.background)
@@ -672,6 +675,9 @@ export async function start(onFirstFrame: () => void) {
     } else if (zone === 'neon') {
       scene.clearColor = new Color4(.031, .019, .067, 1)
       ambient.diffuse = Color3.FromHexString('#dcceff'); ambient.intensity = .78
+    } else if (zone === 'constellation-garden') {
+      scene.clearColor = new Color4(...CONSTELLATION_GARDEN.sky, 1)
+      ambient.intensity = .7
     } else if (zone === 'dream-theatre') {
       scene.clearColor = new Color4(.14, .11, .27, 1)
       ambient.diffuse = Color3.FromHexString('#ffe2cf'); ambient.intensity = .85
@@ -1133,6 +1139,9 @@ export async function start(onFirstFrame: () => void) {
     leave: () => toStreet(DREAM_FRONT), haptic: (side, strength) => cityHaptic(side, strength), music: { desk: mediaBrowser.desk, pictures: mediaBrowser.pictures },
   })
   floors.push(dream.floor)
+  const garden = buildStudioWorld(scene, CONSTELLATION_GARDEN)
+  floors.push(garden.floor)
+  function goGarden() { const { position, target, floor } = studioArrival(CONSTELLATION_GARDEN); standAt(position, target, floor); if (immersive) faceTo(0) }
   const DREAM_FRONT = placeOf('dream-theatre')!
   function goDream() { const { position, target, floor } = dream.arrival(); dream.arrived(); standAt(position, target, floor); if (immersive) faceTo(0) }
   function goAbyss() { const { position, target, floor } = abyss.arrival(); abyss.arrived(); standAt(position, target, floor); if (immersive) faceTo(Math.atan2(target[0] - position[0], target[2] - position[2])) }
@@ -1330,6 +1339,7 @@ export async function start(onFirstFrame: () => void) {
     else if (id === 'abyssal') goAbyss()
     else if (id === 'faerie') goFaerie()
     else if (id === 'neon') goNeon()
+    else if (id === CONSTELLATION_GARDEN.id) goGarden()
     // Leaving the gallery leads back to the city or the hall, whichever they came from.
     else if (id === 'infinite-gallery') goGallery()
     else if (place?.door.kind === 'room') enterRoom(place)
@@ -2790,6 +2800,7 @@ export async function start(onFirstFrame: () => void) {
     city.dispose()
     abyss.dispose()
     dream.dispose()
+    garden.dispose()
     faerie.dispose()
     sluiceGate.dispose()
     hunt.dispose()

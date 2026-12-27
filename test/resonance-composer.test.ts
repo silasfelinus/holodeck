@@ -10,7 +10,7 @@ import {
 } from '../packages/resonance/composer.ts'
 import { EffectRack, FULL_PROFILE } from '../packages/resonance/effects.ts'
 import { SILENCE } from '../packages/resonance/engine.ts'
-import { ABYSSAL, FAERIE, NEON, DREAM_THEATRE, parseSettings, sameSettings } from '../packages/resonance/profiles.ts'
+import { ABYSSAL, FAERIE, NEON, DREAM_THEATRE, GARDEN_WORLD, parseSettings, sameSettings, worldAt } from '../packages/resonance/profiles.ts'
 import { EffectProfileStore } from '../packages/resonance/profile-store.ts'
 import { EffectProfiles } from '../apps/client/src/effectProfiles.ts'
 import { EffectsTablet } from '../apps/client/src/effectsTablet.ts'
@@ -130,4 +130,17 @@ test('authorized tablet creation, layer editing and undo leave a usable layout',
   tablet.studioAllowed = () => false
   tablet.activate('compose|clear')
   assert.equal(profiles.settings().recipe?.layers.length, 2)
+})
+
+test('Constellation Garden is an independent Studio world with a reusable default recipe', () => {
+  assert.equal(worldAt('constellation-garden'), GARDEN_WORLD)
+  const profile = new EffectProfiles(undefined)
+  profile.enter(GARDEN_WORLD)
+  assert.deepEqual(profile.settings().recipe, GARDEN_RECIPE)
+  profile.change({ recipe: DEFAULT_RECIPE })
+  assert.deepEqual(profile.settings().recipe, DEFAULT_RECIPE)
+  profile.enter(FAERIE)
+  assert.equal(profile.settings().recipe, null)
+  profile.enter(GARDEN_WORLD); profile.reset()
+  assert.deepEqual(profile.settings().recipe, GARDEN_RECIPE)
 })
