@@ -38,6 +38,45 @@ async function shares(page, what, test, arg) {
 }
 const wonder = (page, id) => until(page, 'the wonder ' + id, id => (document.querySelector('#world').dataset.faerieWonder ?? '') === id, id, 90000)
 
+// Only timings, element state, response status and operation type. Never log URLs, grant
+// identifiers, headers, bodies, media names or account credentials.
+async function watchAudio(context, network) {
+  const operation = req => {
+    const path = new URL(req.url()).pathname
+    if (/^\/media\/playback\/[0-9a-f]{32}$/.test(path)) return 'audio-stream'
+    if (/^\/media\/playback\/[0-9a-f]{32}\//.test(path)) return 'grant-lifecycle'
+    if (/^\/media\/(libraries|shared)\/.*\/playback(?:-compatible)?$/.test(path)) return 'grant-open'
+    return undefined
+  }
+  const record = (req, status) => {
+    const kind = operation(req)
+    if (!kind) return
+    network.push({ at: Date.now(), kind, method: req.method(), status })
+    if (network.length > 60) network.shift()
+  }
+  context.on('response', response => record(response.request(), response.status()))
+  context.on('requestfailed', req => record(req, 'request-failed'))
+  await context.addInitScript(() => {
+    const trace = []
+    const snapshot = audio => ({
+      deck: audio.id, state: audio.readyState, network: audio.networkState,
+      paused: audio.paused, seeking: audio.seeking, ended: audio.ended,
+      time: Number(audio.currentTime.toFixed(3)), duration: Number.isFinite(audio.duration) ? audio.duration : null,
+      buffered: Array.from({ length: audio.buffered.length }, (_, i) => [audio.buffered.start(i), audio.buffered.end(i)]),
+      error: audio.error?.code ?? null,
+    })
+    window.__sharedAudioProof = () => ({ events: trace, current: [...document.querySelectorAll('#music-audio, #music-audio-2')].map(snapshot) })
+    for (const type of ['loadstart', 'loadedmetadata', 'loadeddata', 'canplay', 'play', 'playing', 'waiting', 'stalled', 'suspend', 'pause', 'seeking', 'seeked', 'emptied', 'abort', 'error', 'ended']) {
+      document.addEventListener(type, event => {
+        const audio = event.target
+        if (!(audio instanceof HTMLAudioElement) || !['music-audio', 'music-audio-2'].includes(audio.id)) return
+        trace.push({ at: Date.now(), event: type, ...snapshot(audio) })
+        if (trace.length > 100) trace.shift()
+      }, true)
+    }
+  })
+}
+
 export async function listenTogether(browser, { key, cert, origin, scratch, bundle, shots }) {
   const root = join(scratch, 'together'), libraries = ['music', 'own'].map(id => join(root, id))
   for (const path of libraries) await mkdir(path, { recursive: true })
@@ -46,7 +85,7 @@ export async function listenTogether(browser, { key, cert, origin, scratch, bund
   const identity = { async identify(bearer) { const who = names[bearer]; return who ? { id: who[0], admin: who[0] === 1 } : null }, async authorize(_bearer, ref) { return ref.kind !== 'asset' }, async playerName(bearer) { return names[bearer]?.[1] ?? null }, async showsMature() { return false } }
   const media = await PrivateMediaCatalog.create({ identity, idKey: Buffer.alloc(32, 17), roots: libraries.map((path, i) => ({ id: ['music', 'own'][i], root: path, label: ['Music', 'My own'][i], enabled: true, allowedUserIds: i ? [1] : [1, 2], classification: 'reviewed-general', kinds: ['audio'] })) })
   const service = createRoomService({ root: join(root, 'rooms'), origins: [origin], identity, tls: { key, cert }, media }), roomOrigin = 'https://127.0.0.1:' + (await service.listen(0)).port
-  const contexts = []
+  const contexts = [], networks = []
   try {
     await new Promise((resolve, reject) => {
       const asked = request(roomOrigin + '/rooms', { method: 'POST', ca: cert, headers: { Origin: origin, Authorization: 'Bearer mock.jwt.robin', 'Content-Type': 'application/json' } }, answer => { answer.resume(); answer.on('end', () => answer.statusCode < 300 ? resolve() : reject(new Error('A room for two: ' + answer.statusCode))) })
@@ -55,6 +94,7 @@ export async function listenTogether(browser, { key, cert, origin, scratch, bund
     })
     const enter = async (bearer, init) => {
       const context = await browser.newContext({ viewport: { width: 1000, height: 600 } }); contexts.push(context)
+      const network = []; networks.push(network); await watchAudio(context, network)
       await tabletAway(context); if (init) await context.addInitScript({ content: init })
       await context.route('**/*', route => [origin, roomOrigin].includes(new URL(route.request().url()).origin) ? route.continue() : route.abort())
       const page = await context.newPage(), errors = []; page.on('pageerror', error => errors.push(error.message))
@@ -137,6 +177,11 @@ export async function listenTogether(browser, { key, cert, origin, scratch, bund
     assert.deepEqual([hers, theirs, guests], [[], [], []])
     console.log('PASS one song for the room: a page plays it, an emulated Quest listens along by the card and by the player in the room, both see one Fairy Gathering, a track that is not everybody\'s is not named, and a guest is told why they hear nothing')
   } catch (cause) {
+    for (const [i, context] of contexts.entries()) {
+      const page = context.pages()[0]
+      const audio = await page?.evaluate(() => window.__sharedAudioProof?.()).catch(() => null)
+      console.log('SHARED_AUDIO_PROOF ' + JSON.stringify({ participant: i === 0 ? 'host' : 'listener', audio, network: networks[i] }))
+    }
     if (shots) for (const [i, context] of contexts.entries()) await context.pages()[0]?.screenshot({ path: shots + '/holodeck-together-failed-' + i + '.png' }).catch(() => {})
     throw cause
   } finally {
