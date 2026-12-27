@@ -36,8 +36,8 @@ const CAPTION_W = 1024, CAPTION_H = 168
 
 export class StereoVideoView {
   private material: StandardMaterial
-  private texture?: VideoTexture
-  private source?: HTMLVideoElement
+  private texture?: VideoTexture | DynamicTexture
+  private source?: HTMLVideoElement | HTMLImageElement
   private sourceSize = ''
   private uploadedAt = -1
   private screen: EyePair
@@ -88,7 +88,7 @@ export class StereoVideoView {
     // costs 24 uploads a second, not one per headset frame (72 on Quest 2).
     this.tick = scene.onBeforeRenderObservable.add(() => {
       const video = this.source
-      if (!this.shown || !this.texture || !video || !this.texture.getInternalTexture() || video.readyState < 2) return
+      if (!this.shown || !(this.texture instanceof VideoTexture) || !(video instanceof HTMLVideoElement) || !this.texture.getInternalTexture() || video.readyState < 2) return
       if (video.currentTime === this.uploadedAt && this.uploadedAt >= 0) return
       this.uploadedAt = video.currentTime
       this.texture.updateTexture(true)
@@ -130,10 +130,15 @@ export class StereoVideoView {
   /** Turn the 180°/360° picture to face where the viewer is looking now. */
   recenter() { this.recenterWanted = true }
 
-  update(video: HTMLVideoElement | undefined, mode: StereoMode | undefined, screen: StereoPlacement | undefined, caption?: string) {
-    if (!video || !mode || isFlatVideo(mode) || video.readyState < 2 || !(video.videoWidth > 0)) { this.hide(); return }
+  update(source: HTMLVideoElement | HTMLImageElement | undefined, mode: StereoMode | undefined, screen: StereoPlacement | undefined, caption?: string) {
+    if (!source || !mode || isFlatVideo(mode)) { this.hide(); return }
+    const video = source instanceof HTMLVideoElement
+    const width = video ? source.videoWidth : source.naturalWidth
+    const height = video ? source.videoHeight : source.naturalHeight
+    if (!width || !height || (video ? source.readyState < 2 : !source.complete || mode.layout !== 'sbs' || isImmersive(mode))) { this.hide(); return }
     if (!isImmersive(mode) && !screen) { this.hide(); return }
-    this.ensureTexture(video)
+    if (video) this.ensureTexture(source)
+    else this.ensureStill(source, width, height)
     const wasImmersive = this.immersive
     const pair = isImmersive(mode) ? this.sphere(mode.projection as '180' | '360') : this.screen
     if (pair !== this.shown) {
@@ -156,7 +161,7 @@ export class StereoVideoView {
       }
       this.tagOverlay()
     } else if (screen) {
-      const size = screenSize(eyeAspect(video.videoWidth, video.videoHeight, mode.layout), screen.room?.width, screen.room?.height)
+      const size = screenSize(video ? eyeAspect(width, height, mode.layout) : width / (2 * height), screen.room?.width, screen.room?.height)
       for (const eye of ['left', 'right'] as Eye[]) {
         pair[eye].position.copyFrom(screen.position)
         pair[eye].rotationQuaternion = screen.rotation.clone()
@@ -179,6 +184,18 @@ export class StereoVideoView {
     this.texture.wrapV = Texture.CLAMP_ADDRESSMODE
     this.material.emissiveTexture = this.texture
     this.source = video; this.sourceSize = size; this.uploadedAt = -1
+  }
+  private ensureStill(source: HTMLImageElement, width: number, height: number) {
+    const size = width + 'x' + height
+    if (this.texture && this.source === source && this.sourceSize === size) return
+    this.releaseTexture()
+    const texture = new DynamicTexture('stereo-photo', { width, height }, this.scene, false, Texture.BILINEAR_SAMPLINGMODE)
+    texture.getContext().drawImage(source, 0, 0, width, height)
+    texture.update()
+    texture.wrapU = Texture.CLAMP_ADDRESSMODE
+    texture.wrapV = Texture.CLAMP_ADDRESSMODE
+    this.material.emissiveTexture = this.texture = texture
+    this.source = source; this.sourceSize = size
   }
   private placeCaption(text: string, mode: StereoMode, screen: StereoPlacement | undefined) {
     if (!text) { this.captionMesh.setEnabled(false); return }
@@ -258,7 +275,7 @@ export class StereoVideoView {
     // Babylon 9.39 leaves this listener attached for independent video sources.
     // Detach it without opting into Babylon's disposal path that pauses playback.
     const resize = (texture as unknown as { _resizeInternalTexture?: EventListener })._resizeInternalTexture
-    if (resize) texture.video.removeEventListener('resize', resize)
+    if (resize && texture instanceof VideoTexture) texture.video.removeEventListener('resize', resize)
     this.material.emissiveTexture = null
     texture.dispose()
     this.texture = undefined; this.source = undefined; this.sourceSize = ''
