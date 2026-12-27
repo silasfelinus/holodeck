@@ -70,6 +70,11 @@ test('it is loud enough, never too loud, and never one sound over and over', () 
   }
   for (const a of one.acts.filter(x => x.to - x.from > 6 && x.act !== 'bloat')) { const from = a.from + 1, to = Math.min(a.to, from + 8), { left, right } = one.desk.mix(from, to), raw = limit(left, right, 32000), l = 10 * Math.log10(energy(left)); assert.ok(peak(left) < 0.95 && raw < 5, `${a.act} ${raw}`); assert.ok(l > -31 && l < -9, `${a.act} is ${l.toFixed(1)} dB`); void loudness; void db }
 })
+test('the music leans back for a voice or a crash, and comes forward again', () => {
+  const g = new Game(), desk = new PaperDesk(), s = new Sound(null, { shelf, desk }), eyes: [number, number, number] = [0, 1.6, 0], go = (t: number) => { for (const end = desk.now + t; desk.now < end; desk.now += 1 / 60) s.update(g, 1 / 60, eyes, [0, 0, 1]) }, score = () => desk.levels.filter(l => l.bus === 'score').at(-1)?.to ?? 1
+  go(6); g.heard.push({ what: 'mother-coos', at: [0, 1.6, 0.8], much: 1 }); go(0.2); assert.ok(score() > 0.4 && score() < 0.8, `${score()}`); go(4); assert.equal(score(), 1)
+  for (const a of one.acts.filter(x => x.act === 'outbreak' && x.to - x.from > 6)) { const of = (bus: string) => 10 * Math.log10(energy(one.desk.mix(a.from, a.to, v => v.bus === bus).left)); assert.ok(of('toon') > of('score') - 9, `crashes ${of('toon').toFixed(1)} under music ${of('score').toFixed(1)}`) }
+})
 test('a puzzle that is a tune can always be heard', () => {
   assert.deepEqual([...BUSES].slice(0, 1), ['clue']); const notes = one.desk.heard.filter(v => v.take.recipe === 'reso'), bad: string[] = []; assert.ok(notes.length >= 14)
   for (const v of notes) { const a = one.desk.mix(v.at + 0.03, v.at + 0.36, x => x.bus === 'clue').left, b = one.desk.mix(v.at + 0.03, v.at + 0.36, x => x.bus !== 'clue').left, over = 10 * Math.log10(energy(a) / energy(b)); if (over < 3) bad.push(`${v.at.toFixed(1)}: ${over.toFixed(1)}`) } assert.deepEqual(bad, [])
