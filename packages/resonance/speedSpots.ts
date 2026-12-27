@@ -5,6 +5,7 @@
 import { boothPoint as seaBooth, under } from '../abyssal/plan.ts'
 import { boothPoint as glenBooth } from '../faerie/plan.ts'
 import { boothPoint as clubBooth } from '../neon/plan.ts'
+import { CONSTELLATION_GARDEN, studioArrival } from './studioWorld.ts'
 
 type Vec3 = [number, number, number]
 export type SpeedSpot = {
@@ -21,10 +22,14 @@ function before(booth: (p: Vec3) => Vec3, far: number, floor: (x: number, z: num
   const [x, , z] = booth([0, 0, far]), at = booth([0, 1.3, 0]), y = floor(x, z)
   return { feet: [x, y, z], look: [at[0], Math.max(at[1], y + EYES - 0.35), at[2]] }
 }
+const garden = studioArrival(CONSTELLATION_GARDEN), gardenOrigin = CONSTELLATION_GARDEN.origin
+const gardenLocal = (p: Vec3): Vec3 => [p[0] - gardenOrigin[0], p[1] - gardenOrigin[1], p[2] - gardenOrigin[2]]
 export const SPEED_SPOTS: Readonly<Record<string, SpeedSpot>> = {
   abyssal: { ...before(seaBooth, 9, (x, z) => under(x, z, 1)), event: { id: 'abyss-leviathan', age: 13 }, detail: true },
   faerie: { ...before(glenBooth, 9), event: { id: 'faerie-gathering', age: 40 }, detail: true },
   neon: { ...before(clubBooth, 9), event: { id: 'neon-cat-god', age: 24 }, detail: true },
   // No booth and nothing rare: before the sofa, with the whole stage ahead.
   theatre: { feet: [0, 0, -2.6], look: [0, 4.6, 10], event: null, detail: true },
+  // Studio's stage is already built and has no rare-event or adaptive-world geometry of its own.
+  [CONSTELLATION_GARDEN.id]: { feet: gardenLocal([garden.position[0], garden.floor, garden.position[2]]), look: gardenLocal(garden.target), event: null, detail: false },
 }

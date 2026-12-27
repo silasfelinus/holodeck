@@ -6,6 +6,7 @@
 import { RAINBOW } from './color.ts'
 import { parseStudioBinding } from './studio.ts'
 import { parseRecipe } from './composer.ts'
+import { CONSTELLATION_GARDEN } from './studioWorld.ts'
 import type { EffectRecipe } from './composer.ts'
 import type { StudioBinding } from './studio.ts'
 import type { Palette } from './color.ts'
@@ -172,7 +173,11 @@ export const DREAM_THEATRE: EffectWorld = {
   id: 'theatre', label: 'The Dream Theatre', zones: ['dream-theatre'], own: { music: true, intensity: 0.75 },
   controls: ['bass', 'motion', 'particles', 'movement', 'dance', 'palette', 'screen'], screens: DREAM_SCREENS, starts: { screen: true },
 }
-export const EFFECT_WORLDS: readonly EffectWorld[] = [ROOMS, ABYSSAL, FAERIE, NEON, DREAM_THEATRE]
+export const GARDEN_WORLD: EffectWorld = {
+  id: CONSTELLATION_GARDEN.id, label: CONSTELLATION_GARDEN.name, zones: [CONSTELLATION_GARDEN.id], own: { music: true, intensity: .75 },
+  controls: ['bass', 'motion', 'particles', 'movement', 'dance', 'palette'], starts: { recipe: CONSTELLATION_GARDEN.recipe },
+}
+export const EFFECT_WORLDS: readonly EffectWorld[] = [ROOMS, ABYSSAL, FAERIE, NEON, DREAM_THEATRE, GARDEN_WORLD]
 /** Where everybody begins in one world. */
 export const startOf = (id: string): EffectSettings => ({ ...DEFAULT_SETTINGS, ...EFFECT_WORLDS.find(w => w.id === id)?.starts })
 export function worldAt(zone: string, worlds: readonly EffectWorld[] = EFFECT_WORLDS): EffectWorld { return worlds.find(w => w.zones.includes(zone)) ?? ROOMS }

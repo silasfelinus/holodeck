@@ -14,4 +14,8 @@ Use **Save named version** or the existing Saved profiles controls to save the f
 
 The recipe can consume at most three draw calls, 156 particles and 1,248 triangles. It cannot add executable code, custom shaders, arbitrary assets, rapid signal triggers or exposure changes. The device's reduced-effects switch hides it, and the current profile's particle budget and palette remain in control.
 
-The example is an authored composition that can be used in any existing world; a separate discoverable proof-world location is still outstanding.
+## Visit the Studio-built world
+
+In Places, choose **Constellation Garden** (or open `?start=constellation-garden`). The room is a reusable bounded stage; its default look is the three-layer Garden recipe, not a second renderer or a special animation. Start your own authorized music in Media, then return to the world and look toward the stage. The flower breathes with energy, the butterfly waves with perceived height, and the moon orbits with build. Change or replace that recipe from Studio and name/save it, or import a household recipe to make the same stage a different scene. Reset restores the original Garden. Leave by choosing any other destination in Places.
+
+The existing controls assemble the visual composition; the visitable stage is provided by Holodeck. This does not yet provide a freeform room-layout or public world publishing editor.

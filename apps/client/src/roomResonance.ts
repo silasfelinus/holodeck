@@ -197,6 +197,8 @@ export function createRoomResonance(options: Parameters<typeof createRoomEars>[0
       const doing = field.update(samples ?? { me: null }, samples ? settings.motion : 0, deltaMs)
       magic.begin({ style: { ...style, palette: paletteFor(settings, style.palette) }, colors, haptic: options.haptic }, deltaMs)
       composer.use(settings.recipe ?? null, profiles.world.id, scene.activeCamera)
+      const composed = String(composer.layerCount)
+      if (canvas.dataset.studioLayers !== composed) canvas.dataset.studioLayers = composed
       rack.update(hearing, profile, deltaMs, doing)
       if (scene.activeCamera) magic.end(settings.handMirror, field.now.me, scene.activeCamera.globalPosition, deltaMs)
       const { done } = magic, tell = moving ? [done.together, done.apart, done.circle, done['dance-step'], done.point, done.step].join() : 'off'

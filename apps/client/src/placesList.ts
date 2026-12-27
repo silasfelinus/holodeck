@@ -3,6 +3,7 @@
 // them. A place added to the city is on the list without another word here.
 import { AVENUES, PLACES } from '../../../packages/superfamous/town.ts'
 import type { Avenue } from '../../../packages/superfamous/town.ts'
+import { CONSTELLATION_GARDEN } from '../../../packages/resonance/studioWorld.ts'
 
 export type ListedPlace = { id: string; name: string; line: string; color: string; art?: string }
 export type PlaceGroup = { title: string; places: readonly ListedPlace[] }
@@ -19,6 +20,7 @@ const FAERIE: ListedPlace = { id: 'faerie', name: 'The Faerie Frequency', line: 
 /** Rooms that have an address in the city too: from this list somebody lands inside. */
 export const ROOMS = ['media-room', 'infinite-gallery', 'cube-world', 'band-stage', 'space-couch', 'slime-city', 'zuzu-wasteland', 'superfamous', 'abyssal', 'dream-theatre'] as const
 /** What the first page of the tab has room for beside the city, the hall and the music worlds. */
+const GARDEN: ListedPlace = { id: CONSTELLATION_GARDEN.id, name: CONSTELLATION_GARDEN.name, line: CONSTELLATION_GARDEN.line, color: CONSTELLATION_GARDEN.rim }
 const FIRST: readonly string[] = ['media-room', 'infinite-gallery', 'cube-world', 'band-stage', 'space-couch', 'zuzu-wasteland']
 
 const from = (id: string): ListedPlace => {
@@ -32,7 +34,7 @@ export const MUSIC_WORLDS: readonly ListedPlace[] = [world('abyssal'), FAERIE, N
 export function placeGroups(): PlaceGroup[] {
   const rooms = new Set<string>(ROOMS)
   return [
-    { title: 'Main places', places: [CITY, HALL, ...MUSIC_WORLDS, ...FIRST.map(from), ...ROOMS.filter(id => !FIRST.includes(id) && !MUSIC_WORLDS.some(w => w.id === id)).map(from), HUNT, WARD] },
+    { title: 'Main places', places: [CITY, HALL, ...MUSIC_WORLDS, ...FIRST.map(from), GARDEN, ...ROOMS.filter(id => !FIRST.includes(id) && !MUSIC_WORLDS.some(w => w.id === id)).map(from), HUNT, WARD] },
     ...(Object.keys(AVENUES) as Avenue[]).map(avenue => ({ title: AVENUES[avenue].name, places: PLACES.filter(p => p.avenue === avenue && !rooms.has(p.id)).map(p => from(p.id)) })),
   ]
 }
