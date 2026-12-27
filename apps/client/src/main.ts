@@ -1807,6 +1807,7 @@ export async function start(onFirstFrame: () => void) {
     faerie: { world: faerie, origin: GLEN.origin, rare: () => faerie.wonders, show: id => faerie.wonders.show(id as never) },
     neon: { world: neon, origin: CLUB.origin, rare: () => neon.wonders, show: id => neon.wonders.show(id as never) },
     theatre: { world: dream, origin: DREAM.origin, rare: () => undefined, show() {} },
+    [CONSTELLATION_GARDEN.id]: { world: { get isBuilt() { return !garden.floor.isDisposed() } }, origin: CONSTELLATION_GARDEN.origin, rare: () => undefined, show() {} },
   }
   const speedCard = new WorldSpeedCard(scene), aheadNow = () => scene.activeCamera?.getDirection(AHEAD_ON_PAGE) ?? AHEAD_ON_PAGE.clone()
   const onBooth = (id: string) => { const { origin } = speedPlaces[id]!, { feet, look } = SPEED_SPOTS[id]!, at = (p: readonly number[], up = 0): Vec3 => [origin[0]! + p[0]!, origin[1]! + p[1]! + up, origin[2]! + p[2]!]; return { eyes: at(feet, immersive ? eyeHeight() : 1.65), look: at(look), floor: origin[1]! + feet[1] } }

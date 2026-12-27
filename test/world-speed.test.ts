@@ -11,6 +11,7 @@ import { DEFAULT_SETTINGS, PRESET_IDS, PRESETS, parseSettings } from '../package
 import { CAREFUL_EVERY_MS, CAREFUL_FFT, CAREFUL_MAX_DB, CAREFUL_MIN_DB, QUICK_FFT, QUICK_MAX_DB, QUICK_MIN_DB, ResonanceEngine } from '../packages/resonance/index.ts'
 import { MotionField } from '../packages/resonance/motion.ts'
 import { SPEED_SPOTS } from '../packages/resonance/speedSpots.ts'
+import { CONSTELLATION_GARDEN } from '../packages/resonance/studioWorld.ts'
 import { SONG, SONG_BPM, speedBody, speedSong } from '../packages/resonance/speedSong.ts'
 import { DEVICE_STARTS, parseWorldStart } from '../packages/resonance/worldStart.ts'
 import { SPEED_WORLDS, TURNS, WORLD_SPEED_FOLDER, helped, leastSteps, nextWorldStep, parseWorldSpeed, speedDetail, speedSettings, speedStep, stepOf, suggestedStart, takenApart, worldSpeedLines, worldSpeedReport } from '../packages/resonance/worldSpeed.ts'
@@ -80,6 +81,13 @@ test('where a preset does not hold, one thing at a time is turned down, and only
   const alone = { ...pretend(() => 90), steps: [] as WorldMeasure[] }; alone.steps.push(...PRESET_IDS.map(p => ({ id: 'abyssal/' + p, verdict: 'slow', sisters: 0 } as WorldMeasure)), { id: 'abyssal/immersive/event', verdict: 'slow', sisters: 0 } as WorldMeasure)
   const next: string[] = []; for (let s = nextWorldStep(alone.steps, { ...alone, corners: false }); s?.world === 'abyssal'; s = nextWorldStep(alone.steps, { ...alone, corners: false })) { next.push(s.turn ?? s.kind); alone.steps.push({ id: s.id, verdict: 'slow', sisters: 0 } as WorldMeasure) }
   assert.deepEqual(next, ['detail-1', 'detail-2', 'detail-3', 'particles', 'creatures', 'all'])
+})
+
+test('the Studio world speed test uses the composed effect and no invented rare event', () => {
+  const id = CONSTELLATION_GARDEN.id, step = speedStep(id, 'rave')
+  assert.deepEqual(speedSettings(step, DEFAULT_SETTINGS).recipe, CONSTELLATION_GARDEN.recipe)
+  assert.equal(SPEED_SPOTS[id]!.event, null)
+  assert.equal(speedDetail(step), null)
 })
 
 test('a step\u2019s settings are the preset, with nothing rare coming by itself and reduced flashing as the person has it', () => {
