@@ -60,7 +60,7 @@ export class MediaPlayback {
     const response = await fetch(this.origin + grant.path + '/depth-photo', {
       method: 'POST', headers: { Authorization: 'Bearer ' + this.bearer() },
       credentials: 'include', cache: 'no-store', redirect: 'error',
-      signal: AbortSignal.any([signal, AbortSignal.timeout(25_000)]),
+      signal: AbortSignal.any([signal, AbortSignal.timeout(45_000)]),
     })
     const size = Number(response.headers.get('Content-Length'))
     if (!response.ok || response.headers.get('Content-Type') !== 'image/png' ||

@@ -16,7 +16,7 @@ export function localDepthPhoto(config: LocalDepthPhotoConfig): DepthPhotoConver
   } catch { return }
   return async (source, requestSignal) => {
     if (requestSignal.aborted || !source.length || source.length > MAX_DEPTH_PHOTO_SOURCE) throw Error('unavailable')
-    const signal = AbortSignal.any([requestSignal, AbortSignal.timeout(30_000)])
+    const signal = AbortSignal.any([requestSignal, AbortSignal.timeout(35_000)])
     const png = await new Promise<Buffer>((resolve, reject) => {
       const child = spawn(python, ['-BI', script, conductorLease, lease, quarantine], {
         stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true, shell: false, signal, killSignal: 'SIGKILL',

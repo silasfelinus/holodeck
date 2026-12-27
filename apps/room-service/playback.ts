@@ -187,7 +187,7 @@ export class PlaybackSessions {
     this.#depthRun = { grant, controller }
     const stop = () => controller.abort()
     res.once('close', stop)
-    const timer = setTimeout(stop, 20_000)
+    const timer = setTimeout(stop, 40_000)
     let checking = false
     const authorization = setInterval(() => {
       if (checking || controller.signal.aborted) return

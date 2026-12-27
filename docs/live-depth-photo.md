@@ -22,7 +22,7 @@ not register a production converter by default or change standard room
 startup. A helper failure leaves ordinary no-conversion playback untouched.
 
 On Ferngrotto, a cold helper process took 10.84 s to produce a 1280×356
-stereo image with different eyes from a synthetic 720×400 image. Warm-start
+stereo image with different eyes from a synthetic 720×400 image. A later cold run through the canonical lease took 27.37 s; player, room, and renderer deadlines allow that while cancel remains available. Warm-start
 and physical Quest comfort remain unmeasured. Separately, a six-second
 synthetic movie benchmark using depth every third frame plus an immediate
 refresh on a hard cut delivered 144 H.264 frames and 283 AAC packets in
