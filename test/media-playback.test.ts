@@ -242,13 +242,16 @@ test('private depth photo needs the live admin grant and cancels when revoked', 
   try {
     const image = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAQAAABeK7cBAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64')
     await writeFile(join(root, 'photo.png'), image)
+    await writeFile(join(root, 'photo.full-sbs.png'), image)
     let started: (() => void) | undefined
     let admin = true, calls = 0
     const identity = { async identify(token: string) { return token === 'one' ? { id: 1, admin } : token === 'two' ? { id: 2, admin: true } : null },
       async authorize() { return false } }
     const catalog = await PrivateMediaCatalog.create({ identity, idKey: Buffer.alloc(32, 79),
       roots: [{ id: 'art', label: 'Art', root, enabled: true, allowedUserIds: [1], classification: 'reviewed-general', kinds: ['image'] }] })
-    const id = (await catalog.browse('one', 'art')).items[0]!.id
+    const photos = (await catalog.browse('one', 'art')).items
+    const id = photos.find(row => row.name === 'photo.png')!.id
+    const stereoId = photos.find(row => row.name === 'photo.full-sbs.png')!.id
     sessions = new PlaybackSessions(catalog, identity, Date.now, undefined, undefined, undefined, undefined,
       async (encoded, signal) => {
         assert.deepEqual(encoded, image); calls++
@@ -266,6 +269,8 @@ test('private depth photo needs the live admin grant and cancels when revoked', 
     const info = await response.json()
     const Cookie = response.headers.get('set-cookie')!.split(';')[0]!
     assert.equal(info.depthPhotoAvailable, true)
+    const stereo = await fetch(host + '/media/libraries/art/items/' + stereoId + '/playback', { method: 'POST', headers: { Origin: origin, Authorization: 'one' } })
+    assert.equal((await stereo.json()).depthPhotoAvailable, false)
     const request = (action = 'depth-photo', Authorization = 'one', Origin = origin, proof = Cookie) => fetch(host + info.path + '/' + action,
       { method: 'POST', headers: { Origin, Authorization, Cookie: proof } })
     for (const forbidden of [await request('depth-photo', 'two'), await request('depth-photo', 'one', 'https://other.test'),

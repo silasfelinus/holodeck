@@ -21,7 +21,7 @@ type SharedScopeResolver = (sessionId: string, peerId: string, actorId: number, 
 type Grant = {
   id: string; digest: Buffer; actorId: number; bearer: string; origin: string
   libraryId: string; itemId: string; version: string; size: number; mime: string
-  until: number; scope?: SharedPlaybackScope
+  until: number; scope?: SharedPlaybackScope; depthPhoto?: boolean
   converted?: Buffer; sourceSize?: number; sourceMime?: string
   // Full-length compatibility stream (private only): probed once, streamed per start time.
   stream?: SourceProbe; format?: StreamFormat; streaming?: AbortController
@@ -219,8 +219,8 @@ export class PlaybackSessions {
       if (this.#depthRun?.controller === controller) this.#depthRun = undefined
     }
   }
-  #depthEligible(grant: Pick<Grant, 'mime' | 'size'>) {
-    return DEPTH_PHOTO_MIMES.has(grant.mime) && grant.size > 0 && grant.size <= MAX_DEPTH_PHOTO_SOURCE
+  #depthEligible(grant: Pick<Grant, 'mime' | 'size' | 'depthPhoto'>) {
+    return grant.depthPhoto === true && DEPTH_PHOTO_MIMES.has(grant.mime) && grant.size > 0 && grant.size <= MAX_DEPTH_PHOTO_SOURCE
   }
 
   async handle(req: IncomingMessage, res: ServerResponse, origin: string, bearer: string | undefined) {
@@ -320,7 +320,7 @@ export class PlaybackSessions {
         const id = randomBytes(16).toString('hex')
         const secret = randomBytes(32).toString('base64url')
         const grant: Grant = { id, digest: hash(secret), actorId: actor.id, bearer, origin,
-          libraryId, itemId, version: item.version, scope,
+          libraryId, itemId, version: item.version, scope, depthPhoto: item.depthPhoto === true,
           size: converted?.length ?? item.size, mime: converted ? 'audio/mpeg' : item.mime,
           ...(converted ? { converted, sourceSize: item.size, sourceMime: item.mime } : {}), until: this.#now() + TTL }
         this.#grants.set(id, grant)

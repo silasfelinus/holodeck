@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
@@ -9,13 +10,16 @@ const vite = await createServer({ root, configFile: false, server: { host: '127.
 const site = 'https://room.fixture.test'
 const id = 'a'.repeat(64), next = 'b'.repeat(64), token = 'test-admin'
 const first = '/media/playback/' + 'd'.repeat(32), second = '/media/playback/' + 'e'.repeat(32)
-const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAQAAABeK7cBAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64')
+const seed = spawnSync('ffmpeg', ['-hide_banner','-loglevel','error','-f','lavfi','-i','testsrc2=size=80x40','-frames:v','1','-c:v','png','-threads','1','-f','image2pipe','pipe:1'])
+assert.equal(seed.status, 0)
+const png = seed.stdout
 let browser
 try {
   await vite.listen()
   const origin = 'http://127.0.0.1:' + vite.httpServer.address().port
   browser = await chromium.launch(process.env.CHROME_BIN ? { executablePath: process.env.CHROME_BIN } : {})
   const page = await browser.newPage()
+  page.setDefaultTimeout(10000)
   let pauseDepth = false, requests = 0, finish
   await page.route(origin + '/live-depth-fixture', async route => {
     const html = (await readFile(root + '/index.html', 'utf8')).replace('<script type="module" src="/src/startup.ts"></script>', '')
@@ -53,8 +57,12 @@ try {
     const media = new MediaBrowser(panel, maturity, player)
     panel.configure(site, token)
     panel.receive({ type: 'media-self', peerId: 'fixture', canHost: true })
-    media.authorized(true)
-    document.getElementById('media-browser').hidden = false
+    media.setAvailable(true)
+    for (let node = document.querySelector('#media-browser-live-depth').parentElement; node; node = node.parentElement) node.hidden = false
+    const strip = document.querySelector('#strip')
+    document.body.append(strip)
+    Object.assign(strip.style, {position:'fixed', inset:'0 0 auto 0', zIndex:'99999'})
+    document.querySelector('.work').style.pointerEvents = 'none'
     window.__liveDepth = { panel, media, maturity }
   }, { site, token })
   const open = async () => {
@@ -73,6 +81,8 @@ try {
   pauseDepth = true
   await button.click()
   await page.waitForFunction(() => window.__liveDepth.panel.depthView().pending)
+  for (let retries = 0; !finish && retries < 100; retries++) await new Promise(resolve => setTimeout(resolve, 25))
+  assert.ok(finish, 'pending request reached the room service')
   await page.evaluate(() => window.__liveDepth.media.tabletActivate('lib-next'))
   await page.waitForFunction(next => window.__liveDepth.panel.privateNow()?.item === next && !window.__liveDepth.panel.depthView().pending, next)
   finish?.()

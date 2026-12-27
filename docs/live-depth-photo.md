@@ -1,6 +1,6 @@
 # Live 3D photo groundwork (Holodeck t-163)
 
-This is not the Video Gen export flow. A future switch on the private
+This is not the Video Gen export flow. The Live 3D switch on the private
 player will request one ephemeral stereo pair for the currently open photo,
 then use the existing stereo cinema. No library copy is written.
 
@@ -12,11 +12,13 @@ including mature-media checks, still applies. The route checks the media
 identity/version again before returning bytes and cancels on disconnect,
 revocation, expiry or timeout. It handles one conversion at a time.
 
+The existing Media tab and desktop playback strip switch the current private photo into the per-eye cinema view and back to 2D. Starting the conversion holds the slideshow on the selected photo. Next, stop, sign-out and loss of access clear any pending preview.
+
 The local bridge requires a trusted Python/helper path and an injected GPU
 admission lease; it must not be enabled without admission from the existing
 GPU scheduler. The command-line helper is offline-only and converts stdin
 JPEG/PNG/WebP to bounded SBS PNG without saving derived media. This patch does
-not register a production converter, add a player control, or change room
+not register a production converter by default or change standard room
 startup. A helper failure leaves ordinary no-conversion playback untouched.
 
 On Ferngrotto, a cold helper process took 10.84 s to produce a 1280×356
