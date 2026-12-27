@@ -1,6 +1,6 @@
 import { serviceOrigin } from './roomConnection'
 
-type Grant = { path: string; expiresAt: number; mime: string }
+type Grant = { path: string; expiresAt: number; mime: string; depthPhotoAvailable?: boolean }
 export { mediaRefused } from './mediaRefused'
 const pathPattern = /^\/media\/playback\/[0-9a-f]{32}$/
 export class MediaPlayback {
@@ -52,6 +52,34 @@ export class MediaPlayback {
     const url = this.origin + result.path
     return { duration: result.duration as number, expiresAt: result.expiresAt as number,
       streamUrl: (t: number) => url + '/stream?t=' + (Math.floor(Math.max(0, Math.min(t, result.duration - 1)) * 1000) / 1000) }
+  }
+  get canDepthPhoto() { return this.grant?.depthPhotoAvailable === true && this.grant.expiresAt > Date.now() }
+  async depthPhoto(signal: AbortSignal) {
+    const grant = this.grant, cap = 3 * 1024 * 1024
+    if (!grant || !this.canDepthPhoto) throw Error('Photo depth unavailable')
+    const response = await fetch(this.origin + grant.path + '/depth-photo', {
+      method: 'POST', headers: { Authorization: 'Bearer ' + this.bearer() },
+      credentials: 'include', cache: 'no-store', redirect: 'error',
+      signal: AbortSignal.any([signal, AbortSignal.timeout(25_000)]),
+    })
+    const size = Number(response.headers.get('Content-Length'))
+    if (!response.ok || response.headers.get('Content-Type') !== 'image/png' ||
+        !Number.isSafeInteger(size) || size < 45 || size > cap || !response.body) {
+      await response.body?.cancel().catch(() => {})
+      throw Object.assign(new Error('Photo depth unavailable'), { status: response.status })
+    }
+    const reader = response.body.getReader(), data = new Uint8Array(size)
+    let at = 0
+    try {
+      for (;;) {
+        const { value, done } = await reader.read()
+        if (done) break
+        if (at + value.length > size) throw Error('Photo depth unavailable')
+        data.set(value, at); at += value.length
+      }
+    } finally { await reader.cancel().catch(() => {}); reader.releaseLock() }
+    if (signal.aborted || at !== size || this.grant !== grant || !this.canDepthPhoto) throw Error('Photo depth unavailable')
+    return new Blob([data], { type: 'image/png' })
   }
   async renew() {
     if (!this.grant) throw new Error('No active media session')

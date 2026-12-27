@@ -1,0 +1,85 @@
+import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
+import { fileURLToPath } from 'node:url'
+import { chromium } from 'playwright'
+import { createServer } from 'vite'
+
+const root = fileURLToPath(new URL('../', import.meta.url))
+const vite = await createServer({ root, configFile: false, server: { host: '127.0.0.1', port: 0 } })
+const site = 'https://room.fixture.test'
+const id = 'a'.repeat(64), next = 'b'.repeat(64), token = 'test-admin'
+const first = '/media/playback/' + 'd'.repeat(32), second = '/media/playback/' + 'e'.repeat(32)
+const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAQAAABeK7cBAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64')
+let browser
+try {
+  await vite.listen()
+  const origin = 'http://127.0.0.1:' + vite.httpServer.address().port
+  browser = await chromium.launch(process.env.CHROME_BIN ? { executablePath: process.env.CHROME_BIN } : {})
+  const page = await browser.newPage()
+  let pauseDepth = false, requests = 0, finish
+  await page.route(origin + '/live-depth-fixture', async route => {
+    const html = (await readFile(root + '/index.html', 'utf8')).replace('<script type="module" src="/src/startup.ts"></script>', '')
+    await route.fulfill({ contentType: 'text/html', body: html })
+  })
+  await page.route(site + '/**', async route => {
+    const path = new URL(route.request().url()).pathname
+    const headers = { 'access-control-allow-origin': origin, 'access-control-allow-credentials': 'true',
+      'access-control-allow-headers': 'authorization', 'access-control-allow-methods': 'OPTIONS,GET,POST' }
+    if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers })
+    if (path === '/media/libraries') return route.fulfill({ headers, json: { actorId: 1, libraries: [{ id: 'photos', label: 'Photos', kinds: ['image'], mature: false }] } })
+    if (path === '/media/libraries/photos/items/' + id + '/playback' || path === '/media/libraries/photos/items/' + next + '/playback') {
+      const chosen = path.includes('/' + id + '/') ? first : second
+      return route.fulfill({ headers, json: { path: chosen, mime: 'image/png', expiresAt: Date.now() + 240_000, depthPhotoAvailable: true } })
+    }
+    if (path === first || path === second) return route.fulfill({ headers, contentType: 'image/png', body: png })
+    if (path.endsWith('/revoke')) return route.fulfill({ headers, json: { revoked: true } })
+    if (path === first + '/depth-photo') {
+      assert.equal(route.request().headers().authorization, 'Bearer ' + token)
+      requests++
+      if (pauseDepth) await new Promise(resolve => { finish = resolve })
+      return route.fulfill({ headers: { ...headers, 'content-length': String(png.length) }, contentType: 'image/png', body: png }).catch(() => {})
+    }
+    return route.fulfill({ headers, json: { items: [], folders: [], next: null } })
+  })
+  await page.goto(origin + '/live-depth-fixture')
+  await page.evaluate(async ({ site, token }) => {
+    const { SharedMediaPanel } = await import('/src/sharedMediaPanel.ts')
+    const { MatureMedia } = await import('/src/matureMedia.ts')
+    const { MediaBrowser } = await import('/src/mediaBrowser.ts')
+    const { MusicPlayer } = await import('/src/musicPlayer.ts')
+    const maturity = new MatureMedia()
+    const panel = new SharedMediaPanel(() => false, maturity)
+    const player = new MusicPlayer({ elements: [new Audio(), new Audio()], gate: maturity, grant: () => { throw Error('No audio in fixture') } })
+    const media = new MediaBrowser(panel, maturity, player)
+    panel.configure(site, token)
+    panel.receive({ type: 'media-self', peerId: 'fixture', canHost: true })
+    media.authorized(true)
+    document.getElementById('media-browser').hidden = false
+    window.__liveDepth = { panel, media, maturity }
+  }, { site, token })
+  const open = async () => {
+    await page.waitForFunction(() => window.__liveDepth.maturity.allows('photos'))
+    assert.equal(await page.evaluate(([id, next]) => window.__liveDepth.panel.openFromBrowser('photos', 'image', id, [id,next]), [id,next]), true)
+    await page.waitForFunction(() => window.__liveDepth.panel.cinemaFrame()?.width > 0)
+  }
+  await open()
+  const button = page.locator('#media-browser-live-depth')
+  await button.click()
+  await page.waitForFunction(() => window.__liveDepth.panel.cinemaFrame()?.stereo?.layout === 'sbs')
+  assert.equal(await button.getAttribute('aria-pressed'), 'true')
+  assert.equal(await page.evaluate(() => window.__liveDepth.panel.privateNow().running), false, '3D pauses the slideshow on this photo')
+  await button.click()
+  await page.waitForFunction(() => !window.__liveDepth.panel.cinemaFrame()?.stereo)
+  pauseDepth = true
+  await button.click()
+  await page.waitForFunction(() => window.__liveDepth.panel.depthView().pending)
+  await page.evaluate(() => window.__liveDepth.media.tabletActivate('lib-next'))
+  await page.waitForFunction(next => window.__liveDepth.panel.privateNow()?.item === next && !window.__liveDepth.panel.depthView().pending, next)
+  finish?.()
+  assert.equal(await page.evaluate(() => window.__liveDepth.panel.depthView().active), false)
+  assert.equal(requests, 2)
+  console.log('Private Media button toggled stereo; late response after Next did not reappear.')
+} finally {
+  await browser?.close()
+  await vite.close()
+}

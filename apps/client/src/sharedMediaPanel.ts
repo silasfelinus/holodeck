@@ -206,6 +206,7 @@ export class SharedMediaPanel {
     this.slideNext.addEventListener('click', () => { if (!this.slideNext.disabled) void this.stepSlide(1) })
     this.slideAuto.addEventListener('click', () => {
       if (this.slideAuto.disabled) return
+      if (!this.slideRunning) this.clearDepthPhoto()
       this.slideRunning = !this.slideRunning; this.scheduleSlide(); this.controls()
     })
     this.slideInterval.addEventListener('click', () => {
@@ -346,7 +347,59 @@ export class SharedMediaPanel {
     this.image.addEventListener('load', () => { this.controls(); this.scheduleSlide(); this.warmNextPhoto() })
     this.controls()
   }
+  private depthRequest?: AbortController
+  private depthPicture?: { image: HTMLImageElement; url: string }
+  private depthNote = ''
+  private depthEligible() {
+    const selection = this.privateNow()
+    return !!this.auth && !!this.playback?.canDepthPhoto && !this.pending && !this.state &&
+      selection?.kind === 'image' && !selection.comic && this.maturity.allows(selection.library)
+  }
+  depthView() {
+    return { available: this.depthEligible(), active: !!this.depthPicture, pending: !!this.depthRequest, note: this.depthNote }
+  }
+  private clearDepthPhoto() {
+    this.depthRequest?.abort(); this.depthRequest = undefined
+    if (this.depthPicture) URL.revokeObjectURL(this.depthPicture.url)
+    this.depthPicture = undefined; this.depthNote = ''
+  }
+  async toggleDepthPhoto() {
+    if (this.depthPicture || this.depthRequest) { this.clearDepthPhoto(); return }
+    const auth = this.auth, grant = this.playback, selection = this.privateNow(), epoch = this.epoch
+    if (!auth || !grant || !selection || !this.depthEligible()) return
+    const controller = new AbortController()
+    this.slideRunning = false; window.clearTimeout(this.slideTimer); this.controls()
+    this.depthRequest = controller; this.depthNote = 'Preparing 3D… 2D stays on'
+    const current = () => this.depthRequest === controller && !controller.signal.aborted &&
+      this.auth === auth && this.playback === grant && this.epoch === epoch &&
+      this.privateNow()?.item === selection.item && this.depthEligible()
+    let url: string | undefined
+    try {
+      const blob = await grant.depthPhoto(controller.signal)
+      if (!current()) return
+      url = URL.createObjectURL(blob)
+      const image = new Image()
+      const cancel = () => image.removeAttribute('src')
+      controller.signal.addEventListener('abort', cancel, { once: true })
+      try { image.src = url; await image.decode() } finally { controller.signal.removeEventListener('abort', cancel) }
+      if (!current()) return
+      if (image.naturalWidth <= 0 || image.naturalWidth > 1280 || image.naturalWidth % 2 ||
+          image.naturalHeight <= 0 || image.naturalHeight > 640) throw Error('Invalid stereo photo')
+      this.depthPicture = { image, url }; url = undefined; this.depthNote = ''
+      this.leftCinema = false; this.cinema.checked = true; this.controls()
+    } catch (error) {
+      if (current()) this.depthNote = (error as { status?: number }).status === 503
+        ? '3D is busy or unavailable. Still in 2D.' : 'Couldn’t open 3D. Still in 2D.'
+    } finally {
+      if (url) URL.revokeObjectURL(url)
+      if (this.depthRequest === controller) this.depthRequest = undefined
+    }
+  }
   cinemaFrame(): CinemaFrame | undefined {
+    if (!this.depthEligible() && (this.depthRequest || this.depthPicture)) this.clearDepthPhoto()
+    const depth = this.depthPicture?.image
+    if (this.cinema.checked && depth) return { source: depth, width: depth.naturalWidth, height: depth.naturalHeight,
+      fit: this.cinemaFit, zoom: this.cinemaZoom, revision: this.epoch, stereo: { layout: 'sbs', projection: 'screen', swap: false } }
     if (this.slideComic || !this.cinema.checked || !this.playback || (!this.privateKind && (!this.state || !this.accepted))) return
     if (this.kindNow() === 'image' && !this.image.hidden && this.image.complete && this.image.naturalWidth > 0)
       return { source: this.image, width: this.image.naturalWidth, height: this.image.naturalHeight, fit: this.cinemaFit, zoom: this.cinemaZoom, revision: this.epoch }
@@ -564,6 +617,7 @@ export class SharedMediaPanel {
     this.controls()
   }
   private clearMedia() {
+    this.clearDepthPhoto()
     this.photoWarm?.abort(); this.photoWarm = undefined
     this.epoch++
     window.clearTimeout(this.renew)
@@ -1039,6 +1093,7 @@ export class SharedMediaPanel {
     const auth = this.auth
     if (!auth || this.privateKind !== 'image' || this.pending || !this.playback || this.slideItems.length < 2) return
     this.photoWarm?.abort(); this.photoWarm = undefined
+    this.clearDepthPhoto()
     const epoch = ++this.epoch
     window.clearTimeout(this.slideTimer); window.clearTimeout(this.renew)
     const previous = this.playback
