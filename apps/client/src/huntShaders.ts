@@ -2,9 +2,10 @@
 // for grown-ups looked in the seventies. Light comes in three steps, the
 // darkest is hatched by hand, and the line round everything is as thick at arm's length
 // as it is across a field. Nothing is lit live, so any amount of hay costs the same.
-import { ProceduralTexture, ShaderMaterial, Texture, Vector3 } from '@babylonjs/core'
+import { ProceduralTexture, ShaderMaterial, Texture, Vector3, Vector4 } from '@babylonjs/core'
 import type { BaseTexture, Scene } from '@babylonjs/core'
 import type { HuntItem } from '../../../packages/finders-keepers/contract.ts'
+import { SHOP } from './huntShop'
 
 const NOISE = `
 float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
@@ -20,8 +21,8 @@ attribute vec3 position; attribute vec3 normal; attribute vec4 color;
 ${copies ? 'attribute vec4 paint;' : 'uniform vec4 paint;'}
 ${skinned ? 'attribute vec2 skin; varying vec2 vSkin; varying vec2 vPart; uniform float bob;' : ''}
 #include<instancesDeclaration>
-uniform mat4 viewProjection; uniform float time; uniform float sway; uniform float inked;
-varying vec3 vP; varying vec3 vN; varying vec4 vPaint; varying float vFar; varying float vLit;
+uniform mat4 viewProjection; uniform float time; uniform float sway; uniform float inked; uniform vec3 sun; uniform vec4 lamp;
+varying vec3 vP; varying vec3 vN; varying vec3 vSun; varying vec4 vPaint; varying float vFar; varying float vLit;
 void main() {
   #include<instancesVertex>
   vec4 at = finalWorld * vec4(position, 1.0);
@@ -32,26 +33,27 @@ void main() {
   float line = 1.0 - step(0.25, color.a);
   at.xyz += n * line * inked * clamp(clip.w * 0.0021, 0.0006, 0.09) * (1.0 + 1.8 * paint.a);
   gl_Position = viewProjection * at;
+  vSun = lamp.w > 0.5 ? normalize(lamp.xyz - at.xyz) : sun;
   vP = position; vN = n; vFar = clip.w; vLit = paint.a;
   ${skinned ? 'vSkin = skin; vPart = color.b > 0.5 || color.a < 0.25 || color.a > 0.75 ? vec2(0.0) : color.rg;' : ''}
   // Of the four kinds of vertex the line is 0, the copy's own colour a half and everything else 1.
   vPaint = vec4(mix(color.rgb, paint.rgb, step(0.25, color.a) * (1.0 - step(0.75, color.a))), line);
 }`
 const cel = (skinned = false) => `precision highp float;
-${skinned ? `varying vec2 vSkin; varying vec2 vPart; uniform sampler2D skins; uniform vec3 coatAt; uniform vec3 coatSize; uniform vec3 faceAt; uniform vec3 faceSize;
+${skinned ? `varying vec2 vSkin; varying vec2 vPart; uniform sampler2D skins; uniform float coatFront; uniform vec3 coatAt; uniform vec3 coatSize; uniform vec3 faceAt; uniform vec3 faceSize;
 // One cell of the sheet, four a side; the same place on it as skinAt() in huntSkins.ts.
 vec4 cell(float at, vec2 uv) { float which = floor(at + 0.5); vec2 k = clamp(uv, 0.012, 0.988); return texture2D(skins, (vec2(mod(which, 4.0), 3.0 - floor(which / 4.0)) + k) * 0.25); }` : ''}
-uniform float hatch; uniform vec3 sun; uniform float time; uniform float straw;
-varying vec3 vP; varying vec3 vN; varying vec4 vPaint; varying float vFar; varying float vLit;
+uniform float hatch; uniform float time; uniform float straw;
+varying vec3 vP; varying vec3 vN; varying vec3 vSun; varying vec4 vPaint; varying float vFar; varying float vLit;
 ${NOISE}${AIR}
 void main() {
   if (vPaint.a > 0.5) { gl_FragColor = vec4(air(mix(INK, vec3(1.0, 0.95, 0.55), vLit), vFar * 0.7), 1.0); return; }
   vec3 own = vPaint.rgb;
   ${skinned ? `vec4 on = vec4(0.0);
-  if (vPart.x > 0.5) { vec3 d = (vP - coatAt) / coatSize * 2.0; on = cell(vSkin.x, 0.5 + 0.48 * d.zy); }
+  if (vPart.x > 0.5) { vec3 d = (vP - coatAt) / coatSize * 2.0; on = coatFront > 0.5 ? cell(vSkin.x, vec2(0.5 - 0.49 * d.x, 0.5 + 0.49 * d.y)) * step(0.02, d.z) : cell(vSkin.x, 0.5 + 0.48 * d.zy); }
   else if (vPart.y > 0.5) { vec3 d = (vP - faceAt) / faceSize * 2.0; on = cell(vSkin.y, vec2(0.5 - 0.49 * d.x, 0.5 + 0.49 * d.y)) * step(0.02, d.z); }
   own = own * (1.0 - on.a) + on.rgb;` : ''}
-  float light = dot(normalize(vN), sun) * 0.5 + 0.5, strands = 0.5;
+  float light = dot(normalize(vN), normalize(vSun)) * 0.5 + 0.5, strands = 0.5;
   if (straw > 0.0) { strands = noise(vec2((vP.x * 0.8 - vP.y * 0.9 + vP.z * 0.7) * straw, (vP.x * 0.9 + vP.y * 0.5 - vP.z * 0.7) * straw * 0.13)); light += (strands - 0.5) * 0.42; }
   float most = smoothstep(0.60, 0.63, light), some = smoothstep(0.30, 0.33, light);
   vec3 dark = own * vec3(0.50, 0.38, 0.62), mid = own * vec3(0.84, 0.76, 0.86);
@@ -183,6 +185,58 @@ void main() {
   float up = d.y; for (int i = 0; i < 3; i++) { float k = float(i); colour = mix(colour, vec3(1.0, 0.83, 0.66), 0.30 * smoothstep(0.012, 0.0, up - 0.30 + 0.085 * k - 0.030 * sin(round * (3.0 + k * 2.0) + k * 2.1) - 0.012 * sin(round * 11.0 + k))); }
   gl_FragColor = vec4(colour, 1.0);
 }`
+/** A shop with more on its shelves than it has shelves, from the middle of its floor: paper that looks back, and somewhere up there a window. Painted once, all the way round. */
+const SHOP_WALLS = `precision highp float;
+varying vec2 vUV;
+const vec3 INK = vec3(0.110, 0.063, 0.149);
+float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+void main() {
+  float round = (vUV.x * 2.0 - 1.0) * 3.14159265, tall = (vUV.y * 0.6 - 0.1) * 3.14159265; vec3 d = vec3(sin(round) * cos(tall), sin(tall), cos(round) * cos(tall));
+  const vec3 ROOM = vec3(${SHOP.wide.toFixed(2)}, ${(SHOP.high - SHOP.eye).toFixed(2)}, ${SHOP.long.toFixed(2)});
+  vec3 t = ROOM / max(abs(d), vec3(1e-4)); if (d.y < 0.0) t.y = 1e4;
+  float hit = min(t.x, min(t.y, t.z)); vec3 p = d * hit; bool side = hit == t.x, top = hit == t.y; vec2 w = side ? vec2(p.z * sign(d.x), p.y) : vec2(-p.x * sign(d.z), p.y);
+  float px = hit * 0.0022; vec3 colour;
+  if (top) {
+    // Planks, and beams that have been holding their breath.
+    float plank = fract(p.x / 0.31), id = floor(p.x / 0.31); colour = mix(vec3(0.36, 0.20, 0.19), vec3(0.42, 0.24, 0.20), hash(vec2(id, 3.0))); colour = mix(colour, INK, smoothstep(0.03 + px, 0.03, min(plank, 1.0 - plank) * 0.6));
+    float beam = abs(fract(p.z / 1.52 + 0.5) - 0.5) * 1.52; colour = mix(colour, INK, smoothstep(0.128 + px, 0.128, beam)); colour = mix(colour, vec3(0.55, 0.31, 0.21), smoothstep(0.110 + px, 0.110, beam));
+  } else {
+    // Striped paper; in every other stripe an eye, and about half of them are open.
+    float stripe = fract(w.x / 0.44), odd = step(0.5, stripe); colour = mix(vec3(0.16, 0.36, 0.36), vec3(0.20, 0.44, 0.42), odd); float edge = min(abs(stripe - 0.5), min(stripe, 1.0 - stripe)) * 0.44; colour = mix(colour, vec3(0.62, 0.52, 0.28), smoothstep(0.007 + px, 0.007, edge));
+    vec2 g = vec2(floor(w.x / 0.22), floor(w.y / 0.30 + 0.5 * mod(floor(w.x / 0.22), 2.0))), f = vec2(fract(w.x / 0.22) - 0.5, fract(w.y / 0.30 + 0.5 * mod(g.x, 2.0)) - 0.5) * vec2(0.22, 0.30);
+    float open = step(0.48, hash(g)), lens = abs(f.y) + 13.0 * f.x * f.x * 0.42 - 0.030, r = length(f - vec2((hash(g + 2.0) - 0.5) * 0.022, 0.0)); vec3 gold = vec3(0.80, 0.66, 0.32);
+    float shut = abs(f.y + 0.020 - 6.0 * f.x * f.x) - 0.004; if (abs(f.x) > 0.062) shut = 1.0;
+    if (open > 0.5) { colour = mix(colour, INK, smoothstep(0.010 + px, 0.010, lens)); colour = mix(colour, gold, smoothstep(px, 0.0, lens)); colour = mix(colour, vec3(0.55, 0.20, 0.24), smoothstep(0.020 + px, 0.020, r)); colour = mix(colour, INK, smoothstep(0.009 + px, 0.009, r)); }
+    else colour = mix(colour, gold * 0.8, smoothstep(px, 0.0, shut));
+    if (side && d.x > 0.0 && abs(w.x) < 2.55 && w.y < 1.02) {
+      // Behind the counter: shelves, and what never sold. Everything there is only a shape, apart from its eyes.
+      colour = vec3(0.19, 0.11, 0.25); vec2 c = vec2(w.x / 0.235, (w.y + 0.92) / 0.385), id = floor(c); vec2 q = (fract(c) - vec2(0.5, 0.0)) * vec2(0.235, 0.385); float kind = hash(id + 0.5), wide = 0.058 + 0.034 * hash(id + 4.1), high = 0.15 + 0.13 * hash(id + 8.3), body;
+      if (kind < 0.34) { body = max(abs(q.x) - wide, abs(q.y - high * 0.5) - high * 0.5); body = min(body, max(abs(q.x) - wide * 0.72, abs(q.y - high - 0.015) - 0.018)); }
+      else if (kind < 0.55) body = min(max(abs(q.x) - wide * 0.9, abs(q.y - high * 0.32) - high * 0.32), max(abs(q.x) - wide * 0.32, abs(q.y - high * 0.62) - high * 0.42));
+      else if (kind < 0.80) body = min(length((q - vec2(0.0, high * 0.34)) * vec2(1.0, 0.86)) - wide * 1.05, length(q - vec2(0.0, high * 0.86)) - wide * 0.72);
+      else { float b = fract(q.x / 0.036 + 0.5); body = max(abs(q.x) - 0.09, abs(q.y - high * 0.5 + 0.03 * hash(vec2(floor(q.x / 0.036 + 0.5), id.y))) - high * 0.5); body = max(body, 0.004 - min(b, 1.0 - b) * 0.036); }
+      float pick = hash(id + 6.2); vec3 tone = pick < 0.25 ? vec3(0.42, 0.24, 0.42) : pick < 0.5 ? vec3(0.22, 0.38, 0.40) : pick < 0.75 ? vec3(0.50, 0.29, 0.26) : vec3(0.36, 0.40, 0.24); tone *= 0.86 + 0.3 * step(q.x, 0.0) * 0.6;
+      colour = mix(colour, INK, smoothstep(0.009 + px, 0.009, body)); colour = mix(colour, tone, smoothstep(px, 0.0, body));
+      if (kind > 0.55 && kind < 0.72 && id.y > 1.0) { vec2 e = vec2(abs(q.x) - 0.020, q.y - high * 0.88); float s = length(e); colour = mix(colour, vec3(1.0, 0.86, 0.42), smoothstep(0.013 + px, 0.013, s)); colour = mix(colour, INK, smoothstep(0.005 + px, 0.005, s)); }
+      float board = min(q.y + 0.012, 0.385 - q.y); colour = mix(colour, INK, smoothstep(0.020 + px, 0.020, board)); colour = mix(colour, vec3(0.60, 0.35, 0.23), smoothstep(0.012 + px, 0.012, board));
+      float post = min(2.55 - abs(w.x), 1.02 - w.y); colour = mix(colour, INK, smoothstep(0.068 + px, 0.068, post)); colour = mix(colour, vec3(0.60, 0.35, 0.23), smoothstep(0.058 + px, 0.058, post));
+    }
+    if (!side) {
+      // A window over the shelves, and the end of the street in it. The moon is taking its time.
+      vec2 q = w - vec2(0.0, 0.72); float arch = max(abs(q.x) - 1.05, max(-q.y - 0.10, length(vec2(q.x * 0.62, q.y)) - 0.68));
+      vec3 night = mix(vec3(0.42, 0.25, 0.50), vec3(0.16, 0.12, 0.34), smoothstep(0.0, 0.5, q.y)); vec2 m = q - vec2(0.42 * sign(d.z), 0.28); night = mix(night, night * 1.5 + 0.04, smoothstep(0.26, 0.25, length(m))); night = mix(night, INK, smoothstep(0.152, 0.148, length(m))); night = mix(night, vec3(1.0, 0.94, 0.70), smoothstep(0.140, 0.136, length(m))); night = mix(night, vec3(0.90, 0.78, 0.52), smoothstep(0.034, 0.030, min(length(m - vec2(0.05, 0.03)), length(m + vec2(0.05, 0.05)))));
+      vec2 star = fract(q * 7.0) - 0.5; night = mix(night, vec3(1.0, 0.95, 0.8), smoothstep(0.05, 0.03, length(star + 0.3 * (hash(floor(q * 7.0)) - 0.5))) * step(0.72, hash(floor(q * 7.0) + 1.0)));
+      float roof = 0.10 + 0.16 * abs(fract(q.x * 1.7 + 0.2) - 0.5) + 0.07 * step(0.82, fract(q.x * 2.3)); night = mix(night, vec3(0.13, 0.08, 0.20), smoothstep(roof + 0.004, roof, q.y)); vec2 lit = fract(q * vec2(5.0, 9.0)) - 0.5; night = mix(night, vec3(1.0, 0.80, 0.36), step(max(abs(lit.x) * 1.2, abs(lit.y)), 0.2) * step(q.y, roof - 0.06) * step(0.6, hash(floor(q * vec2(5.0, 9.0)))));
+      colour = mix(colour, INK, smoothstep(0.082 + px, 0.082, arch)); colour = mix(colour, vec3(0.60, 0.35, 0.23), smoothstep(0.070 + px, 0.070, arch)); colour = mix(colour, INK, smoothstep(0.012 + px, 0.012, arch)); colour = mix(colour, night, smoothstep(px, 0.0, arch));
+      float bars = min(abs(abs(q.x) - 0.36), abs(q.y - 0.24)); colour = mix(colour, INK, smoothstep(0.022 + px, 0.022, bars) * step(arch, 0.0)); colour = mix(colour, vec3(0.60, 0.35, 0.23), smoothstep(0.012 + px, 0.012, bars) * step(arch, 0.0));
+    }
+    float corner = side ? ROOM.z - abs(p.z) : ROOM.x - abs(p.x); colour = mix(colour, INK, smoothstep(0.016, 0.010, corner));
+    float cornice = ROOM.y - w.y; colour = mix(colour, INK, smoothstep(0.122 + px, 0.122, cornice)); colour = mix(colour, vec3(0.66, 0.40, 0.25), smoothstep(0.110 + px, 0.110, cornice)); colour = mix(colour, INK, smoothstep(0.052 + px, 0.052, abs(cornice - 0.055) + 0.044));
+  }
+  // The lamp, in steps: far corners are left to whoever lives there.
+  float far = length(p - vec3(${SHOP.lamp[0].toFixed(2)}, ${(SHOP.lamp[1] - SHOP.eye).toFixed(2)}, ${SHOP.lamp[2].toFixed(2)})); colour *= mix(vec3(0.62, 0.50, 0.72), vec3(0.86, 0.78, 0.88), smoothstep(4.35, 4.30, far)); colour = mix(colour, colour * vec3(1.26, 1.20, 1.04), smoothstep(3.45, 3.40, far)); colour = mix(colour, colour * 1.12 + vec3(0.05, 0.03, 0.0), smoothstep(1.55, 1.50, far));
+  gl_FragColor = vec4(colour, 1.0);
+}`
 /** Sunrise on a record sleeve: bands of colour, rays, inked clouds and somebody else's planet. Painted once, all the way round. */
 const SKY = `precision highp float;
 varying vec2 vUV;
@@ -260,9 +314,9 @@ export class HuntPaint {
   }
   private cel(name: string, copies: boolean, hatch: number, sway: number, fragment = CEL, straw = 0) {
     const material = new ShaderMaterial('hunt-' + name, this.scene, { vertexSource: vertex(copies), fragmentSource: fragment }, {
-      attributes: ['position', 'normal', 'color', ...(copies ? ['paint'] : [])], uniforms: ['world', 'viewProjection', 'time', 'sway', 'inked', 'hatch', 'straw', 'sun', ...(copies ? [] : ['paint'])], samplers: fragment === SLOPED || fragment === FOAMED ? ['picture'] : [],
+      attributes: ['position', 'normal', 'color', ...(copies ? ['paint'] : [])], uniforms: ['world', 'viewProjection', 'time', 'sway', 'inked', 'hatch', 'straw', 'sun', 'lamp', ...(copies ? [] : ['paint'])], samplers: fragment === SLOPED || fragment === FOAMED ? ['picture'] : [],
     })
-    material.setFloat('time', 0); material.setFloat('sway', sway); material.setFloat('inked', 1); material.setFloat('hatch', hatch); material.setFloat('straw', straw); material.setVector3('sun', SUN)
+    material.setFloat('time', 0); material.setFloat('sway', sway); material.setFloat('inked', 1); material.setFloat('hatch', hatch); material.setFloat('straw', straw); material.setVector3('sun', SUN); material.setVector4('lamp', this.light)
     if (!copies) material.setVector4('paint', { x: 1, y: 1, z: 1, w: 0 } as never)
     this.made.push(material)
     return material
@@ -272,16 +326,21 @@ export class HuntPaint {
     const before = this.skins.get(name)
     if (before) return before
     const { coat, face } = item.skin!, material = new ShaderMaterial('hunt-' + name, this.scene, { vertexSource: vertex(true, true), fragmentSource: cel(true) }, {
-      attributes: ['position', 'normal', 'color', 'paint', 'skin'], uniforms: ['world', 'viewProjection', 'time', 'sway', 'inked', 'hatch', 'straw', 'sun', 'bob', 'coatAt', 'coatSize', 'faceAt', 'faceSize'], samplers: ['skins'],
+      attributes: ['position', 'normal', 'color', 'paint', 'skin'], uniforms: ['world', 'viewProjection', 'time', 'sway', 'inked', 'hatch', 'straw', 'sun', 'lamp', 'bob', 'coatFront', 'coatAt', 'coatSize', 'faceAt', 'faceSize'], samplers: ['skins'],
     })
     for (const [key, value] of Object.entries({ time: 0, sway: 0, inked: 1, hatch: 90, straw: 0, bob })) material.setFloat(key, value)
-    material.setVector3('sun', SUN); material.setTexture('skins', sheet)
+    material.setVector3('sun', SUN); material.setVector4('lamp', this.light); material.setFloat('coatFront', coat.front ? 1 : 0); material.setTexture('skins', sheet)
     for (const [key, value] of Object.entries({ coatAt: coat.at, coatSize: coat.size, faceAt: face.at, faceSize: face.size })) material.setVector3(key, new Vector3(...value))
     this.made.push(material); this.skins.set(name, material)
     return material
   }
   private readonly skins = new Map<string, ShaderMaterial>()
   private readonly painted = new Map<string, ProceduralTexture>()
+  /** One light for all of a location: a lamp that hangs somewhere in it, or without one the sun. */
+  private light = new Vector4(0, 0, 0, 0)
+  lamp(at: Vector3 | null) { this.light = at ? new Vector4(at.x, at.y, at.z, 1) : new Vector4(0, 0, 0, 0); for (const material of this.made) material.setVector4('lamp', this.light) }
+  /** The curio shop's walls. */
+  upstairs() { this.sky.setTexture('picture', this.once('shop-picture', 4096, 1024, SHOP_WALLS, false)) }
   /** The bathroom and the foam. */
   indoors() { this.sky.setTexture('picture', this.once('bath-picture', 4096, 1024, BATHROOM, false)); this.foam.setTexture('picture', this.once('foam-picture', 1024, 1024, FOAM, true)) }
   /** Paints the sky and the straw, for whoever goes out into the field. */

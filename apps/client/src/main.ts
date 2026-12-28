@@ -2524,7 +2524,7 @@ export async function start(onFirstFrame: () => void) {
   if (flatReturn) standAt(flatReturn.at, flatReturn.look)
   else if (startInCity && !sharedMode) spawn()
   // A link straight to a hunt, as from a card on Kind Robots; leaving it comes out at its door in the city.
-  const visit = ({ 'finders-keepers': 'haystack', 'what-the-duck': 'ducks' } as Record<string, HuntId | undefined>)[new URLSearchParams(location.search).get('visit') ?? '']
+  const visit = ({ 'finders-keepers': 'haystack', 'what-the-duck': 'ducks', 'curio-shop': 'curios' } as Record<string, HuntId | undefined>)[new URLSearchParams(location.search).get('visit') ?? '']
   if (!flatReturn && !sharedMode && visit) throughDoor(visit)
   if (!flatReturn && !sharedMode && new URLSearchParams(location.search).get('visit') === 'alien-midwife') goWard()
   canvas.addEventListener('pointerdown', () => canvas.focus())

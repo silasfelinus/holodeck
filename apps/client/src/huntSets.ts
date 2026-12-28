@@ -5,21 +5,23 @@ import { Matrix, Mesh, MeshBuilder, Quaternion, Vector3 } from '@babylonjs/core'
 import type { BaseTexture, Scene, ShaderMaterial, TransformNode } from '@babylonjs/core'
 import type { HuntItem, HuntRoom, Shape, Vec3 } from '../../../packages/finders-keepers/contract.ts'
 import type { Heap } from '../../../packages/finders-keepers/heap.ts'
+import type { Population } from '../../../packages/finders-keepers/place.ts'
 import { build, empty } from '../../../packages/finders-keepers/shape.ts'
 import type { Geometry } from '../../../packages/finders-keepers/shape.ts'
 import { BATH, BIG_ONE, BUBBLE, DROP, FAR_DUCK, NEAR_DUCK, NOTICES, PERISCOPE, RIPPLE, TAP_AT, bath, slab, sticks, tub, wander, water } from './huntBath'
 import { MILL, cowBody, cowHead, farm, flat, millSails, saucer, saucerBeam } from './huntFarm'
 import type { HuntPaint } from './huntShaders'
+import { FLAME, FLAMES, LAMP, PENDULUM, PORTRAITS, PUPILS, SHOP, SHOP_NOTICES, TALL_CLOCK, shelving, shop } from './huntShop'
 
 export type Stage = {
   scene: Scene; root: TransformNode; paint: HuntPaint; room: HuntRoom
   mesh(name: string, shapes: readonly Shape[], material: ShaderMaterial, ink?: boolean): Mesh
   solid(name: string, g: Geometry, material: ShaderMaterial): Mesh
-  /** The sheet of pictures for kinds that have one. */
-  skins(): BaseTexture
+  /** The sheet of pictures for kinds that have one: the ducks', or another by its name. */
+  skins(which?: string): BaseTexture
 }
 /** One frame, as a set sees it. Positions are the location's own. */
-export type Moment = { dt: number; time: number; eyes: Vector3; ahead: Vector3; running: boolean; gentle: boolean; /** Somebody left: the ear hears where. */ sound(what: 'drip' | 'plink', at: Vec3): void }
+export type Moment = { dt: number; time: number; eyes: Vector3; ahead: Vector3; running: boolean; gentle: boolean; /** Somebody left: the ear hears where. */ sound(what: 'drip' | 'plink' | 'tock' | 'step', at: Vec3): void }
 /** Any point of a heap's slope, a little past its ends too. */
 export type SlopePoint = (bearing: number, y: number) => Vec3
 
@@ -32,14 +34,18 @@ export abstract class HuntSet {
   abstract readonly slope: ShaderMaterial
   constructor(stage: Stage) {
     this.stage = stage
-    const sky = MeshBuilder.CreateSphere('hunt-sky', { diameter: 240, segments: 12 }, stage.scene); sky.material = stage.paint.sky; sky.parent = stage.root; sky.isPickable = false; this.still(sky)
+    const sky = this.backdrop(stage); stage.paint.lamp(null); sky.material = stage.paint.sky; sky.parent = stage.root; sky.isPickable = false; this.still(sky)
   }
+  /** What the painted surroundings are painted on. */
+  protected backdrop(stage: Stage): Mesh { return MeshBuilder.CreateSphere('hunt-sky', { diameter: 240, segments: 12 }, stage.scene) }
   protected still(mesh: Mesh) { mesh.freezeWorldMatrix(); mesh.doNotSyncBoundingInfo = true; return this.keep(mesh) }
   protected keep(mesh: Mesh) { this.made.push(mesh); return mesh }
   /** How high the slope is drawn at a bearing, over what can be reached. */
   abstract crest(heap: Heap, bearing: number): number
   /** Handfuls of the heap that nobody can reach: over the top, along the foot and round the ends. */
   abstract dress(heap: Heap, point: SlopePoint): Mesh[]
+  /** The shelves of a location that has them, with whatever stands on them that is nobody's. */
+  shelve(_pop: Population): Mesh[] { return [] }
   abstract flat(id: string, width: number, deep: number, high: number): Shape[]
   abstract update(now: Moment): void
   /** Something was found that has somewhere to go. */
@@ -165,4 +171,51 @@ class Bath extends HuntSet {
 }
 const M = new Matrix()
 
-export const setFor = (stage: Stage): HuntSet => stage.room.scenery === 'bath' ? new Bath(stage) : new Farm(stage)
+/** Round this it may not come nearer: beyond the shelves, and the largest floor there is. */
+const KEPT = 2.35
+class Shop extends HuntSet {
+  readonly notices = SHOP_NOTICES
+  readonly slope: ShaderMaterial
+  private readonly clock: Mesh; private readonly swing: Mesh; private readonly lamp: Mesh; private readonly flames: Mesh; private readonly pupils: Mesh[]
+  private readonly places = new Float32Array(16 * FLAMES.length)
+  private tick = 0
+  constructor(stage: Stage) {
+    super(stage)
+    const { paint, root } = stage, [x, y, z] = SHOP.lamp
+    paint.upstairs(); this.slope = paint.straw; paint.lamp(new Vector3(x, y, z).addInPlace(root.absolutePosition))
+    this.still(stage.mesh('shop', shop(), paint.near))
+    this.clock = this.keep(stage.mesh('tall-clock', TALL_CLOCK, paint.near)); this.clock.position.set(-2.5, 0, 2.5); this.clock.rotation.y = Math.atan2(2.5, -2.5)
+    this.swing = stage.mesh('pendulum', PENDULUM, paint.near); this.swing.parent = this.clock; this.swing.position.set(0, 1.26, 0.14)
+    this.lamp = this.keep(stage.mesh('lamp', LAMP, paint.near)); this.lamp.position.set(x, y, z)
+    this.pupils = PORTRAITS.map(({ at, yaw }) => { const mesh = this.keep(stage.mesh('pupils', PUPILS, paint.near)); mesh.position.set(...at); mesh.rotation.y = yaw * Math.PI / 180; return mesh })
+    this.flames = this.keep(stage.mesh('flames', FLAME, paint.things)); const tints = new Float32Array(4 * FLAMES.length).fill(1).map((n, i) => i % 4 === 3 ? 0 : n)
+    this.flames.thinInstanceSetBuffer('matrix', this.places, 16, false); this.flames.thinInstanceSetBuffer('paint', tints, 4, true); this.flames.alwaysSelectAsActiveMesh = true
+  }
+  /** The room itself, at the size it was painted for: near enough that a step to the side has to show. */
+  protected override backdrop(stage: Stage) { const box = MeshBuilder.CreateBox('hunt-sky', { width: SHOP.wide * 2, depth: SHOP.long * 2, height: SHOP.high }, stage.scene); box.bakeTransformIntoVertices(Matrix.Translation(0, SHOP.high / 2 - SHOP.eye, 0)); box.position.y = SHOP.eye; return box }
+  crest() { return 0 }
+  dress() { return [] }
+  flat(_id: string, width: number, deep: number, high: number): Shape[] { return [{ form: 'box', at: [0, -0.03, 0], size: [width, 0.06, deep], color: '#8a4f34' }, { form: 'tube', at: [0, -high / 2 - 0.03, 0], size: [0.16, high - 0.06, 0.1], color: '#c9922e', sides: 8 }] }
+  override shelve(pop: Population) { return pop.racks.map(rack => this.stage.mesh('rack-' + rack.zone, shelving(rack, pop.books.filter(book => rack.places.includes(book))), this.stage.paint.near)) }
+  update({ dt, time: t, eyes, ahead, running, gentle, sound }: Moment) {
+    // The clock has feet, and manners: it comes to look at the list too, but only when it is not looked at.
+    const clock = this.clock.position, dx = clock.x - eyes.x, dz = clock.z - eyes.z, far = Math.hypot(dx, dz) || 1, seen = (dx * ahead.x + dz * ahead.z) / far > 0.35, out = Math.hypot(clock.x, clock.z)
+    if (!seen && running) {
+      if (out > KEPT) { clock.x -= clock.x / out * dt * 0.09; clock.z -= clock.z / out * dt * 0.09 }
+      this.clock.rotation.y = Math.atan2(-dx, -dz)
+      if ((this.tick += dt) > 7) { this.tick = 0; sound('step', [clock.x, 0, clock.z]) }
+    }
+    const sway = Math.sin(t * Math.PI), before = Math.sin((t - dt) * Math.PI); this.swing.rotation.z = sway * 0.16
+    if (Math.sign(sway) !== Math.sign(before)) sound('tock', [clock.x, 1.7, clock.z])
+    this.lamp.rotation.z = Math.sin(t * 0.9) * (gentle ? 0.01 : 0.035)
+    for (const [i, mesh] of this.pupils.entries()) {
+      // Everybody on the walls follows the job with interest.
+      const { at, yaw } = PORTRAITS[i]!, a = yaw * Math.PI / 180, x = eyes.x - at[0], z = eyes.z - at[2], side = x * Math.cos(a) - z * Math.sin(a), front = Math.max(0.3, x * Math.sin(a) + z * Math.cos(a)), look = Math.max(-1, Math.min(1, side / front * 1.4)) * 0.017
+      mesh.position.set(at[0] + Math.cos(a) * look, at[1] + Math.max(-0.011, Math.min(0.011, (eyes.y - at[1] - 0.08) / front * 0.012)), at[2] - Math.sin(a) * look)
+    }
+    FLAMES.forEach(([x, y, z], i) => { const k = gentle ? 1 : 1 + Math.sin(t * 9 + i * 2) * 0.12 + Math.sin(t * 23 + i) * 0.06; Matrix.ComposeToRef(new Vector3(1.1, 1.2 * k, 1.1), Quaternion.RotationYawPitchRoll(0, 0, Math.sin(t * 5 + i) * (gentle ? 0.02 : 0.12)), new Vector3(x, y, z), M); M.copyToArray(this.places, i * 16) })
+    this.flames.thinInstanceBufferUpdated('matrix')
+  }
+}
+
+export const setFor = (stage: Stage): HuntSet => stage.room.scenery === 'bath' ? new Bath(stage) : stage.room.scenery === 'shop' ? new Shop(stage) : new Farm(stage)
