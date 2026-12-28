@@ -53,7 +53,7 @@ export function fit(ctx: Ctx, text: string, face: string, [x, y, w, h]: readonly
   lines.forEach((line, i) => ctx.fillText(line, align === 'center' ? x + w / 2 : x, top + i * size * 1.2))
   return top + lines.length * size * 1.2
 }
-const rounded = (ctx: Ctx, x: number, y: number, w: number, h: number, r: number) => { ctx.beginPath(); ctx.roundRect(x, y, w, h, r) }
+export const rounded = (ctx: Ctx, x: number, y: number, w: number, h: number, r: number) => { ctx.beginPath(); ctx.roundRect(x, y, w, h, r) }
 
 type Face = { points: [number, number][]; z: number; fill: string; /** What is painted on it: a cell of the sheet, and where on it each corner is. */ on?: { cell: number; at: [number, number][] } }
 const pictures = new Map<string, { faces: Face[]; size: number }>(), stills = new Map<string, HTMLCanvasElement>(), STILL = 320
