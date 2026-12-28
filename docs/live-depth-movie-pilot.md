@@ -9,3 +9,11 @@ Live 3D movie windows are separate from the Video Gen exporter and from the exis
 - Within the host, `HOLODECK_LIVE_DEPTH_MOVIE=1` only enables the route when TLS, the absolute local `HOLODECK_VIDEO_FFMPEG` path, and all existing photo-style Python/canonical lease configuration are valid. Keep the flag off on live hosts until warm/cold throughput, sustained stereo, Quest playback and Art Queue coexistence are verified. A successful two-second synthetic test does not establish any of those.
 
 The route and boundary test runs in normal `node --test test/depth-movie.test.ts`. Set `HOLODECK_TEST_FFMPEG` and `HOLODECK_TEST_PYTHON` to absolute executables to also run the real CPU movie decode/encode test, using only synthetic input and a stand-in depth helper. Run `python -B tools/test_live_depth_movie_cli.py` and `python -B tools/test_live_depth_movie.py` for the helper and renderer suites.
+
+## Ferngrotto measurements (Dec 28, 2026)
+
+A synthetic 60-second, 640×360 input was converted into 30 consecutive stereo windows with the real depth model kept warm on the RTX 3060. Total time including model startup: 57.28 seconds; startup alone: 9.75 seconds; sustained conversion: 30.3 fps for 24 fps output. Median window: 1.59 seconds (0.39 decode, 1.00 inference and warp, 0.20 encode); slowest: 2.09 seconds. This benchmark held the canonical lock through the run; it is not evidence of Art Queue coexistence or continuous browser/headset presentation.
+
+A separate five-window experiment kept weights on the CPU between clips and returned the local GPU lock after each clip. The first GPU slot took 2.20 seconds and subsequent slots 1.17–1.24 seconds, excluding input decode and output encode. PyTorch still reported about 8 MiB allocated and 20 MiB reserved after each cleanup; driver/context memory and real Art Queue behavior were not measured. This experiment is not wired into the live service.
+
+The player schedules each established sequence from the buffered clip's end and prefetches at most two upcoming windows. Startup or recovery latency is not an instruction to skip time between windows. A synthetic browser regression reproduces the original failure with a slow first clip. A release test still needs continuous 60-second browser stereo coverage, longest 2D gap, and a separate Art Queue contention check before physical Quest acceptance.

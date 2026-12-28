@@ -61,11 +61,13 @@ export class Shape {
     if (facing < 0 || both) { m.indices.push(base, base + 1, base + 2); if (!three) m.indices.push(base, base + 2, base + 3) }
     if (facing >= 0 || both) { m.indices.push(base, base + 2, base + 1); if (!three) m.indices.push(base, base + 3, base + 2) }
   }
+  /** Rounder than flat faces need: light from above and from where the shade is brightest. */
+  #round(w: Vec3) { return this.shade === daylight ? 0.62 + 0.42 * Math.max(0, w[0] * SUN[0] + w[1] * SUN[1] + w[2] * SUN[2]) + 0.08 * w[1] : this.shade(w) }
   /** Any triangles at all, already wound like the rest: where each point goes and what colour it is. */
   soup(of: { normals: ArrayLike<number>; indices: ArrayLike<number> }, at: (v: number) => Vec3, color: (v: number) => Rgb) {
     const m = this.mesh, base = m.positions.length / 3
     for (let v = 0; v < of.normals.length / 3; v++) {
-      const p = this.#point(at(v)), k = this.shade(this.#way([of.normals[v * 3]!, of.normals[v * 3 + 1]!, of.normals[v * 3 + 2]!])), c = color(v)
+      const p = this.#point(at(v)), k = this.#round(this.#way([of.normals[v * 3]!, of.normals[v * 3 + 1]!, of.normals[v * 3 + 2]!])), c = color(v)
       m.positions.push(p[0], p[1], p[2]); m.uvs.push(0, 0)
       m.colors.push(Math.min(1, c[0] * k), Math.min(1, c[1] * k), Math.min(1, c[2] * k), 1)
     }
@@ -101,8 +103,7 @@ export class Shape {
     const m = this.mesh, base = m.positions.length / 3
     for (let i = 0; i <= up; i++) for (let j = 0; j <= around; j++) {
       const lat = (i / up - 0.5) * Math.PI, lon = j / around * TURN, n: Vec3 = [Math.cos(lat) * Math.cos(lon), Math.sin(lat), Math.cos(lat) * Math.sin(lon)], w = this.#way(n)
-      // Rounder than flat faces need: light from above and from where the shade is brightest.
-      const s = this.shade === daylight ? 0.62 + 0.42 * Math.max(0, w[0] * SUN[0] + w[1] * SUN[1] + w[2] * SUN[2]) + 0.08 * w[1] : this.shade(w), c = tint(color, s)
+      const c = tint(color, this.#round(w))
       const p = this.#point([centre[0] + n[0] * radius[0], centre[1] + n[1] * radius[1], centre[2] + n[2] * radius[2]])
       m.positions.push(p[0], p[1], p[2]); m.colors.push(c[0], c[1], c[2], 1); m.uvs.push(0, 0)
     }

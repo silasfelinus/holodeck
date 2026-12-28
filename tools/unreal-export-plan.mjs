@@ -67,6 +67,13 @@ export function planStaticMeshExports(bytes, review, selected, { characters = fa
     rows.push(row)
     packages.set(row.packageName, rows)
   }
+  // A material remembers the mesh its editor preview showed. When a pack's folder
+  // was renamed, that path no longer exists, but the mesh is still in the pack
+  // under the same name. A material never takes anything else from a mesh, so
+  // this missing path costs an exported model nothing.
+  const meshes = new Set(report.assets.filter(row => row.className === 'SkeletalMesh' || row.className === 'StaticMesh').map(row => row.assetName))
+  const oldPreview = (row, path) => (row.className === 'Material' || row.className === 'MaterialInstanceConstant') &&
+    packagePath.test(path) && !packages.has(path) && meshes.has(path.split('/').pop())
   const candidates = new Map(manifest.candidates.map(row => [row.objectPath, row]))
   const entries = selected.map(objectPath => {
     const candidate = candidates.get(objectPath)
@@ -114,7 +121,7 @@ export function planStaticMeshExports(bytes, review, selected, { characters = fa
       for (const row of rows) {
         if (row.dependencies === null) reasons.add('Unknown registry dependencies: ' + path)
         else for (const dependency of row.dependencies) {
-          if (!visited.has(dependency)) pending.add(dependency)
+          if (!visited.has(dependency) && !oldPreview(row, dependency)) pending.add(dependency)
         }
       }
     }

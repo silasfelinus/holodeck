@@ -237,7 +237,11 @@ Left out: two more kinds of stairs or bridges, because no layout has a place for
 each one in Kind Robots Admin, and the page reads the approved ones from the same catalog as the hub's throne
 (`/kr-mesh`, checked by digest, only copies of 10,000 triangles or fewer). `galleryModels.ts` keeps the bare
 triangles; `packages/gallery-core/models.ts` stands each piece up, tells its pot, trunk and leaves or its stand
-and figure apart by shape, finds the whale's nose, and the kits merge it in with their own colours. In the museum
+and figure apart by shape, finds the whale's nose, and the kits merge it in with their own colours. The scenery has no
+lamp, so each point also keeps how open it stands (`open`), which darkens folds, faces and undersides. Two pieces lose the
+ragged sheet their picture's shadow became (`SHADOW`; a newer robot without one keeps its foot), and the potted tree, which came back as bare twigs, gets cushions
+of leaves at its branch ends (`pads`). Statues look towards the middle of their hall, and every hall takes the next
+sculptures in turn, so all three and the hoops come round. In the museum
 they are one more draw call for each place in sight. Until a piece is approved, or if it cannot be read, the shape
 made in code stands there. `data-gallery-models` on the canvas names the ones in use.
 

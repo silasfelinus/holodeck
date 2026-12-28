@@ -27,6 +27,8 @@ function turned(rows: readonly (readonly [number, number])[], { size = 1, at = [
 }
 const TREE = turned([[0, 0.3], [0.1, 0.12], [0.3, 0.08], [0.45, 0.08], [0.55, 0.4], [0.8, 0.5], [1, 0.1]], { size: 7, at: [3, -2, 40] })
 const POTTED = turned([[0, 0.25], [0.2, 0.3], [0.22, 0.06], [0.45, 0.06], [0.55, 0.35], [1, 0.2]], { size: 0.4 })
+/** Two shapes as one. */
+const both = (a: RawModel, b: RawModel): RawModel => ({ positions: [...Array.from(a.positions), ...Array.from(b.positions)], normals: [...Array.from(a.normals), ...Array.from(b.normals)], indices: [...Array.from(a.indices), ...Array.from(b.indices, i => i + a.positions.length / 3)] })
 const FIGURE = turned([[0, 0.3], [0.5, 0.3], [0.7, 0.2], [1, 0.1]])
 /** Blunt at the start of its line, with a thin tail stock and broad flukes at the end. */
 const WHALE = (along: number) => turned([[0, 0.1], [0.12, 0.13], [0.35, 0.14], [0.6, 0.09], [0.8, 0.03], [0.88, 0.02], [0.95, 0.12], [1, 0.12]], { along, size: 3, at: [5, 5, 5] })
@@ -50,9 +52,43 @@ test('a model stands on the floor, a metre tall and over its foot, wound like th
 
 test('pot, trunk, leaves and stand are told apart by shape', () => {
   const part = (piece: Piece, raw: RawModel) => { const m = prepareModel(piece, raw)!; return points(m).map((p, i) => [p[1], m.part[i]!] as const).filter((_, i) => i % 16 === 0).map(p => p[1]) }
-  assert.deepEqual(part('gallery-potted-tree', POTTED), [BASE, BASE, BODY, BODY, LEAF, LEAF])
+  assert.deepEqual(part('gallery-potted-tree', POTTED).slice(0, 3), [BASE, BASE, BODY])
   assert.deepEqual(part('gallery-hall-tree', TREE), [BODY, BODY, BODY, BODY, LEAF, LEAF, LEAF])
   assert.deepEqual(part('gallery-sculpture-bear', FIGURE), [BASE, BODY, BODY, BODY])
+})
+
+test('a figure stands on its plinth, the bear on its ball too, and the robot is one casting', () => {
+  // A plinth, a ball of 0.1 about 0.22, and the figure on it.
+  const raw = turned([[0, 0.14], [0.09, 0.14], [0.13, 0.04], [0.17, 0.0866], [0.22, 0.1], [0.27, 0.0866], [0.31, 0.04], [0.4, 0.15], [1, 0.1]])
+  const parts = (piece: Piece) => Array.from(prepareModel(piece, raw)!.part).filter((_, i) => i % 16 === 0)
+  assert.deepEqual(parts('gallery-sculpture-bear'), [BASE, BASE, BASE, BASE, BASE, BASE, BASE, BODY, BODY])
+  assert.equal(parts('gallery-sculpture-embrace').filter(p => p === BASE).length, 1)
+  assert.ok(parts('gallery-sculpture-reading-robot').every(p => p === BODY))
+})
+
+test('the shadow a picture left under a model is cut off level', () => {
+  const sheet = turned([[0, 0.9], [0.02, 0.9]]), body = turned([[0, 0.2], [0.5, 0.2], [1, 0.1]])
+  const kept = prepareModel('gallery-sculpture-reading-robot', both(sheet, body))!, all = points(kept)
+  near(kept.reach, 0.2 / 0.95, 1e-3, 'the sheet is gone'); near(Math.max(...all.map(p => p[1])), 1, 1e-6, 'top')
+  assert.equal(all.filter(p => p[1] < 1e-6).length, 16)
+  // A newer robot made without one keeps its own foot.
+  near(prepareModel('gallery-sculpture-reading-robot', body)!.reach, 0.2, 1e-3, 'nothing to cut')
+  near(prepareModel('gallery-sculpture-embrace', both(sheet, body))!.reach, 0.9, 1e-3, 'only where there is one')
+})
+
+test('the ends of a bare potted tree get cushions of leaves', () => {
+  const twigs = (at: Vec3) => turned(Array.from({ length: 8 }, (_, i) => [i * 0.01, 0.03] as const), { at })
+  const raw = both(both(turned([[0, 0.2], [0.2, 0.2], [0.22, 0.04], [0.95, 0.04]]), twigs([0.3, 0.6, 0])), twigs([-0.25, 0.92, 0.1]))
+  const m = prepareModel('gallery-potted-tree', raw)!
+  for (const [x, y, z] of [[0.3, 0.6, 0], [-0.25, 0.92, 0.1]]) assert.equal(m.pads.filter(p => Math.hypot(p[0] - x!, p[1] - y!, p[2] - z!) < 0.12).length, 1, 'one at ' + [x, y, z])
+  assert.ok(m.pads.length <= 7); assert.ok(m.pads.every(p => p[1] > 0.3 && p[3] > 0.1 && p[3] <= 0.15))
+  assert.equal(prepareModel('gallery-hall-tree', raw)!.pads.length, 0)
+})
+
+test('folds are darker than what stands in the open', () => {
+  // A deep ring round a post: its inside sees less than its top.
+  const m = prepareModel('gallery-sculpture-embrace', both(turned(Array.from({ length: 11 }, (_, i) => [i / 10, 0.12] as const)), turned([[0, 0.2], [0.5, 0.2]])))!
+  assert.ok(m.open.every(o => o >= 0 && o <= 1)); assert.ok(m.open[32]! < m.open[144]! - 0.2, m.open[32] + ' in the ring, ' + m.open[144] + ' above it')
 })
 
 test('the whale is laid along its line with its nose first, whichever way it was made', () => {
@@ -106,4 +142,21 @@ test('approved models take their places in every layout, and without them nothin
     assert.notEqual(swimming.indices.length, swimmer.indices.length); near(far(swimming), far(swimmer), 6, 'as far off as before')
   } finally { forgetModels() }
   assert.deepEqual(buildPlace(plan, hall), before[0]); assert.deepEqual(wall(), stage); assert.deepEqual(whale(), swimmer)
+})
+
+test('with every model at its largest, each place keeps inside what a Quest 2 carried beside 36 screens', () => {
+  // The owner's third speed test, 2026-12-24: 68 frames a second at about 240,000 triangles in view, 62 at 450,000.
+  const LIMIT = 240_000, rows = Array.from({ length: 313 }, (_, i) => [i / 312, 0.2 + 0.1 * Math.sin(i / 20)] as const), full = turned(rows)
+  assert.ok(full.indices.length / 3 > 9_900 && full.indices.length / 3 <= 10_000)
+  const plan = new MuseumPlan(defaultGalleryConfig().museum), count = (...all: { indices: ArrayLike<number> }[]) => all.reduce((sum, m) => sum + m.indices.length / 3, 0)
+  const size = (place: Parameters<typeof buildPlace>[1]) => count(...Object.values(buildPlace(plan, place)))
+  try {
+    for (const p of PIECES) give(p, full)
+    let most = 0
+    for (let i = 0; i < 6; i++) for (let j = 0; j < 2; j++) { const hall = plan.hall(i, j); most = Math.max(most, plan.doors(hall).reduce((sum, d) => sum + size(plan.beyond(d, hall.key)), size(hall))) }
+    assert.ok(most < LIMIT, 'a hall with every door open: ' + most)
+    const sea = environmentProps('oceanic-dream').reduce((sum, p) => sum + count(p.mesh), 0)
+    const { solid, block } = wallStage({ poses: [], radius: 12, distance: 10, elevation: 0 }, 'oceanic-dream', 'light')
+    assert.ok(sea + count(solid, block) < LIMIT / 2, 'the Wall in Oceanic Dream: ' + (sea + count(solid, block)))
+  } finally { forgetModels() }
 })

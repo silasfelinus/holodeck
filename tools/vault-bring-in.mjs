@@ -165,12 +165,14 @@ export function deliveryFolder(choices) {
 }
 
 const plural = (n, one, many = one + 's') => n + ' ' + (n === 1 ? one : many)
+// Converted means the animals too: a pack can be done with its props while its animal is held.
+const isConverted = record => record?.status === 'done' && !['held', 'pending', 'running', 'failed', 'gave-up'].includes(record.passes?.characters?.status)
 /** One plain line per pack: what converted, what is in the library, what is not and why. */
 export function packReport(pack, record, source, manifest, heavyModels) {
   const folder = packName(source), animals = record?.passes?.characters
   const entries = Object.values(manifest.entries ?? {}).filter(entry => entry.pack === folder)
   const moving = entries.filter(entry => entry.cache?.metrics?.skins > 0)
-  const lines = [pack.pack + ': ' + (record?.status === 'done' ? 'converted' : record?.status ?? 'not started') +
+  const lines = [pack.pack + ': ' + (isConverted(record) ? 'converted' : record?.status === 'done' ? 'partly converted' : record?.status ?? 'not started') +
     ', ' + plural(record?.delivered ?? 0, 'model') + ' delivered']
   lines.push('  In the library: ' + (entries.length ? plural(entries.length, 'model') + ' in the folder "' + folder + '"' : 'nothing yet'))
   for (const entry of moving.slice(0, 40)) lines.push('    ' + entry.file.replace(/\.glb$/, '') + ': ' + plural(entry.cache.metrics.animations, 'move'))
@@ -252,7 +254,7 @@ export async function run(options, { log = console.log, convert = runVault, libr
   const result = convert(inventory, work, editor, ledgerPath, privateRoot,
     { ids: chosen.map(row => row.pack.id), maxPacks: 100, maxHours: options.hours, waitForGpu: true },
     { progress: line => log(new Date().toLocaleTimeString() + '  ' + line), ...steps })
-  if (chosen.every(row => JSON.parse(readFileSync(result.statePath, 'utf8')).packs[row.pack.id]?.status === 'done'))
+  if (chosen.every(row => isConverted(JSON.parse(readFileSync(result.statePath, 'utf8')).packs[row.pack.id])))
     log('All the packs you named are converted.')
   log('Adding finished models to the 3D library (the first time copies everything converted so far, so it can take a while)…')
   // A library problem must not hide what the conversion did.
@@ -268,7 +270,7 @@ export async function run(options, { log = console.log, convert = runVault, libr
   for (const row of chosen) for (const line of packReport(row.pack, state[row.pack.id], row.source, manifest, published.heavyModels ?? [])) log(line)
   for (const line of problems) log('Not done: ' + line)
   if (result.status !== 'all-eligible-packs-visited') log('The run stopped early (' + result.status + '). Run the same line again to carry on.')
-  const ok = !problems.length && chosen.every(row => state[row.pack.id]?.status === 'done')
+  const ok = !problems.length && chosen.every(row => isConverted(state[row.pack.id]))
   return { ok, status: result.status, problems, packs: chosen.map(row => ({ ...row, record: state[row.pack.id] })), published }
 }
 
