@@ -15,13 +15,23 @@ export const PIECES = [...TREES, ...SCULPTURES, 'gallery-whale'] as const
 export type Piece = typeof PIECES[number]
 export type RawModel = { positions: ArrayLike<number>; normals: ArrayLike<number>; indices: ArrayLike<number> }
 /** Standing on 0 and one metre tall (the whale: one metre long about 0, nose towards -x), its triangles wound as the kits' are. */
-export type Model = { positions: Float32Array; normals: Float32Array; indices: Uint32Array; part: Uint8Array; reach: number; foot: number }
+export type Model = {
+  positions: Float32Array; normals: Float32Array; indices: Uint32Array; part: Uint8Array; reach: number; foot: number
+  /** How much light reaches each point, 1 in the open: what makes folds, faces and leaves read without a lamp. */
+  open: Float32Array
+  /** Round cushions of leaves for the ends of the branches: where and how big. */
+  pads: readonly (readonly [number, number, number, number])[]
+}
 /** What a point belongs to: 0 what it stands on or in, 1 its body or trunk, 2 its leaves. */
 export const BASE = 0, BODY = 1, LEAF = 2
 
 export const MODEL_TRIANGLES = 10_000
-/** How much of a sculpture's height, from the floor up, is what the figure stands or sits on. */
-const STAND: Partial<Record<Piece, number>> = { 'gallery-sculpture-embrace': 0.08, 'gallery-sculpture-bear': 0.4, 'gallery-sculpture-reading-robot': 0.3 }
+/** How much of a sculpture's height, from the floor up, is its plinth. The robot and its block are one casting. */
+const STAND: Partial<Record<Piece, number>> = { 'gallery-sculpture-embrace': 0.085, 'gallery-sculpture-bear': 0.1 }
+/** The bear's ball fills its height between these two, under feet that curl round it. */
+const BALL = [0.12, 0.32] as const
+/** Pieces whose picture left its shadow under them as a ragged sheet, and how thick that is: they are cut off level above it. */
+const SHADOW: Partial<Record<Piece, number>> = { 'gallery-potted-tree': 0.06, 'gallery-sculpture-reading-robot': 0.05 }
 const SLICES = 40
 
 const known = new Map<Piece, Model>()
@@ -70,11 +80,96 @@ function lengthwise(p: Float32Array) {
   return thin(a, b) < thin(SLICES - b, SLICES - a) ? turn + Math.PI : turn
 }
 
+/** Without its lowest part, and level where that was. */
+function cutLevel(raw: RawModel, share: number): RawModel {
+  let low = Infinity, high = -Infinity
+  for (let i = 1; i < raw.positions.length; i += 3) { low = Math.min(low, raw.positions[i]!); high = Math.max(high, raw.positions[i]!) }
+  const floor = low + (high - low) * share, at = new Int32Array(raw.positions.length / 3).fill(-1), positions: number[] = [], normals: number[] = [], indices: number[] = []
+  for (let i = 0; i < raw.indices.length; i += 3) {
+    const corners = [raw.indices[i]!, raw.indices[i + 1]!, raw.indices[i + 2]!]
+    if (corners.every(v => raw.positions[v * 3 + 1]! <= floor)) continue
+    for (const v of corners) {
+      if (at[v]! < 0) { at[v] = positions.length / 3; for (let k = 0; k < 3; k++) { positions.push(k === 1 ? Math.max(floor, raw.positions[v * 3 + 1]!) : raw.positions[v * 3 + k]!); normals.push(raw.normals[v * 3 + k]!) } }
+      indices.push(at[v]!)
+    }
+  }
+  return { positions, normals, indices }
+}
+
+/** The ball that fills these heights: its middle and how big it is. */
+function ballOf(positions: Float32Array, from: number, to: number): [number, number, number, number] {
+  let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity, y = (from + to) / 2, widest = 0
+  for (let v = 0; v < positions.length; v += 3) if (positions[v + 1]! > from && positions[v + 1]! < to) { x0 = Math.min(x0, positions[v]!); x1 = Math.max(x1, positions[v]!); z0 = Math.min(z0, positions[v + 2]!); z1 = Math.max(z1, positions[v + 2]!) }
+  const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2
+  for (let v = 0; v < positions.length; v += 3) if (positions[v + 1]! > from && positions[v + 1]! < to) { const r = Math.hypot(positions[v]! - cx, positions[v + 2]! - cz); if (r > widest) { widest = r; y = positions[v + 1]! } }
+  return [cx, y, cz, widest]
+}
+
+/** The light each point gets: how far its surroundings are empty, looking a short way out all round from its face. */
+function openness(positions: Float32Array, normals: Float32Array, indices: Uint32Array): Float32Array {
+  const CELLS = 40, STEPS = [1.6, 2.6, 4, 6], low = [Infinity, Infinity, Infinity], high = [-Infinity, -Infinity, -Infinity]
+  for (let i = 0; i < positions.length; i++) { low[i % 3] = Math.min(low[i % 3]!, positions[i]!); high[i % 3] = Math.max(high[i % 3]!, positions[i]!) }
+  const cell = Math.max(...high.map((h, k) => h - low[k]!)) / CELLS, side = CELLS + 1, full = new Uint8Array(side ** 3)
+  const key = (x: number, y: number, z: number) => {
+    const a = Math.floor((x - low[0]!) / cell), b = Math.floor((y - low[1]!) / cell), c = Math.floor((z - low[2]!) / cell)
+    return a < 0 || b < 0 || c < 0 || a >= side || b >= side || c >= side ? -1 : (a * side + b) * side + c
+  }
+  for (let i = 0; i < indices.length; i += 3) {
+    const [a, b, c] = [indices[i]! * 3, indices[i + 1]! * 3, indices[i + 2]! * 3], edge = (p: number, q: number) => Math.hypot(positions[p]! - positions[q]!, positions[p + 1]! - positions[q + 1]!, positions[p + 2]! - positions[q + 2]!)
+    const n = Math.min(24, Math.ceil(Math.max(edge(a, b), edge(b, c), edge(c, a)) / cell))
+    for (let u = 0; u <= n; u++) for (let v = 0; v <= n - u; v++) {
+      const s = u / n, t = v / n, w = 1 - s - t, k = key(positions[a]! * s + positions[b]! * t + positions[c]! * w, positions[a + 1]! * s + positions[b + 1]! * t + positions[c + 1]! * w, positions[a + 2]! * s + positions[b + 2]! * t + positions[c + 2]! * w)
+      if (k >= 0) full[k] = 1
+    }
+  }
+  // Fourteen ways out: the faces and corners of a cube.
+  const ways: Vec3[] = []
+  for (const x of [-1, 0, 1]) for (const y of [-1, 0, 1]) for (const z of [-1, 0, 1]) { const n = Math.abs(x) + Math.abs(y) + Math.abs(z); if (n === 1 || n === 3) ways.push([x / Math.sqrt(n), y / Math.sqrt(n), z / Math.sqrt(n)]) }
+  const open = new Float32Array(positions.length / 3)
+  for (let v = 0; v < open.length; v++) {
+    const [x, y, z] = [positions[v * 3]!, positions[v * 3 + 1]!, positions[v * 3 + 2]!], n = [normals[v * 3]!, normals[v * 3 + 1]!, normals[v * 3 + 2]!]
+    let sum = 0, all = 0
+    for (const w of ways) {
+      const facing = w[0] * n[0]! + w[1] * n[1]! + w[2] * n[2]!
+      if (facing < 0.2) continue
+      // Starts a little off the surface, so that a point is not in its own shade.
+      let free = 1
+      for (let i = 0; i < STEPS.length; i++) { const d = STEPS[i]! * cell, k = key(x + n[0]! * cell * 0.9 + w[0] * d, y + n[1]! * cell * 0.9 + w[1] * d, z + n[2]! * cell * 0.9 + w[2] * d); if (k >= 0 && full[k]) { free = i / STEPS.length; break } }
+      sum += free * facing; all += facing
+    }
+    open[v] = all ? sum / all : 1
+  }
+  // Evened out along the edges, so that long thin triangles do not show.
+  for (let pass = 0; pass < 2; pass++) {
+    const sum = Float32Array.from(open), n = new Float32Array(open.length).fill(1)
+    for (let i = 0; i < indices.length; i += 3) for (let k = 0; k < 3; k++) { const a = indices[i + k]!, b = indices[i + (k + 1) % 3]!; sum[a] = sum[a]! + open[b]!; sum[b] = sum[b]! + open[a]!; n[a] = n[a]! + 1; n[b] = n[b]! + 1 }
+    for (let v = 0; v < open.length; v++) open[v] = sum[v]! / n[v]!
+  }
+  return open
+}
+
+/** Where branches end in a tangle of leaves: the fullest places, no two in the same one, from the top down. */
+function leafPads(positions: Float32Array, from: number): [number, number, number, number][] {
+  const REACH = 0.085, found: { at: Vec3; n: number }[] = [], above: number[] = []
+  for (let v = 0; v < positions.length; v += 3) if (positions[v + 1]! > from) above.push(v)
+  for (const v of above) {
+    let n = 0, x = 0, y = 0, z = 0
+    for (const o of above) if ((positions[o]! - positions[v]!) ** 2 + (positions[o + 1]! - positions[v + 1]!) ** 2 + (positions[o + 2]! - positions[v + 2]!) ** 2 < REACH ** 2) { n++; x += positions[o]!; y += positions[o + 1]!; z += positions[o + 2]! }
+    found.push({ at: [x / n, y / n, z / n], n })
+  }
+  found.sort((a, b) => b.n - a.n)
+  const pads: [number, number, number, number][] = [], most = found[0]?.n ?? 0
+  for (const { at, n } of found) if (n > most * 0.16 && pads.length < 7 && pads.every(p => Math.hypot(p[0] - at[0], p[1] - at[1], p[2] - at[2]) > 0.17)) pads.push([...at, 0.105 + 0.045 * Math.sqrt(n / most)])
+  return pads
+}
+
 /** Ready for its place, or null when it is not a shape the gallery can use. */
-export function prepareModel(piece: Piece, raw: RawModel): Model | null {
+export function prepareModel(piece: Piece, given: RawModel): Model | null {
+  let raw = given
   const count = raw.positions.length / 3, triangles = raw.indices.length / 3
   if (!Number.isInteger(count) || !Number.isInteger(triangles) || !triangles || triangles > MODEL_TRIANGLES || raw.normals.length !== raw.positions.length) return null
   for (let i = 0; i < raw.indices.length; i++) if (!(raw.indices[i]! >= 0 && raw.indices[i]! < count)) return null
+  if (SHADOW[piece] && Array.prototype.every.call(raw.positions, Number.isFinite)) raw = cutLevel(raw, SHADOW[piece])
   const positions = Float32Array.from(raw.positions), normals = Float32Array.from(raw.normals)
   if (!positions.every(Number.isFinite) || !normals.every(Number.isFinite)) return null
   const whale = piece === 'gallery-whale'
@@ -96,7 +191,9 @@ export function prepareModel(piece: Piece, raw: RawModel): Model | null {
   const cy = whale ? (low[1]! + high[1]!) / 2 : low[1]!
   for (let i = 0; i < positions.length; i += 3) { positions[i] = (positions[i]! - cx) / size; positions[i + 1] = (positions[i + 1]! - cy) / size; positions[i + 2] = (positions[i + 2]! - cz) / size }
 
-  const part = new Uint8Array(count).fill(BODY), out = whale ? [] : outline(positions), reach = Math.max(0, ...out), foot = Math.max(0, ...out.slice(0, 3))
+  const points = positions.length / 3
+  let pads: Model['pads'] = []
+  const part = new Uint8Array(points).fill(BODY), out = whale ? [] : outline(positions), reach = Math.max(0, ...out), foot = Math.max(0, ...out.slice(0, 3))
   if ((TREES as readonly string[]).includes(piece)) {
     // Its waist is the bare trunk: under it the pot or the roots, and leaves from where it spreads again.
     let waist = 2
@@ -104,11 +201,15 @@ export function prepareModel(piece: Piece, raw: RawModel): Model | null {
     let pot = waist, leaves = waist
     while (pot > 0 && out[pot - 1]! < foot * 0.6) pot--
     while (leaves < SLICES - 1 && out[leaves]! < reach * 0.42) leaves++
-    for (let v = 0; v < count; v++) {
+    if (piece === 'gallery-potted-tree') pads = leafPads(positions, (waist + 3) / SLICES)
+    for (let v = 0; v < points; v++) {
       const y = positions[v * 3 + 1]! * SLICES
-      part[v] = piece === 'gallery-potted-tree' && y < pot ? BASE : y >= leaves ? LEAF : BODY
+      part[v] = piece !== 'gallery-potted-tree' ? (y >= leaves ? LEAF : BODY) : y < pot ? BASE : pads.some(p => Math.hypot(positions[v * 3]! - p[0], positions[v * 3 + 1]! - p[1], positions[v * 3 + 2]! - p[2]) < p[3]) ? LEAF : BODY
     }
-  } else if (!whale) for (let v = 0; v < count; v++) part[v] = positions[v * 3 + 1]! < STAND[piece]! ? BASE : BODY
+  } else if (!whale) {
+    const stand = STAND[piece] ?? 0, ball = piece === 'gallery-sculpture-bear' ? ballOf(positions, ...BALL) : null
+    for (let v = 0; v < points; v++) part[v] = positions[v * 3 + 1]! < stand || (ball && Math.hypot(positions[v * 3]! - ball[0], positions[v * 3 + 1]! - ball[1], positions[v * 3 + 2]! - ball[2]) < ball[3] * 1.04) ? BASE : BODY
+  }
 
   // Front faces wind the way the kits' do: the cross product of a triangle's sides points away from its normal.
   const indices = Uint32Array.from(raw.indices)
@@ -117,7 +218,7 @@ export function prepareModel(piece: Piece, raw: RawModel): Model | null {
     const n = [d(a, b, 1) * d(a, c, 2) - d(a, b, 2) * d(a, c, 1), d(a, b, 2) * d(a, c, 0) - d(a, b, 0) * d(a, c, 2), d(a, b, 0) * d(a, c, 1) - d(a, b, 1) * d(a, c, 0)]
     if ([0, 1, 2].reduce((sum, k) => sum + n[k]! * (normals[a + k]! + normals[b + k]! + normals[c + k]!), 0) > 0) { indices[i + 1] = c / 3; indices[i + 2] = b / 3 }
   }
-  return { positions, normals, indices, part, reach, foot }
+  return { positions, normals, indices, part, reach, foot, open: openness(positions, normals, indices), pads }
 }
 
 /** Stands a piece where the shape is, `height` tall unless that makes it wider than `reach`, and its foot no wider than `foot`. */
@@ -127,12 +228,13 @@ export function standModel(s: Shape, m: Model, height: number, colors: readonly 
     const x = m.positions[v * 3]!, y = m.positions[v * 3 + 1]!, z = m.positions[v * 3 + 2]!, k = (squeeze + (1 - squeeze) * Math.min(1, y / 0.2)) * scale
     return [x * k, y * scale, z * k]
   }
-  // A little darker low down and in the leaves' undersides, as the code-made ones are.
-  s.soup(m, at, v => { const y = m.positions[v * 3 + 1]!; return m.part[v] === LEAF ? tint(colors[LEAF], 0.8 + 0.34 * y) : tint(colors[m.part[v] as 0 | 1], 0.84 + 0.18 * Math.min(1, y * 2)) })
+  // A little darker low down, in the leaves' undersides and wherever little light gets in.
+  s.soup(m, at, v => { const y = m.positions[v * 3 + 1]!, lit = 0.52 + 0.52 * m.open[v]!; return m.part[v] === LEAF ? tint(colors[LEAF], (0.8 + 0.34 * y) * lit) : tint(colors[m.part[v] as 0 | 1], (0.84 + 0.18 * Math.min(1, y * 2)) * lit) })
+  m.pads.forEach(([x, y, z, r], i) => { const k = scale * r; s.ball([x * scale, y * scale, z * scale], [k, k * 0.72, k], tint(colors[LEAF], 0.86 + 0.07 * (i % 3) + 0.14 * y)) })
 }
 
 /** The whale's own colours: a dark back, a pale throat and belly under its front half. */
-export function whaleColor(x: number, up: number): Rgb {
+export function whaleColor(x: number, up: number, open = 1): Rgb {
   const belly = Math.max(0, -up - 0.15) * 1.6 * Math.min(1, Math.max(0, 0.75 - (x + 0.5)) * 5)
-  return tint(mix([0.16, 0.34, 0.5], [0.72, 0.84, 0.9], Math.min(1, belly)), 0.9 + 0.16 * Math.max(0, up))
+  return tint(mix([0.16, 0.34, 0.5], [0.72, 0.84, 0.9], Math.min(1, belly)), (0.9 + 0.16 * Math.max(0, up)) * (0.55 + 0.47 * open))
 }

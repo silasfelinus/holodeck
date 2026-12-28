@@ -312,7 +312,7 @@ function oceanic(): EnvironmentProp[] {
   const girth = (t: number) => 2.15 * Math.sin(Math.PI * Math.min(1, t * 1.02 + 0.04) ** 0.62) ** 0.85 + 0.12, around = 14, rows = 18, first = whale.positions.length / 3
   if (made) {
     const at = (list: Float32Array, v: number, k: number): Vec3 => [list[v * 3]! * k, list[v * 3 + 1]! * k, list[v * 3 + 2]! * k]
-    for (let v = 0; v < made.part.length; v++) { const n = at(made.normals, v, 1); vertex(whale, at(made.positions, v, W * 1.12), n, whaleColor(made.positions[v * 3]!, n[1])) }
+    for (let v = 0; v < made.part.length; v++) { const n = at(made.normals, v, 1); vertex(whale, at(made.positions, v, W * 1.12), n, whaleColor(made.positions[v * 3]!, n[1], made.open[v]!)) }
     for (const i of made.indices) whale.indices.push(i)
   } else {
     for (let r = 0; r <= rows; r++) for (let s = 0; s <= around; s++) {
