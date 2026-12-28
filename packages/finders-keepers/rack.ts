@@ -38,7 +38,7 @@ export function ofBay({ at, yaw }: Pick<Bay, 'at' | 'yaw'>, [x, y, z]: Vec3): Ve
 /** Where a hand takes hold of it, shut or open. */
 export function handleOf(nook: Nook, open: boolean): Vec3 {
   if (nook.form === 'drawer') return inBay(nook, 0, 0, open ? RACK.slide + 0.025 : 0.025)
-  if (nook.form === 'lid') return open ? inBay(nook, 0, 0.24, -0.16) : inBay(nook, 0, 0.02, 0.03)
+  if (nook.form === 'lid') return inBay(nook, 0, open ? -0.03 : 0.02, 0.03)
   return inBay(nook, open ? nook.width / 2 - 0.05 : 0, open ? 0 : -0.02, 0.03)
 }
 

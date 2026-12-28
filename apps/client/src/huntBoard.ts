@@ -211,7 +211,7 @@ export function paintBoard(ctx: Ctx, view: BoardView, hot: string | null): Butto
       const gap = Math.min(62, (W - M * 2 - 290) / Math.max(1, o.count))
       for (let k = 0; k < o.count; k++) { const x = M + 300 + k * gap, cy = y + high * 0.62; ctx.strokeStyle = INK; ctx.lineWidth = 5; ctx.fillStyle = k < o.found ? GOLD : '#fff8e6'; ctx.beginPath(); ctx.arc(x, cy, 22, 0, 7); ctx.fill(); ctx.stroke(); if (k < o.found) { ctx.strokeStyle = tick(o, k); ctx.lineWidth = 9; ctx.beginPath(); ctx.moveTo(x - 14, cy); ctx.lineTo(x - 3, cy + 14); ctx.lineTo(x + 20, cy - 20); ctx.stroke() } }
     })
-    ctx.fillStyle = INK; fit(ctx, 'Sent back: ' + view.wrong + (view.chances !== null ? ' (' + view.chances + ' left)' : ''), TYPE, [M, 846, 470, 40], 30); ctx.fillStyle = FADED; fit(ctx, view.cleared + ': ' + view.gone, TYPE, [M + 490, 846, W - M * 2 - 490, 40], 30)
+    ctx.fillStyle = INK; fit(ctx, 'Sent back: ' + view.wrong + (view.chances !== null ? ' (' + view.chances + ' left)' : ''), TYPE, [M, 846, 470, 40], 30); ctx.fillStyle = FADED; if (view.cleared) fit(ctx, view.cleared + ': ' + view.gone, TYPE, [M + 490, 846, W - M * 2 - 490, 40], 30)
     if (view.paused) stamp('ON HOLD', W / 2, 560, RED, -0.16, 110)
     button('pause', view.paused ? 'Carry on' : 'Hold, please', M, 916, 440, 100, view.paused ? RED : '#8a5cc4'); button('quit', 'File as unsolved', M + 464, 916, W - M * 2 - 464, 100, '#c9a27a', INK)
   } else if (view.page === 'crew') {
@@ -264,7 +264,7 @@ export function paintBoard(ctx: Ctx, view: BoardView, hot: string | null): Butto
     if (view.record) stamp('PERSONAL BEST', W - 250, 210, TEAL, 0.1, 36)
     drawMedal(ctx, view.medal, W - 220, 420, 118)
     ctx.fillStyle = view.medal ? RED : FADED; fit(ctx, view.medal ? RANKS[view.medal] : 'No medal. There is a leaflet.', FAT, [W - 390, 660, 340, 76], 30, 'center')
-    const rows: [string, string][] = [...(view.points === null ? [] : [['Points', view.points.toLocaleString('en-US')] as [string, string]]), ['Recovered', view.found + ' of ' + view.wanted], ['Sent back', String(view.wrong)], ['Time', minutes(view.seconds)], ['Best run', view.longest > 1 ? view.longest + ' in a row' : 'One at a time'], [view.cleared, String(view.gone)]]
+    const rows: [string, string][] = [...(view.points === null ? [] : [['Points', view.points.toLocaleString('en-US')] as [string, string]]), ['Recovered', view.found + ' of ' + view.wanted], ['Sent back', String(view.wrong)], ['Time', minutes(view.seconds)], ['Best run', view.longest > 1 ? view.longest + ' in a row' : 'One at a time'], ...(view.cleared ? [[view.cleared, String(view.gone)] as [string, string]] : [])]
     const pitch = rows.length > 5 ? 70 : 82; rows.forEach(([a, b], i) => { const y = 262 + i * pitch; ctx.fillStyle = FADED; fit(ctx, a, TYPE, [M, y, 320, 26], 23); ctx.fillStyle = INK; fit(ctx, b, FAT, [M, y + 24, 500, 44], 37) })
     ctx.strokeStyle = INK; ctx.lineWidth = 4; ctx.setLineDash([14, 10]); ctx.beginPath(); ctx.moveTo(M, 752); ctx.lineTo(W - M, 752); ctx.stroke(); ctx.setLineDash([])
     say(view.remark, 768, 32, INK, TYPE, 92)
@@ -323,12 +323,16 @@ export function paintSigns(ctx: Ctx, notices: readonly string[]) {
 export const MAT = 1024
 /** What the player stands on. Text reads from its middle, looking ahead. */
 export function paintMat(ctx: Ctx, walk: boolean, size: number, scenery = 'farm') {
-  const bath = scenery === 'bath', ground = bath ? '#ffb545' : '#d9a468'
+  const bath = scenery === 'bath', shop = scenery === 'shop', ground = bath ? '#ffb545' : shop ? '#c98a5a' : '#d9a468'
   ctx.clearRect(0, 0, MAT, MAT); ctx.save()
   const edge = walk ? 46 : 0, band = (x: number, y: number, w: number, h: number) => { ctx.save(); ctx.beginPath(); ctx.rect(x, y, w, h); ctx.clip(); ctx.fillStyle = '#ffd23f'; ctx.fillRect(x, y, w, h); ctx.fillStyle = INK; for (let i = -MAT; i < MAT * 2; i += 74) { ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i + 37, 0); ctx.lineTo(i + 37 - MAT, MAT); ctx.lineTo(i - MAT, MAT); ctx.fill() } ctx.restore() }
   if (walk) {
     ctx.fillStyle = ground; ctx.fillRect(0, 0, MAT, MAT)
-    if (bath) { for (let i = 0; i < 80; i++) { const x = (Math.sin(i * 78.2) * 0.5 + 0.5) * MAT, y = (Math.sin(i * 31.4 + 1) * 0.5 + 0.5) * MAT; ctx.fillStyle = i % 3 ? '#e8932e' : '#d97b22'; ctx.beginPath(); ctx.ellipse(x, y, 12 + i % 5 * 6, 9 + i % 4 * 5, i, 0, 7); ctx.fill() } } else {
+    if (bath) { for (let i = 0; i < 80; i++) { const x = (Math.sin(i * 78.2) * 0.5 + 0.5) * MAT, y = (Math.sin(i * 31.4 + 1) * 0.5 + 0.5) * MAT; ctx.fillStyle = i % 3 ? '#e8932e' : '#d97b22'; ctx.beginPath(); ctx.ellipse(x, y, 12 + i % 5 * 6, 9 + i % 4 * 5, i, 0, 7); ctx.fill() } } else if (shop) {
+      // A doormat, and what has been over it since it was last looked at.
+      ctx.strokeStyle = 'rgba(90,40,40,.2)'; ctx.lineWidth = 4; for (let y = 60; y < MAT; y += 26) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(MAT, y); ctx.stroke() }
+      ctx.fillStyle = 'rgba(60,24,40,.34)'; for (let i = 0; i < 9; i++) { const x = 120 + i * 96, y = 250 + Math.sin(i * 0.8) * 70 + (i % 2) * 44; ctx.beginPath(); ctx.ellipse(x, y, 13, 11, 0, 0, 7); ctx.fill(); for (const a of [-0.75, -0.25, 0.25, 0.75]) { ctx.beginPath(); ctx.ellipse(x + Math.cos(a) * 20, y + Math.sin(a) * 20, 5, 4, a, 0, 7); ctx.fill() } }
+    } else {
     ctx.strokeStyle = 'rgba(90,40,40,.28)'; ctx.lineWidth = 5; for (let i = 0; i < 90; i++) { const x = (Math.sin(i * 78.2) * 0.5 + 0.5) * MAT, y = (Math.sin(i * 31.4 + 1) * 0.5 + 0.5) * MAT, a = i * 1.7; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + Math.cos(a) * 26, y + Math.sin(a) * 26); ctx.stroke() } }
     band(0, 0, MAT, edge); band(0, MAT - edge, MAT, edge); band(0, 0, edge, MAT); band(MAT - edge, 0, edge, MAT)
   } else { ctx.fillStyle = ground; ctx.beginPath(); ctx.arc(MAT / 2, MAT / 2, MAT * 0.49, 0, 7); ctx.fill(); ctx.strokeStyle = '#ffd23f'; ctx.lineWidth = 60; ctx.beginPath(); ctx.arc(MAT / 2, MAT / 2, MAT * 0.44, 0, 7); ctx.stroke(); ctx.strokeStyle = INK; ctx.setLineDash([60, 60]); ctx.stroke(); ctx.setLineDash([]) }

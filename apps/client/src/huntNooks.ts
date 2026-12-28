@@ -67,7 +67,9 @@ export class Nooks {
   private front({ nook, open }: One): Front {
     const wide = nook.width / 2, high = nook.high / 2, { yaw } = nook, on = open > 0.5
     if (nook.form === 'drawer') return { at: inBay(nook, 0, 0, RACK.slide * open + 0.015), half: [wide, high], yaw }
-    if (nook.form === 'lid') return on ? { at: inBay(nook, 0, 0.215, -0.1), half: [wide, 0.045], yaw } : { at: inBay(nook, 0, 0.085, -0.03), half: [wide, 0.12], yaw }
+    if (nook.form === 'lid')
+      // The whole trunk will do, and once it is open the part of it that stays.
+      return on ? { at: inBay(nook, 0, -0.1, 0.012), half: [wide, 0.085], yaw } : { at: inBay(nook, 0, 0.03, 0.012), half: [wide, 0.21], yaw }
     return on ? { at: inBay(nook, wide - 0.05, 0, 0.02), half: [0.06, high], yaw } : { at: inBay(nook, 0, 0, 0.02), half: [wide, high], yaw }
   }
   /** What a ray falls on, and how far off. */

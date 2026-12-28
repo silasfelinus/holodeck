@@ -291,7 +291,7 @@ export const CURIOS: HuntRoom = {
     cover: [],
     hungry: ['The dolls moved. I am not saying which.', 'Take your time. The clocks certainly have.', 'Everything in here is staring at me, and I am the one with teeth.', 'I can see one from here. I am not allowed to say.', 'Have you tried opening something? I love it when you open something.', 'One of those cats just shook its head. At ME.', 'There is a draft. It is behind you. It has been behind you for a while.', 'Is that clock closer? It was not that close.'],
     notices: ['ALL SALES FINAL.\nSOME SALES\nETERNAL.', 'CUSTOMERS MUST BE\nACCOMPANIED BY\nTHEMSELVES.', 'NO REFUNDS.\nNO RETURNS.\nTHEY COME BACK\nANYWAY.', 'SHOPLIFTERS WILL BE\nPUT ON A SHELF.', 'CLOSED ON\nAPPROXIMATELY\nTHURSDAY.'],
-    cleared: 'Put back', heaps: 'The objects are safe. The shop is only resting its eyes. All of them.', many: 'curios',
+    cleared: '', heaps: 'The objects are safe. The shop is only resting its eyes. All of them.', many: 'curios',
     streak: ['Two! The shelves are getting nervous.', 'Three! I taste lavender and dread.', 'FOUR! Slow down! No, don\'t!', 'FIVE! I am haunted from the WAIST DOWN!', 'You are a danger to antiques and I LOVE it.'],
     expired: 'The window has closed. The shop has not. The shop never does.',
     nearly: {

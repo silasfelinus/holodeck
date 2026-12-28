@@ -22,7 +22,7 @@ const STEP = 1.05
 
 type Pen = { ctx: CanvasRenderingContext2D; room: HuntRoom; item(id: string, tint: number, x: number, y: number, size: number, tilt?: number, looks?: Record<string, string>): void }
 /** What is seen through the hole, what is on the poster, and what the board says before anybody has won. */
-type Look = { hole(pen: Pen, w: number, h: number): void; fringe(pen: Pen, w: number, h: number): void; rays: readonly [string, string, string]; cast(pen: Pen, w: number): void; wanted: string }
+type Look = { hole(pen: Pen, w: number, h: number): void; fringe(pen: Pen, w: number, h: number): void; rays: readonly [string, string, string]; cast(pen: Pen, w: number): void; wanted: string; /** Its name as the poster has it, where the whole of it does not fit, and in which color. */ name?: string; ink?: string }
 const LOOKS: Readonly<Record<string, Look>> = {
   haystack: {
     // Another field at the far end of the hole, where it is morning.
@@ -60,7 +60,7 @@ const LOOKS: Readonly<Record<string, Look>> = {
     fringe({ ctx }, w, h) { ctx.strokeStyle = INK; ctx.lineWidth = 6; for (let i = 0; i < 22; i++) { const a = i / 22 * Math.PI * 2, x = Math.cos(a), y = Math.sin(a), long = 0.76 + (i % 3) * 0.05; ctx.fillStyle = '#f2e4c4'; ctx.beginPath(); ctx.moveTo(w / 2 + Math.cos(a - 0.11) * w * 0.47, h * 0.52 + Math.sin(a - 0.11) * h * 0.46); ctx.lineTo(w / 2 + x * w * 0.47 * long, h * 0.52 + y * h * 0.46 * long); ctx.lineTo(w / 2 + Math.cos(a + 0.11) * w * 0.47, h * 0.52 + Math.sin(a + 0.11) * h * 0.46); ctx.closePath(); ctx.stroke(); ctx.fill() } },
     rays: ['#8a5cc4', '#d8a8ff', '#a878e0'],
     cast({ item }, w) { item('doll', 0, 96, 262, 190, -0.3, { face: 'button', hair: 'red', holds: 'scissors' }); item('clock', 2, w - 96, 256, 190, 0.3, { time: 'face', top: 'antlers', feet: 'legs' }); item('beast', 0, 88, 466, 170, 0, { animal: 'jackalope', wears: 'medal' }); item('jar', 0, w - 88, 462, 170, 0, { eyes: 'crossed', lid: 'chained' }); item('cat', 0, w / 2, 400, 320, 0, { face: 'disapproving', wears: 'ruff' }) },
-    wanted: 'Somebody to mind the shop',
+    wanted: 'Somebody to mind the shop', name: 'The Curio Shop', ink: '#fff1cf',
   },
 }
 
@@ -132,7 +132,7 @@ export class HuntDoor {
     inCell(CELLS.poster, (w, h) => {
       card(w, h, look.rays[0]); ctx.save(); ctx.beginPath(); ctx.rect(14, 150, w - 28, 400); ctx.clip(); ctx.translate(w / 2, 400); for (let i = 0; i < 18; i++) { ctx.fillStyle = look.rays[1 + i % 2]!; ctx.beginPath(); ctx.moveTo(0, 0); ctx.arc(0, 0, 480, i * Math.PI / 9, (i + 1) * Math.PI / 9); ctx.fill() } ctx.restore()
       look.cast(pen, w)
-      ctx.fillStyle = INK; fit(ctx, 'FINDERS KEEPERS', FAT, [26, 24, w - 52, 70], 58, 'center'); ctx.fillStyle = RED; fit(ctx, room.name, FAT, [26, 92, w - 52, 54], 44, 'center')
+      ctx.fillStyle = INK; fit(ctx, 'FINDERS KEEPERS', FAT, [26, 24, w - 52, 70], 58, 'center'); ctx.fillStyle = look.ink ?? RED; fit(ctx, look.name ?? room.name, FAT, [26, 92, w - 52, 54], 44, 'center')
       ctx.fillStyle = INK; ctx.fillRect(14, 556, w - 28, h - 570); ctx.fillStyle = PAPER; fit(ctx, room.tagline, TYPE, [34, 566, w - 68, 66], 27, 'center'); ctx.fillStyle = GOLD; fit(ctx, DEPARTMENT.name, TYPE, [34, 640, w - 68, 34], 22, 'center')
     })
     inCell(CELLS.medals, (w, h) => { card(w, h, PAPER); won.jobs.forEach((job, i) => drawMedal(ctx, job.medal, w * (i + 0.5) / won.jobs.length, h * 0.42, 38)) })

@@ -198,7 +198,7 @@ void main() {
   float px = hit * 0.0022; vec3 colour;
   if (top) {
     // Planks, and beams that have been holding their breath.
-    float plank = fract(p.x / 0.31), id = floor(p.x / 0.31); colour = mix(vec3(0.36, 0.20, 0.19), vec3(0.42, 0.24, 0.20), hash(vec2(id, 3.0))); colour = mix(colour, INK, smoothstep(0.03 + px, 0.03, min(plank, 1.0 - plank) * 0.6));
+    float plank = fract(p.x / 0.31), id = floor(p.x / 0.31); colour = mix(vec3(0.36, 0.20, 0.19), vec3(0.42, 0.24, 0.20), hash(vec2(id, 3.0))); colour = mix(colour, INK, smoothstep(0.007 + px, 0.007, min(plank, 1.0 - plank) * 0.31));
     float beam = abs(fract(p.z / 1.52 + 0.5) - 0.5) * 1.52; colour = mix(colour, INK, smoothstep(0.128 + px, 0.128, beam)); colour = mix(colour, vec3(0.55, 0.31, 0.21), smoothstep(0.110 + px, 0.110, beam));
   } else {
     // Striped paper; in every other stripe an eye, and about half of them are open.

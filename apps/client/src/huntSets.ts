@@ -192,7 +192,7 @@ class Shop extends HuntSet {
     this.flames.thinInstanceSetBuffer('matrix', this.places, 16, false); this.flames.thinInstanceSetBuffer('paint', tints, 4, true); this.flames.alwaysSelectAsActiveMesh = true
   }
   /** The room itself, at the size it was painted for: near enough that a step to the side has to show. */
-  protected override backdrop(stage: Stage) { const box = MeshBuilder.CreateBox('hunt-sky', { width: SHOP.wide * 2, depth: SHOP.long * 2, height: SHOP.high }, stage.scene); box.bakeTransformIntoVertices(Matrix.Translation(0, SHOP.high / 2 - SHOP.eye, 0)); box.position.y = SHOP.eye; return box }
+  protected override backdrop(stage: Stage) { const box = MeshBuilder.CreateBox('hunt-sky', { width: SHOP.wide * 2, depth: SHOP.long * 2, height: SHOP.high + 0.2 }, stage.scene); box.bakeTransformIntoVertices(Matrix.Translation(0, SHOP.high / 2 - 0.1 - SHOP.eye, 0)); box.position.y = SHOP.eye; return box }
   crest() { return 0 }
   dress() { return [] }
   flat(_id: string, width: number, deep: number, high: number): Shape[] { return [{ form: 'box', at: [0, -0.03, 0], size: [width, 0.06, deep], color: '#8a4f34' }, { form: 'tube', at: [0, -high / 2 - 0.03, 0], size: [0.16, high - 0.06, 0.1], color: '#c9922e', sides: 8 }] }
