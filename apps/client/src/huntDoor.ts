@@ -1,7 +1,8 @@
 // The ways in to Finders Keepers from the city: a hole in the haystack at Slime City
-// Farm, and the plughole of the duck behind the circus. On the planks beside each hang a
+// Farm, the plughole of the duck behind the circus, and the mouth of the curio shop behind
+// the cemetery. On the planks beside each hang a
 // poster, the medals won so far, the best time and a button to begin at once.
-// packages/superfamous/outskirts.ts and pond.ts keep the room for them.
+// packages/superfamous/outskirts.ts, pond.ts and curio.ts keep the room for them.
 import { DynamicTexture, Mesh, Ray, Texture, Vector3, VertexData } from '@babylonjs/core'
 import type { Scene } from '@babylonjs/core'
 import type { Panel, Vec3 } from '../../../packages/superfamous/plan.ts'
@@ -47,6 +48,19 @@ const LOOKS: Readonly<Record<string, Look>> = {
     rays: ['#2f9f98', '#8ae0d2', '#45b8ae'],
     cast({ item }, w) { item('duck', 1, 104, 262, 170, -0.4, { coat: 'striped', face: 'furious', wears: 'party-hat' }); item('duck', 2, w - 104, 262, 170, 0.4, { coat: 'spotted', face: 'lovestruck', wears: 'crown' }); item('duck', 5, 84, 466, 150, 0, { coat: 'checked', face: 'smug', wears: 'shades' }); item('duck', 4, w - 84, 466, 150, 0, { coat: 'starry', face: 'weeping', wears: 'daisy' }); item('duck', 0, w / 2, 400, 330, 0, { face: 'smug', wears: 'monocle' }) },
     wanted: 'Ducks, blue, unlicensed',
+  },
+  curios: {
+    // A passage of shelves, narrower the longer one looks, and at the far end a light somebody has left on.
+    hole({ ctx, item }, w, h) {
+      ctx.fillStyle = '#241438'; ctx.fillRect(0, 0, w, h); ctx.lineWidth = 6; ctx.strokeStyle = INK
+      for (let i = 0; i < 5; i++) { const k = 1 - i * 0.17, a = w * 0.5 * k, b = h * 0.46 * k; ctx.fillStyle = ['#3a2350', '#4a2c60', '#5b3a5c', '#8a5238', '#ffd670'][i]!; ctx.beginPath(); ctx.moveTo(w / 2 - a, h * 0.52 + b); ctx.lineTo(w / 2 - a * 0.94, h * 0.5 - b * 0.7); ctx.quadraticCurveTo(w / 2, h * 0.5 - b * 1.2, w / 2 + a, h * 0.5 - b * 0.66); ctx.lineTo(w / 2 + a * 0.95, h * 0.52 + b); ctx.closePath(); ctx.fill(); ctx.stroke() }
+      for (const [x, y, r] of [[0.15, 0.36, 11], [0.24, 0.62, 8], [0.84, 0.44, 10], [0.77, 0.3, 7], [0.88, 0.66, 9]] as const) for (const k of [-1, 1]) { ctx.fillStyle = '#ffe27a'; ctx.beginPath(); ctx.ellipse(w * x + k * r * 1.5, h * y, r, r * 1.15, 0, 0, 7); ctx.fill(); ctx.fillStyle = INK; ctx.beginPath(); ctx.arc(w * x + k * r * 1.5 + 2, h * y + 2, r * 0.42, 0, 7); ctx.fill() }
+      item('cat', 0, w * 0.5, h * 0.56, 150)
+    },
+    fringe({ ctx }, w, h) { ctx.strokeStyle = INK; ctx.lineWidth = 6; for (let i = 0; i < 22; i++) { const a = i / 22 * Math.PI * 2, x = Math.cos(a), y = Math.sin(a), long = 0.76 + (i % 3) * 0.05; ctx.fillStyle = '#f2e4c4'; ctx.beginPath(); ctx.moveTo(w / 2 + Math.cos(a - 0.11) * w * 0.47, h * 0.52 + Math.sin(a - 0.11) * h * 0.46); ctx.lineTo(w / 2 + x * w * 0.47 * long, h * 0.52 + y * h * 0.46 * long); ctx.lineTo(w / 2 + Math.cos(a + 0.11) * w * 0.47, h * 0.52 + Math.sin(a + 0.11) * h * 0.46); ctx.closePath(); ctx.stroke(); ctx.fill() } },
+    rays: ['#8a5cc4', '#d8a8ff', '#a878e0'],
+    cast({ item }, w) { item('doll', 0, 96, 262, 190, -0.3, { face: 'button', hair: 'red', holds: 'scissors' }); item('clock', 2, w - 96, 256, 190, 0.3, { time: 'face', top: 'antlers', feet: 'legs' }); item('beast', 0, 88, 466, 170, 0, { animal: 'jackalope', wears: 'medal' }); item('jar', 0, w - 88, 462, 170, 0, { eyes: 'crossed', lid: 'chained' }); item('cat', 0, w / 2, 400, 320, 0, { face: 'disapproving', wears: 'ruff' }) },
+    wanted: 'Somebody to mind the shop',
   },
 }
 

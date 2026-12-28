@@ -34,6 +34,7 @@ import { BLINK, SIZE, Stretch, blinkBeside, blinkTo, dash, dashOf, roomFor } fro
 import { GIANT, SPURTS, Stride, grow, handsOf, heightOf, paceOf } from '../../../packages/superfamous/giant.ts'
 import { EPITAPHS, placeAt, places } from '../../../packages/superfamous/places.ts'
 import { WHEEL, WISPS, outskirts } from '../../../packages/superfamous/outskirts.ts'
+import { curio } from '../../../packages/superfamous/curio.ts'
 import { pond } from '../../../packages/superfamous/pond.ts'
 import { sluice } from '../../../packages/superfamous/sluice.ts'
 import type { Place } from '../../../packages/superfamous/places.ts'
@@ -115,7 +116,7 @@ export class SuperfamousCity {
   /** Three places to fight in, apart from the plan the Blender set is made of. */
   readonly places = places()
   /** The farm and the wood, where nobody fights. */
-  readonly outskirts = [...outskirts(), pond()]
+  readonly outskirts = [...outskirts(), pond(), curio()]
   /** Those, and the sluice where the drains end, which leads to no hunt. */
   private readonly edges = [...this.outskirts, sluice()]
   /** Every game and room of the Holodeck, each at its own address. */

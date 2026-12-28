@@ -1238,7 +1238,7 @@ export async function start(onFirstFrame: () => void) {
     if (immersive) faceTo(Math.atan2(target[0] - position[0], target[2] - position[2]))
   }
   // The ways in stand in the city: walk into the haystack or the plughole, or point at the hole, the poster or the button beside it.
-  const huntDoors = ([['haystack', 'farm'], ['ducks', 'pond']] as const).map(([id, at]) => ({ id, door: new HuntDoor(scene, ROOMS.find(room => room.id === id)!, city.outskirts.find(place => place.id === at)!.entrance, cityPoint) }))
+  const huntDoors = ([['haystack', 'farm'], ['ducks', 'pond'], ['curios', 'curio']] as const).map(([id, at]) => ({ id, door: new HuntDoor(scene, ROOMS.find(room => room.id === id)!, city.outskirts.find(place => place.id === at)!.entrance, cityPoint) }))
   const throughDoor = (id: HuntId, quick = false) => { const { feet, look } = huntDoors.find(d => d.id === id)!.door.entrance; goHunt(id, { position: cityPoint([feet[0], 1.65, feet[2]]), target: cityPoint(look) }, quick) }
   const huntAim = (ray: Ray) => { for (const { id, door } of huntDoors) { const what = door.aim(ray); if (what) return { id, what } } return null }
   /** True when a ray from here means a way in, and not the city's own business. */
