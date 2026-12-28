@@ -82,7 +82,7 @@ let server
 let sockets
 let roomService
 let shelf
-try {
+async function runBrowserSmoke() {
   execFileSync('openssl', [
     'req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1',
     '-subj', '/CN=Holodeck ephemeral test CA',
@@ -361,6 +361,12 @@ try {
     env: { ...process.env, HOME: scratch },
     args: ['--enable-unsafe-swiftshader', '--use-angle=swiftshader', '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'],
   })
+  if (process.argv.includes('--shared-listening')) {
+    assert.ok(process.env.HOLODECK_IWER_BUNDLE, 'Missing test-only IWER bundle')
+    const bundle = await readFile(process.env.HOLODECK_IWER_BUNDLE, 'utf8')
+    await listenTogether(browser, { key, cert, origin, scratch, bundle, shots: process.env.HOLODECK_SCREENSHOT_DIR })
+    return
+  }
   // The bar takes less of a window than the page round it did: this one has a picture of the size that these checks have always walked, and aimed, in.
   const context = await browser.newContext({ viewport: { width: 1280, height: 630 } })
   await tabletAway(context)
@@ -2962,6 +2968,9 @@ try {
   await context.close()
   await xrContext.close()
   await listenTogether(browser, { key, cert, origin, scratch, bundle, shots })
+}
+try {
+  await runBrowserSmoke()
 } finally {
   await browser?.close()
   await roomService?.close()

@@ -1,6 +1,14 @@
 name: Holodeck Browser Regression
 on:
   workflow_dispatch:
+    inputs:
+      suite:
+        description: Browser regression scope
+        type: choice
+        options:
+          - full
+          - shared-listening
+        default: full
 permissions:
   contents: read
 concurrency:
@@ -41,4 +49,12 @@ jobs:
           tar -xOf "$RUNNER_TEMP/iwer-2.9.2.tgz" package/build/iwer.min.js > "$RUNNER_TEMP/iwer-test.js"
           test -s "$RUNNER_TEMP/iwer-test.js"
           echo "HOLODECK_IWER_BUNDLE=$RUNNER_TEMP/iwer-test.js" >> "$GITHUB_ENV"
-      - run: npm --prefix apps/client run test:browser
+      - name: Run browser regression
+        env:
+          SUITE: ${{ inputs.suite }}
+        run: |
+          if [ "$SUITE" = shared-listening ]; then
+            npm --prefix apps/client run test:browser -- --shared-listening
+          else
+            npm --prefix apps/client run test:browser
+          fi
