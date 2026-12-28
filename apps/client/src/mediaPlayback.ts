@@ -1,6 +1,6 @@
 import { serviceOrigin } from './roomConnection'
 
-type Grant = { path: string; expiresAt: number; mime: string; depthPhotoAvailable?: boolean }
+type Grant = { path: string; expiresAt: number; mime: string; depthPhotoAvailable?: boolean; depthMovieAvailable?: boolean }
 export { mediaRefused } from './mediaRefused'
 const pathPattern = /^\/media\/playback\/[0-9a-f]{32}$/
 export class MediaPlayback {
@@ -80,6 +80,38 @@ export class MediaPlayback {
     } finally { await reader.cancel().catch(() => {}); reader.releaseLock() }
     if (signal.aborted || at !== size || this.grant !== grant || !this.canDepthPhoto) throw Error('Photo depth unavailable')
     return new Blob([data], { type: 'image/png' })
+  }
+  get canDepthMovie() {
+    return this.grant?.depthMovieAvailable === true && this.grant.mime.startsWith('video/') && this.grant.expiresAt > Date.now()
+  }
+  async depthMovie(t: number, signal: AbortSignal) {
+    const grant = this.grant, cap = 3 * 1024 * 1024
+    if (!grant || !this.canDepthMovie || !Number.isFinite(t) || t < 0 || t > 86399.999)
+      throw Error('Movie depth unavailable')
+    const requestSignal = AbortSignal.any([signal, AbortSignal.timeout(8000)])
+    const response = await fetch(this.origin + grant.path + '/depth-movie?t=' + t.toFixed(3), {
+      method: 'POST', headers: { Authorization: 'Bearer ' + this.bearer() },
+      credentials: 'include', cache: 'no-store', redirect: 'error', signal: requestSignal,
+    })
+    const size = Number(response.headers.get('Content-Length'))
+    if (!response.ok || response.headers.get('Content-Type') !== 'video/mp4' ||
+        !Number.isSafeInteger(size) || size < 32 || size > cap || !response.body) {
+      await response.body?.cancel().catch(() => {})
+      throw Object.assign(new Error('Movie depth unavailable'), { status: response.status })
+    }
+    const reader = response.body.getReader(), data = new Uint8Array(size)
+    let at = 0
+    try {
+      for (;;) {
+        const { value, done } = await reader.read()
+        if (done) break
+        if (at + value.length > size) throw Error('Movie depth unavailable')
+        data.set(value, at); at += value.length
+      }
+    } finally { await reader.cancel().catch(() => {}); reader.releaseLock() }
+    if (requestSignal.aborted || at !== size || this.grant !== grant || !this.canDepthMovie)
+      throw Error('Movie depth unavailable')
+    return new Blob([data], { type: 'video/mp4' })
   }
   async renew() {
     if (!this.grant) throw new Error('No active media session')
