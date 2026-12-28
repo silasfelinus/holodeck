@@ -75,11 +75,11 @@ function side(solid: Sheet, axis: 'x' | 'z', at: number, reach: number, y: numbe
 const lamp = (solid: Sheet, x: number, z: number, halfX: number, halfZ: number, y: number) => stripLight(solid, x, z, halfX, halfZ, y, LIGHT)
 
 /** Sculptures: rounded figures in the spirit of the owner's picture, a few soft shapes leaning together, or hoops, or a turning slab. */
-function statue(solid: Sheet, x: number, y: number, z: number, size: number, random: () => number, colors: readonly Rgb[]) {
+function statue(solid: Sheet, x: number, y: number, z: number, size: number, random: () => number, colors: readonly Rgb[], turn?: number) {
   const kind = random(), three = [colors[0]!, colors[1 % colors.length]!, colors[2 % colors.length]!]
-  const made = SCULPTURES.flatMap(p => model(p) ?? []), which = Math.floor(kind * (made.length + 1))
-  // One in a few stays a hoop, so the halls keep some variety.
-  if (made.length && which < made.length) { solid.at([x, y, z], random() * 6, () => standModel(solid, made[which]!, size * 2.1, [mix(three[1]!, WHITE, 0.2), three[0]!, three[0]!], { reach: size * 1.05 })); return }
+  const made = SCULPTURES.flatMap(p => model(p) ?? []), kinds = made.length + 1, which = turn === undefined ? Math.floor(kind * kinds) : ((turn % kinds) + kinds) % kinds
+  // One in a few stays a hoop, so the halls keep some variety, and halls give a `turn` so that all of them come round. A figure at the side looks towards the middle; its face is its +z.
+  if (made.length && which < made.length) { const yaw = random(); solid.at([x, y, z], Math.hypot(x, z) > 2 ? Math.atan2(-x, -z) + (yaw - 0.5) * 0.7 : yaw * 6, () => standModel(solid, made[which]!, size * 2.1, [mix(three[1]!, WHITE, 0.2), three[0]!, three[0]!], { reach: size * 1.05 })); return }
   if (made.length) { solid.at([x, y, z], random() * 6, () => hoopSculpture(solid, 0, size * 1.25, three)); return }
   if (kind < 0.3) { solid.at([x, y, z], random() * 6, () => hoopSculpture(solid, 0, size * 1.25, three)); return }
   if (kind < 0.55) { solid.at([x, y, z], random() * 6, () => twistSculpture(solid, 0, size * 1.15, three)); return }
@@ -215,7 +215,7 @@ function buildHall(plan: MuseumPlan, hall: Hall): MuseumGeometry {
   HALL_STATUES.forEach(([x, z, r], i) => {
     solid.tube(x, z, 0, 0.4, r, r, i ? deep : second); solid.disc(x, z, 0.4, r, mix(i ? deep : second, WHITE, 0.25))
     const first = Math.floor(random() * others.length)
-    statue(pieces, x, 0.4, z, r * 0.9, random, [accent, others[first]!, second])
+    statue(pieces, x, 0.4, z, r * 0.9, random, [accent, others[first]!, second], hall.i * 2 + hall.j + i)
   })
   for (const s of stretches(plan, hall)) if (s.mural) {
     const [x, y, z] = [s.centre[0] - hall.centre[0], s.centre[1], s.centre[2] - hall.centre[2]], half = s.length / 2 + 0.1, rx = Math.cos(s.yaw), rz = -Math.sin(s.yaw), back = 0.055
