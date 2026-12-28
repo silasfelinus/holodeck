@@ -117,6 +117,8 @@ catalogue.
 
 - Quest 2 budget: originals over 32 MB or 250,000 triangles stay out
   (`--max-mb`, `--max-triangles`), and the command says how many.
+- The first fill takes long. It says how far it is every 30 seconds and saves its
+  list then, so a run that is cut off carries on where it was.
 - Copies are made once and checked by digest; a rerun copies only what is new
   or changed. A copy whose licence record is withdrawn is removed again, but
   only while its bytes are the ones this tool wrote. A file someone else put in
