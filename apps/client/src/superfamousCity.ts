@@ -36,6 +36,7 @@ import { EPITAPHS, placeAt, places } from '../../../packages/superfamous/places.
 import { WHEEL, WISPS, outskirts } from '../../../packages/superfamous/outskirts.ts'
 import { curio } from '../../../packages/superfamous/curio.ts'
 import { pond } from '../../../packages/superfamous/pond.ts'
+import { observatory } from '../../../packages/superfamous/observatory.ts'
 import { sluice } from '../../../packages/superfamous/sluice.ts'
 import type { Place } from '../../../packages/superfamous/places.ts'
 import { LAB_RIFT, TOWN_RIFT } from '../../../packages/wasteland/rift.ts'
@@ -116,7 +117,7 @@ export class SuperfamousCity {
   /** Three places to fight in, apart from the plan the Blender set is made of. */
   readonly places = places()
   /** The farm and the wood, where nobody fights. */
-  readonly outskirts = [...outskirts(), pond(), curio()]
+  readonly outskirts = [...outskirts(), pond(), curio(), observatory()]
   /** Those, and the sluice where the drains end, which leads to no hunt. */
   private readonly edges = [...this.outskirts, sluice()]
   /** Every game and room of the Holodeck, each at its own address. */

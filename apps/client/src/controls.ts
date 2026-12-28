@@ -192,7 +192,8 @@ export const PLACES: readonly Place[] = [
   { id: 'hunt', name: 'Finders Keepers', pulls: 'none', rows: [
     { ...walk, motion: undefined }, look,
     { act: 'take', does: 'Take, throw, open, press', keys: ['Enter'], mouse: 'left', pad: ['a', 'rt'], touch: 'tap', motion: ['left-trigger', 'right-trigger', 'left-grip', 'right-grip'], aims: 'left' },
-    { act: 'turn-it', does: 'Hold: look closer at it', keys: ['KeyE'], pad: ['x'] },
+    { act: 'turn-it', does: 'Hold: look closer · next star chart', keys: ['KeyE'], pad: ['x'] },
+    { act: 'turn', does: 'Turn, or turn the sky', motion: ['turn-stick'] },
     leave, tablet, talk, controls,
   ], note: { motion: 'Walk with your own feet: the place is the size of your floor.', bare: 'Walk with your own feet: the place is the size of your floor.' } },
   { id: 'ward', name: 'Alien Midwife', pulls: 'none', stickKeys: ['KeyW', 'KeyS', 'KeyA', 'KeyD'], rows: [

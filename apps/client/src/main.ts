@@ -1238,7 +1238,7 @@ export async function start(onFirstFrame: () => void) {
     if (immersive) faceTo(Math.atan2(target[0] - position[0], target[2] - position[2]))
   }
   // The ways in stand in the city: walk into the haystack or the plughole, or point at the hole, the poster or the button beside it.
-  const huntDoors = ([['haystack', 'farm'], ['ducks', 'pond'], ['curios', 'curio']] as const).map(([id, at]) => ({ id, door: new HuntDoor(scene, ROOMS.find(room => room.id === id)!, city.outskirts.find(place => place.id === at)!.entrance, cityPoint) }))
+  const huntDoors = ([['haystack', 'farm'], ['ducks', 'pond'], ['curios', 'curio'], ['stars', 'observatory']] as const).map(([id, at]) => ({ id, door: new HuntDoor(scene, ROOMS.find(room => room.id === id)!, city.outskirts.find(place => place.id === at)!.entrance, cityPoint) }))
   const throughDoor = (id: HuntId, quick = false) => { const { feet, look } = huntDoors.find(d => d.id === id)!.door.entrance; goHunt(id, { position: cityPoint([feet[0], 1.65, feet[2]]), target: cityPoint(look) }, quick) }
   const huntAim = (ray: Ray) => { for (const { id, door } of huntDoors) { const what = door.aim(ray); if (what) return { id, what } } return null }
   /** True when a ray from here means a way in, and not the city's own business. */
@@ -2524,7 +2524,7 @@ export async function start(onFirstFrame: () => void) {
   if (flatReturn) standAt(flatReturn.at, flatReturn.look)
   else if (startInCity && !sharedMode) spawn()
   // A link straight to a hunt, as from a card on Kind Robots; leaving it comes out at its door in the city.
-  const visit = ({ 'finders-keepers': 'haystack', 'what-the-duck': 'ducks', 'curio-shop': 'curios' } as Record<string, HuntId | undefined>)[new URLSearchParams(location.search).get('visit') ?? '']
+  const visit = ({ 'finders-keepers': 'haystack', 'what-the-duck': 'ducks', 'curio-shop': 'curios', 'constellation-prize': 'stars' } as Record<string, HuntId | undefined>)[new URLSearchParams(location.search).get('visit') ?? '']
   if (!flatReturn && !sharedMode && visit) throughDoor(visit)
   if (!flatReturn && !sharedMode && new URLSearchParams(location.search).get('visit') === 'alien-midwife') goWard()
   canvas.addEventListener('pointerdown', () => canvas.focus())
@@ -2878,6 +2878,7 @@ export async function start(onFirstFrame: () => void) {
       walking = value
       setTeleport(teleportNow())
     })
+    let recognizing = 0
     /**
      * Which sticks teleport and snap turn. Babylon fixes the hand when the feature is made and turns with
      * a stick whatever else it is told, so another answer means taking it off its controllers and putting it
@@ -2889,6 +2890,9 @@ export async function start(onFirstFrame: () => void) {
       if (!feature?._options) return
       if (canvas.dataset.xrTeleportHand !== (rule ?? 'none')) canvas.dataset.xrTeleportHand = rule ?? 'none'
       if (teleportsWith === side && (!inside || feature.attached === !!side)) return
+      // A controller that is still being recognized would be given its turns afterwards all the same, and nothing takes them back.
+      if (feature.attached && xr.input.controllers.some(({ inputSource, motionController }) => inputSource.gamepad && !inputSource.hand && !motionController) && (recognizing ||= performance.now() + 6000) > performance.now()) return
+      recognizing = 0
       teleportsWith = side
       try {
         const features = xr.baseExperience.featuresManager
@@ -3395,7 +3399,7 @@ export async function start(onFirstFrame: () => void) {
       const huntFrame = manager.onXRFrameObservable.add(() => {
         if (!immersive || cubeArena.active || zone !== 'finders-keepers' || session.visibilityState !== 'visible') return
         const hands: HuntHand[] = []
-        let stick = 0
+        let stick = 0, tip = 0
         for (const controller of xr.input.controllers) {
           const { handedness: side, targetRayMode } = controller.inputSource, pad = padOf(controller.inputSource)
           if ((side !== 'left' && side !== 'right') || targetRayMode !== 'tracked-pointer') continue
@@ -3404,9 +3408,9 @@ export async function start(onFirstFrame: () => void) {
           const at = node.absolutePosition.add(huntRay.direction.scale(0.05))
           hands.push({ side, at, turn: node.absoluteRotationQuaternion.clone(), origin: huntRay.origin.clone(), ahead: huntRay.direction.clone(), tip: bare ? bare.end.clone() : at.add(huntRay.direction.scale(0.05)), grip: pad?.buttons[1]?.pressed === true, trigger: pad?.buttons[0]?.pressed === true, busy: tablet.holding(controller) || !!tablet.owns(huntRay) })
           // The right stick turns, and the left one while the right hand has the tablet.
-          if (side === (tablet.hand() === 'right' ? 'left' : 'right')) stick = tablet.yours(side).x
+          if (side === (tablet.hand() === 'right' ? 'left' : 'right')) { const own = tablet.yours(side); stick = own.x; tip = own.y }
         }
-        hunt.headset(hands, stick, engine.getDeltaTime() / 1000)
+        hunt.headset(hands, stick, engine.getDeltaTime() / 1000, tip)
       })
       // Alien Midwife: both hands work, the walking stick takes a step and the other one turns.
       wardHaptic = (side, strength) => bandHaptic(side, strength)

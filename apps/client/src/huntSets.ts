@@ -1,8 +1,8 @@
 // What stands and moves round the player's floor in each location of Finders Keepers.
 // huntRoom.ts asks a set for its ground, its flats and what dresses a heap, and tells it
 // once a frame who is looking where; everything in here may be missed without missing the game.
-import { Matrix, Mesh, MeshBuilder, Quaternion, Vector3 } from '@babylonjs/core'
-import type { BaseTexture, Scene, ShaderMaterial, TransformNode } from '@babylonjs/core'
+import { DynamicTexture, Matrix, Mesh, MeshBuilder, Quaternion, Texture, TransformNode, Vector3, VertexData } from '@babylonjs/core'
+import type { BaseTexture, Scene, ShaderMaterial } from '@babylonjs/core'
 import type { HuntItem, HuntRoom, Shape, Vec3 } from '../../../packages/finders-keepers/contract.ts'
 import type { Heap } from '../../../packages/finders-keepers/heap.ts'
 import type { Population } from '../../../packages/finders-keepers/place.ts'
@@ -11,6 +11,11 @@ import type { Geometry } from '../../../packages/finders-keepers/shape.ts'
 import { BATH, BIG_ONE, BUBBLE, DROP, FAR_DUCK, NEAR_DUCK, NOTICES, PERISCOPE, RIPPLE, TAP_AT, bath, slab, sticks, tub, wander, water } from './huntBath'
 import { MILL, cowBody, cowHead, farm, flat, millSails, saucer, saucerBeam } from './huntFarm'
 import type { HuntPaint } from './huntShaders'
+import { BANG, BOMB, CRUMBS, EVERYBODY, FUSE, GLOBE, PUFF, SPARK, STICK, UMBRELLA, at as around, clod, farmBelow, globe, hill } from './huntNight'
+import { EARTH } from '../../../packages/finders-keepers/rooms/stars.ts'
+import { Batch } from './huntBatch'
+import { INK } from '../../../packages/finders-keepers/shape.ts'
+import { fit, rounded } from './huntBoard'
 import { FLAME, FLAMES, LAMP, PENDULUM, PORTRAITS, PUPILS, SHOP, SHOP_NOTICES, TALL_CLOCK, shelving, shop } from './huntShop'
 
 export type Stage = {
@@ -19,9 +24,12 @@ export type Stage = {
   solid(name: string, g: Geometry, material: ShaderMaterial): Mesh
   /** The sheet of pictures for kinds that have one: the ducks', or another by its name. */
   skins(which?: string): BaseTexture
+  /** What the night hangs on, where there is one that can be turned. */
+  dome: TransformNode | null
 }
 /** One frame, as a set sees it. Positions are the location's own. */
-export type Moment = { dt: number; time: number; eyes: Vector3; ahead: Vector3; running: boolean; gentle: boolean; /** Somebody left: the ear hears where. */ sound(what: 'drip' | 'plink' | 'tock' | 'step', at: Vec3): void }
+export type Moment = { dt: number; time: number; eyes: Vector3; ahead: Vector3; running: boolean; gentle: boolean; /** Somebody left: the ear hears where. */ sound(what: SetSound, at: Vec3): void; /** Seconds since the Earth began to be seen to: -1 before that, and endless once it is over. */ earth: number }
+export type SetSound = 'drip' | 'plink' | 'tock' | 'step' | 'sign' | 'leaving' | 'fuse' | 'fizzle' | 'pop' | 'boom'
 /** Any point of a heap's slope, a little past its ends too. */
 export type SlopePoint = (bearing: number, y: number) => Vec3
 
@@ -34,7 +42,7 @@ export abstract class HuntSet {
   abstract readonly slope: ShaderMaterial
   constructor(stage: Stage) {
     this.stage = stage
-    const sky = this.backdrop(stage); stage.paint.lamp(null); sky.material = stage.paint.sky; sky.parent = stage.root; sky.isPickable = false; this.still(sky)
+    const sky = this.backdrop(stage); stage.paint.lamp(null); stage.paint.dusk(0, 0); sky.material = stage.dome ? stage.paint.night() : stage.paint.sky; sky.parent = stage.dome ?? stage.root; sky.isPickable = false; if (stage.dome) this.keep(sky); else this.still(sky)
   }
   /** What the painted surroundings are painted on. */
   protected backdrop(stage: Stage): Mesh { return MeshBuilder.CreateSphere('hunt-sky', { diameter: 240, segments: 12 }, stage.scene) }
@@ -48,6 +56,10 @@ export abstract class HuntSet {
   shelve(_pop: Population): Mesh[] { return [] }
   abstract flat(id: string, width: number, deep: number, high: number): Shape[]
   abstract update(now: Moment): void
+  /** A hunt is laid out here. */
+  lay(_pop: Population) {}
+  /** Whether there is anything to hang its notices on, and ground for the mat to lie on. */
+  get grounded() { return true }
   /** Something was found that has somewhere to go. */
   freed(_item: HuntItem) {}
   dispose() { for (const mesh of this.made) mesh.dispose() }
@@ -218,4 +230,127 @@ class Shop extends HuntSet {
   }
 }
 
-export const setFor = (stage: Stage): HuntSet => stage.room.scenery === 'bath' ? new Bath(stage) : stage.room.scenery === 'shop' ? new Shop(stage) : new Farm(stage)
+/** The four things the Department has had printed for the occasion. */
+const PRINTED = 1024
+function paintPrinted(ctx: CanvasRenderingContext2D) {
+  const half = PRINTED / 2, fat = '900 {}px "Cooper Black", "Souvenir", Georgia, "Noto Serif", serif', type = '700 {}px "Courier New", "Cutive Mono", "Noto Sans Mono", monospace'
+  const board = (x: number, y: number, h: number, paper: string, edge: string) => { ctx.fillStyle = INK; rounded(ctx, x + 6, y + 6, half - 12, h - 12, 26); ctx.fill(); ctx.fillStyle = paper; rounded(ctx, x + 16, y + 16, half - 32, h - 32, 18); ctx.fill(); ctx.strokeStyle = edge; ctx.lineWidth = 8; rounded(ctx, x + 30, y + 30, half - 60, h - 60, 10); ctx.stroke() }
+  ctx.clearRect(0, 0, PRINTED, PRINTED)
+  board(0, 0, half, '#fff1cf', '#d8402f'); ctx.fillStyle = '#d8402f'; fit(ctx, 'NOTICE OF OBSTRUCTION', fat, [50, 56, half - 100, 130], 62, 'center'); ctx.fillStyle = INK; fit(ctx, 'Object: Earth (1). In front of: the stars. To be removed by: Thursday.', type, [54, 206, half - 108, 190], 36, 'center'); ctx.fillStyle = '#2f9f98'; fit(ctx, 'Signed: nobody would', type, [54, 410, half - 108, 40], 27, 'center')
+  board(half, 0, half, '#a9d6c8', INK); ctx.fillStyle = INK; fit(ctx, 'BACK IN\n5 MINUTES', fat, [half + 50, 70, half - 100, 220], 84, 'center'); fit(ctx, 'If you are the postman: please do not leave it with the volcano again.', type, [half + 56, 316, half - 112, 130], 28, 'center')
+  board(0, half, 300, '#fffbe0', '#d8402f'); ctx.fillStyle = '#d8402f'; fit(ctx, 'pop.', fat, [50, half + 60, half - 100, 170], 120, 'center')
+  // As loud as it gets.
+  ctx.save(); ctx.translate(half * 1.5, half * 1.5); ctx.rotate(-0.09); ctx.font = fat.replace('{}', '150'); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round'
+  for (const [text, y] of [['KA-', -76], ['BOOM', 70]] as const) { const k = Math.min(1, 440 / ctx.measureText(text).width); ctx.save(); ctx.translate(0, y); ctx.scale(k * 1.05, 1.15); ctx.strokeStyle = INK; ctx.lineWidth = 40; ctx.strokeText(text, 0, 0); ctx.strokeStyle = '#fffbe0'; ctx.lineWidth = 16; ctx.strokeText(text, 0, 0); ctx.fillStyle = '#d8402f'; ctx.fillText(text, 0, 0); ctx.restore() }
+  ctx.restore()
+}
+const eased = (k: number) => { const t = Math.max(0, Math.min(1, k)); return t * t * (3 - 2 * t) }
+/** Up from nothing, a little too far, and back. */
+const sprung = (k: number) => k <= 0 ? 0 : k >= 1 ? 1 : 1 + 2.2 * (k - 1) ** 3 + 1.2 * (k - 1) ** 2
+const HILL_NOTICES = [30, -38, 96, 150, 205], SMOKE = 26
+type Prop = { node: TransformNode; far: number }
+class Night extends HuntSet {
+  readonly notices = HILL_NOTICES
+  readonly slope: ShaderMaterial
+  private open = true
+  private readonly hill: Mesh[]
+  /** Made when an Earth is first wanted. */
+  private earth: { pieces: { mesh: Mesh; way: Vector3; cap: boolean; about: Vector3 }[]; signs: Record<'notice' | 'back' | 'pop', Prop>; bomb: Mesh; spark: Mesh; bang: Mesh; boom: Mesh; everybody: Mesh; cow: TransformNode; crumbs: Mesh[]; smoke: Batch } | null = null
+  private patches: Mesh[] = []; private patched = ''
+  private age = -1
+  constructor(stage: Stage) {
+    super(stage)
+    const { paint } = stage
+    this.slope = paint.straw
+    this.hill = [stage.mesh('below', farmBelow(), paint.scenery), stage.mesh('hill', hill(HILL_NOTICES), paint.near)]; for (const mesh of this.hill) this.still(mesh)
+  }
+  override get grounded() { return this.open }
+  override lay(pop: Population) {
+    this.open = pop.challenge.sky?.view !== 'earth'; this.age = -1
+    // By starlight, on the hill; in front of the whole sky it is a good deal brighter.
+    this.stage.paint.dusk(this.open ? 0.94 : 0.3, this.open ? 0.42 : 0.12)
+    for (const mesh of this.hill) mesh.setEnabled(this.open)
+    if (!this.open && !this.earth) this.earth = this.build()
+    const { stance, size } = pop.space, wide = stance === 'walk' && size > 2 ? size * 0.54 : 0.98, key = this.open ? '' : [wide, ...pop.board.at, ...pop.mouth.at].join()
+    if (key !== this.patched) {
+      this.patched = key; for (const mesh of this.patches) mesh.dispose()
+      this.patches = this.open ? [] : [[0, 0, wide, 1, true], [pop.board.at[0], pop.board.at[2], 0.34, 40, false], [pop.mouth.at[0], pop.mouth.at[2], 0.47, 80, false]].map(([x, z, r, seed, lawn], i) => { const mesh = this.stage.mesh('patch-' + i, clod(r as number, seed as number, lawn as boolean), this.stage.paint.near); mesh.position.set(x as number, i ? -0.012 : 0, z as number); return mesh })
+    }
+    this.pose({ gentle: false, time: 0, dt: 0 })
+  }
+  private build() {
+    const { stage } = this, { paint, scene, root } = stage, own = (mesh: Mesh) => this.keep(mesh)
+    const pieces = globe().map(({ way, geometry, cap }, i) => ({ mesh: own(stage.solid('earth-' + i, geometry, paint.scenery)), way: new Vector3(...way), cap, about: new Vector3(Math.sin(i * 2.1), Math.cos(i * 1.3) * 0.6, Math.cos(i * 2.1)).normalize() }))
+    const paper = new DynamicTexture('hunt-printed', { width: PRINTED, height: PRINTED }, scene, true, Texture.TRILINEAR_SAMPLINGMODE); paper.hasAlpha = true; paintPrinted(paper.getContext() as unknown as CanvasRenderingContext2D); paper.update(true); this.paper = paper
+    const printed = paint.picture('printed', paper)
+    /** One of the four, `wide` metres across with its middle at the origin. */
+    const card = (name: string, [x, y, w, h]: readonly [number, number, number, number], wide: number) => {
+      const mesh = new Mesh('hunt-' + name, scene), data = new VertexData(), a = wide / 2, b = a * h / w
+      data.positions = [-a, -b, 0, a, -b, 0, a, b, 0, -a, b, 0]; data.uvs = [x, 1 - y - h, x + w, 1 - y - h, x + w, 1 - y, x, 1 - y]; data.indices = [0, 1, 2, 0, 2, 3]; data.applyToMesh(mesh); mesh.material = printed; mesh.parent = root; mesh.isPickable = false; return own(mesh)
+    }
+    const sign = (name: string, cell: readonly [number, number, number, number], wide: number, post: Mesh, up: number, bearing: number, far: number): Prop => { const node = new TransformNode('hunt-' + name, scene); node.parent = root; const board = card(name, cell, wide); board.parent = node; board.position.set(0, up, -0.03); post.parent = node; const [x, , z] = around(bearing, far); node.position.set(x, -far * far / 2 / GLOBE.round - 0.04, z); node.rotation.y = bearing * Math.PI / 180; this.nodes.push(node); return { node, far } }
+    const post = (name: string, high: number) => own(stage.mesh(name, [{ form: 'tube', at: [0, high / 2, 0], size: [0.09, high, 0.08], color: '#a5673a', sides: 6 }], paint.near))
+    const bomb = own(stage.mesh('bomb', BOMB, paint.near)), [x, , z] = around(-34, 2.75); bomb.position.set(x, -0.13, z); bomb.rotation.y = (-34 + 180) * Math.PI / 180
+    const spark = own(stage.mesh('spark', SPARK, paint.near)); spark.parent = bomb
+    const cow = new TransformNode('hunt-cow', scene); cow.parent = root; this.nodes.push(cow); const body = own(stage.mesh('cow', cowBody, paint.scenery)), head = own(stage.mesh('cow-head', cowHead, paint.scenery)), umbrella = own(stage.mesh('umbrella', UMBRELLA, paint.scenery)); body.parent = head.parent = umbrella.parent = cow; head.position.set(0, 1.5, 0.72); umbrella.position.set(0, 1.7, -0.2); umbrella.rotation.x = 0.16
+    const pop = sign('pop', [0, 0.5, 0.5, 300 / 1024], 0.42, own(stage.mesh('stick', STICK, paint.near)), 0.33, 0, 0); pop.node.parent = bomb; pop.node.position.set(-0.03, 0.96, 0); pop.node.rotation.y = Math.PI
+    return {
+      pieces, bomb, spark, cow, signs: { notice: sign('notice', [0, 0, 0.5, 0.5], 1.05, post('post-a', 1.0), 1.42, 31, 3.1), back: sign('back', [0.5, 0, 0.5, 0.5], 0.9, post('post-b', 0.8), 1.2, 62, 3.3), pop },
+      bang: own(stage.mesh('bang', BANG, paint.near)), boom: card('boom', [0.5, 0.5, 0.5, 0.5], 1), everybody: own(stage.mesh('everybody', EVERYBODY, paint.scenery)),
+      crumbs: CRUMBS.map(([b, up, far], i) => { const mesh = own(stage.mesh('crumb-' + i, clod(0.7 + (i % 3) * 0.25, i * 9 + 5), paint.near)), r = up * Math.PI / 180, [cx, , cz] = around(b, Math.cos(r) * far); mesh.position.set(cx, 1.6 + Math.sin(r) * far, cz); return mesh }),
+      smoke: new Batch(own(stage.mesh('smoke', PUFF, paint.things)), SMOKE),
+    }
+  }
+  private readonly nodes: TransformNode[] = []
+  private paper: DynamicTexture | null = null
+  crest() { return 0 }
+  dress() { return [] }
+  flat() { return [] }
+  update({ dt, time, gentle, earth, sound }: Moment) {
+    if (this.open || !this.earth) return
+    const before = this.age
+    // Whoever comes in later, or has seen it, finds it done: there is only a little smoke left.
+    if (earth < 0) this.age = -1; else if (Number.isFinite(earth)) this.age = earth; else this.age = before < 0 ? 99 : before < EARTH.goes ? EARTH.goes + 1.7 : before + dt
+    if (this.age >= 0 && this.age < EARTH.goes + 1) for (const [when, what] of [[0.35, 'sign'], [5.4, 'leaving'], [7.1, 'sign'], [EARTH.lit, 'fuse'], [EARTH.fizzles, 'fizzle'], [EARTH.fizzles + 0.35, 'pop'], [EARTH.goes, 'boom']] as const) if (before < when && this.age >= when) sound(what, what === 'boom' ? [0, 0, 1] : tuple3(this.earth.bomb.position))
+    this.pose({ gentle, time, dt })
+  }
+  private pose({ gentle, time: t }: { gentle: boolean; time: number; dt: number }) {
+    const { earth, age } = this, there = !this.open && !!earth
+    if (!earth) return
+    const { pieces, signs, bomb, spark, bang, boom, everybody, cow, crumbs, smoke } = earth, since = age - EARTH.goes, whole = there && since < (gentle ? 0.75 : 0), show = (node: TransformNode, on: boolean) => { if (node.isEnabled(false) !== on) node.setEnabled(on) }
+    for (const { mesh, way, cap, about } of pieces) {
+      const flies = there && !gentle && since >= 0 && since < 4.6; show(mesh, whole || flies)
+      const out = whole ? 0 : 74 * (1 - Math.exp(-1.25 * since)), far = GLOBE.round * GLOBE.middle; mesh.position.copyFrom(way).scaleInPlace(far); mesh.position.y -= GLOBE.round + 0.045; if (out) { mesh.position.x += cap ? 0 : way.x * out; mesh.position.y += cap ? -out * 0.5 : way.y * out; mesh.position.z += cap ? 0 : way.z * out }
+      mesh.scaling.setAll(whole ? 1 : Math.max(0.001, (0.94 - 0.34 * eased(since / 0.5)) * (1 - eased((since - 0.5) / 3.9)))); mesh.rotationQuaternion ??= Quaternion.Identity(); Quaternion.RotationAxisToRef(about, whole ? 0 : since * 0.75, mesh.rotationQuaternion)
+    }
+    const put = (prop: Prop, from: number) => { const k = (age - from) / 0.35; show(prop.node, whole && age >= from); prop.node.scaling.set(1, Math.max(0.01, gentle ? 1 : sprung(k)), 1) }
+    put(signs.notice, 0.35); put(signs.back, 7.1); put(signs.pop, EARTH.fizzles + 0.35)
+    show(bomb, whole && age >= 5.9); bomb.scaling.setAll(Math.max(0.01, gentle ? 1 : sprung((age - 5.9) / 0.4))); if (since > -0.5 && since < 0 && !gentle) bomb.scaling.scaleInPlace(1 + 0.28 * eased((since + 0.5) / 0.5))
+    const lit = age >= EARTH.lit && age < EARTH.fizzles; show(spark, whole && lit)
+    if (lit) { const k = (age - EARTH.lit) / (EARTH.fizzles - EARTH.lit) * (FUSE.length - 1), i = Math.min(FUSE.length - 2, Math.floor(k)), a = FUSE[i]!, b = FUSE[i + 1]!, f = k - i; spark.position.set(a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f + 0.03, a[2] + (b[2] - a[2]) * f); spark.rotation.z = Math.floor(t * 8) * 0.7; spark.rotation.y = Math.PI }
+    // Everybody goes up from behind the houses, waving, and is a small light by the time it matters.
+    const u = (age - 4.2) / 7.6, up = there && u > 0 && u < 1; show(everybody, up)
+    if (up) { const [x, , z] = around(-20 - u * 34, 17 + u * 34); everybody.position.set(x, -3.5 + 26 * u * u + 6 * u, z); everybody.rotation.set(Math.sin(t * 2.1) * 0.12, t * 0.7, Math.cos(t * 1.7) * 0.1); everybody.scaling.setAll(1.25 * (1 - eased((u - 0.7) / 0.3)) + 0.001) }
+    const big = there && !gentle && since >= 0 && since < 1.05; show(bang, big); if (big) { bang.position.set(0, -5, 30); bang.scaling.setAll(34 * eased(since / 0.3) * (1 - 0.35 * eased((since - 0.5) / 0.55)) + 0.01); if (since > 0.85) bang.scaling.scaleInPlace(1 - eased((since - 0.85) / 0.2)) }
+    const loud = there && !gentle && since >= 0.12 && since < 2.1; show(boom, loud); if (loud) { boom.position.set(0, 2.75, 5.6); boom.rotation.z = 0.05; boom.scaling.setAll(4.6 * sprung((since - 0.12) / 0.32) * (1 - eased((since - 1.75) / 0.35)) + 0.01) }
+    // The cow had been told it might rain.
+    const v = (since - 1.5) / 19, drifts = there && v > 0 && v < 1; show(cow, drifts); if (drifts) { const [x, , z] = around(-78 + v * 150, 7.6 + v * 3); cow.position.set(x, -4.4 + 3.9 * Math.sin(Math.min(1, v * 1.7) * Math.PI / 2) - 26 * Math.max(0, v - 0.62) ** 1.4, z); cow.rotation.set(0.1 * Math.sin(t * 0.7), (-78 + v * 150 + 118) * Math.PI / 180, 0.14 * Math.sin(t * 0.9)); cow.scaling.setAll(0.85) }
+    crumbs.forEach((mesh, i) => { show(mesh, there && since > (gentle ? 0.8 : 2.4)); mesh.scaling.setAll(gentle ? 1 : 0.001 + eased((since - 2.4) / 1.2)); mesh.rotation.set(0.25 * Math.sin(i * 2), i * 1.9 + (gentle ? 0 : t * 0.05), 0.2 * Math.cos(i * 3)) })
+    // Smoke: a ring of it, all round and never on the lawn itself.
+    const smokes = there && since >= 0 && since < 3.4
+    if (smokes || smoke.count) {
+      for (let i = 0; i < SMOKE; i++) {
+        const size = 3.2 + (i * 7 % 5) * 0.9, k = since < 0.45 ? eased(since / 0.45) : 1 - eased((since - (gentle ? 1.5 : 0.9) - (i % 4) * 0.16) / 1.5), s = size * k
+        if (!smokes || s < 0.02) { smoke.drop(i); continue }
+        const [x, , z] = around(i * 360 / SMOKE * 3 + i * 5, 6.4 + (i % 3) * 2.6 + since * (gentle ? 0 : 1.6)); Matrix.ComposeToRef(new Vector3(s, s, s), Quaternion.RotationYawPitchRoll(i * 1.3 + (gentle ? 0 : since * 0.3), 0, i), new Vector3(x, -2.4 + (i % 4) * 0.8 + since * (gentle ? 0.1 : 0.5), z), M)
+        smoke.put(i, M, SMOKES[i % 3]!, false)
+      }
+      smoke.flush()
+    }
+  }
+  override dispose() { super.dispose(); for (const mesh of this.patches) mesh.dispose(); for (const node of this.nodes) node.dispose(); this.paper?.dispose() }
+}
+const SMOKES: readonly Vec3[] = [[0.98, 0.93, 0.84], [0.86, 0.80, 0.84], [1, 0.72, 0.46]]
+const tuple3 = (v: Vector3): Vec3 => [v.x, v.y, v.z]
+
+export const setFor = (stage: Stage): HuntSet => stage.room.scenery === 'night' ? new Night(stage) : stage.room.scenery === 'bath' ? new Bath(stage) : stage.room.scenery === 'shop' ? new Shop(stage) : new Farm(stage)

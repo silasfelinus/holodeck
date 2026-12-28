@@ -48,8 +48,8 @@ address (`packages/superfamous/town.ts`), on four streets:
   somebody is in there, and falls away below as the couch lifts off through the
   roof (`townHouse.ts`).
 - **The farm and the wood** are open ground at the south end, with a gate each, and **the pond**
-  is at the east end, with **the curio shop** across from it in the west (`outskirts.ts`, `pond.ts`, `curio.ts`; [what is there](slime-city-streets.md#where-the-drain-comes-out)).
-  [Finders Keepers](finders-keepers.md) is played from the farm, the pond and the shop.
+  is at the east end, with **the curio shop** across from it in the west and **the observatory** at the other end of its street (`outskirts.ts`, `pond.ts`, `curio.ts`, `observatory.ts`; [what is there](slime-city-streets.md#where-the-drain-comes-out)).
+  [Finders Keepers](finders-keepers.md) is played from the farm, the pond, the shop and the observatory.
 - **The sluice** (`sluice.ts`), at the west end south of the cemetery, has the sea standing in it: walk in
   and you are in the [Abyssal Symphony](abyssal-symphony.md).
 
@@ -237,8 +237,8 @@ switches that off, and its **Start over** hides everything again (it asks twice)
   ring course and the scores), `rush.ts` (Rush Hour), `flight.ts`, `fire.ts`,
   `powers.ts` (spells and what is hidden), `runes.ts` (drawn shapes), `bouts.ts`,
   `places.ts` and `fight.ts` (the three places, apart from `plan.ts` so that the
-  Blender set still fits it, and the rules of their fights), `outskirts.ts`, `pond.ts` and `curio.ts` (the farm,
-  the wood, the duck's bath and the curio shop, apart from it too),
+  Blender set still fits it, and the rules of their fights), `outskirts.ts`, `pond.ts`, `curio.ts` and `observatory.ts` (the farm,
+  the wood, the duck's bath, the curio shop and the observatory, apart from it too),
   `loose.ts` and `shout.ts` (the acts and their games), `giant.ts` and `touch.ts` (a giant's eyes and feet, the wrist button), `arms.ts` (spare arms and Social Climber), `hole.ts` (black holes), `wild.ts` (size, the zip and the
   rats), `leap.ts` (frogs), `slots.ts` (what a hero carries), `billboards.ts`, `hunt.ts`, `set.ts` (reads the Blender
   set), `turf.ts`, `lots.ts`, `civic.ts` and `brands.ts` (whose street it is, and what is

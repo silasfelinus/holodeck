@@ -4,7 +4,9 @@
 import type { Challenge, HuntRoom, Medal, Outcome } from './contract.ts'
 import { populate } from './place.ts'
 import { ROOMS } from './rooms/index.ts'
-import { Run, medalFor } from './run.ts'
+import { Run, answerOf, medalFor } from './run.ts'
+import { answersOf } from './shift.ts'
+import { lineOf } from './sky.ts'
 import type { PlaySpace, Stance } from './space.ts'
 
 /** Kept apart, because a hand has to walk to a thing that a mouse only points at, and two people have four hands. */
@@ -36,7 +38,7 @@ export type RecordRow = { rank: number; names: string[]; mine: boolean; points: 
 /** What became of a hunt that was handed in. `rank` is where that person or pair stands now; `best`: this was their best yet. */
 export type Filed = Job & { board: BoardKind; points: number; rank: number; of: number; best: boolean }
 
-/** What a page hands in after a hunt it ran by itself: when CHOMP was given what, in seconds on the clock. */
+/** What a page hands in after a hunt it ran by itself: when CHOMP was given what, in seconds on the clock. A line between two stars is one number (`lineCode`). */
 export type Receipt = Job & { seed: number; space: PlaySpace; device: Device; seconds: number; outcome: 'complete' | 'expired'; fed: [number, number][] }
 /** Two hands can hand over two things at once, but not a third in the same moment. */
 const QUICKEST = 0.1
@@ -50,15 +52,15 @@ export function replay(receipt: Receipt, lasted: number): (Ended & { medal: Meda
   if (!job || job.challenge.window === null || lasted < seconds - 1.5) return null
   const { room, challenge } = job, pop = populate(room, challenge, receipt.space, receipt.seed), window = challenge.window!
   const kinds = new Map(room.items.map(item => [item.id, item]))
-  const run = new Run({ answers: pop.things.filter(t => t.wanted).map(t => String(t.id)), window, mistakes: challenge.mistakes })
+  const run = new Run({ answers: answersOf(pop), window, mistakes: challenge.mistakes })
   run.start()
   const until = (time: number) => { while (run.live && run.seconds < time - 1e-6) run.tick(Math.min(0.2, time - run.seconds)) }
   for (const [i, [time, id]] of fed.entries()) {
-    const thing = pop.things[id]
-    if (!thing || kinds.get(thing.item)!.cover || time < (fed[i - 1]?.[0] ?? 0) || time < (fed[i - 2]?.[0] ?? -1) + QUICKEST || time > window) return null
+    const thing = pop.things[id], line = pop.sky && lineOf(id)
+    if ((line ? line[0] === line[1] || line.some(star => !pop.sky!.stars[star]) : !thing || kinds.get(thing.item)!.cover) || time < (fed[i - 1]?.[0] ?? 0) || time < (fed[i - 2]?.[0] ?? -1) + QUICKEST || time > window) return null
     until(time)
     // Nothing is handed in twice, and nothing after it was over.
-    if (run.answer(String(id)) === 'closed' || run.found.size + run.wrong !== i + 1) return null
+    if (run.answer(line ? answerOf(...line) : String(id)) === 'closed' || run.found.size + run.wrong !== i + 1) return null
   }
   until(outcome === 'expired' ? window + 0.2 : seconds)
   if (run.outcome !== outcome || Math.abs(run.seconds - seconds) > 0.5) return null

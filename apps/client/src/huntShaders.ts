@@ -13,7 +13,13 @@ float noise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * 
 /** The air over the field: peach low down. */
 const AIR = `
 const vec3 INK = vec3(0.110, 0.063, 0.149);
-vec3 air(vec3 colour, float far) { return mix(colour, vec3(1.0, 0.70, 0.47), 0.72 * (1.0 - exp(-max(0.0, far - 9.0) * 0.022))); }`
+uniform float dusk;
+// After dark everything keeps its three steps of light and loses most of the light; what is far off goes blue.
+vec3 air(vec3 colour, float far) {
+  float thick = 0.72 * (1.0 - exp(-max(0.0, far - 9.0) * 0.022));
+  if (dusk <= 0.0) return mix(colour, vec3(1.0, 0.70, 0.47), thick);
+  return mix(mix(colour, colour * vec3(0.30, 0.36, 0.66) + vec3(0.015, 0.018, 0.07), dusk), vec3(0.13, 0.12, 0.33), thick * dusk);
+}`
 
 /** `paint` is each copy's own: its tint, and how much it is lit up. `skin`: which cells of the sheet are its coat and its face. */
 const vertex = (copies: boolean, skinned = false) => `precision highp float;
@@ -279,6 +285,30 @@ void main() {
 const SKY_SEEN = `precision highp float;
 varying vec3 vP; uniform sampler2D picture;
 void main() { vec3 d = normalize(vP); gl_FragColor = vec4(textureLod(picture, vec2(atan(d.x, d.z) / 6.28318 + 0.5, clamp((asin(clamp(d.y, -1.0, 1.0)) / 3.14159 + 0.1) / 0.6, 0.002, 0.998)), 0.0).rgb, 1.0); }`
+/** The night, from straight down to straight up: bands of dark, one long cloud of what is too far off to be anybody's, and dust. The dust is far smaller than any star that can be pointed at. */
+const NIGHT = `precision highp float;
+varying vec2 vUV;
+${NOISE}
+float soft(vec3 p) { return noise(p.xy * 2.1 + p.z * 1.7) * 0.55 + noise(p.yz * 4.3 + p.x * 2.9 + 7.0) * 0.30 + noise(p.zx * 8.7 + p.y * 5.1 + 3.0) * 0.15; }
+void main() {
+  float round = (vUV.x * 2.0 - 1.0) * 3.14159, tall = (vUV.y - 0.5) * 3.14159; vec3 d = vec3(sin(round) * cos(tall), sin(tall), cos(round) * cos(tall));
+  float n = soft(d * 1.5 + 4.0);
+  vec3 colour = vec3(0.070, 0.060, 0.185);
+  colour = mix(colour, vec3(0.092, 0.075, 0.235), smoothstep(0.440, 0.448, n)); colour = mix(colour, vec3(0.118, 0.088, 0.285), smoothstep(0.580, 0.588, n));
+  // The long cloud, in three flat steps with torn edges.
+  float way = dot(d, normalize(vec3(0.62, 0.36, -0.42))), torn = (soft(d * 3.1) - 0.5) * 0.34, band = abs(way + torn);
+  colour = mix(colour, vec3(0.170, 0.115, 0.360), smoothstep(0.232, 0.224, band)); colour = mix(colour, vec3(0.250, 0.150, 0.430), smoothstep(0.128, 0.120, band)); colour = mix(colour, vec3(0.130, 0.085, 0.300), smoothstep(0.034, 0.028, abs(way + torn * 0.6 + 0.02)) * smoothstep(0.45, 0.55, soft(d * 5.0)));
+  for (int layer = 0; layer < 2; layer++) {
+    float wide = layer == 0 ? 95.0 : 48.0; vec3 a = abs(d); vec2 q = a.x > a.y && a.x > a.z ? d.yz / a.x : a.y > a.z ? d.xz / a.y : d.xy / a.z;
+    float face = a.x > a.y && a.x > a.z ? sign(d.x) : a.y > a.z ? 3.0 + sign(d.y) : 7.0 + sign(d.z);
+    vec2 p = q * wide, c = floor(p), at = vec2(hash(c + face), hash(c + face + 17.3)) * 0.7 + 0.15; float there = step(layer == 0 ? 0.72 : 0.9, hash(c + face + 41.0) + 0.24 * smoothstep(0.3, 0.0, band));
+    float r = layer == 0 ? 0.075 : 0.062; colour = mix(colour, vec3(0.52, 0.50, 0.80), there * smoothstep(r, r * 0.35, length(p - c - at)) * (layer == 0 ? 0.55 : 0.8));
+  }
+  gl_FragColor = vec4(colour, 1.0);
+}`
+const NIGHT_SEEN = `precision highp float;
+varying vec3 vP; uniform sampler2D picture;
+void main() { vec3 d = normalize(vP); gl_FragColor = vec4(textureLod(picture, vec2(atan(d.x, d.z) / 6.28318 + 0.5, clamp(asin(clamp(d.y, -1.0, 1.0)) / 3.14159 + 0.5, 0.001, 0.999)), 0.0).rgb, 1.0); }`
 const PICTURE = {
   vertex: `precision highp float; attribute vec3 position; attribute vec2 uv; uniform mat4 worldViewProjection; varying vec2 vUV; void main() { vUV = uv; gl_Position = worldViewProjection * vec4(position, 1.0); }`,
   fragment: `precision highp float; uniform sampler2D picture; uniform float shown; varying vec2 vUV; void main() { vec4 c = texture2D(picture, vUV); if (c.a * shown < 0.35) discard; gl_FragColor = vec4(c.rgb / max(c.a, 0.001), 1.0); }`,
@@ -314,9 +344,9 @@ export class HuntPaint {
   }
   private cel(name: string, copies: boolean, hatch: number, sway: number, fragment = CEL, straw = 0) {
     const material = new ShaderMaterial('hunt-' + name, this.scene, { vertexSource: vertex(copies), fragmentSource: fragment }, {
-      attributes: ['position', 'normal', 'color', ...(copies ? ['paint'] : [])], uniforms: ['world', 'viewProjection', 'time', 'sway', 'inked', 'hatch', 'straw', 'sun', 'lamp', ...(copies ? [] : ['paint'])], samplers: fragment === SLOPED || fragment === FOAMED ? ['picture'] : [],
+      attributes: ['position', 'normal', 'color', ...(copies ? ['paint'] : [])], uniforms: ['world', 'viewProjection', 'time', 'sway', 'inked', 'hatch', 'straw', 'sun', 'lamp', 'dusk', ...(copies ? [] : ['paint'])], samplers: fragment === SLOPED || fragment === FOAMED ? ['picture'] : [],
     })
-    material.setFloat('time', 0); material.setFloat('sway', sway); material.setFloat('inked', 1); material.setFloat('hatch', hatch); material.setFloat('straw', straw); material.setVector3('sun', SUN); material.setVector4('lamp', this.light)
+    material.setFloat('time', 0); material.setFloat('sway', sway); material.setFloat('inked', 1); material.setFloat('hatch', hatch); material.setFloat('straw', straw); material.setFloat('dusk', 0); material.setVector3('sun', SUN); material.setVector4('lamp', this.light)
     if (!copies) material.setVector4('paint', { x: 1, y: 1, z: 1, w: 0 } as never)
     this.made.push(material)
     return material
@@ -326,9 +356,9 @@ export class HuntPaint {
     const before = this.skins.get(name)
     if (before) return before
     const { coat, face } = item.skin!, material = new ShaderMaterial('hunt-' + name, this.scene, { vertexSource: vertex(true, true), fragmentSource: cel(true) }, {
-      attributes: ['position', 'normal', 'color', 'paint', 'skin'], uniforms: ['world', 'viewProjection', 'time', 'sway', 'inked', 'hatch', 'straw', 'sun', 'lamp', 'bob', 'coatFront', 'coatAt', 'coatSize', 'faceAt', 'faceSize'], samplers: ['skins'],
+      attributes: ['position', 'normal', 'color', 'paint', 'skin'], uniforms: ['world', 'viewProjection', 'time', 'sway', 'inked', 'hatch', 'straw', 'sun', 'lamp', 'dusk', 'bob', 'coatFront', 'coatAt', 'coatSize', 'faceAt', 'faceSize'], samplers: ['skins'],
     })
-    for (const [key, value] of Object.entries({ time: 0, sway: 0, inked: 1, hatch: 90, straw: 0, bob })) material.setFloat(key, value)
+    for (const [key, value] of Object.entries({ time: 0, sway: 0, inked: 1, hatch: 90, straw: 0, dusk: 0, bob })) material.setFloat(key, value)
     material.setVector3('sun', SUN); material.setVector4('lamp', this.light); material.setFloat('coatFront', coat.front ? 1 : 0); material.setTexture('skins', sheet)
     for (const [key, value] of Object.entries({ coatAt: coat.at, coatSize: coat.size, faceAt: face.at, faceSize: face.size })) material.setVector3(key, new Vector3(...value))
     this.made.push(material); this.skins.set(name, material)
@@ -339,6 +369,17 @@ export class HuntPaint {
   /** One light for all of a location: a lamp that hangs somewhere in it, or without one the sun. */
   private light = new Vector4(0, 0, 0, 0)
   lamp(at: Vector3 | null) { this.light = at ? new Vector4(at.x, at.y, at.z, 1) : new Vector4(0, 0, 0, 0); for (const material of this.made) material.setVector4('lamp', this.light) }
+  /** How dark it is, from 0 to 1: for what stands about, and for what is at hand. */
+  dusk(about: number, near: number) { for (const material of this.made) material.setFloat('dusk', material === this.scenery || material === this.straw || material === this.stack ? about : near) }
+  /** The night itself, all the way round: for a dome that turns. Made when it is first dark. */
+  night(): ShaderMaterial {
+    if (!this.dark) {
+      this.dark = new ShaderMaterial('hunt-night', this.scene, { vertexSource: `precision highp float; attribute vec3 position; uniform mat4 worldViewProjection; varying vec3 vP; void main() { vP = position; gl_Position = worldViewProjection * vec4(position, 1.0); }`, fragmentSource: NIGHT_SEEN }, { attributes: ['position'], uniforms: ['worldViewProjection'], samplers: ['picture'] })
+      this.dark.backFaceCulling = false; this.dark.setTexture('picture', this.once('night-picture', 4096, 2048, NIGHT, false)); this.made.push(this.dark)
+    }
+    return this.dark
+  }
+  private dark: ShaderMaterial | null = null
   /** The curio shop's walls. */
   upstairs() { this.sky.setTexture('picture', this.once('shop-picture', 4096, 1024, SHOP_WALLS, false)) }
   /** The bathroom and the foam. */

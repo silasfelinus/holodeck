@@ -7,6 +7,7 @@
 // Holodeck room (scene-protocol), which stop at 256 and belong to everybody in it.
 import type { Stance } from './space.ts'
 import type { Seed } from './seed.ts'
+import type { SkyRules } from './sky.ts'
 
 export const HUNT_VERSION = 1
 export type Vec3 = [number, number, number]
@@ -117,7 +118,7 @@ export type SpawnZone = {
   | { kind: 'rack'; foot: 'trunks' | 'drawers'; curtains: number }
 )
 /** Something that stands in the way of nothing and is always there: CHOMP and the clerk's board. */
-export type Fixture = { bearing: number; still: number }
+export type Fixture = { bearing: number; still: number; /** The board lies low, like a desk, and leaves what is ahead free. */ desk?: boolean }
 
 export type Classification = 'tutorial' | 'easy' | 'normal' | 'hard' | 'expert' | 'unreasonable'
 export type Profile = { label: string; targets: readonly [number, number]; distractors: readonly [number, number]; /** Seconds, or null for no limit. */ window: readonly [number, number] | null }
@@ -192,6 +193,8 @@ export type Challenge = {
   lump?: { name: string; clue: string }
   /** One thing that does not belong here: its class is about how much else there is, not how many to find. */
   odd?: boolean
+  /** For lines between stars: what the sky is like (sky.ts). Such a job has nothing lying about, and its distractors are stars. */
+  sky?: SkyRules
   /** Its own memo, before the location's. */
   briefing?: readonly string[]
   order?: string
@@ -224,6 +227,8 @@ export type RoomWords = {
   streak?: readonly string[]; expired?: string
   /** What CHOMP says to something that was nearly right, by the attribute that was wrong. */
   nearly?: Readonly<Record<Attribute, readonly string[]>>
+  /** Where nothing is fed to it: what CHOMP says when everything is found and when the player is out of chances, and the last word of the report on those two. */
+  done?: readonly string[]; struck?: string; remarks?: { struck: string; done: string; many: string }
 }
 
 export type Medal = 'bronze' | 'silver' | 'gold' | 'platinum'
@@ -255,7 +260,7 @@ export function checkRoom(room: HuntRoom): string[] {
   }
   for (const zone of room.zones) for (const span of [zone.bearing, zone.still]) if (span && !(span[0] < span[1] && span[0] >= -180 && span[1] <= 360)) say(zone.id + ' has no width')
   for (const zone of room.zones) if (zone.kind === 'rack' && ((zone.bearing[0] + zone.bearing[1]) / 2) % 90 !== 0) say(zone.id + ' stands askew')
-  if (!room.zones.some(z => z.still)) say('has nothing for somebody who stays put')
+  if (room.challenges.some(c => c.act === 'feed') && !room.zones.some(z => z.still)) say('has nothing for somebody who stays put')
   for (const c of room.challenges) {
     const profile = PROFILES[c.classification], strays = (c.strays ?? []).filter(id => !items.has(id))
     if (strays.length) say(`${c.id} wants strays that are not there: ${strays}`)
@@ -267,6 +272,7 @@ export function checkRoom(room: HuntRoom): string[] {
     for (const { item: id, by } of c.asks?.of ?? []) { const it = items.get(id); if (!it || by.some(b => b.some(a => a === 'tint' ? !it.tints : !it.traits?.some(t => t.id === a)))) say(`${c.id} asks by something ${id} has not`); else if (c.asks!.riddles && (!it.clue || by.flat().some(a => a === 'tint' ? it.tints!.some(t => !t.clue) : it.traits!.find(t => t.id === a)!.options.some((o, i) => !o.clue && (i || it.traits!.find(t => t.id === a)!.says === 'noun'))))) say(`${c.id} has no riddle for some ${id}`) }
     if (c.asks && !c.asks.of) for (const id of new Set([...c.asks.by.flat(), ...Object.keys(c.asks.all?.traits ?? {}), ...Object.keys(c.asks.first?.traits ?? {})])) if (id !== 'tint' && !kind?.traits?.some(t => t.id === id)) say(`${c.id} asks by ${id}, which nothing has`)
     for (const [id, values] of Object.entries(c.only ?? {})) { const known = id === 'tint' ? kind?.tints?.map(t => t.name) : kind?.traits?.find(t => t.id === id)?.options.map(o => o.id); if (values.some(v => !known?.includes(v))) say(`${c.id} is limited to a ${id} that is not there`) }
+    if ((c.act === 'join') !== !!c.sky) say(c.id + ' has no sky, or one for nothing')
     if (c.act === 'feed' && !room.items.some(item => wanted(item, c.want))) say(c.id + ' asks for something nobody has')
     if (c.act === 'feed' && room.items.some(item => item.cover && wanted(item, c.want))) say(c.id + ' asks for its own cover')
   }

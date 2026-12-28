@@ -87,13 +87,24 @@ function haunted(c: Ctx, [x, y, w, h]: Cell) {
   shape('#c04a5a', [[-0.13, 0.78], [-0.14, 0.62], [-0.08, 0.55], [0.08, 0.55], [0.14, 0.62], [0.13, 0.78]]); c.fillStyle = '#120a18'; c.beginPath(); c.ellipse(...at(0, 0.7), h * 0.09, h * 0.11, 0, 0, 7); c.fill(); c.fillStyle = '#f2e4c4'; for (const dx of [-0.05, 0, 0.05]) { c.beginPath(); c.moveTo(...at(dx - 0.022, 0.6)); c.lineTo(...at(dx + 0.022, 0.6)); c.lineTo(...at(dx, 0.66)); c.fill() }
   shape('#c9344a', [[-0.06, 0.8], [0.06, 0.8], [0.16, 1.02], [-0.16, 1.02]])
 }
-/** The farm, the wood, the pond and the curio shop have no picture on the site: what is there, seen through the gate. */
+/** A telescope the wrong way round, and what is at the end of it. */
+function stargazer(c: Ctx, [x, y, w, h]: Cell) {
+  const m = x + w * 0.5, at = (dx: number, dy: number): [number, number] => [m + dx * h, y + dy * h]
+  const sky = c.createLinearGradient(x, y, x, y + h); sky.addColorStop(0, '#120f36'); sky.addColorStop(1, '#4a3a8c'); c.fillStyle = sky; c.fillRect(x, y, w, h); for (let i = 0; i < 40; i++) { c.fillStyle = '#cfd8ffaa'; c.beginPath(); c.arc(x + i * 173 % w, y + i * 61 % (h * 0.8), h * 0.006 * (1 + i % 3), 0, 7); c.fill() } c.fillStyle = '#1f1c4c'; c.fillRect(x, y + h * 0.8, w, h * 0.2)
+  const pan = [[-0.62, 0.2], [-0.42, 0.12], [-0.24, 0.2], [-0.05, 0.17], [-0.02, 0.36], [0.2, 0.36]] as const; c.strokeStyle = '#cfd8ff'; c.lineWidth = h * 0.012; c.beginPath(); for (const [dx, dy] of pan) c.lineTo(...at(dx, dy)); c.stroke()
+  c.strokeStyle = INK; c.lineWidth = h * 0.03; c.lineJoin = 'round'
+  pan.forEach(([dx, dy], i) => { c.beginPath(); for (let k = 0; k < 10; k++) { const a = k * Math.PI / 5 - Math.PI / 2, r = k % 2 ? 0.022 : 0.05; c.lineTo(...at(dx + Math.cos(a) * r, dy + Math.sin(a) * r)) } c.closePath(); c.fillStyle = i === 0 ? '#ff6a5a' : i === 5 ? '#4fe0d0' : '#ffd65a'; c.stroke(); c.fill() })
+  c.save(); c.translate(...at(-0.3, 0.68)); c.rotate(-0.3); for (const [from, long, wide, color] of [[0.66, 0.24, 0.11, '#dba63a'], [0.36, 0.32, 0.15, '#e8bd58'], [0, 0.38, 0.2, '#dba63a'], [-0.06, 0.12, 0.24, '#c04a5a']] as const) { c.beginPath(); c.rect(from * h, -wide * h, long * h, wide * 2 * h); c.fillStyle = color; c.stroke(); c.fill() } c.beginPath(); c.ellipse(-0.05 * h, 0, h * 0.09, h * 0.24, 0, 0, 7); c.fillStyle = '#120a18'; c.stroke(); c.fill()
+  c.beginPath(); c.arc(1.0 * h, 0, h * 0.14, 0, 7); c.fillStyle = '#fff4e2'; c.stroke(); c.fill(); c.beginPath(); c.arc(0.95 * h, 0, h * 0.075, 0, 7); c.fillStyle = '#9be04a'; c.fill(); c.beginPath(); c.arc(0.935 * h, 0, h * 0.036, 0, 7); c.fillStyle = INK; c.fill(); c.restore()
+}
+/** The farm, the wood, the pond, the curio shop and the observatory have no picture on the site: what is there, seen through the gate. */
 function country(c: Ctx, place: TownPlace, cell: Cell) {
   const [x, y, w, h] = cell, farm = place.id === 'farm', at = (u: number, v: number): [number, number] => [x + u * w, y + v * h]
   const sky = c.createLinearGradient(x, y, x, y + h); sky.addColorStop(0, '#2a1450'); sky.addColorStop(1, farm ? '#c0507a' : '#1f6a6a'); c.fillStyle = sky; c.fillRect(x, y, w, h); c.fillStyle = farm ? '#5a3a30' : '#173f36'; c.fillRect(x, y + h * 0.6, w, h * 0.4)
   c.strokeStyle = INK; c.lineWidth = h * 0.03; c.lineJoin = 'round'
   if (place.id === 'pond') { bath(c, cell); return }
   if (place.id === 'curio') { haunted(c, cell); return }
+  if (place.id === 'observatory') { stargazer(c, cell); return }
   const draw = (color: string, path: () => void) => { c.beginPath(); path(); c.closePath(); c.fillStyle = color; c.stroke(); c.fill() }
   if (farm) {
     draw('#b02a3c', () => { c.moveTo(...at(0.08, 0.66)); c.lineTo(...at(0.08, 0.42)); c.lineTo(...at(0.19, 0.28)); c.lineTo(...at(0.3, 0.42)); c.lineTo(...at(0.3, 0.66)) })
