@@ -324,7 +324,7 @@ export class SkyDome {
   /** For tests and pictures. */
   peek(eyes: Vector3) {
     const out = (id: number) => { const v = this.toward(id).scaleInPlace(20).addInPlace(eyes); return [v.x, v.y, v.z] as Vec3 }
-    return { chart: this.chart, turned: this.turned, charts: this.sky?.charts.map((c, i) => ({ name: figureOf(c.figure).name, a: out(c.pair[0]), b: out(c.pair[1]), ids: c.pair, found: this.found.has(i) })) ?? [], loose: this.sky?.stars.filter(s => s.of < 0).slice(0, 6).map(s => out(s.id)) ?? [], forged: this.sky?.placed.filter(p => p.forged).map(p => p.stars.map(out)) ?? [] }
+    return { chart: this.chart, turned: this.turned, near: Object.fromEntries(Object.entries(this.pencils).map(([side, p]) => [side, [p.near, p.from]])), charts: this.sky?.charts.map((c, i) => ({ name: figureOf(c.figure).name, a: out(c.pair[0]), b: out(c.pair[1]), ids: c.pair, found: this.found.has(i) })) ?? [], loose: this.sky?.stars.filter(s => s.of < 0).slice(0, 6).map(s => out(s.id)) ?? [], forged: this.sky?.placed.filter(p => p.forged).map(p => p.stars.map(out)) ?? [] }
   }
   dispose() { for (const mesh of [this.stars, this.lines, this.pictures, this.links, this.card]) mesh?.dispose(); this.atlas?.dispose(); this.paper.dispose(); for (const m of this.materials) m.dispose(); this.dome.dispose() }
 }

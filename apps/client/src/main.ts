@@ -2878,6 +2878,7 @@ export async function start(onFirstFrame: () => void) {
       walking = value
       setTeleport(teleportNow())
     })
+    let recognizing = 0
     /**
      * Which sticks teleport and snap turn. Babylon fixes the hand when the feature is made and turns with
      * a stick whatever else it is told, so another answer means taking it off its controllers and putting it
@@ -2889,6 +2890,9 @@ export async function start(onFirstFrame: () => void) {
       if (!feature?._options) return
       if (canvas.dataset.xrTeleportHand !== (rule ?? 'none')) canvas.dataset.xrTeleportHand = rule ?? 'none'
       if (teleportsWith === side && (!inside || feature.attached === !!side)) return
+      // A controller that is still being recognized would be given its turns afterwards all the same, and nothing takes them back.
+      if (feature.attached && xr.input.controllers.some(({ inputSource, motionController }) => inputSource.gamepad && !inputSource.hand && !motionController) && (recognizing ||= performance.now() + 6000) > performance.now()) return
+      recognizing = 0
       teleportsWith = side
       try {
         const features = xr.baseExperience.featuresManager
