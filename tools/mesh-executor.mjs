@@ -4,11 +4,13 @@ import { createHash } from 'node:crypto'
 import { open, readFile, realpath, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { buildHunyuanPrompt, loadHunyuanSchema } from './hunyuan-workflow.mjs'
+import { buildTrellisPrompt, loadTrellisSchema, TRELLIS_PROFILE } from './trellis-workflow.mjs'
 import { inspectCandidate } from './mesh-candidate.mjs'
 
 function requireThat(ok, message) {
   if (!ok) throw new Error(message)
 }
+const inColour = profile => profile === TRELLIS_PROFILE
 const safeId = value => typeof value === 'string' && /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}$/.test(value)
 const safePromptId = value => typeof value === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(value)
 const digest = value => createHash('sha256').update(JSON.stringify(value)).digest('hex')
@@ -23,7 +25,7 @@ async function localDirectory(path) {
 
 async function setup(request, config) {
   requireThat(request && safeId(request.jobId), 'Invalid unique mesh attempt ID')
-  requireThat(request.profile === 'mv-turbo' || request.profile === 'v2.1', 'Unknown mesh profile')
+  requireThat(['mv-turbo', 'v2.1', TRELLIS_PROFILE].includes(request.profile), 'Unknown mesh profile')
   requireThat(Number.isSafeInteger(request.seed) && request.seed >= 0, 'Invalid seed')
   requireThat(typeof request.reference === 'string' && request.reference.length <= 240 &&
     request.reference.split('/').every(part => /^[a-zA-Z0-9][a-zA-Z0-9_.-]*$/.test(part)) &&
@@ -109,7 +111,7 @@ function assertReceipt(saved, key, request) {
     saved.plan?.reference === request.reference && saved.plan?.seed === request.seed &&
     saved.plan?.profile === request.profile && saved.plan?.outputNode === '11' &&
     saved.plan?.outputPrefix === 'holodeck/benchmark/' + request.jobId + '/mesh' &&
-    saved.plan?.outputKind === 'geometry-only', 'Invalid or mismatched mesh prompt receipt')
+    saved.plan?.outputKind === (inColour(request.profile) ? 'textured' : 'geometry-only'), 'Invalid or mismatched mesh prompt receipt')
   return saved
 }
 
@@ -126,8 +128,9 @@ export async function submitMeshCandidate(request, config) {
   const started = performance.now()
   const verifiedReference = await ctx.verifyReference()
   const budget = Math.min(55_000, Math.floor(57_000 - (performance.now() - started)))
-  const plan = buildHunyuanPrompt(request,
-    await loadHunyuanSchema(request.profile, ctx.api, budget), { verifiedReference })
+  const plan = inColour(request.profile)
+    ? buildTrellisPrompt(request, await loadTrellisSchema(ctx.api, budget), { verifiedReference })
+    : buildHunyuanPrompt(request, await loadHunyuanSchema(request.profile, ctx.api, budget), { verifiedReference })
   const outputDir = join(ctx.outputRoot, 'holodeck', 'benchmark', request.jobId)
   try {
     await stat(outputDir)
@@ -154,17 +157,23 @@ export async function pollMeshCandidate(request, config) {
   const history = await ctx.api('/history/' + saved.promptId)
   const entry = history?.[saved.promptId]
   if (!entry) return { status: 'pending', promptId: saved.promptId }
-  if (entry.status?.status_str === 'error') throw new Error('ComfyUI mesh execution failed')
-  if (entry.status?.completed !== true || entry.status?.status_str !== 'success')
+  const failed = entry.status?.status_str === 'error'
+  if (!failed && (entry.status?.completed !== true || entry.status?.status_str !== 'success'))
     return { status: 'pending', promptId: saved.promptId }
-  const files = entry.outputs?.[saved.plan.outputNode]?.['3d']
+  // Colouring comes last, so a run that fails there has already saved its plain shape.
+  const kept = failed && saved.plan.shapeNode && entry.outputs?.[saved.plan.shapeNode]?.['3d']?.length === 1
+  if (failed && !kept) throw new Error('ComfyUI mesh execution failed')
+  const node = kept ? saved.plan.shapeNode : saved.plan.outputNode
+  const plan = kept ? { ...saved.plan, outputKind: 'geometry-only',
+    outputPrefix: 'holodeck/benchmark/' + request.jobId + '/shape' } : saved.plan
+  const files = entry.outputs?.[node]?.['3d']
   requireThat(Array.isArray(files) && files.length === 1, 'Expected exactly one GLB from mesh output node')
   const file = files[0]
   const subfolder = typeof file?.subfolder === 'string' ? file.subfolder.replaceAll('\\', '/') : ''
   requireThat(file?.type === 'output' && subfolder === 'holodeck/benchmark/' + request.jobId &&
-    typeof file.filename === 'string' && /^mesh_[0-9]+_?\.glb$/i.test(file.filename),
+    typeof file.filename === 'string' && (kept ? /^shape_[0-9]+_?\.glb$/i : /^mesh_[0-9]+_?\.glb$/i).test(file.filename),
     'ComfyUI mesh output outside attempt scope')
-  return inspectCandidate(saved.plan, {
+  return inspectCandidate(plan, {
     promptId: saved.promptId, file: join(ctx.outputRoot, subfolder, file.filename),
   }, ctx.outputRoot)
 }

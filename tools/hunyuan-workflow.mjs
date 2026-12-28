@@ -10,23 +10,36 @@ const profiles = Object.freeze({
     resolution: 4096, steps: 30, cfg: 5, crop: 'center', multi: false,
   }),
 })
-function requireThat(ok, message) { if (!ok) throw new Error(message) }
-function normalize(s) { return s.replaceAll('\\', '/') }
-function imageName(name) {
+export function requireThat(ok, message) { if (!ok) throw new Error(message) }
+export function normalize(s) { return s.replaceAll('\\', '/') }
+export function imageName(name) {
   requireThat(typeof name === 'string' && name.length <= 240 &&
     name.split('/').every(part => /^[a-zA-Z0-9][a-zA-Z0-9_.-]*$/.test(part)) &&
     /\.(png|jpe?g|webp)$/i.test(name), 'Expected safe staged Comfy input image name')
   return name
 }
-function specOptions(spec) {
+// A dynamic combo is a choice whose own settings arrive as 'name.setting' keys.
+function dynamicChoices(spec) {
+  return spec?.[0] === 'COMFY_DYNAMICCOMBO_V3' && Array.isArray(spec[1]?.options) ? spec[1].options : undefined
+}
+export function specOptions(spec) {
+  const dynamic = dynamicChoices(spec)
+  if (dynamic) return dynamic.map(choice => choice.key)
   return Array.isArray(spec?.[0]) ? spec[0] : spec?.[0] === 'COMBO' ? spec[1]?.options : undefined
 }
-function validate(graph, info, verifiedReference) {
+export function validate(graph, info, verifiedReference) {
   for (const [id, node] of Object.entries(graph)) {
     const schema = info[node.class_type]
     requireThat(schema && !schema.api_node, 'Unavailable local node: ' + node.class_type)
     const required = schema.input?.required ?? {}
-    const optional = schema.input?.optional ?? {}
+    const optional = { ...schema.input?.optional }
+    for (const [key, spec] of Object.entries(required)) {
+      const chosen = dynamicChoices(spec)?.find(choice => choice.key === node.inputs[key])
+      for (const [name, inner] of Object.entries(chosen?.inputs?.required ?? {})) {
+        requireThat(Object.hasOwn(node.inputs, key + '.' + name), 'Missing required input: ' + node.class_type + '.' + key + '.' + name)
+        optional[key + '.' + name] = inner
+      }
+    }
     for (const key of Object.keys(required)) {
       requireThat(Object.hasOwn(node.inputs, key), 'Missing required input: ' + node.class_type + '.' + key)
     }
@@ -52,6 +65,17 @@ function validate(graph, info, verifiedReference) {
       }
     }
   }
+}
+
+// Only the executor's verified, attempt-bound content-addressed reference
+// can bypass the non-recursive dropdown inventory. All other combos stay strict.
+export function requireVerifiedReference(verifiedReference, reference, jobId) {
+  if (verifiedReference === undefined) return
+  const parts = reference.split('/')
+  requireThat(verifiedReference === reference && parts.length === 3 &&
+    parts[0] === 'kr-mesh' && parts[1] === jobId &&
+    /^reference-[a-f0-9]{64}\.(png|jpg|webp)$/.test(parts[2]),
+    'Invalid verified mesh reference')
 }
 
 export function buildHunyuanPrompt({ profile, reference, jobId, seed }, info, { verifiedReference } = {}) {
@@ -83,15 +107,7 @@ export function buildHunyuanPrompt({ profile, reference, jobId, seed }, info, { 
   add('9', 'VAEDecodeHunyuan3D', { samples: ['8', 0], vae: ['1', 2], num_chunks: 8000, octree_resolution: 256 })
   add('10', 'VoxelToMesh', { voxel: ['9', 0], algorithm: 'surface net', threshold: 0.6 })
   add('11', 'SaveGLB', { mesh: ['10', 0], filename_prefix: 'holodeck/benchmark/' + jobId + '/mesh' })
-  // Only the executor's verified, attempt-bound content-addressed reference
-  // can bypass the non-recursive dropdown inventory. All other combos stay strict.
-  if (verifiedReference !== undefined) {
-    const parts = reference.split('/')
-    requireThat(verifiedReference === reference && parts.length === 3 &&
-      parts[0] === 'kr-mesh' && parts[1] === jobId &&
-      /^reference-[a-f0-9]{64}\.(png|jpg|webp)$/.test(parts[2]),
-      'Invalid verified mesh reference')
-  }
+  requireVerifiedReference(verifiedReference, reference, jobId)
   validate(graph, info, verifiedReference)
   return { schemaVersion: 1, profile, checkpoint, reference, seed, jobId,
     outputNode: '11', outputPrefix: graph['11'].inputs.filename_prefix, prompt: graph,
@@ -109,6 +125,10 @@ export async function loadHunyuanSchema(profile, api, budgetMs = 55_000) {
     'ModelSamplingAuraFlow', 'EmptyLatentHunyuan3Dv2',
     ...(multi ? ['FluxGuidance'] : []), 'KSampler', 'VAEDecodeHunyuan3D',
     'VoxelToMesh', 'SaveGLB']
+  return loadNodeSchemas(nodes, api, budgetMs)
+}
+
+export async function loadNodeSchemas(nodes, api, budgetMs = 55_000) {
   const info = {}
   // Leave time for the 30s prompt POST inside the relay's 90s child deadline.
   requireThat(Number.isFinite(budgetMs) && budgetMs > 0 && budgetMs <= 55_000,
