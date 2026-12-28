@@ -1,5 +1,5 @@
-// Shape and colour in one pass with Microsoft's TRELLIS.2, using only nodes that
-// ship with ComfyUI 0.41. Pure graph preparation: no network, submission or GPU.
+// Shape and colour in one pass with Microsoft's TRELLIS.2, using nodes that ship
+// with ComfyUI 0.41 and one small one of our own. Pure graph preparation: no network, submission or GPU.
 import { imageName, loadNodeSchemas, normalize, requireThat, requireVerifiedReference, specOptions, validate } from './hunyuan-workflow.mjs'
 
 export const TRELLIS_PROFILE = 'trellis2'
@@ -20,10 +20,11 @@ const LOADERS = {
   model: ['UNETLoader', 'unet_name'], shape: ['VAELoader', 'vae_name'], texture: ['VAELoader', 'vae_name'],
   vision: ['CLIPVisionLoader', 'clip_name'], cutout: ['LoadBackgroundRemovalModel', 'bg_removal_name'],
 }
+export const SHELL_NODE = 'HolodeckOuterShell'
 const NODES = ['LoadImage', 'LoadBackgroundRemovalModel', 'RemoveBackground', 'ImageCropToMask', 'CLIPVisionLoader',
   'Trellis2Conditioning', 'UNETLoader', 'VAELoader', 'CFGOverride', 'RescaleCFG', 'ModelSamplingSD3',
   'EmptyTrellis2LatentStructure', 'KSampler', 'VaeDecodeStructureTrellis2', 'Trellis2ShapeStage', 'Trellis2UpsampleStage',
-  'VaeDecodeShapeTrellis', 'RemeshMesh', 'DecimateMesh', 'MeshSmoothNormals', 'Trellis2TextureStage',
+  'VaeDecodeShapeTrellis', SHELL_NODE, 'DecimateMesh', 'MeshSmoothNormals', 'Trellis2TextureStage',
   'VaeDecodeTextureTrellis', 'UnwrapMesh', 'BakeTextureFromVoxel', 'BakeNormalMapFromMesh', 'ApplyTextureToMesh', 'SaveGLB']
 
 export function buildTrellisPrompt({ profile, reference, jobId, seed }, info, { verifiedReference } = {}) {
@@ -67,9 +68,10 @@ export function buildTrellisPrompt({ profile, reference, jobId, seed }, info, { 
     vae: ['8', 0], target_resolution: VOXELS })
   sample('22', '15', '21', ['21', 2], 12, 7.5, 'simple')
   add('23', 'VaeDecodeShapeTrellis', { samples: ['22', 0], vae: ['8', 0] })
-  add('24', 'RemeshMesh', { mesh: ['23', 0], resolution: 512, sign_mode: 'sdf', 'sign_mode.qef': true,
-    'sign_mode.manifold': false, band: 1, project_back: 0, fix_poles: false, smooth_iters: 0,
-    drop_small_components: 0.01, precluster_max_verts: 20_000_000 })
+  // TRELLIS.2 draws solids as a hollow wall with pinholes and mixed face directions.
+  // ComfyUI's RemeshMesh keeps both walls joined through them, and DecimateMesh then
+  // stalls near 280,000 triangles. This node (Conductor, ops/home-server) keeps the outside.
+  add('24', SHELL_NODE, { mesh: ['23', 0], resolution: 512 })
   // The plain shape is saved first: it is what is kept when colouring fails.
   add('25', 'DecimateMesh', { mesh: ['24', 0], target_face_count: SHAPE_TRIANGLES, placement_mode: 'midpoint' })
   add('26', 'SaveGLB', { mesh: ['25', 0], filename_prefix: 'holodeck/benchmark/' + jobId + '/shape' })

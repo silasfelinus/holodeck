@@ -32,8 +32,8 @@ test('colour graph refuses a missing model file, a missing node and a changed se
   assert.throws(() => buildTrellisPrompt(request, without('LoadBackgroundRemovalModel', 'bg_removal_name')), /birefnet/)
   assert.throws(() => buildTrellisPrompt(request, { ...info, BakeTextureFromVoxel: undefined }), /Unavailable local node: BakeTextureFromVoxel/)
   const drifted = structuredClone(info)
-  drifted.RemeshMesh.input.required.sign_mode[1].options.find(o => o.key === 'sdf').inputs.required.extra = ['BOOLEAN', {}]
-  assert.throws(() => buildTrellisPrompt(request, drifted), /Missing required input: RemeshMesh.sign_mode.extra/)
+  drifted.HolodeckOuterShell.input.required.extra = ['BOOLEAN', {}]
+  assert.throws(() => buildTrellisPrompt(request, drifted), /Missing required input: HolodeckOuterShell.extra/)
   assert.throws(() => buildTrellisPrompt({ ...request, profile: 'v2.1' }, info), /Unknown colour/)
 })
 
