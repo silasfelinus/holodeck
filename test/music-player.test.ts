@@ -286,3 +286,78 @@ test('a saved song without a verified room explains the room handoff and opens n
   assert.equal(player.view().running, false)
   assert.deepEqual(log.opened, [])
 })
+
+function slowSharedStart(audio: FakeAudio) {
+  const play = audio.play.bind(audio)
+  let ready!: () => void
+  audio.play = () => {
+    audio.paused = false
+    audio.readyState = 1
+    return new Promise<void>(resolve => { ready = () => {
+      audio.readyState = 4
+      if (!audio.paused && audio.src) void play()
+      resolve()
+    } })
+  }
+  return () => ready()
+}
+
+test('an opted-in listener keeps a slow authorized stream and catches up without a new grant', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const { player, elements, log, clock, enter } = setup()
+  t.after(() => player.forget())
+  const ready = slowSharedStart(elements[0])
+  enter()
+  player.follow({ by: 'Host', track: null, next: null, playing: true, position: () => 0 })
+  assert.deepEqual(log.opened, [])
+  player.follow({ by: 'Host', track: track(2), next: null, playing: true, position: () => (clock.now - 1_000_000) / 1000 })
+  await settle()
+  t.mock.timers.tick(23_000)
+  clock.now += 23_000
+  await settle()
+  assert.equal(player.view().loading, true)
+  ready(); await settle()
+  player.tick(); player.tick()
+  assert.equal(player.view().loading, false)
+  assert.equal(elements[0].paused, false)
+  assert.ok(Math.abs(elements[0].currentTime - 23) < 0.5)
+  assert.deepEqual(log.opened, [hex(2)])
+})
+
+for (const stop of ['manual pause', 'host pause', 'private switch', 'leave', 'permission revoked'] as const) {
+  test('late shared audio cannot start after ' + stop, async t => {
+    t.mock.timers.enable({ apis: ['setTimeout'] })
+    const { player, elements, log, enter, shown } = setup({ mature: new Set(['limited']) })
+    t.after(() => player.forget())
+    shown.mature = true
+    const ready = slowSharedStart(elements[0])
+    enter()
+    const lead = { by: 'Host', track: track(2, { library: 'limited' }), next: null, playing: true, position: () => 0 }
+    player.follow(lead); await settle()
+    t.mock.timers.tick(23_000)
+    switch (stop) {
+      case 'manual pause': player.pause(); break
+      case 'host pause': player.follow({ ...lead, playing: false }); break
+      case 'private switch': player.follow({ ...lead, track: null }); break
+      case 'leave': player.leave(); break
+      case 'permission revoked': shown.mature = false; player.gateChanged(); break
+    }
+    ready(); await settle()
+    assert.ok(elements.every(audio => audio.paused))
+    assert.deepEqual(log.opened, [hex(2)])
+  })
+}
+
+test('a shared start still gives up after a bounded wait', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const { player, elements, enter } = setup()
+  t.after(() => player.forget())
+  const ready = slowSharedStart(elements[0])
+  enter()
+  player.follow({ by: 'Host', track: track(2), next: null, playing: true, position: () => 0 })
+  await settle()
+  t.mock.timers.tick(35_000); await settle()
+  assert.match(player.message, /Press Play to retry/)
+  ready(); await settle()
+  assert.ok(elements.every(audio => audio.paused))
+})

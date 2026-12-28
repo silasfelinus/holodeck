@@ -21,7 +21,7 @@ type Ctx = CanvasRenderingContext2D
 export type Button = { id: string; x: number; y: number; w: number; h: number }
 export type Row = { id: string; name: string; line: string; classification: Classification; medal: Medal | null; best: number | null; window: number | null }
 /** `tint` -1: any colour will do. */
-export type OrderView = { item: HuntItem; tint: number; traits: readonly number[]; name: string; /** What it may be any of. */ note: string; count: number; found: number; /** Whose ticks they are, in a hunt for two: 0 red, 1 teal. */ by: readonly number[] }
+export type OrderView = { item: HuntItem; tint: number; traits: readonly number[]; name: string; /** What it may be any of. */ note: string; /** A riddle that stands there instead of a picture and a name. */ clue: string | null; count: number; found: number; /** Whose ticks they are, in a hunt for two: 0 red, 1 teal. */ by: readonly number[] }
 export type Settings = { size: number; stance: Stance; crouch: boolean; sound: boolean; music: boolean }
 export type BoardView = { settings: Settings; floor: string; leave: string; /** What this location calls things that were in the way. */ cleared: string; /** Whoever hunts along, when somebody does. */ partner: string | null } & (
   | { page: 'bureau'; name: string; sites: readonly { id: string; name: string; on: boolean }[]; rows: readonly Row[] }
@@ -57,9 +57,9 @@ const rounded = (ctx: Ctx, x: number, y: number, w: number, h: number, r: number
 
 type Face = { points: [number, number][]; z: number; fill: string; /** What is painted on it: a cell of the sheet, and where on it each corner is. */ on?: { cell: number; at: [number, number][] } }
 const pictures = new Map<string, { faces: Face[]; size: number }>(), stills = new Map<string, HTMLCanvasElement>(), STILL = 320
-let sheet: HTMLCanvasElement | null = null
+const sheets = new Map<string, HTMLCanvasElement>()
 const canvas = (width: number, height: number) => { const c = document.createElement('canvas'); c.width = width; c.height = height; return c }
-function skins() { if (!sheet) { sheet = canvas(SKINS.size, SKINS.size); paintSkins(sheet.getContext('2d')!) } return sheet }
+function skins(which = '') { let sheet = sheets.get(which); if (!sheet) { sheets.set(which, sheet = canvas(SKINS.size, SKINS.size)); paintSkins(sheet.getContext('2d')!, which || undefined) } return sheet }
 /** A thing drawn from its own model, seen from a little above. `tint` -1 is any colour; `traits` as they are on a copy of it. */
 export function drawItem(ctx: Ctx, item: HuntItem, tint: number, cx: number, cy: number, size: number, tilt = 0, traits: readonly number[] = []) {
   if (!Array.isArray(item.model)) return
@@ -97,11 +97,11 @@ function drawFaces(ctx: Ctx, item: HuntItem, tint: number, cx: number, cy: numbe
   const each = (draw: (path: [number, number][], fill: string, on: Face['on']) => void) => { for (const f of made!.faces) draw(f.points, f.fill, f.on) }
   const path = (points: [number, number][]) => { ctx.beginPath(); points.forEach(([x, y], i) => i ? ctx.lineTo(x * k, -y * k) : ctx.moveTo(x * k, -y * k)); ctx.closePath() }
   ctx.strokeStyle = INK; ctx.lineWidth = Math.max(5, size * 0.05); each(points => { path(points); ctx.stroke() })
-  ctx.lineWidth = 1; each((points, fill, on) => { path(points); ctx.fillStyle = ctx.strokeStyle = fill; ctx.fill(); ctx.stroke(); if (on) laid(ctx, points.map(([x, y]) => [x * k, -y * k]), on) })
+  ctx.lineWidth = 1; each((points, fill, on) => { path(points); ctx.fillStyle = ctx.strokeStyle = fill; ctx.fill(); ctx.stroke(); if (on) laid(ctx, points.map(([x, y]) => [x * k, -y * k]), on, skins(item.sheet)) })
   ctx.restore()
 }
 /** A corner of the sheet, pulled over three points. */
-function laid(ctx: Ctx, points: number[][], { cell, at }: NonNullable<Face['on']>) {
+function laid(ctx: Ctx, points: number[][], { cell, at }: NonNullable<Face['on']>, sheet: HTMLCanvasElement) {
   const one = SKINS.size / SKINS.across, [a, b, c] = at.map(([u, v]) => [(cell % SKINS.across + u) * one, (Math.floor(cell / SKINS.across) + 1 - v) * one]) as [number[], number[], number[]], [p, q, r] = points as [number[], number[], number[]]
   const ux = b[0]! - a[0]!, uy = b[1]! - a[1]!, vx = c[0]! - a[0]!, vy = c[1]! - a[1]!, det = ux * vy - vx * uy
   if (Math.abs(det) < 1e-6) return
@@ -109,7 +109,12 @@ function laid(ctx: Ctx, points: number[][], { cell, at }: NonNullable<Face['on']
   ctx.save()
   // A hair wider than the face, or its neighbours would show between them.
   const mx = (p[0]! + q[0]! + r[0]!) / 3, my = (p[1]! + q[1]! + r[1]!) / 3; ctx.beginPath(); for (const [x, y] of points) { const d = Math.hypot(x! - mx, y! - my) || 1; ctx.lineTo(x! + (x! - mx) / d * 0.9, y! + (y! - my) / d * 0.9) } ctx.closePath(); ctx.clip()
-  ctx.transform(m[0][0]!, m[1][0]!, m[0][1]!, m[1][1]!, m[0][2]!, m[1][2]!); ctx.drawImage(skins(), cell % SKINS.across * one, Math.floor(cell / SKINS.across) * one, one, one, cell % SKINS.across * one, Math.floor(cell / SKINS.across) * one, one, one); ctx.restore()
+  ctx.transform(m[0][0]!, m[1][0]!, m[0][1]!, m[1][1]!, m[0][2]!, m[1][2]!); ctx.drawImage(sheet, cell % SKINS.across * one, Math.floor(cell / SKINS.across) * one, one, one, cell % SKINS.across * one, Math.floor(cell / SKINS.across) * one, one, one); ctx.restore()
+}
+/** What an order looks like: the thing itself, or, for a riddle, that nobody has said. */
+function drawOrder(ctx: Ctx, o: OrderView, x: number, y: number, size: number, tilt: number) {
+  if (o.clue === null) { drawItem(ctx, o.item, o.tint, x, y, size, tilt, o.traits); return }
+  ctx.save(); ctx.translate(x, y); ctx.rotate(-0.1); ctx.font = font(FAT, size * 0.86); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round'; ctx.strokeStyle = INK; ctx.lineWidth = size * 0.1; ctx.strokeText('?', 0, size * 0.04); ctx.fillStyle = GOLD; ctx.fillText('?', 0, size * 0.04); ctx.restore()
 }
 export function drawMedal(ctx: Ctx, medal: Medal | null, x: number, y: number, r: number) {
   ctx.save(); ctx.translate(x, y); ctx.lineWidth = r * 0.12; ctx.strokeStyle = INK
@@ -184,7 +189,7 @@ export function paintBoard(ctx: Ctx, view: BoardView, hot: string | null): Butto
     const y = say(view.text, 322, 34, INK, TYPE, 250)
     say(view.order, y + 18, 34, RED, TYPE, 86)
     const shown = view.orders.slice(0, 5), wide = (W - M * 2) / shown.length
-    shown.forEach((o, i) => { const x = M + wide * (i + 0.5); ctx.fillStyle = '#ffe3a8'; ctx.beginPath(); ctx.ellipse(x, 730, Math.min(150, wide * 0.46), 112, 0, 0, 7); ctx.fill(); drawItem(ctx, o.item, o.tint, x, 722, Math.min(200, wide * 1.05), 0.5, o.traits); ctx.fillStyle = INK; fit(ctx, o.count + ' x ' + o.name, TYPE, [x - wide / 2 + 5, shown.length > 2 ? 826 : 846, wide - 10, shown.length > 2 ? 62 : 34], 27, 'center', 12) })
+    shown.forEach((o, i) => { const x = M + wide * (i + 0.5); ctx.fillStyle = '#ffe3a8'; ctx.beginPath(); ctx.ellipse(x, 730, Math.min(150, wide * 0.46), 112, 0, 0, 7); ctx.fill(); drawOrder(ctx, o, x, 722, Math.min(200, wide * 1.05), 0.5); ctx.fillStyle = INK; fit(ctx, o.count + ' x ' + (o.name || 'riddle'), TYPE, [x - wide / 2 + 5, shown.length > 2 ? 826 : 846, wide - 10, shown.length > 2 ? 62 : 34], 27, 'center', 12) })
     ctx.fillStyle = FADED; fit(ctx, (view.row.window ? minutes(view.row.window) + ' on the clock' : 'Take all the time you like') + (view.mistakes ? '. ' + view.mistakes + ' mistakes and CHOMP walks out' : ''), TYPE, [M, 160, 560, 40].map((v, i) => i === 1 ? 880 : i === 2 ? W - M * 2 : v) as unknown as [number, number, number, number], 24, 'center')
     button('start', 'Start', M, 916, 262, 100, RED); button('crew', view.partner ? 'With ' + view.partner : 'Hunt with someone', M + 280, 916, 226, 100, TEAL); button('again', 'Another one', M + 524, 916, 186, 100, '#c9a27a', INK); button('bureau', 'All jobs', M + 728, 916, W - M * 2 - 728, 100, '#c9a27a', INK)
   } else if (view.page === 'manifest') {
@@ -196,17 +201,17 @@ export function paintBoard(ctx: Ctx, view: BoardView, hot: string | null): Butto
       if (many > 2) {
         // Several sorts: what each is may take two lines, and what has been found is ticked off at the right.
         const top = 166 + i * 660 / many, tall = 660 / many - 8, done = o.found >= o.count
-        ctx.fillStyle = done ? '#cfe0b0' : '#ffe3a8'; rounded(ctx, M - 14, top, W - M * 2 + 28, tall, 20); ctx.fill(); drawItem(ctx, o.item, o.tint, M + 66, top + tall / 2, Math.min(150, tall * 0.98), 0, o.traits)
-        ctx.fillStyle = INK; const low = fit(ctx, o.name, FAT, [M + 150, top + 10, 560, tall - (o.note ? 42 : 18)], 40); ctx.fillStyle = FADED; if (o.note) fit(ctx, o.note, TYPE, [M + 150, Math.min(low + 1, top + tall - 32), 560, 28], 23, 'left', 14)
+        ctx.fillStyle = done ? '#cfe0b0' : '#ffe3a8'; rounded(ctx, M - 14, top, W - M * 2 + 28, tall, 20); ctx.fill(); drawOrder(ctx, o, M + 66, top + tall / 2, Math.min(150, tall * 0.98), 0)
+        ctx.fillStyle = INK; const low = fit(ctx, o.name || o.clue!, o.name ? FAT : TYPE, [M + 150, top + 10, 560, tall - (o.note ? 42 : 18)], 40); ctx.fillStyle = FADED; if (o.note) fit(ctx, o.note, TYPE, [M + 150, Math.min(low + 1, top + tall - 32), 560, 28], 23, 'left', 14)
         for (let k = 0; k < o.count; k++) { const x = W - M - 24 - (o.count - 1 - k) * 46, cy = top + tall / 2; ctx.strokeStyle = INK; ctx.lineWidth = 5; ctx.fillStyle = k < o.found ? GOLD : '#fff8e6'; ctx.beginPath(); ctx.arc(x, cy, 18, 0, 7); ctx.fill(); ctx.stroke(); if (k < o.found) { ctx.strokeStyle = tick(o, k); ctx.lineWidth = 8; ctx.beginPath(); ctx.moveTo(x - 11, cy); ctx.lineTo(x - 2, cy + 11); ctx.lineTo(x + 16, cy - 16); ctx.stroke() } }
         return
       }
-      ctx.fillStyle = '#ffe3a8'; ctx.beginPath(); ctx.ellipse(M + 120, y + high / 2, 122, high * 0.42, 0, 0, 7); ctx.fill(); drawItem(ctx, o.item, o.tint, M + 120, y + high / 2, Math.min(230, high * 0.86), 0.5, o.traits)
-      ctx.fillStyle = INK; fit(ctx, o.name, FAT, [M + 270, y + high * 0.12, W - M * 2 - 270, 54], 46)
+      ctx.fillStyle = '#ffe3a8'; ctx.beginPath(); ctx.ellipse(M + 120, y + high / 2, 122, high * 0.42, 0, 0, 7); ctx.fill(); drawOrder(ctx, o, M + 120, y + high / 2, Math.min(230, high * 0.86), 0.5)
+      ctx.fillStyle = INK; fit(ctx, o.name, FAT, [M + 270, y + high * 0.12, W - M * 2 - 270, 54], 46); if (o.note) { ctx.fillStyle = FADED; fit(ctx, o.note, TYPE, [M, y + high + 14, W - M * 2, 150], 36, 'center') }
       const gap = Math.min(62, (W - M * 2 - 290) / Math.max(1, o.count))
       for (let k = 0; k < o.count; k++) { const x = M + 300 + k * gap, cy = y + high * 0.62; ctx.strokeStyle = INK; ctx.lineWidth = 5; ctx.fillStyle = k < o.found ? GOLD : '#fff8e6'; ctx.beginPath(); ctx.arc(x, cy, 22, 0, 7); ctx.fill(); ctx.stroke(); if (k < o.found) { ctx.strokeStyle = tick(o, k); ctx.lineWidth = 9; ctx.beginPath(); ctx.moveTo(x - 14, cy); ctx.lineTo(x - 3, cy + 14); ctx.lineTo(x + 20, cy - 20); ctx.stroke() } }
     })
-    ctx.fillStyle = INK; fit(ctx, 'Sent back: ' + view.wrong + (view.chances !== null ? ' (' + view.chances + ' left)' : ''), TYPE, [M, 846, 470, 40], 30); ctx.fillStyle = FADED; fit(ctx, view.cleared + ': ' + view.gone, TYPE, [M + 490, 846, W - M * 2 - 490, 40], 30)
+    ctx.fillStyle = INK; fit(ctx, 'Sent back: ' + view.wrong + (view.chances !== null ? ' (' + view.chances + ' left)' : ''), TYPE, [M, 846, 470, 40], 30); ctx.fillStyle = FADED; if (view.cleared) fit(ctx, view.cleared + ': ' + view.gone, TYPE, [M + 490, 846, W - M * 2 - 490, 40], 30)
     if (view.paused) stamp('ON HOLD', W / 2, 560, RED, -0.16, 110)
     button('pause', view.paused ? 'Carry on' : 'Hold, please', M, 916, 440, 100, view.paused ? RED : '#8a5cc4'); button('quit', 'File as unsolved', M + 464, 916, W - M * 2 - 464, 100, '#c9a27a', INK)
   } else if (view.page === 'crew') {
@@ -259,7 +264,7 @@ export function paintBoard(ctx: Ctx, view: BoardView, hot: string | null): Butto
     if (view.record) stamp('PERSONAL BEST', W - 250, 210, TEAL, 0.1, 36)
     drawMedal(ctx, view.medal, W - 220, 420, 118)
     ctx.fillStyle = view.medal ? RED : FADED; fit(ctx, view.medal ? RANKS[view.medal] : 'No medal. There is a leaflet.', FAT, [W - 390, 660, 340, 76], 30, 'center')
-    const rows: [string, string][] = [...(view.points === null ? [] : [['Points', view.points.toLocaleString('en-US')] as [string, string]]), ['Recovered', view.found + ' of ' + view.wanted], ['Sent back', String(view.wrong)], ['Time', minutes(view.seconds)], ['Best run', view.longest > 1 ? view.longest + ' in a row' : 'One at a time'], [view.cleared, String(view.gone)]]
+    const rows: [string, string][] = [...(view.points === null ? [] : [['Points', view.points.toLocaleString('en-US')] as [string, string]]), ['Recovered', view.found + ' of ' + view.wanted], ['Sent back', String(view.wrong)], ['Time', minutes(view.seconds)], ['Best run', view.longest > 1 ? view.longest + ' in a row' : 'One at a time'], ...(view.cleared ? [[view.cleared, String(view.gone)] as [string, string]] : [])]
     const pitch = rows.length > 5 ? 70 : 82; rows.forEach(([a, b], i) => { const y = 262 + i * pitch; ctx.fillStyle = FADED; fit(ctx, a, TYPE, [M, y, 320, 26], 23); ctx.fillStyle = INK; fit(ctx, b, FAT, [M, y + 24, 500, 44], 37) })
     ctx.strokeStyle = INK; ctx.lineWidth = 4; ctx.setLineDash([14, 10]); ctx.beginPath(); ctx.moveTo(M, 752); ctx.lineTo(W - M, 752); ctx.stroke(); ctx.setLineDash([])
     say(view.remark, 768, 32, INK, TYPE, 92)
@@ -318,12 +323,16 @@ export function paintSigns(ctx: Ctx, notices: readonly string[]) {
 export const MAT = 1024
 /** What the player stands on. Text reads from its middle, looking ahead. */
 export function paintMat(ctx: Ctx, walk: boolean, size: number, scenery = 'farm') {
-  const bath = scenery === 'bath', ground = bath ? '#ffb545' : '#d9a468'
+  const bath = scenery === 'bath', shop = scenery === 'shop', ground = bath ? '#ffb545' : shop ? '#c98a5a' : '#d9a468'
   ctx.clearRect(0, 0, MAT, MAT); ctx.save()
   const edge = walk ? 46 : 0, band = (x: number, y: number, w: number, h: number) => { ctx.save(); ctx.beginPath(); ctx.rect(x, y, w, h); ctx.clip(); ctx.fillStyle = '#ffd23f'; ctx.fillRect(x, y, w, h); ctx.fillStyle = INK; for (let i = -MAT; i < MAT * 2; i += 74) { ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i + 37, 0); ctx.lineTo(i + 37 - MAT, MAT); ctx.lineTo(i - MAT, MAT); ctx.fill() } ctx.restore() }
   if (walk) {
     ctx.fillStyle = ground; ctx.fillRect(0, 0, MAT, MAT)
-    if (bath) { for (let i = 0; i < 80; i++) { const x = (Math.sin(i * 78.2) * 0.5 + 0.5) * MAT, y = (Math.sin(i * 31.4 + 1) * 0.5 + 0.5) * MAT; ctx.fillStyle = i % 3 ? '#e8932e' : '#d97b22'; ctx.beginPath(); ctx.ellipse(x, y, 12 + i % 5 * 6, 9 + i % 4 * 5, i, 0, 7); ctx.fill() } } else {
+    if (bath) { for (let i = 0; i < 80; i++) { const x = (Math.sin(i * 78.2) * 0.5 + 0.5) * MAT, y = (Math.sin(i * 31.4 + 1) * 0.5 + 0.5) * MAT; ctx.fillStyle = i % 3 ? '#e8932e' : '#d97b22'; ctx.beginPath(); ctx.ellipse(x, y, 12 + i % 5 * 6, 9 + i % 4 * 5, i, 0, 7); ctx.fill() } } else if (shop) {
+      // A doormat, and what has been over it since it was last looked at.
+      ctx.strokeStyle = 'rgba(90,40,40,.2)'; ctx.lineWidth = 4; for (let y = 60; y < MAT; y += 26) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(MAT, y); ctx.stroke() }
+      ctx.fillStyle = 'rgba(60,24,40,.34)'; for (let i = 0; i < 9; i++) { const x = 120 + i * 96, y = 250 + Math.sin(i * 0.8) * 70 + (i % 2) * 44; ctx.beginPath(); ctx.ellipse(x, y, 13, 11, 0, 0, 7); ctx.fill(); for (const a of [-0.75, -0.25, 0.25, 0.75]) { ctx.beginPath(); ctx.ellipse(x + Math.cos(a) * 20, y + Math.sin(a) * 20, 5, 4, a, 0, 7); ctx.fill() } }
+    } else {
     ctx.strokeStyle = 'rgba(90,40,40,.28)'; ctx.lineWidth = 5; for (let i = 0; i < 90; i++) { const x = (Math.sin(i * 78.2) * 0.5 + 0.5) * MAT, y = (Math.sin(i * 31.4 + 1) * 0.5 + 0.5) * MAT, a = i * 1.7; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + Math.cos(a) * 26, y + Math.sin(a) * 26); ctx.stroke() } }
     band(0, 0, MAT, edge); band(0, MAT - edge, MAT, edge); band(0, 0, edge, MAT); band(MAT - edge, 0, edge, MAT)
   } else { ctx.fillStyle = ground; ctx.beginPath(); ctx.arc(MAT / 2, MAT / 2, MAT * 0.49, 0, 7); ctx.fill(); ctx.strokeStyle = '#ffd23f'; ctx.lineWidth = 60; ctx.beginPath(); ctx.arc(MAT / 2, MAT / 2, MAT * 0.44, 0, 7); ctx.stroke(); ctx.strokeStyle = INK; ctx.setLineDash([60, 60]); ctx.stroke(); ctx.setLineDash([]) }

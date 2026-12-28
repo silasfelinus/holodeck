@@ -26,6 +26,8 @@ export type Happening =
   | { kind: 'poof'; id: number }
   | { kind: 'splash'; id: number; at: Vec3; gone: boolean }
   | { kind: 'returned'; id: number }
+  /** A drawer, lid or curtain, by its ID. `who` null: it went to because of another one. */
+  | { kind: 'pulled'; who: number | null; nook: number; on: boolean }
   | { kind: 'hold'; on: boolean }
   | { kind: 'over'; outcome: Outcome }
 /** What only whoever watches wants to know, and works out for themselves. */
@@ -33,16 +35,16 @@ export type Bump = Extract<FlightEvent, { kind: 'hit' }>
 /** The run in five figures: seconds, wrong, cleared, streak, longest. */
 export type Tally = [number, number, number, number, number]
 /** Everything that can be different from how the seed laid it out. */
-export type Lie = { id: number; at: Vec3; turn: Turn; zone: string; cell: number; layer: number }
+export type Lie = { id: number; at: Vec3; turn: Turn; zone: string; cell: number; layer: number; nook: number }
 export type ShiftState = {
   phase: Run['phase']; paused: boolean; outcome: Outcome | null; tally: Tally
-  things: Lie[]; out: number[]; chewing: number[]; held: [number, number][]; /** Thing and finder. */ found: [number, number][]
+  things: Lie[]; /** What stands open. */ open: number[]; out: number[]; chewing: number[]; held: [number, number][]; /** Thing and finder. */ found: [number, number][]
   flying: { id: number; age: number; flight: Flight }[]
 }
 
 const CHEW = 0.45, SNIFF = 1.05, LIES = 1.6
 const near = (n: number) => Math.round(n * 1e4) / 1e4
-const flightOf = ({ at, way, turn, spin, goes }: Flying): Flight => ({ at: [...at], way: [...way], turn: [...turn], spin: [...spin], goes })
+const flightOf = ({ at, way, turn, spin, goes, long }: Flying): Flight => ({ at: [...at], way: [...way], turn: [...turn], spin: [...spin], goes, ...(long === undefined ? {} : { long }) })
 
 export class Shift {
   readonly pop: Population
@@ -53,6 +55,8 @@ export class Shift {
   readonly out = new Set<number>()
   /** In CHOMP's mouth, and not yet decided about. */
   readonly chewing = new Set<number>()
+  /** Drawers, lids and curtains that stand open. */
+  readonly open = new Set<number>()
   /** Which thing is in whose hand. */
   readonly held = new Map<number, number>()
   /** Who gave what was right. */
@@ -72,6 +76,7 @@ export class Shift {
     this.pop = pop; this.mirror = mirror; this.random = random
     this.items = new Map(pop.room.items.map(item => [item.id, item]))
     this.loose = new Loose(pop)
+    this.loose.absent = ({ id }) => this.out.has(id) || this.chewing.has(id) || this.held.has(id)
     this.run = new Run({ answers: pop.things.filter(t => t.wanted).map(t => String(t.id)), window: pop.challenge.window, mistakes: pop.challenge.mistakes })
   }
   item(thing: Thing) { return this.items.get(thing.item)! }
@@ -82,7 +87,7 @@ export class Shift {
   private say(happening: Happening) { if (!this.mirror) this.happened.push(happening) }
   /** Whether a hand can close on it. */
   free(thing: Thing, but?: number) {
-    if (this.out.has(thing.id) || this.chewing.has(thing.id)) return false
+    if (this.out.has(thing.id) || this.chewing.has(thing.id) || (thing.nook >= 0 && !this.open.has(thing.nook))) return false
     const holder = this.held.get(thing.id)
     return (holder === undefined || holder === but) && !this.loose.flying.some(f => f.thing === thing && f.goes === 'in')
   }
@@ -135,6 +140,25 @@ export class Shift {
     this.off(who, 'let', this.loose.let(thing, at, turn, push, spin, help))
     return true
   }
+  /** Opens a drawer, a lid or a curtain, or shuts it. One drawer at a time in a chest: the one above would hide the one below. */
+  pull(who: number, id: number): boolean {
+    const { run, open, pop: { nooks } } = this, nook = nooks[id]
+    if (!nook || run.phase === 'over' || run.phase === 'running' && run.paused) return false
+    this.start(); run.stirred()
+    const on = !open.has(id), set = (n: number, to: boolean, by: number | null) => { if (to) open.add(n); else open.delete(n); this.say({ kind: 'pulled', who: by, nook: n, on: to }) }
+    if (on && nook.form === 'drawer') for (const n of [...open]) if (nooks[n]!.form === 'drawer' && nooks[n]!.zone === nook.zone && nooks[n]!.bay === nook.bay) set(n, false, null)
+    set(id, on, who)
+    return true
+  }
+  /** Out of a hand and back to where it has always stood; to the floor, when that is behind something or taken. */
+  home(who: number, id: number, at: Vec3, turn: Turn): boolean {
+    const thing = this.pop.things[id]
+    if (!thing || this.held.get(id) !== who) return false
+    this.held.delete(id); this.thrown.delete(id)
+    thing.at = [...at]; thing.turn = [...turn]
+    this.off(who, 'let', this.loose.home(thing, at, turn, 0.55) ?? this.loose.let(thing, at, turn, [-at[0] * 0.4, 0.5, -at[2] * 0.4], [0, 0, 0], 0))
+    return true
+  }
   /** Over the side with it. */
   overboard(who: number, id: number, at: Vec3, turn: Turn): boolean {
     const thing = this.pop.things[id]
@@ -162,7 +186,7 @@ export class Shift {
   }
   /** Out of its column: what lay on it comes down one. */
   private settle(thing: Thing) {
-    if (thing.cell < 0) { thing.zone = ''; return }
+    if (thing.cell < 0) { thing.zone = ''; thing.nook = -1; return }
     this.onLift(thing); takeOut(this.pop, thing)
   }
   /** Something has set off, and everybody is told how. */
@@ -234,6 +258,7 @@ export class Shift {
     if (h.kind === 'start') { run.start(); run.paused = false; return true }
     if (h.kind === 'hold') { run.paused = h.on; return true }
     if (h.kind === 'over') { run.end(h.outcome); return true }
+    if (h.kind === 'pulled') { if (h.on) this.open.add(h.nook); else this.open.delete(h.nook); run.idle = 0; return true }
     const thing = this.pop.things[h.id]
     if (!thing) return false
     const { id } = thing
@@ -244,7 +269,7 @@ export class Shift {
       if (h.verdict === 'right') { run.found.add(String(id)); if (h.who !== null) this.found.set(id, h.who) }
       if (h.verdict === 'right' || h.verdict === 'cover') this.eat(id); else this.chewing.add(id)
     }
-    if (h.kind === 'rested') { this.held.delete(id); this.chewing.delete(id); this.loose.stop(thing); this.settle(thing); thing.at = [...h.at]; thing.turn = [...h.turn]; thing.zone = h.on }
+    if (h.kind === 'rested') { this.held.delete(id); this.chewing.delete(id); this.loose.stop(thing); this.settle(thing); thing.at = [...h.at]; thing.turn = [...h.turn]; thing.zone = h.on; thing.nook = -1 }
     if (h.kind === 'poof' || h.kind === 'splash' && h.gone) { this.loose.stop(thing); this.out.add(id) }
     return true
   }
@@ -259,14 +284,15 @@ export class Shift {
     const { run, pop } = this
     return {
       phase: run.phase, paused: run.paused, outcome: run.outcome, tally: this.tally,
-      things: pop.things.filter(t => !this.out.has(t.id)).map(({ id, at, turn, zone, cell, layer }) => ({ id, at: at.map(near) as Vec3, turn: turn.map(near) as Turn, zone, cell, layer })),
+      things: pop.things.filter(t => !this.out.has(t.id)).map(({ id, at, turn, zone, cell, layer, nook }) => ({ id, at: at.map(near) as Vec3, turn: turn.map(near) as Turn, zone, cell, layer, nook })), open: [...this.open],
       out: [...this.out], chewing: [...this.chewing], held: [...this.held], found: [...this.found], flying: this.loose.flying.map(f => ({ id: f.thing.id, age: f.age, flight: flightOf(f) })),
     }
   }
   /** Only for a mirror, right after it was made or when it has gone astray. */
   become(state: ShiftState) {
     const { run, pop } = this
-    for (const set of [this.out, this.chewing, this.held, this.found]) set.clear()
+    for (const set of [this.out, this.chewing, this.held, this.found, this.open]) set.clear()
+    for (const id of state.open) this.open.add(id)
     this.loose.flying.length = 0
     for (const { id, ...lie } of state.things) Object.assign(pop.things[id]!, lie)
     for (const id of state.out) this.out.add(id); for (const id of state.chewing) this.chewing.add(id)

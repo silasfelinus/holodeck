@@ -21,7 +21,7 @@ const RELAY_KEYS = ['KR_MESH_STAGING_ROOT', 'KR_MESH_INPUT_ROOT', 'KR_MESH_JOURN
 const CHILD_ENV = ['PATH', 'SYSTEMROOT', 'WINDIR', 'COMSPEC', 'PATHEXT', 'TEMP', 'TMP', 'TMPDIR', 'HOME', 'USERPROFILE', 'APPDATA', 'LOCALAPPDATA', 'LANG', 'LC_ALL']
 const LICENSE = 'Tencent Hunyuan 3D community license of the installed checkpoint; confirm terms before any public use'
 const sleep = ms => new Promise(done => setTimeout(done, ms))
-const say = text => console.log(new Date().toLocaleTimeString() + '  ' + text)
+export const say = text => console.log(new Date().toLocaleTimeString() + '  ' + text)
 function check(ok, message) { if (!ok) throw new Error(message) }
 /** Safe only for calls that may be repeated: a site update can take it away for a few minutes. */
 export async function patiently(call, tries = 20, wait = 60000) {
@@ -38,11 +38,11 @@ export async function hashFile(path) {
   for await (const chunk of createReadStream(path)) hash.update(chunk)
   return hash.digest('hex')
 }
-const readJson = async (path, fallback) => {
+export const readJson = async (path, fallback) => {
   try { return JSON.parse(await readFile(path, 'utf8')) }
   catch (error) { if (error.code === 'ENOENT' && fallback !== undefined) return fallback; throw error }
 }
-async function writeJson(path, value) {
+export async function writeJson(path, value) {
   await writeFile(path + '.new', JSON.stringify(value, null, 2) + '\n')
   await rename(path + '.new', path)
 }
@@ -128,7 +128,7 @@ async function openArchive(given, out, relayEnv) {
 export function pickSettings(env, relayEnv = {}) {
   return Object.fromEntries(RELAY_KEYS.map(key => [key, String(env[key] || relayEnv[key] || '').trim()]))
 }
-async function relayProcess() {
+export async function relayProcess() {
   try {
     const { stdout } = await run('pm2', ['jlist'], { shell: process.platform === 'win32', maxBuffer: 64 * 1024 * 1024, windowsHide: true })
     const list = JSON.parse(stdout.slice(stdout.search(/\[\s*(\{|\])/)))
@@ -167,7 +167,7 @@ async function readCard() {
   return { usedMiB, watts }
 }
 
-function api(token, fetcher = fetch) {
+export function api(token, fetcher = fetch) {
   return async (path, body, timeout = 60000) => {
     const response = await fetcher(ORIGIN + path, {
       method: body ? 'POST' : 'GET', redirect: 'error', signal: AbortSignal.timeout(timeout),
@@ -243,7 +243,7 @@ async function leaseReleased(path, attempt) {
 }
 
 /** Watches one job to its end. Only a finished job is ever recorded. */
-async function follow(call, jobId, submittedAt) {
+export async function follow(call, jobId, submittedAt) {
   const meter = gpuMeter(readCard)
   let ran = null, shown = '', warned = 0
   while (true) {

@@ -117,7 +117,7 @@ export async function motionLight(page) {
   assert.deepEqual(said, [], 'the light of hands is drawn')
   await page.locator('#effects-panel [data-preset=sandbox]').evaluate(button => button.click())
   assert.equal(await world.getAttribute('data-effect-preset'), 'sandbox')
-  await page.locator('#effects-panel button', { hasText: 'Undo' }).evaluate(button => button.click())
+  await page.locator('#effects-panel').getByRole('button', { name: 'Undo', exact: true, includeHidden: true }).evaluate(button => button.click())
   assert.equal(await world.getAttribute('data-effect-preset'), 'none')
   console.log('PASS hands on the page gather light, throw it apart and draw with it; the motion sandbox can be chosen')
 }

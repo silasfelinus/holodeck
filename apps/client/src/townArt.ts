@@ -78,12 +78,22 @@ function bath(c: Ctx, [x, y, w, h]: Cell) {
   blob('#f2b01e', 0.16, 0.55, 0.16, 0.09, -0.2)
   for (let i = 0; i < 15; i++) blob(i % 2 ? '#ffffff' : '#e6dcff', (i / 14 - 0.5) * w / h * 1.06, 0.68 + (i * 7 % 5) * 0.012, 0.1 + (i * 3 % 4) * 0.012, 0.09)
 }
-/** The farm, the wood and the pond have no picture on the site: what is there, seen through the gate. */
+/** A house with its hat on crooked, and somebody in at both windows. */
+function haunted(c: Ctx, [x, y, w, h]: Cell) {
+  const m = x + w * 0.5, at = (dx: number, dy: number): [number, number] => [m + dx * h, y + dy * h], shape = (color: string, points: readonly (readonly [number, number])[]) => { c.beginPath(); for (const [a, b] of points) c.lineTo(...at(a, b)); c.closePath(); c.fillStyle = color; c.stroke(); c.fill() }
+  const sky = c.createLinearGradient(x, y, x, y + h); sky.addColorStop(0, '#1d1240'); sky.addColorStop(1, '#7a4a94'); c.fillStyle = sky; c.fillRect(x, y, w, h); c.fillStyle = '#ffe9a8'; c.beginPath(); c.arc(...at(0.62, 0.22), h * 0.13, 0, 7); c.stroke(); c.fill(); c.fillStyle = '#33244a'; c.fillRect(x, y + h * 0.74, w, h * 0.26)
+  shape('#6b4a8c', [[-0.52, 0.76], [-0.5, 0.26], [-0.28, 0.26], [-0.28, 0.76]]); shape('#432a5c', [[-0.6, 0.29], [-0.34, -0.04], [-0.22, 0.29]]); shape('#5b3a7c', [[-0.32, 0.76], [-0.32, 0.5], [0.36, 0.5], [0.36, 0.76]]); shape('#2f7f7c', [[-0.36, 0.5], [-0.38, 0.27], [0.4, 0.23], [0.4, 0.5]]); shape('#432a5c', [[-0.46, 0.29], [-0.16, 0.12], [0.02, -0.02], [0.24, 0.06], [0.16, 0.12], [0.5, 0.24]])
+  for (const [dx, r] of [[-0.17, 0.075], [0.17, 0.09]] as const) { for (const [k, color] of [[1, '#fff4e2'], [0.56, '#9be04a'], [0.26, INK]] as const) { c.beginPath(); c.arc(...at(dx + (1 - k) * 0.02, 0.37), h * r * k, 0, 7); c.fillStyle = color; if (k === 1) c.stroke(); c.fill() } }
+  shape('#c04a5a', [[-0.13, 0.78], [-0.14, 0.62], [-0.08, 0.55], [0.08, 0.55], [0.14, 0.62], [0.13, 0.78]]); c.fillStyle = '#120a18'; c.beginPath(); c.ellipse(...at(0, 0.7), h * 0.09, h * 0.11, 0, 0, 7); c.fill(); c.fillStyle = '#f2e4c4'; for (const dx of [-0.05, 0, 0.05]) { c.beginPath(); c.moveTo(...at(dx - 0.022, 0.6)); c.lineTo(...at(dx + 0.022, 0.6)); c.lineTo(...at(dx, 0.66)); c.fill() }
+  shape('#c9344a', [[-0.06, 0.8], [0.06, 0.8], [0.16, 1.02], [-0.16, 1.02]])
+}
+/** The farm, the wood, the pond and the curio shop have no picture on the site: what is there, seen through the gate. */
 function country(c: Ctx, place: TownPlace, cell: Cell) {
   const [x, y, w, h] = cell, farm = place.id === 'farm', at = (u: number, v: number): [number, number] => [x + u * w, y + v * h]
   const sky = c.createLinearGradient(x, y, x, y + h); sky.addColorStop(0, '#2a1450'); sky.addColorStop(1, farm ? '#c0507a' : '#1f6a6a'); c.fillStyle = sky; c.fillRect(x, y, w, h); c.fillStyle = farm ? '#5a3a30' : '#173f36'; c.fillRect(x, y + h * 0.6, w, h * 0.4)
   c.strokeStyle = INK; c.lineWidth = h * 0.03; c.lineJoin = 'round'
   if (place.id === 'pond') { bath(c, cell); return }
+  if (place.id === 'curio') { haunted(c, cell); return }
   const draw = (color: string, path: () => void) => { c.beginPath(); path(); c.closePath(); c.fillStyle = color; c.stroke(); c.fill() }
   if (farm) {
     draw('#b02a3c', () => { c.moveTo(...at(0.08, 0.66)); c.lineTo(...at(0.08, 0.42)); c.lineTo(...at(0.19, 0.28)); c.lineTo(...at(0.3, 0.42)); c.lineTo(...at(0.3, 0.66)) })

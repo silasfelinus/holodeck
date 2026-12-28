@@ -34,7 +34,7 @@ export const FOLEY: Record<string, Say> = {
   // The instruments
   note: q => { q.p('reso', { note: q.h.note ?? 0, bus: 'clue', much: 1.3, wet: 0.15 }) },
   rib: q => { q.p('dad-rib', { note: q.h.note ?? 0, bus: 'clue', much: 1.1 }) },
-  listen: q => q.p('reso-breath', { note: q.h.note ?? 0, bus: 'clue' }),
+  listen: q => q.p('reso-breath', { note: q.h.note ?? 0, bus: 'clue', much: 1.9 }),
   'horn-hums': q => q.o.play('reso-breath', { note: q.h.note ?? 0, at: INTERCOM, inside: 0.3, after: 0.12, much: 0.6 }),
   'hum-dennis': q => { q.p('dad-rib', { note: q.h.note ?? 0, bus: 'clue', much: 0.7 }); q.p('dad-hum', { note: q.h.note ?? 0, bus: 'clue', much: 0.9 }) },
   'hum-mother': q => q.p('mum-hum', { note: q.h.note ?? 0, bus: 'clue', much: 1.2 }),

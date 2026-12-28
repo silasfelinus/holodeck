@@ -85,7 +85,7 @@ export class Sound {
   hear(h: Heard, g: { readonly state: State }, w: Ward) {
     const o = this.orchestra, now = this.desk.now, last = this.rows.get(h.what), row = last && now - last.at < 1.6 ? last.n + 1 : 0; this.rows.set(h.what, { n: row, at: now }); this.told.set(h.what, (this.told.get(h.what) ?? 0) + 1); this.bustle = Math.min(1.2, this.bustle + 0.09)
     const say = FOLEY[h.what]; if (!say) { this.unheard.set(h.what, (this.unheard.get(h.what) ?? 0) + 1); return }
-    if (CLUES.has(h.what)) { if (h.what === 'note' || h.what === 'rib') { this.quiet = 0; this.answer.hear(h.note ?? 0, now) } this.clue = Math.max(this.clue, 1.4); o.bow(0.2, 1.1) }
+    if (CLUES.has(h.what)) { if (h.what === 'note' || h.what === 'rib') { this.quiet = 0; this.answer.hear(h.note ?? 0, now) } this.clue = Math.max(this.clue, 1.4); o.clear(1.1) }
     const from = h.at, play = (at: Readonly<Vec3>, bus: Play['bus']) => (id: string, how: Play = {}) => { o.play(id, { at, ...(bus ? { bus } : {}), ...how, much: (how.much ?? 1) * (0.55 + 0.45 * h.much), why: how.why ?? h.what }) }, kid = kindOf(h.who), big = (h.who ?? 0) >= 6 ? 0.86 : 1
     const q: Cue = { h, row, nth: this.told.get(h.what)!, o, off: this.offstage, g, w, p: play(from, 'foley'), t: play(from, 'toon'), mum: play([0, 1.85, 1.1], 'voice'), dad: play(w.dennis, 'voice'), kid: (word, how = {}) => play(from, 'voice')(`${kid}-${word}`, { ...how, speed: (how.speed ?? 1) * big }), up: (i, low = 0) => rung(o.chord, low, i) }
     say(q)

@@ -19,9 +19,11 @@ export type Scene = { name: string; /** Beats a minute. */ tempo: number; /** 0 
 export type Score<S> = { /** Sixteenths to a bar: 16 unless it says so, 12 for a waltz. */ bar?: number; layers: readonly Layer<S>[]; direct: (state: S) => Scene }
 export type Ear = { at: Vec3; ahead: Vec3 }
 const RANK: Record<Bus, number> = { clue: 9, foley: 6, voice: 6, toon: 5, score: 3 }
+/** How far the music leans back for a voice or a crash. */
+const LEAN = 0.64
 /** Ears are not even: this is how loud each bus is when nobody minds. */
 export type Mix = Record<Bus, number>
-export const EVEN: Mix = { clue: 1, foley: 0.85, voice: 0.85, toon: 0.8, score: 0.95 }
+export const EVEN: Mix = { clue: 1, foley: 0.9, voice: 1.1, toon: 1.05, score: 0.95 }
 
 export class Orchestra<S = unknown> {
   readonly shelf: Shelf; readonly desk: Desk; readonly dice: Dice; private readonly score: Score<S> | null; private readonly steps: number; private readonly mix: Mix; private readonly hall: number
@@ -67,6 +69,8 @@ export class Orchestra<S = unknown> {
     if (loud < 0.004) return true
     const open = 14000 * (1 - behind * 0.45) / (1 + Math.max(0, far - 1.4) * 0.18), dull = Math.max(260, open * (1 - inside) ** 2.2 * (off ? 0.22 : 1) + inside * 420)
     const v: Voice = { take, at, rate, gain: loud, bus, pan: pan * (1 - inside * 0.2), dull, wet: how.wet ?? Math.min(0.9, (bus === 'score' ? this.hall : 0.12) + Math.max(0, far - 0.6) * 0.06 + off * 0.55 + inside * 0.1), rank: how.rank ?? RANK[bus], why: how.why ?? why, ...(way ? { way } : {}), ...(how.slide ? { glide: [rate * 2 ** (how.slide[0] / 12), how.slide[1]] as const } : {}), ...(how.in ? { in: how.in } : {}), ...(how.out ? { out: how.out } : {}), ...(how.stop ? { stop: how.stop } : {}) }
+    // Somebody speaks, or something falls down: the music leans back for as long as it takes, and nobody notices.
+    if ((bus === 'voice' || bus === 'toon') && this.score && loud > 0.12) this.dips.push({ from: at - 0.05, until: at + Math.min(1.1, v.stop ?? 99, take.samples.length / this.shelf.rate / rate) * 0.8, to: LEAN })
     return this.desk.play(v)
   }
   /** A note of the chord that is on now, near this one. */
@@ -76,16 +80,21 @@ export class Orchestra<S = unknown> {
   // ---- What is left out
   /** Everybody stops. For so many seconds there is no music at all, and then it comes back on a beat. */
   hush(seconds: number, after = 0) { const at = this.desk.now + after; this.desk.level('score', 0, at, 0.03); this.quietTill = Math.max(this.quietTill, at + seconds); this.back = Math.max(this.back, at + seconds) }
-  private back = 0; private dips: { until: number; to: number }[] = []
+  private back = 0; private dips: { from: number; until: number; to: number }[] = []
   get hushed() { return this.desk.now < this.quietTill }
   /** The music stands back while something is said. */
-  bow(to: number, seconds: number) { this.dips.push({ until: this.desk.now + seconds, to }) }
+  bow(to: number, seconds: number) { this.dips.push({ from: this.desk.now, until: this.desk.now + seconds, to }) }
+
+  /** Something that has to be heard: for so many seconds nobody talks over it, and nothing falls down very loudly. */
+  clear(seconds: number) { this.bow(0.2, seconds); const now = this.desk.now; if (!this.clearTill) for (const b of ['voice', 'toon', 'foley'] as const) this.desk.level(b, 0.6, now, 0.03); this.clearTill = Math.max(this.clearTill, now + seconds) }
+  private clearTill = 0
 
   // ---- What is going on
   update(state: S, ear: Ear, dt: number) {
     this.ear = ear; const now = this.desk.now; if (!this.desk.awake) { this.next = -1; return }
+    if (this.clearTill && now >= this.clearTill) { this.clearTill = 0; for (const b of ['voice', 'toon', 'foley'] as const) this.desk.level(b, 1, now, 0.3) }
     if (this.back && now >= this.back) { this.back = 0; this.bowed = -1 }
-    this.dips = this.dips.filter(d => d.until > now); const bow = this.dips.reduce((m, d) => Math.min(m, d.to), 1); if (!this.back && bow !== this.bowed) { this.desk.level('score', bow, now, bow < this.bowed ? 0.06 : 0.5); this.bowed = bow }
+    this.dips = this.dips.filter(d => d.until > now); const bow = this.dips.reduce((m, d) => d.from <= now ? Math.min(m, d.to) : m, 1); if (!this.back && bow !== this.bowed) { this.desk.level('score', bow, now, bow < this.bowed ? 0.06 : 0.5); this.bowed = bow }
     if (!this.score) return
     this.scene = this.score.direct(state); this.tempo += (this.scene.tempo - this.tempo) * Math.min(1, dt * 1.4); if (Math.abs(this.tempo - this.scene.tempo) < 0.2) this.tempo = this.scene.tempo
     for (const l of this.score.layers) { const want = this.solo ? l.id === this.solo ? Math.max(0.7, l.want(state)) : 0 : this.muted.has(l.id) ? 0 : l.want(state), is = this.levels.get(l.id) ?? 0, long = want > is ? l.in ?? 1.5 : l.out ?? 1.2, step = dt / long; this.levels.set(l.id, Math.abs(want - is) <= step ? want : is + Math.sign(want - is) * step) }

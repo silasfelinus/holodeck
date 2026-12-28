@@ -4,7 +4,7 @@ import { EffectRack, FULL_PROFILE } from '../packages/resonance/effects.ts'
 import { LIVING_SKY, ROOM_LIGHT } from '../packages/resonance/roomEffects.ts'
 import { SILENCE } from '../packages/resonance/engine.ts'
 import { parseSettings, sameSettings } from '../packages/resonance/profiles.ts'
-import { DEFAULT_STUDIO, parseStudioBinding } from '../packages/resonance/studio.ts'
+import { DEFAULT_STUDIO, parseStudioBinding, selectStudioTarget, resetStudioTarget, STUDIO_TARGETS } from '../packages/resonance/studio.ts'
 
 test('studio bindings round trip; reject unsupported versions and unsafe inputs', () => {
   const row = parseSettings({ studio: DEFAULT_STUDIO })
@@ -55,4 +55,65 @@ test('in-world workbench reads live analyzer values, changes the real profile an
   click('undo')
   assert.equal(profiles.settings().studio, null)
   assert.equal(click('go|effects-saved'), 'effects-saved')
+})
+
+import { DEEP_SWELL } from '../packages/abyssal/effects.ts'
+import { FERNS_UNFURL } from '../packages/faerie/effects.ts'
+import { CLUB_FX } from '../packages/neon/club.ts'
+import { CLOUD_SEA } from '../packages/dream-theatre/effects.ts'
+
+test('several independent bindings survive selection, save/restore and targeted reset', () => {
+  const first = { ...DEFAULT_STUDIO, limit: 0.25 }
+  const next = { ...selectStudioTarget(first, 'living-sky'), signal: 'height' as const }
+  const saved = parseSettings({ studio: next })
+  assert.deepEqual(parseSettings(JSON.parse(JSON.stringify(saved))).studio, next)
+  assert.equal(selectStudioTarget(next, 'room-light').limit, 0.25)
+  assert.deepEqual(resetStudioTarget(next), first)
+  assert.throws(() => parseStudioBinding({ ...first, limit: 1.01 }))
+  assert.throws(() => parseStudioBinding({ ...first, limit: -1 }))
+  assert.throws(() => parseStudioBinding({ ...first, others: [first] }))
+  assert.throws(() => parseStudioBinding({ ...first, others: [{ ...next, others: [first] }] }))
+  assert.throws(() => parseStudioBinding({ ...first, others: Array(STUDIO_TARGETS.length).fill(first) }))
+})
+
+test('four world-specific channels respond independently at a reduced maximum', () => {
+  const rack = new EffectRack()
+  const values: Record<string, number> = {}
+  rack.mount(DEEP_SWELL, f => { values.kelp = f.values.swell })
+  rack.mount(FERNS_UNFURL, f => { values.fern = f.values.open })
+  rack.mount(CLUB_FX, f => { values.roof = f.values.roof; values.floor = f.values.floor })
+  rack.mount(CLOUD_SEA, f => { values.cloud = f.values.swell })
+  const cost = rack.cost()
+  let studio = { ...selectStudioTarget(null, 'abyss-deep-swell'), limit: 0.2 }
+  for (const target of ['faerie-ferns-unfurl', 'neon-neko', 'dream-cloud-sea'] as const) {
+    studio = { ...selectStudioTarget(studio, target), limit: 0.2 }
+  }
+  const profile = { ...FULL_PROFILE, settings: { ...FULL_PROFILE.settings, studio } }
+  for (let i = 0; i < 100; i++) rack.update({ ...SILENCE, energy: 1 }, profile, 250)
+  for (const key of ['kelp', 'fern', 'roof', 'cloud']) {
+    assert(values[key]! > 0.18 && values[key]! <= 0.2, key)
+  }
+  assert.equal(values.floor, 0)
+  assert.deepEqual(rack.cost(), cost)
+  for (let i = 0; i < 100; i++) rack.update({ ...SILENCE, energy: 1 }, { ...profile, reacting: false, reduced: true }, 250)
+  assert(Object.values(values).every(value => value < 0.001))
+})
+
+test('tablet can tune a limit and restore one target without losing the other', () => {
+  const profiles = new EffectProfiles(undefined)
+  const tablet = new EffectsTablet(profiles, { snapshot: () => ({}) as never, activate() {} })
+  tablet.studioAllowed = () => true
+  const press = (id: string) => {
+    const b = tablet.view('effects-studio').buttons.find(b => b.id === id)!
+    tablet.press('effects-studio', b.x + b.width / 2, b.y + b.height / 2)
+  }
+  press('studio|signal')
+  press('studio|limit')
+  assert.equal(profiles.settings().studio?.limit, 0)
+  press('studio|target')
+  assert.equal(profiles.settings().studio?.target, 'living-sky')
+  assert.equal(profiles.settings().studio?.others?.[0]?.target, 'room-light')
+  press('studio|reset')
+  assert.equal(profiles.settings().studio?.target, 'room-light')
+  assert.equal(profiles.settings().studio?.limit, 0)
 })

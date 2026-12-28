@@ -15,6 +15,7 @@ import type { Source } from './roomEars'
 import { SILENT_DRIVE } from './skyModel'
 import type { EffectProfiles } from './effectProfiles'
 import { MotionMagic } from './motionMagic'
+import { StudioConstellation } from './studioConstellation'
 
 /** Floor ripples: a small pool of thin rings, each in the shape of the song's flower, that spread out from the listener on strong beats. */
 class FloorRipples {
@@ -88,6 +89,7 @@ export function createRoomResonance(options: Parameters<typeof createRoomEars>[0
   const engine = new ResonanceEngine()
   const ears = createRoomEars(options)
   const rack = new EffectRack()
+  const composer = new StudioConstellation(scene, rack)
   const ripples = new FloorRipples(scene)
   /** The chord and the song in colour. The rooms use the plain rainbow, unless somebody chose other colours; a world has a palette of its own. */
   const colors = new WorldColor()
@@ -194,6 +196,9 @@ export function createRoomResonance(options: Parameters<typeof createRoomEars>[0
       moving = !!samples
       const doing = field.update(samples ?? { me: null }, samples ? settings.motion : 0, deltaMs)
       magic.begin({ style: { ...style, palette: paletteFor(settings, style.palette) }, colors, haptic: options.haptic }, deltaMs)
+      composer.use(settings.recipe ?? null, profiles.world.id, scene.activeCamera)
+      const composed = String(composer.layerCount)
+      if (canvas.dataset.studioLayers !== composed) canvas.dataset.studioLayers = composed
       rack.update(hearing, profile, deltaMs, doing)
       if (scene.activeCamera) magic.end(settings.handMirror, field.now.me, scene.activeCamera.globalPosition, deltaMs)
       const { done } = magic, tell = moving ? [done.together, done.apart, done.circle, done['dance-step'], done.point, done.step].join() : 'off'
@@ -202,6 +207,6 @@ export function createRoomResonance(options: Parameters<typeof createRoomEars>[0
     /** What hands and bodies do this frame, for a world's own creatures. */
     motion: field.now,
     magic,
-    dispose() { magic.dispose(); ripples.dispose(); ears.dispose() },
+    dispose() { composer.dispose(); magic.dispose(); ripples.dispose(); ears.dispose() },
   }
 }

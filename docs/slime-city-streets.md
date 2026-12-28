@@ -90,11 +90,17 @@ Catastrophe sits **a rubber duck as high as the circus**, in a top hat and a mon
 left of its own foam. The bathroom floor came with it. The gate is two taps, both cold; smaller
 ducks have been queueing since Thursday; the plughole in its chest is open (`pond.ts`).
 
+And something was not there last week. Straight across from the duck, at the west end of its
+own side street, behind the cemetery's back wall, stands **a shop with a mouth for a door**:
+two green eyes for windows upstairs, a clock on its turret that has seen the time, porcelain
+cats on every ledge and a hat that has slipped. Two larger cats hold up the gate. Dolls wait
+beside the carpet for somebody to take them back (`curio.ts`).
+
 Each keeps room for a way in to **Finders Keepers**, which is a project of its own
 (Conductor `finders-keepers`): The Haystack Incident at the farm, Fairy Difficult in the
-wood, What the Duck?! in the duck. `outskirts()` in `packages/superfamous/outskirts.ts` gives each an `entrance`, which
+wood, What the Duck?! in the duck, Curiosities & Questionable Decisions in the shop. `outskirts()` in `packages/superfamous/outskirts.ts` gives each an `entrance`, which
 says where its poster, medals, best time and quick start go on a bare plank wall, where
-somebody stands to read them, and which mouth will open. The farm's and the duck's are open: `huntDoor.ts`
+somebody stands to read them, and which mouth will open. All but the wood's are open: `huntDoor.ts`
 hangs their boards and leads in (`docs/finders-keepers.md`). The wood's stays
 nailed up until its hunt is built, with a notice from the Department of Misplaced Things.
 

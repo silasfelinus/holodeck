@@ -10,6 +10,8 @@ import { lockDesktopLook } from './desktopLook'
 import { HERE, placeGroups } from './placesList'
 import { createPlacesPanel } from './placesPanel'
 import { MUSIC_WORLDS } from './placesList'
+import { CONSTELLATION_GARDEN, studioArrival } from '../../../packages/resonance/studioWorld.ts'
+import { buildStudioWorld } from './studioWorld'
 import { PlacePictures } from './placePictures'
 import { Wayfinder } from './guideBoard'
 import { createSidePanels } from './sidePanels'
@@ -580,6 +582,7 @@ export async function start(onFirstFrame: () => void) {
     else if (!pose && startAt === 'faerie') goFaerie()
     else if (!pose && startAt === 'neon') goNeon()
     else if (!pose && startAt === 'dream-theatre') goDream()
+    else if (!pose && startAt === CONSTELLATION_GARDEN.id) goGarden()
     else if (!pose && startInCity) goCity()
     else if (!pose) {
       camera.position.set(...HUB_SPAWN.position)
@@ -635,7 +638,7 @@ export async function start(onFirstFrame: () => void) {
     roomSky.setRoom(zone === 'media-room' ? current : null)
     const environment = zone === 'media-room' ? current?.scene.environment : undefined
     // A gallery environment brings its own panorama and tints this light; everywhere else it is plain.
-    roomSky.cover(zone === 'dream-theatre' || zone === 'neon' || zone === 'faerie' || zone === 'space-couch' || zone === 'superfamous' || zone === 'wizbattle' || zone === 'wasteland' || zone === 'abyssal' || zone === 'finders-keepers' || zone === 'alien-midwife' || (zone === 'infinite-gallery' && galleryRoom.config.environment !== 'void'))
+    roomSky.cover(zone === 'constellation-garden' || zone === 'dream-theatre' || zone === 'neon' || zone === 'faerie' || zone === 'space-couch' || zone === 'superfamous' || zone === 'wizbattle' || zone === 'wasteland' || zone === 'abyssal' || zone === 'finders-keepers' || zone === 'alien-midwife' || (zone === 'infinite-gallery' && galleryRoom.config.environment !== 'void'))
     ambient.diffuse = Color3.White(); ambient.groundColor = Color3.Black()
     if (environment) {
       const bg = Color3.FromHexString(environment.background)
@@ -672,6 +675,9 @@ export async function start(onFirstFrame: () => void) {
     } else if (zone === 'neon') {
       scene.clearColor = new Color4(.031, .019, .067, 1)
       ambient.diffuse = Color3.FromHexString('#dcceff'); ambient.intensity = .78
+    } else if (zone === 'constellation-garden') {
+      scene.clearColor = new Color4(...CONSTELLATION_GARDEN.sky, 1)
+      ambient.intensity = .7
     } else if (zone === 'dream-theatre') {
       scene.clearColor = new Color4(.14, .11, .27, 1)
       ambient.diffuse = Color3.FromHexString('#ffe2cf'); ambient.intensity = .85
@@ -1133,6 +1139,9 @@ export async function start(onFirstFrame: () => void) {
     leave: () => toStreet(DREAM_FRONT), haptic: (side, strength) => cityHaptic(side, strength), music: { desk: mediaBrowser.desk, pictures: mediaBrowser.pictures },
   })
   floors.push(dream.floor)
+  const garden = buildStudioWorld(scene, CONSTELLATION_GARDEN)
+  floors.push(garden.floor)
+  function goGarden() { const { position, target, floor } = studioArrival(CONSTELLATION_GARDEN); standAt(position, target, floor); if (immersive) faceTo(0) }
   const DREAM_FRONT = placeOf('dream-theatre')!
   function goDream() { const { position, target, floor } = dream.arrival(); dream.arrived(); standAt(position, target, floor); if (immersive) faceTo(0) }
   function goAbyss() { const { position, target, floor } = abyss.arrival(); abyss.arrived(); standAt(position, target, floor); if (immersive) faceTo(Math.atan2(target[0] - position[0], target[2] - position[2])) }
@@ -1229,7 +1238,7 @@ export async function start(onFirstFrame: () => void) {
     if (immersive) faceTo(Math.atan2(target[0] - position[0], target[2] - position[2]))
   }
   // The ways in stand in the city: walk into the haystack or the plughole, or point at the hole, the poster or the button beside it.
-  const huntDoors = ([['haystack', 'farm'], ['ducks', 'pond']] as const).map(([id, at]) => ({ id, door: new HuntDoor(scene, ROOMS.find(room => room.id === id)!, city.outskirts.find(place => place.id === at)!.entrance, cityPoint) }))
+  const huntDoors = ([['haystack', 'farm'], ['ducks', 'pond'], ['curios', 'curio']] as const).map(([id, at]) => ({ id, door: new HuntDoor(scene, ROOMS.find(room => room.id === id)!, city.outskirts.find(place => place.id === at)!.entrance, cityPoint) }))
   const throughDoor = (id: HuntId, quick = false) => { const { feet, look } = huntDoors.find(d => d.id === id)!.door.entrance; goHunt(id, { position: cityPoint([feet[0], 1.65, feet[2]]), target: cityPoint(look) }, quick) }
   const huntAim = (ray: Ray) => { for (const { id, door } of huntDoors) { const what = door.aim(ray); if (what) return { id, what } } return null }
   /** True when a ray from here means a way in, and not the city's own business. */
@@ -1330,6 +1339,7 @@ export async function start(onFirstFrame: () => void) {
     else if (id === 'abyssal') goAbyss()
     else if (id === 'faerie') goFaerie()
     else if (id === 'neon') goNeon()
+    else if (id === CONSTELLATION_GARDEN.id) goGarden()
     // Leaving the gallery leads back to the city or the hall, whichever they came from.
     else if (id === 'infinite-gallery') goGallery()
     else if (place?.door.kind === 'room') enterRoom(place)
@@ -1797,6 +1807,7 @@ export async function start(onFirstFrame: () => void) {
     faerie: { world: faerie, origin: GLEN.origin, rare: () => faerie.wonders, show: id => faerie.wonders.show(id as never) },
     neon: { world: neon, origin: CLUB.origin, rare: () => neon.wonders, show: id => neon.wonders.show(id as never) },
     theatre: { world: dream, origin: DREAM.origin, rare: () => undefined, show() {} },
+    [CONSTELLATION_GARDEN.id]: { world: { get isBuilt() { return !garden.floor.isDisposed() } }, origin: CONSTELLATION_GARDEN.origin, rare: () => undefined, show() {} },
   }
   const speedCard = new WorldSpeedCard(scene), aheadNow = () => scene.activeCamera?.getDirection(AHEAD_ON_PAGE) ?? AHEAD_ON_PAGE.clone()
   const onBooth = (id: string) => { const { origin } = speedPlaces[id]!, { feet, look } = SPEED_SPOTS[id]!, at = (p: readonly number[], up = 0): Vec3 => [origin[0]! + p[0]!, origin[1]! + p[1]! + up, origin[2]! + p[2]!]; return { eyes: at(feet, immersive ? eyeHeight() : 1.65), look: at(look), floor: origin[1]! + feet[1] } }
@@ -2513,7 +2524,7 @@ export async function start(onFirstFrame: () => void) {
   if (flatReturn) standAt(flatReturn.at, flatReturn.look)
   else if (startInCity && !sharedMode) spawn()
   // A link straight to a hunt, as from a card on Kind Robots; leaving it comes out at its door in the city.
-  const visit = ({ 'finders-keepers': 'haystack', 'what-the-duck': 'ducks' } as Record<string, HuntId | undefined>)[new URLSearchParams(location.search).get('visit') ?? '']
+  const visit = ({ 'finders-keepers': 'haystack', 'what-the-duck': 'ducks', 'curio-shop': 'curios' } as Record<string, HuntId | undefined>)[new URLSearchParams(location.search).get('visit') ?? '']
   if (!flatReturn && !sharedMode && visit) throughDoor(visit)
   if (!flatReturn && !sharedMode && new URLSearchParams(location.search).get('visit') === 'alien-midwife') goWard()
   canvas.addEventListener('pointerdown', () => canvas.focus())
@@ -2790,6 +2801,7 @@ export async function start(onFirstFrame: () => void) {
     city.dispose()
     abyss.dispose()
     dream.dispose()
+    garden.dispose()
     faerie.dispose()
     sluiceGate.dispose()
     hunt.dispose()

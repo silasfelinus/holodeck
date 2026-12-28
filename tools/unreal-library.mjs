@@ -97,7 +97,8 @@ function withdraw(folder, entry) {
  * Copy every still-entitled delivered model into <private>\unreal-library.
  * Returns counts and the folder; never throws for one bad candidate.
  */
-export function publishLibrary(privateRoot, ledgerPath, { maxBytes = DEFAULT_MAX_MB * 1024 ** 2, maxTriangles = DEFAULT_MAX_TRIANGLES } = {}) {
+export function publishLibrary(privateRoot, ledgerPath, { maxBytes = DEFAULT_MAX_MB * 1024 ** 2, maxTriangles = DEFAULT_MAX_TRIANGLES,
+  progress = () => {}, everyMs = 30_000 } = {}) {
   check(Number.isSafeInteger(maxBytes) && maxBytes >= 1 && maxBytes <= 256 * 1024 ** 2, 'Invalid model size limit')
   check(Number.isSafeInteger(maxTriangles) && maxTriangles >= 0 && maxTriangles <= 10_000_000, 'Invalid triangle limit')
   const root = folderAt(resolve(privateRoot))
@@ -118,7 +119,23 @@ export function publishLibrary(privateRoot, ledgerPath, { maxBytes = DEFAULT_MAX
   // big vault, so a file whose size and time are what the last run recorded
   // reuses that run's measurements. The licence record is checked every run.
   const same = (stat, seen) => Array.isArray(seen) && stat.size === seen[0] && stat.mtimeMs === seen[1]
-  for (const id of readdirSync(candidates).filter(digestName).sort()) {
+  const ids = readdirSync(candidates).filter(digestName).sort()
+  // The first fill of a big vault takes long, so the list is saved along the way:
+  // a run that is cut off carries on where it was.
+  let checked = 0, saved = Date.now()
+  const step = () => {
+    checked++
+    if (Date.now() - saved < everyMs) return
+    manifest.entries = { ...before, ...entries }
+    try { writeManifest(folder, manifest) } catch {} // the final save at the end still reports a real problem
+    progress({ checked, total: ids.length, copied: result.copied })
+    saved = Date.now()
+  }
+  // The very same bytes under a name this run would give: a copy from a run that was cut off.
+  const ours = (path, bytes, want) => {
+    try { const stat = fileAt(path); return stat.size === bytes && stat.nlink === 1 && fileSha(path) === want } catch { return false }
+  }
+  for (const id of ids) {
     try {
       const old = before[id], cache = old?.cache ?? {}
       const dir = folderAt(join(candidates, id))
@@ -152,16 +169,21 @@ export function publishLibrary(privateRoot, ledgerPath, { maxBytes = DEFAULT_MAX
       }
       // Keep the name it had; otherwise its own asset name, made unique in the pack.
       let file = old?.pack === pack ? old.file : undefined
+      const base = assetName(source.objectPath), names = [base + '.glb', base + '-' + id.slice(0, 8) + '.glb']
       if (!file) {
-        const base = assetName(source.objectPath)
-        for (const name of [base + '.glb', base + '-' + id.slice(0, 8) + '.glb']) {
+        for (const name of names) {
           const key = (pack + '/' + name).toLowerCase()
+          const there = join(folder, pack, name)
           // Taken by another model, or a file this tool did not make.
-          if (taken.has(key) ? taken.get(key) !== id : existsSync(join(folder, pack, name))) continue
+          if (taken.has(key) ? taken.get(key) !== id : existsSync(there) && !ours(there, bytes, want)) continue
           file = name; break
         }
         check(file, 'No free file name in ' + pack)
       }
+      // Cut-off runs of an older version left the same model under its other name too.
+      for (const spare of names)
+        if (spare !== file && !taken.has((pack + '/' + spare).toLowerCase()) && ours(join(folder, pack, spare), bytes, want))
+          unlinkSync(join(folder, pack, spare))
       const target = join(folder, pack, file)
       mkdirSync(join(folder, pack), { recursive: true })
       folderAt(join(folder, pack))
@@ -192,7 +214,7 @@ export function publishLibrary(privateRoot, ledgerPath, { maxBytes = DEFAULT_MAX
     } catch (error) {
       result.failed.push(id.slice(0, 12) + ': ' + String(error?.message ?? error).slice(0, 200))
       if (before[id]) entries[id] = before[id] // keep what is there; retry next run
-    }
+    } finally { step() }
   }
   for (const [id, entry] of Object.entries(before)) {
     if (entries[id]) continue
@@ -245,7 +267,8 @@ export async function run(options, { log = console.log } = {}) {
   const config = JSON.parse(raw)
   check(existsSync(join(options.private, 'unreal-candidates')), 'No converted models yet in ' + join(options.private, 'unreal-candidates') +
     ' (the holodeck-import converter writes them there after Import on the tablet)')
-  const result = publishLibrary(options.private, options.ledger, { maxBytes: options['max-mb'] * 1024 ** 2, maxTriangles: options['max-triangles'] })
+  const result = publishLibrary(options.private, options.ledger, { maxBytes: options['max-mb'] * 1024 ** 2, maxTriangles: options['max-triangles'],
+    progress: row => log('  ' + row.checked + ' of ' + row.total + ' models checked, ' + row.copied + ' copied') })
   log('Unreal vault library: ' + result.folder)
   log(result.models + ' models in ' + result.packs + ' packs (' + result.copied + ' copied now, ' + result.unchanged + ' already there)')
   if (result.heavy) log(result.heavy + ' left out as too heavy for a Quest 2 (over ' + options['max-mb'] + ' MB or ' + options['max-triangles'].toLocaleString('en-US') + ' triangles)')

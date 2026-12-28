@@ -1,7 +1,8 @@
 import { test } from 'node:test'
+import { CONSTELLATION_GARDEN, studioArrival } from '../packages/resonance/studioWorld.ts'
 import assert from 'node:assert/strict'
 import { HUB, HUB_BUDGET, HUB_SIDES, HUB_SPAWN, HUB_WALK_IN, hubLayout, portalAt } from '../apps/client/src/launchHubLayout.ts'
-import { HUNT_SPACE, MIDWIFE_SPACE,
+import { ABYSS_SPACE, HUNT_SPACE, MIDWIFE_SPACE,
   BAND_STAGE, BAND_WING, SLIME_BOUNDS, SLIME_STAGE, slimeCityPoint, CUBE_STAGE, CUBE_WING, HUB_THRONE_SPOT, bandStagePoint, MEDIA_ENTRY_POSE, MEDIA_MODEL_SPOT, MEDIA_WING, cubeStagePoint, spaceLayout, spaceZone,
 } from '../apps/client/src/spaceLayout.ts'
 import type { WingBounds } from '../apps/client/src/spaceLayout.ts'
@@ -188,4 +189,15 @@ test('the hunt has its whole floor to itself, between the hub and the wasteland'
 test('the ward of Alien Midwife is a place of its own, clear of every other', () => {
   const [x, y, z] = MIDWIFE_SPACE.origin
   for (const dx of [-3, 0, 3]) for (const dz of [-3, 0, 3]) assert.equal(spaceZone([x + dx, y + 1.6, z + dz]), 'alien-midwife')
+})
+
+test('the Studio proof stage has its own zone, distinct from the ocean', () => {
+  const { position, target } = studioArrival(CONSTELLATION_GARDEN)
+  assert.equal(spaceZone(position), 'constellation-garden')
+  assert.equal(spaceZone(target), 'constellation-garden')
+  assert.equal(spaceZone(ABYSS_SPACE.origin), 'abyssal')
+  assert.equal(spaceZone([0, 1.65, 1750]), 'faerie')
+  assert.equal(spaceZone([0, 1.65, 1900]), 'neon')
+  assert.equal(spaceZone([0, 1.65, 2080]), 'dream-theatre')
+  assert.equal(spaceZone([position[0], position[1], position[2] - 20]), 'abyssal')
 })
