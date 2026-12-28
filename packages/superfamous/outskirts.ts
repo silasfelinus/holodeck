@@ -7,16 +7,17 @@
 // Each keeps a spot for a way in to Finders Keepers, which is a game of its own and
 // builds its hunts itself: `entrance` says where its poster, medals, best time and
 // quick start go. The farm's stands open since 2026-12-23 (huntDoor.ts); the wood's is
-// nailed shut until its hunt is built. A third stands by itself in the east: pond.ts.
+// nailed shut until its hunt is built. A third stands by itself in the east, pond.ts, and a
+// fourth across from it in the west, curio.ts.
 import { Builder, mix } from './plan.ts'
 import type { Lamp, Look, Panel, Part, Solid, Vec3 } from './plan.ts'
 
-export type OutskirtId = 'farm' | 'wood' | 'pond' | 'sluice'
+export type OutskirtId = 'farm' | 'wood' | 'pond' | 'curio' | 'sluice'
 /** What a board says, by its cell on the outskirts' own sheet. */
-export type OutskirtSign = Panel & { says: 'farm' | 'wood' | 'farm-notice' | 'wood-notice' | 'hay' | 'spores' | 'pond' | 'pond-notice' | 'pond-rules' | 'sluice' | 'sluice-notice' }
+export type OutskirtSign = Panel & { says: 'farm' | 'wood' | 'farm-notice' | 'wood-notice' | 'hay' | 'spores' | 'pond' | 'pond-notice' | 'pond-rules' | 'curio' | 'curio-notice' | 'curio-rules' | 'sluice' | 'sluice-notice' }
 /** Room kept for a way in to a hunt. Every panel is bare wall that nothing else uses; `mouth` is what will open. */
 export type Entrance = {
-  hunt: 'haystack-incident' | 'fairy-difficult' | 'what-the-duck'
+  hunt: 'haystack-incident' | 'fairy-difficult' | 'what-the-duck' | 'curio-shop'
   /** Where somebody stands to read it, and what they face. */
   feet: Vec3; look: Vec3
   mouth: Panel; shut: Solid

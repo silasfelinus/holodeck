@@ -191,10 +191,10 @@ export const PLACES: readonly Place[] = [
   ], note: { motion: 'Get down for real. A gun pointed at the ground loads itself.', bare: 'Get down for real. A gun pointed at the ground loads itself.' } },
   { id: 'hunt', name: 'Finders Keepers', pulls: 'none', rows: [
     { ...walk, motion: undefined }, look,
-    { act: 'take', does: 'Take, throw, press', keys: ['Enter'], mouse: 'left', pad: ['a', 'rt'], touch: 'tap', motion: ['left-trigger', 'right-trigger', 'left-grip', 'right-grip'], aims: 'left' },
+    { act: 'take', does: 'Take, throw, open, press', keys: ['Enter'], mouse: 'left', pad: ['a', 'rt'], touch: 'tap', motion: ['left-trigger', 'right-trigger', 'left-grip', 'right-grip'], aims: 'left' },
     { act: 'turn-it', does: 'Hold: look closer at it', keys: ['KeyE'], pad: ['x'] },
     leave, tablet, talk, controls,
-  ], note: { motion: 'Walk with your own feet: the field is the size of your floor.', bare: 'Walk with your own feet: the field is the size of your floor.' } },
+  ], note: { motion: 'Walk with your own feet: the place is the size of your floor.', bare: 'Walk with your own feet: the place is the size of your floor.' } },
   { id: 'ward', name: 'Alien Midwife', pulls: 'none', stickKeys: ['KeyW', 'KeyS', 'KeyA', 'KeyD'], rows: [
     { act: 'step', does: 'Take a step', keys: WASD, pad: ['ls'], motion: ['walk-stick'] },
     { ...look, keys: undefined }, { act: 'turn', does: 'Turn', keys: ['ArrowLeft', 'ArrowRight'], motion: ['turn-stick'] },

@@ -26,14 +26,15 @@ export type Shape = {
   skin?: SkinPart
 }
 export type SkinPart = 'coat' | 'face'
-export type SoundTag = 'rustle' | 'clink' | 'thud' | 'squeak' | 'squawk' | 'bell' | 'alarm' | 'whinny' | 'quack' | 'boing' | 'squelch' | 'snuffle' | 'crackle'
+export type SoundTag = 'rustle' | 'clink' | 'thud' | 'squeak' | 'squawk' | 'bell' | 'alarm' | 'whinny' | 'quack' | 'boing' | 'squelch' | 'snuffle' | 'crackle' | 'mrow' | 'giggle' | 'glug' | 'tock' | 'creak'
 
 /**
  * Something copies of one kind differ in besides their colour: what is painted on
  * them, what they have on, how they look at you. `says`: where it goes in the name,
- * 'before' the noun ('spotted duck') or 'after' it ('duck in a crown').
+ * 'before' the noun ('spotted duck'), 'after' it ('duck in a crown') or in its place
+ * ('stuffed raven' for a stuffed animal), and then none of its options is the plain one.
  */
-export type Trait = { id: string; says: 'before' | 'after'; options: readonly TraitOption[] }
+export type Trait = { id: string; says: 'before' | 'after' | 'noun'; options: readonly TraitOption[]; /** What the manifest says may be any when nobody asks for it: 'mood'. */ any?: string }
 export type TraitOption = {
   id: string
   /** In a name; the first option of a trait is the plain one, which nobody mentions. */
@@ -46,6 +47,8 @@ export type TraitOption = {
   share?: number
   /** The option it is most easily taken for. */
   like?: string
+  /** How a riddle puts it, without its name. */
+  clue?: string
 }
 
 /** One kind of thing that can lie about in a location. */
@@ -60,7 +63,7 @@ export type HuntItem = {
   /** Half its length along its own y, and how far it reaches sideways, at scale 1. */
   long: number; round: number
   /** Colours it comes in, for a model with 'tint' in it. */
-  tints?: readonly { name: string; color: string }[]
+  tints?: readonly { name: string; color: string; clue?: string }[]
   /** Flat on its base ('stands'), on its side ('lies'), or any way up ('tumbles'). */
   rests: 'stands' | 'lies' | 'tumbles'
   sound: SoundTag
@@ -78,11 +81,17 @@ export type HuntItem = {
   alive?: boolean
   traits?: readonly Trait[]
   /** Where on the model its two pictures are laid: the middle and the size of what each goes round. */
-  skin?: Readonly<Record<SkinPart, { at: Vec3; size: Vec3 }>>
+  skin?: Readonly<Record<SkinPart, { at: Vec3; size: Vec3; /** Laid on from the front and not from both sides. */ front?: boolean }>>
   /** The same with fewer corners and no pen line, for copies that lie under others. */
   coarse?: readonly Shape[]
   /** Printed on it instead of `label`, a different one on each. */
   labels?: readonly string[]
+  /** How a riddle puts it, without its name. */
+  clue?: string
+  /** Turns to whoever is there: all the time, or only while nobody looks. */
+  watches?: 'always' | 'unseen'
+  /** Which of the painted sheets its two pictures are on; the ducks' own without it. */
+  sheet?: string
 }
 
 /**
@@ -100,6 +109,12 @@ export type SpawnZone = {
   /** A flat top at a share of the player's eye height: a shelf, a table, a bale. */
   | { kind: 'top'; height: number; deep: number }
   | { kind: 'floor' }
+  /**
+   * A wall of shelves in bays, with something at its foot that has to be opened. For a walker
+   * it stands along one side of the square, so its middle has to be straight ahead, behind or beside.
+   * `curtains`: that many of its compartments have one drawn across them, others every time.
+   */
+  | { kind: 'rack'; foot: 'trunks' | 'drawers'; curtains: number }
 )
 /** Something that stands in the way of nothing and is always there: CHOMP and the clerk's board. */
 export type Fixture = { bearing: number; still: number }
@@ -129,6 +144,10 @@ export type Asks = {
   all?: Want
   /** The first line, whatever the seed. */
   first?: Want
+  /** Several kinds at once: each line is about the next of these, whatever the seed makes of their order, and `by` is not read. */
+  of?: readonly { item: string; by: readonly (readonly Attribute[])[] }[]
+  /** How many of the lines are riddles, without a picture. */
+  riddles?: number
 }
 /**
  * What the player does. `feed`: finds objects and gives them to CHOMP. `join`: draws a
@@ -157,6 +176,8 @@ export type Challenge = {
   strays?: readonly string[]
   /** How many of the distractors are such strays; the rest is cover. */
   strayCount: readonly [number, number]
+  /** How many of the wanted things are behind something that has to be opened, where a location has such places. */
+  tucked?: readonly [number, number]
   /** Teaches each step as it goes. */
   lessons?: boolean
   /** For a kind with traits: more than one sort to find, different every time. `want` then only says which kind. */
@@ -167,6 +188,8 @@ export type Challenge = {
   facing?: number
   /** What the pile is limited to, by attribute. */
   only?: Readonly<Record<Attribute, readonly string[]>>
+  /** One line of the manifest for everything that is wanted, whatever it is, and what it says instead of a picture until one has been found. */
+  lump?: { name: string; clue: string }
   /** One thing that does not belong here: its class is about how much else there is, not how many to find. */
   odd?: boolean
   /** Its own memo, before the location's. */
@@ -231,6 +254,7 @@ export function checkRoom(room: HuntRoom): string[] {
     if (Array.isArray(item.model) && item.model.some(s => s.skin && (s.color !== 'tint' || !item.skin))) say(item.id + ' has a picture with nowhere to go')
   }
   for (const zone of room.zones) for (const span of [zone.bearing, zone.still]) if (span && !(span[0] < span[1] && span[0] >= -180 && span[1] <= 360)) say(zone.id + ' has no width')
+  for (const zone of room.zones) if (zone.kind === 'rack' && ((zone.bearing[0] + zone.bearing[1]) / 2) % 90 !== 0) say(zone.id + ' stands askew')
   if (!room.zones.some(z => z.still)) say('has nothing for somebody who stays put')
   for (const c of room.challenges) {
     const profile = PROFILES[c.classification], strays = (c.strays ?? []).filter(id => !items.has(id))
@@ -240,7 +264,8 @@ export function checkRoom(room: HuntRoom): string[] {
     if (c.strayCount[1] > c.distractors[0]) say(c.id + ' has more strays than distractors')
     if (profile.window === null ? c.window !== null : c.window === null || c.window < profile.window[0] || c.window > profile.window[1]) say(c.id + ' has the wrong time for ' + c.classification)
     const kind = items.get(c.want.item ?? '')
-    if (c.asks) for (const id of new Set([...c.asks.by.flat(), ...Object.keys(c.asks.all?.traits ?? {}), ...Object.keys(c.asks.first?.traits ?? {})])) if (id !== 'tint' && !kind?.traits?.some(t => t.id === id)) say(`${c.id} asks by ${id}, which nothing has`)
+    for (const { item: id, by } of c.asks?.of ?? []) { const it = items.get(id); if (!it || by.some(b => b.some(a => a === 'tint' ? !it.tints : !it.traits?.some(t => t.id === a)))) say(`${c.id} asks by something ${id} has not`); else if (c.asks!.riddles && (!it.clue || by.flat().some(a => a === 'tint' ? it.tints!.some(t => !t.clue) : it.traits!.find(t => t.id === a)!.options.some((o, i) => !o.clue && (i || it.traits!.find(t => t.id === a)!.says === 'noun'))))) say(`${c.id} has no riddle for some ${id}`) }
+    if (c.asks && !c.asks.of) for (const id of new Set([...c.asks.by.flat(), ...Object.keys(c.asks.all?.traits ?? {}), ...Object.keys(c.asks.first?.traits ?? {})])) if (id !== 'tint' && !kind?.traits?.some(t => t.id === id)) say(`${c.id} asks by ${id}, which nothing has`)
     for (const [id, values] of Object.entries(c.only ?? {})) { const known = id === 'tint' ? kind?.tints?.map(t => t.name) : kind?.traits?.find(t => t.id === id)?.options.map(o => o.id); if (values.some(v => !known?.includes(v))) say(`${c.id} is limited to a ${id} that is not there`) }
     if (c.act === 'feed' && !room.items.some(item => wanted(item, c.want))) say(c.id + ' asks for something nobody has')
     if (c.act === 'feed' && room.items.some(item => item.cover && wanted(item, c.want))) say(c.id + ' asks for its own cover')
@@ -260,6 +285,11 @@ export function wanted(item: HuntItem, want: Want, tint?: string, traits?: reado
 const plural = (name: string, n: number) => n === 1 ? name : /(s|sh|ch|x)$/.test(name) ? name + 'es' : name + 's'
 /** A thing in words, as far as somebody asks: 'furious spotted blue duck in a top hat'. */
 export function describe(item: HuntItem, want: Want, n = 1): string {
-  const said = (item.traits ?? []).flatMap(t => { const i = t.options.findIndex(o => o.id === want.traits?.[t.id]); return i > 0 ? [{ says: t.says, name: t.options[i]!.name }] : [] }), part = (says: Trait['says']) => said.filter(x => x.says === says).map(x => x.name)
-  return [...part('before'), ...(want.tint ? [want.tint] : []), plural(item.name.toLowerCase(), n), ...part('after')].join(' ')
+  const said = (item.traits ?? []).flatMap(t => { const i = t.options.findIndex(o => o.id === want.traits?.[t.id]); return i > 0 || (i === 0 && t.says === 'noun') ? [{ says: t.says, name: t.options[i]!.name }] : [] }), part = (says: Trait['says']) => said.filter(x => x.says === says).map(x => x.name)
+  return [...part('before'), ...(want.tint ? [want.tint] : []), plural(part('noun')[0] ?? item.name.toLowerCase(), n), ...part('after')].join(' ')
+}
+/** The same as a riddle, which never says what it is. */
+export function riddle(item: HuntItem, want: Want): string {
+  const tint = want.tint && item.tints?.find(t => t.name === want.tint)?.clue
+  return [item.clue, tint, ...(item.traits ?? []).map(t => t.options.find(o => o.id === want.traits?.[t.id])?.clue)].filter(Boolean).join(' ')
 }

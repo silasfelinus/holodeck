@@ -192,7 +192,7 @@ export class HuntHall implements LiveHall {
     const { id } = message
     const done = message.type === 'take' ? shift.take(person.id, id, message.how) : message.type === 'fling' ? shift.fling(id)
       : message.type === 'let' ? shift.let(person.id, id, message.at, message.turn, message.push, message.spin, message.help)
-      : message.type === 'over' ? shift.overboard(person.id, id, message.at, message.turn) : shift.feed(person.id, id)
+      : message.type === 'over' ? shift.overboard(person.id, id, message.at, message.turn) : message.type === 'home' ? shift.home(person.id, id, message.at, message.turn) : message.type === 'pull' ? shift.pull(person.id, id) : shift.feed(person.id, id)
     if (done) this.pass(table); else this.show(table, person)
   }
 

@@ -12,10 +12,10 @@ import { Batch } from './huntBatch'
 import { HuntPaint } from './huntShaders'
 import { SKINS, paintSkins } from './huntSkins'
 
-/** The sheet of coats and faces, painted once. */
-export function skinSheet(scene: Scene): DynamicTexture {
+/** A sheet of coats and faces, painted once: the ducks', or another kind's by its name. */
+export function skinSheet(scene: Scene, which?: string): DynamicTexture {
   const sheet = new DynamicTexture('hunt-skins', { width: SKINS.size, height: SKINS.size }, scene, true, Texture.TRILINEAR_SAMPLINGMODE); sheet.hasAlpha = true; sheet.anisotropicFilteringLevel = 4
-  paintSkins(sheet.getContext() as unknown as CanvasRenderingContext2D); sheet.update(true, true)
+  paintSkins(sheet.getContext() as unknown as CanvasRenderingContext2D, which); sheet.update(true, true)
   return sheet
 }
 /** One mesh of the hunts' own kind: paint and light in the shader, nothing to pick. */

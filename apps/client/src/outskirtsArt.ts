@@ -1,4 +1,4 @@
-// What the boards of the farm, the wood and the pond say, on one sheet of their own, and the
+// What the boards of the farm, the wood, the pond and the curio shop say, on one sheet of their own, and the
 // two things there that move: the pump's wheel, and the lights that wander.
 import { WHEEL } from '../../../packages/superfamous/outskirts.ts'
 import type { OutskirtSign } from '../../../packages/superfamous/outskirts.ts'
@@ -6,8 +6,8 @@ import type { Part, Vec3 } from '../../../packages/superfamous/plan.ts'
 import { BODY, DISPLAY, INK } from './streetArt.ts'
 import type { Cell, Ctx } from './streetArt.ts'
 
-export const OUTSKIRTS_SHEET = { width: 1024, height: 2188 } as const
-const CELLS: Readonly<Record<OutskirtSign['says'], Cell>> = { farm: [0, 0, 1024, 240], wood: [0, 240, 1024, 240], 'farm-notice': [0, 480, 512, 340], 'wood-notice': [512, 480, 512, 340], hay: [0, 820, 512, 204], spores: [512, 820, 512, 204], pond: [0, 1024, 1024, 240], 'pond-notice': [0, 1264, 512, 340], 'pond-rules': [512, 1264, 512, 204], sluice: [0, 1608, 1024, 240], 'sluice-notice': [0, 1848, 510, 340] }
+export const OUTSKIRTS_SHEET = { width: 1024, height: 2768 } as const
+const CELLS: Readonly<Record<OutskirtSign['says'], Cell>> = { farm: [0, 0, 1024, 240], wood: [0, 240, 1024, 240], 'farm-notice': [0, 480, 512, 340], 'wood-notice': [512, 480, 512, 340], hay: [0, 820, 512, 204], spores: [512, 820, 512, 204], pond: [0, 1024, 1024, 240], 'pond-notice': [0, 1264, 512, 340], 'pond-rules': [512, 1264, 512, 204], curio: [0, 2188, 1024, 240], 'curio-notice': [0, 2428, 512, 340], 'curio-rules': [512, 2428, 512, 204], sluice: [0, 1608, 1024, 240], 'sluice-notice': [0, 1848, 510, 340] }
 export const outskirtCell = (says: OutskirtSign['says']): Cell => CELLS[says]
 
 const SLIME = '#b4ec1e'
@@ -42,6 +42,13 @@ export function paintOutskirts(c: Ctx) {
   notice(c, CELLS['farm-notice'], ['ONE ITEM, MISSING', 'Believed to be in this haystack.', 'Staff wanted. Walk in.'])
   notice(c, CELLS['wood-notice'], ['LOG CLOSED', 'Something small has been mislaid inside.', 'An entrance will be fitted.'])
   notice(c, CELLS['pond-notice'], ['DUCKS, SEVERAL HUNDRED', 'One of them is not like the others.', 'Staff wanted. Mind the plug.'])
+  notice(c, CELLS['curio-notice'], ['SHOP, NOT OURS', 'Stock is said to be in several dimensions.', 'Staff wanted. Do not make eye contact.'])
+  { const [x, y, w, h] = CELLS.curio; c.save(); c.beginPath(); c.rect(x, y, w, h); c.clip(); c.fillStyle = '#3a2350'; c.fillRect(x, y, w, h); c.strokeStyle = '#ffc93c'; c.lineWidth = 9; c.strokeRect(x + 12, y + 12, w - 24, h - 24)
+    // It looks back, a letter at a time.
+    c.strokeStyle = INK; c.lineWidth = 22; c.font = `900 148px ${DISPLAY}`; const word = 'CURIOSITIES', wide = c.measureText(word).width, k = Math.min(1, 930 / wide); c.save(); c.translate(x + 512, y + 84); c.scale(k, 1); c.strokeText(word, 0, 0); c.fillStyle = '#ffd670'; c.fillText(word, 0, 0)
+    { const from = -wide / 2 + c.measureText('CURI').width, o = c.measureText('O').width; for (const [r, color] of [[62, INK], [52, '#fff4e2'], [30, '#9be04a'], [15, INK]] as const) { c.fillStyle = color; c.beginPath(); c.ellipse(from + o / 2 + (r < 40 ? 6 : 0), 2 + (r < 40 ? 8 : 0), Math.min(r, o * 0.6 * r / 62), r * 0.96, 0, 0, 7); c.fill() } }
+    c.restore(); fit(c, '& QUESTIONABLE DECISIONS', x + 512, y + 178, 58, 900, '#ff9ad0'); fit(c, 'Est. next Thursday', x + 512, y + 217, 24, 900, '#d8c8ff', BODY, 700); worn(c, CELLS.curio, '#241438', 11); c.restore() }
+  { const [x, y, w, h] = CELLS['curio-rules']; c.fillStyle = '#fff1cf'; c.fillRect(x, y, w, h); c.strokeStyle = '#5b3a7c'; c.lineWidth = 9; c.strokeRect(x + 10, y + 10, w - 20, h - 20); fit(c, 'YOU BREAK IT,', x + w / 2, y + 50, 46, w - 56, '#5b3a7c'); fit(c, 'YOU BECOME IT.', x + w / 2, y + 100, 46, w - 56, INK); fit(c, 'Please do not feed, wind or apologize to anything', x + w / 2, y + 152, 24, w - 60, INK, BODY, 700); worn(c, CELLS['curio-rules'], '#c8b48a', 12) }
   { const [x, y, w, h] = CELLS.pond; c.save(); c.beginPath(); c.rect(x, y, w, h); c.clip(); c.fillStyle = '#2f9f98'; c.fillRect(x, y, w, h); for (let i = 0; i < 40; i++) { c.fillStyle = i % 3 ? '#8ae6ff66' : '#ffffff77'; c.beginPath(); c.arc(x + i * 173 % w, y + i * 61 % h, 6 + i % 5 * 5, 0, 7); c.fill() }
     c.strokeStyle = INK; c.lineWidth = 24; c.font = `900 138px ${DISPLAY}`; c.save(); c.translate(512, y + 96); c.rotate(-0.02); c.strokeText('WHAT THE DUCK?!', 0, 0, 960); c.fillStyle = '#ffd42e'; c.fillText('WHAT THE DUCK?!', 0, 0, 960); c.restore()
     fit(c, 'Mostly rubber. Bath time is approximately Thursday', 512, y + 204, 40, 900, '#fff6e8', BODY, 800); worn(c, CELLS.pond, '#1f6a68', 7); c.restore() }

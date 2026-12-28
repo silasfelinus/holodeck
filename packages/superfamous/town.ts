@@ -27,7 +27,7 @@ export const AVENUES: Readonly<Record<Avenue, { name: string; line: string; colo
  * the terrace where the board game is laid. `manhole` and `house` are ways in of their own,
  * and so is `rift`: the accident in the laboratory, with Zuzu's wasteland and all of his games
  * on its far side (packages/wasteland).
- * `edge`: a gate at the edge of the city, with open ground behind it (`outskirts.ts`, `pond.ts`).
+ * `edge`: a gate at the edge of the city, with open ground behind it (`outskirts.ts`, `pond.ts`, `curio.ts`).
  * `sea`: the sluice where the drains end (`sluice.ts`), with the Abyssal Symphony behind it.
  */
 export type Door =
@@ -88,6 +88,7 @@ export const PLACES: readonly TownPlace[] = [
   { id: 'monstrique', name: 'Monstrique', line: 'The last call was for you', avenue: 'west', color: '#ff6fae', door: { kind: 'game', game: 'monstrique' }, at: [-51.3, -11.3], yaw: N, width: 6.9, art: 'monstrique/front/hero', title: title('monstrique') },
   { id: 'deepheart', name: 'Deepheart', line: 'Down the stairs, deck in hand', avenue: 'west', color: '#ff6a2b', door: { kind: 'game', game: 'deepheart' }, at: [-59, -11.3], yaw: N, width: 6.9, title: 'deepheart/title/deepheart-title' },
   { id: 'memory-dungeon', name: 'Memory Dungeon', line: 'You have seen this card before', avenue: 'west', color: '#b8a2ff', door: { kind: 'game', game: 'memory-dungeon' }, at: [-66.7, -11.3], yaw: N, width: 6.9, art: channel('experiments'), title: title('experiments') },
+  { id: 'curio', name: 'The Curio Shop', line: 'Curiosities and questionable decisions', avenue: 'west', color: '#b08aff', door: { kind: 'edge' }, at: [-113, 45], yaw: E, width: 9 },
   { id: 'abyssal', name: 'The Abyssal Symphony', line: 'The sea is standing in the sluice. Walk in', avenue: 'west', color: '#4fe6e0', door: { kind: 'sea' }, at: [SLUICE.at[0], SLUICE.at[2]], yaw: N, width: 6 },
 ]
 export const placeOf = (id: string) => PLACES.find(place => place.id === id)

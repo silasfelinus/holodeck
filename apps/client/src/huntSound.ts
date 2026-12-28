@@ -5,7 +5,7 @@ import { ownMusic } from './ownMusic.ts'
 import type { SoundTag } from '../../../packages/finders-keepers/contract.ts'
 
 type Voice = { wave?: OscillatorType; from: number; to?: number; long: number; loud?: number; late?: number; wobble?: [number, number] }
-type Tune = { /** One bar to a line, in steps of an eighth: degrees above G, or a rest. */ notes: readonly (number | null)[]; bass: readonly number[]; eighth: number; swing: number; wave: OscillatorType; soft: number }
+type Tune = { kind: 'hoedown' | 'bossa' | 'waltz'; /** One bar to a line, in steps of an eighth: degrees above G, or a rest. */ notes: readonly (number | null)[]; bass: readonly number[]; eighth: number; swing: number; wave: OscillatorType; soft: number }
 const HOEDOWN: readonly (number | null)[] = [
   7, 9, 11, 14, 11, 9, 7, 4, 7, 9, 11, 14, 16, 14, 11, null, 12, 11, 9, 7, 9, 11, 9, 7, 4, 7, 9, 7, 7, null, 7, null,
   14, 16, 14, 11, 14, 16, 19, 16, 14, 11, 9, 11, 14, null, 14, 13, 12, 14, 12, 9, 11, 9, 7, 4, 2, 4, 6, 9, 7, null, 2, null,
@@ -16,9 +16,17 @@ const BOSSA: readonly (number | null)[] = [
   16, null, null, 14, null, null, 12, null, 14, null, 11, null, null, 7, null, null, 14, null, null, 12, null, null, 11, null, 9, null, null, null, null, null, 7, 9,
   12, null, null, 14, null, null, 16, null, 19, null, 18, null, 16, null, null, 14, 11, null, null, 12, null, 14, null, 11, 7, null, null, null, 6, null, 7, null,
 ]
+/** And after closing time, on something that needs winding. Three in a bar, in a key that knows something. */
+const WALTZ: readonly (number | null)[] = [
+  12, null, 15, null, 19, null, 18, null, 15, null, 12, null, 17, null, 20, null, 24, null, 23, null, null, null, 19, null,
+  15, null, 14, null, 15, null, 20, null, 19, null, 15, null, 14, null, 17, null, 11, null, 12, null, null, null, null, null,
+  24, null, 23, 24, 27, null, 24, null, 19, null, 15, null, 22, null, 20, 22, 25, null, 20, null, 17, null, 13, null,
+  19, null, 18, 19, 23, null, 20, null, 17, null, 14, null, 15, null, 11, null, 14, null, 12, null, null, null, null, null,
+]
 const TUNES: Readonly<Record<string, Tune>> = {
-  'hold-hoedown': { notes: HOEDOWN, bass: BASS, eighth: 0.19, swing: 0.03, wave: 'sawtooth', soft: 1 },
-  'hold-bossa': { notes: BOSSA, bass: [0, 7, 0, 7, 9, 4, 9, 4, 5, 0, 2, 9, 0, 7, 2, 2], eighth: 0.215, swing: 0, wave: 'triangle', soft: 1.5 },
+  'hold-hoedown': { kind: 'hoedown', notes: HOEDOWN, bass: BASS, eighth: 0.19, swing: 0.03, wave: 'sawtooth', soft: 1 },
+  'hold-waltz': { kind: 'waltz', notes: WALTZ, bass: [0, 0, 5, 7, 8, 0, 7, 0, 0, 0, 1, 1, 7, 7, 7, 0], eighth: 0.21, swing: 0, wave: 'sine', soft: 1.5 },
+  'hold-bossa': { kind: 'bossa', notes: BOSSA, bass: [0, 7, 0, 7, 9, 4, 9, 4, 5, 0, 2, 9, 0, 7, 2, 2], eighth: 0.215, swing: 0, wave: 'triangle', soft: 1.5 },
 }
 
 export class HuntSound {
@@ -63,12 +71,18 @@ export class HuntSound {
   /** Written a little ahead of time, a note at a time, for as long as somebody is on hold. */
   private play(context: AudioContext) {
     if (this.next < context.currentTime) this.next = context.currentTime + 0.05
-    const tune = TUNES[this.tune] ?? TUNES['hold-hoedown']!, bossa = tune.swing === 0
+    const tune = TUNES[this.tune] ?? TUNES['hold-hoedown']!, { kind } = tune, bar = kind === 'waltz' ? 6 : 4
     while (this.next < context.currentTime + 0.25) {
-      const i = this.step++ % tune.notes.length, at = this.next, swing = i % 2 ? tune.swing : 0, note = tune.notes[i]!, root = tune.bass[Math.floor(i / 4)]!
+      const i = this.step++ % tune.notes.length, at = this.next, swing = i % 2 ? tune.swing : 0, note = tune.notes[i]!, root = tune.bass[Math.floor(i / bar)]!
       const hz = (n: number, octave: number) => 98 * 2 ** (n / 12 + octave)
-      if (note !== null) this.pluck(context, hz(note, 2), at + swing, 0.16 * tune.soft, bossa ? 0.5 : 0.24, tune.wave)
-      if (bossa) {
+      if (note !== null) this.pluck(context, hz(note, 2), at + swing, 0.16 * tune.soft, kind === 'hoedown' ? 0.24 : kind === 'waltz' ? 0.95 : 0.5, tune.wave)
+      if (kind === 'waltz') {
+        // A music box: a little of the octave above each note, and a cylinder that is never quite round.
+        if (note !== null) this.pluck(context, hz(note, 3) * 1.004, at, 0.05, 0.5, 'sine')
+        if (i % 6 === 0) this.pluck(context, hz(root, 0), at, 0.24, 0.6, 'triangle')
+        if (i % 6 === 2 || i % 6 === 4) for (const n of root === 7 ? [4, 10] : root === 1 || root === 8 ? [4, 7] : [3, 7]) this.pluck(context, hz(root % 12 + n, 1), at + 0.012 * Math.sin(this.step), 0.06, 0.24, 'triangle')
+        if (i % 6 === 0) this.brush(at, 0.02, 5200, 0.02, this.band!, 4)
+      } else if (kind === 'bossa') {
         if (i % 8 === 0 || i % 8 === 3) this.pluck(context, hz(root, 0), at, 0.26, 0.42, 'triangle')
         if ([0, 3, 6, 10, 13].includes(i % 16)) for (const n of [4, 7, 11]) this.pluck(context, hz(root % 12 + n, 1), at, 0.055, 0.2, 'triangle')
         this.brush(at, 0.045, i % 2 ? 6200 : 7400, i % 2 ? 0.02 : 0.034, this.band!)
@@ -128,6 +142,11 @@ export class HuntSound {
       case 'boing': return this.tones([{ from: 130 * r, to: 380, long: 0.42, loud: 0.22, wobble: [17, 40] }], loud, side)
       case 'squelch': this.noise(0.13, 700, 0.24 * loud, 0, 3); return this.tones([{ from: 240 * r, to: 110, long: 0.14, loud: 0.16 }], loud, side)
       case 'snuffle': this.noise(0.07, 1300, 0.16 * loud, 0, 2); this.noise(0.08, 1100, 0.16 * loud, 0.12, 2); return
+      case 'mrow': return this.tones([{ from: 470 * r, to: 760, long: 0.13, wave: 'sawtooth', loud: 0.07 }, { from: 760 * r, to: 330, long: 0.4, late: 0.12, wave: 'sawtooth', loud: 0.08, wobble: [6, 22] }], loud, side)
+      case 'giggle': return this.tones([0, 1, 2, 3].map(i => ({ from: (1240 - i * 90) * r, to: (980 - i * 90) * r, long: 0.08, late: i * 0.11, loud: 0.09, wobble: [30, 60] as [number, number] })), loud, side)
+      case 'glug': return this.tones([0, 1, 2].map(i => ({ from: (210 + i * 60) * r, to: (380 + i * 90) * r, long: 0.09, late: i * 0.1, wave: 'sine' as const, loud: 0.2 })), loud, side)
+      case 'tock': this.noise(0.02, 2600 * r, 0.3 * loud, 0, 4); this.noise(0.02, 1700 * r, 0.3 * loud, 0.17, 4); return this.tones([{ from: 1180 * r, long: 0.9, late: 0.3, loud: 0.05, wave: 'sine' }], loud, side)
+      case 'creak': this.noise(0.08, 900, 0.1 * loud, 0, 3); return this.tones([{ from: 88 * r, to: 140, long: 0.36, wave: 'sawtooth', loud: 0.1, wobble: [21, 34] }], loud, side)
       case 'crackle': for (let i = 0; i < 6; i++) this.noise(0.012, 3000 + 2500 * Math.random(), 0.2 * loud, i * 0.035 + Math.random() * 0.02, 3); return
     }
   }
@@ -151,7 +170,16 @@ export class HuntSound {
   }
   splash(side = 0) { this.noise(0.34, 1500, 0.3, 0, 0.6); this.noise(0.18, 3800, 0.16, 0.05, 0.7); this.tones([{ from: 420, to: 120, long: 0.16, loud: 0.16 }, { from: 300, to: 760, long: 0.1, late: 0.2, loud: 0.07 }], 1, side) }
   /** What the scenery does by itself. */
-  set(what: 'drip' | 'plink', side = 0) { if (what === 'drip') this.tones([{ from: 240, to: 520, long: 0.06, loud: 0.05 }], 1, side); else { this.tones([{ from: 520, to: 1650, long: 0.11, loud: 0.13 }, { from: 780, to: 2100, long: 0.08, late: 0.13, loud: 0.05 }], 1, side) } }
+  set(what: 'drip' | 'plink' | 'tock' | 'step', side = 0) {
+    if (what === 'tock') { this.noise(0.016, 1500, 0.045, 0, 5); return }
+    if (what === 'step') return this.tones([{ from: 96, to: 60, long: 0.1, loud: 0.12, wave: 'sine' }, { from: 90, to: 56, long: 0.1, late: 0.34, loud: 0.12, wave: 'sine' }], 1, side)
+    if (what === 'drip') this.tones([{ from: 240, to: 520, long: 0.06, loud: 0.05 }], 1, side); else { this.tones([{ from: 520, to: 1650, long: 0.11, loud: 0.13 }, { from: 780, to: 2100, long: 0.08, late: 0.13, loud: 0.05 }], 1, side) }
+  }
+  /** Something opened, or shut. */
+  pull(form: 'drawer' | 'lid' | 'curtain', on: boolean, side = 0) {
+    if (form === 'curtain') { this.noise(0.2, on ? 3600 : 3000, 0.14, 0, 0.8); for (const late of [0, 0.05, 0.1]) this.noise(0.02, 6200, 0.08, late, 5); return }
+    this.noise(0.18, form === 'drawer' ? 620 : 420, 0.24, 0, 1.4); this.tones([{ from: on ? 74 : 110, to: on ? 128 : 70, long: 0.26, wave: 'sawtooth', loud: 0.05, wobble: [26, 22] }, { from: 130, to: 62, long: 0.09, late: on ? 0.2 : 0.17, wave: 'sine', loud: on ? 0.16 : 0.32 }], 1, side)
+  }
   grab() { this.tones([{ from: 420, to: 560, long: 0.05, loud: 0.1 }]) }
   whoosh() { this.noise(0.22, 900, 0.1, 0, 0.8) }
   chomp(side = 0) { for (let i = 0; i < 4; i++) { this.noise(0.06, 1500 - i * 200, 0.34, i * 0.11, 1.2); this.tones([{ from: 150 - i * 12, to: 60, long: 0.09, late: i * 0.11, wave: 'square', loud: 0.12 }], 1, side) } }

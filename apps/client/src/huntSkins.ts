@@ -1,7 +1,7 @@
-// What is painted on a rubber duck: eight coats for its body and eight faces for its
+// What is painted on things that differ in it. A rubber duck: eight coats for its body and eight faces for its
 // head, on one sheet, so that hundreds of different ducks are one mesh, one picture and
 // one draw. Large eyes and thick brows, as in the cartoons this
-// game is drawn after: a mood has to be read across a bathtub.
+// game is drawn after: a mood has to be read across a bathtub. Other kinds have a sheet of their own.
 import type { HuntItem, SkinPart } from '../../../packages/finders-keepers/contract.ts'
 
 /** Pixels a side, and cells a side. */
@@ -71,8 +71,84 @@ const COATS: readonly ((c: Ctx) => void)[] = [
   () => {},
   c => { for (const y of [34, 106, 178, 250]) { const path = () => { c.beginPath(); for (let i = -1; i < 9; i++) c.lineTo(i * 34, y + (i % 2 ? 22 : -22)) }; c.lineJoin = 'miter'; path(); c.strokeStyle = INK; c.lineWidth = 34; c.stroke(); path(); c.strokeStyle = CREAM; c.lineWidth = 21; c.stroke() } },
 ]
-export function paintSkins(c: Ctx) {
+// ---- The curio shop's: porcelain cats, laid on from the front, and dolls.
+
+const line = (c: Ctx, color: string, wide: number, points: readonly (readonly [number, number])[]) => { c.strokeStyle = color; c.lineWidth = wide; c.beginPath(); for (const [x, y] of points) c.lineTo(x, y); c.stroke() }
+const arc = (c: Ctx, x: number, y: number, r: number, from: number, to: number, wide: number, color = INK) => { c.strokeStyle = color; c.lineWidth = wide; c.beginPath(); c.arc(x, y, r, from, to); c.stroke() }
+/** A cat's eye: almond, with a slit in it. `slit`: how wide, and which way it looks. */
+function slit(c: Ctx, k: 1 | -1, y: number, tall: number, iris: string, look: [number, number] = [0, 0], wide = 7, lid = 0) {
+  const x = M + k * 44, shape = () => { c.beginPath(); c.moveTo(x - 36, y + k * 3); c.quadraticCurveTo(x, y - tall, x + 36, y - k * 3); c.quadraticCurveTo(x, y + tall * 0.9, x - 36, y + k * 3); c.closePath() }
+  c.save(); shape(); c.fillStyle = iris; c.fill(); c.clip(); c.fillStyle = INK; c.beginPath(); c.ellipse(x + look[0], y + look[1], wide, tall * 0.62, 0, 0, 7); c.fill(); c.fillStyle = '#ffffff'; c.beginPath(); c.arc(x + look[0] - 9, y + look[1] - 9, 5, 0, 7); c.fill()
+  if (lid) { c.globalCompositeOperation = 'destination-out'; c.fillRect(x - 60, y - tall - 20, 120, tall + 20 - tall * (1 - lid) * 0.5); c.globalCompositeOperation = 'source-over'; line(c, INK, 9, [[x - 40, y - tall * (1 - lid) * 0.5], [x + 40, y - tall * (1 - lid) * 0.5]]) }
+  c.restore(); shape(); c.strokeStyle = INK; c.lineWidth = 8; c.stroke()
+}
+/** Nose, whiskers, and a mouth that says it. */
+function muzzle(c: Ctx, mouth: 'down' | 'flat' | 'up' | 'open' | 'teeth') {
+  for (const k of BOTH) for (const [a, b] of [[158, 150], [170, 174], [181, 198]] as const) line(c, INK, 4, [[M + k * 34, a], [M + k * 92, b]])
+  c.fillStyle = '#ef7f9b'; c.strokeStyle = INK; c.lineWidth = 6; c.beginPath(); c.moveTo(M - 14, 142); c.lineTo(M + 14, 142); c.lineTo(M, 157); c.closePath(); c.fill(); c.stroke()
+  if (mouth === 'open') { c.fillStyle = '#5a1f36'; c.beginPath(); c.ellipse(M, 188, 17, 24, 0, 0, 7); c.fill(); c.lineWidth = 7; c.stroke(); return }
+  line(c, INK, 7, [[M, 158], [M, 169]])
+  if (mouth === 'down') { arc(c, M, 197, 27, Math.PI * 1.15, Math.PI * 1.85, 8); return }
+  if (mouth === 'flat') { line(c, INK, 8, [[M - 26, 176], [M + 26, 176]]); return }
+  for (const k of BOTH) arc(c, M + k * 15, 168, 15, 0.1, Math.PI - 0.1, 8)
+  if (mouth === 'teeth') { c.fillStyle = WHITE; for (const k of BOTH) { c.beginPath(); c.moveTo(M + k * 10, 180); c.lineTo(M + k * 22, 180); c.lineTo(M + k * 16, 198); c.closePath(); c.fill(); c.lineWidth = 5; c.stroke() } }
+}
+const CAT_FACES: readonly ((c: Ctx) => void)[] = [
+  // Disapproving, as they come.
+  c => { for (const k of BOTH) { slit(c, k, 104, 38, '#f4d35e', [0, 6], 7, 0.42); brow(c, k, [16, 76], [78, 62], 0, 13) } muzzle(c, 'down') },
+  // Appalled.
+  c => { for (const k of BOTH) { eye(c, { x: M + k * 44, y: 98, wide: 36, tall: 42, look: [0, 0, 7] }); brow(c, k, [26, 30], [70, 40], 16, 11) } muzzle(c, 'open') },
+  // Smug.
+  c => { for (const k of BOTH) { slit(c, k, 106, 36, '#8fd06a', [12, 2], 8, 0.5) } brow(c, -1, [18, 74], [78, 66], 4, 12); brow(c, 1, [18, 58], [80, 36], 18, 12); muzzle(c, 'up'); cheeks(c, 'rgba(255,120,90,.4)') },
+  // Asleep, or saying so.
+  c => { for (const k of BOTH) { arc(c, M + k * 44, 92, 30, 0.35, Math.PI - 0.35, 11); for (const a of [0.7, 1.57, 2.44]) line(c, INK, 5, [[M + k * 44 + Math.cos(a) * 32, 92 + Math.sin(a) * 32], [M + k * 44 + Math.cos(a) * 43, 92 + Math.sin(a) * 43]]) } muzzle(c, 'flat') },
+  // Winking.
+  c => { slit(c, -1, 100, 44, '#7fc7e6', [4, 0], 9); brow(c, -1, [20, 44], [76, 46], 14, 11); line(c, INK, 12, [[M + 16, 90], [M + 68, 106], [M + 16, 120]]); muzzle(c, 'up') },
+  // Furious.
+  c => { for (const k of BOTH) { slit(c, k, 106, 36, '#ff7a4a', [-k * 8, 4], 5, 0.3); brow(c, k, [4, 86], [90, 40], 2, 25) } muzzle(c, 'teeth') },
+  // Cross-eyed.
+  c => { eye(c, { x: M - 42, y: 100, wide: 35, tall: 40, look: [19, 12, 12] }); eye(c, { x: M + 42, y: 98, wide: 35, tall: 40, look: [-20, 14, 12] }); brow(c, -1, [22, 42], [70, 52], 12, 10); brow(c, 1, [22, 48], [74, 38], 10, 10); muzzle(c, 'flat') },
+  // Heartbroken.
+  c => { for (const k of BOTH) { eye(c, { x: M + k * 43, y: 100, wide: 33, tall: 40, look: [0, 4, 20] }); brow(c, k, [12, 34], [78, 72], 2, 13); c.fillStyle = '#8fdcf5'; c.strokeStyle = INK; c.lineWidth = 6; c.beginPath(); c.moveTo(M + k * 58, 132); c.quadraticCurveTo(M + k * 82, 176, M + k * 62, 186); c.quadraticCurveTo(M + k * 42, 180, M + k * 58, 132); c.closePath(); c.fill(); c.stroke() } muzzle(c, 'down') },
+]
+const none = () => {}
+const rose = (c: Ctx, x: number, y: number, r: number, color: string) => { for (const a of [0.6, 2.7, 4.6]) { c.fillStyle = '#5f9e5a'; c.beginPath(); c.ellipse(x + Math.cos(a) * r * 1.2, y + Math.sin(a) * r * 1.2, r * 0.6, r * 0.32, a, 0, 7); outlined(c, '#5f9e5a', 4) } c.beginPath(); c.arc(x, y, r, 0, 7); outlined(c, color, 5); arc(c, x, y, r * 0.55, 0.4, 4.6, 4); arc(c, x + 1, y, r * 0.22, 2, 6.6, 4) }
+const CAT_COATS: readonly ((c: Ctx) => void)[] = [
+  none,
+  c => { for (const [x, y, r] of SPOTS) { c.beginPath(); c.arc(x, y, r * 0.9, 0, 7); outlined(c, '#4a2a66') } },
+  c => { for (const [i, y] of [18, 66, 114, 162, 210].entries()) { c.beginPath(); c.moveTo(-10, y + (i % 2) * 8); c.quadraticCurveTo(M, y + 52, 266, y + (i % 2) * 8); c.lineTo(266, y + 22); c.quadraticCurveTo(M, y + 74, -10, y + 22); c.closePath(); outlined(c, '#8a4a2c') } },
+  c => { for (const [x, y, r, color] of [[66, 70, 25, '#e0453a'], [186, 84, 24, '#ff8fb0'], [122, 142, 28, '#e0453a'], [52, 178, 22, '#ff8fb0'], [204, 184, 25, '#e0453a'], [128, 222, 18, '#ffd84f'], [128, 44, 16, '#ffd84f']] as const) rose(c, x, y, r, color) },
+  // Broken once, and put together again with gold.
+  c => { const cracks: readonly (readonly (readonly [number, number])[])[] = [[[30, 0], [74, 62], [58, 104], [118, 150], [104, 206], [132, 256]], [[256, 44], [190, 78], [204, 124], [118, 150]], [[0, 172], [46, 158], [104, 206]], [[204, 124], [256, 162]], [[190, 78], [160, 30], [172, 0]]]; for (const wide of [17, 9]) for (const path of cracks) line(c, wide > 10 ? INK : '#ffd042', wide, path) },
+  none, none, none,
+]
+const SKIN = '#ffe2cc'
+/** A doll's face is china all over, whatever she is wearing; `paint` is what somebody put on it. */
+const china = (paint: (c: Ctx) => void, blush = true) => (c: Ctx) => { c.fillStyle = SKIN; c.fillRect(0, 0, CELL, CELL); if (blush) { c.fillStyle = 'rgba(255,92,92,.55)'; for (const k of BOTH) { c.beginPath(); c.arc(M + k * 66, 164, 20, 0, 7); c.fill() } } paint(c) }
+/** Round, and open. Painted lashes, which is worse. */
+const stare = (c: Ctx, k: 1 | -1, iris: string, look: [number, number] = [0, 0], r = 33) => { const x = M + k * 43, y = 118; c.beginPath(); c.arc(x, y, r, 0, 7); outlined(c, WHITE, 8); c.beginPath(); c.arc(x + look[0], y + look[1], r * 0.62, 0, 7); outlined(c, iris, 4); c.fillStyle = INK; c.beginPath(); c.arc(x + look[0], y + look[1], r * 0.32, 0, 7); c.fill(); c.fillStyle = '#fff'; c.beginPath(); c.arc(x + look[0] - 7, y + look[1] - 9, 5, 0, 7); c.fill(); for (const a of [-2.3, -1.57, -0.84]) line(c, INK, 6, [[x + Math.cos(a) * r, y + Math.sin(a) * r], [x + Math.cos(a) * (r + 14), y + Math.sin(a) * (r + 14)]]) }
+const lips = (c: Ctx, up = 1) => { c.beginPath(); c.moveTo(M - 22, 184); c.quadraticCurveTo(M, 184 + up * 26, M + 22, 184); c.quadraticCurveTo(M + 10, 184 - 6, M, 184); c.quadraticCurveTo(M - 10, 184 - 6, M - 22, 184); c.closePath(); outlined(c, '#e0453a', 5) }
+const DOLL_FACES: readonly ((c: Ctx) => void)[] = [
+  china(c => { for (const k of BOTH) stare(c, k, '#4f86cf'); lips(c) }),
+  // Buttons, sewn on.
+  china(c => { for (const k of BOTH) { const x = M + k * 43, y = 118; c.beginPath(); c.arc(x, y, 36, 0, 7); outlined(c, k > 0 ? '#3a2a4a' : '#8a4a2c', 8); arc(c, x, y, 26, 0, 7, 4, 'rgba(255,255,255,.4)'); c.fillStyle = WHITE; for (const [a, b] of [[-8, -8], [8, -8], [-8, 8], [8, 8]] as const) { c.beginPath(); c.arc(x + a, y + b, 5, 0, 7); c.fill() } line(c, '#e0453a', 5, [[x - 8, y - 8], [x + 8, y + 8]]); line(c, '#e0453a', 5, [[x + 8, y - 8], [x - 8, y + 8]]) } lips(c) }),
+  china(none, false),
+  // The stairs.
+  china(c => { stare(c, -1, '#5f9e5a'); c.beginPath(); c.moveTo(150, 92); c.lineTo(196, 78); c.lineTo(214, 118); c.lineTo(188, 146); c.lineTo(152, 134); c.closePath(); outlined(c, '#1c1026', 6); for (const path of [[[150, 92], [128, 58], [142, 30], [120, 0]], [[214, 118], [256, 130]], [[188, 146], [200, 190], [180, 222], [196, 256]], [[152, 134], [128, 152], [132, 170]]] as const) line(c, INK, 6, path); lips(c) }),
+  china(c => { for (const k of BOTH) { c.fillStyle = 'rgba(40,24,70,.85)'; c.beginPath(); c.moveTo(M + k * 28, 146); c.lineTo(M + k * 56, 146); c.lineTo(M + k * 50, 236); c.quadraticCurveTo(M + k * 42, 250, M + k * 38, 232); c.closePath(); c.fill(); stare(c, k, '#8a5cc4', [0, -6]) } lips(c, -1) }),
+  china(c => { for (const k of BOTH) { stare(c, k, '#c9502c', [-k * 8, 4]); brow(c, k, [6, 96], [88, 54], 2, 26) } line(c, INK, 9, [[M - 22, 194], [M, 184], [M + 22, 194]]) }),
+  // Teeth.
+  china(c => { for (const k of BOTH) stare(c, k, '#4f86cf', [0, 0], 29); c.beginPath(); c.moveTo(M - 74, 164); c.quadraticCurveTo(M, 186, M + 74, 164); c.quadraticCurveTo(M + 52, 238, M, 238); c.quadraticCurveTo(M - 52, 238, M - 74, 164); c.closePath(); outlined(c, WHITE, 8); for (const x of [-48, -30, -12, 6, 24, 42]) line(c, INK, 5, [[M + x, 172], [M + x * 0.86, 234]]); line(c, INK, 5, [[M - 62, 200], [M, 208], [M + 62, 200]]) }, false),
+  // Told to keep quiet.
+  china(c => { for (const k of BOTH) { stare(c, k, '#b8752e', [k * 8, -4]); brow(c, k, [18, 58], [72, 72], 6, 11) } line(c, INK, 8, [[M - 40, 190], [M + 40, 190]]); for (const x of [-32, -16, 0, 16, 32]) line(c, INK, 6, [[M + x - 4, 178], [M + x + 4, 202]]) }),
+]
+const SHEETS: Readonly<Record<string, readonly ((c: Ctx) => void)[]>> = { cats: [...CAT_COATS, ...CAT_FACES], dolls: [...Array.from({ length: 8 }, () => none), ...DOLL_FACES] }
+
+/** A sheet of eight coats and eight faces by its name; the ducks' own without one. */
+export function paintSkins(c: Ctx, which?: string) {
   c.clearRect(0, 0, SKINS.size, SKINS.size)
+  const own = which ? SHEETS[which] : undefined
+  if (own) { own.forEach((paint, i) => { c.save(); c.translate(i % SKINS.across * CELL, Math.floor(i / SKINS.across) * CELL); c.beginPath(); c.rect(2, 2, CELL - 4, CELL - 4); c.clip(); c.lineJoin = c.lineCap = 'round'; paint(c); c.restore() }); return }
   ;[...COATS, ...FACES].forEach((paint, i) => {
     c.save(); c.translate(i % SKINS.across * CELL, Math.floor(i / SKINS.across) * CELL); c.beginPath(); c.rect(2, 2, CELL - 4, CELL - 4); c.clip(); c.lineJoin = 'round'
     paint(c)
@@ -89,5 +165,5 @@ export function paintSkins(c: Ctx) {
 /** Where a point of a model falls on its picture: 0 to 1 across and up, or null where nothing is laid. The shader does the same (huntShaders.ts). */
 export function skinAt(item: HuntItem, part: SkinPart, [x, y, z]: readonly [number, number, number]): [number, number] | null {
   const { at, size } = item.skin![part], dx = (x - at[0]) / size[0] * 2, dy = (y - at[1]) / size[1] * 2, dz = (z - at[2]) / size[2] * 2
-  return part === 'coat' ? [0.5 + dz * 0.48, 0.5 + dy * 0.48] : dz < 0.02 ? null : [0.5 - dx * 0.49, 0.5 + dy * 0.49]
+  return part === 'coat' && !item.skin!.coat.front ? [0.5 + dz * 0.48, 0.5 + dy * 0.48] : dz < 0.02 ? null : [0.5 - dx * 0.49, 0.5 + dy * 0.49]
 }

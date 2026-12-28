@@ -32,13 +32,13 @@ const petals = Array.from({ length: 6 }, (_, i) => { const a = i * Math.PI / 3; 
 const put = (shapes: readonly Shape[], [x, y, z]: Vec3, turn?: Vec3): Shape[] => shapes.map(s => ({ ...s, at: [s.at[0] + x, s.at[1] + y, s.at[2] + z], ...(turn ? { turn } : {}) }))
 
 export const COATS: Trait = {
-  id: 'coat', says: 'before', options: [
+  id: 'coat', says: 'before', any: 'pattern', options: [
     { id: 'plain', name: 'plain', cell: 0, share: 5 }, { id: 'spotted', name: 'spotted', cell: 1 }, { id: 'striped', name: 'striped', cell: 2, like: 'zigzag' }, { id: 'checked', name: 'checked', cell: 3 },
     { id: 'starry', name: 'starry', cell: 4, like: 'flowery' }, { id: 'flowery', name: 'flowery', cell: 5, like: 'starry' }, { id: 'rainbow', name: 'rainbow-winged', cell: 6 }, { id: 'zigzag', name: 'zigzag', cell: 7, like: 'striped' },
   ],
 }
 export const FACES: Trait = {
-  id: 'face', says: 'before', options: [
+  id: 'face', says: 'before', any: 'mood', options: [
     { id: 'cheerful', name: 'cheerful', cell: 8, share: 4 }, { id: 'furious', name: 'furious', cell: 9 }, { id: 'sleepy', name: 'sleepy', cell: 10, like: 'smug' }, { id: 'alarmed', name: 'alarmed', cell: 11 },
     { id: 'smug', name: 'smug', cell: 12, like: 'sleepy' }, { id: 'weeping', name: 'weeping', cell: 13 }, { id: 'lovestruck', name: 'lovestruck', cell: 14 }, { id: 'dizzy', name: 'dizzy', cell: 15 },
   ],

@@ -37,6 +37,13 @@ const COSTUMES: Record<string, { head: Shape[]; hat: Shape[]; jaw: Shape[]; body
     jaw: [box([0, -0.165, 0.2], [0.6, 0.06, 0.38], RED), tube([0, -0.25, 0.36], [0.02, 0.2, 0.32], RED, { sides: 5, turn: [-8, 0, 0] }), ...[[-0.2, -0.165], [0.02, -0.165], [0.2, -0.165], [0, -0.23]].map(([x, y]) => ball([x!, y!, 0.394 + (y! < -0.2 ? 0.05 : 0)], [0.035, 0.035, 0.014], CREAM, { sides: 7, bare: true }))],
     body: [box([-0.17, 0.16, 0.21], [0.17, 0.15, 0.02], '#5c8fd0', { turn: [0, 0, 6] }), box([-0.17, 0.235, 0.225], [0.17, 0.02, 0.015], CREAM, { turn: [0, 0, 6], bare: true })],
   },
+  clerk: {
+    // Behind the counter one wears a waistcoat, a bow tie, an eyeglass, and whatever has moved into the hat.
+    hat: [tube([0, 0.01, 0], [0.6, 0.03, 0.58], '#5a2f66', { sides: 14 }), tube([0, 0.17, 0], [0.38, 0.3, 0.42], '#5a2f66', { sides: 13 }), tube([0, 0.05, 0], [0.4, 0.06, 0.395], '#f2bd2e', { sides: 13 }), box([0.14, 0.09, 0.17], [0.13, 0.09, 0.012], CREAM, { turn: [0, 34, 10] }), ball([-0.06, 0.34, 0.02], [0.12, 0.11, 0.12], '#3a3458', { sides: 8 }), ...[-1, 1].flatMap(k => [ball([-0.06 + k * 0.03, 0.37, 0.068], [0.04, 0.045, 0.03], '#ffe27a', { sides: 7 }), ball([-0.06 + k * 0.03, 0.37, 0.085], [0.016, 0.024, 0.012], INK, { sides: 5, bare: true }), tube([-0.06 + k * 0.04, 0.41, 0.01], [0.034, 0.04, 0.003], '#3a3458', { turn: [0, 0, k * -16], sides: 4 })])],
+    head: [ring([0.125, 0.6, 0.07], [0.27, 0.022, 1], '#f2bd2e', { turn: [90, 0, 0], sides: 16 }), tube([0.29, 0.42, 0.03], [0.008, 0.32, 0.008], '#f2bd2e', { turn: [0, 0, 24], sides: 4, bare: true })],
+    jaw: [...[-1, 1].map(k => tube([k * 0.09, -0.19, 0.42], [0.13, 0.15, 0.03], RED, { turn: [0, 0, k * 90], sides: 5 })), ball([0, -0.19, 0.43], [0.06, 0.06, 0.05], '#f2bd2e', { sides: 7 })],
+    body: [...[-1, 1].map(k => box([k * 0.12, 0.44, 0.215], [0.2, 0.5, 0.02], '#2f6f6a', { turn: [0, 0, k * -7] })), ...[0.3, 0.42, 0.54].map(y => ball([0, y, 0.235], [0.036, 0.036, 0.016], '#f2bd2e', { sides: 7 })), box([-0.15, 0.36, 0.23], [0.12, 0.02, 0.012], CREAM, { bare: true }), ...[0, 1, 2, 3, 4].map(i => ring([-0.12 + i * 0.03, 0.33 - Math.sin(i / 4 * Math.PI) * 0.03, 0.238], [0.034, 0.007, 1], '#f2bd2e', { turn: [90, 0, 0], sides: 6, bare: true }))],
+  },
   bather: {
     // A shower cap, a snorkel it has never needed, and a ring in case the water turns.
     hat: [ball([0, 0.06, 0.02], [0.6, 0.4, 0.52], '#ff8fb8', { sides: 14 }), ring([0, -0.03, 0.02], [0.62, 0.07, 0.9], '#fff8e6', { sides: 16 }), ...Array.from({ length: 11 }, (_, i) => { const a = i * 2.4, up = 0.25 + (i % 4) * 0.2, r = Math.sqrt(1 - up * up); return ball([Math.sin(a) * r * 0.29, 0.06 + up * 0.195, 0.02 + Math.cos(a) * r * 0.25], [0.075, 0.05, 0.075], '#fff8e6', { sides: 7, bare: true }) })],
