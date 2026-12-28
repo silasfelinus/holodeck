@@ -174,7 +174,7 @@ export class Theatre {
   /** A film plays on a screen here: it is what one listens to in this place, so the effects listen to it too. */
   get playsFilm() { return this.light.showing > 0 && this.showing === 'film' }
   /** Whether the screen itself draws this: all but a film in 3D, which has a picture for each eye. */
-  draws(frame: CinemaFrame | undefined) { return this.isUp && (!(frame?.source instanceof HTMLVideoElement) || isFlatVideo(frame.stereo)) }
+  draws(frame: CinemaFrame | undefined) { return this.isUp && isFlatVideo(frame?.stereo) }
   get isUp() { return this.root.isEnabled(false) }
 
   /** Specks that wait at the edge, all in one mesh. */
@@ -246,8 +246,8 @@ export class Theatre {
     if (!frame && this.showing === 'film' && input.film !== null && input.film === this.filmed) return
     const film = frame && frame.source instanceof HTMLVideoElement
     this.showing = frame ? film ? 'film' : 'photo' : music ? 'cover' : 'card'; this.filmed = film ? input.film : null
-    const stereo = !!film && !!frame && !isFlatVideo(frame.stereo)
-    const shape = !frame || frame.fit === 'cover' && !stereo ? 16 / 9 : stereo ? isImmersive(frame.stereo) ? 16 / 9 : eyeAspect(frame.width, frame.height, frame.stereo!.layout) : frame.width / frame.height
+    const stereo = !!frame && !isFlatVideo(frame.stereo)
+    const shape = !frame || frame.fit === 'cover' && !stereo ? 16 / 9 : stereo ? isImmersive(frame.stereo) ? 16 / 9 : film ? eyeAspect(frame.width, frame.height, frame.stereo!.layout) : frame.width / (2 * frame.height) : frame.width / frame.height
     // One picture for each eye there is only once.
     this.hang(stereo ? { ...input, settings: { ...input.settings, screenShape: 'one' } } : input, shape)
     // The film's own two pictures are drawn by stereoScreen.ts, on this very spot.

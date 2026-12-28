@@ -1,3 +1,5 @@
+import { localDepthPhoto } from './depth-photo-local.ts'
+import { fileURLToPath } from 'node:url'
 import { PhotoPreviewCache, localPhotoConverter } from '../../packages/media-catalog/photo-previews.ts'
 import { readFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
@@ -101,7 +103,21 @@ function wizRewardHost() {
   try { return wizRewardSender(process.env.HOLODECK_KR_ORIGIN || 'https://kindrobots.org', token) }
   catch { console.warn('WizBattle rewards disabled: invalid service configuration'); return undefined }
 }
+function depthPhotoHost() {
+  if (!media || process.env.HOLODECK_LIVE_DEPTH_PHOTO !== '1') return undefined
+  const python = process.env.HOLODECK_LIVE_DEPTH_PYTHON
+  const conductorLease = process.env.HOLODECK_CONDUCTOR_GPU_LEASE_MODULE
+  const lease = process.env.KR_GPU_LEASE_FILE
+  const quarantine = process.env.KR_GPU_QUARANTINE_FILE
+  const converter = python && conductorLease && lease && quarantine
+    ? localDepthPhoto({ python, conductorLease, lease, quarantine,
+        script: fileURLToPath(new URL('../../tools/live-depth-photo.py', import.meta.url)) })
+    : undefined
+  if (!converter) console.warn('Live 3D photos disabled: invalid shared GPU configuration')
+  return converter
+}
 const service = createRoomService({
+  depthPhotoConverter: depthPhotoHost(),
   wizRewards: wizRewardHost(),
   root: HOLODECK_ROOT,
   cabinet: arcadeCabinetHost(HOLODECK_ROOT, process.env.HOLODECK_KR_ORIGIN || 'https://kindrobots.org'),

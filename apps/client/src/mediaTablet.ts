@@ -74,11 +74,12 @@ export function mediaView(now: MediaNow): MediaView {
     text(music?.title ?? (lib.title || lib.playing), words.x, y + 26, words.width, 25)
     const passed = on?.duration ? timeLabel(on.position) + ' / ' + timeLabel(on.duration) : ''
     if (on?.duration) view.bars.push({ x: words.x, y: y + 34, width: words.width, height: 32, id: 'seek', value: Math.min(1, on.position / on.duration), label: '' })
-    const convertNote = lib.convert3d ? lib.convertMessage : undefined
+    const convertNote = (lib.depth?.available && lib.depth.note) || (lib.convert3d ? lib.convertMessage : undefined)
     text(convertNote || (music ? [passed, music.detail] : slides ? [`${slides.at + 1} of ${slides.count}`, on.running ? `a new one every ${slides.seconds} seconds` : 'standing still'] : [lib.detail || passed]).filter(Boolean).join(' · '), words.x, y + (on?.duration ? 86 : 58), words.width, 19, convertNote ? 'notice' : 'quiet')
     const by = on?.kind === 'video' ? ['−15 s', '+15 s'] : on?.book ? ['−30 s', '+30 s'] : on?.comic ? ['◂ Page', 'Page ▸'] : ['◂◂ Back', 'Next ▸▸']
     row('keys', [['lib-previous', by[0]!, 1, { disabled: !on?.previous }], ['lib-toggle', on?.running ? 'Pause' : 'Play', 1.4, { active: !!on?.running, disabled: !on?.toggle }],
       ['lib-next', by[1]!, 1, { disabled: !on?.next }], ['lib-stop', lib.room && !lib.roomHost ? 'Leave' : 'Stop', 0.9],
+      ...(lib.depth?.available ? [['lib-live-depth', lib.depth.pending ? 'Cancel 3D' : lib.depth.active ? 'Back to 2D' : 'Live 3D', 1.3, { active: lib.depth.active }]] satisfies Key[] : []),
       ...(lib.convert3d ? [['lib-convert-3d', lib.convertBusy ? 'Opening...' : 'Convert to 3D', 1.45, { disabled: !!lib.convertBusy }]] satisfies Key[] : [])])
   }
 

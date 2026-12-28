@@ -81,13 +81,13 @@ export class CinemaScreen {
     this.mesh.position.copyFromFloats(placement.position[0],placement.position[1],-placement.position[2])
     const [x,y,z,w]=placement.rotation
     this.mesh.rotationQuaternion=new Quaternion(-x,-y,z,w)
-    const stereo=frame.source instanceof HTMLVideoElement&&!isFlatVideo(frame.stereo)?frame.stereo:undefined
+    const stereo=!isFlatVideo(frame.stereo)?frame.stereo:undefined
     if(stereo){
       // The flat plane gives way to the per-eye picture; the station's frame stays.
       if(this.source){const ctx=this.texture.getContext();ctx.fillStyle='#000';ctx.fillRect(0,0,WIDTH,HEIGHT);this.texture.update()}
       this.source=undefined;this.revision=undefined;this.time=-1;this.last=-Infinity
       this.mesh.setEnabled(false)
-      this.stereo.update(frame.source as HTMLVideoElement,stereo,stage??{position:this.mesh.position.clone(),rotation:this.mesh.rotationQuaternion.clone()},frame.caption)
+      this.stereo.update(frame.source,stereo,stage??{position:this.mesh.position.clone(),rotation:this.mesh.rotationQuaternion.clone()},frame.caption)
       const live=this.stereo.showing
       this.canvas.dataset.cinemaVisible=live?'true':'false'
       this.canvas.dataset.cinemaStereo=live?presetIdOf(stereo)+(stereo.swap?':swap':''):'waiting'

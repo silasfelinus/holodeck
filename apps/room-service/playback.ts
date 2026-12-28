@@ -1,3 +1,4 @@
+import { DEPTH_PHOTO_MIMES, MAX_DEPTH_PHOTO_SOURCE, validDepthPhoto, type DepthPhotoConverter } from './depth-photo.ts'
 import type { PhotoPreviewCache } from '../../packages/media-catalog/photo-previews.ts'
 import { randomBytes, createHash, timingSafeEqual } from 'node:crypto'
 import type { IncomingMessage, ServerResponse } from 'node:http'
@@ -20,7 +21,7 @@ type SharedScopeResolver = (sessionId: string, peerId: string, actorId: number, 
 type Grant = {
   id: string; digest: Buffer; actorId: number; bearer: string; origin: string
   libraryId: string; itemId: string; version: string; size: number; mime: string
-  until: number; scope?: SharedPlaybackScope
+  until: number; scope?: SharedPlaybackScope; depthPhoto?: boolean
   converted?: Buffer; sourceSize?: number; sourceMime?: string
   // Full-length compatibility stream (private only): probed once, streamed per start time.
   stream?: SourceProbe; format?: StreamFormat; streaming?: AbortController
@@ -75,10 +76,12 @@ export class PlaybackSessions {
   #converter?: AudioConverter
   #converting?: AbortController
   #streamer?: StreamConverter
+  #depthRun?: { grant: Grant; controller: AbortController }
+  #depthPhotoConverter?: DepthPhotoConverter
   #probing = 0
   #previews?: PhotoPreviewCache
   constructor(catalog: PrivateMediaCatalog, identity: IdentityAdapter, now = Date.now, shared?: SharedScopeResolver, converter?: AudioConverter,
-      streamer?: StreamConverter, previews?: PhotoPreviewCache) {
+      streamer?: StreamConverter, previews?: PhotoPreviewCache, depthPhotoConverter?: DepthPhotoConverter) {
     this.#catalog = catalog
     this.#identity = identity
     this.#now = now
@@ -86,15 +89,16 @@ export class PlaybackSessions {
     this.#converter = converter
     this.#streamer = streamer
     this.#previews = previews
+    this.#depthPhotoConverter = depthPhotoConverter
   }
   close() {
-    this.#closed = true; this.#converting?.abort()
+    this.#closed = true; this.#converting?.abort(); this.#depthRun?.controller.abort()
     for (const grant of this.#grants.values()) grant.streaming?.abort()
     this.#grants.clear()
   }
   #prune() {
     for (const [id, grant] of this.#grants) if (grant.until <= this.#now() || (grant.scope && !grant.scope.valid())) {
-      grant.streaming?.abort(); this.#grants.delete(id)
+      grant.streaming?.abort(); if (this.#depthRun?.grant === grant) this.#depthRun.controller.abort(); this.#grants.delete(id)
     }
   }
   // Verified source reads for FFmpeg, as the grant's own viewer, bound to the
@@ -170,6 +174,55 @@ export class PlaybackSessions {
       if (!res.destroyed) res.end()
     }
   }
+  // One private image at a time; an aborted/changed grant must not yield pixels.
+  async #depthPhoto(grant: Grant, bearer: string | undefined, res: ServerResponse) {
+    const convert = this.#depthPhotoConverter
+    if (!convert || !bearer || grant.scope || !this.#depthEligible(grant) || bearer !== grant.bearer) return deny()
+    const actor = await this.#actor(bearer)
+    if (!actor.admin || actor.id !== grant.actorId) return deny()
+    await this.#check(grant, bearer)
+    if (res.destroyed) return
+    if (this.#depthRun) { json(res, 503, { error: 'busy' }); return }
+    const controller = new AbortController()
+    this.#depthRun = { grant, controller }
+    const stop = () => controller.abort()
+    res.once('close', stop)
+    const timer = setTimeout(stop, 40_000)
+    let checking = false
+    const authorization = setInterval(() => {
+      if (checking || controller.signal.aborted) return
+      checking = true
+      this.#check(grant, bearer).catch(stop).finally(() => { checking = false })
+    }, 2_000)
+    try {
+      const source = Buffer.alloc(grant.size), read = this.#reader(grant)
+      for (let at = 0; at < grant.size && !controller.signal.aborted;) {
+        const end = Math.min(at + MAX_MEDIA_CHUNK - 1, grant.size - 1)
+        const part = await read(at, end)
+        if (part.length !== end - at + 1) deny()
+        part.copy(source, at); at = end + 1
+      }
+      if (controller.signal.aborted) return deny()
+      const png = await convert(source, controller.signal)
+      if (!validDepthPhoto(png)) return deny()
+      await this.#check(grant, bearer)
+      const current = await this.#actor(bearer)
+      if (controller.signal.aborted || current.id !== actor.id || !current.admin || grant.bearer !== bearer) return deny()
+      this.#current(grant)
+      if (res.destroyed) return
+      res.writeHead(200, { 'Content-Type': 'image/png', 'Content-Length': String(png.length),
+        'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff',
+        'Content-Security-Policy': "default-src 'none'; sandbox" })
+      res.end(png)
+    } finally {
+      clearInterval(authorization); clearTimeout(timer); res.off('close', stop); stop()
+      if (this.#depthRun?.controller === controller) this.#depthRun = undefined
+    }
+  }
+  #depthEligible(grant: Pick<Grant, 'mime' | 'size' | 'depthPhoto'>) {
+    return grant.depthPhoto === true && DEPTH_PHOTO_MIMES.has(grant.mime) && grant.size > 0 && grant.size <= MAX_DEPTH_PHOTO_SOURCE
+  }
+
   async handle(req: IncomingMessage, res: ServerResponse, origin: string, bearer: string | undefined) {
     try {
       if (this.#closed) deny()
@@ -267,13 +320,18 @@ export class PlaybackSessions {
         const id = randomBytes(16).toString('hex')
         const secret = randomBytes(32).toString('base64url')
         const grant: Grant = { id, digest: hash(secret), actorId: actor.id, bearer, origin,
-          libraryId, itemId, version: item.version, scope,
+          libraryId, itemId, version: item.version, scope, depthPhoto: item.depthPhoto === true,
           size: converted?.length ?? item.size, mime: converted ? 'audio/mpeg' : item.mime,
           ...(converted ? { converted, sourceSize: item.size, sourceMime: item.mime } : {}), until: this.#now() + TTL }
         this.#grants.set(id, grant)
         json(res, 201, { path: base(id), expiresAt: grant.until, mime: grant.mime, fallbackAvailable: fallbackAvailable && !compatible, convertible,
-          previewAvailable: !!this.#previews && grant.mime.startsWith('image/') },
+          depthPhotoAvailable: !!this.#depthPhotoConverter && !!actor.admin && !scope && this.#depthEligible(grant), previewAvailable: !!this.#previews && grant.mime.startsWith('image/') },
           { 'Set-Cookie': cookie(id, secret, TTL / 1000) })
+        return
+      }
+      const depthRoute = /^\/media\/playback\/([0-9a-f]{32})\/depth-photo$/.exec(url)
+      if (depthRoute && req.method === 'POST') {
+        await this.#depthPhoto(this.#get(depthRoute[1]!, req, origin), bearer, res)
         return
       }
       const previewRoute = /^\/media\/playback\/([0-9a-f]{32})\/preview$/.exec(url)
@@ -305,7 +363,7 @@ export class PlaybackSessions {
         if (!bearer || (await this.#actor(bearer)).id !== grant.actorId) deny()
         this.#current(grant)
         if (route[2] === 'revoke') {
-          grant.streaming?.abort()
+          grant.streaming?.abort(); if (this.#depthRun?.grant === grant) this.#depthRun.controller.abort()
           this.#grants.delete(grant.id)
           json(res, 200, { revoked: true }, { 'Set-Cookie': cookie(grant.id, '', 0) })
           return

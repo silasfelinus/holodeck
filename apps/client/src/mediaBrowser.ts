@@ -159,6 +159,8 @@ export class MediaBrowser {
   private matureShuffle = false
   private playEpoch = 0
   private stop = document.getElementById('media-browser-stop') as HTMLButtonElement
+  private depthButton = document.querySelector<HTMLButtonElement>('#media-browser-live-depth')!
+  private depthStatus = document.querySelector<HTMLElement>('#media-browser-live-depth-status')!
   private convertButton = document.querySelector<HTMLButtonElement>('#media-browser-convert')!
   private convertStatus = document.querySelector<HTMLElement>('#media-browser-convert-status')!
   private videoGenAdmin = false
@@ -231,6 +233,7 @@ export class MediaBrowser {
 
   constructor(panel: SharedMediaPanel, private maturity: MatureMedia, private player: MusicPlayer) {
     this.panel = panel
+    this.depthButton.addEventListener('click', () => { void this.panel.toggleDepthPhoto().then(() => this.renderNow()); this.renderNow() })
     this.convertButton.addEventListener('click', () => this.currentVideoGen()?.())
     let store: Storage | undefined
     try { store = window.localStorage } catch { /* storage blocked */ }
@@ -1164,6 +1167,7 @@ export class MediaBrowser {
   }
 
   tabletActivate(action: LibraryTabletAction) {
+    if (action === 'lib-live-depth') { void this.panel.toggleDepthPhoto().then(() => this.renderNow()); this.renderNow(); return }
     if (action === 'lib-book-back') { this.bookPage = false; return }
     if (action === 'lib-book-chapters') { this.openChapters(); return }
     if (action === 'lib-book-speed') { this.book.nextSpeed(); this.renderNow(); return }
@@ -1208,7 +1212,7 @@ export class MediaBrowser {
       notice: this.view && status !== (this.emptyMessage() ?? this.summary()) ? status : '',
       up: available && !!this.up(), libraries: this.libraries.length,
       playing: playing || (model ? '3D · ' + model.source.name : ''), title: playing ? this.nowTitle.textContent ?? '' : undefined, detail: playing ? this.nowDetail.textContent ?? '' : undefined,
-      transport: this.transportState(), beside: this.beside(), convert3d: !!this.currentVideoGen(), convertBusy: this.videoGenBusy, convertMessage: this.videoGenMessage,
+      transport: this.transportState(), beside: this.beside(), depth: this.panel.depthView(), convert3d: !!this.currentVideoGen(), convertBusy: this.videoGenBusy, convertMessage: this.videoGenMessage,
       matureAvailable: this.hasMatureMedia && this.maturity.ready, matureEnabled: this.maturity.enabled,
       pinLocked: this.maturity.locked,
     }
@@ -1648,6 +1652,12 @@ export class MediaBrowser {
 
   private renderNow() {
     this.book.tick()
+    const depth = this.panel.depthView()
+    this.depthButton.hidden = !depth.available
+    this.depthButton.textContent = depth.pending ? 'Cancel 3D' : depth.active ? 'Back to 2D' : 'Live 3D'
+    this.depthButton.setAttribute('aria-pressed', String(depth.active))
+    this.depthStatus.hidden = !depth.available || !depth.note
+    this.depthStatus.textContent = depth.note
     this.convertButton.hidden = !this.currentVideoGen()
     this.convertButton.disabled = this.videoGenBusy
     this.convertStatus.hidden = this.convertButton.hidden || !this.videoGenMessage

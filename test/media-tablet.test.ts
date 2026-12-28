@@ -96,3 +96,15 @@ test('eligible media can open the private converter without replacing Media cont
     assert.ok(busy.texts.some(line => line.text === 'Preparing your file' && line.tone === 'notice'))
   }
 })
+
+test('live photo depth is distinct from the export action and can be cancelled', () => {
+  const state = now({ lib: lib({ playing: 'Photo', transport: transport({ kind: 'image' }),
+    depth: { available: true, active: false, pending: true, note: 'Preparing 3D' }, convert3d: true }) })
+  const v = mediaView(state)
+  assert.equal(v.buttons.find(b => b.id === 'lib-live-depth')?.label, 'Cancel 3D')
+  assert.ok(v.buttons.some(b => b.id === 'lib-convert-3d'))
+  assert.match(said(state), /Preparing 3D/)
+  const done = mediaView({ ...state, lib: { ...state.lib!, depth: { available: true, active: true, pending: false, note: '' } } })
+  assert.equal(done.buttons.find(b => b.id === 'lib-live-depth')?.label, 'Back to 2D')
+  assert.ok(!on(STATES.film!).includes('lib-live-depth'))
+})

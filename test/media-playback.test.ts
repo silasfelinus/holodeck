@@ -234,3 +234,66 @@ test('documents never get a playback grant', async () => {
     await rm(root, { recursive: true, force: true })
   }
 })
+
+test('private depth photo needs the live admin grant and cancels when revoked', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'holodeck-live-depth-'))
+  let server: ReturnType<typeof createServer> | undefined
+  let sessions: PlaybackSessions | undefined
+  try {
+    const image = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAQAAABeK7cBAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64')
+    await writeFile(join(root, 'photo.png'), image)
+    await writeFile(join(root, 'photo.full-sbs.png'), image)
+    let started: (() => void) | undefined
+    let admin = true, calls = 0
+    const identity = { async identify(token: string) { return token === 'one' ? { id: 1, admin } : token === 'two' ? { id: 2, admin: true } : null },
+      async authorize() { return false } }
+    const catalog = await PrivateMediaCatalog.create({ identity, idKey: Buffer.alloc(32, 79),
+      roots: [{ id: 'art', label: 'Art', root, enabled: true, allowedUserIds: [1], classification: 'reviewed-general', kinds: ['image'] }] })
+    const photos = (await catalog.browse('one', 'art')).items
+    const id = photos.find(row => row.name === 'photo.png')!.id
+    const stereoId = photos.find(row => row.name === 'photo.full-sbs.png')!.id
+    sessions = new PlaybackSessions(catalog, identity, Date.now, undefined, undefined, undefined, undefined,
+      async (encoded, signal) => {
+        assert.deepEqual(encoded, image); calls++
+        if (started) await new Promise<void>((_resolve, reject) => {
+          signal.addEventListener('abort', () => reject(Error('cancelled')), { once: true }); started?.()
+        })
+        return image
+      })
+    const origin = 'https://client.example.test'
+    server = createServer((req, res) => { void sessions!.handle(req, res, req.headers.origin ?? '', req.headers.authorization) })
+    await new Promise<void>(resolve => server!.listen(0, '127.0.0.1', resolve))
+    const addr = server.address(); assert.ok(addr && typeof addr !== 'string')
+    const host = 'http://127.0.0.1:' + addr.port
+    const response = await fetch(host + '/media/libraries/art/items/' + id + '/playback', { method: 'POST', headers: { Origin: origin, Authorization: 'one' } })
+    const info = await response.json()
+    const Cookie = response.headers.get('set-cookie')!.split(';')[0]!
+    assert.equal(info.depthPhotoAvailable, true)
+    const stereo = await fetch(host + '/media/libraries/art/items/' + stereoId + '/playback', { method: 'POST', headers: { Origin: origin, Authorization: 'one' } })
+    assert.equal((await stereo.json()).depthPhotoAvailable, false)
+    const request = (action = 'depth-photo', Authorization = 'one', Origin = origin, proof = Cookie) => fetch(host + info.path + '/' + action,
+      { method: 'POST', headers: { Origin, Authorization, Cookie: proof } })
+    for (const forbidden of [await request('depth-photo', 'two'), await request('depth-photo', 'one', 'https://other.test'),
+      await request('depth-photo', 'one', origin, '')]) assert.equal(forbidden.status, 403)
+    admin = false
+    assert.equal((await request()).status, 403)
+    assert.equal(calls, 0)
+    admin = true
+    const result = await request()
+    assert.equal(result.status, 200)
+    assert.equal(result.headers.get('cache-control'), 'private, no-store')
+    assert.deepEqual(Buffer.from(await result.arrayBuffer()), image)
+    const entered = new Promise<void>(resolve => { started = resolve })
+    const inFlight = request()
+    await entered
+    assert.equal((await request()).status, 503, 'a second conversion must not take a GPU slot')
+    assert.equal((await request('revoke')).status, 200)
+    assert.notEqual((await inFlight).status, 200)
+    assert.equal((await request()).status, 403)
+    assert.equal(calls, 2)
+  } finally {
+    sessions?.close()
+    if (server) { server.closeAllConnections(); await new Promise<void>(resolve => server!.close(() => resolve())) }
+    await rm(root, { recursive: true, force: true })
+  }
+})
