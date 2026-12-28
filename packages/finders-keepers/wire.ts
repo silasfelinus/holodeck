@@ -11,12 +11,13 @@ import type { BoardKind, Device, Filed, Job, Receipt, RecordRow } from './record
 import { ROOMS } from './rooms/index.ts'
 import type { Happening, ShiftState, Tally } from './shift.ts'
 import { FLIGHT } from './loose.ts'
+import { RACK } from './rack.ts'
 import { STANCES, playSpace } from './space.ts'
 import type { PlaySpace } from './space.ts'
 import type { Turn } from './turn.ts'
 
 /** Both ends must lay out the same rooms: a page from before an update is told to load again. */
-export const HUNT_RULES = HUNT_VERSION + '-' + hash(JSON.stringify([ROOMS.map(({ id, items, zones, chomp, board, challenges }) => [id, items.map(({ model: _, coarse: _c, ...item }) => ({ ...item, traits: item.traits?.map(t => [t.id, t.options.map(o => [o.id, o.share, o.like])]) })), zones, chomp, board, challenges]), FLIGHT])).toString(36)
+export const HUNT_RULES = HUNT_VERSION + '-' + hash(JSON.stringify([ROOMS.map(({ id, items, zones, chomp, board, challenges }) => [id, items.map(({ model: _, coarse: _c, ...item }) => ({ ...item, traits: item.traits?.map(t => [t.id, t.options.map(o => [o.id, o.share, o.like])]) })), zones, chomp, board, challenges]), FLIGHT, RACK])).toString(36)
 export const MOST_HUNTERS = 2
 
 /** One list for both, or a list each. */
@@ -45,6 +46,10 @@ export type HuntSend =
   | { type: 'fling'; round: number; n: number; id: number }
   | { type: 'let'; round: number; n: number; id: number; at: Vec3; turn: Turn; push: Vec3; spin: Vec3; help: number }
   | { type: 'over'; round: number; n: number; id: number; at: Vec3; turn: Turn }
+  /** Back to its own place with it. */
+  | { type: 'home'; round: number; n: number; id: number; at: Vec3; turn: Turn }
+  /** A drawer, lid or curtain: here `id` is its own. */
+  | { type: 'pull'; round: number; n: number; id: number }
   | { type: 'feed'; round: number; n: number; id: number }
   | { type: 'me'; pose: Pose }
   /** A hunt somebody plays alone begins now, and this is what came of it. */
@@ -103,9 +108,9 @@ export function parseHuntSend(value: unknown): HuntSend {
     case 'start': case 'quit': case 'leave': case 'state': case 'alone': fields(value, ['type']); return { type }
     case 'hold': case 'listed': return { type, on: yes(fields(value, ['type', 'on']).on) }
     case 'take': { const m = fields(value, [...act, 'how']); return { type, ...on(m), how: one(m.how, ['reach', 'point'] as const) } }
-    case 'fling': case 'feed': return { type, ...on(fields(value, act)) }
+    case 'fling': case 'feed': case 'pull': return { type, ...on(fields(value, act)) }
     case 'let': { const m = fields(value, [...act, 'at', 'turn', 'push', 'spin', 'help']); return { type, ...on(m), at: vec(m.at, FAR), turn: turn(m.turn), push: vec(m.push, 60), spin: vec(m.spin, 60), help: Math.min(1, Math.abs(real(m.help, 2))) } }
-    case 'over': { const m = fields(value, [...act, 'at', 'turn']); return { type, ...on(m), at: vec(m.at, FAR), turn: turn(m.turn) } }
+    case 'over': case 'home': { const m = fields(value, [...act, 'at', 'turn']); return { type, ...on(m), at: vec(m.at, FAR), turn: turn(m.turn) } }
     case 'me': {
       const pose = fields(fields(value, ['type', 'pose']).pose, ['head', 'left', 'right', 'carries'])
       if (!Array.isArray(pose.carries) || pose.carries.length > 2) return bad('pose')

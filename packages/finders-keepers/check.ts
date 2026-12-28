@@ -6,8 +6,9 @@ import { PROFILES, wanted } from './contract.ts'
 import { longOf, populate, roundOf } from './place.ts'
 import type { Population } from './place.ts'
 import type { Challenge, HuntRoom } from './contract.ts'
+import { handleOf } from './rack.ts'
 import type { PlaySpace } from './space.ts'
-import { armsLength, comfortable } from './space.ts'
+import { armsLength, comfortable, reachable } from './space.ts'
 
 /** Every reason this room would be unfair, each with what is needed to see it again. Empty is good. */
 export function problems(pop: Population): string[] {
@@ -39,6 +40,12 @@ export function problems(pop: Population): string[] {
   if (challenge.hidden !== 'out') for (const t of targets) if (t.cell >= 0) {
     const above = columns.get(t.zone + t.cell)!.length - 1 - t.layer
     if (above < challenge.hidden[0] || above > challenge.hidden[1]) say(`${t.item} ${t.id} is under ${above}`)
+  }
+  if (pop.racks.length) {
+    const hidden = targets.filter(t => t.nook >= 0).length, [least, most] = challenge.tucked ?? [0, 0]
+    if (hidden < least || hidden > most) say(`${hidden} of what is asked for is put away`)
+    for (const nook of pop.nooks) for (const open of [false, true]) { const at = handleOf(nook, open); if (!reachable(space, at) || (space.stance === 'walk' && armsLength(space, at[0], at[2]) <= 0)) say(`${nook.form} ${nook.id} cannot be ${open ? 'shut' : 'opened'} from the floor`) }
+    for (const t of things) if (t.nook >= pop.nooks.length || (t.nook >= 0 && pop.nooks[t.nook]!.id !== t.nook)) say(`${t.item} ${t.id} is behind something that is not there`)
   }
   return found
 }

@@ -3,8 +3,10 @@
 // neighbours and of CHOMP; check.ts proves it afterwards, over thousands of seeds.
 // The same seed on the same floor for the same eyes is the same room, everywhere.
 import type { Attribute, Challenge, HuntItem, HuntRoom, SpawnZone, Vec3, Want } from './contract.ts'
-import { describe, wanted } from './contract.ts'
+import { describe, riddle, wanted } from './contract.ts'
 import { Heap } from './heap.ts'
+import { Rack } from './rack.ts'
+import type { Nook, Place } from './rack.ts'
 import { dice } from './seed.ts'
 import type { Dice, Seed } from './seed.ts'
 import { band, comfortable, fetches, ringPoint } from './space.ts'
@@ -26,15 +28,25 @@ export type Thing = {
   zone: string
   /** Its column in a heap, and how many things lie under it there. */
   cell: number; layer: number
+  /** What has to be open before a hand gets at it, or -1. */
+  nook: number
+  /** Where it stands when everything is in its place, for things that have one. */
+  home: Home | null
 }
+export type Home = { at: Vec3; turn: Turn; nook: number }
 export type Top = { zone: string; at: Vec3; yaw: number; width: number; deep: number }
 export type Stand = { at: Vec3; /** Which way its front looks. */ yaw: number }
-export type Order = { item: string; tint: string | null; name: string; count: number; /** For a kind with traits: what this line names, and everything else is all the same to it. */ want: Want | null }
+export type Order = { item: string; tint: string | null; name: string; count: number; /** For a kind with traits: what this line names, and everything else is all the same to it. */ want: Want | null; /** What the manifest says instead of what it is. */ clue: string | null }
 export type Population = {
   room: HuntRoom; challenge: Challenge; space: PlaySpace; seed: Seed
   things: Thing[]
   heaps: Map<string, Heap>
   tops: Top[]
+  racks: Rack[]
+  /** Everything that opens, by its ID. */
+  nooks: Nook[]
+  /** Where nothing stands, and a few old books lean instead: nobody wants those. */
+  books: Place[]
   /** The middle of CHOMP's mouth, and of the clerk's board. */
   mouth: Stand; board: Stand
   /** Every sort that counts. Anything that fits one of them was put there to be found. */
@@ -87,21 +99,21 @@ type Look = { tint: number; traits: readonly number[] }
 class Dresser {
   readonly wants: Want[] = []
   private readonly challenge: Challenge
-  constructor(challenge: Challenge, kind: HuntItem | undefined, roll: Dice) {
+  constructor(challenge: Challenge, kinds: ReadonlyMap<string, HuntItem>, roll: Dice) {
     this.challenge = challenge
-    const { asks, want } = challenge
-    if (!asks || !kind) { this.wants.push(want); return }
+    const { asks, want } = challenge, only = kinds.get(want.item ?? '')
+    if (!asks || !(only || asks.of)) { this.wants.push(want); return }
     const lines = roll.whole(...asks.lines), used = new Set<string>()
-    if (asks.first) this.wants.push({ ...asks.first, item: kind.id })
-    let sorts: (readonly Attribute[])[] = []
+    if (asks.first && only) this.wants.push({ ...asks.first, item: only.id })
+    let sorts: { kind: HuntItem; by: readonly Attribute[] }[] = []
     while (this.wants.length < lines) {
-      if (!sorts.length) sorts = roll.shuffle(asks.by)
-      const by = sorts.pop()!, made: { tint?: string; traits: Record<string, string> } = { ...(asks.all?.tint ? { tint: asks.all.tint } : {}), traits: { ...asks.all?.traits } }
+      if (!sorts.length) sorts = asks.of ? roll.shuffle(asks.of).map(({ item, by }) => ({ kind: kinds.get(item)!, by: roll.pick(by) })) : roll.shuffle(asks.by).map(by => ({ kind: only!, by }))
+      const { kind, by } = sorts.pop()!, made: { tint?: string; traits: Record<string, string> } = { ...(asks.all?.tint ? { tint: asks.all.tint } : {}), traits: { ...asks.all?.traits } }
       for (const id of by) {
         if (id === 'tint') { made.tint = asks.all?.tint ?? roll.pick(this.colours(kind)).name; continue }
         // The plain one of anything is nothing to look for, and two lines should not say the same.
-        const all = kind.traits!.find(t => t.id === id)!.options.slice(1), fresh = all.filter(o => !used.has(id + o.id)), option = roll.pick(fresh.length ? fresh : all)
-        used.add(id + option.id); made.traits[id] = option.id
+        const trait = kind.traits!.find(t => t.id === id)!, key = asks.of ? kind.id + id : id, all = trait.says === 'noun' ? trait.options : trait.options.slice(1), fresh = all.filter(o => !used.has(key + o.id)), option = roll.pick(fresh.length ? fresh : all)
+        used.add(key + option.id); made.traits[id] = option.id
       }
       this.wants.push({ item: kind.id, ...made })
     }
@@ -129,7 +141,7 @@ class Dresser {
   /** A copy that answers none. */
   stray(item: HuntItem, roll: Dice): Look {
     for (let i = 0; i < 60; i++) {
-      const near = i < 20 && roll() < (this.challenge.near ?? 0), look = this.anyhow(item, near ? this.nearly(item, roll.pick(this.wants), roll) : {}, roll)
+      const like = this.wants.filter(w => w.item === item.id), near = i < 20 && roll() < (this.challenge.near ?? 0), look = this.anyhow(item, near && like.length ? this.nearly(item, roll.pick(like), roll) : {}, roll)
       if (!this.fits(item, look)) return look
     }
     throw new Error('everything here is asked for')
@@ -147,17 +159,22 @@ export function populate(room: HuntRoom, challenge: Challenge, space: PlaySpace,
   const still = space.stance !== 'walk', { mouth, board } = fixtures(room, space)
   const roll = dice(room.id, challenge.id, seed, 'counts'), kinds = new Map(room.items.map(item => [item.id, item]))
   const things: Thing[] = [], heaps = new Map<string, Heap>(), tops: Top[] = []
-  const targets = roll.whole(...challenge.targets), about_ = roll.whole(...challenge.distractors), strays = roll.whole(...challenge.strayCount)
+  const targets = roll.whole(...challenge.targets), planned = roll.whole(...challenge.distractors), strays = roll.whole(...challenge.strayCount)
 
   const zones = room.zones.filter(zone => still ? !!zone.still : true).filter(zone => zone.kind !== 'floor' || space.crouch || fetches(space))
   for (const zone of zones) if (zone.kind === 'heap') heaps.set(zone.id, new Heap(zone, space)); else if (zone.kind === 'top') tops.push(topOf(zone, space)!)
+  const racks: Rack[] = [], nooks: Nook[] = []
+  for (const zone of zones) if (zone.kind === 'rack') { const rack = new Rack(zone, space, dice(room.id, challenge.id, seed, 'curtains', zone.id), nooks.length); racks.push(rack); nooks.push(...rack.nooks) }
   const columns = new Map([...heaps].map(([id, heap]) => [id, heap.cells.map(() => [] as Thing[])]))
 
+  // On very small shelves there is less about than was meant, and never a thing without a place.
+  const about_ = racks.length ? Math.min(planned, racks.reduce((n, rack) => n + rack.places.length, 0) - targets - 12) : planned
+
   const soft = (thing: Thing) => thing.cover || (!thing.wanted && !!kinds.get(thing.item)!.pile)
-  const dresser = new Dresser(challenge, kinds.get(challenge.want.item ?? ''), dice(room.id, challenge.id, seed, 'asks'))
+  const dresser = new Dresser(challenge, kinds, dice(room.id, challenge.id, seed, 'asks'))
   const tintOf = (item: HuntItem, dice_: Dice) => item.tints?.length ? dice_.whole(0, item.tints.length - 1) : 0
   const make = (item: HuntItem, more: Partial<Thing>): Thing => {
-    const thing: Thing = { id: things.length, item: item.id, tint: 0, traits: [], order: -1, at: [0, 0, 0], turn: STRAIGHT, scale: 1, girth: 1, wanted: false, cover: !!item.cover, zone: '', cell: -1, layer: 0, ...more }
+    const thing: Thing = { id: things.length, item: item.id, tint: 0, traits: [], order: -1, at: [0, 0, 0], turn: STRAIGHT, scale: 1, girth: 1, wanted: false, cover: !!item.cover, zone: '', cell: -1, layer: 0, nook: -1, home: null, ...more }
     things.push(thing)
     return thing
   }
@@ -234,6 +251,51 @@ export function populate(room: HuntRoom, challenge: Challenge, space: PlaySpace,
     return null
   }
 
+  let books: Place[] = []
+  const finish = (): Population => {
+    const orders: Order[] = [], riddles = challenge.asks?.riddles ?? 0
+    for (const [line, want] of dresser.wants.entries()) {
+      const count = things.filter(t => t.order === line).length, item = kinds.get(want.item ?? '')
+      if (count && item) orders.push({ item: item.id, tint: want.tint ?? null, name: capital(describe(item, want)), count, want, clue: line >= dresser.wants.length - riddles ? riddle(item, want) : null })
+    }
+    const lot = challenge.lump && things.filter(t => t.wanted)
+    if (lot?.length) { for (const t of lot) t.order = 0; orders.push({ item: lot[0]!.item, tint: null, name: challenge.lump!.name, count: lot.length, want: null, clue: challenge.lump!.clue }) }
+    for (const thing of things) if (thing.wanted && thing.order < 0) {
+      const item = kinds.get(thing.item)!, tint = item.tints?.[thing.tint]?.name ?? null, same = orders.findIndex(o => o.item === thing.item && o.tint === tint)
+      if (same >= 0) { orders[same]!.count++; thing.order = same } else thing.order = orders.push({ item: thing.item, tint, name: item.name, count: 1, want: null, clue: null }) - 1
+    }
+    return { room, challenge, space, seed, things, heaps, tops, racks, nooks, books, mouth, board, wants: dresser.wants, orders }
+  }
+  if (racks.length) {
+    // On shelves everything has a place, and is given one: first what is asked for, then the rest.
+    const clearOf = (p: Place) => Math.hypot(p.at[0] - mouth.at[0], p.at[1] + 0.07 - mouth.at[1], p.at[2] - mouth.at[2]) > 0.4, places = layRoll.shuffle(racks.flatMap(rack => rack.places).filter(clearOf)), open = places.filter(p => p.nook < 0), shut = places.filter(p => p.nook >= 0)
+    const stands = (item: HuntItem, place: Place | undefined, more: Partial<Thing>) => {
+      if (!place) throw new Error(`${room.id}/${challenge.id}: seed ${seed} has no place left`)
+      const scale = near(layRoll.between(0.95, 1.05)), at = point([place.at[0], place.at[1] + item.long * scale, place.at[2]]), turn = about([0, 1, 0], place.yaw + layRoll.between(-1, 1) * (challenge.facing ?? 25) * Math.PI / 180), home = { at, turn, nook: place.nook }
+      return make(item, { ...home, at: [...at], turn: [...turn], home, zone: racks.find(r => place.nook < 0 ? r.places.includes(place) : r.nooks.some(n => n.id === place.nook))!.zone, scale, ...more })
+    }
+    const kindsAsked = dresser.wants.map(want => layRoll.shuffle(room.items.filter(item => wanted(item, want)))), hidden = new Set(layRoll.shuffle(Array.from({ length: targets }, (_, i) => i)).slice(0, layRoll.whole(...(challenge.tucked ?? [0, 0]))))
+    for (let i = 0; i < targets; i++) {
+      const line = i % dresser.wants.length, sorts = kindsAsked[line]!, item = sorts[Math.floor(i / dresser.wants.length) % sorts.length]!
+      // Two of them are not behind the same lid, as long as there is another.
+      const from = hidden.has(i) ? shut : open, used = new Set(things.map(t => t.nook)), at = hidden.has(i) ? Math.max(0, from.findIndex(p => !used.has(p.nook))) : 0, [place] = from.splice(at, 1)
+      stands(item, place, { wanted: true, ...(item.traits ? { ...dresser.asked(item, line, layRoll), order: line } : { tint: tintOf(item, layRoll) }) })
+    }
+    const rest = layRoll.shuffle([...open, ...shut]), others = layRoll.shuffle(room.items.filter(item => !item.pile && !wanted(item, challenge.want) && (!challenge.strays || challenge.strays.includes(item.id)))), pile = room.items.filter(item => item.pile)
+    for (let i = 0; i < strays; i++) { const item = others[i % others.length]!; stands(item, rest.pop(), { tint: tintOf(item, layRoll) }) }
+    let deck: HuntItem[] = []
+    for (let i = strays; i < about_; i++) {
+      if (!deck.length) deck = layRoll.shuffle(pile)
+      // Where one kind is asked for by name, half of what stands about is that kind.
+      const only = kinds.get(challenge.want.item ?? ''), item = only?.pile && layRoll() < 0.5 ? only : deck.pop()!
+      stands(item, rest.pop(), dresser.stray(item, layRoll))
+    }
+    // Never before something that stands in the row behind: books do not move.
+    const shelved = dice(room.id, challenge.id, seed, 'books'), near_ = (a: Vec3, b: Vec3, flat: number) => Math.abs(a[1] - b[1]) < 0.12 && Math.hypot(a[0] - b[0], a[2] - b[2]) < flat
+    books = rest.filter(p => p.nook < 0 && shelved() < 0.78 && !things.some(t => near_([t.at[0], t.home!.at[1] - kinds.get(t.item)!.long, t.at[2]], p.at, 0.19) && Math.hypot(t.at[0], t.at[2]) > Math.hypot(p.at[0], p.at[2]) + 0.04))
+    return finish()
+  }
+
   // What is asked for.
   const asked = room.items.filter(item => wanted(item, challenge.want))
   for (let i = 0; i < targets; i++) {
@@ -273,16 +335,7 @@ export function populate(room: HuntRoom, challenge: Challenge, space: PlaySpace,
     }
   }
 
-  const orders: Order[] = []
-  for (const [line, want] of dresser.wants.entries()) {
-    const count = things.filter(t => t.order === line).length, item = kinds.get(want.item ?? '')
-    if (count && item) orders.push({ item: item.id, tint: want.tint ?? null, name: capital(describe(item, want)), count, want })
-  }
-  for (const thing of things) if (thing.wanted && thing.order < 0) {
-    const item = kinds.get(thing.item)!, tint = item.tints?.[thing.tint]?.name ?? null, same = orders.findIndex(o => o.item === thing.item && o.tint === tint)
-    if (same >= 0) { orders[same]!.count++; thing.order = same } else thing.order = orders.push({ item: thing.item, tint, name: item.name, count: 1, want: null }) - 1
-  }
-  return { room, challenge, space, seed, things, heaps, tops, mouth, board, wants: dresser.wants, orders }
+  return finish()
 }
 
 /** What lies on top of a thing in its column. */
@@ -296,6 +349,6 @@ export function ends(item: HuntItem, thing: Pick<Thing, 'at' | 'turn' | 'scale' 
 export function takeOut(pop: Population, thing: Thing): Thing[] {
   const heap = pop.heaps.get(thing.zone), moved = heap && thing.cell >= 0 ? over(pop.things, thing) : []
   for (const other of moved) { other.layer--; other.at = point(heap!.spot(other.cell, other.layer)) }
-  thing.cell = -1; thing.layer = 0; thing.zone = ''
+  thing.cell = -1; thing.layer = 0; thing.zone = ''; thing.nook = -1
   return moved
 }

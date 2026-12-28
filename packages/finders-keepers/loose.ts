@@ -5,6 +5,8 @@
 import type { HuntItem, Vec3 } from './contract.ts'
 import { longOf, roundOf } from './place.ts'
 import type { Population, Thing } from './place.ts'
+import { RACK, inBay, ofBay } from './rack.ts'
+import type { Bay, Board, Rack } from './rack.ts'
 import { clearHalf, fetches, reachable, ringPoint } from './space.ts'
 import { about, after, along, turned, unit } from './turn.ts'
 import type { Turn } from './turn.ts'
@@ -16,12 +18,12 @@ export const FLIGHT = {
   bounce: 0.38, most: 9, /** Metres past the floor's edge where things turn back. */ fence: 0.28,
 }
 /** How something set off: the same one is the same flight on every device. */
-export type Flight = { at: Vec3; way: Vec3; turn: Turn; spin: Vec3; /** On its way to the mouth, spat out of it, over the edge, or coming back over it. */ goes: 'in' | 'out' | 'over' | 'back' | null }
+export type Flight = { at: Vec3; way: Vec3; turn: Turn; spin: Vec3; /** On its way to the mouth, spat out of it, over the edge, coming back over it, or back to its own place. */ goes: 'in' | 'out' | 'over' | 'back' | 'home' | null; /** Seconds until it is there, for one on its way home. */ long?: number }
 export type Flying = Flight & { thing: Thing; item: HuntItem; age: number }
 export type FlightEvent =
   | { kind: 'fed'; thing: Thing }
   | { kind: 'hit'; thing: Thing; at: Vec3; hard: number; what: 'floor' | 'slope' | 'top' | 'fence' }
-  | { kind: 'settled'; thing: Thing; on: 'floor' | 'slope' | 'top' }
+  | { kind: 'settled'; thing: Thing; on: 'floor' | 'slope' | 'top' | 'home' }
   /** It had come down out of reach and is on its way back. */
   | { kind: 'returned'; thing: Thing }
   /** It went over the edge. What was asked for is on its way back; anything else is gone. */
@@ -38,6 +40,8 @@ export class Loose {
   private readonly pop: Population
   private readonly items: Map<string, HuntItem>
   private spare = 0
+  /** Whether a thing is anywhere at all: what is in a hand or in CHOMP takes up no room on a shelf. */
+  absent: (thing: Thing) => boolean = () => false
   constructor(pop: Population) { this.pop = pop; this.items = new Map(pop.room.items.map(item => [item.id, item])) }
 
   /** Lets go of a thing. `help` is how near the mouth a throw has to pass to be helped in: more for a ray than for a hand. */
@@ -49,8 +53,8 @@ export class Loose {
     return this.launch(thing, { at, way, turn, spin, goes })
   }
   /** Sets something off that is already known to fly like this. */
-  launch(thing: Thing, { at, way, turn, spin, goes }: Flight): Flying {
-    const one: Flying = { thing, item: this.items.get(thing.item)!, at: [...at], way: [...way], turn: [...turn], spin: [...spin], goes, age: 0 }
+  launch(thing: Thing, { at, way, turn, spin, goes, long }: Flight): Flying {
+    const one: Flying = { thing, item: this.items.get(thing.item)!, at: [...at], way: [...way], turn: [...turn], spin: [...spin], goes, ...(long === undefined ? {} : { long }), age: 0 }
     this.flying.push(one)
     return one
   }
@@ -87,9 +91,17 @@ export class Loose {
     }
     return true
   }
+  /** Through the air to where it has always stood, in no way of anything. False when it has no such place, or somebody else has it. */
+  home(thing: Thing, at: Vec3, turn: Turn, long = 0.7): Flying | null {
+    const { home } = thing
+    if (!home || home.nook >= 0 || this.pop.things.some(o => o !== thing && !this.absent(o) && o.nook < 0 && Math.abs(o.at[1] - home.at[1]) < 0.14 && Math.hypot(o.at[0] - home.at[0], o.at[2] - home.at[2]) < 0.09)) return null
+    return this.launch(thing, { at, way: lob(at, home.at, long), turn, spin: [0, 0, 0], goes: 'home', long })
+  }
   /** Out of CHOMP's mouth in a bow, to somewhere it can be picked up again. `where` is 0 to 1. */
   spit(thing: Thing, where: number, seconds = 0.8): Flying {
-    const { mouth } = this.pop, to = this.landing(where, thing), from = add(mouth.at, [Math.sin(mouth.yaw) * 0.16, 0.05, Math.cos(mouth.yaw) * 0.16])
+    const { mouth } = this.pop, from = add(mouth.at, [Math.sin(mouth.yaw) * 0.16, 0.05, Math.cos(mouth.yaw) * 0.16]), back = this.home(thing, from, thing.turn, 0.95)
+    if (back) return back
+    const to = this.landing(where, thing)
     return this.launch(thing, { at: from, way: lob(from, to, seconds), turn: thing.turn, spin: [5 - where * 9, 3, where * 8 - 4], goes: 'out' })
   }
   /** Somewhere in reach, away from the mouth: on the floor for walkers, on the slope or a top for the others. */
@@ -101,7 +113,7 @@ export class Loose {
       const [x, , z] = heap!.point(bearing, y); return [x * 0.97, y + high, z * 0.97]
     }
     // Anywhere on the ring but in front of CHOMP itself.
-    const bearing = chomp + 40 + where * 280, [x, z] = ringPoint(space, bearing, 0.45), slope = [...heaps.values()].find(h => h.depth([x, 0.05, z]) > -0.02)
+    const bearing = chomp + 40 + where * 280, [x, z] = ringPoint(space, bearing, this.pop.racks.length ? 0.14 : 0.45), slope = [...heaps.values()].find(h => h.depth([x, 0.05, z]) > -0.02)
     if (slope) { const b = slope.bearingAt(x, z), y = slope.top * 0.4, p = slope.point(b, y); return [p[0], y + high, p[2]] }
     return far([x, mouth.at[1], z], mouth.at) < 0.3 ? [0, high, 0] : [x, high, z]
   }
@@ -121,9 +133,16 @@ export class Loose {
     const { thing, item } = one, dt = FLIGHT.step, { space, mouth, heaps, tops } = this.pop, size = this.lying(item, thing)
     one.age += dt
     one.way[1] -= FLIGHT.gravity * dt
+    if (one.goes === 'home' && one.age >= one.long!) {
+      const { at, turn } = thing.home!
+      thing.at = [...at]; thing.turn = [...turn]; thing.zone = 'home'; thing.cell = -1; thing.layer = 0; thing.nook = -1
+      events.push({ kind: 'settled', thing, on: 'home' })
+      return true
+    }
     const before = one.at
     const at = one.at = add(one.at, one.way, dt), rate = Math.hypot(...one.spin)
     if (rate > 0.01) one.turn = after(about(unit(one.spin), rate * dt), one.turn)
+    if (one.goes === 'home') return false
     if (one.goes === 'over') {
       if (at[1] > -0.06) return false
       events.push({ kind: 'splash', thing, at: [...at], gone: !thing.wanted })
@@ -163,21 +182,52 @@ export class Loose {
       // Against its side: back toward the clear floor.
       else { one.at = add(one.at, [s, 0, c], 0.02); hit([s, 0, c], 'top', 0.3, 0.8) }
     }
+    for (const rack of this.pop.racks) for (const [i, bay] of rack.bays.entries()) {
+      // The foot of a shelf is as good as a wall, and so is its back; a board is something to come down on.
+      const [across, up, out] = ofBay(bay, one.at)
+      if (Math.abs(across) > bay.width / 2 + (i === 0 || i === rack.bays.length - 1 ? 0.01 : 0) || out > 0.02 || out < -rack.deep - 0.4 || up > rack.top + 0.6) continue
+      const front: Vec3 = [Math.sin(bay.yaw), 0, Math.cos(bay.yaw)], deepest = -rack.deep + 0.03
+      if (up + size * 0.4 < rack.open) { one.at = inBay(bay, across, up, 0.025); hit(front, 'top', 0.35, 0.7); continue }
+      if (out < deepest) { one.at = inBay(bay, across, up, deepest); hit(front, 'top', 0.25, 0.6) }
+      for (const board of rack.boards) if (board.bay === i && before[1] - size >= board.at[1] - 0.012 && one.at[1] - size <= board.at[1]) { one.at[1] = board.at[1] + size; hit([0, 1, 0], 'top', FLIGHT.bounce * 0.6, 0.6); on = 'top' }
+    }
     if (one.at[1] <= size) { one.at[1] = size; hit([0, 1, 0], 'floor', FLIGHT.bounce, 0.72); on = 'floor' }
     if (one.age > 6 || (on && Math.hypot(...one.way) < (on === 'slope' ? 0.55 : 0.3))) return this.settle(one, on ?? 'floor', events)
     return false
   }
   private settle(one: Flying, on: 'floor' | 'slope' | 'top', events: FlightEvent[]): boolean {
     const { thing, item } = one
-    if (!item.cover && !this.within(one.at)) {
+    const board = on === 'top' && this.pop.racks.length ? this.boardUnder(one) : null
+    if (board) {
+      const room = this.roomOn(board, one)
+      if (room) one.at = room
+    }
+    if (!item.cover && (!this.within(one.at) || (board && !this.roomOn(board, one, true)))) {
       // Out of reach is out of the question.
       one.way = lob(one.at, this.landing((one.age * 7.31) % 1, thing), 0.75); one.goes = 'out'; one.age = 0
       events.push({ kind: 'returned', thing })
       return false
     }
-    thing.at = [...one.at]; thing.turn = this.rest(item, one.turn); thing.zone = on; thing.cell = -1; thing.layer = 0
+    thing.at = [...one.at]; thing.turn = this.rest(item, one.turn); thing.zone = on; thing.cell = -1; thing.layer = 0; thing.nook = -1
     events.push({ kind: 'settled', thing, on })
     return true
+  }
+  private boardUnder(one: Flying): { rack: Rack; bay: Bay; board: Board } | null {
+    const foot = one.at[1] - this.lying(one.item, one.thing)
+    for (const rack of this.pop.racks) for (const board of rack.boards) { const bay = rack.bays[board.bay]!, [across, , out] = ofBay(bay, one.at); if (Math.abs(foot - board.at[1]) < 0.02 && Math.abs(across) <= bay.width / 2 + 0.01 && out < 0.03 && out > -rack.deep) return { rack, bay, board } }
+    return null
+  }
+  /** The nearest spot on a board where it stands in nothing else; `here`: whether that is where it is. Behind a curtain there is none. */
+  private roomOn({ rack, bay, board }: { rack: Rack; bay: Bay; board: Board }, one: Flying, here = false): Vec3 | null {
+    if (board.nook >= 0) return null
+    const [across, up, out] = ofBay(bay, one.at), wide = bay.width / 2 - 0.05, { thing, item } = one, size = roundOf(item, thing)
+    const others = this.pop.things.filter(o => o !== thing && !this.absent(o) && !this.flying.some(f => f.thing === o) && Math.abs(o.at[1] - one.at[1]) < 0.16)
+    const free = (at: Vec3) => !this.pop.books.some(b => Math.abs(b.at[1] + 0.07 - at[1]) < 0.14 && Math.hypot(b.at[0] - at[0], b.at[2] - at[2]) < 0.055 + size * 0.7) && others.every(o => Math.hypot(o.at[0] - at[0], o.at[2] - at[2]) > (size + roundOf(this.items.get(o.item)!, o)) * 0.86)
+    if (here) return free(one.at) ? one.at : null
+    const spots: Vec3[] = []
+    for (const o of [Math.max(-rack.deep + 0.07, Math.min(-0.06, out)), ...RACK.rows.filter(r => r < rack.deep - 0.05).map(r => -r)]) for (let k = 0; k <= 12; k++) for (const s of k ? [1, -1] : [1]) { const a = across + s * k * 0.025; if (Math.abs(a) <= wide) spots.push(inBay(bay, a, up, o)) }
+    const near = (at: Vec3) => Math.hypot(at[0] - one.at[0], at[2] - one.at[2])
+    return spots.filter(at => near(at) < 0.3 && free(at)).sort((a, b) => near(a) - near(b))[0] ?? null
   }
   private within(at: Vec3) {
     const { space } = this.pop
