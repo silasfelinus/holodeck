@@ -52,6 +52,8 @@ try {
     if (url.pathname === grant + '/depth-movie') {
       assert.equal(route.request().method(), 'POST'); assert.equal(route.request().headers().authorization, 'Bearer ' + token)
       requests.push(Number(url.searchParams.get('t')))
+      // A slow first response teaches the player a lead longer than one clip.
+      if (requests.length === 1) await new Promise(resolve => setTimeout(resolve, 1975))
       if (outcome === 'busy') return route.fulfill({ headers, status: 503 })
       if (outcome === 'late') await new Promise(resolve => { finish = resolve })
       return route.fulfill({ headers: { ...headers, 'content-length': String(sbs.length) }, contentType: 'video/mp4', body: sbs }).catch(() => {})
@@ -88,6 +90,12 @@ try {
   await page.evaluate(() => fixture.original.play())
   await button.click()
   await page.waitForFunction(() => fixture.panel.cinemaFrame()?.stereo?.layout === 'sbs')
+  for (let n = 0; requests.length < 3 && n < 100; n++) await new Promise(resolve => setTimeout(resolve, 25))
+  assert.ok(requests.length >= 3, 'consecutive windows were prefetched')
+  for (let i = 1; i <= 2; i++) {
+    assert.ok(Math.abs(requests[i] - requests[i - 1] - 2) <= 0.005,
+      'cold latency must not skip ahead of buffered stereo: ' + requests.slice(0, 3))
+  }
   assert.equal(await page.evaluate(() => {
     const frame = fixture.panel.cinemaFrame()
     return frame?.source !== fixture.original && frame?.source.muted && !fixture.original.paused &&
