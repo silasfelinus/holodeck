@@ -14,6 +14,8 @@ Pure TypeScript: no Babylon, no page, no clock of its own. The client draws what
 | `rack.ts` | A wall of shelves in bays: rows of boards as high as arms go, a place for each thing, and what has to be opened first. |
 | `place.ts` | Fills a location from a seed. The same seed, floor and eye height is the same room everywhere. |
 | `check.ts` | Proves a filled room fair: everything asked for is in reach, under no more cover than allowed, touching nothing. The tests run it over 2,700 rooms; `node tools/finders-keepers-sweep.ts 1000` takes a longer look. |
+| `sky.ts` | Hangs constellations over somebody from a seed, and proves that no other two stars could be taken for the right ones (below). |
+| `figures.ts` | The constellations: stars, lines, the pair, and a picture as plain strokes. |
 | `run.ts` | Time, answers, mistakes, streaks, medals. An answer is a name: one thing fed to CHOMP, or a line between two stars (`answerOf`). A hunt with nothing to pick up uses it as it is. |
 | `loose.ts` | Throws. Only what a hand has touched moves. What comes down on a shelf finds a free spot there. A near miss goes into CHOMP, and nothing ends up out of reach. What `floats` may be thrown over the edge: gone, unless it was asked for, and then it comes back. |
 | `shift.ts` | A hunt while it is played: the run, the throws, and what is in whose hand. It says everything that happens as a short list, and is the same for one and for two. |
@@ -35,6 +37,17 @@ One file in `rooms/` that exports a `HuntRoom`: its things, where they can lie, 
 
 A hunt's things are made on the device and are never objects of a shared room.
 
+## The night sky
+
+Constellation Prize (`rooms/stars.ts`) has nothing to pick up. A chart in the off hand, or in the corner of a page, shows a constellation with two of its stars marked, one red in a ring and one teal in a square, so that color is never all there is to go by. Find it overhead and join the same two, in either order: point at each and press, or press on one and let go on the other. Any other two are a wrong line. That costs points and a remark, and only in Advanced Stargazing is the third one the last. On a match the constellation lights up as its picture.
+
+- **Stars are points, not paint.** `sky.ts` gives each a direction from the eyes, and `check.ts` proves a sky as it does a room: every chart has its pair up there, every two stars are far enough apart to be told from each other, and no other two could be the marked ones, however the sky is turned. A forgery (`dots` and `advanced`) is a constellation with two stars out of place, by more than anybody would let pass. The sweep takes `stars` like any location: `node tools/finders-keepers-sweep.ts 100 1 stars`.
+- **Where they hang.** In the first three assignments every figure is ahead and above, in a band that somebody sitting can look at. After that they are in every direction, underfoot too.
+- **The sky turns, nobody else does.** In a headset the right stick turns it round and tips it by steps, and a grip takes hold of it, so nothing has to be reached by turning round or bending. On a page a mouse, a finger or the arrow keys look anywhere, straight down included, and Enter takes the star in the middle.
+- **The Earth is in the way.** An assignment with `show` opens with it: `EARTH` in `rooms/stars.ts` has the lines and their times, `huntNight.ts` the planet, the bomb and the lawn, `Night` in `huntSets.ts` moves them. The clock waits until it is over. Everybody has left for lunch before it goes. The floor, the lawn and the board hold still throughout, nothing flashes, and with reduced motion there is a puff of smoke and no blast. Whoever has seen it once gets Seen it. Carry on, on the board; in a hunt for two either can press it.
+
+**Another constellation** is one entry in `FIGURES`. `test/constellations.test.ts` says what is wrong with one.
+
 ## On stage (`apps/client/src/hunt*.ts`)
 
 | File | What it does |
@@ -44,24 +57,25 @@ A hunt's things are made on the device and are never objects of a shared room.
 | `huntLink.ts` | This page's line to the room service. `liveLink.ts` under it, and the invitation in `gameInvite.ts`, are WizBattle's too. |
 | `huntChomp.ts` | CHOMP: what it looks at, how it chews, spits, sneezes and sulks. |
 | `huntBoard.ts` | The clerk's board, bubbles, labels and signs, painted on canvas. |
-| `huntFarm.ts`, `huntBath.ts`, `huntShop.ts` | What stands round each location, as lists of solids: the field, a bathtub somebody chose in 1974, and a shop with its shelves. |
+| `huntFarm.ts`, `huntBath.ts`, `huntShop.ts`, `huntNight.ts` | What stands round each location, as lists of solids: the field, a bathtub somebody chose in 1974, a shop with its shelves, and a hill at night with a spare planet. |
+| `huntSky.ts` | The stars over somebody: what is pointed at, the lines between them, the pictures that light up, and the chart. |
 | `huntNooks.ts` | Drawers, roll tops and curtains: how they open, and which one a hand or a ray is at. |
 | `huntSets.ts` | What each location's surroundings do by themselves, and what dresses its slopes. |
 | `huntSkins.ts` | A sheet of eight coats and eight faces for each kind that has them, painted on canvas. |
 | `huntBatch.ts`, `huntFlock.ts` | Copies of one mesh drawn at once, rewritten only where something happened; and a flock of them for the speed test. |
 | `huntShaders.ts` | The look: cel paint in three steps, hatching, a pen line, a sky off a record sleeve. Out of doors the sun lights everything; in the shop a lamp does, from where it hangs. |
 | `huntSound.ts` | Every sound and the hold music, made on the spot. |
-| `huntDoor.ts` | The ways in at Slime City Farm, behind the circus and behind the cemetery. |
+| `huntDoor.ts` | The ways in at Slime City Farm, behind the circus, behind the cemetery and at the observatory. |
 
 It has a space of its own (`HUNT_SPACE`, zone `finders-keepers`), far south of the hall. Sticks do not walk there and nothing teleports: the floor is the real one.
 
-**Coming and going.** Walk into the haystack at Slime City Farm, the plughole of the duck behind the circus (on the ring of signs and on the deck's Fuse Street page as What the Duck?!) or the mouth of the curio shop behind the cemetery (Slag Causeway, The Curio Shop), point at the hole or the poster, or press START there to begin at once. The page also has a button, `?visit=finders-keepers` opens Holodeck in the haystack, `?visit=what-the-duck` in the bath and `?visit=curio-shop` in the shop, which are the links for cards on Kind Robots. All jobs on the clerk's board leads from one location to the others: that row is the launcher, and a new location joins it by its place in `ROOMS`. Leaving sets somebody down where they came from. `enter`, `update(inside, ...)` and `wear(headset)` are all the client calls; leaving, taking the headset off or hiding the page puts the clock on hold and lets go of whatever is held.
+**Coming and going.** Walk into the haystack at Slime City Farm, the plughole of the duck behind the circus (on the ring of signs and on the deck's Fuse Street page as What the Duck?!), the mouth of the curio shop behind the cemetery (Slag Causeway, The Curio Shop) or the large end of the telescope one street from the duck (Constellation Prize), point at the hole or the poster, or press START there to begin at once. The page also has a button, `?visit=finders-keepers` opens Holodeck in the haystack, `?visit=what-the-duck` in the bath, `?visit=curio-shop` in the shop and `?visit=constellation-prize` under the stars, which are the links for cards on Kind Robots. All jobs on the clerk's board leads from one location to the others: that row is the launcher, and a new location joins it by its place in `ROOMS`. Leaving sets somebody down where they came from. `enter`, `update(inside, ...)` and `wear(headset)` are all the client calls; leaving, taking the headset off or hiding the page puts the clock on hold and lets go of whatever is held.
 
 **The floor.** With a headset boundary (`bounded-floor`) the largest square of 2, 2.5 or 3 metres in it is found and the field is turned to lie over it. Without one the board asks somebody to stand in the middle, once. Where 2 metres do not fit, everything comes to them instead: they stand or sit, point, squeeze, and the right stick turns them.
 
 **What is kept.** Settings and the best run of each assignment, on this device (`holodeck.finders-keepers.v1`). The records are the room's (below). A finished run is told to the page as a `holodeck:hunt-result` event with its seed, so the same room can be made again.
 
-**Cost.** The haystack's largest assignment draws about 86,000 triangles in some 40 draws. The bath's largest, 304 to 326 ducks, draws about 300,000 in some 55, of which the ducks and what they wear are 190,000. The shop's largest has some 170 things on its shelves and at most about 205,000 triangles with everything open at once, in some 70 draws; what is behind something shut is not drawn. Only what was touched is written again: ducks that lie still cost their drawing and nothing else.
+**Cost.** The haystack's largest assignment draws about 86,000 triangles in some 40 draws. The bath's largest, 304 to 326 ducks, draws about 300,000 in some 55, of which the ducks and what they wear are 190,000. The shop's largest has some 170 things on its shelves and at most about 205,000 triangles with everything open at once, in some 70 draws; what is behind something shut is not drawn. The night sky is the lightest: 11,000 to 35,000 triangles in some 30 draws, with the Earth coming apart in it. Only what was touched is written again: ducks that lie still cost their drawing and nothing else.
 
 **How many ducks.** No headset has measured this yet. The counts in `rooms/ducks.ts` (54 to 60 about in the first job, 326 at most in the last) are an estimate of what holds 72 frames a second on a Quest 2, from the triangles and draws above. The gallery's speed test (`docs/infinite-gallery.md`) ends with 100, 200, 300, 500 and 900 ducks by themselves: run it on the headset, and set the counts by what stays smooth.
 
@@ -100,6 +114,7 @@ A hunt for two is scored by the service that ran it. A hunt for one runs on the 
 | Fairy Difficult | Overflow Wood: room is kept |
 | Curiosities & Questionable Decisions | Behind the cemetery, at the end of the side street: open (`curio.ts`) |
 | What the Duck?! | Behind The Beautiful Catastrophe, at the end of the side street: open (`pond.ts`) |
+| Constellation Prize | One street from the duck, at the east end: open (`observatory.ts`) |
 | The Inconvenience Store | Crown Market |
 | Atlantis Lost & Found | The Long Drain |
 | Labsolutely Not | Accident Labs |

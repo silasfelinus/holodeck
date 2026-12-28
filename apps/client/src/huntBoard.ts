@@ -238,7 +238,7 @@ export function paintBoard(ctx: Ctx, view: BoardView, hot: string | null): Butto
     ctx.fillStyle = INK; fit(ctx, (view.sky ? 'Wrong lines: ' : 'Sent back: ') + view.wrong + (view.chances !== null ? ' (' + view.chances + ' left)' : ''), TYPE, [M, 846, 470, 40], 30); ctx.fillStyle = FADED; if (view.cleared) fit(ctx, view.cleared + ': ' + view.gone, TYPE, [M + 490, 846, W - M * 2 - 490, 40], 30)
     if (view.sky && view.turned && !view.show) button('level', 'Put the sky back', M + 490, 838, W - M * 2 - 490, 60, '#c9a27a', INK)
     if (view.paused) stamp('ON HOLD', W / 2, 560, RED, -0.16, 110)
-    button('pause', view.paused ? 'Carry on' : 'Hold, please', M, 916, 440, 100, view.paused ? RED : '#8a5cc4'); button('quit', 'File as unsolved', M + 464, 916, W - M * 2 - 464, 100, '#c9a27a', INK)
+    if (!view.show) button('pause', view.paused ? 'Carry on' : 'Hold, please', M, 916, 440, 100, view.paused ? RED : '#8a5cc4'); button('quit', 'File as unsolved', M + 464, 916, W - M * 2 - 464, 100, '#c9a27a', INK)
   } else if (view.page === 'crew') {
     title(DEPARTMENT.crew, 'Form 2-B, to be filled in by both of you')
     if (view.people) {

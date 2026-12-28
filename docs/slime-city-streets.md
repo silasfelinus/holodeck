@@ -96,6 +96,11 @@ two green eyes for windows upstairs, a clock on its turret that has seen the tim
 cats on every ledge and a hat that has slipped. Two larger cats hold up the gate. Dolls wait
 beside the carpet for somebody to take them back (`curio.ts`).
 
+At the other end of the shop's street, one block from the duck, the Department has put up its own
+observatory: **a telescope as long as a train, the wrong way round**, so that its large end stands
+at street level and can be walked into. Something at the other end is looking back. There are deck
+chairs, a bucket of stars and rules about both (`observatory.ts`).
+
 Each keeps room for a way in to **Finders Keepers**, which is a project of its own
 (Conductor `finders-keepers`): The Haystack Incident at the farm, Fairy Difficult in the
 wood, What the Duck?! in the duck, Curiosities & Questionable Decisions in the shop. `outskirts()` in `packages/superfamous/outskirts.ts` gives each an `entrance`, which
