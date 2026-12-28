@@ -62,7 +62,7 @@ void main() {
   vAt = uv * 1.45; vKind = vec3(color.b, lit, color.g); gl_Position = worldViewProjection * vec4(at, 1.0);
 }`,
   fragment: `precision highp float; varying vec2 vAt; varying vec3 vKind; uniform float time; uniform float dim;
-float star(vec2 p, float n, float inner) { float a = 3.14159 / n, r = length(p), t = mod(atan(p.x, p.y) + a, 2.0 * a) - a; vec2 q = r * vec2(cos(t), abs(sin(t))), tip = vec2(1.0, 0.0), dent = inner * vec2(cos(a), sin(a)), e = dent - tip; float side = (q.x - tip.x) * e.y - (q.y - tip.y) * e.x; return -side / length(e); }
+float star(vec2 p, float n, float inner) { float a = 3.14159 / n, r = length(p), t = mod(atan(p.x, p.y) + a, 2.0 * a) - a; vec2 q = r * vec2(cos(t), abs(sin(t))), tip = vec2(1.0, 0.0), dent = inner * vec2(cos(a), sin(a)), e = dent - tip; float side = (q.x - tip.x) * e.y - (q.y - tip.y) * e.x; return side / length(e); }
 void main() {
   float lit = vKind.y, big = vKind.x, d = big > 0.5 ? star(vAt, 5.0, 0.52) - 0.05 : star(vAt, 4.0, 0.36) - 0.02, w = fwidth(d) * 0.9, body = smoothstep(w, -w, d), line = smoothstep(w, -w, d - 0.17);
   vec3 own = big > 0.5 ? mix(vec3(1.0, 0.80, 0.26), vec3(1.0, 0.95, 0.70), smoothstep(-0.05, 0.05, vAt.x * 0.4 + vAt.y * 0.7 + 0.12)) : vec3(0.74, 0.80, 1.0);
@@ -166,7 +166,7 @@ export class SkyDome {
     for (const placed of sky!.placed) {
       const done = placed.chart >= 0 && !placed.forged && this.found.has(placed.chart)
       if (!this.withLines && !done) continue
-      for (const [a, b] of figureOf(placed.figure).lines) this.segment(at, uv, color, sky!.stars[placed.stars[a]!]!.at, sky!.stars[placed.stars[b]!]!.at, done ? 0.17 : 0.1, done ? [1, 0.9, 0.55] : [0.62, 0.68, 1], done ? 0.9 : 0.5, 1.5, false)
+      for (const [a, b] of figureOf(placed.figure).lines) this.segment(at, uv, color, sky!.stars[placed.stars[a]!]!.at, sky!.stars[placed.stars[b]!]!.at, done ? 0.2 : 0.17, done ? [1, 0.9, 0.55] : [0.66, 0.72, 1], done ? 0.9 : 0.72, 1.5, false)
     }
     if (at.length) this.lines = this.mesh('lines', new Float32Array(at), new Float32Array(uv), new Float32Array(color), at.length / 12, this.lined, 11, false)
   }

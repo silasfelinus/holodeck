@@ -56,11 +56,27 @@ export const STARS: HuntRoom = {
     cleared: '', heaps: '', many: 'constellations',
     streak: ['Two in a row! Somebody has been outside before.', 'Three! You are putting telescopes out of work.', 'FOUR! Slow down! No, don\'t!', 'FIVE! There is a queue of comets to shake your hand!', 'You are a danger to astrology and I LOVE it.'],
     expired: 'The window has closed. The sky has been put away for the night.',
+    done: ['That is all of them. Look at it. Somebody should take a picture. Of me.', 'Every one of them back where it belongs. The bears have been informed.'],
+    struck: 'Three wrong lines. The sky has asked for somebody else.',
+    remarks: { struck: 'Three lines were drawn that lead nowhere. So do most.', done: 'The sky is in order. Astrologers have been advised to start again.', many: 'All found, along with several constellations nobody has ever needed.' },
   },
 }
 /** What CHOMP says to a line that is not on any chart. `forged`: when it was drawn on a copy. */
 export const WRONG_LINES = {
   plain: ['Those two have never met.', 'No. That is a line between two stars. We have those at home.', 'Wrong two. They were very polite about it.', 'You have invented a constellation. It is called No.', 'The chart. The other thing in your hand. That.'],
   forged: ['A FORGERY! Look at it. Then at the chart. Then at your life.', 'That one is a copy. Two of its stars are out of place.', 'Fake! You can tell by the everything.'],
-  struck: 'Three wrong lines. The sky has asked for somebody else.',
+} as const
+/** What is said while the Earth is being seen to, and when, in seconds from the start of it (shift.ts has how long it takes). */
+export const EARTH = {
+  lines: [
+    [0.3, 'That is the Earth. It is directly in front of half of the stars.'],
+    [3.7, 'We sent it a form. It replied that it is orbiting, and will not discuss it.'],
+    [7.2, 'Everybody is out. They left a sign.'],
+    [9.3, 'Do stay on the lawn. The lawn is insured.'],
+    [11.9, 'Hm. That is usually louder.'],
+    [15.0, 'THERE we are. Stars all the way down.'],
+  ],
+  /** When the fuse is lit, when it gives up, and when it changes its mind. */
+  lit: 7.6, fizzles: 10.6, goes: 13.2,
+  back: ['The Earth has been put back. Mostly.', 'The Earth is back where we found it. There was a piece over.', 'Everybody has gone home. Nobody noticed. They never do.'],
 } as const

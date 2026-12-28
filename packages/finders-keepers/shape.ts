@@ -14,7 +14,7 @@ export const empty = (): Geometry => ({ positions: [], normals: [], colors: [], 
 export const triangles = (g: Geometry) => g.indices.length / 3
 export const INK = '#1c1026'
 
-const linear = (hex: string): Vec3 => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255) as Vec3
+export const linear = (hex: string): Vec3 => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255) as Vec3
 type Skin = { at: Vec3[]; out: Vec3[]; faces: number[][] }
 const RAD = Math.PI / 180
 

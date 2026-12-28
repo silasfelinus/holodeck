@@ -1,8 +1,8 @@
 // The ways in to Finders Keepers from the city: a hole in the haystack at Slime City
-// Farm, the plughole of the duck behind the circus, and the mouth of the curio shop behind
-// the cemetery. On the planks beside each hang a
+// Farm, the plughole of the duck behind the circus, the mouth of the curio shop behind
+// the cemetery, and the lens of a telescope across from the duck. On the planks beside each hang a
 // poster, the medals won so far, the best time and a button to begin at once.
-// packages/superfamous/outskirts.ts, pond.ts and curio.ts keep the room for them.
+// packages/superfamous/outskirts.ts, pond.ts, curio.ts and observatory.ts keep the room for them.
 import { DynamicTexture, Mesh, Ray, Texture, Vector3, VertexData } from '@babylonjs/core'
 import type { Scene } from '@babylonjs/core'
 import type { Panel, Vec3 } from '../../../packages/superfamous/plan.ts'
@@ -11,6 +11,8 @@ import type { HuntRoom, Medal } from '../../../packages/finders-keepers/contract
 import { DEPARTMENT, RANKS } from '../../../packages/finders-keepers/words.ts'
 import { drawItem, drawMedal, fit, minutes } from './huntBoard'
 import { HuntPaint } from './huntShaders'
+import { drawFigure } from './huntSky'
+import { figureOf } from '../../../packages/finders-keepers/figures.ts'
 
 const SHEET = 1024, INK = '#1c1026', PAPER = '#fff1cf', RED = '#d8402f', GOLD = '#f2bd2e'
 const FAT = '900 {}px "Cooper Black", "Souvenir", Georgia, "Noto Serif", serif', TYPE = '700 {}px "Courier New", "Cutive Mono", "Noto Sans Mono", monospace'
@@ -62,7 +64,22 @@ const LOOKS: Readonly<Record<string, Look>> = {
     cast({ item }, w) { item('doll', 0, 96, 262, 190, -0.3, { face: 'button', hair: 'red', holds: 'scissors' }); item('clock', 2, w - 96, 256, 190, 0.3, { time: 'face', top: 'antlers', feet: 'legs' }); item('beast', 0, 88, 466, 170, 0, { animal: 'jackalope', wears: 'medal' }); item('jar', 0, w - 88, 462, 170, 0, { eyes: 'crossed', lid: 'chained' }); item('cat', 0, w / 2, 400, 320, 0, { face: 'disapproving', wears: 'ruff' }) },
     wanted: 'Somebody to mind the shop', name: 'The Curio Shop', ink: '#fff1cf',
   },
+  stars: {
+    // The wrong end of a telescope: a small round night, a long way off, with Gary in it.
+    hole({ ctx }, w, h) {
+      for (const [k, color] of [[1.1, '#dba63a'], [0.92, '#8a5a2c'], [0.8, '#4a3a6c'], [0.68, '#1f1c4c']] as const) { ctx.fillStyle = color; ctx.beginPath(); ctx.arc(w / 2, h * 0.5, w * 0.46 * k, 0, 7); ctx.fill(); ctx.strokeStyle = INK; ctx.lineWidth = 6; ctx.stroke() }
+      for (let i = 0; i < 46; i++) { const a = i * 2.4, r = Math.sqrt(i / 46) * w * 0.28; ctx.fillStyle = i % 5 ? '#cfd8ffbb' : '#ffd65a'; ctx.beginPath(); ctx.arc(w / 2 + Math.cos(a) * r, h * 0.5 + Math.sin(a) * r, 2 + i % 3, 0, 7); ctx.fill() }
+      placed(ctx, 'gary', w * 0.5, h * 0.48, 230)
+    },
+    fringe({ ctx }, w, h) { for (let i = 0; i < 12; i++) { const a = i / 12 * Math.PI * 2 + 0.26; ctx.fillStyle = i % 2 ? '#ffd65a' : '#fff1cf'; ctx.strokeStyle = INK; ctx.lineWidth = 6; ctx.beginPath(); for (let k = 0; k < 10; k++) { const t = k * Math.PI / 5 + i, r = k % 2 ? 11 : 24; ctx.lineTo(w / 2 + Math.cos(a) * w * 0.42 + Math.cos(t) * r, h * 0.52 + Math.sin(a) * h * 0.41 + Math.sin(t) * r) } ctx.closePath(); ctx.stroke(); ctx.fill() } },
+    rays: ['#7f93e0', '#2b2a66', '#363a80'],
+    cast({ ctx }, w) { placed(ctx, 'spatula', 104, 262, 190, -0.2); placed(ctx, 'trolley', w - 112, 262, 190, 0.1); placed(ctx, 'flamingo', 92, 456, 170); placed(ctx, 'toaster', w - 92, 460, 160, 0.1); placed(ctx, 'gary', w / 2, 400, 300) },
+    wanted: 'Constellations, several', ink: '#fff1cf',
+  },
 }
+
+/** One of the constellations, as a sticker. */
+function placed(ctx: CanvasRenderingContext2D, id: string, x: number, y: number, size: number, tilt = 0) { ctx.save(); ctx.translate(x, y); ctx.rotate(tilt); ctx.scale(size / 210, size / 210); drawFigure(ctx, figureOf(id), 5); ctx.restore() }
 
 export class HuntDoor {
   private mesh: Mesh | null = null

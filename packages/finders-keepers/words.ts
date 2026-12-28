@@ -38,8 +38,16 @@ export const LESSONS = {
   wrong: { hands: 'Now we calibrate CHOMP. Give it something that is NOT a needle. Anything. Surprise it.', page: 'Now we calibrate CHOMP. Pick something that is NOT a needle and click CHOMP with it.' },
   feed: { hands: 'Rejected, as is tradition. Now the needle. Throw it into CHOMP\'s mouth, or just hand it over.', page: 'Rejected, as is tradition. Now the needle: pick it up and click CHOMP.' },
 } as const
-export type Lesson = keyof typeof LESSONS
-export const LESSON_ORDER: readonly Lesson[] = ['grab', 'inspect', 'wrong', 'feed']
+/** The same for whoever joins up stars. */
+export const SKY_LESSONS = {
+  pick: { hands: 'Your other hand has a chart. Two of its stars are colored. Find the same shape up there, point at one of the two and pull the trigger.', page: 'Bottom left is a chart. Two of its stars are colored. Find the same shape in the sky and click one of the two.' },
+  join: { hands: 'Now the other one. Point at it and pull the trigger again.', page: 'Now click the other one.' },
+  next: { hands: 'It lit up! Two more. Squeeze the hand with the chart to see the next one first, if you like.', page: 'It lit up! Two more. Click the chart, or press E, to see the other one first, if you like.' },
+  turn: { hands: 'Stiff neck? Squeeze the hand you point with, and turn the whole sky. It does not mind.', page: 'Look about as you like. The sky goes all the way over.' },
+} as const
+export const SKY_LESSON_ORDER: readonly (keyof typeof SKY_LESSONS)[] = ['pick', 'join', 'next', 'turn']
+export type Lesson = keyof typeof LESSONS | keyof typeof SKY_LESSONS
+export const LESSON_ORDER: readonly (keyof typeof LESSONS)[] = ['grab', 'inspect', 'wrong', 'feed']
 
 const NUMBERS = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve']
 export const numberWord = (n: number) => NUMBERS[n] ?? String(n)
@@ -81,15 +89,15 @@ export function briefing(pop: Population): Briefing {
 export const lower = (name: string) => { const [noun, kind] = name.split(', '); return ((kind ? kind + ' ' : '') + noun).toLowerCase() }
 
 /** One dry sentence for the bottom of the Incident Report. */
-export function remark(run: { outcome: Outcome | null; found: number; wanted: number; wrong: number; cleared: number; seconds: number; longest: number }, medal: Medal | null, words: Pick<RoomWords, 'heaps'>): string {
+export function remark(run: { outcome: Outcome | null; found: number; wanted: number; wrong: number; cleared: number; seconds: number; longest: number }, medal: Medal | null, words: Pick<RoomWords, 'heaps' | 'remarks'>): string {
   if (run.outcome === 'expired') return run.found ? `${capital(numberWord(run.wanted - run.found))} still at large. The Department thanks you for attending.` : 'Nothing was recovered. The Department admires your calm.'
-  if (run.outcome === 'struck-out') return 'CHOMP has lodged a complaint. It is mostly crumbs.'
+  if (run.outcome === 'struck-out') return words.remarks?.struck ?? 'CHOMP has lodged a complaint. It is mostly crumbs.'
   if (run.outcome === 'left') return 'The employee left early. So would we.'
   if (medal === 'platinum') return 'Flawless. Management would congratulate you, but cannot be reached for comment.'
-  if (run.wrong >= 5) return 'Everything was found, including a great deal nobody asked for.'
+  if (run.wrong >= 5) return words.remarks?.many ?? 'Everything was found, including a great deal nobody asked for.'
   if (run.cleared >= 60) return words.heaps
   if (run.longest >= 4) return 'Recovered at a pace the Department can only describe as "suspicious".'
   if (medal === 'gold') return 'Excellent work. A plaque has been ordered. It has been misplaced.'
-  return 'All objects are being safely relocated. Please stop asking about the noise.'
+  return words.remarks?.done ?? 'All objects are being safely relocated. Please stop asking about the noise.'
 }
 export const RANKS: Readonly<Record<Medal, string>> = { bronze: 'Attended', silver: 'Adequate, With Flair', gold: 'Suspiciously Good', platinum: 'Under Investigation For Excellence' }

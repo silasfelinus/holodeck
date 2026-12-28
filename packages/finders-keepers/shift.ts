@@ -135,7 +135,7 @@ export class Shift {
     if (on) for (const [id] of [...this.held]) this.drop(id)
     this.run.paused = on; this.say({ kind: 'hold', on })
   }
-  end(outcome: Outcome) { if (this.run.phase === 'over') return; this.run.end(outcome); this.say({ kind: 'over', outcome }) }
+  end(outcome: Outcome) { if (this.run.phase === 'over') return; this.show = 0; this.run.end(outcome); this.say({ kind: 'over', outcome }) }
   /** `reach`: by hand, which can also take it out of somebody else's. */
   take(who: number, id: number, how: 'reach' | 'point'): boolean {
     const thing = this.pop.things[id], { run } = this, holder = this.held.get(id)
@@ -287,7 +287,7 @@ export class Shift {
     if (h.kind === 'start') { this.show = 0; run.start(); run.paused = false; return true }
     if (h.kind === 'lined') { run.idle = 0; if (h.verdict === 'right') { const answer = answerOf(h.a, h.b); run.found.add(answer); this.found.set(this.pop.sky!.charts.findIndex(c => c.answer === answer), h.who) } return true }
     if (h.kind === 'hold') { run.paused = h.on; return true }
-    if (h.kind === 'over') { run.end(h.outcome); return true }
+    if (h.kind === 'over') { this.show = 0; run.end(h.outcome); return true }
     if (h.kind === 'pulled') { if (h.on) this.open.add(h.nook); else this.open.delete(h.nook); run.idle = 0; return true }
     const thing = this.pop.things[h.id]
     if (!thing) return false

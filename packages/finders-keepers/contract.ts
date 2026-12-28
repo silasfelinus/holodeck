@@ -227,6 +227,8 @@ export type RoomWords = {
   streak?: readonly string[]; expired?: string
   /** What CHOMP says to something that was nearly right, by the attribute that was wrong. */
   nearly?: Readonly<Record<Attribute, readonly string[]>>
+  /** Where nothing is fed to it: what CHOMP says when everything is found and when the player is out of chances, and the last word of the report on those two. */
+  done?: readonly string[]; struck?: string; remarks?: { struck: string; done: string; many: string }
 }
 
 export type Medal = 'bronze' | 'silver' | 'gold' | 'platinum'
