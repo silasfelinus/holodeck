@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { createHash } from 'node:crypto'
-import { existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, truncateSync, utimesSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { prepareBatch } from '../tools/unreal-export-batch.mjs'
 import { deliverBatch } from '../tools/unreal-batch-delivery.mjs'
-import { LIBRARY_ID, assetName, packName, parseArgs, publishLibrary, run, safeName } from '../tools/unreal-library.mjs'
+import { LIBRARY_ID, assetName, libraryProgress, packName, parseArgs, publishLibrary, run, safeName } from '../tools/unreal-library.mjs'
 import { PrivateMediaCatalog } from '../packages/media-catalog/index.ts'
 
 // A one-triangle GLB; `seed` makes the bytes (and so the digest) differ.
@@ -29,8 +29,8 @@ function glb(seed = 0) {
 function delivered(t) {
   const root = mkdtempSync(join(realpathSync(tmpdir()), 'ue-library-'))
   t.after(() => rmSync(root, { recursive: true, force: true }))
-  const source = join(root, 'Forest Pack'), folder = join(root, 'unreal-inventory-test'), priv = join(root, 'private')
-  for (const path of [source, folder, priv]) mkdirSync(path)
+  const source = join(root, 'Forest Pack'), priv = join(root, 'private')
+  for (const path of [source, priv]) mkdirSync(path)
   const inventory = Buffer.from(JSON.stringify({ schemaVersion: 1, engine: '5.7.4',
     assets: ['SM_Fern', 'SM_Log'].map(assetName => ({ packageName: '/Game/Forest/Meshes/' + assetName,
       assetName, className: 'StaticMesh', dependencies: [] })) }))
@@ -39,17 +39,23 @@ function delivered(t) {
     entitlement: { kind: 'fab-library-record', reference: 'synthetic acquired record fixture' } }] }
   const ledgerPath = join(root, 'ledger.json')
   writeFileSync(ledgerPath, JSON.stringify(ledger))
-  const batch = prepareBatch(inventory, ledger, source)
-  writeFileSync(join(folder, 'inventory.json'), inventory)
-  writeFileSync(join(folder, 'batch-request.json'), JSON.stringify(batch))
-  batch.requests.forEach((req, i) => {
-    writeFileSync(join(folder, req.filename), glb(i + 1))
-    writeFileSync(join(folder, req.filename + '.receipt.json'), JSON.stringify({
-      schemaVersion: 1, objectPath: req.objectPath, filename: req.filename, status: 'exported', warnings: [] }))
-  })
-  const delivery = deliverBatch(source, folder, ledgerPath, priv)
+  const deliver = (name, seeds, when = new Date()) => {
+    const folder = join(root, name), batch = prepareBatch(inventory, ledger, source)
+    mkdirSync(folder)
+    writeFileSync(join(folder, 'inventory.json'), inventory)
+    writeFileSync(join(folder, 'batch-request.json'), JSON.stringify(batch))
+    batch.requests.forEach((req, i) => {
+      writeFileSync(join(folder, req.filename), glb(seeds[i]))
+      writeFileSync(join(folder, req.filename + '.receipt.json'), JSON.stringify({
+        schemaVersion: 1, objectPath: req.objectPath, filename: req.filename, status: 'exported', warnings: [] }))
+    })
+    const delivery = deliverBatch(source, folder, ledgerPath, priv)
+    for (const row of delivery.delivered) utimesSync(row.modelPath, when, when)
+    return delivery
+  }
+  const delivery = deliver('unreal-inventory-test', [1, 2])
   assert.equal(delivery.delivered.length, 2)
-  return { root, priv, ledger, ledgerPath, delivery }
+  return { root, priv, ledger, ledgerPath, delivery, deliver }
 }
 
 test('names come from the pack folder and the Unreal object, made safe for Windows and the catalogue', () => {
@@ -114,8 +120,57 @@ test('a first copy that was cut off is taken over: no second names, no failures,
 test('the list is saved along the way and progress is told', t => {
   const f = delivered(t), seen = []
   const manifest = join(f.priv, 'unreal-library', '.library.json')
-  publishLibrary(f.priv, f.ledgerPath, { everyMs: 0, progress: row => seen.push([row.checked, row.total, Object.keys(JSON.parse(readFileSync(manifest, 'utf8')).entries).length]) })
-  assert.deepEqual(seen, [[1, 2, 1], [2, 2, 2]])
+  publishLibrary(f.priv, f.ledgerPath, { everyMs: 0, progress: row => {
+    const list = JSON.parse(readFileSync(manifest, 'utf8'))
+    assert.deepEqual(list.progress, row)
+    assert.deepEqual(libraryProgress(f.priv), row)
+    seen.push([row.doing, row.checked, row.total, Object.keys(list.known).length, Object.keys(list.entries).length])
+  } })
+  assert.deepEqual(seen, [['looked up', 1, 2, 1, 0], ['looked up', 2, 2, 2, 0], ['done', 1, 2, 2, 1], ['done', 2, 2, 2, 2]])
+  assert.equal(libraryProgress(f.priv), null)
+})
+
+test('a model it already has is not read again', t => {
+  const f = delivered(t)
+  publishLibrary(f.priv, f.ledgerPath)
+  // Emptied in place, so its folder looks the same: only a run that opens the models would notice.
+  for (const row of f.delivery.delivered) truncateSync(row.modelPath, 0)
+  const again = publishLibrary(f.priv, f.ledgerPath)
+  assert.deepEqual([again.unchanged, again.copied, again.failed], [2, 0, []])
+})
+
+test('a model converted twice is in the library once, as the newest, with every older copy gone', t => {
+  const f = delivered(t), pack = join(f.priv, 'unreal-library', 'Forest Pack')
+  publishLibrary(f.priv, f.ledgerPath)
+  const older = f.delivery.delivered.find(row => readFileSync(row.modelPath).equals(glb(1))).sha256
+  // An unlisted second copy of the older conversion, from a run that was cut off.
+  writeFileSync(join(pack, 'SM_Fern-' + older.slice(0, 8) + '.glb'), glb(1))
+  f.deliver('unreal-inventory-again', [11, 2], new Date(Date.now() + 60_000))
+  const result = publishLibrary(f.priv, f.ledgerPath)
+  assert.deepEqual([result.models, result.older, result.withdrawn, result.doubles, result.failed], [2, 1, 1, 1, []])
+  assert.deepEqual(readdirSync(pack).sort(), ['SM_Fern.glb', 'SM_Log.glb'])
+  assert.deepEqual(readFileSync(join(pack, 'SM_Fern.glb')), glb(11))
+  assert.equal(publishLibrary(f.priv, f.ledgerPath).copied, 0)
+  assert.equal(readdirSync(join(f.priv, 'unreal-candidates')).length, 3, 'the deliveries themselves stay')
+})
+
+test('two fills never run at once: the command waits for the converter and then does its own', async t => {
+  const f = delivered(t), media = join(f.root, 'media'), lines = []
+  mkdirSync(media); mkdirSync(join(f.root, '3d-assets'))
+  writeFileSync(join(media, 'media-id.key'), Buffer.alloc(32, 7))
+  writeFileSync(join(media, 'media-config.json'), JSON.stringify({ schemaVersion: 1, roots: [{ id: 'models', label: '3D assets', root: join(f.root, '3d-assets'),
+    enabled: true, allowedUserIds: [1], classification: 'reviewed-general', kinds: ['model'] }] }))
+  const lock = join(f.root, 'unreal-library-run.lock')
+  mkdirSync(lock)
+  writeFileSync(join(lock, 'owner.json'), JSON.stringify({ pid: process.pid, token: 'converter' }))
+  assert.throws(() => publishLibrary(f.priv, f.ledgerPath), /already running/)
+  let waits = 0
+  const result = await run({ media, private: f.priv, ledger: f.ledgerPath, 'max-mb': 32, 'max-triangles': 250_000 },
+    { log: line => lines.push(line), wait: { sleep: async () => { if (++waits === 2) rmSync(lock, { recursive: true }) } } })
+  assert.equal(waits, 2)
+  assert.equal(result.models, 2)
+  assert.equal(lines.filter(line => /filling the library itself/.test(line)).length, 1)
+  assert.equal(existsSync(lock), false)
 })
 
 test('a file someone else put there is never overwritten, and heavy models stay out', t => {

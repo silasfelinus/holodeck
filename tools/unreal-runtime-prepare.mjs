@@ -28,30 +28,35 @@ function readJson(path) {
 function samePath(a, b) {
   return typeof a === 'string' && typeof b === 'string' && relative(resolve(a), resolve(b)) === ''
 }
+/** What a delivery receipt says, when it is whole and belongs to these measurements; else null. */
+export function receiptSource(name, row, metrics) {
+  const req = row?.provenance?.request, source = row?.provenance?.source
+  if (!(row?.schemaVersion === 1 && row.status === 'private-candidate-delivered' &&
+    row.artifact === 'model.glb' && row.catalogApproved === false && row.validationApproved === false &&
+    hash(JSON.stringify(row.provenance)) === name.slice(7, -5) &&
+    JSON.stringify(row.metrics) === JSON.stringify(metrics) && typeof source === 'string' &&
+    req?.approvalMode === 'pack-ledger-private-candidate' && req.generativeAI === 'not-authorized' &&
+    digest(req.inventorySha256) && typeof req.entitlement?.mount === 'string' &&
+    typeof req.objectPath === 'string' && req.objectPath.startsWith('/Game/' + req.entitlement.mount + '/'))) return null
+  return { source, objectPath: req.objectPath, license: req.entitlement.license, mount: req.entitlement.mount,
+    kind: req.entitlement.kind, reference: req.entitlement.reference }
+}
+/** Whether today's licence ledger still allows what the receipt was delivered under. */
+export function sourceAllowed(said, ledger) {
+  const matches = ledger.packs.filter(entry => samePath(entry.sourcePath, said.source))
+  const entry = matches.length === 1 ? matches[0] : null
+  return classifyPackLicense(entry) === 'eligible-private-candidate' && entry.registryPilot === true &&
+    said.license === entry.license && said.mount === entry.mount &&
+    said.kind === entry.entitlement.kind && said.reference === entry.entitlement.reference
+}
 export function authorizedSources(folder, metrics, ledger) {
   const result = []
   for (const name of readdirSync(folder).filter(name => /^source-[a-f0-9]{64}\.json$/.test(name)).sort()) {
     try {
       const { row, sha256 } = readJson(join(folder, name))
-      const req = row.provenance?.request, source = row.provenance?.source
-      const matches = ledger.packs.filter(entry => samePath(entry.sourcePath, source))
-      const entry = matches.length === 1 ? matches[0] : null
-      check(row.schemaVersion === 1 && row.status === 'private-candidate-delivered' &&
-        row.artifact === 'model.glb' && row.catalogApproved === false &&
-        row.validationApproved === false &&
-        hash(JSON.stringify(row.provenance)) === name.slice(7, -5) &&
-        JSON.stringify(row.metrics) === JSON.stringify(metrics) &&
-        classifyPackLicense(entry) === 'eligible-private-candidate' &&
-        entry.registryPilot === true &&
-        req?.approvalMode === 'pack-ledger-private-candidate' &&
-        req.generativeAI === 'not-authorized' && digest(req.inventorySha256) &&
-        req.entitlement?.license === entry.license &&
-        req.entitlement?.mount === entry.mount &&
-        req.entitlement?.kind === entry.entitlement.kind &&
-        req.entitlement?.reference === entry.entitlement.reference &&
-        typeof req.objectPath === 'string' && req.objectPath.startsWith('/Game/' + entry.mount + '/'),
-      'Candidate provenance or entitlement no longer matches')
-      result.push({ receipt: name, receiptSha256: sha256, objectPath: req.objectPath, source })
+      const said = receiptSource(name, row, metrics)
+      check(said && sourceAllowed(said, ledger), 'Candidate provenance or entitlement no longer matches')
+      result.push({ receipt: name, receiptSha256: sha256, objectPath: said.objectPath, source: said.source })
     } catch { /* Another independently entitled provenance may still be valid. */ }
   }
   return result

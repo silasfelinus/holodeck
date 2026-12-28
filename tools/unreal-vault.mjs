@@ -8,7 +8,7 @@
 // No rights inference, catalog approval or source changes.
 import { createHash, randomUUID } from 'node:crypto'
 import { spawnSync } from 'node:child_process'
-import { copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join, resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
@@ -17,6 +17,7 @@ import { classifyPackLicense } from './fab-pack-policy.mjs'
 import { runPackWindows } from './unreal-pack-windows.mjs'
 import { clipsBySkeleton, prepareBatch } from './unreal-export-batch.mjs'
 import { publishLibrary } from './unreal-library.mjs'
+import { withRunLock } from './run-lock.mjs'
 
 const hash = bytes => createHash('sha256').update(bytes).digest('hex')
 function check(ok, message) { if (!ok) throw Error(message) }
@@ -234,44 +235,9 @@ function readGpuPercent() {
   return Number.isFinite(used) ? used : null
 }
 
-// One converter per workspace, including manual and background runs. An
-// ambiguous owner is never broken; a known dead local process can be reclaimed.
-const RUN_LOCK = 'unreal-vault-run.lock'
-function processAlive(pid) {
-  try { process.kill(pid, 0); return true }
-  catch (error) { if (error.code === 'ESRCH') return false; return true }
-}
-export function withVaultRunLock(workspace, run, isAlive = processAlive) {
-  const work = realpathSync(resolve(workspace))
-  const lock = join(work, RUN_LOCK)
-  const owner = join(lock, 'owner.json')
-  const recovery = join(lock, 'recovery')
-  try { mkdirSync(lock) } catch (error) {
-    if (error.code !== 'EEXIST') throw error
-    check(lstatSync(lock).isDirectory() && realpathSync(lock) === lock, 'Invalid vault run lock')
-    let previous
-    try { previous = JSON.parse(readFileSync(owner, 'utf8')) } catch { throw Error('Vault run lock ownership unknown') }
-    check(Number.isSafeInteger(previous.pid) && previous.pid > 0 && !isAlive(previous.pid), 'Vault converter already running')
-    try { mkdirSync(recovery) } catch { throw Error('Vault run lock recovery already in progress') }
-    try {
-      const current = JSON.parse(readFileSync(owner, 'utf8'))
-      check(current.pid === previous.pid && current.token === previous.token && !isAlive(current.pid), 'Vault lock owner changed')
-      unlinkSync(owner)
-    } finally { rmdirSync(recovery) }
-    rmdirSync(lock)
-    // Competing recovery/start attempts still have to acquire this directory.
-    mkdirSync(lock)
-  }
-  const token = randomUUID()
-  try {
-    writeFileSync(owner, JSON.stringify({ pid: process.pid, token }), { flag: 'wx' })
-    return run()
-  } finally {
-    if (existsSync(owner)) {
-      const current = JSON.parse(readFileSync(owner, 'utf8'))
-      if (current.token === token) { unlinkSync(owner); rmdirSync(lock) }
-    } else { rmdirSync(lock) }
-  }
+// One converter per workspace, including manual and background runs.
+export function withVaultRunLock(workspace, run, isAlive) {
+  return withRunLock(workspace, 'unreal-vault-run.lock', 'Vault converter', run, isAlive)
 }
 export function runVault(vaultInventory, workspace, editor, ledgerPath, privateRoot, options = {}, steps = {}) {
   return withVaultRunLock(workspace, () => runVaultUnlocked(vaultInventory, workspace, editor, ledgerPath, privateRoot, options, steps))
@@ -491,8 +457,8 @@ function runVaultUnlocked(vaultInventory, workspace, editor, ledgerPath, private
 // That step never runs before the operator has delivered anything.
 function defaultPublish(ledger, privateRoot) {
   if (!existsSync(join(privateRoot, 'unreal-candidates'))) return null
-  const { models, packs, copied, heavy, withdrawn, failed } = publishLibrary(privateRoot, ledger)
-  return { models, packs, copied, heavy, withdrawn, failed: failed.length }
+  const { models, packs, copied, heavy, withdrawn, doubles, failed } = publishLibrary(privateRoot, ledger)
+  return { models, packs, copied, heavy, withdrawn, doubles, failed: failed.length }
 }
 export async function watchVault(args, options = {},
   { run = runVault, sleep = delay, report = console.log, signal, publish = defaultPublish } = {}) {
