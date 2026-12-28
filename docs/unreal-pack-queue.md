@@ -117,12 +117,18 @@ catalogue.
 
 - Quest 2 budget: originals over 32 MB or 250,000 triangles stay out
   (`--max-mb`, `--max-triangles`), and the command says how many.
-- The first fill takes long. It says how far it is every 30 seconds and saves its
-  list then, so a run that is cut off carries on where it was.
-- Copies are made once and checked by digest; a rerun copies only what is new
-  or changed. A copy whose licence record is withdrawn is removed again, but
-  only while its bytes are the ones this tool wrote. A file someone else put in
-  the library is never overwritten (the model gets a second name). The source
-  candidates are never changed.
+- It says how far it is every 30 seconds and saves what it knows then, so a run
+  that is cut off carries on where it was. A model it already has is not read
+  again: its measurements come from the delivery receipt, and a copy is known by
+  its recorded size and time, or by its size and three stretches of its bytes. A
+  new copy is checked by digest.
+- One file per Unreal object. When a pack was converted again, the newest
+  conversion within the limits is the one in the library. Extra copies that
+  cut-off runs left are removed, and the command says how many.
+- One fill at a time on the PC: the command waits while `holodeck-import` does it.
+- A copy whose licence record is withdrawn is removed again, but only while its
+  bytes are the ones this tool wrote. A file someone else put in the library is
+  never overwritten (the model gets a second name). The deliveries under
+  `unreal-candidates` are never changed.
 - `media-provision.mjs` keeps the library on a rerun while its folder is
   reachable.
