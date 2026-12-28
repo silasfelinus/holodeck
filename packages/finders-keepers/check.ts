@@ -7,6 +7,7 @@ import { longOf, populate, roundOf } from './place.ts'
 import type { Population } from './place.ts'
 import type { Challenge, HuntRoom } from './contract.ts'
 import { handleOf } from './rack.ts'
+import { skyProblems } from './sky.ts'
 import type { PlaySpace } from './space.ts'
 import { armsLength, comfortable, reachable } from './space.ts'
 
@@ -14,6 +15,11 @@ import { armsLength, comfortable, reachable } from './space.ts'
 export function problems(pop: Population): string[] {
   const { room, challenge, space, things, mouth } = pop, found: string[] = [], kinds = new Map(room.items.map(item => [item.id, item]))
   const say = (text: string) => found.push(`${room.id}/${challenge.id} seed ${pop.seed}, ${space.stance} ${space.size} m, eyes ${space.eye}: ${text}`)
+  if (pop.sky) {
+    for (const text of skyProblems(pop.sky, challenge)) say(text)
+    if (pop.orders.length !== pop.sky.charts.length) say('the manifest does not add up')
+    return found
+  }
   const targets = things.filter(t => t.wanted), rest = things.length - targets.length, profile = PROFILES[challenge.classification]
   if (targets.length < challenge.targets[0] || targets.length > challenge.targets[1]) say(`${targets.length} to find`)
   if (pop.wants.length > 1 && pop.orders.length !== pop.wants.length) say('a line of the manifest has nothing to find')

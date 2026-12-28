@@ -13,11 +13,14 @@ import type { Happening, ShiftState, Tally } from './shift.ts'
 import { FLIGHT } from './loose.ts'
 import { RACK } from './rack.ts'
 import { STANCES, playSpace } from './space.ts'
+import { FIGURES } from './figures.ts'
+import { SHOW } from './shift.ts'
+import { SKY } from './sky.ts'
 import type { PlaySpace } from './space.ts'
 import type { Turn } from './turn.ts'
 
 /** Both ends must lay out the same rooms: a page from before an update is told to load again. */
-export const HUNT_RULES = HUNT_VERSION + '-' + hash(JSON.stringify([ROOMS.map(({ id, items, zones, chomp, board, challenges }) => [id, items.map(({ model: _, coarse: _c, ...item }) => ({ ...item, traits: item.traits?.map(t => [t.id, t.options.map(o => [o.id, o.share, o.like])]) })), zones, chomp, board, challenges]), FLIGHT, RACK])).toString(36)
+export const HUNT_RULES = HUNT_VERSION + '-' + hash(JSON.stringify([ROOMS.map(({ id, items, zones, chomp, board, challenges }) => [id, items.map(({ model: _, coarse: _c, ...item }) => ({ ...item, traits: item.traits?.map(t => [t.id, t.options.map(o => [o.id, o.share, o.like])]) })), zones, chomp, board, challenges]), FLIGHT, RACK, FIGURES.map(({ id, stars }) => [id, stars]), SKY, SHOW])).toString(36)
 export const MOST_HUNTERS = 2
 
 /** One list for both, or a list each. */
@@ -51,6 +54,10 @@ export type HuntSend =
   /** A drawer, lid or curtain: here `id` is its own. */
   | { type: 'pull'; round: number; n: number; id: number }
   | { type: 'feed'; round: number; n: number; id: number }
+  /** A line between two stars. */
+  | { type: 'line'; round: number; n: number; a: number; b: number }
+  /** Has seen the Earth go before. */
+  | { type: 'skip' }
   | { type: 'me'; pose: Pose }
   /** A hunt somebody plays alone begins now, and this is what came of it. */
   | { type: 'alone' } | { type: 'file'; receipt: Receipt }
@@ -95,7 +102,7 @@ const MOST = 400
 export function parseReceipt(value: unknown): Receipt {
   const r = fields(value, ['room', 'job', 'seed', 'space', 'device', 'seconds', 'outcome', 'fed'])
   if (!Array.isArray(r.fed) || r.fed.length > MOST) return bad('receipt')
-  return { ...jobIn({ room: r.room, job: r.job }), seed: seed(r.seed), space: floor(r.space), device: device(r.device), seconds: Math.abs(real(r.seconds, 3600)), outcome: one(r.outcome, ['complete', 'expired'] as const), fed: r.fed.map(f => { const [time, id] = row(f, 2); return [Math.abs(real(time, 3600)), whole(id, 0, 9999)] as [number, number] }) }
+  return { ...jobIn({ room: r.room, job: r.job }), seed: seed(r.seed), space: floor(r.space), device: device(r.device), seconds: Math.abs(real(r.seconds, 3600)), outcome: one(r.outcome, ['complete', 'expired'] as const), fed: r.fed.map(f => { const [time, id] = row(f, 2); return [Math.abs(real(time, 3600)), whole(id, 0, 999999)] as [number, number] }) }
 }
 export function parseHuntSend(value: unknown): HuntSend {
   const type = (value as { type?: unknown } | null)?.type, act = ['type', 'round', 'n', 'id'], on = (m: Record<string, unknown>) => ({ round: whole(m.round, 1, 1e6), n: whole(m.n, 1, 1e9), id: whole(m.id, 0, 9999) })
@@ -105,10 +112,11 @@ export function parseHuntSend(value: unknown): HuntSend {
     case 'floor': { const m = fields(value, ['type', 'space', 'device']); return { type, space: floor(m.space), device: device(m.device) } }
     case 'job': { const m = fields(value, ['type', 'job', 'seed']); return { type, job: jobIn(m.job), seed: m.seed === null ? null : seed(m.seed) } }
     case 'lists': return { type, lists: one(fields(value, ['type', 'lists']).lists, LISTS) }
-    case 'start': case 'quit': case 'leave': case 'state': case 'alone': fields(value, ['type']); return { type }
+    case 'start': case 'quit': case 'leave': case 'state': case 'alone': case 'skip': fields(value, ['type']); return { type }
     case 'hold': case 'listed': return { type, on: yes(fields(value, ['type', 'on']).on) }
     case 'take': { const m = fields(value, [...act, 'how']); return { type, ...on(m), how: one(m.how, ['reach', 'point'] as const) } }
     case 'fling': case 'feed': case 'pull': return { type, ...on(fields(value, act)) }
+    case 'line': { const m = fields(value, ['type', 'round', 'n', 'a', 'b']); return { type, round: whole(m.round, 1, 1e6), n: whole(m.n, 1, 1e9), a: whole(m.a, 0, 999), b: whole(m.b, 0, 999) } }
     case 'let': { const m = fields(value, [...act, 'at', 'turn', 'push', 'spin', 'help']); return { type, ...on(m), at: vec(m.at, FAR), turn: turn(m.turn), push: vec(m.push, 60), spin: vec(m.spin, 60), help: Math.min(1, Math.abs(real(m.help, 2))) } }
     case 'over': case 'home': { const m = fields(value, [...act, 'at', 'turn']); return { type, ...on(m), at: vec(m.at, FAR), turn: turn(m.turn) } }
     case 'me': {

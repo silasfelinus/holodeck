@@ -175,6 +175,7 @@ export class HuntHall implements LiveHall {
       case 'job': if (shift.run.phase !== 'running') { table.job = message.job; table.seed = message.seed ?? this.seed(); this.renew(table); this.advertise(table.roomId) } return
       case 'lists': table.lists = message.lists; this.tell(table); return
       case 'start': shift.start(); this.pass(table); return
+      case 'skip': shift.skip(); this.pass(table); return
       case 'hold': shift.hold(message.on); this.pass(table); return
       case 'quit': if (shift.run.phase === 'running') { shift.end('left'); this.pass(table) } return
       case 'state': this.show(table, person); return
@@ -189,6 +190,7 @@ export class HuntHall implements LiveHall {
     // What is left is about things, in the room as this person knew it.
     if (message.round !== table.round) return
     person.ack = message.n
+    if (message.type === 'line') { if (shift.line(person.id, message.a, message.b)) this.pass(table); else this.show(table, person); return }
     const { id } = message
     const done = message.type === 'take' ? shift.take(person.id, id, message.how) : message.type === 'fling' ? shift.fling(id)
       : message.type === 'let' ? shift.let(person.id, id, message.at, message.turn, message.push, message.spin, message.help)

@@ -11,6 +11,9 @@ import { dice } from './seed.ts'
 import type { Dice, Seed } from './seed.ts'
 import { band, comfortable, fetches, ringPoint } from './space.ts'
 import type { PlaySpace } from './space.ts'
+import { chartSky } from './sky.ts'
+import type { Sky } from './sky.ts'
+import { figureOf } from './figures.ts'
 import { STRAIGHT, about, after, along, turned } from './turn.ts'
 import type { Turn } from './turn.ts'
 
@@ -36,7 +39,7 @@ export type Thing = {
 export type Home = { at: Vec3; turn: Turn; nook: number }
 export type Top = { zone: string; at: Vec3; yaw: number; width: number; deep: number }
 export type Stand = { at: Vec3; /** Which way its front looks. */ yaw: number }
-export type Order = { item: string; tint: string | null; name: string; count: number; /** For a kind with traits: what this line names, and everything else is all the same to it. */ want: Want | null; /** What the manifest says instead of what it is. */ clue: string | null }
+export type Order = { item: string; tint: string | null; name: string; count: number; /** For a kind with traits: what this line names, and everything else is all the same to it. */ want: Want | null; /** What the manifest says instead of what it is. */ clue: string | null; /** For a constellation, which `item` then names: the two of its stars that are colored in. */ marks?: readonly [number, number] }
 export type Population = {
   room: HuntRoom; challenge: Challenge; space: PlaySpace; seed: Seed
   things: Thing[]
@@ -49,6 +52,8 @@ export type Population = {
   books: Place[]
   /** The middle of CHOMP's mouth, and of the clerk's board. */
   mouth: Stand; board: Stand
+  /** The stars, where lines are drawn between them. Then nothing lies about. */
+  sky: Sky | null
   /** Every sort that counts. Anything that fits one of them was put there to be found. */
   wants: readonly Want[]
   orders: Order[]
@@ -157,6 +162,10 @@ class Dresser {
 }
 export function populate(room: HuntRoom, challenge: Challenge, space: PlaySpace, seed: Seed): Population {
   const still = space.stance !== 'walk', { mouth, board } = fixtures(room, space)
+  if (challenge.sky) {
+    const sky = chartSky(room.id, challenge, seed)
+    return { room, challenge, space, seed, things: [], heaps: new Map(), tops: [], racks: [], nooks: [], books: [], mouth, board, wants: [], sky, orders: sky.charts.map(({ figure, marks }) => ({ item: figure, tint: null, name: figureOf(figure).name, count: 1, want: null, clue: null, marks })) }
+  }
   const roll = dice(room.id, challenge.id, seed, 'counts'), kinds = new Map(room.items.map(item => [item.id, item]))
   const things: Thing[] = [], heaps = new Map<string, Heap>(), tops: Top[] = []
   const targets = roll.whole(...challenge.targets), planned = roll.whole(...challenge.distractors), strays = roll.whole(...challenge.strayCount)
@@ -264,7 +273,7 @@ export function populate(room: HuntRoom, challenge: Challenge, space: PlaySpace,
       const item = kinds.get(thing.item)!, tint = item.tints?.[thing.tint]?.name ?? null, same = orders.findIndex(o => o.item === thing.item && o.tint === tint)
       if (same >= 0) { orders[same]!.count++; thing.order = same } else thing.order = orders.push({ item: thing.item, tint, name: item.name, count: 1, want: null, clue: null }) - 1
     }
-    return { room, challenge, space, seed, things, heaps, tops, racks, nooks, books, mouth, board, wants: dresser.wants, orders }
+    return { room, challenge, space, seed, things, heaps, tops, racks, nooks, books, mouth, board, sky: null, wants: dresser.wants, orders }
   }
   if (racks.length) {
     // On shelves everything has a place, and is given one: first what is asked for, then the rest.

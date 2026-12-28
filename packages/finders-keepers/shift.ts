@@ -9,13 +9,18 @@ import { Loose } from './loose.ts'
 import type { Flight, FlightEvent, Flying } from './loose.ts'
 import { over, takeOut } from './place.ts'
 import type { Population, Thing } from './place.ts'
-import { Run } from './run.ts'
+import { Run, answerOf } from './run.ts'
+import type { Verdict } from './run.ts'
 import type { Turn } from './turn.ts'
 
 /** What became of something CHOMP was given. `lesson`: wrong, but this was how to learn it. `full`: it is all over or on hold, and it takes nothing. */
 export type Fed = 'right' | 'wrong' | 'cover' | 'lesson' | 'full'
 export type Happening =
   | { kind: 'start' }
+  /** Something has to be seen to before the clock can start: the Earth is in the way. */
+  | { kind: 'show' }
+  /** A line drawn between two stars. */
+  | { kind: 'lined'; who: number; a: number; b: number; verdict: Exclude<Verdict, 'closed'> }
   /** `first`: nobody had touched it. */
   | { kind: 'took'; who: number; id: number; first: boolean }
   /** `why`: thrown or dropped, hay that came along or was flung aside, blown up by a sneeze, or spat out. */
@@ -37,14 +42,19 @@ export type Tally = [number, number, number, number, number]
 /** Everything that can be different from how the seed laid it out. */
 export type Lie = { id: number; at: Vec3; turn: Turn; zone: string; cell: number; layer: number; nook: number }
 export type ShiftState = {
-  phase: Run['phase']; paused: boolean; outcome: Outcome | null; tally: Tally
-  things: Lie[]; /** What stands open. */ open: number[]; out: number[]; chewing: number[]; held: [number, number][]; /** Thing and finder. */ found: [number, number][]
+  phase: Run['phase']; paused: boolean; outcome: Outcome | null; tally: Tally; /** Seconds until the clock starts, while there is something to see first. */ show: number
+  things: Lie[]; /** What stands open. */ open: number[]; out: number[]; chewing: number[]; held: [number, number][]; /** Thing, or chart, and finder. */ found: [number, number][]
   flying: { id: number; age: number; flight: Flight }[]
 }
 
+/** How long it takes to have the Earth removed. */
+export const SHOW = 17.5
 const CHEW = 0.45, SNIFF = 1.05, LIES = 1.6
 const near = (n: number) => Math.round(n * 1e4) / 1e4
 const flightOf = ({ at, way, turn, spin, goes, long }: Flying): Flight => ({ at: [...at], way: [...way], turn: [...turn], spin: [...spin], goes, ...(long === undefined ? {} : { long }) })
+
+/** Everything that is right: the things that are asked for, or the lines. */
+export const answersOf = ({ sky, things }: Population) => sky ? sky.charts.map(c => c.answer) : things.filter(t => t.wanted).map(t => String(t.id))
 
 export class Shift {
   readonly pop: Population
@@ -59,7 +69,7 @@ export class Shift {
   readonly open = new Set<number>()
   /** Which thing is in whose hand. */
   readonly held = new Map<number, number>()
-  /** Who gave what was right. */
+  /** Who gave what was right: a thing, or a chart of the sky. */
   readonly found = new Map<number, number>()
   /** Called just before something is taken out of its column, and what lies on it comes down one. */
   onLift: (thing: Thing) => void = () => {}
@@ -68,6 +78,8 @@ export class Shift {
   private readonly items: ReadonlyMap<string, HuntItem>
   private later: { at: number; do: () => void }[] = []
   private happened: Happening[] = []
+  /** Seconds until the clock starts, while something is being seen to; 0 otherwise. */
+  show = 0
   private now = 0
   private eaten = 0
   private readonly random: () => number
@@ -77,13 +89,13 @@ export class Shift {
     this.items = new Map(pop.room.items.map(item => [item.id, item]))
     this.loose = new Loose(pop)
     this.loose.absent = ({ id }) => this.out.has(id) || this.chewing.has(id) || this.held.has(id)
-    this.run = new Run({ answers: pop.things.filter(t => t.wanted).map(t => String(t.id)), window: pop.challenge.window, mistakes: pop.challenge.mistakes })
+    this.run = new Run({ answers: answersOf(pop), window: pop.challenge.window, mistakes: pop.challenge.mistakes })
   }
   item(thing: Thing) { return this.items.get(thing.item)! }
   /** What has happened since this was last asked. */
   drain(): Happening[] { const all = this.happened; this.happened = []; return all }
   /** Whether anything is still going on that nobody has to do anything for. */
-  get busy() { return this.run.live || this.loose.flying.length > 0 || this.later.length > 0 || this.wisps.size > 0 }
+  get busy() { return this.run.live || this.show > 0 || this.loose.flying.length > 0 || this.later.length > 0 || this.wisps.size > 0 }
   private say(happening: Happening) { if (!this.mirror) this.happened.push(happening) }
   /** Whether a hand can close on it. */
   free(thing: Thing, but?: number) {
@@ -97,10 +109,25 @@ export class Shift {
 
   start(): boolean {
     const { run } = this
-    if (run.phase !== 'ready') return false
+    if (run.phase !== 'ready' || this.show > 0) return false
     // A mirror waits to be told.
     if (this.mirror) return true
-    run.start(); run.paused = false; this.say({ kind: 'start' })
+    if (this.pop.challenge.sky?.view === 'earth') { this.show = SHOW; this.say({ kind: 'show' }) } else this.begin()
+    return true
+  }
+  private begin() { const { run } = this; this.show = 0; run.start(); run.paused = false; this.say({ kind: 'start' }) }
+  /** Enough seen. */
+  skip(): boolean { if (!(this.show > 0)) return false; if (!this.mirror) this.begin(); return true }
+  /** Joins two stars up. */
+  line(who: number, a: number, b: number): boolean {
+    const { run, pop: { sky } } = this
+    if (!sky || a === b || !sky.stars[a] || !sky.stars[b] || !run.live) return false
+    if (this.mirror) return true
+    const answer = answerOf(a, b), verdict = run.answer(answer)
+    if (verdict === 'closed') return false
+    if (verdict === 'right') this.found.set(sky.charts.findIndex(c => c.answer === answer), who)
+    this.say({ kind: 'lined', who, a, b, verdict })
+    if (run.outcome) this.say({ kind: 'over', outcome: run.outcome })
     return true
   }
   hold(on: boolean) {
@@ -232,6 +259,7 @@ export class Shift {
   advance(seconds: number): Bump[] {
     const { run } = this, bumps: Bump[] = []
     this.now += seconds
+    if (this.show > 0) { this.show = Math.max(this.mirror ? 0.01 : 0, this.show - seconds); if (!this.show) this.begin() }
     if (this.mirror) run.follow(seconds)
     else { const before = run.phase; run.tick(seconds); if (before === 'running' && run.phase === 'over') this.say({ kind: 'over', outcome: run.outcome! }) }
     for (const event of this.loose.step(seconds)) {
@@ -255,7 +283,9 @@ export class Shift {
   /** Something that happened where the hunt is really run. False when it was about nothing here. */
   told(h: Happening): boolean {
     const { run } = this
-    if (h.kind === 'start') { run.start(); run.paused = false; return true }
+    if (h.kind === 'show') { this.show = SHOW; return true }
+    if (h.kind === 'start') { this.show = 0; run.start(); run.paused = false; return true }
+    if (h.kind === 'lined') { run.idle = 0; if (h.verdict === 'right') { const answer = answerOf(h.a, h.b); run.found.add(answer); this.found.set(this.pop.sky!.charts.findIndex(c => c.answer === answer), h.who) } return true }
     if (h.kind === 'hold') { run.paused = h.on; return true }
     if (h.kind === 'over') { run.end(h.outcome); return true }
     if (h.kind === 'pulled') { if (h.on) this.open.add(h.nook); else this.open.delete(h.nook); run.idle = 0; return true }
@@ -283,7 +313,7 @@ export class Shift {
   state(): ShiftState {
     const { run, pop } = this
     return {
-      phase: run.phase, paused: run.paused, outcome: run.outcome, tally: this.tally,
+      phase: run.phase, paused: run.paused, outcome: run.outcome, tally: this.tally, show: this.show,
       things: pop.things.filter(t => !this.out.has(t.id)).map(({ id, at, turn, zone, cell, layer, nook }) => ({ id, at: at.map(near) as Vec3, turn: turn.map(near) as Turn, zone, cell, layer, nook })), open: [...this.open],
       out: [...this.out], chewing: [...this.chewing], held: [...this.held], found: [...this.found], flying: this.loose.flying.map(f => ({ id: f.thing.id, age: f.age, flight: flightOf(f) })),
     }
@@ -296,8 +326,8 @@ export class Shift {
     this.loose.flying.length = 0
     for (const { id, ...lie } of state.things) Object.assign(pop.things[id]!, lie)
     for (const id of state.out) this.out.add(id); for (const id of state.chewing) this.chewing.add(id)
-    for (const [id, who] of state.held) this.held.set(id, who); for (const [id, who] of state.found) { this.found.set(id, who); run.found.add(String(id)) }
+    for (const [id, who] of state.held) this.held.set(id, who); for (const [id, who] of state.found) { this.found.set(id, who); run.found.add(pop.sky ? pop.sky.charts[id]!.answer : String(id)) }
     for (const { id, age, flight } of state.flying) this.loose.launch(pop.things[id]!, flight).age = age
-    run.phase = state.phase; run.outcome = state.outcome; run.paused = state.paused; run.seconds = state.tally[0]; this.reckon(state.tally)
+    this.show = state.show; run.phase = state.phase; run.outcome = state.outcome; run.paused = state.paused; run.seconds = state.tally[0]; this.reckon(state.tally)
   }
 }
