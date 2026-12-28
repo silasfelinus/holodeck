@@ -1276,7 +1276,7 @@ export class PrivateMediaCatalog {
   // mounts/ACLs remain mandatory; JavaScript cannot guarantee race-free
   // containment against another process that can rewrite parent directories.
   async readRange(bearer: string, libraryId: string, itemId: string, range?: string, expectedActorId?: number):
-      Promise<{ data: Buffer; mime: string; size: number; version: string; start: number; end: number; partial: boolean; comic?: true; depthPhoto?: boolean }> {
+      Promise<{ data: Buffer; mime: string; size: number; version: string; start: number; end: number; partial: boolean; comic?: true; depthPhoto?: boolean; depthMovie?: boolean }> {
     const root = await this.#root(bearer, libraryId, expectedActorId)
     if (!opaqueId(itemId)) forbidden()
     const page = this.#pages.get(itemId)
@@ -1297,7 +1297,8 @@ export class PrivateMediaCatalog {
         read += result.bytesRead
       }
       return { data, mime, size: row.item.bytes, version: version(), ...selection,
-        depthPhoto: row.item.kind === 'image' && !/(?:^|[. _-])(?:(?:full|half|3d)[ _-]?)?(?:sbs|ou|tab|hsbs|hou)(?:[. _-]|$)/i.test(row.item.name) }
+        depthPhoto: row.item.kind === 'image' && !/(?:^|[. _-])(?:(?:full|half|3d)[ _-]?)?(?:sbs|ou|tab|hsbs|hou)(?:[. _-]|$)/i.test(row.item.name),
+        depthMovie: root.classification === 'reviewed-general' && !matureLibrary(root) && row.item.kind === 'video' && !/(?:^|[. _-])(?:(?:full|half|3d)[ _-]?)?(?:sbs|ou|tab|hsbs|hou)(?:[. _-]|$)/i.test(row.item.name) }
     })
   }
 

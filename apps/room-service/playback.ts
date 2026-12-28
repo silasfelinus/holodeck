@@ -8,7 +8,8 @@ import { MAX_MEDIA_CHUNK, MediaAccessError, MediaRangeError } from '../../packag
 
 import { MAX_FALLBACK_SOURCE, MAX_FALLBACK_OUTPUT } from './audio-fallback.ts'
 import type { AudioConverter } from './audio-fallback.ts'
-import { STREAM_MIME, STREAM_SOURCE_MIMES } from './video-stream.ts'
+import { isDepthMovieMime, validDepthMovie, type DepthMovieConverter } from './depth-movie-local.ts'
+import { MAX_STREAM_SECONDS, STREAM_MIME, STREAM_SOURCE_MIMES } from './video-stream.ts'
 import type { SourceProbe, StreamConverter, StreamFormat } from './video-stream.ts'
 
 const COOKIE = 'holodeck_media'
@@ -21,7 +22,7 @@ type SharedScopeResolver = (sessionId: string, peerId: string, actorId: number, 
 type Grant = {
   id: string; digest: Buffer; actorId: number; bearer: string; origin: string
   libraryId: string; itemId: string; version: string; size: number; mime: string
-  until: number; scope?: SharedPlaybackScope; depthPhoto?: boolean
+  until: number; scope?: SharedPlaybackScope; depthPhoto?: boolean; depthMovie?: boolean
   converted?: Buffer; sourceSize?: number; sourceMime?: string
   // Full-length compatibility stream (private only): probed once, streamed per start time.
   stream?: SourceProbe; format?: StreamFormat; streaming?: AbortController
@@ -78,10 +79,12 @@ export class PlaybackSessions {
   #streamer?: StreamConverter
   #depthRun?: { grant: Grant; controller: AbortController }
   #depthPhotoConverter?: DepthPhotoConverter
+  #depthMovieConverter?: DepthMovieConverter
   #probing = 0
   #previews?: PhotoPreviewCache
   constructor(catalog: PrivateMediaCatalog, identity: IdentityAdapter, now = Date.now, shared?: SharedScopeResolver, converter?: AudioConverter,
-      streamer?: StreamConverter, previews?: PhotoPreviewCache, depthPhotoConverter?: DepthPhotoConverter) {
+      streamer?: StreamConverter, previews?: PhotoPreviewCache, depthPhotoConverter?: DepthPhotoConverter,
+      depthMovieConverter?: DepthMovieConverter) {
     this.#catalog = catalog
     this.#identity = identity
     this.#now = now
@@ -90,6 +93,7 @@ export class PlaybackSessions {
     this.#streamer = streamer
     this.#previews = previews
     this.#depthPhotoConverter = depthPhotoConverter
+    this.#depthMovieConverter = depthMovieConverter
   }
   close() {
     this.#closed = true; this.#converting?.abort(); this.#depthRun?.controller.abort()
@@ -223,6 +227,66 @@ export class PlaybackSessions {
     return grant.depthPhoto === true && DEPTH_PHOTO_MIMES.has(grant.mime) && grant.size > 0 && grant.size <= MAX_DEPTH_PHOTO_SOURCE
   }
 
+  // One read-only window under the same room-service slot as private photos.
+  async #depthMovie(grant: Grant, bearer: string | undefined, start: number, res: ServerResponse) {
+    const convert = this.#depthMovieConverter
+    if (!convert || !bearer || bearer !== grant.bearer || !this.#depthMovieEligible(grant) ||
+        !Number.isFinite(start) || start < 0 || start >= MAX_STREAM_SECONDS) return deny()
+    const check = async () => {
+      if (grant.bearer !== bearer) return deny()
+      const actor = await this.#actor(bearer)
+      if (!actor.admin || actor.id !== grant.actorId) return deny()
+      await this.#check(grant, bearer)
+    }
+    await check()
+    if (res.destroyed) return
+    if (this.#depthRun) { json(res, 503, { error: 'busy' }); return }
+    const controller = new AbortController()
+    this.#depthRun = { grant, controller }
+    const stop = () => controller.abort()
+    res.once('close', stop)
+    const timer = setTimeout(stop, 37_000)
+    let checking = false
+    const authorization = setInterval(() => {
+      if (checking || controller.signal.aborted) return
+      checking = true
+      check().catch(stop).finally(() => { checking = false })
+    }, 2_000)
+    try {
+      const verifiedRead = this.#reader(grant)
+      const read = async (start: number, end: number) => {
+        if (controller.signal.aborted || grant.bearer !== bearer) return deny()
+        this.#current(grant)
+        const data = await verifiedRead(start, end)
+        if (controller.signal.aborted || grant.bearer !== bearer) return deny()
+        this.#current(grant)
+        return data
+      }
+      const output = await convert({ size: grant.size, mime: grant.mime, start, read }, controller.signal)
+      if (!validDepthMovie(output)) return deny()
+      await check()
+      if (controller.signal.aborted || grant.bearer !== bearer) return deny()
+      if (res.destroyed) return
+      res.writeHead(200, { 'Content-Type': 'video/mp4', 'Content-Length': String(output.length),
+        'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff', 'Accept-Ranges': 'none',
+        'Content-Security-Policy': "default-src 'none'; sandbox",
+        'Access-Control-Expose-Headers': 'Content-Length' })
+      res.end(output)
+    } catch (error) {
+      if (!controller.signal.aborted && error instanceof Error && error.message === 'busy' && !res.destroyed) {
+        json(res, 503, { error: 'busy' }); return
+      }
+      throw error
+    } finally {
+      clearInterval(authorization); clearTimeout(timer); res.off('close', stop); stop()
+      if (this.#depthRun?.controller === controller) this.#depthRun = undefined
+    }
+  }
+  #depthMovieEligible(grant: Grant) {
+    return grant.depthMovie === true && !grant.scope && !grant.stream && !grant.converted &&
+      grant.size > 0 && isDepthMovieMime(grant.mime)
+  }
+
   async handle(req: IncomingMessage, res: ServerResponse, origin: string, bearer: string | undefined) {
     try {
       if (this.#closed) deny()
@@ -320,13 +384,19 @@ export class PlaybackSessions {
         const id = randomBytes(16).toString('hex')
         const secret = randomBytes(32).toString('base64url')
         const grant: Grant = { id, digest: hash(secret), actorId: actor.id, bearer, origin,
-          libraryId, itemId, version: item.version, scope, depthPhoto: item.depthPhoto === true,
+          libraryId, itemId, version: item.version, scope, depthPhoto: item.depthPhoto === true, depthMovie: item.depthMovie === true,
           size: converted?.length ?? item.size, mime: converted ? 'audio/mpeg' : item.mime,
           ...(converted ? { converted, sourceSize: item.size, sourceMime: item.mime } : {}), until: this.#now() + TTL }
         this.#grants.set(id, grant)
         json(res, 201, { path: base(id), expiresAt: grant.until, mime: grant.mime, fallbackAvailable: fallbackAvailable && !compatible, convertible,
+          ...(this.#depthMovieConverter && actor.admin && this.#depthMovieEligible(grant) ? { depthMovieAvailable: true } : {}),
           depthPhotoAvailable: !!this.#depthPhotoConverter && !!actor.admin && !scope && this.#depthEligible(grant), previewAvailable: !!this.#previews && grant.mime.startsWith('image/') },
           { 'Set-Cookie': cookie(id, secret, TTL / 1000) })
+        return
+      }
+      const movieDepthRoute = /^\/media\/playback\/([0-9a-f]{32})\/depth-movie\?t=(\d{1,5}(?:\.\d{1,3})?)$/.exec(url)
+      if (movieDepthRoute && req.method === 'POST') {
+        await this.#depthMovie(this.#get(movieDepthRoute[1]!, req, origin), bearer, Number(movieDepthRoute[2]), res)
         return
       }
       const depthRoute = /^\/media\/playback\/([0-9a-f]{32})\/depth-photo$/.exec(url)

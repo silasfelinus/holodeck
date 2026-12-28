@@ -1,3 +1,4 @@
+import type { DepthMovieConverter } from './depth-movie-local.ts'
 import type { DepthPhotoConverter } from './depth-photo.ts'
 import { Guestbooks, guestbookPlace } from './guestbook.ts'
 import { ToyBoards } from './toyScores.ts'
@@ -128,6 +129,7 @@ type Options = {
   audioConverter?: AudioConverter
   // Full-length film conversion (HOLODECK_VIDEO_FFMPEG); private viewing only.
   depthPhotoConverter?: DepthPhotoConverter
+  depthMovieConverter?: DepthMovieConverter
   videoStreamer?: StreamConverter
   cubeWorldRoomIds?: readonly string[]
   sprintNow?: () => number
@@ -245,7 +247,7 @@ export function createRoomService(options: Options) {
   let guestRequests = 0
   let avatarAccountRequests = 0, messageRequests = 0
   let publicCabinetRequests = 0
-  const playback = options.media ? new PlaybackSessions(options.media, options.mediaIdentity ?? options.identity, Date.now, sharedPlaybackScope, options.audioConverter, options.videoStreamer, options.photoPreviews, options.depthPhotoConverter) : undefined
+  const playback = options.media ? new PlaybackSessions(options.media, options.mediaIdentity ?? options.identity, Date.now, sharedPlaybackScope, options.audioConverter, options.videoStreamer, options.photoPreviews, options.depthPhotoConverter, options.depthMovieConverter) : undefined
   const playlists = options.media ? new PlaylistStore(options.root) : undefined
   const musicPreferences = options.media ? new MusicPreferenceStore(options.root) : undefined
   const mediaFavorites = options.media ? new MediaFavoriteStore(options.root) : undefined

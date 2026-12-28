@@ -31,7 +31,7 @@ export type StreamConverter = {
 }
 
 /** One loopback HTTP endpoint for one FFmpeg process; closed with it. */
-async function loopback(size: number, read: SourceReader, signal: AbortSignal) {
+export async function openVerifiedMovieSource(size: number, read: SourceReader, signal: AbortSignal) {
   const token = randomBytes(24).toString('hex')
   let active = 0
   const server: Server = createServer((req, res) => {
@@ -66,7 +66,11 @@ async function loopback(size: number, read: SourceReader, signal: AbortSignal) {
   await new Promise<void>((resolve, reject) => { server.once('error', reject); server.listen(0, '127.0.0.1', resolve) })
   const address = server.address()
   if (!address || typeof address !== 'object') { server.close(); throw Error('Loopback unavailable') }
-  const close = () => { server.closeAllConnections(); server.close() }
+  const close = () => {
+    signal.removeEventListener('abort', close)
+    server.closeAllConnections(); server.close()
+  }
+  if (signal.aborted) { close(); throw Error('Loopback unavailable') }
   signal.addEventListener('abort', close, { once: true })
   return { url: 'http://127.0.0.1:' + address.port + '/' + token, close }
 }
@@ -93,7 +97,7 @@ export function localStreamConverter(binary: string, limits = { concurrent: 2 })
     ChildProcessByStdio<null, Readable, Readable>
   return {
     async probe(size, read, signal) {
-      const source = await loopback(size, read, signal)
+      const source = await openVerifiedMovieSource(size, read, signal)
       try {
         const child = run([...common, '-loglevel', 'info', '-i', source.url])
         const kill = () => child.kill('SIGKILL')
@@ -112,7 +116,7 @@ export function localStreamConverter(binary: string, limits = { concurrent: 2 })
     async stream(size, read, start, probe, signal, format = 'mp4') {
       if (running >= limits.concurrent) throw Error('busy')
       if (!Number.isFinite(start) || start < 0 || start >= probe.duration) throw Error('Invalid start')
-      const source = await loopback(size, read, signal)
+      const source = await openVerifiedMovieSource(size, read, signal)
       running++
       // Two encoder threads so FFmpeg shares Ferngrotto's CPU with the room
       // service and ComfyUI; 720p is above the in-room 1024x576 screen.
