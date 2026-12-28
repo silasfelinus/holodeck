@@ -461,7 +461,9 @@ record per folder is added to `fab-entitlements.json`, with the previous ledger
 kept beside it. Running the command with `--license` is the owner's statement
 that these folders are in their own Fab library under that licence; every other
 project folder stays held. A model that uses files from another project folder
-is held and named. Finished packs are skipped, and a run that stops early
+is held and named. One path is looked past: the mesh a material's editor preview once
+showed, when that mesh is in the pack under the same name (a renamed pack folder
+leaves these). Finished packs are skipped, and a run that stops early
 carries on when the same line runs again. Workspace, editor and delivery folder
 come from what `holodeck-up` remembers (`--work`, `--editor`, `--private`
 override them).

@@ -131,6 +131,27 @@ test('one command copies the kitten out of the project, converts all the cats an
   assert.match(Object.values(JSON.parse(readFileSync(join(f.work, 'unreal-vault-state.json'))).packs).find(row => row.pack === 'SomethingElse').reason, /CinemAI/)
 })
 
+test('a pack whose animal was held is not called converted, and converts once the hold is lifted', async t => {
+  const f = fixture(t), calls = [], lines = []
+  const go = steps => run(parseArgs(['--media', f.media, '--license', 'personal', '--from-project', 'CuteKitten']),
+    { log: line => lines.push(line), date: '2026-12-28', freeBytes: roomy, steps })
+  const statePath = join(f.work, 'unreal-vault-state.json')
+  const kitten = () => { const state = JSON.parse(readFileSync(statePath)); return [state, Object.values(state.packs).find(row => row.pack === 'CuteKitten')] }
+  // What an earlier converter left: one prop delivered, the animal held.
+  const steps = unreal(calls), real = (await import('../tools/unreal-vault.mjs')).planPack
+  const held = { exportable: 0, held: 1, heldReasons: [{ reason: 'Missing registry dependency: /Game/Kitten/Character/SK_Kitten', objects: 1 }], animals: 1, clipsFound: 2 }
+  const first = await go({ ...steps, plan: (inv, ledger, source, kind) => kind === 'characters' ? held : { exportable: 1, held: 0, heldReasons: [] },
+    windows: () => ({ status: 'end-of-pack', nextOffset: null, windows: [{ delivered: 1 }] }) })
+  assert.equal(first.ok, false)
+  assert.equal(kitten()[1].passes.characters.status, 'held')
+  assert.ok(lines.some(line => /^CuteKitten: partly converted/.test(line)))
+  assert.ok(!lines.includes('All the packs you named are converted.'))
+  const again = await go({ ...steps, plan: real })
+  assert.equal(again.ok, true, lines.join('\n'))
+  assert.equal(calls.length, 1, 'no second scan')
+  assert.ok(lines.some(line => /SK_Kitten: 2 moves/.test(line)))
+})
+
 test('a missing pack is named and the others still convert', async t => {
   const f = fixture(t), calls = [], lines = []
   const result = await run(parseArgs(['--media', f.media, '--license', 'personal', '--from-project', 'NoSuchPack', '--from-project', 'CuteKitten', 'zebras']),
