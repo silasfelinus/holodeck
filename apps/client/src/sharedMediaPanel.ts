@@ -6,6 +6,7 @@ import type { Pose, Vec3 } from '../../../packages/scene-protocol/index.ts'
 import { MediaPlayback, mediaRefused } from './mediaPlayback'
 import type { LibraryTabletAction, MediaTabletAction, MediaTabletState } from './toolkitState'
 import { serviceOrigin } from './roomConnection'
+import { LiveDepthMovie } from './liveDepthMovie'
 import type { TransportState } from './mediaTransport'
 import { MediaClock, correction } from './mediaClock'
 import { SubtitleTracks } from './subtitles'
@@ -87,6 +88,7 @@ export class SharedMediaPanel {
   private nextOffset: number | null = null
   private revision?: string
   private video = el<HTMLVideoElement>('video')
+  private depthMovie = new LiveDepthMovie(this.video)
   private image = el<HTMLImageElement>('image')
   private cinema = el<HTMLInputElement>('cinema')
   private fit = el<HTMLButtonElement>('cinema-fit')
@@ -310,6 +312,7 @@ export class SharedMediaPanel {
       document.getElementById('world')?.focus({ preventScroll: true })
     })
     this.cinema.addEventListener('change', () => {
+      if (!this.cinema.checked) this.depthMovie.disable()
       this.leftCinema = !this.cinema.checked
       this.controls()
     })
@@ -355,7 +358,16 @@ export class SharedMediaPanel {
     return !!this.auth && !!this.playback?.canDepthPhoto && !this.pending && !this.state &&
       selection?.kind === 'image' && !selection.comic && this.maturity.allows(selection.library)
   }
+  private movieDepthEligible() {
+    const selection = this.privateNow()
+    return !!this.auth && !!this.playback?.canDepthMovie && !this.pending && !this.state && !this.converted &&
+      selection?.kind === 'video' && !this.privateAudio && isFlatVideo(this.stereoMode) && this.maturity.allows(selection.library)
+  }
   depthView() {
+    if (this.movieDepthEligible()) return {
+      available: true, active: this.depthMovie.enabled, pending: this.depthMovie.pending,
+      note: this.depthMovie.note || (this.depthMovie.pending ? 'Preparing 3D. 2D stays on' : ''),
+    }
     return { available: this.depthEligible(), active: !!this.depthPicture, pending: !!this.depthRequest, note: this.depthNote }
   }
   private clearDepthPhoto() {
@@ -364,6 +376,12 @@ export class SharedMediaPanel {
     this.depthPicture = undefined; this.depthNote = ''
   }
   async toggleDepthPhoto() {
+    if (this.depthMovie.enabled) { this.depthMovie.disable(); return }
+    if (this.movieDepthEligible()) {
+      this.depthMovie.enable(this.playback!)
+      this.leftCinema = false; this.cinema.checked = true; this.controls()
+      return
+    }
     if (this.depthPicture || this.depthRequest) { this.clearDepthPhoto(); return }
     const auth = this.auth, grant = this.playback, selection = this.privateNow(), epoch = this.epoch
     if (!auth || !grant || !selection || !this.depthEligible()) return
@@ -396,6 +414,11 @@ export class SharedMediaPanel {
     }
   }
   cinemaFrame(): CinemaFrame | undefined {
+    if (this.depthMovie.enabled && (!this.movieDepthEligible() || !this.cinema.checked)) this.depthMovie.disable()
+    const movie = this.depthMovie.frame()
+    if (movie) return { source: movie, width: movie.videoWidth, height: movie.videoHeight,
+      fit: this.cinemaFit, zoom: this.cinemaZoom, caption: this.subtitles.caption(this.mediaTime()) || undefined,
+      stereo: { layout: 'sbs', projection: 'screen', swap: false } }
     if (!this.depthEligible() && (this.depthRequest || this.depthPicture)) this.clearDepthPhoto()
     const depth = this.depthPicture?.image
     if (this.cinema.checked && depth) return { source: depth, width: depth.naturalWidth, height: depth.naturalHeight,
@@ -460,6 +483,7 @@ export class SharedMediaPanel {
   }
   get insideCinema() { return this.cinema.checked && isImmersive(this.stereoMode) && this.kindNow() === 'video' && !!this.playback }
   returnToRoom() {
+    this.depthMovie.disable()
     if (!this.insideCinema) return
     // Leave only this viewer's projection, not XR or the shared film. A
     // late metadata response must not turn the sphere back on.
@@ -617,6 +641,7 @@ export class SharedMediaPanel {
     this.controls()
   }
   private clearMedia() {
+    this.depthMovie.disable()
     this.clearDepthPhoto()
     this.photoWarm?.abort(); this.photoWarm = undefined
     this.epoch++

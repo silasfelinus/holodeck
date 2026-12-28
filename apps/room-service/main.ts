@@ -1,3 +1,4 @@
+import { localDepthMovie } from './depth-movie-local.ts'
 import { localDepthPhoto } from './depth-photo-local.ts'
 import { fileURLToPath } from 'node:url'
 import { PhotoPreviewCache, localPhotoConverter } from '../../packages/media-catalog/photo-previews.ts'
@@ -116,7 +117,22 @@ function depthPhotoHost() {
   if (!converter) console.warn('Live 3D photos disabled: invalid shared GPU configuration')
   return converter
 }
+function depthMovieHost() {
+  if (!media || !tls || process.env.HOLODECK_LIVE_DEPTH_MOVIE !== '1') return undefined
+  const ffmpeg = process.env.HOLODECK_VIDEO_FFMPEG
+  const python = process.env.HOLODECK_LIVE_DEPTH_PYTHON
+  const conductorLease = process.env.HOLODECK_CONDUCTOR_GPU_LEASE_MODULE
+  const lease = process.env.KR_GPU_LEASE_FILE
+  const quarantine = process.env.KR_GPU_QUARANTINE_FILE
+  const converter = ffmpeg && python && conductorLease && lease && quarantine
+    ? localDepthMovie({ ffmpeg, python, conductorLease, lease, quarantine,
+        script: fileURLToPath(new URL('../../tools/live-depth-movie.py', import.meta.url)) })
+    : undefined
+  if (!converter) console.warn('Live 3D movies disabled: invalid local converter configuration')
+  return converter
+}
 const service = createRoomService({
+  depthMovieConverter: depthMovieHost(),
   depthPhotoConverter: depthPhotoHost(),
   wizRewards: wizRewardHost(),
   root: HOLODECK_ROOT,
