@@ -75,6 +75,16 @@ test('what is behind something is out of reach until that is opened, and one dra
   shift.hold(false); const other = new Shift(populate(CURIOS, job('last-will'), playSpace(), 5), { mirror: true }); other.become(JSON.parse(JSON.stringify(shift.state()))); assert.deepEqual([...other.open].sort(), [...shift.open].sort())
 })
 const settle = (loose: Loose) => { const events = []; for (let i = 0; i < 1800 && loose.flying.length; i++) events.push(...loose.step(1 / 72)); return events }
+test('no curtain, once drawn, hides from the middle of the floor what was behind it', () => {
+  for (const space of SPACES.filter(s => s.eye >= 1.15)) for (let seed = 1; seed < 12; seed++) {
+    const pop = populate(CURIOS, job('suspiciously-normal'), space, seed), eyes: Vec3 = [0, space.eye, 0]
+    for (const thing of pop.things) {
+      const nook = pop.nooks[thing.home?.nook ?? -1]; if (nook?.form !== 'curtain') continue
+      const from = ofBay(nook, eyes), to = ofBay(nook, thing.at), k = from[2] / (from[2] - to[2]), across = from[0] + (to[0] - from[0]) * k
+      assert.ok(Math.abs(across - ofBay(nook, handleOf(nook, true))[0]) > nook.width / 2 * RACK.gathered, `seed ${seed}: ${thing.item} ${thing.id}`)
+    }
+  }
+})
 test('put down, it goes back to its own place; and thrown, it comes down where it can be had again', () => {
   for (const space of SPACES) {
     const pop = populate(CURIOS, job('committee'), space, 4), loose = new Loose(pop), thing = pop.things.find(t => t.nook < 0)!, { at } = thing.home!, own: Vec3 = [...at], hand: Vec3 = [0.1, space.eye * 0.75, 0.1]

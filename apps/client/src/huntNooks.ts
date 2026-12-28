@@ -5,13 +5,13 @@ import { Matrix, Quaternion, Vector3 } from '@babylonjs/core'
 import type { Mesh } from '@babylonjs/core'
 import type { Shape, Vec3 } from '../../../packages/finders-keepers/contract.ts'
 import type { Population, Thing } from '../../../packages/finders-keepers/place.ts'
-import { RACK, handleOf, inBay } from '../../../packages/finders-keepers/rack.ts'
+import { RACK, aside, handleOf, inBay } from '../../../packages/finders-keepers/rack.ts'
 import type { Nook } from '../../../packages/finders-keepers/rack.ts'
 import { Batch } from './huntBatch'
 import { COLOURS, LID, curtain, drawer, lid } from './huntShop'
 
-/** Seconds from shut to open, and how much of a curtain is left hanging then. */
-const LONG = 0.28, GATHERED = 0.17
+/** Seconds from shut to open. */
+const LONG = 0.28
 type One = { nook: Nook; batch: Batch; tint: Vec3; /** 0 shut to 1 open. */ open: number; lit: boolean; /** Its things, by who they are. */ holds: Thing[] }
 /** The middle of what can be taken hold of, its half width and half height, and which way it looks. */
 type Front = { at: Vec3; half: readonly [number, number]; yaw: number }
@@ -37,7 +37,7 @@ export class Nooks {
     Quaternion.RotationYawPitchRollToRef(nook.yaw, 0, 0, this.q); this.s.setAll(1)
     if (nook.form === 'drawer') this.p.set(...inBay(nook, 0, 0, RACK.slide * k))
     else if (nook.form === 'lid') { this.p.set(...inBay(nook, 0, LID.up, LID.out)); Quaternion.RotationYawPitchRollToRef(nook.yaw, -LID.turn * k * Math.PI / 180, 0, this.q) }
-    else { const wide = 1 + (GATHERED - 1) * k; this.s.x = wide; this.s.z = 1 + 0.5 * k; this.p.set(...inBay(nook, nook.width / 2 * (1 - wide), 0, 0.004)) }
+    else { const wide = 1 + (RACK.gathered - 1) * k; this.s.x = wide; this.s.z = 1 + 0.5 * k; this.p.set(...inBay(nook, aside(nook) * nook.width / 2 * (1 - wide), 0, 0.004)) }
     Matrix.ComposeToRef(this.s, this.q, this.p, this.m); batch.put(nook.id, this.m, tint, lit)
   }
   /** How far open it is, 0 to 1. */
@@ -70,7 +70,7 @@ export class Nooks {
     if (nook.form === 'lid')
       // The whole trunk will do, and once it is open the part of it that stays.
       return on ? { at: inBay(nook, 0, -0.1, 0.012), half: [wide, 0.085], yaw } : { at: inBay(nook, 0, 0.03, 0.012), half: [wide, 0.21], yaw }
-    return on ? { at: inBay(nook, wide - 0.05, 0, 0.02), half: [0.06, high], yaw } : { at: inBay(nook, 0, 0, 0.02), half: [wide, high], yaw }
+    return on ? { at: inBay(nook, aside(nook) * wide * (1 - RACK.gathered), 0, 0.02), half: [wide * RACK.gathered + 0.003, high], yaw } : { at: inBay(nook, 0, 0, 0.02), half: [wide, high], yaw }
   }
   /** What a ray falls on, and how far off. */
   aimed(origin: Vector3, ahead: Vector3): { id: number; far: number } | null {

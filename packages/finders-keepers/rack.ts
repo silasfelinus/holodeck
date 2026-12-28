@@ -11,7 +11,7 @@ import type { PlaySpace } from './space.ts'
 /** Metres. `face`: from the clear floor to the front of the shelves; `still`: the same from somebody who stays put. */
 export const RACK = {
   face: 0.2, still: 0.86, deep: 0.3, deepStill: 0.43, pitch: 0.25, place: 0.122, rows: [0.08, 0.21, 0.34], step: 0.028, board: 0.02,
-  drawer: 0.2, slide: 0.17, trunk: 0.42, tray: 0.14, /** The most a thing on it may measure: half its height, and to either side. */ long: 0.1, round: 0.062,
+  drawer: 0.2, slide: 0.17, trunk: 0.42, tray: 0.14, /** How much of a curtain is left hanging once it is drawn. */ gathered: 0.12, /** The most a thing on it may measure: half its height, and to either side. */ long: 0.1, round: 0.062,
 } as const
 /** `at`: the foot of its front, in the middle. `yaw`: which way that looks. */
 export type Bay = { at: Vec3; yaw: number; width: number }
@@ -35,11 +35,13 @@ export function ofBay({ at, yaw }: Pick<Bay, 'at' | 'yaw'>, [x, y, z]: Vec3): Ve
   const s = Math.sin(yaw), c = Math.cos(yaw), dx = x - at[0], dz = z - at[2]
   return [-c * dx + s * dz, y - at[1], s * dx + c * dz]
 }
+/** To which side a curtain is drawn, 1 to the right of somebody facing it: away from the middle of the floor, from where it would hide what is behind it. */
+export function aside(nook: Nook) { return ofBay(nook, [0, 0, 0])[0] > 0.02 ? -1 : 1 }
 /** Where a hand takes hold of it, shut or open. */
 export function handleOf(nook: Nook, open: boolean): Vec3 {
   if (nook.form === 'drawer') return inBay(nook, 0, 0, open ? RACK.slide + 0.025 : 0.025)
   if (nook.form === 'lid') return inBay(nook, 0, open ? -0.03 : 0.02, 0.03)
-  return inBay(nook, open ? nook.width / 2 - 0.05 : 0, open ? 0 : -0.02, 0.03)
+  return inBay(nook, open ? aside(nook) * nook.width / 2 * (1 - RACK.gathered) : 0, open ? 0 : -0.02, 0.03)
 }
 
 export class Rack {
