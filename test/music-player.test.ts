@@ -305,7 +305,7 @@ function slowSharedStart(audio: FakeAudio) {
 test('an opted-in listener keeps a slow authorized stream and catches up without a new grant', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] })
   const { player, elements, log, clock, enter } = setup()
-  t.after(() => player.close())
+  t.after(() => player.forget())
   const ready = slowSharedStart(elements[0])
   enter()
   player.follow({ by: 'Host', track: null, next: null, playing: true, position: () => 0 })
@@ -328,7 +328,7 @@ for (const stop of ['manual pause', 'host pause', 'private switch', 'leave', 'pe
   test('late shared audio cannot start after ' + stop, async t => {
     t.mock.timers.enable({ apis: ['setTimeout'] })
     const { player, elements, log, enter, shown } = setup({ mature: new Set(['limited']) })
-    t.after(() => player.close())
+    t.after(() => player.forget())
     shown.mature = true
     const ready = slowSharedStart(elements[0])
     enter()
@@ -351,7 +351,7 @@ for (const stop of ['manual pause', 'host pause', 'private switch', 'leave', 'pe
 test('a shared start still gives up after a bounded wait', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] })
   const { player, elements, enter } = setup()
-  t.after(() => player.close())
+  t.after(() => player.forget())
   const ready = slowSharedStart(elements[0])
   enter()
   player.follow({ by: 'Host', track: track(2), next: null, playing: true, position: () => 0 })

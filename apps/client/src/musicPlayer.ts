@@ -512,7 +512,7 @@ export class MusicPlayer {
       if (!lead.playing && audio.readyState > 0 && !audio.seeking && Math.abs(audio.currentTime - target) > 0.1) audio.currentTime = target
       return
     }
-    if (this.#loading) return
+    if (this.#loading || !this.#active.url) return
     // The next one ready in good time, for theirs may come sooner than its end.
     const up = queue.tracks[queue.at + 1]
     if (up && !spare.track && audio.currentTime > 3) this.#open(spare, up, 0)
