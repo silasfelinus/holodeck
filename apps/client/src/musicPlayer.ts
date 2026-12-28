@@ -82,6 +82,9 @@ export type PlayerView = {
 
 const TICK_MS = 250
 const START_TIMEOUT_MS = 10_000
+// A room grant and range response can succeed long before a busy headset can
+// play. Keep that original attempt alive; reopening discards its buffered audio.
+const SHARED_START_TIMEOUT_MS = 35_000
 const READY_AHEAD = 25
 const CUT = 0.35
 const RETRIES = [0, 1.5, 4, 8, 15, 30] as const
@@ -458,7 +461,7 @@ export class MusicPlayer {
   finishAlone() {
     if (!this.#lead) return
     this.#pace(1)
-    if (!this.#active.track || this.#resting) { this.follow(null); return }
+    if (!this.#active.track || this.#resting || this.#loading) { this.follow(null); return }
     const { queue } = this, spare = this.#idle
     if (spare.track && spare.audio.paused) this.#clear(spare)
     while (queue.tracks.length > queue.at + 1) queue.remove(queue.at + 1)
@@ -504,15 +507,15 @@ export class MusicPlayer {
       if (wants) queue.add(wants)
     }
     const { audio } = this.#active, target = lead.position()
-    if (this.#loading) return
-    // The next one ready in good time, for theirs may come sooner than its end.
-    const up = queue.tracks[queue.at + 1]
-    if (up && !spare.track && audio.currentTime > 3) this.#open(spare, up, 0)
     if (!should) {
       if (this.#wanted) this.#halt()
       if (!lead.playing && audio.readyState > 0 && !audio.seeking && Math.abs(audio.currentTime - target) > 0.1) audio.currentTime = target
       return
     }
+    if (this.#loading) return
+    // The next one ready in good time, for theirs may come sooner than its end.
+    const up = queue.tracks[queue.at + 1]
+    if (up && !spare.track && audio.currentTime > 3) this.#open(spare, up, 0)
     if (audio.ended || !this.#wanted) {
       if (audio.duration > 0 && target > audio.duration - 0.5) return
       if (Math.abs(audio.currentTime - target) > NEARLY) audio.currentTime = target + this.#jump.costs
@@ -608,7 +611,9 @@ export class MusicPlayer {
       const playing = audio.play()
       this.prepare()
       this.#changed()
-      const deadline = new Promise<'deadline'>(done => { timer = setTimeout(() => done('deadline'), this.#host.startTimeoutMs ?? START_TIMEOUT_MS) })
+      const shared = this.#lead && !this.#lead.alone
+      const timeout = this.#host.startTimeoutMs ?? (shared ? SHARED_START_TIMEOUT_MS : START_TIMEOUT_MS)
+      const deadline = new Promise<'deadline'>(done => { timer = setTimeout(() => done('deadline'), timeout) })
       const result = await Promise.race([playing, stopped, deadline])
       if (result === 'stopped' || !ready()) return
       this.#loading = false

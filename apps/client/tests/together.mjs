@@ -157,7 +157,7 @@ export async function listenTogether(browser, { key, cert, origin, scratch, bund
     assert.match(await kim.locator('#music-room-line').textContent(), /Robin plays something that is not in your library/)
     assert.equal(await kim.evaluate(() => document.documentElement.innerHTML.includes('robins') || JSON.stringify(document.querySelector('#world').dataset).includes('robins')), false, 'not even its name')
     await find('music'); await robin.getByRole('button', { name: /^Play b.second.tide/i }).click()
-    await shares(kim, 'the next one that Kim may', 'now.track && /second/.test(now.track) && now.playing && Math.abs(now.off) < 60')
+    await shares(kim, 'the next one that Kim may', 'now.track && /second/.test(now.track) && now.playing && now.off !== null && Math.abs(now.off) < 60 && [...document.querySelectorAll("#music-audio, #music-audio-2")].some(audio => !audio.paused && !audio.seeking && audio.readyState >= 3 && audio.currentTime > 0)')
 
     // Somebody by the link hears nothing, and reads why.
     await show(robin, '#flat-music', false); await keepCopies(robin); await robin.locator('#friends-open').evaluate(button => button.click()); await settle(robin)
