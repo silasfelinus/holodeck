@@ -125,3 +125,26 @@ test('audited UE 5.7 stock dependencies are recorded, not a wildcard exemption',
   assert.equal(plan('5.6.0').status, 'blocked')
   assert.equal(plan(undefined).status, 'blocked')
 })
+
+test('a material\'s old preview mesh path does not hold a model; the same path from anything else does', () => {
+  const plan = change => {
+    const old = '/Game/Kitten/Character/SK_Kitten', mesh = '/Game/CuteKitten/Character/SK_Kitten'
+    const assets = [
+      { packageName: mesh, assetName: 'SK_Kitten', className: 'SkeletalMesh', dependencies: ['/Game/CuteKitten/Skel', '/Game/CuteKitten/Fur'] },
+      { packageName: '/Game/CuteKitten/Skel', assetName: 'Skel', className: 'Skeleton', dependencies: [] },
+      { packageName: '/Game/CuteKitten/Fur', assetName: 'Fur', className: 'Material', dependencies: [old] },
+    ]
+    change?.(assets, old)
+    const bytes = Buffer.from(JSON.stringify({ schemaVersion: 1, assets }))
+    const review = { schemaVersion: 1, inventorySha256: createHash('sha256').update(bytes).digest('hex'),
+      packs: [{ pack: 'CuteKitten', conversion: 'allowed', privateBrowserDelivery: 'allowed', evidence: 'Synthetic fixture' }] }
+    return planStaticMeshExports(bytes, review, [mesh + '.SK_Kitten'], { characters: true }).entries[0]
+  }
+  const entry = plan()
+  assert.equal(entry.status, 'eligible-for-export-review')
+  assert.deepEqual(entry.registryPackages, ['/Game/CuteKitten/Character/SK_Kitten', '/Game/CuteKitten/Fur', '/Game/CuteKitten/Skel'])
+  // Not a material, not a mesh this pack has, or a texture that is really missing: still held.
+  assert.match(plan((assets, old) => { assets[1].dependencies = [old] }).reasons[0], /Missing registry dependency: \/Game\/Kitten/)
+  assert.equal(plan(assets => { assets[2].dependencies = ['/Game/Kitten/Character/SK_Dog'] }).status, 'blocked')
+  assert.equal(plan(assets => { assets[2].dependencies.push('/Game/Kitten/Textures/T_Fur') }).status, 'blocked')
+})
