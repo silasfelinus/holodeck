@@ -71,6 +71,8 @@ test('the shadow a picture left under a model is cut off level', () => {
   const kept = prepareModel('gallery-sculpture-reading-robot', both(sheet, body))!, all = points(kept)
   near(kept.reach, 0.2 / 0.95, 1e-3, 'the sheet is gone'); near(Math.max(...all.map(p => p[1])), 1, 1e-6, 'top')
   assert.equal(all.filter(p => p[1] < 1e-6).length, 16)
+  // A newer robot made without one keeps its own foot.
+  near(prepareModel('gallery-sculpture-reading-robot', body)!.reach, 0.2, 1e-3, 'nothing to cut')
   near(prepareModel('gallery-sculpture-embrace', both(sheet, body))!.reach, 0.9, 1e-3, 'only where there is one')
 })
 

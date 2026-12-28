@@ -30,8 +30,8 @@ export const MODEL_TRIANGLES = 10_000
 const STAND: Partial<Record<Piece, number>> = { 'gallery-sculpture-embrace': 0.085, 'gallery-sculpture-bear': 0.1 }
 /** The bear's ball fills its height between these two, under feet that curl round it. */
 const BALL = [0.12, 0.32] as const
-/** Pieces whose picture left its shadow under them as a ragged sheet, and how thick that is: they are cut off level above it. */
-const SHADOW: Partial<Record<Piece, number>> = { 'gallery-potted-tree': 0.06, 'gallery-sculpture-reading-robot': 0.05 }
+/** Pieces whose picture left its shadow under them as a ragged sheet: how thick that is, and how much wider than what stands on it (a new model without one keeps its foot). They are cut off level above it. */
+const SHADOW: Partial<Record<Piece, readonly [number, number]>> = { 'gallery-potted-tree': [0.06, 0], 'gallery-sculpture-reading-robot': [0.05, 1.2] }
 const SLICES = 40
 
 const known = new Map<Piece, Model>()
@@ -81,9 +81,20 @@ function lengthwise(p: Float32Array) {
 }
 
 /** Without its lowest part, and level where that was. */
-function cutLevel(raw: RawModel, share: number): RawModel {
+function cutLevel(raw: RawModel, share: number, wider: number): RawModel {
   let low = Infinity, high = -Infinity
   for (let i = 1; i < raw.positions.length; i += 3) { low = Math.min(low, raw.positions[i]!); high = Math.max(high, raw.positions[i]!) }
+  if (wider) {
+    // How far it reaches at the very bottom, and where its sides pass just above the cut.
+    const reach = (points: Iterable<readonly [number, number]>) => { let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity; for (const [x, z] of points) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z) } return Math.max(0, x1 - x0 + z1 - z0) }
+    const foot: [number, number][] = [], sides: [number, number][] = [], level = low + (high - low) * share * 1.4, p = raw.positions
+    for (let v = 0; v < p.length; v += 3) if (p[v + 1]! <= low + (high - low) * 0.02) foot.push([p[v]!, p[v + 2]!])
+    for (let i = 0; i < raw.indices.length; i++) {
+      const a = raw.indices[i]! * 3, b = raw.indices[i % 3 === 2 ? i - 2 : i + 1]! * 3, t = (level - p[a + 1]!) / (p[b + 1]! - p[a + 1]!)
+      if (t >= 0 && t <= 1) sides.push([p[a]! + (p[b]! - p[a]!) * t, p[a + 2]! + (p[b + 2]! - p[a + 2]!) * t])
+    }
+    if (reach(foot) <= reach(sides) * wider) return raw
+  }
   const floor = low + (high - low) * share, at = new Int32Array(raw.positions.length / 3).fill(-1), positions: number[] = [], normals: number[] = [], indices: number[] = []
   for (let i = 0; i < raw.indices.length; i += 3) {
     const corners = [raw.indices[i]!, raw.indices[i + 1]!, raw.indices[i + 2]!]
@@ -169,7 +180,7 @@ export function prepareModel(piece: Piece, given: RawModel): Model | null {
   const count = raw.positions.length / 3, triangles = raw.indices.length / 3
   if (!Number.isInteger(count) || !Number.isInteger(triangles) || !triangles || triangles > MODEL_TRIANGLES || raw.normals.length !== raw.positions.length) return null
   for (let i = 0; i < raw.indices.length; i++) if (!(raw.indices[i]! >= 0 && raw.indices[i]! < count)) return null
-  if (SHADOW[piece] && Array.prototype.every.call(raw.positions, Number.isFinite)) raw = cutLevel(raw, SHADOW[piece])
+  if (SHADOW[piece] && Array.prototype.every.call(raw.positions, Number.isFinite)) raw = cutLevel(raw, ...SHADOW[piece])
   const positions = Float32Array.from(raw.positions), normals = Float32Array.from(raw.normals)
   if (!positions.every(Number.isFinite) || !normals.every(Number.isFinite)) return null
   const whale = piece === 'gallery-whale'
