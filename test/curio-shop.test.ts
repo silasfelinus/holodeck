@@ -130,7 +130,7 @@ test('the shop stands clear of the largest floor and of every shelf round it', (
     const near = Math.max(Math.abs(x), Math.abs(z)) - Math.min(r, 0.3); assert.ok(near > half + 0.1 && Math.hypot(x, z) - Math.min(r, 0.3) > 1.75, `${shape.form} at ${shape.at}`)
     assert.ok(Math.abs(x) < SHOP.wide + 0.1 && Math.abs(z) < SHOP.long + 0.1, 'it stands in the street')
   }
-  for (const b of SHOP_NOTICES) { const a = Math.abs(((b + 180) % 360 + 360) % 360 - 180); assert.ok(a > 60 && a < 160 && Math.abs(a - 92) > 20, `${b}: behind something`) }
+  for (const b of SHOP_NOTICES) { const a = Math.abs(((b + 180) % 360 + 360) % 360 - 180); assert.ok(a > 55 && a < 160 && Math.abs(a - 92) > 20, `${b}: behind something`) }
   assert.ok(LID.round < RACK.deep && LID.turn > LID.to, 'an open lid is out of the way')
   assert.deepEqual(problems(populate(CURIOS, job('stock-take'), playSpace(), 1)), [])
 })

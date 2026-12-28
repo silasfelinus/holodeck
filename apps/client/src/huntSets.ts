@@ -184,7 +184,7 @@ class Shop extends HuntSet {
     const { paint, root } = stage, [x, y, z] = SHOP.lamp
     paint.upstairs(); this.slope = paint.straw; paint.lamp(new Vector3(x, y, z).addInPlace(root.absolutePosition))
     this.still(stage.mesh('shop', shop(), paint.near))
-    this.clock = this.keep(stage.mesh('tall-clock', TALL_CLOCK, paint.near)); this.clock.position.set(-2.5, 0, 2.5); this.clock.rotation.y = Math.atan2(2.5, -2.5)
+    this.clock = this.keep(stage.mesh('tall-clock', TALL_CLOCK, paint.near)); this.clock.position.set(-2.62, 0, 2.02); this.clock.rotation.y = Math.atan2(2.62, -2.02)
     this.swing = stage.mesh('pendulum', PENDULUM, paint.near); this.swing.parent = this.clock; this.swing.position.set(0, 1.26, 0.14)
     this.lamp = this.keep(stage.mesh('lamp', LAMP, paint.near)); this.lamp.position.set(x, y, z)
     this.pupils = PORTRAITS.map(({ at, yaw }) => { const mesh = this.keep(stage.mesh('pupils', PUPILS, paint.near)); mesh.position.set(...at); mesh.rotation.y = yaw * Math.PI / 180; return mesh })

@@ -89,7 +89,7 @@ export const COLOURS: Readonly<Record<Nook['form'], readonly string[]>> = { draw
 /** Half its width and length, how high it is, and how high the eye is that it was painted for. */
 export const SHOP = { wide: 3.3, long: 3.05, high: 3.05, eye: 1.5, /** Where the lamp hangs, which everything is lit by. */ lamp: [-0.25, 2.42, 0.1] as Vec3 }
 /** The bearings of its notices, clear of the shelves, the board and CHOMP. */
-export const SHOP_NOTICES = [66, 121, 239, -64, 142] as const
+export const SHOP_NOTICES = [59, 116, 239, -68, 142] as const
 
 const COUNTER: Shape[] = [
   box([0, 0.46, 0], [1.5, 0.92, 0.5], WOOD), box([0, 0.95, 0.0], [1.66, 0.06, 0.62], DARK), ...[-0.5, 0, 0.5].map(x => box([x, 0.46, 0.256], [0.4, 0.68, 0.02], PLUM)), ...[-0.5, 0, 0.5].map(x => ball([x, 0.46, 0.27], [0.15, 0.2, 0.05], BRASS, { sides: 8 })),
@@ -133,7 +133,7 @@ export const LAMP: Shape[] = [
 const candle = (high: number): Shape[] => [tube([0, 0.012, 0], [0.13, 0.024, 0.11], BRASS, { sides: 8 }), tube([0, 0.02 + high / 2, 0], [0.05, high, 0.046], WHITE, { sides: 7 }), ball([0.02, 0.03 + high * 0.8, 0.012], [0.03, high * 0.4, 0.024], WHITE, { sides: 5 })]
 export const FLAME: Shape[] = [tube([0, 0.02, 0], [0.026, 0.06, 0.002], '#ffb43c', { sides: 6, bare: true }), ball([0, 0.0, 0], [0.028, 0.036, 0.028], '#ffe27a', { sides: 6, bare: true })]
 /** Where a flame burns. */
-export const FLAMES: readonly Vec3[] = [[2.72, 1.31, 0.8], [-2.86, 1.28, -1.18], [-2.72, 1.22, -1.0], [2.6, 1.22, -1.62]]
+export const FLAMES: readonly Vec3[] = [[2.72, 1.31, 0.8], [-2.86, 1.28, -1.18], [-2.72, 1.22, -1.0], [2.56, 1.22, -2.25]]
 const TRUNK = (color: string, w: number, h: number, d: number): Shape[] => [box([0, h / 2, 0], [w, h, d], color), ...BOTH.map(k => box([k * w * 0.32, h / 2, 0], [0.05, h + 0.012, d + 0.012], DARK)), box([0, h * 0.62, d / 2 + 0.01], [0.09, 0.08, 0.02], GOLD), box([0, h * 0.7, 0], [w + 0.01, 0.014, d + 0.014], INK, { bare: true })]
 
 /** Everything that stands still there. All of it is beyond the largest floor and the shelves round it. */
@@ -148,10 +148,10 @@ export function shop(): Shape[] {
   out.push(...put(COUNTER, [2.72, 0, 0.42], -90), ...put(CROC, [1.95, 2.42, -0.55], -28), ...[[-0.3, 0.3], [0.45, -0.25]].map(([x, z]) => box([1.95 + x!, 2.78, -0.55 + z! * 0.5], [0.006, 0.6, 0.006], INK, { bare: true })))
   for (const { at, yaw, coat, hair, back } of PORTRAITS) out.push(...put(PORTRAIT(coat, hair, back), at, yaw))
   // Luggage nobody came back for.
-  out.push(...put(TRUNK(TEAL, 0.86, 0.44, 0.5), [-2.78, 0, -1.1], 82), ...put(TRUNK('#b8812a', 0.66, 0.34, 0.42), [-2.8, 0.44, -1.08], 97), ...put(TRUNK(PLUM, 0.46, 0.24, 0.32), [-2.82, 0.78, -1.1], 78), ...put(TRUNK('#8c4a2e', 0.8, 0.5, 0.52), [2.66, 0, -1.62], -70), ...put(TRUNK(GREEN, 0.6, 0.5, 0.4), [2.62, 0.5, -1.62], -98))
+  out.push(...put(TRUNK(TEAL, 0.86, 0.44, 0.5), [-2.78, 0, -1.1], 82), ...put(TRUNK('#b8812a', 0.66, 0.34, 0.42), [-2.8, 0.44, -1.08], 97), ...put(TRUNK(PLUM, 0.46, 0.24, 0.32), [-2.82, 0.78, -1.1], 78), ...put(TRUNK('#8c4a2e', 0.8, 0.5, 0.52), [2.6, 0, -2.25], -60), ...put(TRUNK(GREEN, 0.6, 0.5, 0.4), [2.58, 0.5, -2.25], -84))
   for (const [i, high] of [0.24, 0.2, 0.14, 0.17].entries()) { const [x, y, z] = FLAMES[i]!; out.push(...put(candle(high), [x, y - high - 0.05, z], i * 70)) }
   // A stand of umbrellas, and what else was left in it.
-  out.push(...put([tube([0, 0.24, 0], [0.34, 0.5, 0.4], BRASS, { sides: 10 }), ring([0, 0.49, 0], [0.4, 0.03, 1], GOLD, { sides: 12 }), ...[[-0.07, 0.05, 9, INK], [0.08, 0.02, -8, PLUM], [0.0, -0.07, 3, RED]].map(([x, z, lean, color]) => tube([x as number, 0.66, z as number], [0.05, 0.7, 0.025], color as string, { sides: 7, turn: [0, 0, lean as number] })), tube([0.05, 0.72, 0.09], [0.06, 0.62, 0.05], BONE, { sides: 6, turn: [8, 0, -14] }), ball([0.13, 1.04, 0.13], [0.09, 0.08, 0.08], BONE, { sides: 7 })], [-2.8, 0, 0.62], 90))
+  out.push(...put([tube([0, 0.24, 0], [0.34, 0.5, 0.4], BRASS, { sides: 10 }), ring([0, 0.49, 0], [0.4, 0.03, 1], GOLD, { sides: 12 }), ...[[-0.07, 0.05, 9, INK], [0.08, 0.02, -8, PLUM], [0.0, -0.07, 3, RED]].map(([x, z, lean, color]) => tube([x as number, 0.66, z as number], [0.05, 0.7, 0.025], color as string, { sides: 7, turn: [0, 0, lean as number] })), tube([0.05, 0.72, 0.09], [0.06, 0.62, 0.05], BONE, { sides: 6, turn: [8, 0, -14] }), ball([0.13, 1.04, 0.13], [0.09, 0.08, 0.08], BONE, { sides: 7 })], [-2.86, 0, 0.56], 90))
   // The door out, for those who are let.
   out.push(...put([box([0, 1.06, 0], [1.02, 2.12, 0.07], DARK), box([0, 1.03, 0.03], [0.84, 1.98, 0.05], GREEN), box([0, 1.44, 0.056], [0.56, 0.78, 0.02], '#2a2250'), box([0, 1.44, 0.068], [0.03, 0.78, 0.014], DARK), box([0, 1.44, 0.068], [0.56, 0.03, 0.014], DARK), ball([0.13, 1.6, 0.07], [0.2, 0.2, 0.01], '#fff0b0', { sides: 12, bare: true }), box([0, 0.5, 0.06], [0.56, 0.56, 0.02], '#3f7549'), ball([0.34, 1.0, 0.09], [0.07, 0.07, 0.07], BRASS, { sides: 8 }), box([0, 1.16, 0.09], [0.36, 0.16, 0.012], CREAM, { turn: [0, 0, 5] }), box([0, 1.175, 0.098], [0.25, 0.02, 0.004], RED, { turn: [0, 0, 5], bare: true }), box([0, 1.14, 0.098], [0.2, 0.014, 0.004], INK, { turn: [0, 0, 5], bare: true })], [-3.22, 0, -0.18], 90))
   // Its notices are on easels, for want of a wall that would have them.
