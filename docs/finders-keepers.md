@@ -11,10 +11,11 @@ Pure TypeScript: no Babylon, no page, no clock of its own. The client draws what
 | `contract.ts` | What a location is made of, what an assignment is, what is kept of a run. `checkRoom` says in words what is wrong with one. |
 | `space.ts` | The floor. A walker has a clear square with everything in a ring round it, inside the square and within an arm's length of the clear part. Somebody who stands or sits has it round their front and fetches things with a ray. `squareIn` finds the largest square in a headset's own boundary. |
 | `heap.ts` | A slope of loose stuff in columns: a haystack, or drifts of ducks in foam. One location can have two, before and behind. |
+| `rack.ts` | A wall of shelves in bays: rows of boards as high as arms go, a place for each thing, and what has to be opened first. |
 | `place.ts` | Fills a location from a seed. The same seed, floor and eye height is the same room everywhere. |
 | `check.ts` | Proves a filled room fair: everything asked for is in reach, under no more cover than allowed, touching nothing. The tests run it over 2,700 rooms; `node tools/finders-keepers-sweep.ts 1000` takes a longer look. |
 | `run.ts` | Time, answers, mistakes, streaks, medals. An answer is a name: one thing fed to CHOMP, or a line between two stars (`answerOf`). A hunt with nothing to pick up uses it as it is. |
-| `loose.ts` | Throws. Only what a hand has touched moves. A near miss goes into CHOMP, and nothing ends up out of reach. What `floats` may be thrown over the edge: gone, unless it was asked for, and then it comes back. |
+| `loose.ts` | Throws. Only what a hand has touched moves. What comes down on a shelf finds a free spot there. A near miss goes into CHOMP, and nothing ends up out of reach. What `floats` may be thrown over the edge: gone, unless it was asked for, and then it comes back. |
 | `shift.ts` | A hunt while it is played: the run, the throws, and what is in whose hand. It says everything that happens as a short list, and is the same for one and for two. |
 | `records.ts` | Points, which runs count, the boards, and playing a receipt again to see that it adds up. |
 | `wire.ts` | What a page and the room service say to each other, and `HUNT_RULES`, by which a page from before an update is told to load again. |
@@ -28,6 +29,10 @@ One file in `rooms/` that exports a `HuntRoom`: its things, where they can lie, 
 
 **Many copies of one thing.** The ducks are one `HuntItem` with `tints` and `traits`: a coat, a face and something to wear, each a list of options with a name. An option is a cell of the painted sheet (`cell`), a few more solids (`model`), or both. An assignment `asks` for so many lines of so many attributes, and `place.ts` draws the lines from the seed, then sees to it that every wanted copy answers one line and no other copy answers any. `near` is the share of the rest that is nearly right, `only` keeps traits out, `facing` turns so many of a hundred toward the player, and `odd` is an assignment with one thing in it that is not like the others. `coarse` is a plainer mesh for copies that lie under others.
 
+**Things on shelves.** A zone of kind `rack` is a wall of shelves with trunks or drawers at its foot and a few curtains, others every time. Everything on it stands on a place of its own, so nothing is ever inside its neighbour, and `home` is where it goes when somebody with a mouse puts it down. Whatever has to be opened is a `Nook`: a drawer, a roll top or a curtain. `tucked` is how many of the wanted things are in one. `Shift.pull` opens and shuts them, for both people in a hunt for two; one drawer at a time in a chest, since the one above would hide the one below. A thing in a nook has its place where it is once that is open, and how it gets there is only drawn (`huntNooks.ts`), so the sweep proves that every handle can be reached both ways.
+
+**Lists of several kinds, and riddles.** `asks.of` draws each line of the manifest from another kind of thing. The last `riddles` of them have no picture and no name, only what `clue` says for the thing and for each trait asked for; the board shows what it was once one has been handed in. The test sees to it that no hint says its own answer and that no two are the same. `lump` puts everything that is wanted on one line with a hint, for contraband that somebody has to recognise. `watches` makes a thing turn to whoever is there, always or only while nobody looks.
+
 A hunt's things are made on the device and are never objects of a shared room.
 
 ## On stage (`apps/client/src/hunt*.ts`)
@@ -39,23 +44,24 @@ A hunt's things are made on the device and are never objects of a shared room.
 | `huntLink.ts` | This page's line to the room service. `liveLink.ts` under it, and the invitation in `gameInvite.ts`, are WizBattle's too. |
 | `huntChomp.ts` | CHOMP: what it looks at, how it chews, spits, sneezes and sulks. |
 | `huntBoard.ts` | The clerk's board, bubbles, labels and signs, painted on canvas. |
-| `huntFarm.ts`, `huntBath.ts` | What stands round each location, as lists of solids: the field, and a bathtub somebody chose in 1974. |
+| `huntFarm.ts`, `huntBath.ts`, `huntShop.ts` | What stands round each location, as lists of solids: the field, a bathtub somebody chose in 1974, and a shop with its shelves. |
+| `huntNooks.ts` | Drawers, roll tops and curtains: how they open, and which one a hand or a ray is at. |
 | `huntSets.ts` | What each location's surroundings do by themselves, and what dresses its slopes. |
-| `huntSkins.ts` | The sheet of eight coats and eight faces, painted on canvas. |
+| `huntSkins.ts` | A sheet of eight coats and eight faces for each kind that has them, painted on canvas. |
 | `huntBatch.ts`, `huntFlock.ts` | Copies of one mesh drawn at once, rewritten only where something happened; and a flock of them for the speed test. |
-| `huntShaders.ts` | The look: cel paint in three steps, hatching, a pen line, a sky off a record sleeve. |
+| `huntShaders.ts` | The look: cel paint in three steps, hatching, a pen line, a sky off a record sleeve. Out of doors the sun lights everything; in the shop a lamp does, from where it hangs. |
 | `huntSound.ts` | Every sound and the hold music, made on the spot. |
-| `huntDoor.ts` | The ways in at Slime City Farm and behind the circus. |
+| `huntDoor.ts` | The ways in at Slime City Farm, behind the circus and behind the cemetery. |
 
 It has a space of its own (`HUNT_SPACE`, zone `finders-keepers`), far south of the hall. Sticks do not walk there and nothing teleports: the floor is the real one.
 
-**Coming and going.** Walk into the haystack at Slime City Farm or the plughole of the duck behind the circus (on the ring of signs and on the deck's Fuse Street page as What the Duck?!), point at the hole or the poster, or press START there to begin at once. The page also has a button, `?visit=finders-keepers` opens Holodeck in the haystack and `?visit=what-the-duck` in the bath, which are the links for cards on Kind Robots. All jobs on the clerk's board leads from one location to the other: that row is the launcher, and a new location joins it by its place in `ROOMS`. Leaving sets somebody down where they came from. `enter`, `update(inside, ...)` and `wear(headset)` are all the client calls; leaving, taking the headset off or hiding the page puts the clock on hold and lets go of whatever is held.
+**Coming and going.** Walk into the haystack at Slime City Farm, the plughole of the duck behind the circus (on the ring of signs and on the deck's Fuse Street page as What the Duck?!) or the mouth of the curio shop behind the cemetery (Slag Causeway, The Curio Shop), point at the hole or the poster, or press START there to begin at once. The page also has a button, `?visit=finders-keepers` opens Holodeck in the haystack, `?visit=what-the-duck` in the bath and `?visit=curio-shop` in the shop, which are the links for cards on Kind Robots. All jobs on the clerk's board leads from one location to the others: that row is the launcher, and a new location joins it by its place in `ROOMS`. Leaving sets somebody down where they came from. `enter`, `update(inside, ...)` and `wear(headset)` are all the client calls; leaving, taking the headset off or hiding the page puts the clock on hold and lets go of whatever is held.
 
 **The floor.** With a headset boundary (`bounded-floor`) the largest square of 2, 2.5 or 3 metres in it is found and the field is turned to lie over it. Without one the board asks somebody to stand in the middle, once. Where 2 metres do not fit, everything comes to them instead: they stand or sit, point, squeeze, and the right stick turns them.
 
 **What is kept.** Settings and the best run of each assignment, on this device (`holodeck.finders-keepers.v1`). The records are the room's (below). A finished run is told to the page as a `holodeck:hunt-result` event with its seed, so the same room can be made again.
 
-**Cost.** The haystack's largest assignment draws about 86,000 triangles in some 40 draws. The bath's largest, 304 to 326 ducks, draws about 300,000 in some 55, of which the ducks and what they wear are 190,000. Only what was touched is written again: ducks that lie still cost their drawing and nothing else.
+**Cost.** The haystack's largest assignment draws about 86,000 triangles in some 40 draws. The bath's largest, 304 to 326 ducks, draws about 300,000 in some 55, of which the ducks and what they wear are 190,000. The shop's largest has some 170 things on its shelves and at most about 205,000 triangles with everything open at once, in some 70 draws; what is behind something shut is not drawn. Only what was touched is written again: ducks that lie still cost their drawing and nothing else.
 
 **How many ducks.** No headset has measured this yet. The counts in `rooms/ducks.ts` (54 to 60 about in the first job, 326 at most in the last) are an estimate of what holds 72 frames a second on a Quest 2, from the triangles and draws above. The gallery's speed test (`docs/infinite-gallery.md`) ends with 100, 200, 300, 500 and 900 ducks by themselves: run it on the headset, and set the counts by what stays smooth.
 
@@ -92,7 +98,7 @@ A hunt for two is scored by the service that ran it. A hunt for one runs on the 
 | --- | --- |
 | The Haystack Incident | Slime City Farm: open |
 | Fairy Difficult | Overflow Wood: room is kept |
-| Curiosities & Questionable Decisions | Slag Causeway, toward the cemetery |
+| Curiosities & Questionable Decisions | Behind the cemetery, at the end of the side street: open (`curio.ts`) |
 | What the Duck?! | Behind The Beautiful Catastrophe, at the end of the side street: open (`pond.ts`) |
 | The Inconvenience Store | Crown Market |
 | Atlantis Lost & Found | The Long Drain |

@@ -120,6 +120,8 @@ class Page {
   fling(id: number) { return this.act(id, this.shift?.fling(id), { type: 'fling' }) }
   feed(id: number) { return this.act(id, this.shift?.feed(this.me, id), { type: 'feed' }) }
   let(id: number, push: Vec3) { const at: Vec3 = [0.1, 1.2, 0.1]; return this.act(id, this.shift?.let(this.me, id, at, STRAIGHT, push, NONE, 0.8), { type: 'let', at, turn: STRAIGHT, push, spin: NONE, help: 0.8 }) }
+  home(id: number) { const at: Vec3 = [0.1, 1.2, 0.1]; return this.act(id, this.shift?.home(this.me, id, at, STRAIGHT), { type: 'home', at, turn: STRAIGHT }) }
+  pull(id: number) { const done = this.shift?.pull(this.me, id); if (done) this.say({ type: 'pull', round: this.table!.round, n: ++this.n, id }); return done }
   hear(message: HuntTell) {
     this.heard.push(message)
     if (message.type === 'table') { this.table = message.table; if (!message.table) this.shift = null }
@@ -139,6 +141,17 @@ const pair = async (job = NEEDLES, floors: [PlaySpace, PlaySpace] = [playSpace()
   return { records, root, world, one, two }
 }
 
+test('a drawer one of them opens stands open for both, and what is put back stands where it stood', async () => {
+  const { world, one, two } = await pair({ room: 'curios', job: 'itemized' }), { pop } = one.shift!, nook = pop.nooks.find(n => pop.things.some(t => t.nook === n.id))!, inside = pop.things.find(t => t.nook === nook.id)!
+  assert.ok(!two.take(inside.id)); one.pull(nook.id); world.pass(400)
+  assert.ok(two.shift!.open.has(nook.id)); assert.ok(two.take(inside.id)); world.pass(300); assert.equal(one.shift!.held.get(inside.id), two.me)
+  two.pull(nook.id); world.pass(400); assert.ok(!one.shift!.open.has(nook.id))
+  const cat = pop.things.find(t => t.nook < 0 && !t.wanted)!, at = [...cat.at]; assert.ok(one.take(cat.id)); world.pass(200); assert.ok(one.home(cat.id)); world.pass(1500)
+  for (const page of [one, two]) assert.deepEqual(page.shift!.pop.things[cat.id]!.at, at)
+  // The line goes, and comes back: the shop is as it was left.
+  one.pull(nook.id); world.pass(300); two.cut(); world.pass(200); two.call(); world.pass(600); assert.deepEqual([...two.shift!.open], [...one.shift!.open]); same(facts(one.shift!), facts(two.shift!))
+  assert.throws(() => parseHuntSend({ type: 'pull', round: 1, n: 1, id: 2, at: NONE })); assert.throws(() => parseHuntSend({ type: 'home', round: 1, n: 1, id: 2 }))
+})
 test('somebody opens a hunt, the room hears of it, and another joins the same one', async () => {
   const { world, one, two } = await pair(NEEDLES, [playSpace({ size: 3, eye: 1.7 }), playSpace({ size: 2, eye: 1.3 })])
   assert.deepEqual(two.table!.people.map(p => [p.name, p.here]), [['Robin', true], ['Sam', true]]); assert.notEqual(one.me, two.me)

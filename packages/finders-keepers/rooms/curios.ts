@@ -96,7 +96,7 @@ const JAR_EYES: Trait = {
     { id: 'crossed', name: 'with two eyes that disagree', clue: 'They have looked at it from both sides.', like: 'pair', model: BOTH.flatMap(k => eye([k * 0.021, 0.002 + k * 0.007, 0.033], 0.04, HAZEL, [k * -1.5, k * 1.2])) },
     { id: 'bloodshot', name: 'with a bloodshot eye', clue: 'It has not slept since the lid went on.', like: 'one', model: [...eye([0, -0.002, 0.026], 0.07, BLUE, [0, 0], 10), ...[20, 75, 130, 200, 255, 310].map(a => { const r = a * Math.PI / 180; return box([Math.cos(r) * 0.026, -0.002 + Math.sin(r) * 0.026, 0.0475], [0.014, 0.003, 0.004], RED, { turn: [0, 0, a + 12], bare: true }) })] },
     { id: 'lashes', name: 'with a glamorous eye', clue: 'It has lashes. It has had work done.', like: 'one', model: [...eye([0, -0.006, 0.026], 0.066, VIOLET, [0, 0], 10), ball([0, 0.012, 0.028], [0.068, 0.036, 0.064], '#e07ab0', { sides: 8 }), ...[-2, -1, 0, 1, 2].map(i => tube([i * 0.013, 0.031 - Math.abs(i) * 0.004, 0.054], [0.005, 0.02, 0.001], INK, { turn: [34, 0, i * -20], sides: 3, bare: true }))] },
-    { id: 'specs', name: 'with eyes in reading glasses', clue: 'It could not find you without its glasses.', model: [...BOTH.flatMap(k => eye([k * 0.022, 0, 0.032], 0.036, GREEN)), ...BOTH.map(k => ring([k * 0.022, 0, 0.055], [0.044, 0.006, 1], INK, { turn: [90, k * 8, 0], sides: 8 })), box([0, 0.004, 0.057], [0.008, 0.005, 0.004], INK, { bare: true })] },
+    { id: 'specs', name: 'with eyes in reading glasses', clue: 'It could not find you until it put them on.', model: [...BOTH.flatMap(k => eye([k * 0.022, 0, 0.032], 0.036, GREEN)), ...BOTH.map(k => ring([k * 0.022, 0, 0.055], [0.044, 0.006, 1], INK, { turn: [90, k * 8, 0], sides: 8 })), box([0, 0.004, 0.057], [0.008, 0.005, 0.004], INK, { bare: true })] },
   ],
 }
 const JAR_LIDS: Trait = {
@@ -119,7 +119,7 @@ const hands = (hour: number, minute: number, color = INK): Shape[] => ([[hour, 0
 const CLOCK_TIMES: Trait = {
   id: 'time', says: 'after', any: 'time', options: [
     { id: 'ten-past', name: 'at ten past ten', share: 3, model: hands(305, 60) },
-    { id: 'midnight', name: 'stopped at midnight', clue: 'It stopped when the guests arrived. The hour was all ones and twos.', like: 'half-six', model: hands(0, 0, RED) },
+    { id: 'midnight', name: 'stopped at midnight', clue: 'It gave up when the guests arrived. The hour was all ones and twos.', like: 'half-six', model: hands(0, 0, RED) },
     { id: 'half-six', name: 'stopped at half past six', clue: 'Both its hands are down.', like: 'midnight', model: hands(195, 180) },
     { id: 'three', name: 'stopped at three', clue: 'It is time for tea, and has been for a century.', model: hands(90, 0) },
     { id: 'no-hands', name: 'with no hands', clue: 'It would tell you the time if it could point.' , model: [ball([0, 0.008, 0.04], [0.01, 0.01, 0.006], INK, { sides: 5, bare: true })] },
@@ -200,7 +200,7 @@ const items: HuntItem[] = [
   },
   {
     id: 'jar', name: 'Jar', tags: ['curio'], pile: true, long: 0.088, round: 0.054, rests: 'stands', sound: 'glug', watches: 'always', clue: 'Pickled, and looking at you.',
-    tints: [{ name: 'green', color: '#8cc85a', clue: 'In something green.' }, { name: 'amber', color: '#eaa43c', clue: 'In something like honey. It is not honey.' }, { name: 'violet', color: '#a884d8', clue: 'In something purple.' }, { name: 'blue', color: '#74bfe0', clue: 'In something blue.' }, { name: 'pink', color: '#f09ab4', clue: 'In something pink.' }],
+    tints: [{ name: 'green', color: '#8cc85a', clue: 'It is kept in pond.' }, { name: 'amber', color: '#eaa43c', clue: 'It is kept in honey. It is not honey.' }, { name: 'violet', color: '#a884d8', clue: 'It is kept in grape. We think grape.' }, { name: 'blue', color: '#74bfe0', clue: 'It is kept in a little sky.' }, { name: 'pink', color: '#f09ab4', clue: 'It is kept in bubble gum.' }],
     traits: [JAR_EYES, JAR_LIDS], model: jar,
     labels: ['BEST BEFORE they saw you.', 'Pickled 1902. Still following current events.', 'Contents may stare.', 'Not olives. We had an incident.', 'Please do not wave. They cannot wave back, and it upsets them.', 'Keep an eye on this. It will do the same.', 'Shake gently to change the subject.', 'Refrigerate after eye contact.'],
   },
