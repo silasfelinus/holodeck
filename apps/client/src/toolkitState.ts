@@ -53,7 +53,7 @@ export const MAKEOVER_ROW = [
   { action: 'avatar-hair-back', x: 32, width: 48 }, { action: 'avatar-head-hairstyle', x: 84, width: 196 }, { action: 'avatar-makeup', x: 286, width: 168 },
   { action: 'avatar-extra-freckles', x: 460, width: 92 }, { action: 'avatar-extra-tattoo', x: 556, width: 84 }, { action: 'avatar-extra-jewelry', x: 644, width: 92 },
 ] as const
-export type TabletPage = 'powers' | 'places' | 'account' | 'sheet' | 'items' | 'messages' | 'guestbook' | 'friends' | 'desktop' | 'desktop-keys' | 'steam' | 'steam-search' | 'comfort' | 'library' | 'looks' | 'media-3d' | 'artwork' | 'library-player' | 'avatar-wardrobe' | 'avatar-pieces' | 'avatar-head' | 'avatar-makeover' | 'sky' | EffectsPage | 'assets' | 'asset-transform' | 'fit' | 'vault' | 'vault-search' | 'gallery-tablet'
+export type TabletPage = 'powers' | 'places' | 'account' | 'sheet' | 'items' | 'messages' | 'guestbook' | 'friends' | 'desktop' | 'desktop-keys' | 'steam' | 'steam-search' | 'comfort' | 'library' | 'looks' | 'media-3d' | 'artwork' | 'library-player' | 'avatar-wardrobe' | 'avatar-pieces' | 'avatar-head' | 'avatar-makeover' | 'sky' | EffectsPage | 'assets' | 'asset-transform' | 'fit' | 'vault' | 'vault-search' | 'gallery-tablet' | 'gallery-menu'
 // The Holodeck Media library on the tablet: the same libraries as the desktop
 // browser, as pictures (libraryTablet.ts). These are the presses beside them.
 export type LibraryTabletAction = 'lib-up' | TransportAction | 'lib-mature' | 'lib-pin' | `lib-pin-key-${MaturePinKey}` |
@@ -82,7 +82,7 @@ export type LibraryTabletState = {
 }
 export type LibraryTabletControls = { tabletSnapshot(): LibraryTabletState; tabletActivate(action: LibraryTabletAction): void; seekFraction(fraction: number): void
   /** What the Media tab can start (mediaTablet.ts). */
-  shelves(): MediaShelves; openShelf(id: MediaShelf['id']): void; shuffleAll(): void
+  shelves(): MediaShelves; openLibraryHome(): void; openShelf(id: MediaShelf['id']): void; shuffleAll(): void
   /** The tiles of the view that is open, and their pictures. */
   tiles(): TileSource; readonly pictures: TileArt }
 export function isLibraryTabletAction(action: unknown): action is LibraryTabletAction {
@@ -126,7 +126,7 @@ export function isFitTabletAction(action: unknown): action is FitTabletAction {
  * The tablet's tabs, the one list of them: the tablet in the hand and the one beside the picture on the page are the
  * same canvas (creatorTablet.ts). Powers is first, and what it opens on (owner direction 2026-12-23: "Primary tab").
  */
-export const TABLET_TABS = [['powers', 'Powers'], ['places', 'Places'], ['items', 'Assets'], ['library-player', 'Media'], ['effects', 'Effects'], ['library', 'Library'], ['gallery-tablet', 'Gallery'], ['looks', 'Looks'], ['comfort', 'Settings']] as const
+export const TABLET_TABS = [['powers', 'Powers'], ['places', 'Places'], ['items', 'Assets'], ['library-player', 'Media'], ['gallery-menu', 'Gallery'], ['comfort', 'Settings']] as const
 /** Administrators have Messages too (messages.ts); the row then holds one more, a little narrower. */
 export const ADMIN_TABS = [...TABLET_TABS.slice(0, 3), ['messages', 'Messages'], ...TABLET_TABS.slice(3)] as const
 export type TabletTab = typeof ADMIN_TABS[number][0]
@@ -138,10 +138,10 @@ export const TAB_WIDTH = tabWidth(TABLET_TABS.length)
 export function tabOf(page: TabletPage | 'controls'): TabletTab | undefined {
   if (page === 'controls') return 'comfort'
   if (page === 'assets' || page === 'asset-transform' || page === 'vault' || page === 'vault-search') return 'items'
-  if (page === 'media-3d' || page === 'friends') return 'library-player'
+  if (page === 'media-3d' || page === 'friends' || page === 'library') return 'library-player'
   if (page === 'fit') return 'comfort'
-  if (isEffectsPage(page)) return 'effects'
-  if (page === 'sky') return 'looks'
+  if (isEffectsPage(page) || page === 'sky' || page === 'looks') return 'comfort'
+  if (page === 'gallery-tablet' || page === 'artwork') return 'gallery-menu'
   return ADMIN_TABS.find(([tab]) => tab === page)?.[0]
 }
 export const TABLET_RETURN = [464, 18, 272, 54] as const
@@ -209,10 +209,17 @@ export function tabletActionAt(page: TabletPage | 'controls', x: number, y: numb
   const inside = (left: number, top: number, width: number, height: number) =>
     x >= left && x < left + width && y >= top && y < top + height
   // The gallery's pages and the library have the whole face and do their own hit testing.
-  if (page === 'gallery-tablet' || page === 'library') return null
+  if (page === 'gallery-tablet') return null
   if (inside(DESKTOP_TABLET_ENTRY.x, DESKTOP_TABLET_ENTRY.y, DESKTOP_TABLET_ENTRY.width, DESKTOP_TABLET_ENTRY.height)) return 'desktop'
   const tabs = tabletTabs(admin)
   for (const [index, [tab]] of tabs.entries()) if (inside(TAB_X(index, tabs.length), 85, tabWidth(tabs.length), 64)) return tab
+  if (page === 'gallery-menu') {
+    if (inside(32, 168, 704, 76)) return 'gallery-tablet'
+    if (artworkAvailable && inside(32, 258, 704, 76)) return 'artwork'
+    if (sorterAvailable && inside(32, 348, 704, 76)) return 'art-sorter'
+    if (inside(32, 438, 704, 58)) return 'gallery'
+    return null
+  }
   if (page === 'desktop') return inside(STEAM_TABLET_ENTRY.x, STEAM_TABLET_ENTRY.y, STEAM_TABLET_ENTRY.width, STEAM_TABLET_ENTRY.height) ? 'steam' : desktopTabletActionAt(x, y)
   if (page === 'steam') return steamTabletActionAt(x, y)
   if (page === 'vault') return vaultTabletActionAt(x, y)
@@ -244,10 +251,11 @@ export function tabletActionAt(page: TabletPage | 'controls', x: number, y: numb
     if (inside(392, 286, 344, 60)) return 'art-next'
     if (inside(32, 356, 344, 60)) return 'art-select'
     if (inside(392, 356, 344, 60)) return 'art-clear'
-    if (inside(32, 435, 704, 42)) return 'comfort'
+    if (inside(32, 435, 704, 42)) return 'gallery-menu'
     return null
   }
   if (page === 'looks') {
+    if (inside(560, 155, 176, 42)) return 'comfort'
     if (inside(32, 200, 344, 85)) return 'original'
     if (inside(392, 200, 344, 85)) return 'vivid'
     if (inside(32, 305, 344, 85)) return 'cinema'
@@ -362,10 +370,8 @@ export function tabletActionAt(page: TabletPage | 'controls', x: number, y: numb
     if (inside(392, 270, 344, 50)) return 'haptics'
     if (inside(32, 330, 344, 50)) return 'tablet-hand'
     if (inside(392, 330, 344, 50)) return 'grip-placement'
-    if (sorterAvailable && inside(32, 400, artworkAvailable ? 344 : 704, 50)) return 'art-sorter'
-    if (artworkAvailable && inside(sorterAvailable ? 392 : 32, 400, sorterAvailable ? 344 : 704, 50)) return 'artwork'
-    // The Infinite Gallery (t-032): there and back from anywhere.
-    if (inside(32, 458, 704, 46)) return 'gallery'
+    if (inside(32, 400, 344, 58)) return 'effects'
+    if (inside(392, 400, 344, 58)) return 'looks'
     return null
   }
   return null

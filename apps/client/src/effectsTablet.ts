@@ -26,7 +26,7 @@ export type EffectsTabletView = { buttons: TabletButtonView[]; texts: TabletText
 /** What the sky's own settings say of listening (skyPanel.ts): they belong to the device, not to a profile. */
 export type ListeningControls = { snapshot(): SkyTabletState; activate(action: SkyTabletAction): void }
 /** Where a press leads outside these pages. */
-export type EffectsExit = EffectsPage | 'sky' | 'library-player' | 'library'
+export type EffectsExit = EffectsPage | 'sky' | 'library-player' | 'library' | 'comfort'
 
 /** The first page has room for this many controls. */
 const FIRST = 8
@@ -127,7 +127,7 @@ export class EffectsTablet {
       PRESET_IDS.forEach((id, i) => button('preset|' + id, PRESETS[id].short, theatre ? quarter(i, 204, 46) : quarter(i, 194, 50), { size: 24, active: id === preset, disabled: !offersPreset(p.world, id) }))
       this.#controls(page).forEach((control, i) => place(control, half(i, 256 + Math.floor(i / 2) * 50)))
       const hands = followsMotion(p.world), foot = hands ? fifth : quarter
-      if (this.inRooms) button('go|sky', '← Which sky', foot(0, FOOT)); else button('go|library-player', '← Media', foot(0, FOOT))
+      if (this.inRooms) button('go|sky', '← Which sky', foot(0, FOOT)); else button('go|comfort', 'Back to Settings', foot(0, FOOT))
       button('undo', 'Undo', foot(1, FOOT), { disabled: !p.canUndo })
       button('reset', 'Reset', foot(2, FOOT), { disabled: !p.canReset })
       if (hands) button('go|effects-hands', 'Hands ▸', foot(3, FOOT))
