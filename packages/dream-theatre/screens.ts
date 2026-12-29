@@ -5,7 +5,7 @@ import type { WorldScreens } from '../resonance/screenSettings.ts'
 import { eyesIn, seatOf } from './plan.ts'
 
 export const DREAM_SCREENS: WorldScreens = {
-  frame: 'cloud-kingdom',
+  frame: 'cloud-kingdom', fixedSpot: 'stage',
   spots: [
     { id: 'stage', label: 'Over the stage', at: [0, 5.9, 16.4], eyes: eyesIn(seatOf('sofa')!), widest: 14, shapes: ['one', 'three', 'round'], ring: { middle: [0, 5.7, 0], radius: 9 } },
     { id: 'sky', label: 'On the sky', at: [0, 12.2, 9.2], eyes: eyesIn(seatOf('cushions')!), widest: 14, shapes: ['one'] },

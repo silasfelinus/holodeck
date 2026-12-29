@@ -5,6 +5,7 @@ import assert from 'node:assert/strict'
 import {
   ABYSSAL, DREAM_THEATRE, NEON, SUNSET, DEFAULT_SCREENS, EFFECT_WORLDS, FAERIE, FilmLight, LOOKS, MAX_BRIGHTNESS_SWING, MUSIC_VIDEO, PlayOn, SCREEN_EFFECTS, SCREEN_SHAPES, axes, hangScreens, hereSpot, hushOf, isScreenSpot, meetsScreen, parseSettings, pictureSize, spotFor,
 } from '../packages/resonance/index.ts'
+import { projectionScreens } from '../packages/resonance/screens.ts'
 import type { ScreenShape, Vec3 } from '../packages/resonance/index.ts'
 import { POSTS, ground } from '../packages/abyssal/plan.ts'
 import { PODIUMS } from '../packages/neon/plan.ts'
@@ -120,4 +121,21 @@ test('its page on the tablet: on and off, how many, where, how large and dark, a
   press('effects-screen', 'screen|here'); assert.equal(here, 1)
   assert.equal(press('effects-screen', 'go|library'), 'library'); assert.equal(press('effects-screen', 'go|effects'), 'effects')
   p.reset(); assert.equal(p.resolved().screen, false)
+})
+
+
+test('Dream Theatre retains its authored screen and mirrors other spots without duplicate stage poses', () => {
+  const screens = DREAM_THEATRE.screens!, stage = spotFor(screens, DREAM_THEATRE.id, 'stage')
+  const portable = spotFor(screens, DREAM_THEATRE.id, hereSpot(DREAM_THEATRE.id, [3, 1.6, -5], 0))
+  const settings = { ...DEFAULT_SCREENS, screen: true }
+  const fixed = projectionScreens(screens, stage, settings, WIDE, deckAt)
+  assert.equal(fixed.length, 1)
+  const mirrored = projectionScreens(screens, portable, settings, WIDE, deckAt)
+  assert.equal(mirrored.length, 2)
+  assert.deepEqual(mirrored[0], fixed[0])
+  assert.deepEqual(projectionScreens(screens, portable, { ...settings, screen: false }, WIDE, deckAt), fixed)
+  assert.equal(projectionScreens(screens, stage, { ...settings, screenShape: 'three' }, WIDE, deckAt).length, 3)
+  assert.equal(projectionScreens(screens, stage, { ...settings, screenShape: 'round' }, WIDE, deckAt).length, 7)
+  assert.deepEqual(projectionScreens(screens, portable, settings, WIDE, deckAt, true), hangScreens(portable, settings, WIDE, deckAt))
+  assert.deepEqual(projectionScreens(SEA, SEA.spots[0]!, settings, WIDE, ground), hangScreens(SEA.spots[0]!, settings, WIDE, ground))
 })
