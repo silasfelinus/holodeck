@@ -344,10 +344,10 @@ export class AbyssalSymphony {
   arrived() { this.swimmer.still(); this.seated = null; this.tall = STANDS; this.resetMagic() }
 
   /** The page: `position` is where the camera's own keys have moved it to from `before`. */
-  desktop(position: Vector3, before: Vector3, look: Vector3, keys: { up: boolean; down: boolean; fast: boolean }, seconds: number, gentle: boolean, pace = 1) {
+  desktop(position: Vector3, before: Vector3, look: Vector3, keys: { up: boolean; down: boolean; fast: boolean }, seconds: number, gentle: boolean, pace = 1, jet = 0) {
     const dt = Math.min(0.1, Math.max(0.001, seconds)), dx = (position.x - before.x) / dt, dz = (position.z - before.z) / dt, dy = (position.y - before.y) / dt, long = Math.hypot(dx, dy, dz), flat = Math.hypot(look.x, look.z) || 1
     // Which way the camera's own step went, as a stick: ahead and to the right.
-    const push: Push = { x: 0, y: 0, up: Number(keys.up) - Number(keys.down) }
+    const push: Push = { x: 0, y: 0, up: Math.max(Number(keys.up), jet * 1.35) - Number(keys.down) }
     if (long > 0.05) { push.x = (dx * look.z - dz * look.x) / flat / long; push.y = Math.sign(dx * look.x + dy * look.y + dz * look.z) * Math.sqrt(Math.max(0, 1 - push.x * push.x)) }
     const here = this.local(before)
     if (this.seated) { if (long > 0.05 || push.up) { this.seated = null; here[1] += STANDS - SITS; this.tall = STANDS } else { position.copyFrom(before); return } }
