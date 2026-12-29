@@ -16,9 +16,12 @@ function sheet(m: Kit, xs: readonly number[], zs: readonly number[], at: (x: num
   for (let k = 0; k < zs.length - 1; k++) for (let i = 0; i < xs.length - 1; i++) { const q = [ids[k]![i]!, ids[k]![i + 1]!, ids[k + 1]![i + 1]!, ids[k + 1]![i]!]; if (q.every(v => v >= 0)) m.face(...q) }
 }
 
+const SAND_XS = lines([-260, -110, 22], [-110, -62, 8], [-62, -34, 2.5], [-34, 30, 1.35], [30, 62, 4])
+const SAND_ZS = lines([-38, -20, 3], [-20, 24, 1.35], [24, 40, 4])
+
 /** The sand, out to the low dunes in the south and a little way under the sea. */
 export function sand(): Kitted {
-  const m = new Kit(), xs = lines([-260, -110, 22], [-110, -62, 8], [-62, -34, 2.5], [-34, 30, 1.35], [30, 62, 4]), zs = lines([-38, -20, 3], [-20, 24, 1.35], [24, 40, 4])
+  const m = new Kit(), xs = SAND_XS, zs = SAND_ZS
   sheet(m, xs, zs, (x, z) => {
     const wet = smooth(13.5, 19, z), dune = smooth(-60, -130, x)
     let c = blend(T.sand, [0.90, 0.62, 0.50], 0.5 * noise(x * 0.12, z * 0.12)); c = blend(c, [0.58, 0.44, 0.44], wet); c = blend(c, [0.60, 0.62, 0.34], dune * noise(x * 0.09, z * 0.3 + 5))
@@ -284,7 +287,40 @@ export function anemone(): Kitted {
 }
 /** Long shadows, toward the cliff. `own`: across, -1 to 1, and how far along, 0 to 1. */
 export function shadows(): Kitted {
-  const m = new Kit(), cast = ([x, , z]: Vec3, wide: number, high: number, y = 0.012) => { const long = Math.min(17, high * 3.1), end = wide * 1.25; for (let i = 0; i < 4; i++) { const a = i / 4, b = (i + 1) / 4, w = (t: number) => wide + (end - wide) * t, at = (t: number, s: number): Vec3 => [x + s * w(t) - long * t * 0.06, Math.max(y, ground(x, z - long * t) + y), Math.max(-19.2, z - long * t)], first = m.s.positions.length / 3; m.plate([at(a, -1), at(a, 1), at(b, 1), at(b, -1)], [0, 1, 0], paint(T.white)); [[-1, a], [1, a], [1, b], [-1, b]].forEach(([u, v], k) => { m.s.own[(first + k) * 2] = u!; m.s.own[(first + k) * 2 + 1] = v! }) } }
+  const m = new Kit()
+  // Clip each actual terrain triangle against the tapered shadow footprint. Y is
+  // interpolated on that same triangle, so the overlay cannot cut through the sand.
+  const clip = (poly: Vec3[], distance: (p: Vec3) => number): Vec3[] => {
+    const out: Vec3[] = []
+    for (let i = 0; i < poly.length; i++) {
+      const a = poly[i]!, b = poly[(i + 1) % poly.length]!, da = distance(a), db = distance(b)
+      if (da >= 0) out.push(a)
+      if ((da >= 0) !== (db >= 0)) { const t = da / (da - db); out.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]) }
+    }
+    return out
+  }
+  const cast = ([x, , z]: Vec3, wide: number, high: number) => {
+    const long = Math.min(17, high * 3.1), back = Math.max(-19.2, z - long)
+    if (back >= z) return
+    const t = (p: Vec3) => (z - p[2]) / long, mid = (u: number) => x - long * u * 0.06, width = (u: number) => wide * (1 + 0.25 * u)
+    const cut = [(p: Vec3) => z - p[2], (p: Vec3) => p[2] - back, (p: Vec3) => p[0] - mid(t(p)) + width(t(p)), (p: Vec3) => mid(t(p)) + width(t(p)) - p[0]]
+    const left = Math.min(x - wide, mid((z - back) / long) - width((z - back) / long)), right = Math.max(x + wide, mid((z - back) / long) + width((z - back) / long))
+    const point = (a: number, b: number): Vec3 => [a, ground(a, b) + 0.018, b]
+    for (let j = 0; j < SAND_ZS.length - 1; j++) {
+      const z0 = SAND_ZS[j]!, z1 = SAND_ZS[j + 1]!; if (z1 < back || z0 > z) continue
+      for (let i = 0; i < SAND_XS.length - 1; i++) {
+        const x0 = SAND_XS[i]!, x1 = SAND_XS[i + 1]!; if (x1 < left || x0 > right) continue
+        const a = point(x0, z0), b = point(x1, z0), c = point(x1, z1), d = point(x0, z1)
+        for (const tri of [[a, b, c], [a, c, d]]) {
+          const poly = cut.reduce((p, plane) => clip(p, plane), tri)
+          // Discard zero-area contacts along clipping boundaries.
+          const area = poly.reduce((v, p, k) => { const q = poly[(k + 1) % poly.length]!; return v + p[0] * q[2] - q[0] * p[2] }, 0)
+          if (poly.length < 3 || Math.abs(area) < 1e-8) continue
+          m.plate(poly, [0, 1, 0], paint(T.white), k => { const p = poly[k]!, u = t(p); return [(p[0] - mid(u)) / width(u), u] })
+        }
+      }
+    }
+  }
   for (const b of BOARDS) cast(b.at, 0.26, 2.2); for (const d of DRUMS) cast(d.at, 0.42, 0.88); cast([RADIO.at[0], 0, RADIO.at[2] + 0.2], 1.25, 2.3); for (const c of CABANAS) cast([c.at[0], 0, c.at[2] - 1.6], 1.0, 1.1)
   for (const u of UMBRELLAS) cast([u.at[0], 0, u.at[2] - 4.4], 1.3, 0.75); cast([TOWER.at[0], 0, TOWER.at[2] + 0.5], 1.5, 5); for (const r of ROCKS) if (r.at[2] < 14) cast([r.at[0], 0, r.at[2]], r.size[0] * 0.8, r.size[1]); cast([CASTLE.at[0], 0, CASTLE.at[2]], 1.4, 1.0); cast([WAGON.at[0], 0, WAGON.at[2]], 1.7, 1.7); for (const t of TELEVISIONS) if (t.at[1] < 0.3 && t.at[2] < 14) cast(t.at, 0.5 * t.size, 0.8 * t.size)
   return m.done()
