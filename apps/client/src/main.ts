@@ -1,4 +1,5 @@
-import { SoundscapeJet, SoundscapeJump, jetClimb, jetNozzle, soundscapePace, soundscapeZone } from './soundscapePowers'
+import { SoundscapeJet, SoundscapeJump, flightClimb, flightVector, jetClimb, jetNozzle, soundscapePace, soundscapeZone } from './soundscapePowers'
+import type { FlightVector } from './soundscapePowers'
 import { isModernQuest } from '../../../packages/abyssal/detail.ts'
 import { boxWorld } from '../../../packages/toys/world.ts'
 import { ToyBox } from './toyBox'
@@ -1087,7 +1088,9 @@ export async function start(onFirstFrame: () => void) {
       ? zone === 'abyssal' ? 'Speed boosts swimming. Use the usual swim controls.' : immersive ? 'Speed: push the walking stick to run. A jumps.' : fingers.matches ? 'Speed: walk to run. Tap Jump to hop.' : 'Speed: WASD runs. Space jumps.'
       : city.equippedMove === 'jet'
         ? immersive ? 'Jetpack: squeeze a free hand pointed down.' : fingers.matches ? 'Jetpack: hold Fly, then walk to steer.' : 'Jetpack: hold Space and steer with WASD.'
-        : 'Speed and Jetpack work here. Other powers are not yet available.' }
+        : city.equippedMove === 'soar'
+          ? immersive ? 'True Flight: squeeze to fly where the free hand points.' : fingers.matches ? 'True Flight: hold Rise and steer by walking. Release to land.' : 'True Flight: Space to rise, C to descend, WASD to steer. Release to hover.'
+          : 'Speed, Jetpack and True Flight work here. Other powers are not yet available.' }
   }, choose: (id: PowerId) => city.choosePower(id), go: () => { if (zone !== 'superfamous' && !soundscapeZone(zone)) goCity() } }
   toolkit.connectPowers(powers)
   // Zuzu's wasteland, on the far side of the accident in the city's laboratory (owner direction 2026-12-23).
@@ -1350,11 +1353,13 @@ export async function start(onFirstFrame: () => void) {
   const flatPowerJump = new SoundscapeJump(), xrPowerJump = new SoundscapeJump()
   const flatPowerJet = new SoundscapeJet(), xrPowerJets = { left: new SoundscapeJet(), right: new SoundscapeJet() }
   const jetReady = () => soundscapeZone(zone) && city.equippedMove === 'jet' && !motionBlocked()
-  let jetThrottle = 0
+  const flightReady = () => soundscapeZone(zone) && city.equippedMove === 'soar' && !motionBlocked()
+  const flatFlight = new SoundscapeJet(), xrFlight = { left: new SoundscapeJet(), right: new SoundscapeJet() }
+  let jetThrottle = 0, flightLift: number | null = null
   const powerButtons = new PowerButtons(element('power-move'), element('power-big'), cityKeys, () => {
     if (!fingers.matches || immersive) return null
     if (zone === 'superfamous' && city.isBuilt) return city.buttons
-    return jetReady() || (powerPace() > 1 && zone !== 'abyssal') ? { ...city.buttons, move: city.equippedMove, mobilityOnly: true } : null
+    return jetReady() || flightReady() || (powerPace() > 1 && zone !== 'abyssal') ? { ...city.buttons, move: city.equippedMove, mobilityOnly: true } : null
   }, () => { if (zone === 'superfamous') city.bigPower(); canvas.focus() })
   canvas.addEventListener('keydown', event => {
     if (!event.repeat && !immersive && toys.key(event.code)) return
@@ -1400,7 +1405,7 @@ export async function start(onFirstFrame: () => void) {
       city.desktop(camera.position, cityBefore, camera.getDirection(AHEAD_ON_PAGE), { up: holds(cityKeys, 'city', 'up'), down: holds(cityKeys, 'city', 'down'), fast: holds(cityKeys, 'city', 'fast'), line: holds(cityKeys, 'city', 'line') || cityLine }, engine.getDeltaTime() / 1000)
     }
     if (!immersive && scene.activeCamera === camera && !cubeArena.active && abyss.isInside && spaceZone([camera.position.x, camera.position.y, camera.position.z]) === 'abyssal')
-      abyss.desktop(camera.position, cityBefore, camera.getDirection(AHEAD_ON_PAGE), { up: holds(cityKeys, 'abyss', 'up'), down: holds(cityKeys, 'abyss', 'down'), fast: holds(cityKeys, 'abyss', 'fast') }, engine.getDeltaTime() / 1000, comfort.value === 'gentle', powerPace(), jetThrottle)
+      abyss.desktop(camera.position, cityBefore, camera.getDirection(AHEAD_ON_PAGE), { up: holds(cityKeys, 'abyss', 'up'), down: holds(cityKeys, 'abyss', 'down'), fast: holds(cityKeys, 'abyss', 'fast') }, engine.getDeltaTime() / 1000, comfort.value === 'gentle', powerPace() * (flightReady() ? 1.35 : 1), jetThrottle)
     if (!immersive && scene.activeCamera === camera && !cubeArena.active && zone === 'dream-theatre') dream.desktop(camera.position)
     cityBefore.copyFrom(camera.position)
   })
@@ -2229,16 +2234,19 @@ export async function start(onFirstFrame: () => void) {
   const hop = { up: 0, high: 0, zone: zone as SpaceZone }
   resetSoundscapeJet = () => {
     flatPowerJet.reset(); xrPowerJets.left.reset(); xrPowerJets.right.reset()
-    jetThrottle = 0
+    flatFlight.reset(); xrFlight.left.reset(); xrFlight.right.reset()
+    jetThrottle = 0; flightLift = null
     if (soundscapeZone(zone)) hop.high = hop.up = 0
   }
   function hopOn(eyes: { position: Vector3 }, seconds: number) {
     // Sent somewhere else in the middle of one: they stand where they were put.
     if (hop.zone !== zone) { hop.zone = zone; hop.high = hop.up = 0 }
-    if (!hop.high && hop.up <= 0 && !(zone !== 'abyssal' && jetReady() && jetThrottle > 0)) return
+    const flying = zone !== 'abyssal' && flightReady() && flightLift !== null
+    if (!hop.high && hop.up <= 0 && !(flying && flightLift! > 0) && !(zone !== 'abyssal' && jetReady() && jetThrottle > 0)) return
     const dt = Math.min(0.05, seconds), over: Vec3 = [eyes.position.x, eyes.position.y, eyes.position.z]
     hop.up -= 9 * dt
     if (zone !== 'abyssal' && jetReady() && jetThrottle > 0) hop.up = jetClimb(hop.high, comfort.value === 'gentle', jetThrottle)
+    if (flying) hop.up = flightClimb(hop.high, comfort.value === 'gentle', flightLift!)
     let step = Math.max(-hop.high, hop.up * dt)
     if (step > 0 && toyRooms.trace(over, [over[0], over[1] + step + 0.2, over[2]], 0.1)) step = hop.up = 0
     hop.high += step; eyes.position.y += step
@@ -2663,8 +2671,15 @@ export async function start(onFirstFrame: () => void) {
       }
     }
     const pace = powerPace()
-    if (!immersive) jetThrottle = flatPowerJet.step(zone, jetReady() && scene.activeCamera === camera && !!camera.inputs.attachedToElement && !document.hidden, cityKeys.has('Space'), 1)
-    camera.speed = (comfort.value === 'gentle' ? 0.12 : 0.22) * (zone === 'abyssal' ? 1 : pace)
+    if (!immersive) {
+      const free = scene.activeCamera === camera && !!camera.inputs.attachedToElement && !document.hidden && document.hasFocus()
+      jetThrottle = flatPowerJet.step(zone, jetReady() && scene.activeCamera === camera && !!camera.inputs.attachedToElement && !document.hidden, cityKeys.has('Space'), 1)
+      const up = holds(cityKeys, 'city', 'up'), down = holds(cityKeys, 'city', 'down')
+      const flight = flightReady() && free
+      const directed = flatFlight.step(zone, flight, up || down, 1)
+      flightLift = flight ? directed ? Number(up) - Number(down) : fingers.matches && !up ? -0.7 : 0 : null
+    }
+    camera.speed = (comfort.value === 'gentle' ? 0.12 : 0.22) * (zone === 'abyssal' ? 1 : flightReady() && flightLift !== null && hop.high > 0 ? (comfort.value === 'gentle' ? 1.15 : 1.55) : pace)
     if (flatPowerJump.step(zone, !immersive && zone !== 'abyssal' && pace > 1 && scene.activeCamera === camera && !!camera.inputs.attachedToElement, cityKeys.has('Space')) && hop.zone === zone && !hop.high && hop.up <= 0) hop.up = 3.2
     if (heldMove && scene.activeCamera === camera) {
       camera.cameraDirection.addInPlace(camera.getDirection(Vector3.Forward()).scale(heldMove * camera.speed * Math.min(engine.getDeltaTime(), 50) / 80))
@@ -3223,9 +3238,11 @@ export async function start(onFirstFrame: () => void) {
       const jetRay = new Ray(Vector3.Zero(), Vector3.Forward(), 20)
       const walkFrame = manager.onXRFrameObservable.add(() => {
         jetThrottle = 0
-        const activeJet = immersive && jetReady() && session.visibilityState === 'visible' && floorPending === undefined && !steam.gameKeys
+        const free = immersive && session.visibilityState === 'visible' && floorPending === undefined && !steam.gameKeys
+        const activeJet = free && jetReady(), activeFlight = free && flightReady()
+        const aim: FlightVector[] = []
         const present = new Set<'left' | 'right'>()
-        if (activeJet) for (const controller of xr.input.controllers) {
+        if (activeJet || activeFlight) for (const controller of xr.input.controllers) {
           const side = controller.inputSource.handedness, buttons = padOf(controller.inputSource)
           if ((side !== 'left' && side !== 'right') || controller.inputSource.targetRayMode !== 'tracked-pointer' || !buttons?.buttons[1]) continue
           const grip = buttons.buttons[1].pressed
@@ -3238,14 +3255,20 @@ export async function start(onFirstFrame: () => void) {
             free = !tablet.owns(jetRay)
             nozzle = jetNozzle(jetRay.direction.y, !free)
           }
-          jetThrottle = Math.max(jetThrottle, xrPowerJets[side].step(zone, free, grip, nozzle))
+          if (activeJet) jetThrottle = Math.max(jetThrottle, xrPowerJets[side].step(zone, free, grip, nozzle))
+          if (xrFlight[side].step(zone, activeFlight && free, grip, 1)) aim.push([jetRay.direction.x, jetRay.direction.y, jetRay.direction.z])
         }
-        for (const side of ['left', 'right'] as const) if (!present.has(side)) xrPowerJets[side].reset()
+        for (const side of ['left', 'right'] as const) {
+          if (!activeJet || !present.has(side)) xrPowerJets[side].reset()
+          if (!activeFlight || !present.has(side)) xrFlight[side].reset()
+        }
+        const airborne = flightVector(aim)
+        flightLift = activeFlight ? airborne?.[1] ?? 0 : null
         const pace = powerPace()
         const powerJumpReady = immersive && zone !== 'abyssal' && pace > 1 && session.visibilityState === 'visible' && floorPending === undefined && !tablet.hand() && !steam.gameKeys && !!moves.walk && !gameHands.right
         if (xrPowerJump.step(zone, powerJumpReady, tablet.yours('right').face) && hop.zone === zone && !hop.high && hop.up <= 0) hop.up = 2.8
         if (zone === 'superfamous' || zone === 'wizbattle' || zone === 'finders-keepers' || zone === 'alien-midwife' || ladder.riding) return
-        if (!immersive || cubeArena.active || session.visibilityState !== 'visible' || !moves.walk || steam.gameKeys || spaceCouch.holdsSticks || libraryStick === moves.walk) return
+        if (!immersive || cubeArena.active || session.visibilityState !== 'visible' || (!moves.walk && !airborne) || steam.gameKeys || spaceCouch.holdsSticks || (!!moves.walk && libraryStick === moves.walk)) return
         // An instrument in the hand plays with that hand's stick.
         if (moves.turns && moves.walk === 'right' && zone === 'band-stage' && bandRoom.leadActive) return
         turnToo()
@@ -3255,10 +3278,12 @@ export async function start(onFirstFrame: () => void) {
         const movement = zone === 'infinite-gallery' ? galleryRoom.movement : 'walk'
         if (movement === 'still') return
         // Just sent somewhere else, before the zone is worked out again: the sea would hold them at its edge.
-        if (zone === 'abyssal') { if (floorPending === undefined && spaceZone([head.position.x, head.position.y, head.position.z]) === 'abyssal') abyss.headset(head.position, heading, head.realWorldHeight || 1.65, stick, Math.max(tablet.yours('right').face ? 1 : 0, jetThrottle * 1.35), WALK_SPEEDS[walking.speed] * pace, engine.getDeltaTime() / 1000, comfort.value === 'gentle'); return }
+        if (zone === 'abyssal') { if (floorPending === undefined && spaceZone([head.position.x, head.position.y, head.position.z]) === 'abyssal') abyss.headset(head.position, airborne ? new Vector3(...airborne) : heading, head.realWorldHeight || 1.65, airborne ? { x: 0, y: -1 } : stick, Math.max(tablet.yours('right').face ? 1 : 0, jetThrottle * 1.35), WALK_SPEEDS[walking.speed] * (activeFlight ? 1.35 : pace), engine.getDeltaTime() / 1000, comfort.value === 'gentle'); return }
         if (movement === 'fly') { galleryRoom.fly(head.position, stick, heading, WALK_SPEEDS[walking.speed], engine.getDeltaTime() / 1000); return }
-        const step = walkStep(stick, [heading.x, heading.z],
-          WALK_SPEEDS[walking.speed] * pace, engine.getDeltaTime() / 1000)
+        const seconds = engine.getDeltaTime() / 1000
+        const flightStep = WALK_SPEEDS[walking.speed] * (comfort.value === 'gentle' ? 1.1 : 1.5) * Math.min(0.05, seconds)
+        const step = airborne ? { x: airborne[0] * flightStep, z: airborne[2] * flightStep } : walkStep(stick, [heading.x, heading.z],
+          WALK_SPEEDS[walking.speed] * pace, seconds)
         if (!step.x && !step.z) return
         // The Infinite Museum knows its own floors, ramps, stairs and walls.
         if (zone === 'infinite-gallery' && galleryRoom.inMuseum) { galleryRoom.stroll(head.position, step); return }

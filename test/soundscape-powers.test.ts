@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { SOUNDSCAPES, SoundscapeJet, SoundscapeJump, jetClimb, jetNozzle, soundscapePace } from '../apps/client/src/soundscapePowers.ts'
+import { SOUNDSCAPES, SoundscapeJet, SoundscapeJump, flightClimb, flightVector, jetClimb, jetNozzle, soundscapePace } from '../apps/client/src/soundscapePowers.ts'
 
 test('Speed boosts native walking or swimming only inside the four Soundscapes', () => {
   for (const zone of SOUNDSCAPES) {
@@ -51,4 +51,29 @@ test('jet approaches a comfort-dependent local height cap without crossing it', 
     assert.ok(height <= cap && height > cap - 0.01)
     assert.equal(jetClimb(cap, comfort, 1), 0)
   }
+})
+
+
+test('True Flight holds and brakes before its dry height and floor limits', () => {
+  for (const gentle of [true, false]) {
+    let height = 0
+    for (let i = 0; i < 120; i++) height += flightClimb(height, gentle, 1) * 0.05
+    const cap = gentle ? 1.5 : 3.8
+    assert.ok(height <= cap && height > cap - 0.01)
+    assert.equal(flightClimb(height, gentle, 0), 0)
+    for (let i = 0; i < 120; i++) {
+      height += flightClimb(height, gentle, -1) * 0.05
+      assert.ok(height >= 0)
+    }
+    assert.ok(height < 0.01)
+  }
+  assert.equal(flightClimb(2, false, Infinity), 0)
+})
+
+test('True Flight respects one or two pointing hands without synthetic drift', () => {
+  assert.deepEqual(flightVector([[0, 2, 0]]), [0, 1, 0])
+  assert.deepEqual(flightVector([[1, 0, 0], [2, 0, 0]]), [1.35, 0, 0])
+  assert.equal(flightVector([[1, 0, 0], [-1, 0, 0]]), null)
+  assert.equal(flightVector([[Infinity, 0, 0]]), null)
+  assert.equal(flightVector([]), null)
 })
