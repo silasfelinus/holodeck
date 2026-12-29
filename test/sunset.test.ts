@@ -5,8 +5,9 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { spaceZone } from '../apps/client/src/spaceLayout.ts'
 import { DESK } from '../packages/choreography/index.ts'
-import { EffectRack, FULL_PROFILE, MAX_BRIGHTNESS_SWING, RareDirector, SILENCE } from '../packages/resonance/index.ts'
+import { DEFAULT_SCREENS, EffectRack, FULL_PROFILE, MAX_BRIGHTNESS_SWING, RareDirector, SILENCE } from '../packages/resonance/index.ts'
 import type { EffectProfile, Resonance } from '../packages/resonance/index.ts'
+import { projectionScreens, spotFor } from '../packages/resonance/screens.ts'
 import { WAY_WORLDS } from '../packages/resonance/wayfinding.ts'
 import { Bingo, FREE, LETTERS, callOf, letterOf } from '../packages/sunset/bingo.ts'
 import { boothControls, boothStill } from '../packages/sunset/booth.ts'
@@ -14,13 +15,14 @@ import { Cast, PERFORMERS, PLACES, PUPPETS } from '../packages/sunset/dance.ts'
 import { BEACH_EFFECTS } from '../packages/sunset/effects.ts'
 import { BREAKS_TO, BeachHearing } from '../packages/sunset/hearing.ts'
 import { ISOTOPES, mixLight } from '../packages/sunset/isotopes.ts'
-import { ANEMONES, BAND, BEACH, BEACH_TEAR, BINGO, BLANKETS, BOARDS, BOOTH, CABANAS, CASTLE, DRAIN, DRUMS, FIRE, MONSTERS, RADIO, ROCKS, SEA, SEATS, TELEVISIONS, TOWER, WAGON, WALK, boothPoint, canStand, ground } from '../packages/sunset/plan.ts'
+import { ANEMONES, BAND, BEACH, BEACH_TEAR, BINGO, BLANKETS, BOARDS, BOOTH, CABANAS, CASTLE, DRAIN, DRUMS, FIRE, MONSTERS, RADIO, RESORT_CINEMA, RESORT_CONSOLE, RESORT_SEATS, ROCKS, SEA, SEATS, TELEVISIONS, TOWER, WAGON, WALK, boothPoint, canStand, ground, resortControlsAt } from '../packages/sunset/plan.ts'
 import type { Vec3 } from '../packages/sunset/plan.ts'
 import { BeachPlay, SEA_MONSTERS, TARGETS, aimAt } from '../packages/sunset/play.ts'
 import type { BeachBody } from '../packages/sunset/play.ts'
 import { BONES } from '../packages/sunset/rig.ts'
 import * as shapes from '../packages/sunset/shapes.ts'
 import { GARDEN, RESORT, RESORT_POSTS, RUINS, atomicRuins, bloom, gardenCrystals, resort } from '../packages/sunset/waterfront.ts'
+import { SUNSET_SCREENS } from '../packages/sunset/screens.ts'
 import { ARCH, POST, SIGNS, signposts } from '../packages/sunset/signs.ts'
 import { AGAIN, BEATS, LENGTH, SONG, TEMPO, score, seconds } from '../packages/sunset/tune.ts'
 import { ATOMIC_BLOOM, BEACH_WONDERS, BeachWonders, CRYSTAL_RAIN, GRUNION_RUN, LAST_BROADCAST, MIGRATION, MONUMENT_AWAKENING, REVERSE_FALLOUT, SUPERNOVA_GARDEN, falloutStep } from '../packages/sunset/wonders.ts'
@@ -328,4 +330,24 @@ test('all twelve isotope blooms answer near rays and low hands, without music or
     play.reset()
     assert.equal(strikes().length, 1, 'leaving clears the hand latch')
   }
+})
+
+test('Last Resort seats reach a side console and sightline, with one optional cinema spot', () => {
+  assert.equal(resortControlsAt(RADIO.at), false)
+  assert.equal(resortControlsAt([-27, 1.65, 9.8]), false)
+  assert.equal(resortControlsAt([-27, 1.65, 9.8], true), true, 'slight sway does not drop focus')
+  assert.equal(resortControlsAt([-27, 1.65, 8.8], true), false)
+  for (const [i, at] of RESORT_SEATS.entries()) {
+    assert.equal(resortControlsAt(at), true)
+    assert.ok(Math.hypot(at[0] - RESORT_CONSOLE.at[0], at[2] - RESORT_CONSOLE.at[2]) < 4.6)
+    assert.ok(at[0] < RESORT_CONSOLE.at[0], 'both seats face the front of the side-mounted console')
+    assert.deepEqual(SEATS.find(s => s.id === 'last-resort-' + i)?.look, RESORT_CINEMA)
+  }
+  assert.ok(RESORT_CONSOLE.at[0] > RESORT_CINEMA[0] + 4.3 / 2, 'console is outside the picture and sightline')
+  assert.equal(SUNSET_SCREENS.fixedSpot, undefined, 'no always-on stage')
+  assert.equal(spotFor(SUNSET_SCREENS, 'sunset', '').id, 'sea', 'preserve the original default')
+  const spot = spotFor(SUNSET_SCREENS, 'sunset', 'last-resort')
+  const [screen, ...rest] = projectionScreens(SUNSET_SCREENS, spot, { ...DEFAULT_SCREENS, screenShape: 'round', screen: true })
+  assert.equal(rest.length, 0, 'the lounge uses one shared projection surface')
+  assert.deepEqual(screen?.position, RESORT_CINEMA)
 })

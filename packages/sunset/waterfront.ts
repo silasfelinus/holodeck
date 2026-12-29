@@ -2,7 +2,7 @@
 // between two beds of twelve-note flora, a listening pavilion and distant ruins.
 import { Kit, LIT, NONE, TAU, TONES, paint } from './kit.ts'
 import type { Kitted } from './kit.ts'
-import { ground, RESORT_SEATS } from './plan.ts'
+import { ground, RESORT_CONSOLE, RESORT_SEATS } from './plan.ts'
 import type { Vec3 } from './plan.ts'
 
 const T = TONES
@@ -75,6 +75,11 @@ export function resort(): Kitted {
     m.rod([x, 2.81, -2.52], [x, 3.41, 2.52], 0.055, 6, paint(T.hot, 0.75), [LIT.neon, 0])
   }
   m.rod([-2.55, 3.4, 2.52], [2.55, 3.4, 2.52], 0.055, 6, paint(T.sunny, 0.75), [LIT.bass, 0])
+  // A freestanding atomic-age console, to the side so it never clips the picture.
+  m.at(RESORT_CONSOLE.at, RESORT_CONSOLE.yaw)
+  m.lathe([[0.32, 0], [0.28, 0.09], [0.14, 0.54], [0.19, 0.72]], 10, () => paint(T.chrome), () => NONE)
+  m.block([1.27, 0.94, 0.19], [0, 1.14, -0.13], () => paint(T.teal))
+  m.block([1.31, 0.065, 0.23], [0, 1.62, -0.13], () => paint(T.chrome))
   for (const at of RESORT_SEATS) {
     m.at(at)
     m.block([1.5, 0.16, 0.62], [0, 0.32, 0], () => paint(T.hot))

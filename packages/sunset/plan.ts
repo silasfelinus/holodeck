@@ -66,9 +66,17 @@ export const WAGON = { at: [-10.6, 0, -13.6] as Vec3, yaw: 0.62 }
 export const UMBRELLAS: readonly { at: Vec3; tone: number; lean: number }[] = [{ at: [2.6, 0, 6.6], tone: 0, lean: 0.16 }, { at: [13.6, 0, -2.6], tone: 1, lean: -0.14 }, { at: [-20.5, 0, 12.4], tone: 2, lean: 0.12 }, { at: [18.5, 0, 1.4], tone: 3, lean: -0.1 }, { at: [-22.5, 0, -5.5], tone: 0, lean: 0.1 }]
 export const BLANKETS: readonly { at: Vec3; yaw: number; tone: number }[] = [{ at: [1.4, 0, 6.2], yaw: 0.08, tone: 0 }, { at: [14.6, 0, -1.7], yaw: -0.3, tone: 1 }, { at: [-20.0, 0, 13.6], yaw: 0.2, tone: 2 }, { at: [19.4, 0, 2.6], yaw: -0.4, tone: 3 }, { at: [-22.0, 0, -4.3], yaw: 0.5, tone: 4 }]
 export type Seat = { id: string; at: Vec3; look: Vec3; /** How high the floor is there. */ up?: number }
+/** Local anchors shared by the lounge scenery, its media controls and its optional cinema. */
+export const RESORT_CONSOLE = { at: [-24.1, 0, 14.4] as Vec3, yaw: Math.PI / 2 }
+export const RESORT_CINEMA: Vec3 = [-27, 2.65, 20.65]
+/** Hysteresis near the pavilion keeps the two desks from trading focus on an edge. */
+export function resortControlsAt([x, , z]: Vec3, wasHere = false) {
+  const extra = wasHere ? 0.65 : 0
+  return x >= -31 - extra && x <= -21.4 + extra && z >= 10.1 - extra && z <= 19 + extra
+}
 export const RESORT_SEATS: readonly Vec3[] = [[-28.1, 0, 13.1], [-25.9, 0, 13.1]]
 export const SEATS: readonly Seat[] = [
-  ...RESORT_SEATS.map((at, i): Seat => ({ id: 'last-resort-' + i, at, look: [0, 4.5, 40] })),
+  ...RESORT_SEATS.map((at, i): Seat => ({ id: 'last-resort-' + i, at, look: [...RESORT_CINEMA] })),
   { id: 'blanket', at: [1.3, 0, 6.0], look: [0, 4.5, 40] },
   { id: 'fire', at: [-6.6, 0, 10.9], look: [-3, 4.5, 40] },
   { id: 'tower', at: [6.15, 0, 13.5], look: [2, 6, 44], up: TOWER.high },
