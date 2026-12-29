@@ -1797,7 +1797,7 @@ export function createRoomService(options: Options) {
       if (match![2] === 'mesh-catalog') {
         const paged = !!body && typeof body === 'object' && Object.hasOwn(body, 'before')
         const cmd = exact(body, paged ? ['baseRoomRevision', 'before'] : ['baseRoomRevision'])
-        if (paged && cmd.before !== null && (!Number.isSafeInteger(cmd.before) || cmd.before < 1 || cmd.before > 9999999999)) fail('invalid', 'Invalid catalog position')
+        if (paged && cmd.before !== null && (!Number.isSafeInteger(cmd.before) || cmd.before < 1 || cmd.before > 2147483647)) fail('invalid', 'Invalid catalog position')
         const check = async () => serialize(roomId, async () => {
           const db = await refresh(session)
           const current = await db.read(roomId, actor.id)
@@ -1817,7 +1817,7 @@ export function createRoomService(options: Options) {
       if (match![2] === 'mesh-place') {
         const cmd = exact(body, ['baseRoomRevision', 'id', 'sha256'])
         if (!actor.admin || !options.identity.meshCatalog) fail('forbidden', 'Admin catalog required')
-        if (!Number.isSafeInteger(cmd.id) || cmd.id < 1 || cmd.id > 9999999999 || typeof cmd.sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(cmd.sha256)) fail('invalid', 'Invalid mesh reference')
+        if (!Number.isSafeInteger(cmd.id) || cmd.id < 1 || cmd.id > 2147483647 || typeof cmd.sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(cmd.sha256)) fail('invalid', 'Invalid mesh reference')
         await serialize(roomId, async () => {
           const db = await refresh(session)
           const current = await db.read(roomId, actor.id)
