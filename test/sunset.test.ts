@@ -5,7 +5,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { spaceZone } from '../apps/client/src/spaceLayout.ts'
 import { DESK } from '../packages/choreography/index.ts'
-import { EffectRack, FULL_PROFILE, MAX_BRIGHTNESS_SWING, SILENCE } from '../packages/resonance/index.ts'
+import { EffectRack, FULL_PROFILE, MAX_BRIGHTNESS_SWING, RareDirector, SILENCE } from '../packages/resonance/index.ts'
 import type { EffectProfile, Resonance } from '../packages/resonance/index.ts'
 import { WAY_WORLDS } from '../packages/resonance/wayfinding.ts'
 import { Bingo, FREE, LETTERS, callOf, letterOf } from '../packages/sunset/bingo.ts'
@@ -283,4 +283,26 @@ test('final spectacles ease in independently, cap calm light, and clear on exit'
       assert.deepEqual(wonders.now.finale, [0, 0, 0, 0])
     }
   }
+})
+
+test('migration waits for a distinct sustained melody, not every verse or loud chorus', () => {
+  const director = new RareDirector([MIGRATION], () => 0)
+  let t = 0
+  const hear = (seconds: number, notes: number, intensity: number) => {
+    for (let i = 0; i < seconds * 4; i++) {
+      t += 0.25
+      director.update(song(t, { beatSure: 0.7, noteSure: notes, intensity }), 250)
+    }
+  }
+  hear(100, 0.6, 0.38)
+  assert.equal(director.running, null, 'ordinary verse does not also draw for migration')
+  hear(40, 0.8, 0.8)
+  assert.equal(director.running, null, 'loud chorus is for other spectacles')
+  hear(23, 0.8, 0.42)
+  hear(1, 0.2, 0.42)
+  hear(26, 0.8, 0.42)
+  assert.equal(director.running, null, 'a break resets the held melody')
+  hear(1, 0.8, 0.42)
+  assert.equal(director.running?.id, MIGRATION.id)
+  assert.equal(director.running?.called, false)
 })

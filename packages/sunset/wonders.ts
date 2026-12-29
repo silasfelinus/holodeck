@@ -50,8 +50,8 @@ export const MONUMENT_AWAKENING = defineRare({
 })
 export const MIGRATION = defineRare({
   id: 'sunset-migration', label: 'Migration: a family of luminous sea creatures sails across the horizon',
-  follows: 'A steady pulse and clear notes after the music has found its feet.',
-  moments: [{ now: { least: { active: 0.85, beatSure: 0.5, noteSure: 0.43 }, seconds: 27 } }],
+  follows: 'A clear melody held over a steady, mid-energy pulse, away from the louder surf.',
+  moments: [{ now: { least: { active: 0.85, beatSure: 0.5, noteSure: 0.64, intensity: 0.25 }, most: { intensity: 0.54 }, seconds: 27 } }],
   chance: 0.15, lasts: 64, cooldown: 1250,
 })
 export const LAST_BROADCAST = defineRare({
