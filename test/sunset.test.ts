@@ -5,7 +5,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { spaceZone } from '../apps/client/src/spaceLayout.ts'
 import { DESK } from '../packages/choreography/index.ts'
-import { EffectRack, FULL_PROFILE, MAX_BRIGHTNESS_SWING, SILENCE } from '../packages/resonance/index.ts'
+import { EffectRack, FULL_PROFILE, MAX_BRIGHTNESS_SWING, RareDirector, SILENCE } from '../packages/resonance/index.ts'
 import type { EffectProfile, Resonance } from '../packages/resonance/index.ts'
 import { WAY_WORLDS } from '../packages/resonance/wayfinding.ts'
 import { Bingo, FREE, LETTERS, callOf, letterOf } from '../packages/sunset/bingo.ts'
@@ -23,7 +23,7 @@ import * as shapes from '../packages/sunset/shapes.ts'
 import { GARDEN, RESORT, RESORT_POSTS, RUINS, atomicRuins, bloom, gardenCrystals, resort } from '../packages/sunset/waterfront.ts'
 import { ARCH, POST, SIGNS, signposts } from '../packages/sunset/signs.ts'
 import { AGAIN, BEATS, LENGTH, SONG, TEMPO, score, seconds } from '../packages/sunset/tune.ts'
-import { ATOMIC_BLOOM, BEACH_WONDERS, BeachWonders, CRYSTAL_RAIN, GRUNION_RUN, MONUMENT_AWAKENING, REVERSE_FALLOUT, falloutStep } from '../packages/sunset/wonders.ts'
+import { ATOMIC_BLOOM, BEACH_WONDERS, BeachWonders, CRYSTAL_RAIN, GRUNION_RUN, LAST_BROADCAST, MIGRATION, MONUMENT_AWAKENING, REVERSE_FALLOUT, SUPERNOVA_GARDEN, falloutStep } from '../packages/sunset/wonders.ts'
 import { OUTFALL, OUTFALL_SPOT } from '../packages/superfamous/outfall.ts'
 import { through } from '../packages/wasteland/rift.ts'
 
@@ -148,7 +148,7 @@ test('everybody dances, nobody comes apart, and the largest keep their feet in t
 })
 
 test('rare events: original three first, then new spectacles, each called once per visit', () => {
-  assert.equal(BEACH_WONDERS.length, 7); for (const w of BEACH_WONDERS) assert.ok(w.lasts > 8 && w.lasts < 120, w.id)
+  assert.equal(BEACH_WONDERS.length, 10); for (const w of BEACH_WONDERS) assert.ok(w.lasts > 8 && w.lasts < 120, w.id)
   const rack = new EffectRack(), wonders = new BeachWonders(() => 0.5); wonders.mount(rack); let t = 0; const go = (time: number) => { for (let i = 0; i < time * 60; i++) rack.update(song(t += 1 / 60), FULL_PROFILE, 1000 / 60) }
   go(1); assert.ok(wonders.canCall && wonders.call()); go(1); assert.equal(wonders.on, GRUNION_RUN.id); assert.ok(!wonders.canCall, 'not over another'); go(4); assert.ok(wonders.now.run[0] > 0.1)
   const seen = [wonders.on]; for (let i = 1; i < BEACH_WONDERS.length; i++) { for (let k = 0; k < 200 && !wonders.canCall; k++) go(1); assert.ok(wonders.call()); go(1); seen.push(wonders.on) } assert.equal(new Set(seen).size, BEACH_WONDERS.length); for (let k = 0; k < 200 && wonders.on; k++) go(1); assert.ok(!wonders.canCall, 'each once')
@@ -255,4 +255,54 @@ test('reverse fallout reverses particle drift without a position jump, including
     assert.equal(falloutStep(at, 0, reverse), at)
   }
   assert.ok(falloutStep(at, 20, 0) - at <= 0.201)
+})
+
+test('final spectacles ease in independently, cap calm light, and clear on exit', () => {
+  for (const [spec, channel] of [[MIGRATION, 0], [LAST_BROADCAST, 2], [SUPERNOVA_GARDEN, 3]] as const) {
+    for (const soft of [false, true]) {
+      const rack = new EffectRack(), wonders = new BeachWonders(() => 0.99)
+      const profile = { ...FULL_PROFILE, settings: { ...FULL_PROFILE.settings, soft } }
+      wonders.mount(rack)
+      rack.update(song(0), profile, 1000 / 60)
+      wonders.show(spec.id)
+      let peak = 0, previous = 0, travel = 0
+      for (let i = 1; i < 60 * 25; i++) {
+        rack.update(song(i / 60), profile, 1000 / 60)
+        const current = wonders.now.finale[channel]!
+        assert.ok(current - previous < 0.004, 'slow light, no flashes')
+        peak = Math.max(peak, current); previous = current
+        for (const other of [0, 2, 3]) if (other !== channel) assert.equal(wonders.now.finale[other], 0)
+        assert.ok(wonders.now.finale[1] >= travel)
+        travel = wonders.now.finale[1]
+      }
+      assert.ok(peak > (soft ? 0.30 : 0.70) && peak <= (soft ? 0.32 : 0.72))
+      assert.equal(travel > 0, spec === MIGRATION)
+      for (let i = 0; i < 300; i++) rack.update(song(26 + i / 60), { ...profile, strength: 0, reacting: false }, 1000 / 60)
+      assert.ok(wonders.now.finale[channel]! < 0.01)
+      wonders.leave()
+      assert.deepEqual(wonders.now.finale, [0, 0, 0, 0])
+    }
+  }
+})
+
+test('migration waits for a distinct sustained melody, not every verse or loud chorus', () => {
+  const director = new RareDirector([MIGRATION], () => 0)
+  let t = 0
+  const hear = (seconds: number, notes: number, intensity: number) => {
+    for (let i = 0; i < seconds * 4; i++) {
+      t += 0.25
+      director.update(song(t, { beatSure: 0.7, noteSure: notes, intensity }), 250)
+    }
+  }
+  hear(100, 0.6, 0.38)
+  assert.equal(director.running, null, 'ordinary verse does not also draw for migration')
+  hear(40, 0.8, 0.8)
+  assert.equal(director.running, null, 'loud chorus is for other spectacles')
+  hear(23, 0.8, 0.42)
+  hear(1, 0.2, 0.42)
+  hear(26, 0.8, 0.42)
+  assert.equal(director.running, null, 'a break resets the held melody')
+  hear(1, 0.8, 0.42)
+  assert.equal(director.running?.id, MIGRATION.id)
+  assert.equal(director.running?.called, false)
 })
