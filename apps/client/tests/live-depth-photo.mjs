@@ -121,6 +121,29 @@ try {
   await page.evaluate(() => { window.fixtureGifFrame = window.__liveDepth.panel.cinemaFrame().bitmap })
   await page.waitForFunction(() => window.__liveDepth.panel.cinemaFrame()?.bitmap !== window.fixtureGifFrame)
   assert.equal(await page.evaluate(() => window.__liveDepth.panel.cinemaFrame()?.stereo), undefined, 'GIF stays in moving 2D')
+  await page.evaluate(async () => {
+    const { Theatre } = await import('/src/theatre.ts')
+    const babylon = performance.getEntriesByType('resource').find(entry => entry.name.includes('/deps/@babylonjs_core.js'))
+    const { NullEngine, Scene } = await import(babylon.name)
+    const engine = new NullEngine(), scene = new Scene(engine)
+    const screen = new Theatre(scene, document.createElement('canvas'), {})
+    const panel = window.__liveDepth.panel
+    const original = panel.cinemaFrame()
+    screen.still_(original, null, true)
+    if (screen.slateBitmap !== original.bitmap) throw Error('Theatre did not consume the original decoded frame.')
+    window.fixtureTheatre = { screen, engine, scene, original }
+  })
+  await page.waitForFunction(() => {
+    const { screen, original } = window.fixtureTheatre
+    const frame = window.__liveDepth.panel.cinemaFrame()
+    if (!frame?.bitmap || frame.bitmap === original.bitmap) return false
+    screen.still_(frame, null, true)
+    return screen.slateBitmap === frame.bitmap
+  })
+  await page.evaluate(() => {
+    const { screen, engine, scene } = window.fixtureTheatre
+    screen.dispose(); scene.dispose(); engine.dispose()
+  })
   await page.evaluate(() => window.__liveDepth.media.tabletActivate('lib-next'))
   await page.waitForFunction(next => window.__liveDepth.panel.privateNow()?.item === next &&
     window.__liveDepth.panel.cinemaFrame()?.stereo?.layout === 'sbs', next)
