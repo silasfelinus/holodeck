@@ -49,8 +49,8 @@ import { padOf } from './handPads.ts'
 import { LOOKS, isLookId } from './visualLooks'
 import type { LookId } from './visualLooks'
 import { frameJob } from './galleryPerformance'
-import { drawPowers, powerAt, powersSignature, powersSpots } from './powersTablet'
-import type { PowersControls } from './powersTablet'
+import { drawPowers, POWER_TABS, powerAt, powersSignature, powersSpots } from './powersTablet'
+import type { PowerId, PowersControls } from './powersTablet'
 import { PowerPictures } from './powerPictures'
 import { drawPlaces, placesAt, placesPages, placesSpots, worldNow, worldPage } from './placesTablet'
 import type { PlacesControls, PlacesPage } from './placesTablet'
@@ -175,7 +175,8 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
   let powers: PowersControls | undefined
   const powerPictures = new PowerPictures()
   let drawnPowers = '', powersCheck = 0
-  const powersNow = () => powersSignature(powers?.view(), powerPictures.revision)
+  let powerTab: (typeof POWER_TABS)[number] = 'mobility'
+  const powersNow = () => powersSignature(powers?.view(), powerTab, powerPictures.revision)
   // Places: the second tab, to go anywhere from anywhere.
   let places: PlacesControls | undefined
   let placesListed: PlacesPage[] = [], placesOpen = 0, placesIn: string | undefined
@@ -541,8 +542,8 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       drawnPowers = powersNow()
       if (view) {
         if (inUse()) powerPictures.start(view.cards.map(card => card.id))
-        drawPowers(context as unknown as CanvasRenderingContext2D, view, powerPictures.get)
-        spots.push(...powersSpots(view))
+        drawPowers(context as unknown as CanvasRenderingContext2D, view, powerTab, powerPictures.get)
+        spots.push(...powersSpots(view, powerTab))
       }
     }
     if (state.page === 'places' && places) {
@@ -1043,9 +1044,14 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       }
     }
     if (state.page === 'powers' && powers) {
-      const pressed = powerAt(powers.view(), x, y)
+      const pressed = powerAt(powers.view(), powerTab, x, y)
       if (pressed) {
-        if (pressed === 'go') powers.go(); else powers.choose(pressed)
+        if (pressed === 'go') powers.go()
+        else {
+          const tab = POWER_TABS.find(tab => pressed === `tab:${tab}`)
+          if (tab) powerTab = tab
+          else if (!pressed.startsWith('tab:')) powers.choose(pressed as PowerId)
+        }
         sync()
         felt()
         return
