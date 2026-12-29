@@ -382,6 +382,8 @@ async function runBrowserSmoke() {
     const context = await browser.newContext({ viewport: { width: 1280, height: 800 } })
     const page = await context.newPage()
     await page.goto(origin + '/?start=hall', { waitUntil: 'load' })
+    // Let the app initialize its default endpoint before the fixture replaces it.
+    await page.waitForFunction(() => !!document.querySelector('#room-endpoint')?.value)
     await joinRoom(page, 'mock.jwt.owner')
     await tablet(page, true)
     await press(page, await openTab(page, 'items'))
