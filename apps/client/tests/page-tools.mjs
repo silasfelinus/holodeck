@@ -161,7 +161,7 @@ export async function goByTabletInXR(page) {
   console.log('PASS the tablet\'s Places tab takes an emulated Quest to five places without leaving VR')
 }
 
-const SIZES = [['ipad', 1194, 834, 'side'], ['ipad-tall', 834, 1194, 'stack'], ['phone', 390, 844, 'stack'], ['computer', 1440, 900, 'side']]
+const SIZES = [['ipad', 1194, 834, 'side'], ['ipad-tall', 834, 1194, 'stack'], ['phone', 390, 844, 'stack'], ['desktop report', 1262, 822, 'side'], ['computer', 1440, 900, 'side']]
 const corner = action => cornerSpots(true).find(spot => spot.action === action).rect
 const shapeOf = page => page.locator('.work').getAttribute('data-shape')
 /** The page at four sizes: a bar of five buttons, nothing on the picture, and the tablet beside it or under it as the window has room. */
@@ -214,6 +214,14 @@ export async function layoutOfThePage(page, shots) {
     const picture = await world.boundingBox(), face = await page.locator('#tablet').boundingBox(), bar = await page.locator('.topbar').boundingBox()
     if (shape === 'side') assert.ok(face.x >= picture.x + picture.width && picture.width > width / 2, name + ': the tablet stands beside the picture ' + JSON.stringify([picture, face]))
     else assert.ok(face.y >= picture.y + picture.height && picture.width > width * 0.9 && picture.height > height * 0.25, name + ': the tablet stands under the picture ' + JSON.stringify([picture, face]))
+    if (name === 'desktop report') {
+      const surface = await page.locator('#tablet-face').boundingBox(), side = await page.locator('#side').boundingBox()
+      assert.ok(surface.width > width * .43 && Math.abs(surface.width / surface.height - 1.5) < .01, 'the enlarged face keeps its aspect ratio')
+      assert.ok(Math.abs((face.y + face.height / 2) - (side.y + side.height / 2)) < 14, 'the face fits the desktop pane rather than clinging to its top')
+      await press(page, await openTab(page, 'places'))
+      assert.equal(await pageOf(page), 'places', 'hit targets follow the resized canvas')
+      await press(page, await openTab(page, 'powers'))
+    }
     assert.ok(bar.height < 48, name + ': the bar is slim, ' + bar.height)
     assert.deepEqual(await page.evaluate(() => {
       const box = document.querySelector('#world').getBoundingClientRect(), on = new Set()

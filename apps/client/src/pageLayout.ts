@@ -1,10 +1,11 @@
 // The page round the two screens: which of them is out, how they stand, and full
 // screen, which leaves nothing but them (owner direction 2026-12-23: "efficient,
 // minimal interface"). The sums are in pageShape.ts.
-import { ARRANGE, ARRANGE_NAMES, FACE, isArrange, shapeOf, tabletWidth } from './pageShape'
+import { ARRANGE, ARRANGE_NAMES, FACE, desktopTabletWidth, isArrange, shapeOf, tabletWidth } from './pageShape'
 import type { Arrange } from './pageShape'
 
 const ARRANGE_KEY = 'holodeck-arrange'
+const DESKTOP_TABLET = '(min-width: 1000px) and (min-height: 600px) and (hover: hover) and (pointer: fine)'
 export type PageLayoutHooks = {
   storage(): Storage | undefined
   /** The tablet came out or was put away. */
@@ -17,6 +18,7 @@ export class PageLayout {
   private readonly screenButton = get('flat-screen-toggle')
   private readonly choiceButton = get('arrange-choice')
   private readonly end = get('fill-end')
+  private readonly desktopTablet = matchMedia(DESKTOP_TABLET)
   private choice: Arrange = 'auto'
   /** The browser gave us the whole display, not only its window. */
   private whole = false
@@ -50,6 +52,7 @@ export class PageLayout {
       if (!matchMedia('(pointer: coarse)').matches) this.fill(false)
     })
     new ResizeObserver(() => this.arrange()).observe(this.work)
+    this.desktopTablet.addEventListener('change', () => this.arrange())
     this.arrange()
   }
   get tabletOut() { return !this.console.classList.contains('flat-tablet-hidden') }
@@ -91,7 +94,11 @@ export class PageLayout {
     if (!width || !height) return
     const shape = shapeOf(this.choice, width, height)
     this.work.dataset.shape = this.choiceButton.dataset.shape = shape
-    this.work.style.setProperty('--tablet', (this.screenOut ? tabletWidth(shape, width, height) : Math.round(Math.min(width, height * FACE))) + 'px')
+    const fitted = this.desktopTablet.matches && (shape === 'side' || !this.screenOut)
+    this.work.classList.toggle('desktop-tablet-fit', fitted)
+    const wide = fitted ? desktopTabletWidth(width, height, !this.screenOut)
+      : this.screenOut ? tabletWidth(shape, width, height) : Math.round(Math.min(width, height * FACE))
+    this.work.style.setProperty('--tablet', wide + 'px')
   }
   private keep(key: string, value: string) { try { this.hooks.storage()?.setItem(key, value) } catch { /* a private window keeps it for the visit */ } }
 }
