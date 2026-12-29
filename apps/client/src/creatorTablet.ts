@@ -53,6 +53,7 @@ import { drawPowers, powerAt, powersSignature, powersSpots } from './powersTable
 import type { PowersControls } from './powersTablet'
 import { PowerPictures } from './powerPictures'
 import { drawPlaces, placesAt, placesPages, placesSpots, worldNow, worldPage } from './placesTablet'
+import type { PlaceGroup } from './placesList'
 import type { PlacesControls, PlacesPage } from './placesTablet'
 import { PlacePictures } from './placePictures'
 import { MessagesTablet, messagesAt, messagesSpots, messagesTabLabel } from './messagesTablet'
@@ -178,16 +179,21 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
   const powersNow = () => powersSignature(powers?.view(), powerPictures.revision)
   // Places: the second tab, to go anywhere from anywhere.
   let places: PlacesControls | undefined
+  let lastPlaceGroups: readonly PlaceGroup[] | undefined
   let placesListed: PlacesPage[] = [], placesOpen = 0, placesIn: string | undefined
   /** The pages of the tab. In a music world its map is the first of them, and the one that is open after coming in. */
   const placesPage = () => {
+    const groups = typeof places?.groups === 'function' ? places.groups() : places?.groups
+    if (groups !== lastPlaceGroups) { placesListed = placesPages(groups ?? []); lastPlaceGroups = groups }
     const here = places?.world?.()
     if (here?.world.id !== placesIn) { placesOpen = here ? 0 : Math.max(0, placesOpen - (placesIn ? 1 : 0)); placesIn = here?.world.id }
-    return here ? [worldPage(here), ...placesListed] : placesListed
+    const pages = here ? [worldPage(here), ...placesListed] : placesListed
+    placesOpen = Math.min(placesOpen, Math.max(0, pages.length - 1))
+    return pages
   }
   const placePictures = new PlacePictures()
   let drawnPlaces = '', placesCheck = 0
-  const placesNow = () => [placesOpen, places?.here(), placePictures.revision, placesPage()[placesOpen]?.here ? worldNow(places?.world?.()) : ''].join('|')
+  const placesNow = () => { const page = placesPage()[placesOpen]; return [placesOpen, places?.here(), placePictures.revision, page?.places.map(place => place.id).join(','), page?.here ? worldNow(places?.world?.()) : ''].join('|') }
   // Messages: an administrator's own conversations and voice notes, after Assets.
   let messages: Messages | undefined, faces: MessageFaces | undefined
   const talk = new MessagesTablet()
@@ -1833,7 +1839,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     /** Whether the Steam shelf is open on the tablet now. */
     steamOpen() { return inUse() && (state.page === 'steam' || state.page === 'steam-search') },
     connectToys(controls: ToyControls) { toys = controls; sync() },
-    connectPlaces(controls: PlacesControls) { places = controls; placesListed = placesPages(controls.groups); sync() },
+    connectPlaces(controls: PlacesControls) { places = controls; placesPage(); sync() },
     connectMessages(value: Messages, pictures: MessageFaces) { messages = value; faces = pictures; sync() },
     /** What somebody can see now: the tablet at all, and its Messages. */
     seen: () => ({ tablet: inUse() && !document.hidden, messages: inUse() && !document.hidden && state.page === 'messages' }),

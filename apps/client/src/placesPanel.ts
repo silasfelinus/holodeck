@@ -12,7 +12,7 @@ export function createPlacesPanel(go: (id: string) => void) {
     title.textContent = group.title; grid.className = 'places__grid'
     const rows = group.places.map(place => {
       const tile = document.createElement('button'), name = document.createElement('strong'), line = document.createElement('small')
-      tile.type = 'button'; tile.className = 'place'; tile.dataset.go = place.id; tile.style.setProperty('--place', place.color)
+      tile.type = 'button'; tile.disabled = !!place.preview; tile.className = 'place'; tile.dataset.go = place.id; tile.style.setProperty('--place', place.color)
       name.textContent = place.name; line.textContent = place.line
       tile.append(name, line)
       tile.addEventListener('click', () => go(place.id))
@@ -48,7 +48,7 @@ export function createPlacesPanel(go: (id: string) => void) {
   })
   find.addEventListener('keydown', event => {
     if (event.key !== 'Enter') return
-    const first = sections.flatMap(s => s.rows).find(({ tile }) => !tile.hidden)
+    const first = sections.flatMap(s => s.rows).find(({ tile }) => !tile.hidden && !tile.disabled)
     if (first) go(first.place.id)
   })
   let at = ''
