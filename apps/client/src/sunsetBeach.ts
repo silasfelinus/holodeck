@@ -164,7 +164,7 @@ export class SunsetBeach {
     this.mesh('rocks', shapes.rocks(), paint.solid); yield
     this.mesh('far', shapes.far(), paint.solid); this.mesh('grill', shapes.grill(), paint.solid); yield
     this.mesh('things', shapes.things(), paint.solid); yield
-    this.copies('mutant-blooms', bloom(), GARDEN, paint.opening); this.mesh('garden-crystals', gardenCrystals(), paint.solid); yield
+    this.copies('mutant-blooms', bloom(), GARDEN, paint.garden); this.mesh('garden-crystals', gardenCrystals(), paint.solid); yield
     this.mesh('last-resort', resort(), paint.solid); this.mesh('atomic-ruins', atomicRuins(), paint.monument); yield
     this.mesh('boards', shapes.boards(), paint.solid); this.mesh('wagon', shapes.wagon(), paint.solid); this.mesh('televisions', shapes.televisions(), paint.solid); yield
     this.stage(); this.mesh('signposts', signposts(), paint.solid); this.signs = new BeachSigns(scene, this.root); yield
@@ -387,10 +387,10 @@ export class SunsetBeach {
       const t = burns.over * burns.over * (3 - 2 * burns.over)
       paint.light(this.phases.light(mixLight(burns.from, ISOTOPES[burns.to], t)))
     }
-    { const { odd, visitor, run, spectacle } = this.wonders.now; heard.now.odd = odd; heard.now.visitor = visitor; heard.now.run = run; heard.now.spectacle = spectacle }
+    { const { odd, visitor, run, spectacle, finale } = this.wonders.now; heard.now.odd = odd; heard.now.visitor = visitor; heard.now.run = run; heard.now.spectacle = spectacle; heard.now.finale = finale }
     this.play.harmony = heard.harmony; this.answer(this.play.step(here, this.body, dt, wish.creatures > 0.05)); this.celebrate(dt); this.play.asked.gig = this.sound.plays ? 1 : 0
     this.gate!.update(now, here); heard.step(dt, now, pace); this.castle(); this.dance(dt * pace, here)
-    { const d = heard.now.dance; this.tv!.update(deltaMs, this.level, { beat: d.sure > 0.3 ? d.beats : now * 2, loud: d.lively, bands: Array.from(heard.lamps.subarray(48, 52)) }, this.host.film?.() ?? null); paint.tubes.setFloats('snows', this.play.snow.map((v, i) => Math.min(0.99, v) + this.play.turned[i]! % 3 * 2)); this.signs!.presets(this.host.preset(), this.sound.plays, this.wonders.canCall); this.signs!.bingo(this.play.bingo, now) }
+    { const d = heard.now.dance; this.tv!.update(deltaMs, this.level, { beat: d.sure > 0.3 ? d.beats : now * 2, loud: d.lively, bands: Array.from(heard.lamps.subarray(48, 52)) }, this.host.film?.() ?? null); paint.tubes.setFloats('snows', this.play.snow.map((v, i) => Math.min(0.99, v) + this.play.turned[i]! % 3 * 2)); paint.tubes.setVector3('filmChannels', new Vector3(...this.tv!.on.map(o => o.film ? 1 : 0) as [number, number, number])); this.signs!.presets(this.host.preset(), this.sound.plays, this.wonders.canCall); this.signs!.bingo(this.play.bingo, now) }
     paint.hear(heard); this.sky!.update(deltaMs, here, look ? [look.x, look.y, look.z] : [0, 0, 1], pace)
     this.balls!.floaters.step(deltaMs, here, this.sound_, pace); this.balls!.draw(deltaMs, here, 1, this.hover as never)
     paint.frame(now % 3600, here, [FIRE[0], 0.9, FIRE[2], (0.9 + 0.12 * Math.sin(now * 11) + 0.10 * Math.sin(now * 17)) * (0.7 + 0.9 * heard.now.fire)], [RADIO.at[0], 1.6, RADIO.at[2] - 1.1, 0.7 + 0.35 * heard.now.neon])

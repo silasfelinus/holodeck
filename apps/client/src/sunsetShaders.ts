@@ -77,18 +77,18 @@ const BASE = `precision highp float; precision highp int;`
 const SOLID_VERTEX = /* glsl */ `${BASE}
 attribute vec3 position; attribute vec3 normal; attribute vec4 color; attribute vec2 own; attribute vec2 more;
 ${INSTANCES}
-uniform mat4 viewProjection; uniform vec3 home; uniform float wind; uniform float opens;
+uniform mat4 viewProjection; uniform vec3 home; uniform float wind; uniform float opens; uniform float gardenLight;
 ${AIR}${GLOWS}
 varying vec3 vP; varying vec3 vN; varying vec4 vC; varying vec3 vLit; varying float vRough;
 void main() {
   ${PLACED}
   vRough = more.x > 0.0 ? 0.0 : more.y; vec3 shape_ = position;
   // An anemone draws its arms in, all but a little of them, until its note is there.
-  if (opens > 0.5) { int which = int(own4.a + 0.5); float open_ = clamp(0.22 + lampOf(which) * 1.0, 0.0, 1.0); shape_.xz *= mix(1.0, 0.34 + 0.86 * open_, smoothstep(0.0, 0.3, more.x)); shape_.y *= 0.8 + 0.35 * open_; shape_.xz += vec2(sin(time * 1.4 + more.y), cos(time * 1.2 + more.y * 2.0)) * 0.10 * more.x; }
+  if (opens > 0.5) { int which = int(own4.a + 0.5); float swell_ = gardenLight * (0.60 + 0.40 * sin(time * 0.55 + float(which) * 0.45)); float open_ = clamp(0.22 + lampOf(which) + swell_, 0.0, 1.0); shape_.xz *= mix(1.0, 0.34 + 0.86 * open_, smoothstep(0.0, 0.3, more.x)); shape_.y *= 0.8 + 0.35 * open_; shape_.xz += vec2(sin(time * 1.4 + more.y), cos(time * 1.2 + more.y * 2.0)) * 0.10 * more.x; }
   vec4 at = finalWorld * vec4(shape_, 1.0); if (opens < 0.5 && more.x > 0.0) { float t = time * 1.15 + more.y * 2.1 + position.x * 0.15; at.xyz += more.x * wind * vec3(sin(t) + 0.4 * sin(t * 2.7), 0.35 * sin(t * 1.9 + 1.0), 0.6 * cos(t * 0.9)); }
   vP = at.xyz - home; vN = normalize(mat3(finalWorld) * normal); vC = vec4(color.rgb * own4.rgb, color.a);
   float who = own.x; if (own4.a > -0.5 && who > -0.5 && who < 11.5) who = mod(who + own4.a, 12.0);
-  vLit = lampLight(color.rgb, who, own.y); gl_Position = viewProjection * at;
+  vLit = lampLight(color.rgb, who, own.y) + color.rgb * gardenLight * (0.10 + 0.48 * vC.a); gl_Position = viewProjection * at;
 }`
 const SOLID = /* glsl */ `${BASE}
 varying vec3 vP; varying vec3 vN; varying vec4 vC; varying vec3 vLit; varying float vRough;
@@ -207,7 +207,7 @@ const DOME_VERTEX = `precision highp float; attribute vec3 position; uniform mat
 const DOME = /* glsl */ `${BASE}
 varying vec3 vP;
 ${AIR}${SHOW}
-uniform vec2 shocks[${SHOCKS}]; uniform vec4 bolt; uniform vec4 plume; uniform vec4 veil; uniform vec3 songTone; uniform vec4 beatIn; uniform vec4 visitor; uniform vec4 spectacle;
+uniform vec2 shocks[${SHOCKS}]; uniform vec4 bolt; uniform vec4 plume; uniform vec4 veil; uniform vec3 songTone; uniform vec4 beatIn; uniform vec4 visitor; uniform vec4 spectacle; uniform vec4 finale;
 float puff(vec2 p, vec2 at, vec2 size) { return length((p - at) / size); }
 /** A cloud that nobody ordered: how far inside it, and how it is lit. \`g\` is how far it has gone up. */
 vec2 mushroom(vec2 p, float g, float w) {
@@ -253,6 +253,21 @@ void main() {
     int note = int(mod(floor(phase), 12.0));
     colour += mix(vec3(0.62, 0.30, 0.64), noteTones[note], 0.5) * spectacle.x * ring * (0.24 + 0.42 * petals);
   }
+  // Migration stays beyond the surf: a mother ray and two smaller silhouettes sweep
+  // across the horizon, antialiased and slow enough to read without flicker.
+  if (finale.x > 0.001 && west > 0.0 && up < 0.32) for (int j = 0; j < 3; j++) {
+    float i = float(j), c = mix(-1.42, 1.47, finale.y) - i * 0.17;
+    vec2 q = vec2((az - c) / (0.115 - i * 0.022), (up - 0.14 - 0.024 * sin(time * 0.38 + i)) / (0.042 - i * 0.008));
+    if (abs(q.x) < 1.8 && abs(q.y) < 2.0) {
+      float wings = abs(q.y + q.x * q.x * 0.49 - 0.23 * sin(time * 0.55 + i)) + 0.38 * q.x * q.x;
+      float body = length(q * vec2(2.1, 1.1));
+      float tail = max(abs(q.y + 0.77) * 0.72, abs(q.x) * 13.0);
+      float ray = min(min(wings, body * 0.74), tail);
+      float edge = smoothstep(0.61, 0.49, ray), halo = smoothstep(0.87, 0.53, ray);
+      colour = mix(colour, vec3(0.16, 0.26, 0.29), edge * finale.x * 0.85);
+      colour += vec3(0.39, 0.72, 0.63) * halo * (1.0 - edge * 0.66) * finale.x * 0.46;
+    }
+  }
   // Somebody's grandmother, as tall as the weather (the rarest thing here).
   if (visitor.w > 0.005) { vec2 q = vec2(az - visitor.x, up - 0.02) / 0.62; float w = texture2D(waves, q * 0.7).g - 0.5, arm = visitor.y, hem = q.y < 0.40 ? abs(q.x) / (0.30 - 0.36 * q.y + 0.02 * sin(q.x * 40.0)) : 9.0, trunk = puff(q, vec2(0.0, 0.42), vec2(0.17, 0.17)), head = puff(q, vec2(0.01, 0.72), vec2(0.115, 0.125)), bun = puff(q, vec2(-0.02, 0.88), vec2(0.06, 0.055)), ear = min(puff(q, vec2(-0.12, 0.74), vec2(0.05, 0.02)), puff(q, vec2(0.14, 0.74), vec2(0.05, 0.02))); vec2 e = q - vec2(0.15, 0.50); float ang = 1.0 + 0.45 * arm; e = mat2(cos(ang), -sin(ang), sin(ang), cos(ang)) * e; float limb = max(abs(e.y) / 0.034, abs(e.x - 0.16) / 0.19), hand = puff(e, vec2(0.36, 0.0), vec2(0.055, 0.05)), in_ = min(min(min(hem, trunk), min(head, bun)), min(ear, min(limb, hand))) + w * 0.10, on = smoothstep(1.04, 0.95, in_) * visitor.w; vec3 her = mix(bands[3] * 0.70, bands[2] * 0.75, smoothstep(0.9, 0.0, q.y)) + (sunTone * 0.8) * smoothstep(0.72, 1.0, in_) * 0.8; float spec = min(abs(puff(q, vec2(-0.035, 0.735), vec2(0.038, 0.034)) - 1.0), abs(puff(q, vec2(0.055, 0.735), vec2(0.038, 0.034)) - 1.0)); her = mix(her, sunTone * 1.2, smoothstep(0.22, 0.10, spec)); float smile = abs(length(q - vec2(0.01, 0.70)) - 0.055); her = mix(her, sunTone * 1.1, smoothstep(0.012, 0.004, smile) * step(q.y, 0.672)); float dotted = length(fract(q * 14.0) - 0.5); her = mix(her, her * 1.35 + 0.05, smoothstep(0.30, 0.24, dotted) * step(q.y, 0.52)); colour = mix(colour, her, on * 0.94); }
   // The green flash, and what comes up after it.
@@ -270,11 +285,21 @@ void main() { vec4 at = world * vec4(position, 1.0); vP = at.xyz - home; vN = no
 const TUBE_LOOK = /* glsl */ `${BASE}
 varying vec3 vP; varying vec3 vN; varying vec4 vU; varying float vSnow;
 ${AIR}${SHOW}
-uniform sampler2D channelA; uniform sampler2D channelB; uniform sampler2D channelC; uniform vec4 set_;
+uniform sampler2D channelA; uniform sampler2D channelB; uniform sampler2D channelC; uniform vec4 set_; uniform vec3 filmChannels;
 void main() {
   vec2 u = vU.xy; float seed = vU.w * 1.7, roll = fract(time * 0.05 + seed), wob = 0.012 * sin(u.y * 9.0 + time * 6.0 + seed) * smoothstep(0.96, 1.0, sin(time * 0.31 + seed)) + 0.05 * vSnow * sin(u.y * 30.0 + time * 40.0); vec2 q = vec2(-u.x + wob, u.y) * 0.5 + 0.5; q.y = fract(q.y + vSnow * 1.7); vec2 e = vec2(0.004 + 0.004 * set_.x, 0.0);
   vec3 c = vU.z < 0.5 || vU.z > 2.5 ? vec3(texture2D(channelA, q + e).r, texture2D(channelA, q).g, texture2D(channelA, q - e).b) : vU.z < 1.5 ? vec3(texture2D(channelB, q + e).r, texture2D(channelB, q).g, texture2D(channelB, q - e).b) : vec3(texture2D(channelC, q + e).r, texture2D(channelC, q).g, texture2D(channelC, q - e).b);
   float hiss = fract(sin(dot(floor(q * vec2(150.0, 110.0)) + floor(time * 14.0), vec2(12.9898, 78.233))) * 43758.5453); c = mix(c, vec3(0.75, 0.85, 0.92) * hiss, clamp(vSnow + 0.05, 0.0, 1.0));
+  float film = vU.z < 0.5 || vU.z > 2.5 ? filmChannels.x : vU.z < 1.5 ? filmChannels.y : filmChannels.z;
+  // An original station sign-off card, only on idle tubes. No switching or fetching media.
+  if (set_.z > 0.001 && film < 0.5) {
+    vec2 p = u - vec2(0.0, 0.12); float radius = length(p);
+    float grid = smoothstep(0.06, 0.02, abs(fract((u.y + 1.0) * 5.0) - 0.5));
+    float lines = smoothstep(0.037, 0.015, abs(radius - 0.51)) + smoothstep(0.023, 0.009, abs(radius - 0.41));
+    float mark = smoothstep(0.16, 0.11, radius) + smoothstep(0.29, 0.24, radius) * smoothstep(0.16, 0.19, radius) * smoothstep(0.2, 0.35, cos(atan(p.y, p.x + 0.0001) * 3.0));
+    vec3 slate = vec3(0.055, 0.10, 0.075) + vec3(0.50, 0.66, 0.37) * clamp(lines * 0.75 + mark + 0.12 * grid, 0.0, 1.0);
+    c = mix(c, slate, set_.z);
+  }
   float near = smoothstep(7.0, 2.5, length(vP - eye)); c *= 1.0 - 0.26 * near * (0.5 + 0.5 * sin(q.y * 640.0)); c *= 0.92 + 0.16 * smoothstep(0.10, 0.0, abs(fract(q.y - roll) - 0.5)); c = c * (0.98 + 0.34 * set_.y) + vec3(0.02, 0.045, 0.05); c *= 1.0 - 0.55 * pow(max(abs(u.x), abs(u.y)), 7.0);
   vec3 v = normalize(eye - vP), n = normalize(vN), r = reflect(-v, n); c += skyAt(vec3(r.x, abs(r.y), r.z)) * 0.10 + sunTone * pow(max(0.0, dot(r, KEY)), 30.0) * 0.5;
   gl_FragColor = vec4(kept(c) * houseLights(vP, eye), 1.0);
@@ -329,7 +354,7 @@ const STOOD = ['position', 'normal', 'color', 'own', 'more']
 export class BeachPaint {
   private readonly made: ShaderMaterial[] = []
   private readonly waves
-  readonly solid; readonly monument; readonly opening; readonly sand; readonly sea; readonly dome; readonly tubes; readonly mote; readonly shade
+  readonly solid; readonly monument; readonly opening; readonly garden; readonly sand; readonly sea; readonly dome; readonly tubes; readonly mote; readonly shade
   private readonly dancers: ShaderMaterial[] = []
   private readonly scene: Scene
   private lit: Light | null = null
@@ -339,14 +364,15 @@ export class BeachPaint {
     this.scene = scene; this.home = home; this.waves = gateWaves(scene)
     this.solid = this.make('solid', SOLID_VERTEX, SOLID, { attributes: [...STOOD, 'tint'], uniforms: ['wind', 'opens', 'monument'], both: true }); this.solid.setFloat('opens', 0); this.solid.setFloat('monument', 0)
     this.monument = this.make('monument', SOLID_VERTEX, SOLID, { attributes: [...STOOD, 'tint'], uniforms: ['wind', 'opens', 'monument'], both: true }); this.monument.setFloat('opens', 0); this.monument.setFloat('monument', 0)
-    this.opening = this.make('opening', SOLID_VERTEX, SOLID, { attributes: [...STOOD, 'tint'], uniforms: ['wind', 'opens', 'monument'], both: true }); this.opening.setFloat('opens', 1); this.opening.setFloat('monument', 0)
+    this.opening = this.make('opening', SOLID_VERTEX, SOLID, { attributes: [...STOOD, 'tint'], uniforms: ['wind', 'opens', 'monument', 'gardenLight'], both: true }); this.opening.setFloat('opens', 1); this.opening.setFloat('monument', 0); this.opening.setFloat('gardenLight', 0)
+    this.garden = this.make('garden', SOLID_VERTEX, SOLID, { attributes: [...STOOD, 'tint'], uniforms: ['wind', 'opens', 'monument', 'gardenLight'], both: true }); this.garden.setFloat('opens', 1); this.garden.setFloat('monument', 0); this.garden.setFloat('gardenLight', 0)
     this.sand = this.make('sand', SOLID_VERTEX, SAND, { attributes: STOOD, uniforms: ['wind', 'opens', 'kicks', 'glass', 'swash', 'songTone', 'fine'] }); this.sand.setFloat('opens', 0); this.sand.setFloat('fine', 1)
     this.sea = this.make('sea', SEA_VERTEX, SEA_LOOK, { attributes: ['position', 'more'], uniforms: ['swell', 'swash', 'breakers', 'songTone', 'glitter', 'seaRing'], both: true })
     this.shade = this.make('shade', SHADE_VERTEX, SHADE, { attributes: ['position', 'own'], blend: Constants.ALPHA_MULTIPLY, both: true })
-    this.dome = this.make('dome', DOME_VERTEX, DOME, { attributes: ['position'], uniforms: ['shocks', 'bolt', 'plume', 'veil', 'songTone', 'beatIn', 'visitor', 'spectacle'], both: true })
-    this.tubes = this.make('tubes', TUBE_VERTEX, TUBE_LOOK, { attributes: ['position', 'normal', 'own', 'more'], uniforms: ['set_', 'snows'], samplers: ['channelA', 'channelB', 'channelC'], both: true })
+    this.dome = this.make('dome', DOME_VERTEX, DOME, { attributes: ['position'], uniforms: ['shocks', 'bolt', 'plume', 'veil', 'songTone', 'beatIn', 'visitor', 'spectacle', 'finale'], both: true })
+    this.tubes = this.make('tubes', TUBE_VERTEX, TUBE_LOOK, { attributes: ['position', 'normal', 'own', 'more'], uniforms: ['set_', 'snows', 'filmChannels'], samplers: ['channelA', 'channelB', 'channelC'], both: true })
     this.mote = this.make('motes', MOTE_VERTEX, MOTE, { attributes: ['position', 'color', 'own', 'kind'], uniforms: ['across', 'above', 'share', 'flakes', 'fire', 'breakers', 'bursts', 'burstTones', 'run', 'lens', 'spectacle', 'fallTime'], blend: Constants.ALPHA_ONEONE, both: true })
-    this.mote.setFloat('share', 1); this.mote.setFloat('fallTime', 0); this.mote.setVector4('spectacle', Vector4.Zero()); this.dome.setVector4('spectacle', Vector4.Zero()); this.mote.setVector4('run', Vector4.Zero()); this.tubes.setFloats('snows', new Array(12).fill(0)); this.tubes.setVector4('set_', Vector4.Zero()); this.dome.setVector4('visitor', Vector4.Zero()); this.tones(new Array(36).fill(1)); this.show(DARK)
+    this.mote.setFloat('share', 1); this.mote.setFloat('fallTime', 0); this.mote.setVector4('spectacle', Vector4.Zero()); this.dome.setVector4('spectacle', Vector4.Zero()); this.mote.setVector4('run', Vector4.Zero()); this.tubes.setFloats('snows', new Array(12).fill(0)); this.tubes.setVector4('set_', Vector4.Zero()); this.tubes.setVector3('filmChannels', Vector3.Zero()); this.dome.setVector4('finale', Vector4.Zero()); this.dome.setVector4('visitor', Vector4.Zero()); this.tones(new Array(36).fill(1)); this.show(DARK)
   }
   private make(name: string, vertexSource: string, fragmentSource: string, { attributes, uniforms = [], samplers = [], blend, both }: Extra) {
     const m = new ShaderMaterial('sunset-' + name, this.scene, { vertexSource, fragmentSource }, { attributes, uniforms: [...SHARED, ...uniforms], samplers: ['waves', ...samplers], needAlphaBlending: blend !== undefined })
@@ -379,7 +405,7 @@ export class BeachPaint {
     this.sea.setFloat('swell', now.swell); this.sea.setFloat('swash', now.swash); this.sea.setArray4('breakers', breakers); this.sea.setVector3('songTone', song); this.sea.setFloat('glitter', now.glitter); this.sea.setVector4('seaRing', four(now.seaRing))
     this.dome.setArray2('shocks', h.shocks.flatMap(k => [k.radius, k.lit])); this.dome.setVector4('bolt', four(now.bolt)); this.dome.setVector4('plume', four(now.plume)); this.dome.setVector4('veil', four(now.veil)); this.dome.setVector3('songTone', song); this.dome.setVector4('beatIn', four(now.beatIn)); this.dome.setVector4('visitor', four(now.visitor))
     this.mote.setFloat('flakes', now.flakes); this.mote.setFloat('fire', now.fire); this.mote.setArray4('breakers', breakers); this.mote.setArray4('bursts', h.bursts.flatMap(b => [...b.at, b.age])); this.mote.setArray4('burstTones', h.bursts.flatMap(b => [...b.tone, b.size])); this.mote.setVector4('run', four(now.run)); this.mote.setVector4('lens', four(now.lens))
-    this.tubes.setVector4('set_', new Vector4(now.flakes, now.tubes, 0, 0))
+    this.dome.setVector4('finale', four(now.finale)); this.garden.setFloat('gardenLight', now.finale[3]); this.tubes.setVector4('set_', new Vector4(now.flakes, now.tubes, now.finale[2], 0))
   }
   show(light: ShowLight) { showOn(this.made, light) }
   broken(): string { return this.made.filter(m => m.getEffect()?.getCompilationError()).map(m => m.name).join() }
