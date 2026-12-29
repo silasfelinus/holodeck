@@ -6,10 +6,10 @@ import type { Figure } from './skyFigures.ts'
 import type { V3 } from './motion.ts'
 import type { SkyAct } from './skyShow.ts'
 
-/** What the veils are made of: light through water, northern lights, a graph of bars, pleated cloth. */
-export const VEILS = ['water', 'aurora', 'bars', 'drape'] as const
-/** What a spark is: a soft pearl, a petal of light, a pixel, a star. */
-export const SPARK_LOOKS = ['pearl', 'petal', 'pixel', 'star'] as const
+/** What the veils are made of: light through water, northern lights, a graph of bars, pleated cloth, fallout. */
+export const VEILS = ['water', 'aurora', 'bars', 'drape', 'rain'] as const
+/** What a spark is: a soft pearl, a petal of light, a pixel, a star, a heart with a hoop round it. */
+export const SPARK_LOOKS = ['pearl', 'petal', 'pixel', 'star', 'atom'] as const
 export type SkyStyle = {
   id: string
   /** The middle of it over the world's own floor, how far out it hangs, and between which heights. */
@@ -49,8 +49,8 @@ export const SKY_STYLES = {
     words: { veils: 'Velvet light hangs in pleats from the sky', rings: 'Spotlights open in rings', blooms: 'Gold fireworks draw stars, moons, masks and notes', stars: 'Paper stars turn on their strings', line: 'The tune unrolls like a streamer', comets: 'A paper comet on its wire' },
   },
   sunset: {
-    id: 'sunset', middle: [0, 0, 14], radius: 62, low: 30, high: 62, facing: 0, round: 3.8, veil: 'aurora', spark: 'star', bloom: 8.6, rises: -0.9, comets: 0.9, haze: [0.001, 0.003, 0.003], strength: 0.7,
+    id: 'sunset', middle: [0, 0, 14], radius: 62, low: 30, high: 62, facing: 0, round: 3.8, veil: 'rain', spark: 'atom', bloom: 8.6, rises: -0.9, comets: 0.9, haze: [0.001, 0.003, 0.003], strength: 0.7,
     figures: [FIGURES.atom, FIGURES.crab, FIGURES.palm, FIGURES.squid],
-    words: { veils: 'Curtains of radiation wave over the sea', rings: 'The test range rings like a bell', blooms: 'Rockets burst into atoms, crabs, palms and squid', stars: 'Hot flakes hang in the air, each for one note', line: 'The tune trails by like a banner behind a plane', comets: 'Something from the range comes down' },
+    words: { veils: 'Fallout comes down in shining curtains over the sea', rings: 'The test range rings like a bell', blooms: 'Rockets burst into atoms, crabs, palms and squid', stars: 'Hot flakes hang in the air, each for one note', line: 'The tune trails by like a banner behind a plane', comets: 'Something from the range comes down' },
   },
 } as const satisfies Record<string, SkyStyle>

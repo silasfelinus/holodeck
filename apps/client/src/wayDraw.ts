@@ -1,7 +1,7 @@
 // The map of a music world and the face of its guide board (Conductor resonance-worlds t-029): where
 // everything on them is, what a press there means, and how it is painted. The same map is on the tablet's
 // Places tab. Layout, drawing and hit tests only; guideBoard.ts stands the board in the world.
-import { onMap, otherWorlds } from '../../../packages/resonance/wayfinding.ts'
+import { WAY_WORLDS, onMap, otherWorlds } from '../../../packages/resonance/wayfinding.ts'
 import type { MapMark, WayId, WayLook, WayWorld } from '../../../packages/resonance/wayfinding.ts'
 
 export type Rect = { x: number; y: number; width: number; height: number }
@@ -23,7 +23,7 @@ export type WayKey = `go-${WayId}` | 'player' | 'screen' | 'choose' | 'join'
 
 export const BOARD = { width: 1536, height: 1024 } as const
 const EDGE = 40, GAP = 24
-const TILE = { y: 128, width: (BOARD.width - 2 * EDGE - 2 * GAP) / 3, height: 318 }
+const TILES = WAY_WORLDS.length - 1, TILE = { y: 128, width: (BOARD.width - 2 * EDGE - (TILES - 1) * GAP) / TILES, height: 318 }
 export const BOARD_MAP: Rect = { x: EDGE, y: 474, width: 510, height: 510 }
 const ROWS = { x: 578, width: BOARD.width - EDGE - 578, y: 474, height: 154 }
 export type WaySpot = Rect & { key: WayKey; title: string; line: string }
@@ -148,7 +148,7 @@ export function drawBoard(c: Ctx, world: WayWorld, now: WayNow, picture: WayPict
   c.textAlign = 'right'; c.fillStyle = look.soft; c.font = '400 32px system-ui, sans-serif'
   c.fillText(now.playing ? fitted(c, '♪ ' + now.playing, 640) : 'Press a picture to go there', W - EDGE - 6, 82)
   for (const spot of boardSpots(world, now)) {
-    if (spot.key.startsWith('go-')) { const to = otherWorlds(world.id).find(w => 'go-' + w.id === spot.key)!; drawWorldTile(c, to, spot, picture(to.id), look.rim); continue }
+    if (spot.key.startsWith('go-')) { const to = otherWorlds(world.id).find(w => 'go-' + w.id === spot.key)!; drawWorldTile(c, to, spot, picture(to.id), look.rim, 28); continue }
     button(c, look, spot, spot.key === 'screen' && now.screen.on, (x, y, r) => {
       if (spot.key === 'player') note(c, x, y, r, look.lit, look.litText)
       else if (spot.key === 'screen') screenSign(c, x, y, r, now.screen.on)

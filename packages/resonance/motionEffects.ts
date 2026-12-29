@@ -81,6 +81,7 @@ const STYLES: Readonly<Record<string, MotionStyle>> = {
   faerie: { palette: WORLD_PALETTES.faerie, lingers: 1.1, rises: 0.08, sways: 0.04 },
   neon: { palette: WORLD_PALETTES.neon, lingers: 0.9, rises: 0, sways: 0 },
   theatre: { palette: WORLD_PALETTES.theatre, lingers: 1, rises: 0.03, sways: 0.02 },
+  sunset: { palette: WORLD_PALETTES.sunset, lingers: 1.1, rises: 0.09, sways: 0.05 },
 }
 export const motionStyle = (world: Pick<EffectWorld, 'id'>): MotionStyle => STYLES[world.id] ?? AIR
 

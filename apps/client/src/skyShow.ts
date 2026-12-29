@@ -40,11 +40,11 @@ void main() {
   vec3 at = vec3(0.0, -999.0, 0.0), tone = vec3(1.0); float light = 0.0; int which = int(kind.y + 0.5); vU = vec4(own, 0.0, kind.w); vKind = kind.x;
   if (kind.x < 0.5) {
     // A veil: three deep, each with all twelve notes in it, some way further round than the last.
-    float x = kind.z, n = x * 12.0 + kind.y * 4.0, level = veil > 1.5 && veil < 2.5 ? notes[int(mod(floor(n), 12.0))] : sounding(n), far = place.w * (0.98 - 0.13 * kind.y);
-    float yaw = span.z + (x - 0.5) * span.w * (1.0 - 0.10 * kind.y) + 0.16 * sin(time * 0.05 + kind.y * 2.0), fold = veil > 1.5 && veil < 2.5 ? 0.0 : veil > 2.5 ? 0.6 * sin(x * 150.0) : sin(x * 23.0 + time * 0.21 + kind.y * 1.7) + 0.55 * sin(x * 51.0 - time * 0.33);
-    float high = veil > 1.5 && veil < 2.5 ? 0.06 + 0.86 * level * (0.45 + 0.55 * now_.y) : 0.30 + 0.12 * sin(x * 9.0 + time * 0.13 + kind.y) + 0.50 * level * (0.4 + 0.6 * now_.y);
-    vec3 foot = onDome(yaw, 0.0, far + fold * 1.9); float room = (span.y - span.x) * high, base = veil < 0.5 || veil > 2.5 ? span.y - room * (1.0 - own.y) : span.x + (veil > 1.5 ? 0.0 : (span.y - span.x) * (0.16 + 0.05 * sin(x * 13.0 + time * 0.11))) + room * own.y;
-    at = vec3(foot.x, base, foot.z); if (veil < 1.5) at.xz += vec2(sin(time * 0.17 + own.y * 2.2 + x * 7.0), cos(time * 0.14 + own.y * 2.0 + x * 6.0)) * 1.1 * (veil < 0.5 ? 1.0 - own.y : own.y);
+    float cut = veil > 3.5 ? 1.0 : veil, x = kind.z, n = x * 12.0 + kind.y * 4.0, level = cut > 1.5 && cut < 2.5 ? notes[int(mod(floor(n), 12.0))] : sounding(n), far = place.w * (0.98 - 0.13 * kind.y);
+    float yaw = span.z + (x - 0.5) * span.w * (1.0 - 0.10 * kind.y) + 0.16 * sin(time * 0.05 + kind.y * 2.0), fold = cut > 1.5 && cut < 2.5 ? 0.0 : cut > 2.5 ? 0.6 * sin(x * 150.0) : sin(x * 23.0 + time * 0.21 + kind.y * 1.7) + 0.55 * sin(x * 51.0 - time * 0.33);
+    float high = cut > 1.5 && cut < 2.5 ? 0.06 + 0.86 * level * (0.45 + 0.55 * now_.y) : 0.30 + 0.12 * sin(x * 9.0 + time * 0.13 + kind.y) + 0.50 * level * (0.4 + 0.6 * now_.y);
+    vec3 foot = onDome(yaw, 0.0, far + fold * 1.9); float room = (span.y - span.x) * high, base = cut < 0.5 || cut > 2.5 ? span.y - room * (1.0 - own.y) : span.x + (cut > 1.5 ? 0.0 : (span.y - span.x) * (0.16 + 0.05 * sin(x * 13.0 + time * 0.11))) + room * own.y;
+    at = vec3(foot.x, base, foot.z); if (cut < 1.5) at.xz += vec2(sin(time * 0.17 + own.y * 2.2 + x * 7.0), cos(time * 0.14 + own.y * 2.0 + x * 6.0)) * 1.1 * (cut < 0.5 ? 1.0 - own.y : own.y);
     tone = mix(rest_, toned(veil > 1.5 && veil < 2.5 ? floor(n) : n), clamp(0.25 + level * 1.6, 0.0, 1.0) * now_.z);
     light = (mix(0.11, 0.09, now_.z) + 0.62 * level) * mix(0.75, 1.0, now_.x) * mix(1.0, now_.x + 0.25, now_.z) * smoothstep(0.0, 0.06, x) * smoothstep(1.0, 0.94, x) * step(kind.y / 3.0, share - 0.01);
     vU = vec4(x, own.y, level, kind.y);
@@ -109,6 +109,10 @@ void main() {
       // A graph: columns of lit squares, the topmost brightest.
       vec2 cell = vec2(fract(x * 48.0), fract(y * (6.0 + 16.0 * level))); float on = step(0.10, cell.x) * step(cell.x, 0.90) * step(0.16, cell.y) * step(cell.y, 0.86);
       a = on * (0.34 + 0.55 * y + 0.6 * smoothstep(0.90, 1.0, y)) * (0.75 + 0.25 * step(0.5, fract(x * 24.0 + 0.25)));
+    } else if (veil > 3.5) {
+      // Fallout: threads of it, each with a bright drop that runs down it and leaves some behind.
+      float col = floor(x * 190.0), odd = fract(sin(col * 12.9898 + k * 4.1) * 43758.5453), fall = fract(y + time * (0.05 + 0.09 * odd) + odd * 7.0), thread = smoothstep(0.5, 0.12, abs(fract(x * 190.0) - 0.5)) * step(0.30, odd);
+      a = thread * (0.16 + 1.5 * pow(1.0 - fall, 7.0)) * smoothstep(0.0, 0.16, y) * smoothstep(1.0, 0.72, y) * (0.5 + 0.9 * level) + 0.16 * smoothstep(0.0, 0.3, y) * smoothstep(1.0, 0.4, y) * level;
     } else {
       // Cloth of light: pleats, and a gold hem along the bottom.
       float pleat = 0.5 + 0.5 * sin(x * 150.0 + 0.8 * sin(y * 3.0 + k)), hem = smoothstep(0.10, 0.03, y) * smoothstep(0.0, 0.02, y);
@@ -119,6 +123,7 @@ void main() {
     if (grain < 0.5) a = (1.0 - r) * (1.0 - r) + 0.55 * smoothstep(0.30, 0.05, r);
     else if (grain < 1.5) { float t = atan(p.y, p.x); a = smoothstep(1.0, 0.1, r * (1.5 + 0.9 * cos(t * 5.0 + vU.w * 9.0))) ; }
     else if (grain < 2.5) a = step(max(abs(p.x), abs(p.y)), 0.72) * (0.7 + 0.5 * step(max(abs(p.x), abs(p.y)), 0.36));
+    else if (grain > 3.5) { float ring = abs(length(p * vec2(1.0, 2.3)) - 0.78), other = abs(length(p * vec2(2.3, 1.0)) - 0.78); a = 0.9 * smoothstep(0.16, 0.0, r) + 0.7 * smoothstep(0.22, 0.05, min(ring, other)); }
     else { vec2 q = abs(p); a = smoothstep(0.085, 0.0, q.x * q.y) * (1.0 - r) + 0.8 * smoothstep(0.14, 0.0, r); }
     if (r > 1.0) discard;
   } else if (vKind < 2.5) { float r = dot(vU.xy, vU.xy); if (r > 1.0) discard; a = (1.0 - r) * (1.0 - r); }

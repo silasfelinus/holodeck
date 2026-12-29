@@ -10,6 +10,7 @@
 // that nobody has yet, and a topper in `townFronts.ts` if it should have one.
 import type { Vec3 } from './plan.ts'
 import { LAB_RIFT, LAB_SPOT } from '../wasteland/rift.ts'
+import { OUTFALL, OUTFALL_SPOT } from './outfall.ts'
 import { SLUICE, SLUICE_SPOT } from './sluice.ts'
 
 export type Avenue = 'north' | 'east' | 'south' | 'west'
@@ -29,11 +30,12 @@ export const AVENUES: Readonly<Record<Avenue, { name: string; line: string; colo
  * on its far side (packages/wasteland).
  * `edge`: a gate at the edge of the city, with open ground behind it (`outskirts.ts`, `pond.ts`, `curio.ts`).
  * `sea`: the sluice where the drains end (`sluice.ts`), with the Abyssal Symphony behind it.
+ * `beach`: the drain at the end of Slag Causeway (`outfall.ts`), with Nuclear Sunset at the other end.
  */
 export type Door =
   | { kind: 'game'; game: string }
   | { kind: 'room'; room: 'media-room' | 'cube-world' | 'band-stage' | 'infinite-gallery' | 'dream-theatre' }
-  | { kind: 'lift' } | { kind: 'manhole' } | { kind: 'house' } | { kind: 'rift' } | { kind: 'edge' } | { kind: 'sea' }
+  | { kind: 'lift' } | { kind: 'manhole' } | { kind: 'house' } | { kind: 'rift' } | { kind: 'edge' } | { kind: 'sea' } | { kind: 'beach' }
 export type TownPlace = {
   id: string; name: string; line: string; avenue: Avenue; color: string; door: Door
   /** The middle of the wall it stands against at street level, and which way that wall faces (0 north, a quarter turn east). */
@@ -91,6 +93,7 @@ export const PLACES: readonly TownPlace[] = [
   { id: 'memory-dungeon', name: 'Memory Dungeon', line: 'You have seen this card before', avenue: 'west', color: '#b8a2ff', door: { kind: 'game', game: 'memory-dungeon' }, at: [-66.7, -11.3], yaw: N, width: 6.9, art: channel('experiments'), title: title('experiments') },
   { id: 'curio', name: 'The Curio Shop', line: 'Curiosities and questionable decisions', avenue: 'west', color: '#b08aff', door: { kind: 'edge' }, at: [-113, 45], yaw: E, width: 9 },
   { id: 'abyssal', name: 'The Abyssal Symphony', line: 'The sea is standing in the sluice. Walk in', avenue: 'west', color: '#4fe6e0', door: { kind: 'sea' }, at: [SLUICE.at[0], SLUICE.at[2]], yaw: N, width: 6 },
+  { id: 'sunset', name: 'Nuclear Sunset', line: 'There is a beach at the end of the drain', avenue: 'west', color: '#ff7a4a', door: { kind: 'beach' }, at: [OUTFALL.at[0], OUTFALL.at[2]], yaw: E, width: 6 },
 ]
 export const placeOf = (id: string) => PLACES.find(place => place.id === id)
 
@@ -105,6 +108,7 @@ export function spotOf(place: TownPlace): Spot {
   if (door.kind === 'lift') return { feet: [x, 0, z + 3], look: [x, 1.7, z] }
   if (door.kind === 'rift') return LAB_SPOT
   if (door.kind === 'sea') return SLUICE_SPOT
+  if (door.kind === 'beach') return OUTFALL_SPOT
   const off = PORCH.deep + (door.kind === 'house' ? 4.5 : PORCH.stand)
   return { feet: [x + Math.sin(yaw) * off, 0, z + Math.cos(yaw) * off], look: [x, 1.7, z] }
 }

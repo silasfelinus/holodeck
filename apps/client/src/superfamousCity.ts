@@ -37,6 +37,7 @@ import { WHEEL, WISPS, outskirts } from '../../../packages/superfamous/outskirts
 import { curio } from '../../../packages/superfamous/curio.ts'
 import { pond } from '../../../packages/superfamous/pond.ts'
 import { observatory } from '../../../packages/superfamous/observatory.ts'
+import { outfall } from '../../../packages/superfamous/outfall.ts'
 import { sluice } from '../../../packages/superfamous/sluice.ts'
 import type { Place } from '../../../packages/superfamous/places.ts'
 import { LAB_RIFT, TOWN_RIFT } from '../../../packages/wasteland/rift.ts'
@@ -118,8 +119,8 @@ export class SuperfamousCity {
   readonly places = places()
   /** The farm and the wood, where nobody fights. */
   readonly outskirts = [...outskirts(), pond(), curio(), observatory()]
-  /** Those, and the sluice where the drains end, which leads to no hunt. */
-  private readonly edges = [...this.outskirts, sluice()]
+  /** Those, and the two that lead to no hunt: the sluice where the drains end, and the drain that ends at a beach. */
+  private readonly edges = [...this.outskirts, sluice(), outfall()]
   /** Every game and room of the Holodeck, each at its own address. */
   readonly town: CityTown
   readonly solids = new Solids([...this.plan.solids, ...this.places.flatMap(place => place.solids), ...this.edges.flatMap(place => place.solids)])

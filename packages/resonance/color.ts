@@ -37,7 +37,7 @@ export const WORLD_PALETTES = {
   /** Footlights: amber, crimson and velvet, with a cool spotlight. */
   theatre: { center: 33, pull: 0.5, saturation: 0.8, value: 1, shade: 0.22 },
   /** Tangerine and hot pink, with turquoise, and the green that is on no fruit. */
-  sunset: { center: 8, pull: 0.36, saturation: 0.86, value: 1 },
+  sunset: { center: 336, pull: 0.28, saturation: 0.86, value: 1 },
 } as const satisfies Record<string, Palette>
 export type PaletteId = keyof typeof WORLD_PALETTES
 export const WORLD_PALETTE_LABELS: Record<PaletteId, string> = {

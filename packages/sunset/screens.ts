@@ -9,7 +9,7 @@ const eyes = (id: string): Vec3 => { const { at, up = 0 } = SEATS.find(s => s.id
 export const SUNSET_SCREENS: WorldScreens = {
   frame: 'psychedelia',
   spots: [
-    { id: 'sea', label: 'Over the breakers', at: [0, 5.6, 27], eyes: eyes('blanket'), widest: 13, shapes: ['one', 'three', 'round'], ring: { middle: [1, 4.9, 6], radius: 12 } },
+    { id: 'sea', label: 'Over the breakers', at: [-8, 5.6, 26], eyes: [-4.5, 1.65, 4], widest: 13, shapes: ['one', 'three', 'round'], ring: { middle: [-4.5, 6.3, 4], radius: 10.8 } },
     { id: 'cliff', label: 'Drive-in on the cliff', at: [15.5, 6.6, -14.9], eyes: eyes('bingo'), widest: 9.6, shapes: ['one'] },
     { id: 'band', label: 'Over the band', at: [-19.2, 5.2, 7.6], eyes: [-6.5, 1.65, 2.4], widest: 8, shapes: ['one'] },
   ],

@@ -19,6 +19,7 @@ import type { WorldMeasure, WorldSpeedResult, WorldStep } from '../packages/reso
 import { EFFECT_WORLDS, ROOMS } from '../packages/resonance/profiles.ts'
 import { WONDERS as SEA } from '../packages/abyssal/wonders.ts'
 import { GLEN_WONDERS } from '../packages/faerie/wonders.ts'
+import { BEACH_WONDERS } from '../packages/sunset/wonders.ts'
 import { WONDERS as CLUB_WONDERS } from '../packages/neon/wonders.ts'
 import { EffectProfiles } from '../apps/client/src/effectProfiles.ts'
 import { print, readResults, roomsOf, rowOf } from '../tools/speed-results.mjs'
@@ -41,7 +42,7 @@ const EVENTS = SPEED_WORLDS.filter(w => SPEED_SPOTS[w.id]?.event).length
 
 test('every music world has a place to be tested from, an event of its own, and every preset is tried', () => {
   assert.deepEqual(SPEED_WORLDS.map(w => w.id), EFFECT_WORLDS.filter(w => w !== ROOMS).map(w => w.id))
-  const events: Record<string, readonly { id: string; lasts: number }[]> = { abyssal: SEA, faerie: GLEN_WONDERS, neon: CLUB_WONDERS }
+  const events: Record<string, readonly { id: string; lasts: number }[]> = { abyssal: SEA, faerie: GLEN_WONDERS, neon: CLUB_WONDERS, sunset: BEACH_WONDERS }
   for (const { id } of SPEED_WORLDS) {
     const spot = SPEED_SPOTS[id]
     assert.ok(spot, id + ' says where somebody stands while its speed is tested (speedSpots.ts)')
@@ -67,7 +68,7 @@ test('where a preset does not hold, one thing at a time is turned down, and only
   assert.deepEqual(tried, ['corners', 'detail-1', 'particles', 'creatures', 'sisters'], 'no more detail than was needed, and not everything at once')
   assert.deepEqual(helped(sea, 'abyssal').map(h => h.turn), ['detail-1', 'sisters', 'corners'])
   assert.equal(takenApart(sea.steps, 'neon'), null)
-  assert.deepEqual(suggestedStart(sea), { detail: { abyssal: 1, faerie: 0, neon: 0, theatre: 0 }, corners: ['abyssal'], rate: 72 }, 'its own rate was not tried in the ocean')
+  assert.deepEqual(suggestedStart(sea), { detail: { abyssal: 1, faerie: 0, neon: 0, theatre: 0, sunset: 0 }, corners: ['abyssal'], rate: 72 }, 'its own rate was not tried in the ocean')
   const [line] = worldSpeedLines(sea); assert.match(line!, /Abyssal Symphony: Immersive 62 and Rave 62 of 72\. Smooth with a little less that drifts and grows\./)
   // Nothing helps by itself: then everything is tried at once.
   const poor = pretend(({ turn }) => turn === 'all' ? 72 : 50)
@@ -99,7 +100,7 @@ test('a step\u2019s settings are the preset, with nothing rare coming by itself 
 })
 
 test('what it speaks for: only what was seen, and only from inside a headset', () => {
-  assert.deepEqual(suggestedStart(pretend(() => 90)), { detail: { abyssal: 0, faerie: 0, neon: 0, theatre: 0 }, corners: [], rate: null }, 'room for its own rate')
+  assert.deepEqual(suggestedStart(pretend(() => 90)), { detail: { abyssal: 0, faerie: 0, neon: 0, theatre: 0, sunset: 0 }, corners: [], rate: null }, 'room for its own rate')
   assert.equal(suggestedStart(pretend(({ kind }) => kind === 'own' ? 80 : 72))!.rate, 72)
   for (const no of [{ immersive: false }, { song: false }, { reduced: true }]) assert.equal(suggestedStart(pretend(() => 90, no)), null)
   const half = pretend(() => 90); half.steps = half.steps.filter(m => !m.id.startsWith('neon')); assert.equal(suggestedStart(half), null, 'a world is missing')

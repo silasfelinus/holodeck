@@ -12,9 +12,9 @@
 import { Builder, mix } from './plan.ts'
 import type { Lamp, Look, Panel, Part, Solid, Vec3 } from './plan.ts'
 
-export type OutskirtId = 'farm' | 'wood' | 'pond' | 'curio' | 'observatory' | 'sluice'
+export type OutskirtId = 'farm' | 'wood' | 'pond' | 'curio' | 'observatory' | 'sluice' | 'outfall'
 /** What a board says, by its cell on the outskirts' own sheet. */
-export type OutskirtSign = Panel & { says: 'farm' | 'wood' | 'farm-notice' | 'wood-notice' | 'hay' | 'spores' | 'pond' | 'pond-notice' | 'pond-rules' | 'curio' | 'curio-notice' | 'curio-rules' | 'observatory' | 'observatory-notice' | 'observatory-rules' | 'sluice' | 'sluice-notice' }
+export type OutskirtSign = Panel & { says: 'farm' | 'wood' | 'farm-notice' | 'wood-notice' | 'hay' | 'spores' | 'pond' | 'pond-notice' | 'pond-rules' | 'curio' | 'curio-notice' | 'curio-rules' | 'observatory' | 'observatory-notice' | 'observatory-rules' | 'sluice' | 'sluice-notice' | 'outfall' | 'outfall-notice' }
 /** Room kept for a way in to a hunt. Every panel is bare wall that nothing else uses; `mouth` is what will open. */
 export type Entrance = {
   hunt: 'haystack-incident' | 'fairy-difficult' | 'what-the-duck' | 'curio-shop' | 'constellation-prize'

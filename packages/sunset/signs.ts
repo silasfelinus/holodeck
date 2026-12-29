@@ -15,7 +15,7 @@ export const RULES = { at: [-4.7, 1.42, -13.3] as Vec3, yaw: S - 0.42 }
 export const POST = { at: [RADIO.at[0] + 1.75, 1.2, RADIO.at[2] + 0.35] as Vec3, yaw: S + 0.62, width: 0.92, high: 1.24 }
 /** What the caller has drawn, over his head. */
 export const CALLS = { at: [BINGO.caller[0], 2.52, BINGO.caller[2] + 0.95] as Vec3, yaw: S, width: 2.9, high: 1.45 }
-export const OUT = { at: [0, DRAIN.high + 1.0, DRAIN.at[2] + 1.5] as Vec3, yaw: 0, width: 2.7, high: 0.52 }
+export const OUT = { at: [0, DRAIN.high + 1.62, DRAIN.at[2] + 1.5] as Vec3, yaw: 0, width: 2.7, high: 0.52 }
 export const SIGNS: readonly Sign[] = [
   { id: 'title', at: [0, ARCH.high, ARCH.z - 0.07], yaw: S, wide: 5.1, high: 0.98, lines: ['NUCLEAR SUNSET', 'A STATE BEACH. ASK IT WHICH STATE.'], ground: '#0d6d78', ink: '#fff1cf', edge: '#ff5a7d', neon: true },
   { id: 'rules', at: RULES.at, yaw: RULES.yaw, wide: 1.5, high: 1.75, lines: ['BEACH RULES', '1. No running.', '2. No running FROM them.', '3. Glowing is free. Dimming is $2.', '4. Extra arms must be supervised.', '5. After eating, wait one half-life.'], ground: '#fff1cf', ink: '#a3231a', edge: '#0d6d78' },

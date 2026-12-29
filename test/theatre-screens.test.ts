@@ -3,12 +3,14 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  ABYSSAL, DREAM_THEATRE, NEON, DEFAULT_SCREENS, EFFECT_WORLDS, FAERIE, FilmLight, LOOKS, MAX_BRIGHTNESS_SWING, MUSIC_VIDEO, PlayOn, SCREEN_EFFECTS, SCREEN_SHAPES, axes, hangScreens, hereSpot, hushOf, isScreenSpot, meetsScreen, parseSettings, pictureSize, spotFor,
+  ABYSSAL, DREAM_THEATRE, NEON, SUNSET, DEFAULT_SCREENS, EFFECT_WORLDS, FAERIE, FilmLight, LOOKS, MAX_BRIGHTNESS_SWING, MUSIC_VIDEO, PlayOn, SCREEN_EFFECTS, SCREEN_SHAPES, axes, hangScreens, hereSpot, hushOf, isScreenSpot, meetsScreen, parseSettings, pictureSize, spotFor,
 } from '../packages/resonance/index.ts'
 import type { ScreenShape, Vec3 } from '../packages/resonance/index.ts'
 import { POSTS, ground } from '../packages/abyssal/plan.ts'
 import { PODIUMS } from '../packages/neon/plan.ts'
 import { POSTS as SCENERY, deckAt } from '../packages/dream-theatre/plan.ts'
+import { ROCKS as BEACH_ROCKS, TOWER, ground as sand } from '../packages/sunset/plan.ts'
+import { CALLS } from '../packages/sunset/signs.ts'
 import { LEAVES, OAK, TREES, ground as glenFloor } from '../packages/faerie/plan.ts'
 import { EffectProfiles } from '../apps/client/src/effectProfiles.ts'
 import { EffectsTablet } from '../apps/client/src/effectsTablet.ts'
@@ -21,11 +23,12 @@ const OUTDOORS = [
   // Its wall and speakers are in neon-life.test.ts.
   { screens: CLUB, ground: () => 0, posts: PODIUMS.map(p => ({ at: [p.at[0], p.at[2]], radius: p.radius, from: 0, to: p.high })) },
   { screens: DREAM_THEATRE.screens!, ground: deckAt, posts: SCENERY },
+  { screens: SUNSET.screens!, ground: sand, posts: [...BEACH_ROCKS.map(r => ({ at: [r.at[0], r.at[2]], radius: Math.min(r.size[0], r.size[2]), from: 0, to: r.at[1] + r.size[1] * 0.7 })), { at: [TOWER.at[0], TOWER.at[2]], radius: 1.7, from: 0, to: 4.9 }, { at: [CALLS.at[0], CALLS.at[2]], radius: 1.3, from: 0, to: 3.3 }] },
 ] as const
 
 test('in every world with screens, each hangs clear of the ground with nothing before it, whatever its shape and size', () => {
   const worlds = EFFECT_WORLDS.filter(w => w.screens)
-  assert.deepEqual(OUTDOORS.map(o => o.screens), worlds.map(w => w.screens)); assert.deepEqual(worlds.map(w => w.id), ['abyssal', 'faerie', 'neon', 'theatre'], 'a new world comes with its own way of being looked at here')
+  assert.deepEqual(OUTDOORS.map(o => o.screens), worlds.map(w => w.screens)); assert.deepEqual(worlds.map(w => w.id), ['abyssal', 'faerie', 'neon', 'theatre', 'sunset'], 'a new world comes with its own way of being looked at here')
   for (const world of worlds) assert.ok(world.controls.includes('screen'), world.id)
   for (const { screens, ground, posts } of OUTDOORS) for (const spot of screens.spots) for (const shape of spot.shapes) for (const screenSize of [0, 0.6, 1]) for (const aspect of [WIDE, 4 / 3, 2.39]) {
     const poses = hangScreens(spot, { screenShape: shape, screenSize }, aspect, ground), name = [spot.id, shape, screenSize].join(' ')

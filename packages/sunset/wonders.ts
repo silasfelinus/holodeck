@@ -70,7 +70,7 @@ export class BeachWonders {
     const flash = is(GREEN_FLASH.id) ? want : 0, L = GREEN_FLASH.lasts, slow = gentle ? 14 : 5
     now.odd[2] = flash * (gentle ? 0.45 : 1) * smooth(0, slow, age) * smooth(L, L - 14, age); now.odd[1] = flash * 0.55 * smooth(2, 10, age) * smooth(L, L - 10, age); now.odd[0] = flash * smooth(9, gentle ? 30 : 22, age) * smooth(L, L - 12, age)
     const nana = is(NANA.id) ? want : 0, N = NANA.lasts, walks = age < 28 ? smooth(0, 28, age) * 0.5 : 0.5 + 0.5 * smooth(46, N, age)
-    now.visitor[0] = 1.25 - 2.45 * walks; now.visitor[3] = nana * smooth(0, 6, age) * smooth(N, N - 7, age) * (gentle ? 0.8 : 1); now.visitor[1] = smooth(29, 32, age) * smooth(45, 42, age) * (gentle ? 0.6 + 0.4 * Math.sin(age * 1.6) : 0.65 + 0.55 * Math.sin(age * 4.2))
+    now.visitor[0] = 1.25 - 2.45 * walks; now.visitor[3] = nana * smooth(0, 6, age) * smooth(N, N - 7, age) * (gentle ? 0.8 : 1); now.visitor[1] = smooth(29, gentle ? 35 : 32, age) * smooth(45, gentle ? 39 : 42, age) * (gentle ? 0.68 + 0.16 * Math.sin(age * 1.3) : 0.65 + 0.55 * Math.sin(age * 4.2))
     const run = is(GRUNION_RUN.id) ? want : 0, G = GRUNION_RUN.lasts; now.run[0] = run * smooth(0, gentle ? 18 : 9, age) * smooth(G, G - 10, age) * (gentle ? 0.7 : 1); now.run[1] = (now.run[1] + dt * (gentle ? 0.12 : 0.30 + 0.14 * beats)) % (Math.PI * 200); now.run[2] = (now.run[2] + dt * (gentle ? 0.4 : beats)) % 1000
   }
 }

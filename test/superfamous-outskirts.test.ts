@@ -6,6 +6,7 @@ import { outskirts } from '../packages/superfamous/outskirts.ts'
 import { curio } from '../packages/superfamous/curio.ts'
 import { observatory } from '../packages/superfamous/observatory.ts'
 import { pond } from '../packages/superfamous/pond.ts'
+import { outfall } from '../packages/superfamous/outfall.ts'
 import { sluice } from '../packages/superfamous/sluice.ts'
 import { placeAt, places } from '../packages/superfamous/places.ts'
 import { castCity } from '../packages/superfamous/shape.ts'
@@ -13,7 +14,7 @@ import { Solids } from '../packages/superfamous/solids.ts'
 import { placeOf, spotOf } from '../packages/superfamous/town.ts'
 import { town } from '../packages/superfamous/townFronts.ts'
 
-const plan = cityPlan(), list = [...outskirts(), pond(), curio(), observatory()], edges = [...list, sluice()], solids = new Solids([...plan.solids, ...places().flatMap(p => p.solids), ...town().solids, ...edges.flatMap(p => p.solids)])
+const plan = cityPlan(), list = [...outskirts(), pond(), curio(), observatory()], edges = [...list, sluice(), outfall()], solids = new Solids([...plan.solids, ...places().flatMap(p => p.solids), ...town().solids, ...edges.flatMap(p => p.solids)])
 const stands = (x: number, z: number) => solids.free([x, 0.62, z], 0.34) && solids.free([x, 1.2, z], 0.34) && solids.free([x, 1.6, z], 0.2)
 /** Everywhere that can be walked to from here without leaving the outskirts and the streets before them. */
 function walked(from: Vec3) {

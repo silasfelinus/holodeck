@@ -23,7 +23,7 @@ import { ISOTOPES, mixLight } from '../../../packages/sunset/isotopes.ts'
 import type { IsotopeId, Light } from '../../../packages/sunset/isotopes.ts'
 import { LIT } from '../../../packages/sunset/kit.ts'
 import type { Kitted } from '../../../packages/sunset/kit.ts'
-import { ANEMONES, BALLS, BEACH, BINGO, BOOTH, CABANA, CABANAS, CASTLE, CLIFF, DRAIN, FIRE, GRILL, MONSTERS, RADIO, ROCKS, SEATS, TELEVISIONS, TOWER, WALK, WAGON, boothPoint, ground } from '../../../packages/sunset/plan.ts'
+import { ANEMONES, BALLS, BEACH, BEACH_TEAR, BINGO, BOOTH, CABANA, CABANAS, CASTLE, CLIFF, DRAIN, FIRE, GRILL, MONSTERS, RADIO, ROCKS, SEATS, TELEVISIONS, TOWER, WALK, WAGON, boothPoint, ground } from '../../../packages/sunset/plan.ts'
 import type { Vec3 } from '../../../packages/sunset/plan.ts'
 import { Cast, PERFORMERS, PLACES, PUPPETS } from '../../../packages/sunset/dance.ts'
 import type { Performer } from '../../../packages/sunset/dance.ts'
@@ -43,6 +43,7 @@ import { BOARDS, BeachSigns } from './sunsetSigns'
 import type { Board } from './sunsetSigns'
 import { BeachSound } from './sunsetSound'
 import { BeachTv } from './sunsetTv'
+import { SunsetGate } from './sunsetGate'
 import { BeachPaint } from './sunsetShaders'
 import type { ShowLight } from './theatreLight'
 import { WorldPlayer } from './worldPlayer'
@@ -89,6 +90,7 @@ export class SunsetBeach {
   readonly play = new BeachPlay()
   readonly wonders = new BeachWonders(undefined, rareCalendar)
   tv: BeachTv | null = null
+  private gate: SunsetGate | null = null
   private signs: BeachSigns | null = null
   private body: BeachBody | null = null
   private seated: { at: Vec3; up: number } | null = null
@@ -165,6 +167,7 @@ export class SunsetBeach {
     this.towers = this.copies('castle', shapes.castleTower(), CASTLE.towers.map(t => ({ at: [CASTLE.at[0] + t.at[0], 0, CASTLE.at[2] + t.at[2]] as Vec3, yaw: t.note, size: 1, note: t.note })), paint.solid, true); yield
     for (const id of PERFORMERS) { const { at, yaw, size, dots } = PLACES[id], skin = paint.dancer(id, dots, id === 'changing' || id === 'guitarist' ? 0.5 : 1), mesh = this.mesh(id, PUPPETS[id]().shape, skin, false); mesh.position.set(...at); mesh.rotation.y = yaw; mesh.scaling.setAll(size); mesh.computeWorldMatrix(true); mesh.freezeWorldMatrix(); mesh.alwaysSelectAsActiveMesh = true; this.actors.push({ id, mesh, paint: skin }); yield }
     this.sky = new SkyShowMesh(scene, this.root, this.home, SKY_STYLES.sunset, this.heard.color, 24); this.balls = new FloaterMesh(scene, this.root, this.home, 'sunset', BALLOONS, this.heard.color, 34); yield
+    this.gate = new SunsetGate(scene, 1, BEACH_TEAR, this.root, 1.86)
     this.joinUp(); this.motes(); yield
     this.walls()
     this.built = true; this.detail(this.keeper.level, true)
@@ -369,7 +372,7 @@ export class SunsetBeach {
     if (burns.over < 1) { burns.over = Math.min(1, burns.over + dt / 3.5); const t = burns.over * burns.over * (3 - 2 * burns.over); paint.light(mixLight(burns.from, ISOTOPES[burns.to], t)) }
     { const { odd, visitor, run } = this.wonders.now; heard.now.odd = odd; heard.now.visitor = visitor; heard.now.run = run }
     this.play.harmony = heard.harmony; this.answer(this.play.step(here, this.body, dt, wish.creatures > 0.05)); this.celebrate(dt); this.play.asked.gig = this.sound.plays ? 1 : 0
-    heard.step(dt, now, pace); this.castle(); this.dance(dt * pace, here)
+    this.gate!.update(now, here); heard.step(dt, now, pace); this.castle(); this.dance(dt * pace, here)
     { const d = heard.now.dance; this.tv!.update(deltaMs, this.level, { beat: d.sure > 0.3 ? d.beats : now * 2, loud: d.lively, bands: Array.from(heard.lamps.subarray(48, 52)) }, this.host.film?.() ?? null); paint.tubes.setFloats('snows', this.play.snow.map((v, i) => Math.min(0.99, v) + this.play.turned[i]! % 3 * 2)); this.signs!.presets(this.host.preset(), this.sound.plays, this.wonders.canCall); this.signs!.bingo(this.play.bingo, now) }
     paint.hear(heard); this.sky!.update(deltaMs, here, look ? [look.x, look.y, look.z] : [0, 0, 1], pace)
     this.balls!.floaters.step(deltaMs, here, this.sound_, pace); this.balls!.draw(deltaMs, here, 1, this.hover as never)
@@ -401,8 +404,8 @@ export class SunsetBeach {
     const { towers, heard } = this, m = new Matrix(), q = Quaternion.Identity(), size = new Vector3(), at = new Vector3()
     CASTLE.towers.forEach((t, i) => { Matrix.ComposeToRef(size.set(1, 0.42 + 1.35 * Math.max(heard.towers[i]!, heard.touched[i]! * 0.8, heard.lamps[i]! * 0.25), 1), q, at.set(CASTLE.at[0] + t.at[0], 0.02, CASTLE.at[2] + t.at[2]), m); m.copyToArray(towers.matrices, i * 16) }); towers.mesh.thinInstanceBufferUpdated('matrix')
   }
-  broken(): string { return this.paint.broken() || this.sky!.broken() || this.balls!.broken() }
+  broken(): string { return this.paint.broken() || this.gate!.broken() || this.sky!.broken() || this.balls!.broken() }
   /** Begins a rare event whatever plays, for the page's own checks. */
   showWonder(id: BeachWonderId) { this.wonders.show(id) }
-  dispose() { this.player.dispose(); this.sound.dispose(); this.tv?.dispose(); this.signs?.dispose(); this.sky?.dispose(); this.balls?.dispose(); if (this.paint) this.paint.dispose(); this.root.dispose() }
+  dispose() { this.player.dispose(); this.sound.dispose(); this.gate?.dispose(); this.tv?.dispose(); this.signs?.dispose(); this.sky?.dispose(); this.balls?.dispose(); if (this.paint) this.paint.dispose(); this.root.dispose() }
 }

@@ -7,6 +7,8 @@ import { EFFECT_WORLDS, spotFor } from '../packages/resonance/index.ts'
 import { POSTS, SEATS as SEA_SEATS, ground } from '../packages/abyssal/plan.ts'
 import { POSTS as SCENERY, SEATS as DREAM_SEATS, deckAt } from '../packages/dream-theatre/plan.ts'
 import { CAPS, SEATS as GLEN_SEATS, TREES, ground as glenFloor } from '../packages/faerie/plan.ts'
+import { BLANKETS, BOARDS, CABANAS, ROCKS, SEATS as BEACH_SEATS, TELEVISIONS, WAGON, ground as sand } from '../packages/sunset/plan.ts'
+import { ARCH, RULES } from '../packages/sunset/signs.ts'
 import { PODIUMS } from '../packages/neon/plan.ts'
 import { BOARD, BOARD_MAP, STRIP, boardAt, boardSpots, inside, mapAt, mapSpots, stripSpots } from '../apps/client/src/wayDraw.ts'
 import { MUSIC_WORLDS, placeGroups, placePicture } from '../apps/client/src/placesList.ts'
@@ -24,9 +26,10 @@ const ROOMS = {
   faerie: { ground: glenFloor, posts: [...TREES.map(t => ({ at: [t.at[0], t.at[2]] as const, r: 0.85 * t.size })), ...CAPS.map(c => ({ at: [c.at[0], c.at[2]] as const, r: 0.5 }))], seats: GLEN_SEATS },
   neon: { ground: () => 0, posts: PODIUMS.map(p => ({ at: [p.at[0], p.at[2]] as const, r: p.radius })), seats: [] },
   'dream-theatre': { ground: deckAt, posts: SCENERY.filter(p => p.from < 2).map(p => ({ at: p.at, r: p.radius })), seats: DREAM_SEATS },
+  sunset: { ground: sand, posts: [...ROCKS.map(r => ({ at: [r.at[0], r.at[2]] as const, r: Math.max(r.size[0], r.size[2]) })), ...TELEVISIONS.map(t => ({ at: [t.at[0], t.at[2]] as const, r: 0.5 * t.size })), ...CABANAS.map(c => ({ at: [c.at[0], c.at[2]] as const, r: 1.2 })), ...BOARDS.map(b => ({ at: [b.at[0], b.at[2]] as const, r: 0.4 })), ...BLANKETS.map(b => ({ at: [b.at[0], b.at[2]] as const, r: 1 })), ...[-1, 1].map(s => ({ at: [s * ARCH.half, ARCH.z] as const, r: 0.2 })), { at: [RULES.at[0], RULES.at[2]] as const, r: 0.8 }, { at: [WAGON.at[0], WAGON.at[2]] as const, r: 2.4 }], seats: BEACH_SEATS },
 }
 
-test('every music world is on the guide with the other three, and shares its place with the world whose effects it plays', () => {
+test('every music world is on the guide with all the others, and shares its place with the world whose effects it plays', () => {
   assert.deepEqual(WAY_WORLDS.map(w => w.effects), EFFECT_WORLDS.filter(w => w.screens).map(w => w.id), 'a new world comes with its own guide board')
   for (const world of WAY_WORLDS) assert.deepEqual(otherWorlds(world.id).map(w => w.id), WAY_WORLDS.map(w => w.id).filter(id => id !== world.id))
 })
@@ -77,7 +80,7 @@ test('the bar under a screen: every button answers, apart from the next, paused 
   }
 })
 
-test('the four music worlds are on the first Places page with a picture each, and beside the map of the one they are in', () => {
+test('the music worlds are on the first Places page with a picture each, and beside the map of the one they are in', () => {
   const first = placesPages(placeGroups())[0]!
   for (const world of WAY_WORLDS) {
     const { id, name } = world, place = first.places.find(p => p.id === id); assert.ok(place, name + ' is on its first page'); assert.equal(placePicture(place), `/kr-play/holodeck-worlds/${id}.webp`)
