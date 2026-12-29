@@ -288,7 +288,7 @@ export class SunsetBeach {
   // --- hands, rays and seats --------------------------------------------
   private boardAt(ray: Ray): Board | null {
     const [x, y, z] = this.local(ray.origin), way = ray.direction
-    const meets = (at: Vec3, yaw: number, wide: number, high: number) => { const n = [Math.sin(yaw), 0, Math.cos(yaw)] as const, by = way.x * n[0] + way.z * n[2]; if (Math.abs(by) < 1e-4) return null; const k = ((at[0] - x) * n[0] + (at[2] - z) * n[2]) / by; if (k < 0 || k > 8) return null; const px = x + way.x * k - at[0], py = y + way.y * k - at[1], pz = z + way.z * k - at[2], u = px * n[2] - pz * n[0]; return Math.abs(u) < wide / 2 && Math.abs(py) < high / 2 ? 0.5 - py / high : null }
+    const meets = (at: Vec3, yaw: number, wide: number, high: number) => { const n = [Math.sin(yaw), 0, Math.cos(yaw)] as const, by = way.x * n[0] + way.z * n[2]; if (Math.abs(by) < 1e-4) return null; const k = ((at[0] - x) * n[0] + (at[2] - z) * n[2]) / by; if (k < 0 || k > 10) return null; const px = x + way.x * k - at[0], py = y + way.y * k - at[1], pz = z + way.z * k - at[2], u = px * n[2] - pz * n[0]; return Math.abs(u) < wide / 2 && Math.abs(py) < high / 2 ? 0.5 - py / high : null }
     const row = meets(POST.at, POST.yaw, POST.width, POST.high)
     if (row !== null) return BOARDS[Math.min(BOARDS.length - 1, Math.floor(row * BOARDS.length))]!.id
     return meets(OUT.at, OUT.yaw, OUT.width, OUT.high) !== null ? 'out' : null

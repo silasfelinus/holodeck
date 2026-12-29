@@ -9,7 +9,7 @@
 export type Vec3 = [number, number, number]
 
 /** On the map far to the north, past the theatre. `radius`: what is this world's. */
-export const BEACH = { origin: [0, 0, 2520] as Vec3, radius: 60, arrival: [0, 1.65, -16.2] as Vec3, look: [0, 3.4, 30] as Vec3 }
+export const BEACH = { origin: [0, 0, 2520] as Vec3, radius: 60, arrival: [0, 1.65, -17.5] as Vec3, look: [0, 3.4, 30] as Vec3 }
 /** The light that stands at the far end of the drain: Slime City is on the other side of it. */
 export const BEACH_TEAR = { at: [0, 1.32, -22.6] as Vec3, yaw: 0, half: [1.7, 1.55] as const }
 /** The water, where it meets the sand. */

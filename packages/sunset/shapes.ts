@@ -156,6 +156,11 @@ export function things(): Kitted {
   for (const x of [-0.62, 0.62]) { for (let i = 0; i < 6; i++) { const r = 0.08 + i * 0.075, ring = 22; for (let k = 0; k < ring; k++) { const a = k / ring * TAU, b = (k + 1) / ring * TAU, at = (q: number, w: number): Vec3 => [x + Math.cos(q) * (r + w), 0.47 + Math.sin(q) * (r + w), -0.232 - 0.004 * i]; m.plate([at(a, 0), at(b, 0), at(b, 0.042), at(a, 0.042)], [0, 0, -1], paint(blend(T.tangerine, T.hot, i / 5), 0.9), [LIT.bands + 1, i / 6.5]) } } }
   // The dial, with the whole spectrum on it, two knobs that were never the volume, a handle and an aerial.
   for (let i = 0; i < 24; i++) { const x = -0.98 + i * 0.083, h = i % 4 ? 0.055 : 0.10; m.plate([[x, 2.10, -0.232], [x + 0.03, 2.10, -0.232], [x + 0.03, 2.10 + h, -0.232], [x, 2.10 + h, -0.232]], [0, 0, -1], paint(T.sunny, 0.95), [LIT.graph + (i >> 1), 0.05]) }
+  // The tuning glass, where the player's own face opens (worldPlayer.ts): stations, half-lives, and a needle.
+  { const flat = (x: number, y: number, w: number, h: number, z: number, c: ReturnType<typeof paint>, more?: readonly [number, number]) => m.plate([[x - w / 2, y - h / 2, z], [x + w / 2, y - h / 2, z], [x + w / 2, y + h / 2, z], [x - w / 2, y + h / 2, z]], [0, 0, -1], c, more)
+    flat(0, 1.56, 1.98, 0.84, -0.242, paint(T.tangerine)); flat(0, 1.56, 1.86, 0.72, -0.254, paint([0.05, 0.16, 0.22], 0.35)); for (const y of [1.36, 1.56, 1.76]) flat(0, y, 1.62, 0.012, -0.264, paint(T.mint, 0.8))
+    for (let i = 0; i < 25; i++) for (const [row, y] of [1.36, 1.56, 1.76].entries()) if ((i * (row + 2)) % 3) flat(-0.8 + i / 15, y + 0.03, 0.010, i % 5 ? 0.04 : 0.085, -0.264, paint(row === 1 ? T.sunny : T.mint, 0.9), [LIT.graph + ((i + row * 4) % 12), 0.05])
+    flat(0.27, 1.56, 0.022, 0.62, -0.272, paint(T.hot, 1)) }
   m.tube(Array.from({ length: 9 }, (_, i): Vec3 => { const a = Math.PI * i / 8; return [Math.cos(a) * 0.85, H - 0.24 + Math.sin(a) * 0.34, 0.08] }), () => 0.045, 7, () => paint(T.chrome), () => NONE); m.rod([1.0, H - 0.3, 0.2], [1.9, H + 1.9, 0.5], 0.022, 6, paint(T.chrome), NONE, 0.010); m.ball([1.92, H + 1.95, 0.51], [0.075, 0.075, 0.075], 9, 6, () => paint(T.hot, 1), () => [LIT.beacon, 0])
   // --- steel drums
   for (const [i, d] of DRUMS.entries()) {

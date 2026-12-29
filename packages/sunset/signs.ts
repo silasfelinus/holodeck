@@ -9,7 +9,7 @@ import type { Vec3 } from './plan.ts'
 export type Sign = { id: string; at: Vec3; yaw: number; wide: number; high: number; lines: readonly string[]; ground: string; ink: string; edge: string; neon?: boolean }
 const T = TONES, S = Math.PI
 const fromGrill = ([x, y, z]: Vec3): Vec3 => { const s = Math.sin(GRILL.yaw), c = Math.cos(GRILL.yaw); return [GRILL.at[0] + x * c + z * s, GRILL.at[1] + y, GRILL.at[2] - x * s + z * c] }
-export const ARCH = { z: -12.9, half: 2.75, high: 3.35 }
+export const ARCH = { z: -12.9, half: 3.45, high: 3.45 }
 export const RULES = { at: [-4.7, 1.42, -13.3] as Vec3, yaw: S - 0.42 }
 /** Three ways to have the place, and two things to ask of it. */
 export const POST = { at: [RADIO.at[0] + 1.75, 1.2, RADIO.at[2] + 0.35] as Vec3, yaw: S + 0.62, width: 0.92, high: 1.24 }
@@ -17,7 +17,7 @@ export const POST = { at: [RADIO.at[0] + 1.75, 1.2, RADIO.at[2] + 0.35] as Vec3,
 export const CALLS = { at: [BINGO.caller[0], 2.52, BINGO.caller[2] + 0.95] as Vec3, yaw: S, width: 2.9, high: 1.45 }
 export const OUT = { at: [0, DRAIN.high + 1.62, DRAIN.at[2] + 1.5] as Vec3, yaw: 0, width: 2.7, high: 0.52 }
 export const SIGNS: readonly Sign[] = [
-  { id: 'title', at: [0, ARCH.high, ARCH.z - 0.07], yaw: S, wide: 5.1, high: 0.98, lines: ['NUCLEAR SUNSET', 'A STATE BEACH. ASK IT WHICH STATE.'], ground: '#0d6d78', ink: '#fff1cf', edge: '#ff5a7d', neon: true },
+  { id: 'title', at: [0, ARCH.high, ARCH.z - 0.07], yaw: S, wide: 6.5, high: 1.16, lines: ['NUCLEAR SUNSET', 'A STATE BEACH. ASK IT WHICH STATE.'], ground: '#0d6d78', ink: '#fff1cf', edge: '#ff5a7d', neon: true },
   { id: 'rules', at: RULES.at, yaw: RULES.yaw, wide: 1.5, high: 1.75, lines: ['BEACH RULES', '1. No running.', '2. No running FROM them.', '3. Glowing is free. Dimming is $2.', '4. Extra arms must be supervised.', '5. After eating, wait one half-life.'], ground: '#fff1cf', ink: '#a3231a', edge: '#0d6d78' },
   { id: 'clam', at: fromGrill([-0.6, 4.75, 4.3]), yaw: GRILL.yaw, wide: 6.4, high: 1.35, lines: ['THE GLOWING CLAM', 'CHOWDER. IT GLOWS BECAUSE IT CARES.'], ground: '#2a1240', ink: '#ff9ac0', edge: '#46e6c8', neon: true },
   { id: 'band', at: boothPoint([0, 3.85, -4.6]), yaw: BOOTH.yaw, wide: 4.6, high: 0.85, lines: ['THE HALF-LIFES'], ground: '#1a1030', ink: '#ffd23f', edge: '#ff3f86', neon: true },
@@ -32,7 +32,7 @@ export function signposts(): Kitted {
   for (const s of SIGNS) { m.at(s.at, s.yaw); if (s.id !== 'out' || true) m.block([s.wide + 0.10, s.high + 0.10, 0.06], [0, 0, -0.045], n => paint(blend(T.wood, T.drift, 0.5), 0, n[2] > 0 ? 1 : 0.7)) }
   // The arch: two palms' worth of pole, and an arrow that has been pointing at the sun since 1954.
   for (const s of [-1, 1]) { m.at([s * ARCH.half, 0, ARCH.z]).lathe([[0.13, 0], [0.11, 1.4], [0.10, ARCH.high + 0.75]], 9, r => paint(r % 2 ? T.teal : T.cream), () => NONE); m.ball([0, ARCH.high + 0.86, 0], [0.16, 0.16, 0.16], 10, 7, () => paint(T.sunny, 1), () => [LIT.beacon, 0]) }
-  for (let i = 0; i < 24; i++) { const x = -2.6 + i * 5.2 / 23; for (const up of [-1, 1]) m.at([x, ARCH.high + up * 0.565, ARCH.z - 0.10]).ball([0, 0, 0], [0.045, 0.045, 0.045], 6, 4, () => paint(i % 2 ? T.sunny : T.cream, 1), () => [(i + (up > 0 ? 0 : 6)) % 12, 0]) }
+  for (let i = 0; i < 24; i++) { const x = -3.2 + i * 6.4 / 23; for (const up of [-1, 1]) m.at([x, ARCH.high + up * 0.66, ARCH.z - 0.10]).ball([0, 0, 0], [0.045, 0.045, 0.045], 6, 4, () => paint(i % 2 ? T.sunny : T.cream, 1), () => [(i + (up > 0 ? 0 : 6)) % 12, 0]) }
   m.at([0, 0, 0]).rod([RULES.at[0] - Math.cos(RULES.yaw) * 0.55, 0, RULES.at[2] + Math.sin(RULES.yaw) * 0.55 + 0.08], [RULES.at[0] - Math.cos(RULES.yaw) * 0.55, 2.2, RULES.at[2] + Math.sin(RULES.yaw) * 0.55 + 0.08], 0.06, 7, wood); m.rod([RULES.at[0] + Math.cos(RULES.yaw) * 0.55, 0, RULES.at[2] - Math.sin(RULES.yaw) * 0.55 + 0.08], [RULES.at[0] + Math.cos(RULES.yaw) * 0.55, 2.2, RULES.at[2] - Math.sin(RULES.yaw) * 0.55 + 0.08], 0.06, 7, wood)
   // The board of presets, on the end of an old surfboard; and the caller's, on two oars.
   m.at([POST.at[0], 0, POST.at[2]], POST.yaw); m.block([POST.width + 0.12, POST.high + 0.12, 0.05], [0, POST.at[1], -0.05], () => paint(T.teal)); m.rod([0, 0, -0.09], [0, 2.0, -0.09], 0.055, 7, wood)

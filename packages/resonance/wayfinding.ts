@@ -126,7 +126,7 @@ export const WAY_WORLDS: readonly WayWorld[] = [
     look: { ground: ['#4a1838', '#24143a'], rim: '#e2a33a', title: '#ffe9c4', text: '#f6dcc0', soft: '#d3a894', key: '#6a2a40', lit: '#f0b04a', litText: '#2a1020', mark: '#ffd98a', font: 'Georgia, serif' },
   },
   {
-    id: 'sunset', effects: 'sunset', name: 'Nuclear Sunset', origin: [...BEACH.origin], arrival: [BEACH.arrival[0], 0, BEACH.arrival[2]], board: board([-3.4, 0, -10.4], [0, 0, -16.2]),
+    id: 'sunset', effects: 'sunset', name: 'Nuclear Sunset', origin: [...BEACH.origin], arrival: [BEACH.arrival[0], 0, BEACH.arrival[2]], board: board([-3.4, 0, -10.4], [0, 0, -17.5]),
     player: { name: 'The giant radio', where: 'on the right as you come in', at: [...RADIO.at], mark: 3.5, feet: before(RADIO.at, RADIO.yaw, 2.4) },
     map: {
       middle: [1.5, 2.6], half: 24.5, ground: '#1d8f9e',

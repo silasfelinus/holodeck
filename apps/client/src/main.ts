@@ -1834,7 +1834,7 @@ export async function start(onFirstFrame: () => void) {
     { zone: 'abyssal', djs: new ResidentDjs({ at: new Vector3(...abyss.point(SEA_BOOTH.at)), yaw: SEA_BOOTH.yaw, desk: () => abyss.desk, costume: SEA_COSTUME }, companionFigures, troupe, canvas) },
     { zone: 'faerie', djs: new ResidentDjs({ at: new Vector3(...faerie.point(GLEN_BOOTH.at)), yaw: GLEN_BOOTH.yaw, desk: () => faerie.desk, costume: FAERIE_COSTUME }, companionFigures, troupe, canvas) },
     { zone: 'neon', djs: new ResidentDjs({ at: new Vector3(CLUB.origin[0] + CLUB_BOOTH.at[0], CLUB.origin[1] + CLUB_BOOTH.at[1], CLUB.origin[2] + CLUB_BOOTH.at[2]), yaw: CLUB_BOOTH.yaw, desk: () => neon.desk, costume: NEON_COSTUME }, companionFigures, troupe, canvas) },
-    { zone: 'sunset', djs: new ResidentDjs({ at: new Vector3(...sunset.point(BEACH_BOOTH.at)), yaw: BEACH_BOOTH.yaw, desk: () => sunset.desk, costume: SUNSET_COSTUME }, companionFigures, troupe, canvas) },
+    { zone: 'sunset', djs: new ResidentDjs({ at: new Vector3(...sunset.point(BEACH_BOOTH.at)), yaw: BEACH_BOOTH.yaw, desk: () => sunset.desk, costume: SUNSET_COSTUME, comes: 32 }, companionFigures, troupe, canvas) },
   ]
   /** The booth in this world, if it has one, answers a press. */
   const pressDjs = (ray: Ray) => residents.some(at => at.zone === zone && at.djs.press(ray))
