@@ -17,7 +17,7 @@ import { captionLines } from './cinemaLayout'
 import type { CinemaFrame } from './cinemaScreen'
 import { pagePoint } from './posterWall'
 import type { StereoPlacement } from './stereoScreen'
-import { eyeAspect, isFlatVideo, isImmersive } from './stereoVideo'
+import { canMirrorStereo, eyeAspect, isFlatVideo, isImmersive } from './stereoVideo'
 import type { ShowLight } from './theatreLight'
 
 const SLATE = [1280, 720] as const, WORDS = [1024, 192] as const
@@ -97,6 +97,8 @@ export class Theatre {
   readonly light = new FilmLight()
   /** Where a film in 3D is shown for each eye (stereoScreen.ts), while the big screen is up. */
   stage: StereoPlacement | undefined
+  stereoMirror: StereoPlacement | undefined
+  private projecting: CinemaFrame['stereo']
   private readonly scene: Scene
   private readonly canvas: HTMLCanvasElement
   private readonly host: { /** Pause, or play on. */ toggle(): void; /** The library, to choose something. */ library(): void; change(patch: Partial<ResolvedSettings>): void }
@@ -189,12 +191,12 @@ export class Theatre {
   }
 
   /** Hangs the screens anew when anything about where, how many, how large or of what shape has changed. */
-  private hang(input: TheatreInput, aspect: number, stereo: boolean) {
+  private hang(input: TheatreInput, aspect: number, stereo: boolean, mirror: boolean) {
     const { world, settings } = input, screens = world.screens!, spot = spotFor(screens, world.id, settings.screenSpot)
-    const shape = Math.round(aspect * 100) / 100, as = [world.id, spot.id, spot.at, settings.screen, settings.screenShape, settings.screenSize, shape, stereo].join('|')
+    const shape = Math.round(aspect * 100) / 100, as = [world.id, spot.id, spot.at, settings.screen, settings.screenShape, settings.screenSize, shape, stereo, mirror].join('|')
     if (as === this.hungAs) return
     this.hungAs = as; this.aspect = shape
-    this.poses = projectionScreens(screens, spot, settings, shape, input.ground, stereo)
+    this.poses = projectionScreens(screens, spot, settings, shape, input.ground, stereo && !mirror)
     this.origin.set(...input.origin); this.root.position.copyFrom(this.origin)
     const m = new Matrix(), at = new Vector3()
     const lay = (mesh: Mesh, out: (p: SurfacePose) => { x: number; y: number }, back: (i: number) => number, own = false) => {
@@ -216,14 +218,20 @@ export class Theatre {
     this.sparks.position.set(...big.position); this.sparks.rotationQuaternion = rotation.clone()
     this.speck.setVector2('half_', new Vector2(big.width / 2, big.height / 2))
     this.stage = { position, rotation, room: { width: big.width, height: big.height } }
+    const extra = mirror && screens.fixedSpot ? this.poses[1] : undefined
+    this.stereoMirror = extra ? {
+      position: this.origin.add(new Vector3(...extra.position)),
+      rotation: Quaternion.RotationYawPitchRoll(extra.yaw, -extra.pitch, 0),
+      room: { width: extra.width, height: extra.height },
+    } : undefined
   }
 
   /** Once a frame. Takes the screens down where there are none, and says what the film's place is. */
   update(input: TheatreInput) {
     const { world, settings, film, deltaMs } = input, here = !!world.screens
     // Coming in with a film already on is no reason to open a screen that somebody left shut.
-    const stereo = input.frame ? !isFlatVideo(input.frame.stereo) : this.showing === 'film' && film !== null && film === this.filmed && !this.face.isEnabled(false)
-    const fixed = !!world.screens?.fixedSpot && !stereo
+    const mode = input.frame ? input.frame.stereo : film !== null && film === this.filmed ? this.projecting : undefined
+    const fixed = !!world.screens?.fixedSpot && (isFlatVideo(mode) || canMirrorStereo(mode))
     const stagePlaying = fixed && (!!input.frame || !!input.music || film !== null)
     if (here && !fixed && film !== null && film !== this.lastFilm && this.wasIn === world.id && !settings.screen) this.host.change({ screen: true })
     this.lastFilm = film; this.wasIn = world.id
@@ -241,22 +249,22 @@ export class Theatre {
   /** Which film was on it last. */
   private filmed: string | null = null
   private down() {
-    this.root.setEnabled(false); this.release(); this.hungAs = this.slateAs = ''; this.poses = []; this.stage = undefined; this.light.showing = 0; this.showing = 'card'
+    this.root.setEnabled(false); this.release(); this.hungAs = this.slateAs = ''; this.poses = []; this.stage = this.stereoMirror = undefined; this.projecting = undefined; this.light.showing = 0; this.showing = 'card'
   }
   private show(input: TheatreInput) {
     const { frame, music, paused } = input, now = performance.now()
     // A film between two pictures, as after a jump or while more of it comes, is still that film, with its last picture up: it may end just then, and the next one follows only a film.
     if (!frame && this.showing === 'film' && input.film !== null && input.film === this.filmed) return
     const film = frame && frame.source instanceof HTMLVideoElement
-    this.showing = frame ? film ? 'film' : 'photo' : music ? 'cover' : 'card'; this.filmed = film ? input.film : null
+    this.showing = frame ? film ? 'film' : 'photo' : music ? 'cover' : 'card'; this.filmed = film ? input.film : null; this.projecting = frame?.stereo
     const stereo = !!frame && !isFlatVideo(frame.stereo)
     const shape = !frame || frame.fit === 'cover' && !stereo ? 16 / 9 : stereo ? isImmersive(frame.stereo) ? 16 / 9 : film ? eyeAspect(frame.width, frame.height, frame.stereo!.layout) : frame.width / (2 * frame.height) : frame.width / frame.height
-    // One picture for each eye there is only once.
-    this.hang(stereo ? { ...input, settings: { ...input.settings, screenShape: 'one' } } : input, shape, stereo)
-    // The film's own two pictures are drawn by stereoScreen.ts, on this very spot.
+    // One upload per frame; stationary SBS may use the same pair of eye crops twice.
+    this.hang(stereo ? { ...input, settings: { ...input.settings, screenShape: 'one' } } : input, shape, stereo, canMirrorStereo(frame?.stereo))
+    // Its per-eye pictures come from stereoScreen.ts, not the flat surface.
     this.face.setEnabled(!stereo)
     if (film && frame && !stereo) this.film(frame)
-    else { if (!film) this.release(); if (!stereo) this.still_(frame, music, input.joined !== false) }
+    else { if (!film || stereo) this.release(); if (!stereo) this.still_(frame, music, input.joined !== false) }
     this.write(film ? frame?.caption || (paused ? 'Paused' : '') : '')
     if (now - this.lookedAt >= LOOK_MS && !(this.still && !film)) this.look(film ? frame!.source as HTMLVideoElement : this.slate.getContext().canvas as HTMLCanvasElement, !film)
   }
