@@ -9,6 +9,8 @@
 //   (optional) add  --import on  with --vault to run the vault converter under pm2 (holodeck-import), so Import on the tablet converts packs
 //              (--unreal-editor and --vault-delivery change its UnrealEditor-Cmd.exe and private delivery folder)
 //
+//   (optional) add --live-depth-settings <private absolute JSON path|off> to set or disable the Live 3D pilot
+//
 // "up" needs no credentials. It gets this machine's own Tailscale HTTPS
 // certificate, installs dependencies if missing, and runs the room service
 // and the client under pm2, both on the machine's tailnet name and bound to
@@ -25,6 +27,7 @@ import { randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { dirname, isAbsolute, join, resolve } from 'node:path'
+import { loadLiveDepthSettings } from './holodeck-live-depth-settings.mjs'
 import { createInterface } from 'node:readline'
 import { fileURLToPath } from 'node:url'
 import { validateRelease, waitForClientRelease } from './client-release-verification.mjs'
@@ -33,15 +36,16 @@ const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const KR = 'https://kindrobots.org'
 
 export function parseUp(argv) {
-  const options = { command: 'up', media: undefined, rooms: undefined, port: 8787, 'client-port': 5173, 'public-host': undefined, desktop: undefined, ffmpeg: undefined, steam: undefined, 'steam-dir': undefined, vault: undefined, import: undefined, 'unreal-editor': undefined, 'vault-delivery': undefined }
+  const options = { command: 'up', media: undefined, rooms: undefined, port: 8787, 'client-port': 5173, 'public-host': undefined, desktop: undefined, ffmpeg: undefined, steam: undefined, 'steam-dir': undefined, vault: undefined, import: undefined, 'unreal-editor': undefined, 'vault-delivery': undefined, 'live-depth-settings': undefined }
   const rest = [...argv]
   if (rest[0] === 'room' || rest[0] === 'up') options.command = rest.shift()
   for (let i = 0; i < rest.length; i += 2) {
     const flag = rest[i], value = rest[i + 1]
-    if (!['--media', '--rooms', '--port', '--client-port', '--public-host', '--desktop', '--ffmpeg', '--steam', '--steam-dir', '--vault', '--import', '--unreal-editor', '--vault-delivery'].includes(flag) || value === undefined) throw new Error('Unknown or incomplete option: ' + flag)
+    if (!['--media', '--rooms', '--port', '--client-port', '--public-host', '--desktop', '--ffmpeg', '--steam', '--steam-dir', '--vault', '--import', '--unreal-editor', '--vault-delivery', '--live-depth-settings'].includes(flag) || value === undefined) throw new Error('Unknown or incomplete option: ' + flag)
     if (flag === '--public-host') { (options['public-host'] ??= []).push(value.trim().toLowerCase()); continue }
     options[flag.slice(2)] = flag === '--port' || flag === '--client-port' ? Number(value) : value
   }
+  if (options['live-depth-settings'] !== undefined && options.command !== 'up') throw new Error('--live-depth-settings is only supported by up')
   if (options['public-host']) options['public-host'] = publicHosts(options['public-host'])
   if (!options.media || !isAbsolute(options.media)) throw new Error('--media must be the absolute folder media-provision wrote (e.g. D:\\holodeck-media)')
   for (const name of ['port', 'client-port']) if (!Number.isSafeInteger(options[name]) || options[name] < 1024 || options[name] > 65535) throw new Error('--' + name + ' must be 1024-65535')
@@ -94,7 +98,7 @@ function clientEnv(name, port, hosts) {
 const KR_SITE = 'https://kindrobots.org'
 
 /** pm2 file for the room service and the client. Paths only, no secrets. */
-export function ecosystem({ node, name, ip, port, clientPort, rooms, media, key, cert, publicHosts = [], desktopFfmpeg = '', steam = false, steamDir = '', vault = '', converter = undefined, clientBuild }) {
+export function ecosystem({ node, name, ip, port, clientPort, rooms, media, key, cert, publicHosts = [], desktopFfmpeg = '', steam = false, steamDir = '', vault = '', converter = undefined, liveDepth = {}, clientBuild }) {
   const text = value => JSON.stringify(value)
   const tls = { HOLODECK_TLS_KEY: key, HOLODECK_TLS_CERT: cert }
   const origins = ['https://' + name + ':' + clientPort, ...publicHosts.map(host => 'https://' + host)]
@@ -107,7 +111,7 @@ export function ecosystem({ node, name, ip, port, clientPort, rooms, media, key,
     { name: 'holodeck-room', script: 'main.ts', cwd: join(repo, 'apps', 'room-service'), interpreter: node, windowsHide: true,
       min_uptime: '10s', max_restarts: 5, restart_delay: 3000,
       env: { ...tls, HOLODECK_ROOT: rooms, HOLODECK_ORIGINS: origins.join(','), HOLODECK_MEDIA_ORIGINS: KR_SITE, HOLODECK_HOST: ip, HOLODECK_PORT: String(port),
-        HOLODECK_MEDIA_CONFIG: join(media, 'media-config.json'), HOLODECK_MEDIA_ID_KEY_FILE: join(media, 'media-id.key'), ...desktopEnv,
+        HOLODECK_MEDIA_CONFIG: join(media, 'media-config.json'), HOLODECK_MEDIA_ID_KEY_FILE: join(media, 'media-id.key'), ...desktopEnv, ...liveDepth,
         // Unreal vault list on the tablet (admin-only): the converter's workspace.
         ...(vault ? { HOLODECK_VAULT_WORKSPACE: vault } : {}) } },
     { name: 'holodeck-client', script: join('node_modules', 'vite', 'bin', 'vite.js'), args: ['preview', '--host', ip, '--port', String(clientPort), '--strictPort', '--outDir', clientBuild],
@@ -272,6 +276,8 @@ export async function checkMediaUnderPm2({ media, rooms, pm2 = args => run('pm2'
 }
 
 async function up(options) {
+  const previous = await readFile(join(options.media, 'holodeck-up.json'), 'utf8').then(JSON.parse, () => ({}))
+  const depth = await loadLiveDepthSettings(options['live-depth-settings'] ?? previous.liveDepthSettings ?? 'off')
   for (const file of ['media-config.json', 'media-id.key']) if (!existsSync(join(options.media, file)))
     throw new Error(file + ' is not in ' + options.media + '; run tools/media-provision.mjs first')
   const status = tailscale(['status', '--json'])
@@ -316,7 +322,6 @@ async function up(options) {
   const refusal = pm2Refusal(run('pm2', ['pid', 'holodeck-room']).out)
   if (refusal) throw new Error(refusal)
   // Keep a room and public names from an earlier run: rerunning "up" after a pull must not forget them.
-  const previous = await readFile(join(options.media, 'holodeck-up.json'), 'utf8').then(JSON.parse, () => ({}))
   const hosts = options['public-host'] ?? (Array.isArray(previous.publicHosts) ? publicHosts(previous.publicHosts) : [])
   // The virtual desktop stays as it was last set; "--desktop on" needs Windows and FFmpeg.
   const desktopOn = options.desktop ? options.desktop === 'on' : previous.desktop === true
@@ -352,7 +357,7 @@ async function up(options) {
   const expectedRelease = validateRelease(JSON.parse(await readFile(join(clientBuild, 'holodeck-release.json'), 'utf8')))
   const file = join(options.media, 'holodeck.config.cjs')
   const prepare = () => writeFile(file, ecosystem({ node: process.execPath, name, ip, port: options.port, clientPort: options['client-port'],
-    rooms: options.rooms, media: options.media, key, cert, publicHosts: hosts, desktopFfmpeg, steam: steamOn, steamDir, vault, converter, clientBuild }))
+    rooms: options.rooms, media: options.media, key, cert, publicHosts: hosts, desktopFfmpeg, steam: steamOn, steamDir, vault, converter, liveDepth: depth.env, clientBuild }))
   const windowsPm2 = process.platform === 'win32' ? {
     pm2: args => run('pm2', args, { maxBuffer: 8 * 1024 * 1024 }),
     netstat: () => run('netstat', ['-ano', '-p', 'tcp'], { maxBuffer: 8 * 1024 * 1024 }),
@@ -372,7 +377,7 @@ async function up(options) {
     await new Promise(done => setTimeout(done, 2000))
     healthy = await fetch(room + '/health', { signal: AbortSignal.timeout(4000) }).then(res => res.ok, () => false)
   }
-  await writeFile(join(options.media, 'holodeck-up.json'), JSON.stringify({ ...previous, name, room, client, publicHosts: hosts, desktop: desktopOn, desktopFfmpeg, steam: steamOn, steamDir, vault, import: importOn, unrealEditor: editor, vaultDelivery: delivery }, null, 2) + '\n')
+  await writeFile(join(options.media, 'holodeck-up.json'), JSON.stringify({ ...previous, name, room, client, publicHosts: hosts, desktop: desktopOn, desktopFfmpeg, steam: steamOn, steamDir, vault, import: importOn, unrealEditor: editor, vaultDelivery: delivery, liveDepthSettings: depth.pointer }, null, 2) + '\n')
   if (!healthy) {
     console.log('The room service did not answer at ' + room + '. Last log lines:')
     const lastLogs = run('pm2', ['logs', 'holodeck-room', '--lines', '25', '--nostream', '--no-color']).out
