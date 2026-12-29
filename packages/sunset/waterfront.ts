@@ -15,6 +15,7 @@ export const RESORT: Vec3 = [-27, 0, 14.2]
 export const RESORT_POSTS: readonly Vec3[] = [
   [-29.2, 0, 12], [-24.8, 0, 12], [-29.2, 0, 16.4], [-24.8, 0, 16.4],
 ]
+const roofAt = (z: number) => 3.09 + (z - RESORT[2]) * 0.6 / 5.04
 export const RUINS: readonly Vec3[] = [[-51, 0, 13], [-59, 0, 6], [-71, 0, 1]]
 
 /** One reusable specimen: a sculpted stem, folded luminous petals and a many-faceted heart.
@@ -60,7 +61,8 @@ export function gardenCrystals(): Kitted {
 export function resort(): Kitted {
   const m = new Kit()
   for (const at of RESORT_POSTS) {
-    m.at(at).rod([0, 0, 0], [0, 2.92, 0], 0.085, 8, paint(T.chrome))
+    // The roof rises toward the sea, and every post goes up to it.
+    m.at(at).rod([0, 0, 0], [0, roofAt(at[2]), 0], 0.085, 8, paint(T.chrome))
     m.rod([0, 0.18, 0], [0, 0.75, 0], 0.105, 8, paint(T.teal, 0.5), [LIT.neon, 0])
   }
   m.at(RESORT)

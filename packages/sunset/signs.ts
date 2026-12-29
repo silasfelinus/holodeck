@@ -32,7 +32,7 @@ export const SIGNS: readonly Sign[] = [
 export function signposts(): Kitted {
   const m = new Kit(), wood = paint(T.drift, 0, 0.9)
   for (const s of SIGNS) { m.at(s.at, s.yaw); if (s.id !== 'out' || true) m.block([s.wide + 0.10, s.high + 0.10, 0.06], [0, 0, -0.045], n => paint(blend(T.wood, T.drift, 0.5), 0, n[2] > 0 ? 1 : 0.7)) }
-  m.at([-30.1, 0, -8.5]).rod([0, 0, 0], [0, 1.65, 0], 0.055, 7, wood)
+  m.at([-30.1 - 0.13, 0, -8.5]).rod([0, 0, 0], [0, 1.9, 0], 0.055, 7, wood)
   // The arch: two palms' worth of pole, and an arrow that has been pointing at the sun since 1954.
   for (const s of [-1, 1]) { m.at([s * ARCH.half, 0, ARCH.z]).lathe([[0.13, 0], [0.11, 1.4], [0.10, ARCH.high + 0.75]], 9, r => paint(r % 2 ? T.teal : T.cream), () => NONE); m.ball([0, ARCH.high + 0.86, 0], [0.16, 0.16, 0.16], 10, 7, () => paint(T.sunny, 1), () => [LIT.beacon, 0]) }
   for (let i = 0; i < 24; i++) { const x = -3.2 + i * 6.4 / 23; for (const up of [-1, 1]) m.at([x, ARCH.high + up * 0.66, ARCH.z - 0.10]).ball([0, 0, 0], [0.045, 0.045, 0.045], 6, 4, () => paint(i % 2 ? T.sunny : T.cream, 1), () => [(i + (up > 0 ? 0 : 6)) % 12, 0]) }
