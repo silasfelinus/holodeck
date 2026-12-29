@@ -1388,7 +1388,8 @@ export async function start(onFirstFrame: () => void) {
   }
   const placesPanel = createPlacesPanel(goPlace)
   // The same on the tablet, in the hand and on the page (owner direction 2026-12-23: "teleport to any main locale").
-  toolkit.connectPlaces({ groups: placeGroups(), here: () => HERE[zone] ?? zone, go: goPlace, way: what => ways.act(what),
+  const visitorPlaces = placeGroups(), adminPlaces = placeGroups(true)
+  toolkit.connectPlaces({ groups: () => !sorter.hidden && !sorter.disabled ? adminPlaces : visitorPlaces, here: () => HERE[zone] ?? zone, go: goPlace, way: what => ways.act(what),
     world: () => { const at = ways?.here(), ahead = scene.activeCamera?.getForwardRay(1).direction; return at && { ...at, you: at.you && { ...at.you, yaw: ahead ? Math.atan2(ahead.x, ahead.z) : 0 } } } })
   const goBack = element<HTMLButtonElement>('go-back')
   goBack.addEventListener('click', () => { if (zone === 'finders-keepers') leaveHunt(); else if (zone === 'alien-midwife') leaveWard(); else if (zone === 'infinite-gallery') leaveGallery(); else if (zone === 'neon') backToChimera(); else if (zone === 'sunset') backToCauseway(); else if (zone === 'dream-theatre') toStreet(DREAM_FRONT); if (!immersive) blink(canvas); canvas.focus() })
@@ -1532,7 +1533,7 @@ export async function start(onFirstFrame: () => void) {
       if (!librarySurface().tabletSnapshot().playing && sharedMedia.roomTransport()) sharedMedia.seekRoomFraction(fraction)
       else librarySurface().seekFraction(fraction)
     },
-    shelves: () => librarySurface().mediaShelves(), openShelf: id => { if (mediaBrowserAvailable) mediaBrowser.openCategory(id) }, shuffleAll: () => { if (mediaBrowserAvailable) mediaBrowser.shuffleAll() },
+    shelves: () => librarySurface().mediaShelves(), openLibraryHome: () => { if (mediaBrowserAvailable) mediaBrowser.openLibraryHome() }, openShelf: id => { if (mediaBrowserAvailable) mediaBrowser.openCategory(id) }, shuffleAll: () => { if (mediaBrowserAvailable) mediaBrowser.shuffleAll() },
     tiles: () => librarySurface().tiles(),
     get pictures() { return librarySurface().pictures },
   })
@@ -3743,4 +3744,3 @@ export async function start(onFirstFrame: () => void) {
     xrStatus.textContent = 'VR initialization failed; desktop remains available.'
   }
 }
-

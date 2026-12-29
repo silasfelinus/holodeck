@@ -3,8 +3,8 @@
 // tested without a headset.
 import type { Rect, SurfaceStyle } from './librarySurface.ts'
 
-export const LIBRARY_VIEW: Rect = { x: 0, y: 66, width: 768, height: 446 }
-export const LIBRARY_STYLE: SurfaceStyle = { aim: { poster: 176, square: 236, wide: 340, home: 340 }, gap: 12, pad: 12, track: 54, tallest: 422, strip: 40, slack: 16 }
+export const LIBRARY_VIEW: Rect = { x: 0, y: 264, width: 768, height: 248 }
+export const LIBRARY_STYLE: SurfaceStyle = { aim: { poster: 130, square: 130, wide: 240, home: 240 }, gap: 12, pad: 12, track: 54, tallest: 206, strip: 40, slack: 16 }
 /** Texture widths a picture is decoded at: a poster or square, and a wide or front-page tile. */
 export const LIBRARY_PICTURE = { small: 256, large: 420 } as const
 
@@ -12,9 +12,9 @@ export type LibraryBarAction = 'back' | 'menu' | 'screen' | 'return'
 /** The bar's buttons. With a model or film open, the way back to Holodeck takes the big screen's place. */
 export function libraryBar(returning: boolean, up: boolean): { action: LibraryBarAction; rect: Rect }[] {
   const rows: { action: LibraryBarAction; rect: Rect }[] = returning
-    ? [{ action: 'menu', rect: { x: 306, y: 9, width: 150, height: 50 } }, { action: 'return', rect: { x: 464, y: 9, width: 292, height: 50 } }]
-    : [{ action: 'screen', rect: { x: 440, y: 9, width: 154, height: 50 } }, { action: 'menu', rect: { x: 602, y: 9, width: 154, height: 50 } }]
-  return up ? [{ action: 'back', rect: { x: 12, y: 9, width: 92, height: 50 } }, ...rows] : rows
+    ? [{ action: 'menu', rect: { x: 306, y: 208, width: 150, height: 50 } }, { action: 'return', rect: { x: 464, y: 208, width: 292, height: 50 } }]
+    : [{ action: 'screen', rect: { x: 440, y: 208, width: 154, height: 50 } }, { action: 'menu', rect: { x: 602, y: 208, width: 154, height: 50 } }]
+  return [{ action: up ? 'back' : 'menu', rect: { x: 12, y: 208, width: 92, height: 50 } }, ...rows.filter(row => up || row.action !== 'menu')]
 }
 const inside = (rect: Rect, x: number, y: number) => x >= rect.x && x < rect.x + rect.width && y >= rect.y && y < rect.y + rect.height
 export function libraryBarAt(x: number, y: number, returning: boolean, up: boolean) {
@@ -35,12 +35,12 @@ export function listCorner(tile: Rect): Rect { return { x: tile.x, y: tile.y, wi
 export function onListCorner(tile: Rect, x: number, y: number) { return inside(listCorner(tile), x, y) }
 
 /** The open audiobook: its cover, what is being read, a line to scrub along, and large buttons under it. */
-const BOOK_BUTTON = (index: number): Rect => ({ x: 14 + index * 150, y: 416, width: 140, height: 82 })
-const BOOK_SMALL = (x: number, width: number): Rect => ({ x, y: 270, width, height: 54 })
-export const LIBRARY_BOOK = { picture: { x: 14, y: 76, width: 250, height: 250 }, text: { x: 284, y: 82, width: 470 },
-  line: { x: 14, y: 336, width: 740, height: 42 }, times: 394,
+const BOOK_BUTTON = (index: number): Rect => ({ x: 14 + index * 150, y: 449, width: 140, height: 51 })
+const BOOK_SMALL = (x: number, width: number): Rect => ({ x, y: 355, width, height: 40 })
+export const LIBRARY_BOOK = { picture: { x: 14, y: 273, width: 118, height: 118 }, text: { x: 151, y: 274, width: 600 },
+  line: { x: 14, y: 401, width: 740, height: 28 }, times: 434,
   buttons: [['lib-book-chapter-previous', BOOK_BUTTON(0)], ['lib-previous', BOOK_BUTTON(1)], ['lib-toggle', BOOK_BUTTON(2)], ['lib-next', BOOK_BUTTON(3)], ['lib-book-chapter-next', BOOK_BUTTON(4)],
-    ['lib-book-chapters', BOOK_SMALL(284, 140)], ['lib-book-speed', BOOK_SMALL(434, 190)], ['lib-stop', BOOK_SMALL(634, 120)]] } as const
+    ['lib-book-chapters', BOOK_SMALL(150, 140)], ['lib-book-speed', BOOK_SMALL(304, 190)], ['lib-stop', BOOK_SMALL(634, 120)]] } as const
 export type LibraryBookPress = typeof LIBRARY_BOOK.buttons[number][0]
 /** The button at a point, or how far along the book it is. */
 export function libraryBookAt(x: number, y: number): LibraryBookPress | number | null {
@@ -50,10 +50,10 @@ export function libraryBookAt(x: number, y: number): LibraryBookPress | number |
 }
 
 /** A chosen 3D model: its picture as large as the page allows, what it is, and where to put it. */
-export const LIBRARY_MODEL = { picture: { x: 14, y: 76, width: 424, height: 424 }, text: { x: 456, y: 84, width: 298 },
-  place: { x: 456, y: 352, width: 298, height: 68 }, remove: { x: 456, y: 432, width: 298, height: 68 },
+export const LIBRARY_MODEL = { picture: { x: 14, y: 276, width: 226, height: 226 }, text: { x: 258, y: 282, width: 496 },
+  place: { x: 258, y: 422, width: 238, height: 68 }, remove: { x: 506, y: 422, width: 248, height: 68 },
   /** Over the foot of the picture, only for an animal or character with more than one animation. */
-  clip: { x: 14, y: 432, width: 424, height: 68 } } as const
+  clip: { x: 14, y: 432, width: 226, height: 68 } } as const
 export function libraryModelAt(x: number, y: number, clips = false) {
   if (clips && inside(LIBRARY_MODEL.clip, x, y)) return 'lib-model-clip' as const
   return inside(LIBRARY_MODEL.place, x, y) ? 'lib-model-place' as const : inside(LIBRARY_MODEL.remove, x, y) ? 'lib-model-remove' as const : null

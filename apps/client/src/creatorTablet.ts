@@ -52,8 +52,9 @@ import { frameJob } from './galleryPerformance'
 import { drawPowers, POWER_TABS, powerAt, powersSignature, powersSpots } from './powersTablet'
 import type { PowerId, PowersControls } from './powersTablet'
 import { PowerPictures } from './powerPictures'
-import { drawPlaces, placesAt, placesPages, placesSpots, worldNow, worldPage } from './placesTablet'
-import type { PlacesControls, PlacesPage } from './placesTablet'
+import { drawPlaces, inPlacesCatalog, placesAt, placesCatalog, PLACES_SCROLL_STEP, placesSpots, worldNow, worldPage } from './placesTablet'
+import type { PlaceGroup } from './placesList'
+import type { PlacesControls } from './placesTablet'
 import { PlacePictures } from './placePictures'
 import { MessagesTablet, messagesAt, messagesSpots, messagesTabLabel } from './messagesTablet'
 import { FRONT, tabletBackdrop, tabletSurface } from './tabletFront.ts'
@@ -78,7 +79,7 @@ import type { Point, Rect, Side, Spot, Tip, Way } from './tabletInput'
 // The same state and comfort control are available in desktop and XR.
 // Private tool visuals are never serialized into the room snapshot.
 /** Pages with the whole face to themselves, corner and all. */
-const COVERED: ReadonlySet<string> = new Set<TabletPage>(['guestbook', 'library', 'gallery-tablet', 'desktop-keys'])
+const COVERED: ReadonlySet<string> = new Set<TabletPage>(['guestbook', 'gallery-tablet', 'desktop-keys'])
 
 export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: string) => void,
     applyLook: (id: LookId) => void) {
@@ -179,16 +180,35 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
   const powersNow = () => powersSignature(powers?.view(), powerTab, powerPictures.revision)
   // Places: the second tab, to go anywhere from anywhere.
   let places: PlacesControls | undefined
-  let placesListed: PlacesPage[] = [], placesOpen = 0, placesIn: string | undefined
+  let lastPlaceGroups: readonly PlaceGroup[] | undefined
+  let placesOpen = 0, placesOffset = 0, placesIn: string | undefined
   /** The pages of the tab. In a music world its map is the first of them, and the one that is open after coming in. */
   const placesPage = () => {
+    const groups = typeof places?.groups === 'function' ? places.groups() : places?.groups
+    if (groups !== lastPlaceGroups) { lastPlaceGroups = groups }
     const here = places?.world?.()
     if (here?.world.id !== placesIn) { placesOpen = here ? 0 : Math.max(0, placesOpen - (placesIn ? 1 : 0)); placesIn = here?.world.id }
-    return here ? [worldPage(here), ...placesListed] : placesListed
+    const catalog = placesCatalog(lastPlaceGroups ?? [], placesOffset)
+    placesOffset = catalog.catalog?.offset ?? 0
+    const pages = here ? [worldPage(here), catalog] : [catalog]
+    placesOpen = Math.min(placesOpen, Math.max(0, pages.length - 1))
+    return pages
   }
   const placePictures = new PlacePictures()
   let drawnPlaces = '', placesCheck = 0
-  const placesNow = () => [placesOpen, places?.here(), placePictures.revision, placesPage()[placesOpen]?.here ? worldNow(places?.world?.()) : ''].join('|')
+  const placesNow = () => { const page = placesPage()[placesOpen]; return [placesOpen, placesOffset, places?.here(), placePictures.revision, page?.places.map(place => place.id).join(','), page?.here ? worldNow(places?.world?.()) : ''].join('|') }
+  function scrollPlaces(amount: number) {
+    const pages = placesPage(), current = pages[placesOpen]
+    if (!current || !Number.isFinite(amount) || amount === 0) return false
+    if (!current.catalog) {
+      if (amount < 0 || pages.length < 2) return false
+      placesOpen = 1; placesOffset = 0; return true
+    }
+    const limited = Math.max(0, Math.min(current.catalog.max, placesOffset + amount))
+    if (limited !== placesOffset) { placesOffset = limited; return true }
+    if (amount < 0 && placesOffset === 0 && placesOpen > 0 && pages.length > 1) { placesOpen = 0; return true }
+    return false
+  }
   // Messages: an administrator's own conversations and voice notes, after Assets.
   let messages: Messages | undefined, faces: MessageFaces | undefined
   const talk = new MessagesTablet()
@@ -258,7 +278,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
   )
   function closeArtwork() {
     artwork.clear()
-    if (state.page === 'artwork') state.page = 'comfort'
+    if (state.page === 'artwork') state.page = 'gallery-menu'
   }
   // The tablet's face is one canvas standing on the page. The headset shows the same
   // canvas on the tablet in your hand, so what is drawn, the tabs and what a press does
@@ -297,7 +317,8 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
   let lastMediaState = ''
   /** The Media tab: what plays, what can be started, and how the place answers (mediaTablet.ts). */
   let drawnMedia = ''
-  const mediaNow = () => mediaView({ ...(library?.shelves() ?? { shelves: [], shuffle: false }), lib: library?.tabletSnapshot(), film: media?.snapshot(), place: effects?.place(), wall: wall?.state() ?? 'none', friends: !!friends, guestbook: !!guestbook })
+  let mediaCategory: MediaShelf['id'] | undefined
+  const mediaNow = () => mediaView({ browsing: state.page === 'library', category: mediaCategory, ...(library?.shelves() ?? { shelves: [], shuffle: false }), lib: library?.tabletSnapshot(), film: media?.snapshot(), place: effects?.place(), wall: wall?.state() ?? 'none', friends: !!friends, guestbook: !!guestbook })
   const mediaSignature = () => { const pin = library?.tabletSnapshot().pin; return JSON.stringify(pin ?? [mediaNow(), library?.pictures.arrived]) }
   let drawnSorter = false
   let lastReturn = false
@@ -484,7 +505,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       lastReturn = canReturn()
       const view = gallery?.controls.view()
       lastGalleryState = gallery?.controls.signature() ?? ''
-      button('Media ▸', GALLERY_EXIT.x, GALLERY_EXIT.y, GALLERY_EXIT.width, GALLERY_EXIT.height)
+      button('Gallery menu', GALLERY_EXIT.x, GALLERY_EXIT.y, GALLERY_EXIT.width, GALLERY_EXIT.height)
       if (!gallery?.controls.shelf) drawMic(93)
       if (view) {
         canvas.dataset.galleryTabletPage = view.page
@@ -495,16 +516,6 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         folders?.draw(context as unknown as CanvasRenderingContext2D, mic === 'live', performance.now())
         canvas.dataset.galleryTabletFolders = JSON.stringify(folders?.said() ?? null)
       }
-      shown()
-      return
-    }
-    // So does the library: pictures from edge to edge.
-    if (state.page === 'library') {
-      lastReturn = canReturn()
-      shelf.draw(context as unknown as CanvasRenderingContext2D, { returning: lastReturn, live: mic === 'live', screen: wall?.state() ?? 'none' }, performance.now())
-      drawnWall = wall?.state() ?? 'none'
-      const { surface } = shelf
-      canvas.dataset.tabletLibrary = JSON.stringify({ key: surface.source.key, total: surface.source.total, scroll: Math.round(surface.scroll.at) })
       shown()
       return
     }
@@ -628,7 +639,19 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       button('Backspace', 208, 422, 168, 50, false, disabled)
       button('Clear', 384, 422, 168, 50, false, disabled)
       button('Show', 560, 422, 176, 50, false, disabled)
-    } else if (state.page === 'library-player') {
+    } else if (state.page === 'gallery-menu') {
+      drawnSorter = sorter?.available() === true
+      button('Gallery controls', 32, 168, 704, 76, false, !gallery)
+      if (artwork.available) button('Artwork collections', 32, 258, 704, 76)
+      if (drawnSorter) button('Art Sorter', 32, 348, 704, 76)
+      button(drawnGallery ? 'Back to the hub' : 'Enter Infinite Gallery', 32, 438, 704, 58, false, !gallery)
+    } else if (state.page === 'library' || state.page === 'library-player') {
+      if (state.page === 'library') {
+        shelf.draw(context as unknown as CanvasRenderingContext2D, { returning: lastReturn, live: false, screen: wall?.state() ?? 'none' }, performance.now())
+        drawnWall = wall?.state() ?? 'none'
+        const { surface } = shelf
+        canvas.dataset.tabletLibrary = JSON.stringify({ key: surface.source.key, total: surface.source.total, scroll: Math.round(surface.scroll.at), category: mediaCategory ?? null })
+      }
       const view = mediaNow(), covers = library?.pictures
       drawnMedia = mediaSignature()
       drawMedia(context as unknown as CanvasRenderingContext2D, view, (tile, width) => covers?.get(tile, width), drawPicture)
@@ -663,10 +686,8 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       button('Haptics: ' + (state.haptics ? 'on' : 'off'), 392, 270, 344, 50, state.haptics)
       button('Hand: ' + state.hand, 32, 330, 344, 50)
       button('Grip: ' + state.gripPlacement, 392, 330, 344, 50)
-      drawnSorter = sorter?.available() === true
-      if (drawnSorter) button('Art Sorter ↗', 32, 400, artwork.available ? 344 : 704, 50)
-      if (artwork.available) button('Artwork collections', drawnSorter ? 392 : 32, 400, drawnSorter ? 344 : 704, 50)
-      button(drawnGallery ? 'Back to the hub' : 'Infinite Gallery ▸', 32, 458, 704, 46, drawnGallery)
+      button('Music effects', 32, 400, 344, 58, false, !effects)
+      button('Looks', 392, 400, 344, 58)
     } else if (state.page === 'asset-transform') {
       context.fillStyle = '#a6c5d8'; context.font = '24px sans-serif'
       context.fillText(state.selectedObject || 'Select a room asset', 32, 185, 704)
@@ -705,7 +726,8 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     } else if (state.page === 'looks') {
       context.fillStyle = '#a6c5d8'
       context.font = '28px sans-serif'
-      context.fillText('Local visual style · no room changes', 32, 185, 704)
+      context.fillText('Local visual style · no room changes', 32, 185, 510)
+      button('Back to Settings', 560, 155, 176, 42, false, false, 21)
       button(LOOKS.original.label, 32, 200, 344, 85, look === 'original')
       button(LOOKS.vivid.label, 392, 200, 344, 85, look === 'vivid')
       button(LOOKS.cinema.label, 32, 305, 344, 85, look === 'cinema')
@@ -874,7 +896,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       toysCheck = performance.now()
       if (drawnToys !== toysNow()) draw()
     }
-    if (state.page === 'comfort' && drawnSorter !== (sorter?.available() === true)) draw()
+    if (state.page === 'gallery-menu' && drawnSorter !== (sorter?.available() === true)) draw()
     if (drawnGallery !== (gallery?.inside() === true) && state.page !== 'desktop-keys') draw()
     if (state.page === 'gallery-tablet' && performance.now() - galleryCheck > 250) {
       galleryCheck = performance.now()
@@ -914,16 +936,15 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     if (state.page === 'media-3d' && lastMediaState !== JSON.stringify(media?.snapshot() ?? null)) draw()
   }
 
-  const spotsNow = () => state.page === 'library' ? shelf.spots(canReturn(), wall?.state() ?? 'none') : [...spots, ...(state.page === 'gallery-tablet' && gallery?.controls.shelf?.spots() || [])]
+  const spotsNow = () => state.page === 'library' ? [...spots, ...shelf.spots(canReturn(), wall?.state() ?? 'none')] : [...spots, ...(state.page === 'gallery-tablet' && gallery?.controls.shelf?.spots() || [])]
 
   function openTab(tab: TabletTab) {
-    if (tab === 'gallery-tablet') { if (!gallery) return; gallery.controls.open('home') }
     state.page = tab
   }
   /** The tab beside this one, from any page but those that are being typed on. */
   function flipTab(by: 1 | -1) {
     if (state.page === 'desktop-keys' || state.page === 'guestbook' || (state.page === 'messages' && messages?.view === 'type') || (state.page === 'library-player' && library?.tabletSnapshot().pin)) return false
-    const tabs = tabletTabs(messages?.admin === true).map(([tab]) => tab).filter(tab => tab !== 'gallery-tablet' || gallery), at = tabs.indexOf(tabOf(state.page)!)
+    const tabs = tabletTabs(messages?.admin === true).map(([tab]) => tab), at = tabs.indexOf(tabOf(state.page)!)
     openTab(tabs[at < 0 ? by > 0 ? 0 : tabs.length - 1 : (at + by + tabs.length) % tabs.length]!)
     sync()
     return true
@@ -931,7 +952,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
   /** The page after or before in a long list, where a page has one. */
   function turnList(by: 1 | -1) {
     const listed = gallery?.controls.view().buttons.find(button => button.id === 'page|' + by && !button.disabled)
-    if (state.page === 'places' && placesPage().length > 1) placesOpen = (placesOpen + by + placesPage().length) % placesPage().length
+    if (state.page === 'places') { if (!scrollPlaces(by * PLACES_SCROLL_STEP)) return false }
     else if (state.page === 'messages' && messages?.scrolls) void messages.press((messages.view === 'thread') === by > 0 ? 'newer' : 'older')
     else if (state.page === 'controls') controlsPages.turn(controlsNow(), by)
     else if (state.page === 'steam' && (steam?.snapshot().pages ?? 0) > 1) steam!.activate(by > 0 ? 'steam-next' : 'steam-prev')
@@ -944,8 +965,12 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
 
   /** One of the Media tab's keys, or how far along one of its bars. */
   function pressMedia(id: MediaPress, along: number) {
-    if (id.startsWith('shelf-')) { library?.openShelf(id.slice(6) as MediaShelf['id']); state.page = 'library' }
-    else if (isLibraryTabletAction(id)) { library?.tabletActivate(id); if (id === 'lib-queue') state.page = 'library' }
+    if (id.startsWith('shelf-')) {
+      mediaCategory = id.slice(6) as MediaShelf['id']
+      library?.openShelf(mediaCategory); state.page = 'library'
+    }
+    else if (id === 'browse-library') { mediaCategory = undefined; library?.openLibraryHome(); state.page = 'library' }
+    else if (isLibraryTabletAction(id)) { library?.tabletActivate(id); if (id === 'lib-queue') { mediaCategory = 'music'; state.page = 'library' } }
     else if (id === 'shuffle-all') library?.shuffleAll()
     else if (id === 'seek') library?.seekFraction(along)
     else if (id === 'strength') effects?.strength(along)
@@ -953,7 +978,6 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     else if (id === 'screen') effects?.toggleScreen()
     else if (id === 'wall') wall?.toggle()
     else if (id === 'guestbook') { state.page = id; guestbook?.open(inCity()) }
-    else if (id === 'effects') { state.page = id; effects?.opened(id) }
     else if (id === 'friends' || id === 'media-3d') state.page = id
     else if (id === 'join') media?.activate(media.snapshot().join ? 'join' : 'enable')
     else if (id === 'subtitles' || id === 'slide-interval' || id === 'volume-down' || id === 'volume-up') media?.activate(id)
@@ -982,7 +1006,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     }
     if (state.page === 'gallery-tablet') {
       const { x: left, y: top, width, height } = GALLERY_EXIT
-      if (x >= left && x < left + width && y >= top && y < top + height) state.page = 'library-player'
+      if (x >= left && x < left + width && y >= top && y < top + height) state.page = 'gallery-menu'
       else if (gallery?.controls.press(x, y)) felt()
       else {
         const folders = gallery?.controls.shelf, now = performance.now()
@@ -992,7 +1016,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       sync()
       return
     }
-    if (state.page === 'library') {
+    if (state.page === 'library' && y >= 207) {
       const now = performance.now()
       shelf.press(x, y, now)
       const pressed = shelf.release(x, y, now, canReturn())
@@ -1000,6 +1024,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       else if (pressed === 'menu') state.page = 'library-player'
       else if (pressed === 'screen') wall?.toggle()
       if (pressed) felt()
+      if (!library?.tabletSnapshot().up && pressed === 'pressed') mediaCategory = undefined
       sync()
       return
     }
@@ -1019,7 +1044,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       sync()
       return
     }
-    if (state.page === 'library-player') {
+    if (state.page === 'library-player' || state.page === 'library') {
       const pressed = mediaAt(mediaNow(), x, y)
       if (pressed) {
         if (pressed !== 'off') { pressMedia(pressed.id, pressed.along); felt() }
@@ -1062,7 +1087,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       if (pressed) {
         if ('go' in pressed) places.go(pressed.go)
         else if ('way' in pressed) places.way?.(pressed.way)
-        else placesOpen = (placesOpen + pressed.turn + pages.length) % pages.length
+        else scrollPlaces(pressed.turn * PLACES_SCROLL_STEP)
         sync()
         felt()
         return
@@ -1104,7 +1129,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       }
     }
     const action = tabletActionAt(state.page, x, y, { sorter: drawnSorter, artwork: artwork.available, mesh: hasSelectedMesh(), admin: messages?.admin })
-    if (action === 'gallery-tablet') openTab(action)
+    if (action === 'gallery-tablet') { if (gallery) { gallery.controls.open('home'); state.page = 'gallery-tablet' } }
     else if (action === 'asset-transform') {
       if (meshAuthorized && hasSelectedMesh()) state.page = action
     } else if (isMeshTransformAction(action)) void transformSelectedMesh(action)
@@ -1162,8 +1187,8 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       }
     } else if (isLibraryTabletAction(action)) {
       library?.tabletActivate(action)
-      if (action === 'lib-queue') state.page = 'library'
-    } else if (action === 'powers' || action === 'account' || action === 'sheet' || action === 'places' || action === 'items' || action === 'messages' || action === 'guestbook' || action === 'desktop' || action === 'desktop-keys' || action === 'comfort' || action === 'library' || action === 'library-player' || action === 'looks' || action === 'fit' || action === 'media-3d') state.page = action
+      if (action === 'lib-queue') { mediaCategory = 'music'; state.page = 'library' }
+    } else if (action === 'gallery-menu' || action === 'powers' || action === 'account' || action === 'sheet' || action === 'places' || action === 'items' || action === 'messages' || action === 'guestbook' || action === 'desktop' || action === 'desktop-keys' || action === 'comfort' || action === 'library' || action === 'library-player' || action === 'looks' || action === 'fit' || action === 'media-3d') state.page = action
     else if (action === 'sky') state.page = sky && effects && !effects.inRooms ? 'effects' : 'sky'
     else if (isEffectsPage(action)) { if (effects) { state.page = action; effects.opened(action) } }
     else if (isLookId(action)) look = action
@@ -1411,7 +1436,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         if (at && mine.face) pressAt(at.x, at.y, felt)
         touch(side, now, felt, pad?.buttons[1]?.pressed === true)
         // The library lights its tiles itself, as it always has.
-        if (at && state.page !== 'library') pointed = spotAt(spots, at) ?? pointed
+        if (at) pointed = spotAt(spots, at) ?? pointed
       }
       if (pointed ? pointed.key !== lastPointed : lastPointed !== '') {
         lastPointed = pointed?.key ?? ''
@@ -1723,6 +1748,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
   }
 
   // ----- the tablet standing on the page, beside the picture -----
+  let placesPull: { id: number; y: number; moved: boolean } | undefined
   let pagePull: number | undefined, pressed: { id: number; x: number; y: number } | undefined, watching = 0
   const facePoint = (event: MouseEvent) => {
     const box = face.getBoundingClientRect()
@@ -1733,7 +1759,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     if (!onPage) return
     if (!immersed()) watch(() => {})
     // The library is pulled with a finger; everywhere else a finger may scroll the page.
-    const touch = wallNow() ? 'none' : 'pan-y'
+    const touch = wallNow() || state.page === 'places' ? 'none' : 'pan-y'
     if (face.style.touchAction !== touch) face.style.touchAction = touch
     watching = requestAnimationFrame(watchPage)
   }
@@ -1741,18 +1767,33 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     if (event.button || !event.isPrimary) return
     const at = facePoint(event)
     pressed = { id: event.pointerId, ...at }
+    if (state.page === 'places' && placesPage()[placesOpen]?.catalog && inPlacesCatalog(at)) {
+      placesPull = { id: event.pointerId, y: at.y, moved: false }; face.setPointerCapture(event.pointerId); return
+    }
     const pictures = wallNow()
     pictures?.press(at.x, at.y, performance.now())
     if (pictures?.surface.held) { pagePull = event.pointerId; face.setPointerCapture(event.pointerId) }
   })
   face.addEventListener('pointermove', event => {
     const pictures = wallNow(), at = facePoint(event)
+    if (placesPull?.id === event.pointerId) {
+      if (placesPull.moved || Math.abs(at.y - placesPull.y) > 6) {
+        placesPull.moved = true
+        if (state.page === 'places' && scrollPlaces(placesPull.y - at.y)) draw()
+        placesPull.y = at.y
+      }
+      return
+    }
     if (pagePull === event.pointerId) pictures?.move(at.x, at.y, performance.now())
     else if (event.pointerType === 'mouse') pictures?.point(at.x, at.y)
   })
   face.addEventListener('pointerup', event => {
     const from = pressed, at = facePoint(event)
     pressed = undefined
+    if (placesPull?.id === event.pointerId) {
+      const { moved } = placesPull; placesPull = undefined
+      if (moved) return
+    }
     if (pagePull === event.pointerId) {
       pagePull = undefined
       wallNow()?.release(at.x, at.y, performance.now(), canReturn())
@@ -1772,11 +1813,15 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     event.preventDefault(); event.stopImmediatePropagation()
     draw()
   }, true)
-  const letGo = () => { pressed = undefined; if (pagePull !== undefined) { pagePull = undefined; letWallGo() } }
+  const letGo = () => { pressed = undefined; placesPull = undefined; if (pagePull !== undefined) { pagePull = undefined; letWallGo() } }
   face.addEventListener('pointercancel', letGo)
   face.addEventListener('blur', () => { if (controlsPages.drop()) sync() })
   face.addEventListener('pointerleave', () => { if (pagePull === undefined) wallNow()?.point() })
   face.addEventListener('wheel', event => {
+    if (state.page === 'places') {
+      if (scrollPlaces(event.deltaY * (event.deltaMode === 1 ? 32 : event.deltaMode === 2 ? PLACES_SCROLL_STEP : 1))) { event.preventDefault(); draw() }
+      return
+    }
     const pictures = wallNow()
     if (!pictures) return
     event.preventDefault()
@@ -1839,7 +1884,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     /** Whether the Steam shelf is open on the tablet now. */
     steamOpen() { return inUse() && (state.page === 'steam' || state.page === 'steam-search') },
     connectToys(controls: ToyControls) { toys = controls; sync() },
-    connectPlaces(controls: PlacesControls) { places = controls; placesListed = placesPages(controls.groups); sync() },
+    connectPlaces(controls: PlacesControls) { places = controls; placesPage(); sync() },
     connectMessages(value: Messages, pictures: MessageFaces) { messages = value; faces = pictures; sync() },
     /** What somebody can see now: the tablet at all, and its Messages. */
     seen: () => ({ tablet: inUse() && !document.hidden, messages: inUse() && !document.hidden && state.page === 'messages' }),

@@ -60,8 +60,6 @@ export async function everyTab(page) {
   for (const id of await tabsOf(page)) {
     await press(page, await openTab(page, id))
     assert.equal(await pageOf(page), id, 'a press on the tablet beside the picture opens its tab')
-    if (id === 'library') await press(page, libraryBar(false, false).find(row => row.action === 'menu').rect)
-    if (id === 'gallery-tablet') await press(page, GALLERY_EXIT)
   }
   await press(page, await openTab(page, 'powers'))
   assert.equal(await pageOf(page), 'powers')
@@ -100,12 +98,12 @@ export async function musicEffects(page, speed) {
   const pages = new EffectsTablet(new EffectProfiles(undefined), { snapshot: () => ({ enabled: true, offsetMs: 0 }), activate() {} })
   const spot = id => pages.view('effects').buttons.find(b => b.id === id)
   const now = () => page.locator('#world').evaluate(({ dataset: d }) => [d.xrTabletPage, d.effectWorld, d.effectPreset, d.effectStrength].join(' '))
-  await press(page, await openTab(page, 'looks')); await press(page, { x: 392, y: 452, width: 344, height: 38 }); await press(page, { x: 392, y: 318, width: 344, height: 60 })
+  await press(page, await openTab(page, 'comfort')); await press(page, { x: 392, y: 400, width: 344, height: 58 }); await press(page, { x: 392, y: 452, width: 344, height: 38 }); await press(page, { x: 392, y: 318, width: 344, height: 60 })
   assert.equal(await now(), 'effects rooms none 0.6', 'as strong as the hub is set to')
   // The same strength stands on the Media tab, and the effects have a tab of their own.
   await press(page, await openTab(page, 'library-player')); await press(page, await mediaKey(page, 'strength-up')); assert.equal(await now(), 'library-player rooms none 0.65')
   await press(page, await mediaKey(page, 'strength-down')); assert.equal(await now(), 'library-player rooms none 0.6')
-  await press(page, await openTab(page, 'effects')); assert.equal(await now(), 'effects rooms none 0.6')
+  await press(page, await openTab(page, 'comfort')); await press(page, { x: 32, y: 400, width: 344, height: 58 }); assert.equal(await now(), 'effects rooms none 0.6')
   await press(page, spot('preset|rave'))
   assert.equal(await now(), 'effects rooms rave 1')
   await page.locator('#effects-panel input[aria-label="Visual intensity"]').evaluate(slider => { slider.value = '40'; slider.dispatchEvent(new Event('input')) })
@@ -182,7 +180,7 @@ export async function goByTabletInXR(page) {
   console.log('PASS the tablet\'s Places tab takes an emulated Quest to five places without leaving VR')
 }
 
-const SIZES = [['ipad', 1194, 834, 'side'], ['ipad-tall', 834, 1194, 'stack'], ['phone', 390, 844, 'stack'], ['computer', 1440, 900, 'side']]
+const SIZES = [['ipad', 1194, 834, 'side'], ['ipad-tall', 834, 1194, 'stack'], ['phone', 390, 844, 'stack'], ['desktop report', 1262, 822, 'side'], ['computer', 1440, 900, 'side']]
 const corner = action => cornerSpots(true).find(spot => spot.action === action).rect
 const shapeOf = page => page.locator('.work').getAttribute('data-shape')
 /** The page at four sizes: a bar of five buttons, nothing on the picture, and the tablet beside it or under it as the window has room. */
@@ -235,6 +233,14 @@ export async function layoutOfThePage(page, shots) {
     const picture = await world.boundingBox(), face = await page.locator('#tablet').boundingBox(), bar = await page.locator('.topbar').boundingBox()
     if (shape === 'side') assert.ok(face.x >= picture.x + picture.width && picture.width > width / 2, name + ': the tablet stands beside the picture ' + JSON.stringify([picture, face]))
     else assert.ok(face.y >= picture.y + picture.height && picture.width > width * 0.9 && picture.height > height * 0.25, name + ': the tablet stands under the picture ' + JSON.stringify([picture, face]))
+    if (name === 'desktop report') {
+      const surface = await page.locator('#tablet-face').boundingBox(), side = await page.locator('#side').boundingBox()
+      assert.ok(surface.width > width * .43 && Math.abs(surface.width / surface.height - 1.5) < .01, 'the enlarged face keeps its aspect ratio')
+      assert.ok(Math.abs((face.y + face.height / 2) - (side.y + side.height / 2)) < 14, 'the face fits the desktop pane rather than clinging to its top')
+      await press(page, await openTab(page, 'places'))
+      assert.equal(await pageOf(page), 'places', 'hit targets follow the resized canvas')
+      await press(page, await openTab(page, 'powers'))
+    }
     assert.ok(bar.height < 48, name + ': the bar is slim, ' + bar.height)
     assert.deepEqual(await page.evaluate(() => {
       const box = document.querySelector('#world').getBoundingClientRect(), on = new Set()

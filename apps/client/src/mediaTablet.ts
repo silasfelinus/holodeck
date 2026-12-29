@@ -24,10 +24,10 @@ export type MediaNow = MediaShelves & {
   place: { strength: number; world: boolean; screen: boolean | null } | undefined
   /** The poster wall as this person's own big screen. */
   wall: 'none' | 'call' | 'away'
-  friends: boolean; guestbook: boolean
+  friends: boolean; guestbook: boolean; browsing?: boolean; category?: CategoryId
 }
-export type MediaPress = LibraryTabletAction | `shelf-${CategoryId}` | 'shuffle-all' | 'media-3d' | 'subtitles' | 'slide-interval' | 'volume-down' | 'volume-up' | 'join'
-  | 'seek' | 'strength' | 'strength-down' | 'strength-up' | 'effects' | 'screen' | 'wall' | 'friends' | 'guestbook'
+export type MediaPress = LibraryTabletAction | `shelf-${CategoryId}` | 'browse-library' | 'shuffle-all' | 'media-3d' | 'subtitles' | 'slide-interval' | 'volume-down' | 'volume-up' | 'join'
+  | 'seek' | 'strength' | 'strength-down' | 'strength-up' | 'screen' | 'wall' | 'friends' | 'guestbook'
 export type MediaButton = Rect & { id: MediaPress; label: string; active: boolean; disabled: boolean; size: number }
 export type MediaBar = Rect & { id: 'seek' | 'strength'; value: number; label: string }
 export type MediaView = {
@@ -59,14 +59,19 @@ export function mediaView(now: MediaNow): MediaView {
   const text = (words: string, x: number, y: number, width: number, size: number, tone: 'plain' | 'quiet' | 'notice' = 'plain') => { view.texts.push({ text: words, x, y, width, size, tone }) }
 
   // What to play.
-  if (now.shelves.length) row('shelves', now.shelves.map(({ id, label }): Key => [`shelf-${id}`, label, 1]))
+  if (now.shelves.length || lib?.available) row('shelves', [
+    ...now.shelves.map(({ id, label }): Key => [`shelf-${id}`, label, 1, { active: now.browsing && id === now.category }]),
+    ['browse-library', 'Browse all', 1.15, { active: now.browsing && !now.category }],
+  ])
   else text(lib?.available ? 'Looking for your music, films and photos…' : 'Join a private room for your own music, films and photos.', LEFT, 186, WIDE, 22, 'notice')
+
+  if (now.browsing) return view
 
   // What is on.
   const on = lib?.transport, music = on?.music, { y } = MEDIA_ROWS.now
   if (!lib?.playing) {
     text('Nothing is playing', LEFT, y + 34, now.shuffle ? 440 : WIDE, 28)
-    text(!now.shelves.length ? '' : place?.world && place.screen !== null ? 'Films and pictures open the theatre screen here.' : 'Pick something above, or from the Library.', LEFT, y + 66, now.shuffle ? 440 : WIDE, 19, 'quiet')
+    text(!now.shelves.length ? '' : place?.world && place.screen !== null ? 'Films and pictures open the theatre screen here.' : 'Choose a category above.', LEFT, y + 66, now.shuffle ? 440 : WIDE, 19, 'quiet')
     if (now.shuffle) view.buttons.push({ x: 492, y: y + 12, width: 244, height: 60, id: 'shuffle-all', label: 'Shuffle my music', active: true, disabled: false, size: 23 })
   } else {
     const slides = on?.slides, words = { x: 132, width: 604 }
@@ -98,12 +103,12 @@ export function mediaView(now: MediaNow): MediaView {
 
   // The place you are in.
   if (place) {
-    const [bar, more, screen] = share('place', [2.15, 1, 1]) as [Rect, Rect, Rect], third = place.screen !== null || now.wall !== 'none'
+    const third = place.screen !== null || now.wall !== 'none'
+    const [bar, screen] = share('place', third ? [2.5, 1] : [1]) as [Rect, Rect]
     const button = (id: MediaPress, label: string, rect: Rect, active = false, disabled = false, size = 19) => { view.buttons.push({ ...rect, id, label, active, disabled, size }) }
     button('strength-down', '−', { ...bar, width: 48 }, false, place.strength <= 0, 28)
     view.bars.push({ ...bar, x: bar.x + 52, width: bar.width - 104, id: 'strength', value: place.strength, label: (place.world ? 'Effects  ' : 'Sky effects  ') + percent(place.strength) })
     button('strength-up', '+', { ...bar, x: bar.x + bar.width - 48, width: 48 }, false, place.strength >= 1, 28)
-    button('effects', 'All effects ▸', third ? more : { ...more, width: screen.x + screen.width - more.x })
     if (place.screen !== null) button('screen', 'Screen: ' + (place.screen ? 'on' : 'off'), screen, place.screen)
     else if (third) button('wall', now.wall === 'away' ? 'Screen away' : 'Screen here', screen, now.wall === 'away')
   }

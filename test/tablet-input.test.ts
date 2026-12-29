@@ -93,7 +93,7 @@ test('the stick reaches every button of a page and every tab, and gets back', ()
 })
 
 test('every page knows its tab', () => {
-  assert.equal(tabOf('vault-search'), 'items'); assert.equal(tabOf('fit'), 'comfort'); assert.equal(tabOf('effects-saved'), 'effects'); assert.equal(tabOf('sky'), 'looks'); assert.equal(tabOf('friends'), 'library-player')
+  assert.equal(tabOf('vault-search'), 'items'); assert.equal(tabOf('fit'), 'comfort'); assert.equal(tabOf('effects-saved'), 'comfort'); assert.equal(tabOf('sky'), 'comfort'); assert.equal(tabOf('friends'), 'library-player')
   assert.equal(tabOf('powers'), 'powers'); assert.equal(tabOf('desktop'), undefined)
 })
 
@@ -134,4 +134,15 @@ test('a grip that took hold stays closed on it when the tablet opens in that han
   grip.step(false, false, false)
   assert.equal(grip.step(true, false, true), false, 'closed on a sign')
   assert.equal(grip.step(true, false, false), true, 'and past it, it takes off')
+})
+
+test('Media shelves share the main tabs and Settings no longer repeats Gallery destinations', () => {
+  assert.equal(tabOf('library'), 'library-player')
+  assert.equal(tabOf('artwork'), 'gallery-menu')
+  assert.equal(tabletActionAt('library', TAB_X(0) + 2, 90), 'powers')
+  assert.equal(tabletActionAt('comfort', 40, 414), 'effects')
+  assert.equal(tabletActionAt('comfort', 400, 414), 'looks')
+  assert.equal(tabletActionAt('comfort', 40, 470, { sorter: true, artwork: true }), null)
+  assert.equal(tabletActionAt('gallery-menu', 40, 271, { artwork: true }), 'artwork')
+  assert.equal(tabletActionAt('gallery-menu', 40, 361, { sorter: true }), 'art-sorter')
 })

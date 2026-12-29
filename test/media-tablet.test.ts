@@ -40,7 +40,8 @@ test('everything on the Media tab stands on the face, under the tabs, and nothin
 })
 
 test('music, films and pictures each start from the top row, and each has its own keys once it is on', () => {
-  assert.deepEqual(on(STATES.nothing!).slice(0, 4), ['shelf-music', 'shelf-movies', 'shelf-photos', 'shuffle-all'])
+  assert.deepEqual(on(STATES.nothing!).slice(0, 4), ['shelf-music', 'shelf-movies', 'shelf-photos', 'browse-library'])
+  assert.ok(on(STATES.nothing!).includes('shuffle-all'))
   assert.match(said(STATES.nothing!), /Nothing is playing/)
   assert.match(said(STATES.out!), /Join a private room/)
   for (const id of ['lib-previous', 'lib-toggle', 'lib-next', 'lib-stop', 'lib-shuffle', 'lib-repeat', 'lib-favorite', 'lib-queue', 'lib-quieter', 'lib-louder'] as const) assert.ok(on(STATES.music!).includes(id), id)
@@ -107,4 +108,13 @@ test('live photo depth is distinct from the export action and can be cancelled',
   const done = mediaView({ ...state, lib: { ...state.lib!, depth: { available: true, active: true, pending: false, note: '' } } })
   assert.equal(done.buttons.find(b => b.id === 'lib-live-depth')?.label, 'Back to 2D')
   assert.ok(!on(STATES.film!).includes('lib-live-depth'))
+})
+
+test('browsing keeps the exact category row and highlights the active category without replacing its targets', () => {
+  const base = mediaView(STATES.music!)
+  const browse = mediaView({ ...STATES.music!, browsing: true, category: 'music' })
+  const keys = base.buttons.filter(button => button.id.startsWith('shelf-') || button.id === 'browse-library')
+  assert.deepEqual(browse.buttons.map(({ active, ...key }) => key), keys.map(({ active, ...key }) => key))
+  assert.deepEqual(browse.buttons.filter(button => button.active).map(button => button.id), ['shelf-music'])
+  assert.ok(on(STATES.music!).includes('lib-toggle'))
 })

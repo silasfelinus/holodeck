@@ -36,6 +36,11 @@ h1 { font-size: 1rem; font-weight: 800; }
 /* A page with boxes to type in, or a list, needs more height than the tablet has under the picture. */
 .work[data-shape='stack'] .side:has(> .tablet > .sheets > :is(details[open], .cube-panel:not([hidden]))) { flex: 0 1 60%; width: min(100%, max(var(--tablet, 24rem), 34rem)); }
 
+/* A flat desktop tablet keeps its 3:2 face. Center the frame in spare panel
+   height without shifting the world viewport or an expanded native sheet. */
+.console:not(.flat-tablet-hidden) .work.desktop-tablet-fit[data-shape='side'] .side {
+  justify-content: safe center;
+}
 /* The tablet itself: the canvas that the headset shows in your hand. */
 .tablet { position: relative; flex: 0 0 auto; padding: .4rem; border: 1px solid #4b6a94; border-radius: .9rem; background: #263c58; }
 #tablet-face { width: 100%; height: auto; border-radius: .5rem; cursor: pointer; touch-action: pan-y; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }

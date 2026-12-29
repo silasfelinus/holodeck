@@ -44,7 +44,7 @@ export async function screenByTablet(page, shots) {
   profiles.enter(ABYSSAL)
   const drawn = new EffectsTablet(profiles, { snapshot: () => ({ enabled: true, offsetMs: 0 }), activate() {} }), spot = (on, id) => drawn.view(on).buttons.find(b => b.id === id)
   await tablet(page, true)
-  await press(page, await openTab(page, 'looks')); await press(page, { x: 392, y: 452, width: 344, height: 38 })
+  await press(page, await openTab(page, 'comfort')); await press(page, { x: 392, y: 400, width: 344, height: 58 }); await press(page, { x: 392, y: 452, width: 344, height: 38 })
   assert.equal(await pageOf(page), 'effects', 'the sea has effects of its own, not skies')
   await press(page, spot('effects', 'go|effects-screen')); assert.equal(await pageOf(page), 'effects-screen')
   await press(page, spot('effects-screen', 'screen|shape-three'))

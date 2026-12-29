@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { FACE, isArrange, shapeOf, tabletWidth } from '../apps/client/src/pageShape.ts'
+import { FACE, desktopTabletWidth, isArrange, shapeOf, tabletWidth } from '../apps/client/src/pageShape.ts'
 import { ACCOUNT_LEAVE, ACCOUNT_SIGN_OUT, accountAt, cornerAt, cornerSpots } from '../apps/client/src/tabletCorner.ts'
 import { TABLET_RETURN } from '../apps/client/src/toolkitState.ts'
 
@@ -15,6 +15,18 @@ test('the tablet goes beside a wide picture and under a tall one, unless somebod
     }
   }
   assert.ok(isArrange('stack')); assert.ok(!isArrange('row')); assert.ok(!isArrange(null))
+})
+
+test('a fitted desktop face grows while the media remains the larger pane', () => {
+  for (const [width, height] of [[1248, 771], [1426, 852], [2540, 1390]]) {
+    const split = desktopTabletWidth(width, height, false)
+    const only = desktopTabletWidth(width, height, true)
+    assert.ok(split > tabletWidth('side', width, height))
+    assert.ok(width - split - 6 > width / 2)
+    assert.ok(only >= split * 1.5)
+    assert.ok(only <= width && only / FACE + 24 <= height)
+  }
+  assert.ok(desktopTabletWidth(2400, 460, false) <= 654, 'short windows cannot grow the tablet past the available height')
 })
 
 test('the corner has the account on every tablet, and more only on the page', () => {

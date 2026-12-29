@@ -22,7 +22,7 @@ test('the tablet shows large pictures, only the ones in view, and asks for a lit
 
 test('a short shelf gets larger tiles, never taller than the page', () => {
   const two = surface(2, { shape: 'square' }), many = surface(200, { shape: 'square' })
-  assert.ok(two.rect(0).width > many.rect(0).width * 1.3)
+  assert.ok(two.rect(0).width > many.rect(0).width * 1.2)
   assert.ok(two.grid.height <= LIBRARY_VIEW.height)
   assert.equal(two.strip, undefined, 'nothing to scroll, no strip')
 })
@@ -115,7 +115,7 @@ test('a chosen 3D model: a large picture, Place and Remove; the picture is not a
   assert.equal(libraryModelAt(clip.x + 5, clip.y + 5), null)
   assert.equal(libraryModelAt(clip.x + 5, clip.y + 5, true), 'lib-model-clip')
   assert.equal(libraryModelAt(remove.x + 5, remove.y + 5, true), 'lib-model-remove')
-  assert.ok(picture.width >= 400)
+  assert.ok(picture.width >= 200 && picture.width === picture.height && picture.y >= LIBRARY_VIEW.y)
 })
 
 test('the open audiobook: large buttons that never overlap, and a line to scrub along', () => {

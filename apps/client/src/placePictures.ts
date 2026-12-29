@@ -17,7 +17,14 @@ export class PlacePictures {
   revision = 0
   readonly get = (place: ListedPlace) => this.held.get(place.id) ?? null
   want(places: readonly ListedPlace[]) {
+    const wanted = new Set(places.map(place => place.id))
+    for (let i = this.line.length - 1; i >= 0; i--) {
+      if (!wanted.has(this.line[i].id)) { this.held.delete(this.line[i].id); this.line.splice(i, 1) }
+    }
     for (const place of places) if (!this.held.has(place.id) && placePicture(place)) { this.held.set(place.id, null); this.line.push(place) }
+    this.pump()
+  }
+  private pump() {
     while (this.busy < 2 && this.line.length) void this.load(this.line.shift()!)
   }
   private async load(place: ListedPlace) {
@@ -28,7 +35,7 @@ export class PlacePictures {
       const blob = await res.blob()
       if (!blob.size || blob.size > MAX_BYTES) throw Error('Not a picture of a place')
       this.held.set(place.id, await createImageBitmap(blob, { resizeWidth: this.width, resizeQuality: 'high' })); this.revision++
-    } catch { /* its colour stands in */ } finally { this.busy--; this.want([]) }
+    } catch { /* its colour stands in */ } finally { this.busy--; this.pump() }
   }
   dispose() { this.line.length = 0; for (const picture of this.held.values()) picture?.close(); this.held.clear() }
 }
