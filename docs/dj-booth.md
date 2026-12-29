@@ -14,10 +14,11 @@ never change it.
 | At work in a world | `apps/client/src/residentDjs.ts` |
 | The Abyssal Symphony's own | `packages/abyssal/booth.ts`, `BOOTH` in its `plan.ts` |
 | The Faerie Frequency's own | `packages/faerie/booth.ts`, `BOOTH` in its `plan.ts` |
+| Nuclear Sunset's own | `packages/sunset/booth.ts`, `BOOTH` in its `plan.ts` |
 
 ## An evening
 
-- **Coming:** nobody is there until somebody is within 25 m. Serendipity comes first and waves on the way up; Sabrina
+- **Coming:** nobody is there until somebody is within 25 m (a world can say otherwise: on the beach, 32). Serendipity comes first and waves on the way up; Sabrina
   comes a little later, and lets them look when she is at her place.
 - **Together:** 96 to 192 counts side by side. One of them has the set for 32 counts at a time, the other leans on
   the desk, watches her work or dances where she stands.

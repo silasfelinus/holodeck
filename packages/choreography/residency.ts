@@ -220,6 +220,8 @@ export class Residency {
   private seen: { x: number; y: number; z: number; vx: number; vy: number; vz: number } | null = null
   private readonly offsets: [number, number] = [0, 0]
 
+  /** A booth that is seen from further off than most has them out sooner. */
+  comes = COMES
   constructor(troupe: Troupe, seed = Math.floor(Math.random() * 2 ** 31)) {
     this.troupe = troupe; this.random = chance(seed)
     this.residents = { serendipity: new Resident('serendipity', seed ^ 0x1d5e), sabrina: new Resident('sabrina', seed ^ 0x2ca5) }
@@ -283,7 +285,7 @@ export class Residency {
     this.clock += dt; this.count = count
     const { clock } = this, far = visitor ? Math.hypot(visitor.x, visitor.z) : Infinity
     if (!visitor || far > LEAVES) { if (this.open) this.close(); return }
-    if (!this.open && far < COMES) this.open = true
+    if (!this.open && far < this.comes) this.open = true
     if (!this.open) return
 
     // --- who is here at all

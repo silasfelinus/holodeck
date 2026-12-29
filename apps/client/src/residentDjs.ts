@@ -20,6 +20,8 @@ export type Booth = {
   desk(): BoothDesk | null
   /** What they wear here; without one they come as they are. */
   costume?: Costume
+  /** How near somebody has to be before they come out, where that is not the usual. */
+  comes?: number
 }
 /** How far off a press still finds one of them, and how far off they still move. */
 const REACH = 12, AWAKE = 26
@@ -46,7 +48,7 @@ export class ResidentDjs {
   private said = ''
   private wears = ''
   constructor(booth: Booth, figures: CompanionFigures, troupe: Troupe, canvas: HTMLCanvasElement) {
-    this.booth = booth; this.figures = figures; this.canvas = canvas; this.residency = new Residency(troupe)
+    this.booth = booth; this.figures = figures; this.canvas = canvas; this.residency = new Residency(troupe); if (booth.comes) this.residency.comes = booth.comes
   }
   /** On the rack while somebody is in this world. Sabrina works only for an account that allows mature content. */
   listen(rack: EffectRack, on: boolean, mature: () => boolean) {
@@ -78,7 +80,7 @@ export class ResidentDjs {
     for (const r of Object.values(this.residency.residents)) {
       if (!this.away) { this.figures.station(r.slug, null); continue }
       const { x, z, yaw: turn } = r.walker
-      this.figures.station(r.slug, r.place === 'away' ? 'away' : { x: at.x + x * cos + z * sin, y: at.y + height(x, z), z: at.z - x * sin + z * cos, yaw: yaw + turn, pose: r.pose, held: r.held, much: r.much, awake: AWAKE, wall: z < near && Math.abs(x) < DESK.half + 0.2 ? edge : null })
+      this.figures.station(r.slug, r.place === 'away' ? 'away' : { x: at.x + x * cos + z * sin, y: at.y + height(x, z), z: at.z - x * sin + z * cos, yaw: yaw + turn, pose: r.pose, held: r.held, much: r.much, awake: Math.max(AWAKE, (this.booth.comes ?? 0) + 3), wall: z < near && Math.abs(x) < DESK.half + 0.2 ? edge : null })
       if (r.place !== 'away') worn.push(r.slug + ':' + this.figures.dressedAs(r.slug))
       words.push(r.slug + ':' + (r.place === 'desk' && !r.working ? 'walking' : r.place === 'floor' && !r.walker.arrived ? 'walking' : r.place))
     }

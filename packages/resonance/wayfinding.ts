@@ -9,6 +9,7 @@ import { ARRIVAL as SEA_ARRIVAL } from '../abyssal/plan.ts'
 import { ARRIVAL as DREAM_ARRIVAL, DECK, DOORS, DREAM, HIFI, SEATS as DREAM_SEATS, STAGE } from '../dream-theatre/plan.ts'
 import { ARCH as GLEN_ARCH, BEDS, BOOTH as GLEN_BOOTH, CAPS, GLEN, OAK, POOL, SEATS as GLEN_SEATS, STONES } from '../faerie/plan.ts'
 import { CLUB } from '../neon/club.ts'
+import { BEACH, BINGO, BLANKETS, BOARDS, BOOTH as BEACH_BOOTH, CABANA, CABANAS, CLIFF, DRAIN, FIRE, POOLS, RADIO, ROCKS, SEA, SEATS as BEACH_SEATS, TOWER } from '../sunset/plan.ts'
 import { BOOTH as CLUB_BOOTH, DECKS, LUCKY, PODIUMS, TILES, WALL } from '../neon/plan.ts'
 
 export type Vec3 = [number, number, number]
@@ -22,7 +23,7 @@ export type MapShape =
 export type MapMark = { sign: 'door' | 'sisters' | 'seat' | 'thing'; at: Flat; label?: string }
 export type WayWorld = {
   /** Its id on the Places list, which is also its zone; and its id among the worlds with effects. */
-  id: 'abyssal' | 'faerie' | 'neon' | 'dream-theatre'; effects: string
+  id: 'abyssal' | 'faerie' | 'neon' | 'dream-theatre' | 'sunset'; effects: string
   name: string
   origin: Vec3
   /** Where somebody is put down. */
@@ -124,10 +125,30 @@ export const WAY_WORLDS: readonly WayWorld[] = [
     },
     look: { ground: ['#4a1838', '#24143a'], rim: '#e2a33a', title: '#ffe9c4', text: '#f6dcc0', soft: '#d3a894', key: '#6a2a40', lit: '#f0b04a', litText: '#2a1020', mark: '#ffd98a', font: 'Georgia, serif' },
   },
+  {
+    id: 'sunset', effects: 'sunset', name: 'Nuclear Sunset', origin: [...BEACH.origin], arrival: [BEACH.arrival[0], 0, BEACH.arrival[2]], board: board([-3.4, 0, -10.4], [0, 0, -17.5]),
+    player: { name: 'The giant radio', where: 'on the right as you come in', at: [...RADIO.at], mark: 3.5, feet: before(RADIO.at, RADIO.yaw, 2.4) },
+    map: {
+      middle: [1.5, 2.6], half: 24.5, ground: '#1d8f9e',
+      shapes: [
+        { kind: 'box', at: [0, -6], half: [60, SEA.line + 4], tone: '#ffcf9a' }, { kind: 'line', points: [[-60, SEA.line - 1.6], [60, SEA.line - 1.6]], wide: 2.6, tone: '#e79a8a' }, { kind: 'line', points: [[-60, SEA.line + 1.6], [60, SEA.line + 1.6]], wide: 0.8, tone: '#e8fff4' },
+        { kind: 'line', points: CLIFF.map(([x, z]) => [x, z - 5] as const), wide: 11, tone: '#6d7f58' }, { kind: 'box', at: [DRAIN.at[0], DRAIN.at[2] - 1], half: [DRAIN.half, 2], tone: '#3b2a4a' },
+        ...ROCKS.map((r): MapShape => ({ kind: 'disc', at: flat(r.at), r: Math.max(r.size[0], r.size[2]), tone: '#4f4a66' })), ...POOLS.map((p): MapShape => ({ kind: 'disc', at: flat(p.at), r: p.radius, tone: '#59f0b8', edge: '#d8fff0' })),
+        { kind: 'box', at: flat(BINGO.at), half: [BINGO.half, BINGO.half], tone: '#fff3d8', edge: '#e8475c' }, ...BLANKETS.map((b): MapShape => ({ kind: 'box', at: flat(b.at), half: [0.85, 1.1], tone: '#ff6f91', yaw: b.yaw })),
+        ...CABANAS.map((c, i): MapShape => ({ kind: 'box', at: [c.at[0], c.at[2] - CABANA.deep / 2], half: [CABANA.half, CABANA.deep / 2], tone: ['#e0552a', '#3a62d6', '#6bb52e', '#c22c3c', '#d83f9c'][i]!, yaw: c.yaw })),
+        ...BOARDS.map((b, i): MapShape => ({ kind: 'disc', at: flat(b.at), r: 0.45, tone: ['#46e6c8', '#ff5a7d', '#ffd23f'][i % 3]! })), { kind: 'box', at: flat(TOWER.at), half: [TOWER.half, TOWER.half], tone: '#d8324f', edge: '#fff' }, { kind: 'disc', at: flat(FIRE), r: 0.9, tone: '#ff8a2e' },
+      ],
+      marks: [
+        { sign: 'door', at: flat(DRAIN.at), label: 'Slime City' }, { sign: 'sisters', at: flat(BEACH_BOOTH.at), label: 'DJs and band' }, { sign: 'thing', at: flat(BINGO.at), label: 'Bingo' }, { sign: 'thing', at: [CABANAS[2]!.at[0], CABANAS[2]!.at[2]], label: 'Cabanas' }, { sign: 'thing', at: [BOARDS[5]!.at[0], BOARDS[5]!.at[2]], label: 'Surfboards' },
+        ...BEACH_SEATS.map((s): MapMark => ({ sign: 'seat', at: flat(s.at) })),
+      ],
+    },
+    look: { ground: ['#5a1650', '#1d1040'], rim: '#ffb52e', title: '#fff1cf', text: '#ffe0d0', soft: '#ffb0a0', key: '#8a2458', lit: '#46e6c8', litText: '#0c2f38', mark: '#ffd23f', font: '"Trebuchet MS", system-ui, sans-serif' },
+  },
 ]
 export type WayId = WayWorld['id']
 export const wayWorld = (zone: string): WayWorld | null => WAY_WORLDS.find(w => w.id === zone) ?? null
-/** The three others, in the order of the list. */
+/** The others, in the order of the list. */
 export const otherWorlds = (id: string) => WAY_WORLDS.filter(w => w.id !== id)
 /** Where a place in the world is on a square map of this size: right and down from its top left corner. */
 export function onMap({ map: { middle, half } }: Pick<WayWorld, 'map'>, x: number, z: number, size: number): [number, number] {

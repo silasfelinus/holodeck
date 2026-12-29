@@ -281,7 +281,7 @@ function buildStand(scene: Scene, world: WayWorld): Mesh {
     mesh.setVerticesData('color', colors); parts.push(mesh)
   }
   const box = (w: number, h: number, d: number) => MeshBuilder.CreateBox('b', { width: w, height: h, depth: d }, scene), ball = (d: number, flatten = 1) => { const m = MeshBuilder.CreateSphere('s', { diameter: d, segments: 8 }, scene); m.scaling.z = flatten; return m }
-  const tone = { abyssal: ['#d8c490', '#f4ead0'], faerie: ['#7a5632', '#5f9a52'], neon: ['#2a2048', '#ed7abc'], 'dream-theatre': ['#7a2440', '#e2a33a'] }[world.id] as [string, string]
+  const tone = { abyssal: ['#d8c490', '#f4ead0'], faerie: ['#7a5632', '#5f9a52'], neon: ['#2a2048', '#ed7abc'], 'dream-theatre': ['#7a2440', '#e2a33a'], sunset: ['#0d6d78', '#ffd23f'] }[world.id] as [string, string]
   // The back of it, a rim and two legs. It leans back a little, as its picture does.
   add(box(W + 0.16, H + 0.16, 0.07), tone[0], 0, middle, 0.1); 
   // Two legs down to the floor, or two cables up to the rail it hangs from.
@@ -292,6 +292,8 @@ function buildStand(scene: Scene, world: WayWorld): Mesh {
   if (world.id === 'faerie') for (let i = 0; i < 44; i++) { const u = i / 43 * 2 - 1, k = Math.sin(i * 12.9) * 0.5; add(ball(0.09 + 0.09 * Math.abs(k), 0.8), ['#5f9a52', '#7fb75f', '#4f8a50', '#ffc2d6', '#7fb75f', '#ffe3a0', '#5f9a52'][i * 5 % 7]!, u * (W / 2 + 0.1), top - 0.02 + 0.09 * k + 0.12 * (1 - u * u), 0.05 + 0.07 * Math.cos(i * 7.7)) }
   if (world.id === 'neon') for (const s of [-1, 1]) { add(MeshBuilder.CreateCylinder('e', { height: 0.09, diameter: 0.62, tessellation: 3 }, scene), tone[1], 0, 0, 0, 1); const ear = parts.pop()!; ear.rotation.x = Math.PI / 2; ear.bakeCurrentTransformIntoVertices(); ear.rotation.z = Math.PI / 2; ear.bakeCurrentTransformIntoVertices(); ear.position.set(s * 0.82, top + 0.14, 0.08); ear.bakeCurrentTransformIntoVertices(); parts.push(ear) }
   if (world.id === 'dream-theatre') { for (let i = 0; i < 17; i++) add(ball(0.09), i % 2 ? '#fff2c4' : '#ffc95e', (i / 16 - 0.5) * (W + 0.1), top + 0.03 + 0.2 * Math.sin(i / 16 * Math.PI), 0.02, 1); add(box(W * 0.9, 0.12, 0.05), tone[1], 0, top + 0.02, 0.08) }
+  // A sun going down on it, in tin.
+  if (world.id === 'sunset') { add(ball(0.62, 0.3), '#ffb52e', 0, top + 0.02, 0.10, 1); for (let i = 0; i < 9; i++) { const a = (i - 4) * 0.36; add(box(0.06, i % 2 ? 0.20 : 0.30, 0.04), i % 2 ? '#ff5a7d' : tone[1], Math.sin(a) * 0.52, top + 0.02 + Math.cos(a) * 0.52, 0.09, 1, -a) } }
   const one = Mesh.MergeMeshes(parts, true, true)!; one.name = 'way-stand'; one.isPickable = false; one.checkCollisions = false; one.metadata = { seenFrom: 120 }; one.applyFog = false; one.hasVertexAlpha = false
   return one
 }

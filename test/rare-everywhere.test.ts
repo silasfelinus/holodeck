@@ -7,9 +7,10 @@ import type { Vec3 } from '../packages/abyssal/plan.ts'
 import { CROSSING, SPINE, backAt, besideTo, girth, seenAt } from '../packages/abyssal/leviathan.ts'
 import { SeaWonders, WONDERS as SEA } from '../packages/abyssal/wonders.ts'
 import { GLEN_WONDERS as GLEN, GlenWonders } from '../packages/faerie/wonders.ts'
+import { BEACH_WONDERS as BEACH, BeachWonders } from '../packages/sunset/wonders.ts'
 import { CAT_GOD, WONDERS as CLUB, ClubWonders } from '../packages/neon/wonders.ts'
 import {
-  ABYSSAL, CAREFUL_EVERY_MS, DEFAULT_SETTINGS, EFFECT_WORLDS, EffectRack, FAERIE, FULL_PROFILE, NEAR, NEON, RARE_CALENDAR_KEY, RARITIES, RARITY, REST, ROOMS, RareCalendar, RareDirector, ResonanceEngine, SETTLE, SILENCE,
+  ABYSSAL, CAREFUL_EVERY_MS, DEFAULT_SETTINGS, EFFECT_WORLDS, EffectRack, FAERIE, FULL_PROFILE, NEAR, NEON, RARE_CALENDAR_KEY, RARITIES, RARITY, REST, ROOMS, RareCalendar, RareDirector, ResonanceEngine, SETTLE, SILENCE, SUNSET,
   controlsOf, defineEffect, defineRare, parseSettings, rareWish, rarityOf, songKey, withPreset,
 } from '../packages/resonance/index.ts'
 import type { EffectProfile, RareSpec, Rarity, Resonance, ResonanceEvent } from '../packages/resonance/index.ts'
@@ -32,7 +33,7 @@ const SONGS: Part[][] = [
   [{ seconds: 40, sound: verse }, { seconds: 16, sound: rise, ends: 'crescendo' }, { seconds: 50, sound: chorus }, { seconds: 40, sound: verse }, { seconds: 50, sound: chorus }],
 ]
 const ORDER = [0, 1, 2, 3, 0, 0, 3, 1, 2, 1, 0]
-const WORLDS: [string, readonly RareSpec[]][] = [['ocean', SEA], ['glen', GLEN], ['club', CLUB]]
+const WORLDS: [string, readonly RareSpec[]][] = [['ocean', SEA], ['glen', GLEN], ['club', CLUB], ['beach', BEACH]]
 
 test('from never to often, in every world: more of them, and still no song that always has one', () => {
   for (const [name, specs] of WORLDS) {
@@ -89,7 +90,7 @@ test('nothing comes at the same place of the same song twice running', () => {
 })
 
 test('one choice for a person: in every music world, and no preset, reset or saved profile changes it', () => {
-  for (const world of EFFECT_WORLDS) assert.equal(controlsOf(world).includes('rare'), [ABYSSAL, FAERIE, NEON].includes(world), world.id)
+  for (const world of EFFECT_WORLDS) assert.equal(controlsOf(world).includes('rare'), [ABYSSAL, FAERIE, NEON, SUNSET].includes(world), world.id)
   assert.equal(DEFAULT_SETTINGS.rare, 'sometimes'); assert.equal(parseSettings({ bass: 0.5 }).rare, 'sometimes', 'an older profile'); assert.throws(() => parseSettings({ rare: 'always' }))
   assert.equal(withPreset({ ...DEFAULT_SETTINGS, rare: 'never' }, 'rave').rare, 'never')
   assert.deepEqual([rarityOf([]), rarityOf(['sometimes', 'often']), rarityOf(['often', 'seldom'])], ['sometimes', 'often', 'seldom'])
@@ -105,12 +106,13 @@ const EYES: Vec3 = [0, 1.2, -3.4]
 const build = {
   ocean: (random: () => number) => { const rack = new EffectRack(), w = new SeaWonders(random); w.mount(rack, () => EYES); return { rack, w, show: (id: string) => w.show(id as never, EYES, 0.2) } },
   glen: (random: () => number) => { const rack = new EffectRack(), w = new GlenWonders(random); w.mount(rack); return { rack, w, show: (id: string) => w.show(id as never, 0.2) } },
+  beach: (random: () => number) => { const rack = new EffectRack(), w = new BeachWonders(random); w.mount(rack); return { rack, w, show: (id: string) => w.show(id as never, 0.2) } },
   club: (random: () => number) => { const rack = new EffectRack(), w = new ClubWonders(random); w.mount(rack, () => EYES); return { rack, w, show: (id: string) => w.show(id as never, 0.2) } },
 }
 /** Every number that a world's events draw by, flat. */
 const numbers = (now: object, path = ''): [string, number][] => Object.entries(now).flatMap(([k, v]) => typeof v === 'number' ? [[path + k, v] as [string, number]] : v && typeof v === 'object' ? numbers(v, path + k + '.') : [])
 /** Clocks and angles, whose pace is for the next test, and what only says that something is there while `made` or `star` lets it come. */
-const CLOCKS = new Set(['god', 'nine', 'run', 'spawned', 'turned', 'gather.turn', 'petalAge', 'folk', 'beckoned', 'hops', 'sunk', 'yaw', 'pitch', 'pulse', 'sway'])
+const CLOCKS = new Set(['god', 'nine', 'run', 'spawned', 'turned', 'gather.turn', 'petalAge', 'folk', 'beckoned', 'hops', 'sunk', 'yaw', 'pitch', 'pulse', 'sway', 'run.1', 'run.2', 'visitor.0'])
 test('every event has a calmer version: it comes for the same music, slower and with less of itself, and never with a beat in it', () => {
   for (const [name, specs] of WORLDS) for (const { id, lasts } of specs) {
     const steepest = (profile: EffectProfile) => {

@@ -5,6 +5,7 @@
 import { boothPoint as seaBooth, under } from '../abyssal/plan.ts'
 import { boothPoint as glenBooth } from '../faerie/plan.ts'
 import { boothPoint as clubBooth } from '../neon/plan.ts'
+import { boothPoint as beachBooth } from '../sunset/plan.ts'
 import { CONSTELLATION_GARDEN, studioArrival } from './studioWorld.ts'
 
 type Vec3 = [number, number, number]
@@ -30,6 +31,8 @@ export const SPEED_SPOTS: Readonly<Record<string, SpeedSpot>> = {
   neon: { ...before(clubBooth, 9), event: { id: 'neon-cat-god', age: 24 }, detail: true },
   // No booth and nothing rare: before the sofa, with the whole stage ahead.
   theatre: { feet: [0, 0, -2.6], look: [0, 4.6, 10], event: null, detail: true },
+  // From beyond the dance floor: the band, and what stands in the sea behind it.
+  sunset: { ...before(beachBooth, 9), event: { id: 'sunset-grunion-run', age: 16 }, detail: true },
   // Studio's stage is already built and has no rare-event or adaptive-world geometry of its own.
   [CONSTELLATION_GARDEN.id]: { feet: gardenLocal([garden.position[0], garden.floor, garden.position[2]]), look: gardenLocal(garden.target), event: null, detail: false },
 }

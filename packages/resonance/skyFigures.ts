@@ -50,4 +50,9 @@ export const FIGURES = {
   moon: along([oval(0, 0, 0.92, 0.92, 0.16, 0.84), curve(t => { const a = (0.16 + 0.68 * (1 - t)) * TAU; return [0.42 + 0.92 * Math.cos(a) * 0.72, 0.92 * Math.sin(a)] })]),
   mask: along([curve(t => { const a = t * TAU; return [0.8 * Math.sin(a), 0.1 + Math.cos(a) * (Math.cos(a) > 0 ? 0.62 : 0.95)] }, 60), oval(-0.32, 0.2, 0.17, 0.11), oval(0.32, 0.2, 0.17, 0.11), curve(t => [-0.4 + 0.8 * t, -0.22 - 0.26 * Math.sin(t * Math.PI)])]),
   note: along([oval(-0.42, -0.62, 0.27, 0.2), oval(0.5, -0.42, 0.27, 0.2), [[-0.16, -0.6], [-0.16, 0.66], [0.76, 0.86], [0.76, -0.4]], [[-0.16, 0.4], [0.76, 0.6]]]),
+  // The beach
+  atom: along([...[0, 1, 2].map(k => curve(t => { const a = t * TAU, x = Math.cos(a), y = 0.34 * Math.sin(a), q = k * Math.PI / 3; return [x * Math.cos(q) - y * Math.sin(q), x * Math.sin(q) + y * Math.cos(q)] })), oval(0, 0, 0.12)]),
+  crab: along([oval(0, -0.12, 0.52, 0.34), ...[1, -1].flatMap(m => [[[m * 0.44, 0.06], [m * 0.72, 0.30]], curve(t => { const a = (0.10 + 0.78 * t) * TAU; return [m * (0.74 + 0.20 * Math.sin(a)), 0.52 + 0.24 * Math.cos(a)] }, 20), [[m * 0.46, -0.26], [m * 0.86, -0.22], [m * 0.98, -0.56]], [[m * 0.36, -0.36], [m * 0.66, -0.50], [m * 0.72, -0.86]]]), oval(-0.18, 0.34, 0.09), oval(0.18, 0.34, 0.09)]),
+  palm: along([curve(t => [0.10 * Math.sin(t * 2.6) - 0.05, -1 + 1.35 * t]), ...[-2.3, -1.45, -0.6, 0.6, 1.45, 2.3].map(a => curve(t => [Math.sin(a) * 0.86 * t, 0.35 + Math.cos(a) * 0.62 * t + 0.32 * t * (1 - t) - 0.34 * t * t]))]),
+  squid: along([curve(t => { const a = t * TAU; return [0.34 * Math.sin(a) * (1.1 - 0.5 * Math.cos(a)), 0.46 + 0.52 * Math.cos(a)] }), ...[-0.24, -0.09, 0.09, 0.24].map((x, i) => curve(t => [x * (1 + 1.4 * t) + 0.10 * Math.sin(t * 6 + i), -0.02 - 0.96 * t])), oval(-0.13, 0.18, 0.07), oval(0.13, 0.18, 0.07)]),
 } as const satisfies Record<string, Figure>

@@ -16,6 +16,7 @@ import { ABYSS_SCREENS } from '../abyssal/screens.ts'
 import { DREAM_SCREENS } from '../dream-theatre/screens.ts'
 import { CLUB_SCREENS } from '../neon/plan.ts'
 import { FAERIE_SCREENS } from '../faerie/screens.ts'
+import { SUNSET_SCREENS } from '../sunset/screens.ts'
 import { RARITIES, rarityOf } from './rarity.ts'
 import type { Rarity } from './rarity.ts'
 import { DEFAULT_SCREENS, SCREEN_AFTERS, SCREEN_SHAPES, isScreenSpot } from './screenSettings.ts'
@@ -173,11 +174,16 @@ export const DREAM_THEATRE: EffectWorld = {
   id: 'theatre', label: 'The Dream Theatre', zones: ['dream-theatre'], own: { music: true, intensity: 0.75 },
   controls: ['bass', 'motion', 'particles', 'movement', 'dance', 'palette', 'screen'], screens: DREAM_SCREENS, starts: { screen: true },
 }
+/** Nuclear Sunset (packages/sunset): the beach at the end of the drain. */
+export const SUNSET: EffectWorld = {
+  id: 'sunset', label: 'Nuclear Sunset', zones: ['sunset'], own: { music: true, intensity: 0.75 },
+  controls: ['bass', 'motion', 'particles', 'creatures', 'movement', 'dance', 'palette', 'rare', 'djs', 'screen'], screens: SUNSET_SCREENS,
+}
 export const GARDEN_WORLD: EffectWorld = {
   id: CONSTELLATION_GARDEN.id, label: CONSTELLATION_GARDEN.name, zones: [CONSTELLATION_GARDEN.id], own: { music: true, intensity: .75 },
   controls: ['bass', 'motion', 'particles', 'movement', 'dance', 'palette'], starts: { recipe: CONSTELLATION_GARDEN.recipe },
 }
-export const EFFECT_WORLDS: readonly EffectWorld[] = [ROOMS, ABYSSAL, FAERIE, NEON, DREAM_THEATRE, GARDEN_WORLD]
+export const EFFECT_WORLDS: readonly EffectWorld[] = [ROOMS, ABYSSAL, FAERIE, NEON, DREAM_THEATRE, SUNSET, GARDEN_WORLD]
 /** Where everybody begins in one world. */
 export const startOf = (id: string): EffectSettings => ({ ...DEFAULT_SETTINGS, ...EFFECT_WORLDS.find(w => w.id === id)?.starts })
 export function worldAt(zone: string, worlds: readonly EffectWorld[] = EFFECT_WORLDS): EffectWorld { return worlds.find(w => w.zones.includes(zone)) ?? ROOMS }

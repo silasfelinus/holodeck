@@ -1,7 +1,7 @@
 // The town in the city, in the page and in an emulated headset: to a shop front by
 // its sign, up to Superfamous, down the manhole to Slime City, and in and out of the Space Couch's house.
 import assert from 'node:assert/strict'
-import { placeOf, ringSigns, spotOf } from '../../../packages/superfamous/town.ts'
+import { AVENUES, PLACES, placeOf, ringSigns, spotOf } from '../../../packages/superfamous/town.ts'
 import { HOUSE, housePoint } from '../../../packages/superfamous/townHouse.ts'
 import { couchLocal } from '../src/spaceLayout.ts'
 import { goTo } from './page-tools.mjs'
@@ -21,6 +21,12 @@ export async function click(page, [right, up, ahead], pitch = 0) {
 }
 /** A tile of the open deck, by its place on the picture: the panel hangs 1.35 m off and a little low, tipped back. */
 export const tile = (page, x, y, pitch = 0) => { const up = (384 - y) / 1024 * 1.5; return click(page, [(x / 1024 - 0.5) * 1.5, -0.16 + up * Math.cos(0.1), 1.35 + up * Math.sin(0.1)], pitch) }
+/** To a place by the open deck's own page of its street. Its tile is counted here as the deck lays them (superfamousCity.ts, `powerPage`), so a new place in the street moves no test. */
+export async function tileTo(page, id, pitch = 0) {
+  const { avenue } = placeOf(id), at = 1 + PLACES.filter(place => place.avenue === avenue).findIndex(place => place.id === id)
+  await tile(page, 146 + Object.keys(AVENUES).indexOf(avenue) * 243.4, 198, pitch); await page.waitForTimeout(800)
+  await tile(page, 186 + at % 3 * 326, 286 + Math.floor(at / 3) * 104, pitch)
+}
 const hold = async (page, key, then) => { await page.keyboard.down(key); try { await then() } finally { await page.keyboard.up(key) } }
 /** Short steps into a zone: on a slow runner one long frame of a held key slides far past its door. */
 export const stepInto = async (page, key, zone) => {
@@ -48,14 +54,12 @@ export async function walkTheTown(page, shots) {
   if (shots) await page.screenshot({ path: shots + '/holodeck-town-front.png' })
   // Up through the smog to Superfamous, by its tile on Fuse Street's page of the deck.
   await page.keyboard.press('p'); await page.waitForTimeout(400)
-  await tile(page, 389, 198); await page.waitForTimeout(400)
-  await tile(page, 838, 286)
+  await tileTo(page, 'superfamous')
   await until(page, 'the terrace', () => { const { superfamousLift, superfamousAt } = document.querySelector('#world').dataset; return superfamousLift === 'up' && Number(superfamousAt?.split(',')[1]) > 100 })
   if (shots) { await page.waitForTimeout(500); await page.screenshot({ path: shots + '/holodeck-town-superfamous.png' }) }
   // The deck knows every place: The Long Drain, then Slime City.
   await page.keyboard.press('p'); await page.waitForTimeout(400)
-  await tile(page, 633, 198); await page.waitForTimeout(400)
-  await tile(page, 512, 286)
+  await tileTo(page, 'slime-city')
   await until(page, 'the alley', () => document.querySelector('#world').dataset.superfamousPlace === 'slime-city')
   if (shots) { await page.waitForTimeout(500); await page.screenshot({ path: shots + '/holodeck-town-manhole.png' }) }
   await hold(page, 'w', () => isIn(page, 'slime-city'))
@@ -91,8 +95,7 @@ export async function downThePlughole(page, shots) {
   const usual = page.viewportSize(); await page.setViewportSize({ width: usual.width, height: 1000 }); await page.waitForTimeout(800)
   await page.locator('#world').focus()
   await page.keyboard.press('p'); await page.waitForTimeout(800)
-  await tile(page, 389, 198, Math.atan2(0.95, 20)); await page.waitForTimeout(800)
-  await tile(page, 186, 598, Math.atan2(0.95, 20))
+  await tileTo(page, 'pond', Math.atan2(0.95, 20))
   const { feet } = spotOf(placeOf('pond'))
   await near(page, feet[0], feet[2]); assert.equal((await state(page)).superfamousPlace, 'pond')
   await page.waitForTimeout(500)

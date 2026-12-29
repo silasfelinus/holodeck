@@ -16,6 +16,7 @@ They change while nobody sees it, and are in their own clothes again in the hall
 | The Abyssal Symphony's two | `packages/abyssal/costumes.ts` |
 | [Neon Neko's](neon-neko.md) two | `packages/neon/costumes.ts` |
 | The Faerie Frequency's two | `packages/faerie/costumes.ts` |
+| Nuclear Sunset's two | `packages/sunset/costumes.ts` |
 
 **The medusa** (Serendipity): the bell of a jellyfish for a skirt, with tentacles and frilled arms; the rainbow bars of a
 comb jelly down her sides; two small bells on her shoulders; teal cuffs with pearls; and a little jellyfish with eyes that has
@@ -24,6 +25,7 @@ moved in on her curls, on the side where the silver streak is not.
 the long burgundy gloves with gold bands of her settled look, now with fins; a scallop for a clasp, a choker, and a crown of coral and pearls.
 
 **The bellflower** (Serendipity) and **the autumn queen** (Sabrina) are in [the Faerie Frequency](faerie-frequency.md).
+**The swimmer** (Serendipity) and **the star of the picture** (Sabrina) are on [the beach](nuclear-sunset.md).
 
 Everything is made in code from numbers. No model was bought or generated, and nothing is downloaded.
 

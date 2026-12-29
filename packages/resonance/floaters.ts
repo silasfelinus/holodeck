@@ -1,6 +1,6 @@
 // Things that hang in the air at arm's length and can be batted about (Conductor resonance-worlds
 // t-030): bubbles in the sea, dandelion clocks in the glen, balls of light in the club, balloons
-// in the theatre. Each has a note, lights up when the song plays it, and sounds in tune with the
+// in the theatre, beach balls by the sea. Each has a note, lights up when the song plays it, and sounds in tune with the
 // song when it is hit. One that is hit hard and upward sails off and opens in the sky
 // (skyShow.ts). Pure, in the world's own metres; floaterMesh.ts in the client draws them.
 import type { V3 } from './motion.ts'
@@ -8,7 +8,7 @@ import { inTune } from './skyShow.ts'
 import type { Resonance } from './engine.ts'
 import { clamp, ease } from './spectrum.ts'
 
-export const FLOATER_LOOKS = ['bubble', 'puff', 'holo', 'balloon'] as const
+export const FLOATER_LOOKS = ['bubble', 'puff', 'holo', 'balloon', 'beachball'] as const
 export type FloaterStyle = {
   look: typeof FLOATER_LOOKS[number]
   many: number
