@@ -8,13 +8,13 @@ import { LETTERS, FREE, callOf, letterOf } from '../../../packages/sunset/bingo.
 import type { Bingo } from '../../../packages/sunset/bingo.ts'
 import { BINGO } from '../../../packages/sunset/plan.ts'
 import type { Vec3 } from '../../../packages/sunset/plan.ts'
-import { CALLS, POST, SIGNS } from '../../../packages/sunset/signs.ts'
+import { CALLS, LAST_SONG, POST, SIGNS } from '../../../packages/sunset/signs.ts'
 
 type Ink = CanvasRenderingContext2D
 export const BOARDS = [
   { id: 'low', text: 'Low tide', preset: 'ambient' }, { id: 'high', text: 'High tide', preset: 'immersive' }, { id: 'tsunami', text: 'Tsunami!', preset: 'rave' }, { id: 'band', text: 'Strike up the band' }, { id: 'deep', text: 'Call the deep' },
 ] as const satisfies readonly { id: string; text: string; preset?: PresetId }[]
-export type Board = typeof BOARDS[number]['id'] | 'out'
+export type Board = typeof BOARDS[number]['id'] | 'out' | 'last-song'
 const FONT = '"Trebuchet MS", "Arial Rounded MT Bold", system-ui, sans-serif'
 const words = (c: Ink, text: string, x: number, y: number, size: number, tone: string, wide: number, weight = 800) => { c.font = `${weight} ${size}px ${FONT}`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillStyle = tone; c.fillText(text, x, y, wide) }
 /** Planes that look along their yaws, each with its own piece of a picture. */
@@ -34,6 +34,8 @@ const pen = (t: DynamicTexture) => t.getContext() as unknown as Ink
 export class BeachSigns {
   private readonly made: { dispose(): void }[] = []
   private readonly board: DynamicTexture; private readonly cloth: DynamicTexture; private readonly call: DynamicTexture
+  private readonly song: DynamicTexture
+  private songAs = ''
   private boardAs = ''; private bingoAs = -1; private lit = -1
   constructor(scene: Scene, root: TransformNode) {
     const W = 2048, H = 1024, still = sheet('signs', W, H, scene), c = pen(still); c.fillStyle = '#1a1030'; c.fillRect(0, 0, W, H)
@@ -46,8 +48,19 @@ export class BeachSigns {
       c.restore()
     }
     still.update(); this.made.push(planes('signs', placed.map(({ s, w, h, at }) => ({ at: s.at, yaw: s.yaw, wide: s.wide, high: s.high, uv: [at[0] / W, at[1] / H, w / W, h / H] as const })), still, scene, root))
+    this.song = sheet('last-song', 512, 192, scene)
+    this.made.push(planes('last-song', [{ at: LAST_SONG.at, yaw: LAST_SONG.yaw, wide: LAST_SONG.width, high: LAST_SONG.high }], this.song, scene, root), this.song)
     this.board = sheet('presets', 512, 690, scene); this.cloth = sheet('bingo-cloth', 640, 640, scene); this.call = sheet('bingo-calls', 768, 384, scene)
     this.made.push(planes('presets', [{ at: POST.at, yaw: POST.yaw, wide: POST.width, high: POST.high }], this.board, scene, root), planes('bingo-cloth', [{ at: [BINGO.at[0], 0.055, BINGO.at[2]], yaw: Math.PI, wide: BINGO.half * 2, high: BINGO.half * 2, flat: true }], this.cloth, scene, root, 0.9), planes('bingo-calls', [{ at: CALLS.at, yaw: CALLS.yaw, wide: CALLS.width, high: CALLS.high }], this.call, scene, root), still, this.board, this.cloth, this.call)
+  }
+  lastSong(active: boolean, name: string, canStart: boolean) {
+    const as = String(active) + name + canStart; if (this.songAs === as) return; this.songAs = as
+    const c = pen(this.song); c.fillStyle = '#19213d'; c.fillRect(0, 0, 512, 192)
+    c.lineWidth = 5; c.strokeStyle = active ? '#b4eaaf' : '#dda86a'; c.strokeRect(8, 8, 496, 176)
+    words(c, 'LAST SONG ON EARTH', 256, 44, 37, '#fff0cb', 467)
+    words(c, active ? name : 'An optional sunset for the current track', 256, 94, 25, '#fff0cb', 459)
+    words(c, active ? 'Select to end the visuals' : canStart ? 'Select to begin the visuals' : 'Play music, then select here', 256, 143, 26, '#b4eaaf', 459)
+    this.song.update()
   }
   /** Surfboards one under the other, the chosen one bright. */
   presets(now: string | null, plays: boolean, can: boolean) {

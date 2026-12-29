@@ -10,6 +10,7 @@
 import type { MusicPlayer } from './musicPlayer.ts'
 import type { MusicShelf, MusicShelves, MusicView } from './musicShelves.ts'
 import type { SurfaceRow, TileSource } from './mediaBrowser.ts'
+import { trackKey } from './musicQueue.ts'
 import type { Track } from './musicQueue.ts'
 import type { Together } from './together.ts'
 
@@ -109,6 +110,14 @@ export class MusicDesk {
       position: view.position, duration: view.duration, next: view.next, count: view.count, /** Whose music it is, when somebody else leads it. */ led: view.with, room: this.together?.view(),
       volume: settings.muted ? 0 : settings.volume, shuffled: settings.shuffle, repeat: settings.repeat, track }
   }
+  /** Read the authorized, locally loaded track clock without exposing track metadata. */
+  songClock() {
+    const { player, now, allows } = this.#host, view = player.view(), track = view.track
+    return now().available && track && allows(track.library) && view.duration > 0
+      ? { key: trackKey(track), position: view.position, duration: view.duration, running: view.running && !view.loading }
+      : null
+  }
+
   /** Close what may not be looked at any more: out of the room, or mature media switched off. */
   check() {
     if (this.view && (!this.#host.now().available || !this.#host.allows(this.view.library))) { this.view = undefined; this.#version++ }

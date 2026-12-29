@@ -158,3 +158,14 @@ test('a screen of another size is touched the same way as the tablet', () => {
   assert.deepEqual([step(0.05), step(-0.01), step(0.05)], [undefined, 'down', 'up'])
   assert.deepEqual([step(0.05, 1100), step(-0.01, 1100)], [undefined, undefined], 'past its edge')
 })
+
+test('journey reads only the permitted current clock and does not call transport', () => {
+  const { desk, did, state } = setUp()
+  assert.equal(desk.songClock(), null)
+  state.track = track; state.running = true
+  assert.deepEqual(desk.songClock(), { key: track.library + ':' + track.id, running: true, position: 3, duration: 100 })
+  state.running = false; assert.equal(desk.songClock()?.running, false)
+  state.allowed = false; assert.equal(desk.songClock(), null)
+  state.allowed = true; state.available = false; assert.equal(desk.songClock(), null)
+  assert.deepEqual(did, [])
+})
