@@ -7,6 +7,7 @@ import { MediaPlayback, mediaRefused } from './mediaPlayback'
 import type { LibraryTabletAction, MediaTabletAction, MediaTabletState } from './toolkitState'
 import { serviceOrigin } from './roomConnection'
 import { LiveDepthMovie } from './liveDepthMovie'
+import { gifFrames, type GalleryAnimation } from './galleryGif'
 import type { TransportState } from './mediaTransport'
 import { MediaClock, correction } from './mediaClock'
 import { SubtitleTracks } from './subtitles'
@@ -95,6 +96,9 @@ export class SharedMediaPanel {
   private zoom = el<HTMLButtonElement>('cinema-zoom')
   private fullscreen = el<HTMLButtonElement>('cinema-fullscreen')
   private photoQuality = document.createElement('button')
+  private gifRequest?: AbortController
+  private gifAnimation?: GalleryAnimation & { since: number }
+  private photoFailed = false
   private photoOriginal?: string
   private photoPreview?: string
   private photoWarm?: AbortController
@@ -286,6 +290,12 @@ export class SharedMediaPanel {
         // An unsupported input codec or busy converter must not break playback.
         this.image.src = this.photoOriginal; this.controls(); return
       }
+      if (this.privateKind === 'image' && !this.slideComic && this.slideItems.length > 1) {
+        this.photoFailed = true; this.slideRunning = false; this.clearDepthPhoto(); this.clearGif()
+        this.image.hidden = true; this.scheduleSlide(); this.controls()
+        this.message('This slide could not load. Use Next or Previous to continue.')
+        return
+      }
       this.mediaFailure('Image unavailable')
     })
     this.photoQuality.type = 'button'
@@ -368,7 +378,8 @@ export class SharedMediaPanel {
       available: true, active: this.depthMovie.enabled, pending: this.depthMovie.pending,
       note: this.depthMovie.note || (this.depthMovie.pending ? 'Preparing 3D. 2D stays on' : ''),
     }
-    return { available: this.depthEligible() || this.photoDepthWanted, active: this.photoDepthWanted, pending: !!this.depthRequest, note: this.depthNote }
+    const eligible = this.depthEligible()
+    return { available: eligible, active: eligible && this.photoDepthWanted, pending: eligible && !!this.depthRequest, note: eligible ? this.depthNote : '' }
   }
   private clearDepthPhoto() {
     this.depthRequest?.abort(); this.depthRequest = undefined
@@ -412,7 +423,7 @@ export class SharedMediaPanel {
       if (image.naturalWidth <= 0 || image.naturalWidth > 1280 || image.naturalWidth % 2 ||
           image.naturalHeight <= 0 || image.naturalHeight > 640) throw Error('Invalid stereo photo')
       this.depthPicture = { image, url }; url = undefined; this.depthNote = ''
-      this.leftCinema = false; this.cinema.checked = true; this.controls()
+      this.leftCinema = false; this.cinema.checked = true; this.controls(); this.scheduleSlide()
     } catch (error) {
       if (current()) this.depthNote = (error as { status?: number }).status === 503
         ? '3D is busy or unavailable. Still in 2D.' : 'Couldn’t open 3D. Still in 2D.'
@@ -432,6 +443,11 @@ export class SharedMediaPanel {
     if (this.cinema.checked && depth) return { source: depth, width: depth.naturalWidth, height: depth.naturalHeight,
       fit: this.cinemaFit, zoom: this.cinemaZoom, revision: this.epoch, stereo: { layout: 'sbs', projection: 'screen', swap: false } }
     if (this.slideComic || !this.cinema.checked || !this.playback || (!this.privateKind && (!this.state || !this.accepted))) return
+    const animation = this.gifAnimation
+    if (this.kindNow() === 'image' && !this.image.hidden && animation && this.image.complete && this.image.naturalWidth > 0) {
+      const frame = animation.frames[Math.floor((performance.now() - animation.since) / animation.interval) % animation.frames.length]!
+      return { source: this.image, bitmap: frame, width: frame.width, height: frame.height, fit: this.cinemaFit, zoom: this.cinemaZoom, revision: this.epoch }
+    }
     if (this.kindNow() === 'image' && !this.image.hidden && this.image.complete && this.image.naturalWidth > 0)
       return { source: this.image, width: this.image.naturalWidth, height: this.image.naturalHeight, fit: this.cinemaFit, zoom: this.cinemaZoom, revision: this.epoch }
     if (this.kindNow() === 'video' && !this.video.hidden && this.video.readyState >= 2 && this.video.videoWidth > 0)
@@ -652,6 +668,7 @@ export class SharedMediaPanel {
   private clearMedia() {
     this.depthMovie.disable()
     this.stopDepthPhoto()
+    this.clearGif(); this.photoFailed = false
     this.photoWarm?.abort(); this.photoWarm = undefined
     this.epoch++
     window.clearTimeout(this.renew)
@@ -865,7 +882,7 @@ export class SharedMediaPanel {
     this.backToRoom.hidden = !this.insideCinema
     this.cinemaStatus.textContent = visual ? (this.privateKind ? 'Private screen · only you' : 'Local screen · shared timeline') : 'Choose authorized photo or video'
     // A comic turns whether or not the page has arrived; the stand says when one is still on its way.
-    const photoLoaded = this.slideComic || (!!this.playback && !this.pending && this.image.complete && this.image.naturalWidth > 0)
+    const photoLoaded = this.photoFailed || this.slideComic || (!!this.playback && !this.pending && this.image.complete && this.image.naturalWidth > 0)
     const slides = (this.privateKind === 'image' || (this.sharedSlides() && !this.sharedStep)) && this.slideItems.length > 1 && photoLoaded
     this.slidePrevious.disabled = this.slideNext.disabled = !slides
     // Pausing it and its pace need no picture: they answer while the next one is on its way too.
@@ -1108,7 +1125,16 @@ export class SharedMediaPanel {
     if (this.slideRunning && (this.privateKind === 'image' || (this.sharedSlides() && !this.sharedStep)) && this.playback && !this.pending &&
         this.slideItems.length > 1 && this.image.complete && this.image.naturalWidth > 0) {
       const epoch = this.epoch
-      this.slideTimer = window.setTimeout(() => { if (epoch === this.epoch) void this.stepSlide(1) }, this.slideSeconds * 1000)
+      const deadline = performance.now() + Math.max(this.slideSeconds * 1000, 25_000)
+      const advance = () => {
+        if (epoch !== this.epoch || !this.slideRunning) return
+        const wait = deadline - performance.now()
+        if (this.depthRequest && wait > 0) {
+          this.slideTimer = window.setTimeout(advance, Math.min(wait, 250)); return
+        }
+        void this.stepSlide(1)
+      }
+      this.slideTimer = window.setTimeout(advance, this.slideSeconds * 1000)
     }
   }
   private async stepSlide(direction: -1 | 1) {
@@ -1128,30 +1154,31 @@ export class SharedMediaPanel {
     if (!auth || this.privateKind !== 'image' || this.pending || !this.playback || this.slideItems.length < 2) return
     this.photoWarm?.abort(); this.photoWarm = undefined
     this.clearDepthPhoto()
-    const epoch = ++this.epoch
-    window.clearTimeout(this.slideTimer); window.clearTimeout(this.renew)
+    const epoch = this.epoch
+    window.clearTimeout(this.slideTimer)
     const previous = this.playback
-    this.playback = undefined; this.pending = true
-    this.image.hidden = true; this.image.removeAttribute('src')
-    this.slideIndex = (this.slideIndex + direction + this.slideItems.length) % this.slideItems.length
+    this.pending = true
+    const next = (this.slideIndex + direction + this.slideItems.length) % this.slideItems.length
     this.controls()
     const playback = new MediaPlayback(auth.origin, () => auth.bearer)
     try {
-      await previous.close()
-      if (epoch !== this.epoch) return
-      const grant = await playback.open(this.slideLibrary, this.slideItems[this.slideIndex]!)
+      const grant = await playback.open(this.slideLibrary, this.slideItems[next]!)
       if (epoch !== this.epoch || this.privateKind !== 'image') { await playback.close().catch(() => {}); return }
-      if (!grant.mime.startsWith('image/')) {
-        await playback.close().catch(() => {})
-        if (epoch === this.epoch) this.mediaFailure('Unsupported photo')
-        return
-      }
+      if (!grant.mime.startsWith('image/')) throw Error('Unsupported photo')
+      const newEpoch = ++this.epoch
+      this.slideIndex = next
       this.playback = playback; this.pending = false
       this.showPhoto(grant)
-      this.controls(); this.scheduleRenew(epoch, playback, grant.expiresAt)
+      this.controls(); this.scheduleRenew(newEpoch, playback, grant.expiresAt)
+      void previous.close().catch(() => {})
       this.message('Private photo · no room invitation')
       if (this.photoDepthWanted) void this.loadDepthPhoto()
-    } catch { if (epoch === this.epoch) this.mediaFailure('Slideshow authorization unavailable') }
+    } catch {
+      void playback.close().catch(() => {})
+      if (epoch !== this.epoch) return
+      this.pending = false; this.slideRunning = false
+      this.controls(); this.message('Next slide unavailable. The slideshow is paused.')
+    }
   }
   private warmNextPhoto() {
     const auth = this.auth
@@ -1173,11 +1200,30 @@ export class SharedMediaPanel {
     }).then(response => { if (response.body) void response.body.cancel().catch(() => {}) })
       .catch(() => {}).finally(() => { if (this.photoWarm === controller) this.photoWarm = undefined })
   }
-  private showPhoto(grant: { url: string; previewUrl?: string }) {
+  private clearGif() {
+    this.gifRequest?.abort(); this.gifRequest = undefined
+    this.gifAnimation?.frames.forEach(frame => frame.close())
+    this.gifAnimation = undefined
+  }
+  private showPhoto(grant: { url: string; mime: string; previewUrl?: string }) {
+    this.clearGif(); this.photoFailed = false
     this.photoOriginal = grant.url
-    this.photoPreview = grant.previewUrl
+    this.photoPreview = grant.mime === 'image/gif' ? undefined : grant.previewUrl
     this.image.hidden = false
-    this.image.src = grant.previewUrl ?? grant.url
+    this.image.src = this.photoPreview ?? grant.url
+    if (grant.mime !== 'image/gif' || typeof ImageDecoder === 'undefined') return
+    const controller = new AbortController(), epoch = this.epoch
+    this.gifRequest = controller
+    void fetch(grant.url, { credentials: 'include', cache: 'no-store', redirect: 'error',
+      signal: AbortSignal.any([controller.signal, AbortSignal.timeout(12_000)]) })
+      .then(response => response.ok ? gifFrames(response) : undefined)
+      .then(animation => {
+        if (!animation) return
+        if (this.gifRequest !== controller || controller.signal.aborted || this.epoch !== epoch) {
+          animation.frames.forEach(frame => frame.close()); return
+        }
+        this.gifAnimation = { ...animation, since: performance.now() }
+      }).catch(() => {}).finally(() => { if (this.gifRequest === controller) this.gifRequest = undefined })
   }
 
   /** Shared slideshow step: drop the previous photo's grant and load the new one. */
@@ -1185,6 +1231,7 @@ export class SharedMediaPanel {
     window.clearTimeout(this.renew); window.clearTimeout(this.slideTimer)
     const previous = this.playback
     this.playback = undefined
+    this.clearGif()
     this.image.hidden = true; this.image.removeAttribute('src')
     if (previous) void previous.close().catch(() => {})
     this.controls()
