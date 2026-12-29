@@ -1148,6 +1148,7 @@ export class SuperfamousCity {
     }
   }
   /** For the page's own buttons: how they move now, and the big power they carry. */
+  get equippedMove() { return this.picked }
   get buttons() { return { move: this.move, big: ACTS[this.loadout.picks.big].name, on: this.acts.fame.on, charge: this.acts.fame.charge } }
   /** From the tablet or the page's panel, wherever the visitor is. */
   choosePower(id: PowerId) {

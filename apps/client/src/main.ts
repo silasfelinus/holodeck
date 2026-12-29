@@ -1,3 +1,4 @@
+import { SoundscapeJump, soundscapePace, soundscapeZone } from './soundscapePowers'
 import { isModernQuest } from '../../../packages/abyssal/detail.ts'
 import { boxWorld } from '../../../packages/toys/world.ts'
 import { ToyBox } from './toyBox'
@@ -1038,7 +1039,13 @@ export async function start(onFirstFrame: () => void) {
   function goCity() { const spot = city.arrival(); standAt(spot.position, spot.target) }
   // Superpowers: the tablet's first tab, and the same on the page (owner direction 2026-12-23).
   const fingers = matchMedia('(pointer: coarse)')
-  const powers = { view: () => !immersive && fingers.matches ? forTouch(city.powers(false), city.lastPower) : city.powers(immersive), choose: (id: PowerId) => city.choosePower(id), go: () => { if (zone !== 'superfamous') goCity() } }
+  const powers = { view: () => {
+    const view = !immersive && fingers.matches ? forTouch(city.powers(false), city.lastPower) : city.powers(immersive)
+    if (!soundscapeZone(zone)) return view
+    return { ...view, works: true, how: city.equippedMove === 'speed'
+      ? zone === 'abyssal' ? 'Speed boosts swimming. Use the usual swim controls.' : immersive ? 'Speed: push the walking stick to run. A jumps.' : fingers.matches ? 'Speed: walk to run. Tap Jump to hop.' : 'Speed: WASD runs. Space jumps.'
+      : 'Speed works here. Other powers are not yet available in Soundscapes.' }
+  }, choose: (id: PowerId) => city.choosePower(id), go: () => { if (zone !== 'superfamous' && !soundscapeZone(zone)) goCity() } }
   toolkit.connectPowers(powers)
   // Zuzu's wasteland, on the far side of the accident in the city's laboratory (owner direction 2026-12-23).
   const wasteSet = new WasteSet(), wasteland = new Wasteland(scene, canvas, wasteSet, { go: place => { const spot = wasteland.spot(place); standAt(spot.position, spot.target); if (immersive) faceTo(Math.atan2(spot.target[0] - spot.position[0], spot.target[2] - spot.position[2])) }, haptic: (side, strength) => cityHaptic(side, strength) }, storage())
@@ -1295,12 +1302,19 @@ export async function start(onFirstFrame: () => void) {
     zone === 'superfamous' && !immersive && !cubeArena.active &&
     scene.activeCamera === camera && camera.inputs.attachedToElement && !games.inPlay,
   )
-  const powerButtons = new PowerButtons(element('power-move'), element('power-big'), cityKeys, () => fingers.matches && !immersive && zone === 'superfamous' && city.isBuilt ? city.buttons : null, () => { city.bigPower(); canvas.focus() })
+  const motionBlocked = () => cubeArena.active || !!sidePanels.covered || games.inPlay || toys.inPlay || desktopScreen.showing
+  const powerPace = () => soundscapePace(zone, city.equippedMove, comfort.value === 'gentle', motionBlocked())
+  const flatPowerJump = new SoundscapeJump(), xrPowerJump = new SoundscapeJump()
+  const powerButtons = new PowerButtons(element('power-move'), element('power-big'), cityKeys, () => {
+    if (!fingers.matches || immersive) return null
+    if (zone === 'superfamous' && city.isBuilt) return city.buttons
+    return powerPace() > 1 && zone !== 'abyssal' ? { ...city.buttons, mobilityOnly: true } : null
+  }, () => { if (zone === 'superfamous') city.bigPower(); canvas.focus() })
   canvas.addEventListener('keydown', event => {
     if (!event.repeat && !immersive && toys.key(event.code)) return
     cityKeys.add(event.code)
     if (zone === 'wasteland' && (event.code === 'KeyC' || event.code === 'KeyR')) wasteland.key(event.code === 'KeyC' ? 'duck' : 'load', true)
-    if (zone === 'abyssal' && event.code === 'Space') event.preventDefault()
+    if (soundscapeZone(zone) && event.code === 'Space') event.preventDefault()
     if (zone !== 'superfamous') return
     if (event.code === 'Space') event.preventDefault()
     if (event.repeat || event.ctrlKey || event.metaKey || event.altKey) return
@@ -1340,7 +1354,7 @@ export async function start(onFirstFrame: () => void) {
       city.desktop(camera.position, cityBefore, camera.getDirection(AHEAD_ON_PAGE), { up: holds(cityKeys, 'city', 'up'), down: holds(cityKeys, 'city', 'down'), fast: holds(cityKeys, 'city', 'fast'), line: holds(cityKeys, 'city', 'line') || cityLine }, engine.getDeltaTime() / 1000)
     }
     if (!immersive && scene.activeCamera === camera && !cubeArena.active && abyss.isInside && spaceZone([camera.position.x, camera.position.y, camera.position.z]) === 'abyssal')
-      abyss.desktop(camera.position, cityBefore, camera.getDirection(AHEAD_ON_PAGE), { up: holds(cityKeys, 'abyss', 'up'), down: holds(cityKeys, 'abyss', 'down'), fast: holds(cityKeys, 'abyss', 'fast') }, engine.getDeltaTime() / 1000, comfort.value === 'gentle')
+      abyss.desktop(camera.position, cityBefore, camera.getDirection(AHEAD_ON_PAGE), { up: holds(cityKeys, 'abyss', 'up'), down: holds(cityKeys, 'abyss', 'down'), fast: holds(cityKeys, 'abyss', 'fast') }, engine.getDeltaTime() / 1000, comfort.value === 'gentle', powerPace())
     if (!immersive && scene.activeCamera === camera && !cubeArena.active && zone === 'dream-theatre') dream.desktop(camera.position)
     cityBefore.copyFrom(camera.position)
   })
@@ -2589,6 +2603,9 @@ export async function start(onFirstFrame: () => void) {
         canvas.dataset.resetCount = String(++resetCount)
       }
     }
+    const pace = powerPace()
+    camera.speed = (comfort.value === 'gentle' ? 0.12 : 0.22) * (zone === 'abyssal' ? 1 : pace)
+    if (flatPowerJump.step(zone, !immersive && zone !== 'abyssal' && pace > 1 && scene.activeCamera === camera && !!camera.inputs.attachedToElement, cityKeys.has('Space')) && hop.zone === zone && !hop.high && hop.up <= 0) hop.up = 3.2
     if (heldMove && scene.activeCamera === camera) {
       camera.cameraDirection.addInPlace(camera.getDirection(Vector3.Forward()).scale(heldMove * camera.speed * Math.min(engine.getDeltaTime(), 50) / 80))
     }
@@ -3138,6 +3155,9 @@ export async function start(onFirstFrame: () => void) {
         wasteland.holdHands(hands)
       })
       const walkFrame = manager.onXRFrameObservable.add(() => {
+        const pace = powerPace()
+        const powerJumpReady = immersive && zone !== 'abyssal' && pace > 1 && session.visibilityState === 'visible' && floorPending === undefined && !tablet.hand() && !steam.gameKeys && !!moves.walk && !gameHands.right
+        if (xrPowerJump.step(zone, powerJumpReady, tablet.yours('right').face) && hop.zone === zone && !hop.high && hop.up <= 0) hop.up = 2.8
         if (zone === 'superfamous' || zone === 'wizbattle' || zone === 'finders-keepers' || zone === 'alien-midwife' || ladder.riding) return
         if (!immersive || cubeArena.active || session.visibilityState !== 'visible' || !moves.walk || steam.gameKeys || spaceCouch.holdsSticks || libraryStick === moves.walk) return
         // An instrument in the hand plays with that hand's stick.
@@ -3149,10 +3169,10 @@ export async function start(onFirstFrame: () => void) {
         const movement = zone === 'infinite-gallery' ? galleryRoom.movement : 'walk'
         if (movement === 'still') return
         // Just sent somewhere else, before the zone is worked out again: the sea would hold them at its edge.
-        if (zone === 'abyssal') { if (floorPending === undefined && spaceZone([head.position.x, head.position.y, head.position.z]) === 'abyssal') abyss.headset(head.position, heading, head.realWorldHeight || 1.65, stick, tablet.yours('right').face ? 1 : 0, WALK_SPEEDS[walking.speed], engine.getDeltaTime() / 1000, comfort.value === 'gentle'); return }
+        if (zone === 'abyssal') { if (floorPending === undefined && spaceZone([head.position.x, head.position.y, head.position.z]) === 'abyssal') abyss.headset(head.position, heading, head.realWorldHeight || 1.65, stick, tablet.yours('right').face ? 1 : 0, WALK_SPEEDS[walking.speed] * pace, engine.getDeltaTime() / 1000, comfort.value === 'gentle'); return }
         if (movement === 'fly') { galleryRoom.fly(head.position, stick, heading, WALK_SPEEDS[walking.speed], engine.getDeltaTime() / 1000); return }
         const step = walkStep(stick, [heading.x, heading.z],
-          WALK_SPEEDS[walking.speed], engine.getDeltaTime() / 1000)
+          WALK_SPEEDS[walking.speed] * pace, engine.getDeltaTime() / 1000)
         if (!step.x && !step.z) return
         // The Infinite Museum knows its own floors, ramps, stairs and walls.
         if (zone === 'infinite-gallery' && galleryRoom.inMuseum) { galleryRoom.stroll(head.position, step); return }
