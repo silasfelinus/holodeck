@@ -174,7 +174,7 @@ export class RoomConnection {
   async listMeshes(before: number | null, signal?: AbortSignal): Promise<{ items: MeshChoice[]; next: number | null }> {
     const data = await this.roomReadRequest('mesh-catalog', { baseRoomRevision: this.revision, before }, signal) as { items?: unknown; next?: unknown }
     const next = data.next ?? null
-    if (next !== null && (typeof next !== 'number' || !Number.isSafeInteger(next) || next < 1 || (before !== null && next >= before))) throw Error('Invalid catalog position')
+    if (next !== null && (typeof next !== 'number' || !Number.isSafeInteger(next) || next < 1 || next > 2147483647 || (before !== null && next >= before))) throw Error('Invalid catalog position')
     return { items: parseMeshChoices(data.items), next }
   }
   async placeMesh(choice: MeshChoice) {
