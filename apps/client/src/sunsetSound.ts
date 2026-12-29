@@ -173,6 +173,16 @@ export class BeachSound {
     const on = this.ready; if (!on) return
     if (id === 'sunset-green-flash') { const out = this.from(on, [2, 10, 50], on.master, 26); for (const [k, loud] of [[1, 0.12], [1.5, 0.09], [2, 0.08], [3, 0.04], [4.03, 0.03]] as const) this.tone(out, NOTE(part ? 4 : 0, 2) * k * (part ? 1 : 0.7), NOTE(part ? 4 : 0, 2) * k, 0, 6.5, loud, 1.6, 'triangle', 0.006); return }
     if (id === 'sunset-nana') { const out = this.from(on, [part ? 0 : 30, 8, 70], on.master, 30); if (part) [0, 4, 7, 9, 7, 12].forEach((n, i) => this.tone(out, NOTE(n, 3) * 0.96, NOTE(n, 3), i * 0.36, 0.7, 0.11, 0.08, 'triangle', 0.02)); else for (let i = 0; i < 12; i++) { this.tone(out, 74, 34, i * 1.15, 0.6, 0.30, 0.02); this.hiss(out, i * 1.15 + 0.1, 0.6, 0.06, 320, 200, 0.1) } return }
+    if (id === 'sunset-atomic-bloom' || id === 'sunset-crystal-rain' || id === 'sunset-reverse-fallout' || id === 'sunset-monument-awakening') {
+      const monument = id === 'sunset-monument-awakening', rising = id === 'sunset-reverse-fallout'
+      const out = this.from(on, monument ? [-50, 7, 13] : [0, 5, 25], on.master, 22)
+      const base = monument ? 2 : id === 'sunset-crystal-rain' ? 5 : 3
+      for (const [i, n] of [0, 7, 12].entries()) {
+        const p = NOTE(n + (part ? 2 : 0), base)
+        this.tone(out, p * (rising ? 0.72 : 0.98), p, i * 0.5, 3.8, monument ? 0.07 : 0.045, 1.0, 'triangle')
+      }
+      return
+    }
     const out = this.from(on, [0, 0.4, 19], on.master, 8); for (let i = 0; i < 30; i++) { const p = NOTE([0, 2, 4, 7, 9][(i * 3) % 5]!, 5 + (i % 3 === 0 ? 1 : 0)); this.tone(out, p * 0.7, p, i * 0.11 + Math.random() * 0.04, 0.12, 0.05, 0.006, 'triangle'); if (i % 3 === 0) this.hiss(out, i * 0.11, 0.08, 0.05, 1500) }
   }
   dispose() { this.rest(); void this.context?.close().catch(() => {}); this.context = this.master = this.shore = this.surf = null }

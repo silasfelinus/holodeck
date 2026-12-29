@@ -27,6 +27,7 @@ const fresh = () => ({
   music: 0, awake: 0, wild: 0,
   /** x: how much brighter the sky is; y: how much of it is cloud. */ heat: [0, 0, 0, 0] as Four,
   /** What the rare events do: x a second sun, y dimmer, z greener. */ odd: [0, 0, 0, 0] as Four,
+  spectacle: [0, 0, 0, 0] as Four,
   sunUp: 0.105, /** Which way the slits have run, the glow of the beat, and the warning sign: turned how far, how plain. */ beatIn: [0, 0, 0, 0] as Four,
   /** How far mushroom clouds have gone up, and how hot they are. */ plume: [0, 0, 0, 0] as Four, veil: [0.14, 0.4, 0, 0] as Four, /** Where a bolt stands, how high, its own number, how bright. */ bolt: [0, 0.6, 0, 0] as Four,
   visitor: [0, 0, 0, 0] as Four, run: [0, 0, 0, 0] as Four, /** Where the lamp on Crabigail's back is, and which way it looks. */ lens: [0, -99, 0, 0] as Four,

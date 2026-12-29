@@ -165,7 +165,7 @@ export class SunsetBeach {
     this.mesh('far', shapes.far(), paint.solid); this.mesh('grill', shapes.grill(), paint.solid); yield
     this.mesh('things', shapes.things(), paint.solid); yield
     this.copies('mutant-blooms', bloom(), GARDEN, paint.opening); this.mesh('garden-crystals', gardenCrystals(), paint.solid); yield
-    this.mesh('last-resort', resort(), paint.solid); this.mesh('atomic-ruins', atomicRuins(), paint.solid); yield
+    this.mesh('last-resort', resort(), paint.solid); this.mesh('atomic-ruins', atomicRuins(), paint.monument); yield
     this.mesh('boards', shapes.boards(), paint.solid); this.mesh('wagon', shapes.wagon(), paint.solid); this.mesh('televisions', shapes.televisions(), paint.solid); yield
     this.stage(); this.mesh('signposts', signposts(), paint.solid); this.signs = new BeachSigns(scene, this.root); yield
     this.tv = new BeachTv(scene); this.tv.channels.forEach((t, i) => paint.tubes.setTexture('channel' + 'ABC'[i], t)); this.mesh('tubes', shapes.tubes(), paint.tubes); yield
@@ -387,7 +387,7 @@ export class SunsetBeach {
       const t = burns.over * burns.over * (3 - 2 * burns.over)
       paint.light(this.phases.light(mixLight(burns.from, ISOTOPES[burns.to], t)))
     }
-    { const { odd, visitor, run } = this.wonders.now; heard.now.odd = odd; heard.now.visitor = visitor; heard.now.run = run }
+    { const { odd, visitor, run, spectacle } = this.wonders.now; heard.now.odd = odd; heard.now.visitor = visitor; heard.now.run = run; heard.now.spectacle = spectacle }
     this.play.harmony = heard.harmony; this.answer(this.play.step(here, this.body, dt, wish.creatures > 0.05)); this.celebrate(dt); this.play.asked.gig = this.sound.plays ? 1 : 0
     this.gate!.update(now, here); heard.step(dt, now, pace); this.castle(); this.dance(dt * pace, here)
     { const d = heard.now.dance; this.tv!.update(deltaMs, this.level, { beat: d.sure > 0.3 ? d.beats : now * 2, loud: d.lively, bands: Array.from(heard.lamps.subarray(48, 52)) }, this.host.film?.() ?? null); paint.tubes.setFloats('snows', this.play.snow.map((v, i) => Math.min(0.99, v) + this.play.turned[i]! % 3 * 2)); this.signs!.presets(this.host.preset(), this.sound.plays, this.wonders.canCall); this.signs!.bingo(this.play.bingo, now) }

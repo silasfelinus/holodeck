@@ -24,7 +24,33 @@ export const GRUNION_RUN = defineRare({
   follows: 'A sure beat in full music that has gone on for half a minute.',
   moments: [{ now: { least: { beatSure: 0.6, intensity: 0.55 }, seconds: 30 } }], chance: 0.22, lasts: 64, cooldown: 1100,
 })
-export const BEACH_WONDERS = [GREEN_FLASH, NANA, GRUNION_RUN] as const
+export const ATOMIC_BLOOM = defineRare({
+  id: 'sunset-atomic-bloom', label: 'Atomic Bloom: twelve luminous petals unfold around the setting sun',
+  follows: 'A sustained, harmonically clear rise to a crescendo.',
+  moments: [{ on: ['crescendo'], now: { least: { active: 0.8, intensity: 0.65, noteSure: 0.5 }, seconds: 4 } }],
+  chance: 0.16, lasts: 48, cooldown: 1200,
+})
+export const CRYSTAL_RAIN = defineRare({
+  id: 'sunset-crystal-rain', label: 'Crystal Rain: a soft shower of violet and icy blue crystals',
+  follows: 'A long bright passage of high frequencies.',
+  moments: [{ now: { least: { active: 0.85, treble: 0.66 }, seconds: 18 } }],
+  chance: 0.18, lasts: 44, cooldown: 1000,
+})
+export const REVERSE_FALLOUT = defineRare({
+  id: 'sunset-reverse-fallout', label: 'Reverse Fallout: the luminous grains lift back into the sky',
+  follows: 'A quiet, sustained release after an intense stretch of music.',
+  moments: [{ now: { least: { active: 0.85 }, most: { intensity: 0.38 }, seconds: 5 }, after: { least: { intensity: 0.72 }, seconds: 8, within: 18 } }],
+  chance: 0.18, lasts: 50, cooldown: 1100,
+})
+export const MONUMENT_AWAKENING = defineRare({
+  id: 'sunset-monument-awakening', label: 'Monument Awakening: light climbs the ruined atomic aerials, then ebbs',
+  follows: 'A sustained deep bass pulse.',
+  moments: [{ now: { least: { active: 0.85, sub: 0.65, beatSure: 0.55 }, seconds: 22 } }],
+  chance: 0.16, lasts: 58, cooldown: 1200,
+})
+export const BEACH_WONDERS = [GREEN_FLASH, NANA, GRUNION_RUN, ATOMIC_BLOOM, CRYSTAL_RAIN, REVERSE_FALLOUT, MONUMENT_AWAKENING] as const
+// Keep the three original board calls first, then offer the new spectacles once each.
+const CALL_ORDER = [GRUNION_RUN, NANA, GREEN_FLASH, ATOMIC_BLOOM, CRYSTAL_RAIN, REVERSE_FALLOUT, MONUMENT_AWAKENING] as const
 export type BeachWonderId = typeof BEACH_WONDERS[number]['id']
 export const RARE_ON_THE_BEACH = defineEffect({
   whenReduced: true,
@@ -33,10 +59,13 @@ export const RARE_ON_THE_BEACH = defineEffect({
 })
 const calm = () => ({
   /** x: how far up the second sun is; y: how dim the evening; z: how green. */ odd: [0, 0, 0, 0] as [number, number, number, number],
+  /** Atomic Bloom, Crystal Rain, Reverse Fallout, Monument Awakening: bounded envelopes. */ spectacle: [0, 0, 0, 0] as [number, number, number, number],
   /** Where Nana is along the horizon, how far her arm is up, and how plain she is. */ visitor: [1.35, 0, 0, 0] as [number, number, number, number],
   /** How many fish are ashore, how far their rings have turned, and the beat they jump to. */ run: [0, 0, 0, 0] as [number, number, number, number],
 })
-const PARTS: Record<BeachWonderId, readonly number[]> = { 'sunset-green-flash': [0, 11], 'sunset-nana': [0, 30], 'sunset-grunion-run': [0] }
+/** Integrate falling particles' time: negative velocity during reverse fallout, with no coordinate jump. */
+export const falloutStep = (time: number, dt: number, reverse: number) => time + Math.max(0, Math.min(0.2, dt)) * Math.max(-0.8, 1 - 3.8 * Math.max(0, Math.min(0.72, reverse)))
+const PARTS: Record<BeachWonderId, readonly number[]> = { 'sunset-green-flash': [0, 11], 'sunset-nana': [0, 30], 'sunset-grunion-run': [0], 'sunset-atomic-bloom': [0, 20], 'sunset-crystal-rain': [0], 'sunset-reverse-fallout': [0], 'sunset-monument-awakening': [0, 25] }
 export class BeachWonders {
   readonly now = calm()
   readonly director: RareDirector
@@ -51,21 +80,27 @@ export class BeachWonders {
     this.off = rack.mount(RARE_ON_THE_BEACH, ({ sound, heard, profile, deltaMs }) => {
       const { creatures } = profile.settings, beats = sound.beatSure > 0.3 && sound.bpm ? sound.bpm / 60 : 1.2
       // Nobody comes to somebody who wants the beach to themselves; the sun does as it likes.
-      if (this.director.update(heard, deltaMs, rareWish(profile), id => id === GREEN_FLASH.id || creatures >= 0.05)) { const { id, age } = this.director.running!; this.parts = PARTS[id as BeachWonderId].filter(at => age > at + 1).length }
+      if (this.director.update(heard, deltaMs, rareWish(profile), id => (id !== NANA.id && id !== GRUNION_RUN.id) || creatures >= 0.05)) { const { id, age } = this.director.running!; this.parts = PARTS[id as BeachWonderId].filter(at => age > at + 1).length }
       this.wanted += (this.director.wanted - this.wanted) * (1 - Math.exp(-deltaMs / 700)); this.tell(deltaMs / 1000, beats)
     })
   }
   leave() { if (!this.off) return; this.off(); this.off = null; this.director.leave(); this.called = 0; Object.assign(this.now, calm()); this.wanted = 0 }
   /** Whether the deep would still come if it were called. */
   get canCall() { return this.called < BEACH_WONDERS.length && !this.director.running }
-  /** Somebody asked at the board. Each of the three once a visit, and never over another. */
-  call(): boolean { if (!this.off || !this.canCall) return false; const { id } = [GRUNION_RUN, NANA, GREEN_FLASH][this.called++]!; if (this.director.start(id, true)) { this.parts = 0; this.wanted = Math.max(this.wanted, 0.01) } return true }
+  /** Somebody asked at the board. Each spectacle once a visit, and never over another. */
+  call(): boolean { if (!this.off || !this.canCall) return false; const { id } = CALL_ORDER[this.called++]!; if (this.director.start(id, true)) { this.parts = 0; this.wanted = Math.max(this.wanted, 0.01) } return true }
   private called = 0
   /** Begins one whatever plays: for the tests, and for a visit that comes into the middle of one. */
   show(id: BeachWonderId, seed?: number) { this.director.begin(id, seed); this.parts = 0; this.wanted = Math.max(this.wanted, 0.01) }
   private tell(dt: number, beats: number) {
     const { now, director: { running, gentle } } = this, age = running?.age ?? 0, want = this.wanted, is = (id: BeachWonderId) => running?.id === id
-    if (running) { const parts = PARTS[running.id as BeachWonderId]; if (this.parts < parts.length && age >= parts[this.parts]!) this.onVoice(running.id as BeachWonderId, this.parts++) }
+    if (running) { const parts = PARTS[running.id as BeachWonderId]; if (this.parts < parts.length && age >= parts[this.parts]!) { const part = this.parts++; if (this.director.wanted) this.onVoice(running.id as BeachWonderId, part) } }
+    // Slow envelopes, even for manually requested events. No beat-synchronous flashes.
+    const spectacles = [ATOMIC_BLOOM, CRYSTAL_RAIN, REVERSE_FALLOUT, MONUMENT_AWAKENING] as const
+    for (const [index, spec] of spectacles.entries()) {
+      const hold = is(spec.id) ? want * smooth(0, gentle ? 18 : 10, age) * smooth(spec.lasts, spec.lasts - 14, age) : 0
+      now.spectacle[index] = hold * (gentle ? 0.32 : 0.72)
+    }
     // The gentle ones come up slower than anybody could call a flash, and stay fainter.
     const flash = is(GREEN_FLASH.id) ? want : 0, L = GREEN_FLASH.lasts, slow = gentle ? 14 : 5
     now.odd[2] = flash * (gentle ? 0.45 : 1) * smooth(0, slow, age) * smooth(L, L - 14, age); now.odd[1] = flash * 0.55 * smooth(2, 10, age) * smooth(L, L - 10, age); now.odd[0] = flash * smooth(9, gentle ? 30 : 22, age) * smooth(L, L - 12, age)
