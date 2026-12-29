@@ -8,6 +8,7 @@ import type { Scene } from '@babylonjs/core'
 import { BONES } from '../../../packages/sunset/rig.ts'
 import { FIRE, RADIO, SEA } from '../../../packages/sunset/plan.ts'
 import { LIT } from '../../../packages/sunset/kit.ts'
+import { RIVER_MOUTH_Z } from '../../../packages/sunset/shapes.ts'
 import { BREAKERS, BURSTS, BURST_LIFE, KICKS, LAMPS, SHOCKS, SPRAY } from '../../../packages/sunset/hearing.ts'
 import type { BeachHearing } from '../../../packages/sunset/hearing.ts'
 import type { Light } from '../../../packages/sunset/isotopes.ts'
@@ -160,7 +161,9 @@ varying vec3 vP; varying vec3 vN; varying vec4 vW;
 vec3 heave(vec2 p, float free) {
   float far = smoothstep(260.0, 60.0, p.y), h = free * (0.30 + 0.95 * swell) * far * (0.40 * sin(p.y * 0.21 + time * 0.80 + 1.2 * sin(p.x * 0.035)) + 0.20 * sin(p.y * 0.47 + p.x * 0.13 + time * 1.25) + 0.14 * sin(p.x * 0.31 - p.y * 0.17 + time * 0.95)), k = 0.0, over = 0.0;
   for (int i = 0; i < ${BREAKERS}; i++) { vec4 b = breakers[i]; float line_ = b.x + 1.5 * sin(p.x * 0.055 + b.w) + 0.6 * sin(p.x * 0.17 + b.w * 2.0), d = p.y - line_, side = d < 0.0 ? 0.85 : 2.3, one = exp(-d * d / (side * side)) * (0.75 + 0.25 * sin(p.x * 0.09 + b.w * 3.0)); h += b.y * one; k = max(k, one * min(1.0, b.y)); over = max(over, one * b.z); }
-  return vec3(h + swash * 0.115 * (1.0 - free) , k, over);
+  // Keep the shared river/ocean edge fixed; waves regain their full motion just offshore.
+  float seam = smoothstep(${RIVER_MOUTH_Z.toFixed(1)}, ${(RIVER_MOUTH_Z + 2).toFixed(1)}, p.y);
+  return vec3((h + swash * 0.115 * (1.0 - free)) * seam, k * seam, over * seam);
 }
 void main() {
   vec3 p = position; vec3 w = vec3(0.0); vec3 n = vec3(0.0, 1.0, 0.0);
