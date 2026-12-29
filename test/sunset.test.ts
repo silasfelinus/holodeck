@@ -20,6 +20,7 @@ import { BeachPlay, SEA_MONSTERS, TARGETS, aimAt } from '../packages/sunset/play
 import type { BeachBody } from '../packages/sunset/play.ts'
 import { BONES } from '../packages/sunset/rig.ts'
 import * as shapes from '../packages/sunset/shapes.ts'
+import { GARDEN, RESORT, RESORT_POSTS, RUINS, atomicRuins, bloom, gardenCrystals, resort } from '../packages/sunset/waterfront.ts'
 import { ARCH, POST, SIGNS, signposts } from '../packages/sunset/signs.ts'
 import { AGAIN, BEATS, LENGTH, SONG, TEMPO, score, seconds } from '../packages/sunset/tune.ts'
 import { BEACH_WONDERS, BeachWonders, GRUNION_RUN } from '../packages/sunset/wonders.ts'
@@ -63,7 +64,7 @@ test('there is a place for everything, on level sand, and nobody comes in on top
 
 test('it is made in code, whole, and light enough for a Quest 2', () => {
   const parts: Record<string, [ReturnType<typeof shapes.sand>, number]> = {
-    sand: [shapes.sand(), 1], sea: [shapes.sea(), 1], cliff: [shapes.cliff(), 1], rocks: [shapes.rocks(), 1], far: [shapes.far(), 1], grill: [shapes.grill(), 1], things: [shapes.things(), 1], boards: [shapes.boards(), 1], wagon: [shapes.wagon(), 1], televisions: [shapes.televisions(), 1], tubes: [shapes.tubes(), 1],
+    garden: [bloom(), GARDEN.length], crystals: [gardenCrystals(), 1], resort: [resort(), 1], monuments: [atomicRuins(), 1], sand: [shapes.sand(), 1], sea: [shapes.sea(), 1], cliff: [shapes.cliff(), 1], rocks: [shapes.rocks(), 1], far: [shapes.far(), 1], grill: [shapes.grill(), 1], things: [shapes.things(), 1], boards: [shapes.boards(), 1], wagon: [shapes.wagon(), 1], televisions: [shapes.televisions(), 1], tubes: [shapes.tubes(), 1],
     castle: [shapes.castleTower(), 12], anemones: [shapes.anemone(), 12], shadows: [shapes.shadows(), 1], signposts: [signposts(), 1], booth: [boothStill(), 1], desk: [boothControls().shape, 1], ...Object.fromEntries(PERFORMERS.map(id => [id, [PUPPETS[id]().shape, 1]] as const)),
   }
   let sum = 0
@@ -155,4 +156,21 @@ test('rare events: three of them, each called once a visit, and never two togeth
 })
 test('the last wave is over the sand before it stops, and the sisters\' desk looks at the sea and the people', () => {
   assert.ok(BREAKS_TO < SEA.line); const [x, , z] = boothPoint([0, 0, 3]); assert.ok(canStand(x, z) && ROCKS.every(r => far(r.at, [x, 0, z]) > r.size[0]))
+})
+
+
+test('the irradiated garden keeps a walkable corridor and shelters the Last Resort seats', () => {
+  assert.deepEqual(GARDEN.map(g => g.note), Array.from({ length: 12 }, (_, i) => i))
+  for (const [i, g] of GARDEN.entries()) {
+    assert.ok(canStand(g.at[0], g.at[2]))
+    assert.ok(g.at[0] < -25 && g.at[2] < 8)
+    assert.ok(GARDEN.slice(i + 1).every(other => far(g.at, other.at) >= 3))
+    assert.ok(BLANKETS.every(b => far(g.at, b.at) > 2))
+    assert.ok(ROCKS.every(r => far(g.at, r.at) > Math.max(r.size[0], r.size[2]) * 0.86 + 0.5))
+  }
+  for (const at of RESORT_POSTS) assert.ok(canStand(at[0], at[2]) && GARDEN.every(g => far(g.at, at) > 3))
+  assert.ok(canStand(RESORT[0], RESORT[2]))
+  assert.equal(SEATS.filter(s => s.id.startsWith('last-resort-')).length, 2)
+  assert.ok(RUINS.every(at => !canStand(at[0], at[2])))
+  assert.ok(bloom().more.some((value, i) => i % 2 === 0 && value > 0))
 })
