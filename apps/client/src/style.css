@@ -277,6 +277,7 @@ button.media-browser__crumb { cursor: pointer; text-decoration: underline dotted
 .media-favorite-track .media-favorite { top: 50%; transform: translateY(-50%); }
 .media-favorite-track:has(.media-queue) .media-track { padding-right: 5.8rem; }
 .media-favorite-track .media-queue { right: 2.6rem; }
+.media-recent:not(.media-favorite-track) .media-queue { top: 2.85rem; }
 .media-favorite-track .media-recent__remove { left: auto; right: .6rem; top: 50%; transform: translateY(-50%); opacity: 1; }
 .media-now__art { width: 2.8rem; height: 2.8rem; object-fit: cover; border-radius: .45rem; }
 .media-favorite-track .media-track__detail { max-width: min(18vw, 12rem); }

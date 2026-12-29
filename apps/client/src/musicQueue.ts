@@ -7,6 +7,7 @@ export type Track = {
   title: string
   artist?: string
   album?: string
+  kind?: 'video'
 }
 export type Repeat = 'off' | 'track' | 'queue'
 export const MAX_QUEUE = 500
@@ -19,6 +20,7 @@ export const trackDetail = (track: Track) => [track.artist, track.album].filter(
 export class MusicQueue {
   tracks: Track[] = []
   at = -1
+  allowed: (track: Track) => boolean = () => true
   #shuffle = false
   #repeat: Repeat = 'off'
   // By object, not by place: removing a track must not turn one into another.
@@ -94,17 +96,20 @@ export class MusicQueue {
   /** What follows, or undefined at the end. The answer stays the same until something changes, so it can be made ready early. */
   next(ended = false): number | undefined {
     if (!this.tracks.length) return undefined
-    if (ended && this.#repeat === 'track' && this.current) return this.at
+    if (ended && this.#repeat === 'track' && this.current && this.allowed(this.current)) return this.at
     const kept = this.#next ? this.tracks.indexOf(this.#next) : -1
-    if (kept >= 0) return kept
+    if (kept >= 0 && this.allowed(this.tracks[kept]!)) return kept
     let index: number | undefined
     if (this.#shuffle && this.tracks.length > 1) {
-      const places = this.tracks.map((_, place) => place)
+      const places = this.tracks.flatMap((track, place) => this.allowed(track) ? [place] : [])
       let choices = places.filter(place => !this.#heard.has(this.tracks[place]!))
       if (!choices.length && this.#repeat === 'queue') choices = places.filter(place => place !== this.at)
       index = choices.length ? choices[Math.min(choices.length - 1, Math.floor(this.#random() * choices.length))] : undefined
-    } else if (this.at + 1 < this.tracks.length) index = this.at + 1
-    else if (this.#repeat === 'queue') index = 0
+    } else {
+      const following = this.tracks.findIndex((track, place) => place > this.at && this.allowed(track))
+      const first = this.#repeat === 'queue' ? this.tracks.findIndex(this.allowed) : -1
+      index = following >= 0 ? following : first >= 0 ? first : undefined
+    }
     this.#next = index === undefined ? undefined : this.tracks[index]
     return index
   }
@@ -113,10 +118,11 @@ export class MusicQueue {
   previous(): number | undefined {
     while (this.#before.length) {
       const index = this.tracks.indexOf(this.#before.at(-1)!)
-      if (index >= 0) return index
+      if (index >= 0 && this.allowed(this.tracks[index]!)) return index
       this.#before.pop()
     }
-    return this.at > 0 ? this.at - 1 : undefined
+    for (let at = this.at - 1; at >= 0; at--) if (this.allowed(this.tracks[at]!)) return at
+    return undefined
   }
   back() {
     const index = this.previous()

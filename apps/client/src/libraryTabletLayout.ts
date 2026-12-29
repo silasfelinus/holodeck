@@ -28,8 +28,8 @@ export function removeCorner(tile: Rect): Rect { return { x: tile.x + tile.width
 export function onRemoveCorner(tile: Rect, x: number, y: number) { return inside(removeCorner(tile), x, y) }
 
 /** Beside it on a track's row: into the music queue. */
-export function queueCorner(tile: Rect): Rect { return { x: tile.x + tile.width - 98, y: tile.y, width: 48, height: Math.min(50, tile.height) } }
-export function onQueueCorner(tile: Rect, x: number, y: number) { return inside(queueCorner(tile), x, y) }
+export function queueCorner(tile: Rect, grid = false): Rect { if (grid) return { x: tile.x + tile.width - 50, y: tile.y + 50, width: 50, height: 50 }; return { x: tile.x + tile.width - 98, y: tile.y, width: 48, height: Math.min(50, tile.height) } }
+export function onQueueCorner(tile: Rect, x: number, y: number, grid = false) { return inside(queueCorner(tile, grid), x, y) }
 /** The other corner, for the Plex Watchlist. */
 export function listCorner(tile: Rect): Rect { return { x: tile.x, y: tile.y, width: 50, height: 50 } }
 export function onListCorner(tile: Rect, x: number, y: number) { return inside(listCorner(tile), x, y) }

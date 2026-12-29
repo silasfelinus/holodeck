@@ -121,7 +121,7 @@ export class MusicShelves {
     if (state === 'changed') return 'The library changed while loading. Choose it again.'
     if (state === 'failed') return 'That shelf is unavailable right now.'
     if (this.tiles(view).total) return undefined
-    return view.shelf === 'queue' ? 'The queue is empty. Choose an album, or press + on a track.' : view.shelf === 'playlists' ? 'No playlists yet. Save a queue as one in the Music panel on the page.'
+    return view.shelf === 'queue' ? 'The queue is empty. Press + on a song or video to add it.' : view.shelf === 'playlists' ? 'No playlists yet. Save a queue as one in the Music panel on the page.'
       : view.shelf === 'favorites' ? 'No favorite tracks yet. Press the star on one to keep it here.' : view.open ? 'Nothing here to play.' : 'No track in this library names its ' + view.shelf + '. Folders still has everything.'
   }
 
@@ -169,10 +169,11 @@ export class MusicShelves {
 
   #queue(): SurfaceRow[] {
     const { player, favorite } = this.#host, now = player.view()
-    return player.queue.tracks.map((track, index) => {
+    return player.visibleQueue.map(({ track, index }, place) => {
       const on = index === player.queue.at
-      return { key: 'queue:' + index + ':' + track.id + (on ? now.running ? ':on' : ':off' : ''), label: track.title, detail: [on ? now.running ? 'Playing now' : 'Paused' : '', trackDetail(track)].filter(Boolean).join(' · '), kind: 'audio', hue: posterHue(track.album ?? track.id), number: index + 1,
-        art: trackArt(track), favorite: undefined, open: () => { if (on) player.toggle(); else void player.goTo(index) }, remove: () => player.remove(index), removeLabel: 'Take ' + track.title + ' out of the queue' }
+      const status = on ? track.kind === 'video' ? player.video?.status?.(track) : now.running ? 'playing' : 'paused' : undefined
+      return { key: 'queue:' + index + ':' + track.id + (status ? ':' + status : ''), label: track.title, detail: [status === 'playing' ? 'Playing now' : status === 'paused' ? 'Paused' : '', (track.kind === 'video' ? 'Video' : 'Music'), trackDetail(track)].filter(Boolean).join(' · '), kind: track.kind ?? 'audio', hue: posterHue(track.album ?? track.id), number: place + 1,
+        art: track.kind === 'video' ? undefined : trackArt(track), favorite: undefined, open: () => { if (on) player.toggle(); else void player.goTo(index) }, remove: () => player.remove(index), removeLabel: 'Take ' + track.title + ' out of the queue' }
     })
   }
 
@@ -193,7 +194,7 @@ export class MusicShelves {
     return rows
   }
   /** Goes up when what the front shelf or the queue shows has changed. */
-  drawn() { const { player } = this.#host, now = player.view(), room = this.together?.view(); return [room?.label, room?.line, now.track && trackKey(now.track), now.running, now.index, now.count, player.queue.tracks.map(track => track.id.slice(0, 8)).join()].join('|') }
+  drawn() { const { player } = this.#host, now = player.view(), room = this.together?.view(); return [room?.label, room?.line, now.track && trackKey(now.track), now.running, now.index, now.count, player.queue.current && player.video?.status?.(player.queue.current), player.visibleQueue.map(({track}) => trackKey(track)).join()].join('|') }
 }
 
 function group(raw: any): Group | undefined {

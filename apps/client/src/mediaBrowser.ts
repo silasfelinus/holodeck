@@ -180,6 +180,7 @@ export class MediaBrowser {
   private pendingLibrary?: string
   private view?: View
   private epoch = 0
+  private queuedVideo?: Track
   private recent: RecentMedia = new RecentMedia(undefined, 'none')
   private favoriteActor?: number
   private favorites = new Map<string, FavoriteRow>()
@@ -278,6 +279,32 @@ export class MediaBrowser {
         begin: (track, tracks, at) => void this.playMusic(track, () => Promise.resolve({ tracks, at })) })
         return { open: (...what) => shelves.open(...what), tiles: view => shelves.tiles(view), empty: view => view.shelf === 'favorites' && (this.favoriteState === 'loading' || this.favoriteState === 'idle') ? 'Loading favorites…' : shelves.empty(view) }
       } })
+    player.video = {
+      open: async track => {
+        if (!this.maturity.allows(track.library) || !this.panel.catalogAccess()) return
+        this.queuedVideo = track
+        await this.play(track.library, 'video', track.id, track.title, [track.id], false, true, track)
+      },
+      close: () => {
+        const track = this.queuedVideo
+        if (!track) return
+        this.queuedVideo = undefined
+        this.playEpoch++
+        const now = this.panel.privateNow()
+        if (now?.library === track.library && now?.item === track.id) this.panel.closePrivate()
+      },
+      status: track => {
+        const now = this.panel.privateNow()
+        if (this.queuedVideo && now?.library === track.library && now?.item === track.id) return now.running ? 'playing' : 'paused'
+      },
+      toggle: () => {
+        const track = this.queuedVideo, now = this.panel.privateNow()
+        if (!track || !now || now.library !== track.library || now.item !== track.id) return false
+        this.panel.activate(now.running ? 'pause' : 'play')
+        this.renderNow()
+        return true
+      },
+    }
     player.subscribe(() => this.musicChanged())
     player.onProgress((track, seconds, duration) => this.recent.progress(track.library, track.id, seconds, duration))
     this.matureButton.addEventListener('click', () => maturity.toggle('flat'))
@@ -319,6 +346,7 @@ export class MediaBrowser {
     this.shuffleSource.addEventListener('click', () => this.toggleShuffleSource())
     this.shuffleContinue.addEventListener('click', () => this.toggleShuffleContinue())
     panel.onPrivateFilmEnd((library, item, seconds) => {
+      if (this.queuedVideo?.library === library && this.queuedVideo.id === item && this.player.videoEnded(library, item)) return true
       if (!this.followsFilm(seconds)) return false
       void this.playAfter(library, item)
       return true
@@ -758,6 +786,7 @@ export class MediaBrowser {
     const reading = this.readingNow(), latest = reading[0] ?? this.takenOff()[0]
     if (latest) rows.push({ key: 'reading', label: 'Reading now', detail: reading.length === 1 ? comicTitle(latest.item.name, latest.item.comic).title : !reading.length ? 'Series you took off' : reading.length + ' series you are reading', kind: 'folder', hue: posterHue('reading'),
       art: artRef(latest.libraryId, { source: 'card', id: latest.item.id }), open: () => this.openReading() })
+    if (this.player.visibleQueue.length) rows.push({ key: 'media-queue', label: 'Queue', detail: 'Music and videos', kind: 'folder', hue: posterHue('media queue'), open: () => this.openQueue() })
     const recent = this.recentTiles().length
     if (recent) rows.push({ key: 'recent', label: 'Recent', detail: recent === 1 ? 'the last thing you opened' : 'the last ' + recent + ' you opened', kind: 'folder', hue: posterHue('recent'),
       open: () => { this.epoch++; this.show({ at: 'recent' }); void this.refreshPlaces() } })
@@ -953,7 +982,9 @@ export class MediaBrowser {
     }
     const title = kind === 'video' ? videoTitle(item.name, item.video) : displayTitle(item.name, 'image')
     return { key: item.id, label: tile.title ?? title.title, detail: title.detail, kind, hue: posterHue(item.id), art, favorite, number: index + 1,
-      ...this.playedRow(library.id, kind, item.id, entry), convert3d: this.videoGenAction(library.id, kind, item.id, item.name, item.bytes),
+      ...this.playedRow(library.id, kind, item.id, entry),
+      ...(kind === 'video' && { queue: () => { this.player.add({ library: library.id, id: item.id, title: tile.title ?? title.title, kind: 'video' }); this.say(this.player.message) } }),
+      convert3d: this.videoGenAction(library.id, kind, item.id, item.name, item.bytes),
       open: () => void this.play(library.id, kind, item.id, item.name, kind === 'video' || !view ? [item.id] : () => this.neighbours(view, item)) }
   }
 
@@ -1215,7 +1246,7 @@ export class MediaBrowser {
       notice: this.view && status !== (this.emptyMessage() ?? this.summary()) ? status : '',
       up: available && !!this.up(), libraries: this.libraries.length,
       playing: playing || (model ? '3D · ' + model.source.name : ''), title: playing ? this.nowTitle.textContent ?? '' : undefined, detail: playing ? this.nowDetail.textContent ?? '' : undefined,
-      transport: this.transportState(), beside: this.beside(), depth: this.panel.depthView(), convert3d: !!this.currentVideoGen(), convertBusy: this.videoGenBusy, convertMessage: this.videoGenMessage,
+      queueCount: this.player.visibleQueue.length, transport: this.transportState(), beside: this.beside(), depth: this.panel.depthView(), convert3d: !!this.currentVideoGen(), convertBusy: this.videoGenBusy, convertMessage: this.videoGenMessage,
       matureAvailable: this.hasMatureMedia && this.maturity.ready, matureEnabled: this.maturity.enabled,
       pinLocked: this.maturity.locked,
     }
@@ -1442,7 +1473,7 @@ export class MediaBrowser {
 
   /** The queue, on every surface that shows the library. */
   openQueue() {
-    const library = this.libraries.find(row => row.id === this.player.view().track?.library) ?? this.audioLibrary() ?? this.libraries.find(isMusic)
+    const library = this.libraries.find(row => row.id === this.player.view().track?.library) ?? this.audioLibrary() ?? this.libraries.find(isMusic) ?? this.libraries.find(row => this.maturity.allows(row.id) && row.kinds.includes('video'))
     if (library) this.shelves.open(library.id, library.label, 'queue')
   }
   /** The star of a track, for the Music panel and the tablet; favorites are asked for the first time they are needed. */
@@ -1503,17 +1534,18 @@ export class MediaBrowser {
     const position = this.panel.privatePosition()
     const timed = now.kind !== 'image' && Number.isFinite(position.duration) && position.duration > 0
     if (now.comic) return { kind: 'image', comic: true, running: false, previous: now.index > 0, next: now.index < now.count - 1 || !!this.comic?.later.length, toggle: false, position: 0, duration: 0 }
-    return { kind: now.kind, running: now.running,
-      previous: now.kind === 'image' ? now.count > 1 : timed,
-      next: now.kind === 'image' ? now.count > 1 : timed,
+    return { kind: now.kind, running: now.running, queueClip: !!this.queuedVideo && now.kind === 'video',
+      previous: now.kind === 'image' ? now.count > 1 : this.queuedVideo ? this.player.queue.previous() !== undefined : timed,
+      next: now.kind === 'image' ? now.count > 1 : this.queuedVideo ? this.player.queue.next() !== undefined : timed,
       toggle: now.kind !== 'image' || now.count > 1,
       ...(now.kind === 'image' && now.count > 1 ? { slides: { at: now.index, count: now.count, seconds: now.seconds } } : {}),
       position: timed && Number.isFinite(position.seconds) ? Math.floor(position.seconds) : 0,
       duration: timed ? position.duration : 0 }
   }
 
-  private async play(library: string, kind: 'image' | 'video', item: string, name: string, siblings: string[] | (() => Promise<string[]>), resume = true, follows = false) {
+  private async play(library: string, kind: 'image' | 'video', item: string, name: string, siblings: string[] | (() => Promise<string[]>), resume = true, follows = false, queued?: Track) {
     if (!this.maturity.allows(library)) return
+    this.queuedVideo = queued
     const play = ++this.playEpoch
     if (!this.panel.canBrowse() && !this.panel.privateNow()) { this.say('Leave the shared room session first, then choose again.'); return }
     if (this.panel.privateNow()) this.panel.closePrivate()
@@ -1524,7 +1556,7 @@ export class MediaBrowser {
     const mark = kind === 'video' ? await this.plex.place(library, item) : undefined
     if (play !== this.playEpoch || !this.maturity.allows(library)) return
     const place = kind === 'video' ? laterPlace(entry, mark) : entry
-    this.recent.touch({ libraryId: library, itemId: item, kind, name, ...(place ? { seconds: Math.round(place.seconds), duration: Math.round(place.duration) } : {}) })
+    if (!queued || !this.maturity.isMature(library)) this.recent.touch({ libraryId: library, itemId: item, kind, name, ...(place ? { seconds: Math.round(place.seconds), duration: Math.round(place.duration) } : {}) })
     const around = typeof siblings === 'function' ? await siblings() : siblings
     if (play !== this.playEpoch || !this.maturity.allows(library)) return
     const opened = await this.panel.openFromBrowser(library, kind, item, around, resume && kind !== 'image' ? resumePoint(place) : 0, name)
@@ -1577,6 +1609,7 @@ export class MediaBrowser {
     else {
       const video = document.getElementById('shared-media-video') as HTMLVideoElement
       if (action === 'toggle') this.panel.activate(video.paused ? 'play' : 'pause')
+      else if (this.queuedVideo) void (action === 'next' ? this.player.next() : this.player.previous())
       else this.panel.activate(action === 'previous' ? 'host-back' : 'host-forward')
     }
     this.renderNow()
