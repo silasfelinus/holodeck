@@ -1,19 +1,20 @@
 // The tablet's Powers tab (Conductor holodeck/t-152; the owner on 2026-12-23: "We
 // need superpowers, with pictures on a dedicated tab on the tablet. Primary tab"):
-// a picture for each power, in rows by what uses it. The layout, the drawing and
+// a picture for each power, on the tab for the input that uses it. The layout, the drawing and
 // the hit test share one table here. Nothing in it touches the city or the page.
 import type { Move } from '../../../packages/superfamous/moves.ts'
 import type { Act, Slot } from '../../../packages/superfamous/slots.ts'
 
 export type PowerId = Move | Act
 /** One power as the tab shows it. `hidden` is one still to be found. */
-export type PowerCard = { id: PowerId; name: string; color: string; slot: Slot; picked: boolean; hidden: boolean }
+export type PowerCard = { id: PowerId; name: string; color: string; slot: Slot; picked: boolean; hidden: boolean; tutorial?: string }
 export type PowersView = {
   cards: readonly PowerCard[]
   /** What uses each slot: a hand's button in the headset, keys on the page. */
   slots: Readonly<Record<Slot, { name: string; by: string }>>
   /** How the power chosen last is used. */
   how: string
+  controller?: boolean
   /** Whether powers work where the visitor is now. */
   works: boolean
 }
@@ -22,55 +23,59 @@ export type PowersControls = { view(): PowersView; choose(id: PowerId): void; go
 export type PowerPicture = (id: PowerId) => CanvasImageSource & { width: number; height: number } | null
 export type Rect = { x: number; y: number; width: number; height: number }
 
-/** Two rows on the 768 x 512 face, under the tabs: ways to move, then everything a trigger does. */
-export const POWER_ROWS: readonly { slots: readonly Slot[]; label: number; top: number }[] = [
-  { slots: ['mobility'], label: 172, top: 180 },
-  { slots: ['attack', 'utility', 'big'], label: 326, top: 334 },
-]
-const LEFT = 32, WIDE = 704, HIGH = 124, GAP = 6, APART = 16
-export const POWERS_GO: Rect = { x: 520, y: 466, width: 216, height: 40 }
-
-/** Where each picture is, and where each slot's name starts. */
-export function powerLayout(cards: readonly PowerCard[]): { cards: { card: PowerCard; rect: Rect }[]; labels: { slot: Slot; x: number; y: number; width: number }[] } {
-  const out: ReturnType<typeof powerLayout> = { cards: [], labels: [] }
-  for (const { slots, label, top } of POWER_ROWS) {
-    const groups = slots.map(slot => cards.filter(card => card.slot === slot)), count = groups.reduce((n, group) => n + group.length, 0)
-    if (!count) continue
-    const width = (WIDE - (slots.length - 1) * APART - (count - slots.length) * GAP) / count
-    let x = LEFT
-    groups.forEach((group, i) => {
-      out.labels.push({ slot: slots[i]!, x, y: label, width: group.length * (width + GAP) - GAP })
-      for (const card of group) { out.cards.push({ card, rect: { x, y: top, width, height: HIGH } }); x += width + GAP }
-      x += APART - GAP
-    })
-  }
-  return out
-}
+export const POWER_TABS = ['mobility', 'speed', 'attack', 'utility', 'big', 'lab'] as const
+export type PowerTab = typeof POWER_TABS[number]
+const XR_TAB: Record<PowerTab, string> = { mobility: 'Grip', speed: 'Stick + A', attack: 'R Trigger', utility: 'L Trigger', big: 'R B / Wrist', lab: 'Ideas Lab' }
+export const POWERS_GO: Rect = { x: 520, y: 456, width: 216, height: 48 }
+const LEFT = 32, WIDE = 704
 const within = ({ x, y, width, height }: Rect, px: number, py: number) => px >= x && px < x + width && py >= y && py < y + height
-/** What a press at this pixel means: a power, the way to where they work, or nothing. */
-export function powerAt(view: PowersView, x: number, y: number): PowerId | 'go' | null {
+const tabs = POWER_TABS.map((tab, i) => ({ tab, x: LEFT + i * 118, y: 154, width: 114, height: 48 }))
+export const tabOf = (card: Pick<PowerCard, 'id' | 'slot'>): PowerTab => card.id === 'speed' ? 'speed' : card.slot
+export function powerLayout(cards: readonly PowerCard[], tab: PowerTab) {
+  const group = cards.filter(card => tabOf(card) === tab)
+  const width = (WIDE - (group.length - 1) * 8) / Math.max(group.length, 1)
+  return group.map((card, i) => ({ card, rect: { x: LEFT + i * (width + 8), y: 244, width, height: 124 } }))
+}
+type TabKey = `tab:${PowerTab}`
+export function powerAt(view: PowersView, tab: PowerTab, x: number, y: number): PowerId | 'go' | TabKey | null {
   if (!view.works && within(POWERS_GO, x, y)) return 'go'
-  const on = powerLayout(view.cards).cards.find(({ rect }) => within(rect, x, y))?.card
+  const button = tabs.find(rect => within(rect, x, y))
+  if (button) return `tab:${button.tab}`
+  const on = powerLayout(view.cards, tab).find(({ rect }) => within(rect, x, y))?.card
   return on && !on.hidden ? on.id : null
 }
-/** Everything there is to press, for a highlight a thumbstick moves. */
-export const powersSpots = (view: PowersView) => [...powerLayout(view.cards).cards.filter(({ card }) => !card.hidden).map(({ card, rect }) => ({ ...rect, key: card.id as string })), ...(view.works ? [] : [{ ...POWERS_GO, key: 'go' }])]
-/** Changes whenever the tab has to be drawn again. */
-export const powersSignature = (view: PowersView | undefined, pictures: number) => view ? [view.works, view.how, pictures, ...view.cards.map(card => card.id + Number(card.picked) + Number(card.hidden))].join('|') : ''
+export const powersSpots = (view: PowersView, tab: PowerTab) => [
+  ...tabs.map(({ tab, ...rect }) => ({ ...rect, key: `tab:${tab}` })),
+  ...powerLayout(view.cards, tab).filter(({ card }) => !card.hidden).map(({ card, rect }) => ({ ...rect, key: card.id })),
+  ...(view.works ? [] : [{ ...POWERS_GO, key: 'go' }]),
+]
+export const powersSignature = (view: PowersView | undefined, tab: PowerTab, pictures: number) => view ? JSON.stringify([tab, view.works, view.controller, view.slots, view.how, pictures, view.cards]) : ''
+
+function lines(c: CanvasRenderingContext2D, content: string, x: number, y: number, width: number) {
+  let line = ''
+  for (const word of content.split(' ')) {
+    if (line && c.measureText(line + ' ' + word).width > width) { c.fillText(line, x, y, width); y += 25; line = '' }
+    line += (line ? ' ' : '') + word
+  }
+  if (line) c.fillText(line, x, y, width)
+}
 
 const NAMES = 'Impact, "Arial Narrow Bold", sans-serif', BODY = 'sans-serif'
-export function drawPowers(c: CanvasRenderingContext2D, view: PowersView, picture: PowerPicture) {
+export function drawPowers(c: CanvasRenderingContext2D, view: PowersView, tab: PowerTab, picture: PowerPicture) {
   c.save()
-  const { cards, labels } = powerLayout(view.cards)
+  const cards = powerLayout(view.cards, tab)
   c.textBaseline = 'alphabetic'
-  for (const { slot, x, y, width } of labels) {
-    const { name, by } = view.slots[slot]
-    c.textAlign = 'left'
-    c.font = 'bold 18px ' + BODY; c.fillStyle = '#ffffff'
-    const long = c.measureText(name).width
-    c.fillText(name, x, y, width)
-    c.font = '17px ' + BODY; c.fillStyle = '#a6c5d8'
-    c.fillText(by, x + long + 9, y, Math.max(10, width - long - 9))
+  for (const rect of tabs) {
+    c.fillStyle = rect.tab === tab ? '#23796f' : '#182a3c'
+    c.fillRect(rect.x, rect.y, rect.width, rect.height)
+    c.textAlign = 'center'; c.fillStyle = '#fff'; c.font = 'bold 19px ' + BODY
+    c.fillText(view.controller ? XR_TAB[rect.tab] : rect.tab === 'lab' ? 'Ideas Lab' : rect.tab === 'speed' ? 'Run / Jump' : view.slots[rect.tab].name, rect.x + rect.width / 2, rect.y + 30, rect.width - 12)
+  }
+  c.textAlign = 'left'; c.fillStyle = '#a6e4ed'; c.font = 'bold 22px ' + BODY
+  c.fillText(tab === 'lab' ? 'Ideas Lab · no controls assigned' : tab === 'speed' ? view.controller ? 'Walking stick to run; right A to jump' : 'Run and jump' : view.slots[tab].by, LEFT, 230, WIDE)
+  if (tab === 'lab') {
+    c.fillStyle = '#fff'; c.font = '22px ' + BODY
+    lines(c, 'A place for future experiments. Nothing here is equipped or changes your controls.', LEFT, 279, WIDE)
   }
   for (const { card, rect: { x, y, width, height } } of cards) {
     const art = card.hidden ? null : picture(card.id)
@@ -95,9 +100,16 @@ export function drawPowers(c: CanvasRenderingContext2D, view: PowersView, pictur
     c.strokeStyle = '#102438'; c.lineWidth = 3.5; c.beginPath(); c.moveTo(x + width - 21, y + 15); c.lineTo(x + width - 16, y + 20); c.lineTo(x + width - 9, y + 10); c.stroke()
   }
   c.textAlign = 'left'
-  if (view.works) { c.fillStyle = '#ffffff'; c.font = '20px ' + BODY; c.fillText(view.how, LEFT, 493, WIDE) }
-  else {
-    c.fillStyle = '#ffd287'; c.font = '20px ' + BODY; c.fillText('Powers work in Slime City. Your choice waits there.', LEFT, 493, POWERS_GO.x - LEFT - 14)
+  const equipped = cards.find(({ card }) => card.picked && !card.hidden)?.card
+  const example = equipped ?? cards.find(({ card }) => !card.hidden)?.card
+  if (example) {
+    c.fillStyle = '#65e6cf'; c.font = 'bold 20px ' + BODY
+    c.fillText(example.name + ' · HOW TO USE', LEFT, 396, WIDE)
+    c.fillStyle = '#ffffff'; c.font = '19px ' + BODY
+    lines(c, example.tutorial ?? view.how, LEFT, 423, WIDE)
+  }
+  if (!view.works) {
+    c.fillStyle = '#ffd287'; c.font = '19px ' + BODY; c.fillText('Powers work in Slime City.', LEFT, 490, POWERS_GO.x - LEFT - 14)
     c.fillStyle = '#23796f'; c.fillRect(POWERS_GO.x, POWERS_GO.y, POWERS_GO.width, POWERS_GO.height)
     c.fillStyle = '#ffffff'; c.font = 'bold 22px ' + BODY; c.textAlign = 'center'; c.fillText('Go there ▸', POWERS_GO.x + POWERS_GO.width / 2, 494, POWERS_GO.width - 16)
   }

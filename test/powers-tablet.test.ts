@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { POWERS_GO, powerAt, powerLayout, powersSignature } from '../apps/client/src/powersTablet.ts'
+import { POWER_TABS, POWERS_GO, drawPowers, powerAt, powerLayout, powersSignature, powersSpots } from '../apps/client/src/powersTablet.ts'
 import type { PowerCard, PowersView } from '../apps/client/src/powersTablet.ts'
 import { MOVE_ORDER } from '../packages/superfamous/moves.ts'
 import { ACT_ORDER, SLOTS, SLOT_OF } from '../packages/superfamous/slots.ts'
@@ -11,33 +11,41 @@ const cards: PowerCard[] = [...MOVE_ORDER.map(id => ({ id, slot: 'mobility' as c
 const by = (slot: keyof typeof SLOTS) => ({ name: SLOTS[slot].name, by: SLOTS[slot].hands })
 const view = (change: Partial<PowersView> = {}): PowersView => ({ cards, slots: { mobility: by('mobility'), attack: by('attack'), utility: by('utility'), big: by('big') }, how: 'Squeeze.', works: true, ...change })
 
-test('the Powers tab shows every power once, on the face, below the tabs and touching nothing else', () => {
-  const { cards: placed, labels } = powerLayout(cards)
-  assert.deepEqual(placed.map(p => p.card.id).sort(), [...MOVE_ORDER, ...ACT_ORDER].sort())
-  assert.deepEqual(labels.map(l => l.slot), ['mobility', 'attack', 'utility', 'big'])
-  placed.forEach(({ rect: a }, i) => {
-    assert.ok(a.width > 85 && a.x >= 32 && a.x + a.width <= 736.01 && a.y >= 149 && a.y + a.height < POWERS_GO.y, JSON.stringify(a))
-    for (const { rect: b } of placed.slice(i + 1)) assert.ok(a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y)
-  })
-  assert.ok(TAB_X(TABLET_TABS.length - 1) + TAB_WIDTH <= 736, 'every tab fits')
+test('each equipped power has its own tab, and only visible cards can be chosen', () => {
+  const hidden = cards.map(card => ({ ...card, hidden: card.id === 'soar' }))
+  assert.deepEqual(POWER_TABS.flatMap(tab => powerLayout(cards, tab).map(p => p.card.id)).sort(), [...MOVE_ORDER, ...ACT_ORDER].sort())
+  for (const tab of POWER_TABS) {
+    for (const spot of powersSpots(view({ cards: hidden }), tab)) assert.equal(powerAt(view({ cards: hidden }), tab, spot.x + 1, spot.y + 1), spot.key)
+    for (const { card, rect } of powerLayout(hidden, tab)) {
+      assert.ok(rect.width > 85 && rect.y + rect.height < POWERS_GO.y)
+      assert.equal(powerAt(view({ cards: hidden }), tab, rect.x + 1, rect.y + 1), card.hidden ? null : card.id)
+    }
+  }
+  assert.equal(powerAt(view(), 'lab', 64, 280), null)
+  assert.ok(TAB_X(TABLET_TABS.length - 1) + TAB_WIDTH <= 736)
+})
+test('the shortcut and redraw track location, tutorials, tabs and device', () => {
+  assert.equal(powerAt(view({ works: false }), 'big', POWERS_GO.x + 1, POWERS_GO.y + 1), 'go')
+  assert.equal(powerAt(view(), 'big', POWERS_GO.x + 1, POWERS_GO.y + 1), null)
+  const identity = powersSignature(view(), 'mobility', 0)
+  assert.notEqual(identity, powersSignature(view(), 'attack', 0))
+  assert.notEqual(identity, powersSignature(view(), 'mobility', 1))
+  assert.notEqual(identity, powersSignature(view({ controller: true }), 'mobility', 0))
+  assert.notEqual(identity, powersSignature(view({ cards: cards.map(card => ({ ...card, tutorial: 'Updated tutorial' })) }), 'mobility', 0))
 })
 
-test('a press chooses the power under it; one still hidden and the gaps answer nothing', () => {
-  for (const { card, rect } of powerLayout(cards).cards) assert.equal(powerAt(view(), rect.x + rect.width / 2, rect.y + rect.height / 2), card.id)
-  assert.equal(powerAt(view(), 10, 10), null)
-  const hidden = cards.map(card => ({ ...card, hidden: card.id === 'soar' })), soar = powerLayout(hidden).cards.find(p => p.card.id === 'soar')!.rect
-  assert.equal(powerAt(view({ cards: hidden }), soar.x + 5, soar.y + 5), null)
-})
-
-test('the way to the city is there only where powers do not work', () => {
-  const at = [POWERS_GO.x + 5, POWERS_GO.y + 5] as const
-  assert.equal(powerAt(view(), ...at), null)
-  assert.equal(powerAt(view({ works: false }), ...at), 'go')
-})
-
-test('the tab is drawn again when a choice, a place or a picture changes, and not otherwise', () => {
-  const first = powersSignature(view(), 0)
-  assert.equal(powersSignature(view(), 0), first)
-  for (const [other, pictures] of [[view({ works: false }), 0], [view(), 1], [view({ how: 'Push.' }), 0], [view({ cards: cards.map((card, i) => ({ ...card, picked: !i })) }), 0]] as const) assert.notEqual(powersSignature(other, pictures), first)
-  assert.equal(powersSignature(undefined, 3), '')
+test('synthetic XR draw identifies the controller hand, while the flat tablet keeps flat labels', () => {
+  const words: string[] = []
+  const ctx = new Proxy({}, {
+    get: (_, key) => key === 'fillText' ? (word: string) => words.push(word)
+      : key === 'measureText' ? (word: string) => ({ width: word.length * 10 })
+      : key === 'createLinearGradient' ? () => ({ addColorStop() {} }) : () => undefined,
+  }) as CanvasRenderingContext2D
+  const equipped = cards.map(card => ({ ...card, picked: card.id === 'slow', tutorial: 'Hold the trigger. You stay quick.' }))
+  drawPowers(ctx, view({ controller: true, cards: equipped }), 'utility', () => null)
+  for (const label of ['L Trigger', 'R Trigger', 'R B / Wrist', 'Stick + A', 'Left trigger', 'Hold the trigger. You stay quick.']) assert.ok(words.includes(label), label)
+  words.length = 0
+  drawPowers(ctx, view({ cards: equipped }), 'utility', () => null)
+  assert.ok(words.includes('Utility'))
+  assert.ok(!words.includes('L Trigger'))
 })

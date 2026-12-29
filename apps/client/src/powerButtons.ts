@@ -18,7 +18,7 @@ const TOUCH: Readonly<Record<PowerId, string>> = {
 /** The tab's words for somebody with fingers and no keys. */
 export function forTouch(view: PowersView, latest: PowerId): PowersView {
   const { mobility, attack, utility, big } = view.slots
-  return { ...view, slots: { mobility: { ...mobility, by: 'The hold button' }, attack: { ...attack, by: 'Tap the picture' }, utility: { ...utility, by: 'Tap the picture' }, big: { ...big, by: 'Its own button' } }, how: `${view.cards.find(card => card.id === latest)?.name ?? ''}: ${TOUCH[latest]}` }
+  return { ...view, cards: view.cards.map(card => ({ ...card, tutorial: TOUCH[card.id] })), slots: { mobility: { ...mobility, by: 'The hold button' }, attack: { ...attack, by: 'Tap the picture' }, utility: { ...utility, by: 'Tap the picture' }, big: { ...big, by: 'Its own button' } }, how: `${view.cards.find(card => card.id === latest)?.name ?? ''}: ${TOUCH[latest]}` }
 }
 export type PowerButtonState = { move: Move; big: string; on: boolean; /** How full it is, 0 to 1: at less than 1 the button says so. */ charge: number }
 export class PowerButtons {

@@ -1140,10 +1140,11 @@ export class SuperfamousCity {
     const { picks } = this.loadout, latest = this.latest ?? this.picked, m = MOVES[latest as Move] ?? ACTS[latest as Act]
     return {
       cards: [
-        ...MOVE_ORDER.map(id => ({ id, name: MOVES[id].name, color: MOVES[id].color, slot: 'mobility' as const, picked: this.picked === id, hidden: id === 'soar' && !this.kit.has('soar') })),
-        ...ACT_ORDER.map(id => ({ id, name: ACTS[id].name, color: ACTS[id].color, slot: SLOT_OF[id], picked: picks[SLOT_OF[id]] === id, hidden: false })),
+        ...MOVE_ORDER.map(id => ({ id, name: MOVES[id].name, color: MOVES[id].color, slot: 'mobility' as const, picked: this.picked === id, hidden: id === 'soar' && !this.kit.has('soar'), tutorial: hand ? MOVES[id].how : bindings.words('city', MOVES[id].keys) })),
+        ...ACT_ORDER.map(id => ({ id, name: ACTS[id].name, color: ACTS[id].color, slot: SLOT_OF[id], picked: picks[SLOT_OF[id]] === id, hidden: false, tutorial: hand ? ACTS[id].how : bindings.words('city', ACTS[id].keys) })),
       ],
-      slots: { mobility: { name: SLOTS.mobility.name, by: hand ? SLOTS.mobility.hands : SLOTS.mobility.page }, attack: { name: SLOTS.attack.name, by: hand ? SLOTS.attack.hands : SLOTS.attack.page }, utility: { name: SLOTS.utility.name, by: hand ? SLOTS.utility.hands : SLOTS.utility.page }, big: { name: SLOTS.big.name, by: hand ? SLOTS.big.hands : bindings.words('city', SLOTS.big.page) } },
+      slots: { mobility: { name: SLOTS.mobility.name, by: hand ? 'Grip on either free hand' : SLOTS.mobility.page }, attack: { name: SLOTS.attack.name, by: hand ? SLOTS.attack.hands : SLOTS.attack.page }, utility: { name: SLOTS.utility.name, by: hand ? SLOTS.utility.hands : SLOTS.utility.page }, big: { name: SLOTS.big.name, by: hand ? 'When charged: tap right B with tablet stowed, or touch left wrist meter' : bindings.words('city', SLOTS.big.page) } },
+      controller: hand,
       how: `${m.name}: ${hand ? m.how : bindings.words('city', m.keys)}`, works: this.inside,
     }
   }

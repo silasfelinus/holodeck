@@ -4,7 +4,7 @@ import { stickTwice } from './stick-twice.mjs'
 import assert from 'node:assert/strict'
 import { ACT_ORDER, SLOT_OF } from '../../../packages/superfamous/slots.ts'
 import { MOVE_ORDER } from '../../../packages/superfamous/moves.ts'
-import { powerLayout } from '../src/powersTablet.ts'
+import { powerLayout, powersSpots, tabOf } from '../src/powersTablet.ts'
 import { GALLERY_EXIT } from '../src/galleryTabletView.ts'
 import { libraryBar } from '../src/libraryTabletLayout.ts'
 import { placeGroups } from '../src/placesList.ts'
@@ -64,8 +64,29 @@ export async function everyTab(page) {
   await press(page, await openTab(page, 'powers'))
   assert.equal(await pageOf(page), 'powers')
 }
-const POWERS = powerLayout([...MOVE_ORDER.map(id => ({ id, slot: 'mobility' })), ...ACT_ORDER.map(id => ({ id, slot: SLOT_OF[id] }))]).cards
-export const pressPower = (page, id) => press(page, POWERS.find(({ card }) => card.id === id).rect)
+const POWER_CARDS = [...MOVE_ORDER.map(id => ({ id, slot: 'mobility' })), ...ACT_ORDER.map(id => ({ id, slot: SLOT_OF[id] }))]
+const powerTabSpot = tab => powersSpots({ cards: POWER_CARDS, works: true }, tab).find(spot => spot.key === 'tab:' + tab)
+export async function pressPower(page, id) {
+  const slot = tabOf(POWER_CARDS.find(card => card.id === id))
+  await press(page, powerTabSpot(slot))
+  await press(page, powerLayout(POWER_CARDS, slot).find(({ card }) => card.id === id).rect)
+}
+
+export async function verifyPowersTutorial(page) {
+  await tablet(page, true)
+  await press(page, await openTab(page, 'powers'))
+  const before = await page.locator('#world').getAttribute('data-superfamous-act')
+  for (const tab of ['speed', 'attack', 'utility', 'big', 'lab']) {
+    await press(page, powerTabSpot(tab))
+    assert.equal(await pageOf(page), 'powers')
+    assert.equal(await page.locator('#world').getAttribute('data-superfamous-act'), before, 'switching tutorial tabs does not equip a power')
+  }
+  await pressPower(page, 'slow')
+  assert.equal(await page.locator('#world').getAttribute('data-superfamous-act'), 'slow')
+  await pressPower(page, 'grip')
+  await pressPower(page, 'magic')
+  await press(page, powerTabSpot('mobility'))
+}
 
 const placeSpot = id => placesLayout(placesPages(placeGroups())[0].places).find(({ place }) => place.id === id).rect
 const stands = async (page, zone) => {
@@ -253,6 +274,7 @@ export async function layoutOfThePage(page, shots) {
   await page.locator('#fill-end').click(); await settle(page, 6)
   assert.deepEqual([await seen('.topbar'), await seen('#fill-end')], [true, false])
   await everyTab(page)
+  await verifyPowersTutorial(page)
   await goByTablet(page)
   await settle(page)
   // A tap on the floor ahead is a step there.
