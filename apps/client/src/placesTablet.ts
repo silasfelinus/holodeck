@@ -12,7 +12,7 @@ import type { WayNow, You } from './wayDraw.ts'
 export type WorldHere = { world: WayWorld; now: WayNow; you: You | null }
 
 export type PlacesControls = {
-  groups: readonly PlaceGroup[]
+  groups: readonly PlaceGroup[] | (() => readonly PlaceGroup[])
   /** The id of the place somebody is in, if it is on the list. */
   here(): string
   go(id: string): void
@@ -54,11 +54,11 @@ export function placesAt(page: PlacesPage, x: number, y: number): { go: string }
   if (within(PLACES_BACK, x, y)) return { turn: -1 }
   if (within(PLACES_NEXT, x, y)) return { turn: 1 }
   const on = placesLayout(page.places, !!page.here).find(({ rect }) => within(rect, x, y)), way = page.here && mapAt(page.here.world, page.here.now, PLACES_MAP, x, y)
-  return on ? { go: on.place.id } : way ? { way } : null
+  return on ? (on.place.preview ? null : { go: on.place.id }) : way ? { way } : null
 }
 
 /** Everything there is to press, for a highlight a thumbstick moves. */
-export const placesSpots = (page: PlacesPage) => [...placesLayout(page.places, !!page.here).map(({ place, rect }) => ({ ...rect, key: place.id })), ...(page.here ? mapSpots(page.here.world, page.here.now, PLACES_MAP) : []), { ...PLACES_BACK, key: 'back' }, { ...PLACES_NEXT, key: 'next' }]
+export const placesSpots = (page: PlacesPage) => [...placesLayout(page.places, !!page.here).filter(({ place }) => !place.preview).map(({ place, rect }) => ({ ...rect, key: place.id })), ...(page.here ? mapSpots(page.here.world, page.here.now, PLACES_MAP) : []), { ...PLACES_BACK, key: 'back' }, { ...PLACES_NEXT, key: 'next' }]
 
 export function drawPlaces(c: CanvasRenderingContext2D, page: PlacesPage, at: number, of: number, here: string, picture: PlacePicture) {
   c.save()
@@ -75,6 +75,11 @@ export function drawPlaces(c: CanvasRenderingContext2D, page: PlacesPage, at: nu
       const shade = c.createLinearGradient(x, y, x + width * 0.4, y + height)
       shade.addColorStop(0, place.color); shade.addColorStop(1, '#170f24')
       c.fillStyle = shade; c.fillRect(x, y, width, height)
+    }
+    if (place.preview) {
+      c.fillStyle = 'rgba(12,8,18,.86)'; c.fillRect(x, y + height - 51, width, 24)
+      c.fillStyle = '#ebd6a8'; c.textAlign = 'center'; c.font = 'bold 14px sans-serif'
+      c.fillText(place.line, x + width / 2, y + height - 35, width - 12)
     }
     c.fillStyle = 'rgba(12, 8, 18, 0.78)'; c.fillRect(x, y + height - 27, width, 27)
     c.textAlign = 'center'; c.font = 'bold 19px sans-serif'; c.fillStyle = place.id === here ? '#65e6cf' : '#ffffff'
