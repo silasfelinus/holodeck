@@ -24,7 +24,7 @@ import { SunsetPhases } from '../../../packages/sunset/phases.ts'
 import type { IsotopeId, Light } from '../../../packages/sunset/isotopes.ts'
 import { LIT } from '../../../packages/sunset/kit.ts'
 import type { Kitted } from '../../../packages/sunset/kit.ts'
-import { ANEMONES, BALLS, BEACH, BEACH_TEAR, BINGO, BOOTH, CABANA, CABANAS, CASTLE, CLIFF, DRAIN, FIRE, GRILL, MONSTERS, RADIO, ROCKS, SEATS, TELEVISIONS, TOWER, WALK, WAGON, boothPoint, ground } from '../../../packages/sunset/plan.ts'
+import { ANEMONES, BALLS, BEACH, BEACH_TEAR, BINGO, BOOTH, CABANA, CABANAS, CASTLE, CLIFF, DRAIN, FIRE, GRILL, MONSTERS, RADIO, RESORT_CONSOLE, ROCKS, SEATS, TELEVISIONS, TOWER, WALK, WAGON, boothPoint, ground, resortControlsAt } from '../../../packages/sunset/plan.ts'
 import type { Vec3 } from '../../../packages/sunset/plan.ts'
 import { Cast, PERFORMERS, PLACES, PUPPETS } from '../../../packages/sunset/dance.ts'
 import type { Performer } from '../../../packages/sunset/dance.ts'
@@ -62,6 +62,11 @@ const SET: PlayerBody = {
   } },
   knobs: (['previous', 'toggle', 'next'] as const).map((does, i) => ({ does, at: [(i - 1) * .34, 1.02, -.36], radius: .12 })),
 }
+const LOUNGE_SET: PlayerBody = {
+  face: { ...SET.face, width: 1.16, at: [0, 1.14, -0.25], opens: 4.6, lean: 0, look: {
+    ...SET.face.look, ground: ['#112d36', '#28213c'], rim: '#ffd891', lit: '#65e9c0', litMark: '#132933', bar: '#65e9c0',
+  } },
+}
 const DETAILS = [{ motes: 1 }, { motes: 0.7 }, { motes: 0.45 }, { motes: 0.25 }] as const
 /** Beach balls, at the height of a hand. */
 const BALLOONS: FloaterStyle = { look: 'beachball', many: 14, size: [0.20, 0.34], middle: BALLS.middle, ring: BALLS.ring, high: [0.7, 2.1], glides: 1.5, lifts: 0.55, ground }
@@ -86,7 +91,10 @@ export type BeachHost = {
 export class SunsetBeach {
   /** Where teleports and taps land: never drawn, the sand over it is. */
   readonly floor: Mesh
-  readonly player: WorldPlayer
+  private readonly radio: WorldPlayer
+  private lounge?: WorldPlayer
+  /** The nearby control face; both surfaces share the same MusicDesk and media player. */
+  get player() { return this.lounge?.standing ? this.lounge : this.radio }
   readonly heard = new BeachHearing()
   readonly sound = new BeachSound()
   readonly play = new BeachPlay()
@@ -132,7 +140,7 @@ export class SunsetBeach {
     this.root = new TransformNode('nuclear-sunset', scene); this.root.position.copyFrom(this.home)
     { const at: number[] = [], faces: number[] = []; for (const [x0, x1, z0, z1] of [[WALK.south, WALK.north, WALK.east, WALK.west], [-DRAIN.half + 0.2, DRAIN.half - 0.2, BEACH_TEAR.at[2] - 1.6, WALK.east]] as const) { const n = at.length / 3; at.push(x0, 0, z0, x1, 0, z0, x1, 0, z1, x0, 0, z1); faces.push(n, n + 2, n + 1, n, n + 3, n + 2) } const data = new VertexData(); data.positions = at; data.indices = faces; data.normals = at.map((_, i) => i % 3 === 1 ? 1 : 0); this.floor = new Mesh('sunset-path-floor', scene); data.applyToMesh(this.floor) }
     this.floor.parent = this.root; this.floor.visibility = 0; this.floor.checkCollisions = true
-    this.player = new WorldPlayer(scene, host.desk, host.pictures, SET, 'sunset-radio')
+    this.radio = new WorldPlayer(scene, host.desk, host.pictures, SET, 'sunset-radio')
     this.wonders.onVoice = (id, part) => this.sound.wonder(id, part)
     this.root.setEnabled(false)
     canvas.dataset.sunset = 'ready'
@@ -200,7 +208,7 @@ export class SunsetBeach {
     for (const [i, x] of [-1.7, -0.55, 0.55, 1.7].entries()) wall('booth-' + i, boothPoint([x, 0, 0.1]), 0.85)
     TELEVISIONS.forEach((t, i) => wall('television-' + i, t.at, 0.42 * t.size))
     ROCKS.forEach((r, i) => wall('rock-' + i, r.at, Math.max(r.size[0], r.size[2]) * 0.86))
-    GARDEN.forEach((g, i) => wall('mutant-bloom-' + i, g.at, 0.33)); RESORT_POSTS.forEach((at, i) => wall('resort-post-' + i, at, 0.12))
+    GARDEN.forEach((g, i) => wall('mutant-bloom-' + i, g.at, 0.33)); RESORT_POSTS.forEach((at, i) => wall('resort-post-' + i, at, 0.12)); wall('resort-console', RESORT_CONSOLE.at, 0.32)
     for (const c of CABANAS) wall(c.id, [c.at[0], 0, c.at[2] - CABANA.deep / 2 - 0.2], 0.8)
     for (const x of [-1, 1]) for (const z of [-1, 1]) wall('tower-' + x + z, [TOWER.at[0] + x * TOWER.half, 0, TOWER.at[2] + z * TOWER.half], 0.2)
   }
@@ -364,6 +372,17 @@ export class SunsetBeach {
     const [x, , z] = this.local(eyes), wide = DRAIN.half - 0.35, inDrain = z < WALK.east && Math.abs(x) < wide + 0.6
     eyes.x = this.home.x + (inDrain ? Math.max(-wide, Math.min(wide, x)) : Math.max(WALK.south + 0.3, Math.min(WALK.north - 0.3, x))); if (!inDrain) eyes.z = this.home.z + Math.max(WALK.east + 0.3, Math.min(WALK.west - 0.3, z))
   }
+  private placePlayer(here: Vec3) {
+    if (resortControlsAt(here, this.lounge?.standing)) {
+      this.radio.away()
+      this.lounge ??= new WorldPlayer(this.scene, this.host.desk, this.host.pictures, LOUNGE_SET, 'sunset-last-resort')
+      if (!this.lounge.standing) this.lounge.stand(new Vector3(...this.point(RESORT_CONSOLE.at)), Quaternion.RotationAxis(Vector3.Up(), RESORT_CONSOLE.yaw))
+    } else {
+      this.closeLounge()
+      if (!this.radio.standing) this.radio.stand(new Vector3(...this.point(RADIO.at)), Quaternion.RotationAxis(Vector3.Up(), RADIO.yaw))
+    }
+  }
+  private closeLounge() { this.lounge?.dispose(); this.lounge = undefined }
   /** A theatre screen hangs here, or none does (theatre.ts). */
   show(light: ShowLight) { if (this.built) { this.paint.show(light); this.sky!.light(light); this.balls!.light(light) } }
 
@@ -371,7 +390,7 @@ export class SunsetBeach {
     if (inside !== this.inside) {
       this.inside = inside; this.root.setEnabled(inside); this.canvas.dataset.sunsetInside = String(inside)
       this.play.reset(); this.seated = null; this.inHand.left = this.inHand.right = ''; this.fireworks.left = 0
-      if (inside) this.player.stand(new Vector3(...this.point(RADIO.at)), Quaternion.RotationAxis(Vector3.Up(), RADIO.yaw)); else this.player.away()
+      if (!inside) { this.radio.away(); this.closeLounge() }
     }
     const here: Vec3 = eyes ? this.local(eyes) : [0, 0, 0]
     this.sound.update(inside ? 1 : 0, this.heard.now.music, here, look ? [look.x, look.y, look.z] : undefined, this.heard.now.swash)
@@ -399,7 +418,7 @@ export class SunsetBeach {
     paint.hear(heard); this.sky!.update(deltaMs, here, look ? [look.x, look.y, look.z] : [0, 0, 1], pace)
     this.balls!.floaters.step(deltaMs, here, this.sound_, pace); this.balls!.draw(deltaMs, here, 1, this.hover as never)
     paint.frame(now % 3600, here, [FIRE[0], 0.9, FIRE[2], (0.9 + 0.12 * Math.sin(now * 11) + 0.10 * Math.sin(now * 17)) * (0.7 + 0.9 * heard.now.fire)], [RADIO.at[0], 1.6, RADIO.at[2] - 1.1, 0.7 + 0.35 * heard.now.neon])
-    this.player.update(eyes, performance.now()); this.saying(performance.now(), here, immersive)
+    this.placePlayer(here); this.player.update(eyes, performance.now()); this.saying(performance.now(), here, immersive)
   }
   /** Bingo, or anything else worth it: one after another over the water, never more than three in a second. */
   private celebrate(dt: number) {
@@ -414,7 +433,7 @@ export class SunsetBeach {
     const { dataset } = this.canvas, { available, running } = this.host.desk.now(), { bingo } = this.play; dataset.sunsetAt = here.map(v => v.toFixed(1)).join(','); dataset.sunsetWonder = this.wonders.on ?? ''; dataset.sunsetPhase = this.phases.phase; dataset.sunsetBroken = this.broken()
     dataset.sunsetTv = JSON.stringify(this.tv!.on.map(o => o.film ? 'film' : o.programme)); dataset.sunsetBingo = JSON.stringify({ called: bingo.called.length, stamped: bingo.stamped.filter(Boolean).length, wins: bingo.wins, waits: bingo.card.findIndex((_, i) => bingo.waits(i)) })
     { const { went } = this.sky!.show, { floaters } = this.balls!, eyes = this.sky!.eyes; dataset.sunsetSky = JSON.stringify({ sent: went.sent ?? 0, hits: floaters.hits, ball: floaters.shown.filter(f => f.there > 0.9 && !f.flies).map(f => f.at.map((v, i) => Math.round((v - eyes[i]!) * 100) / 100)).sort((a, b) => Math.hypot(...a) - Math.hypot(...b))[0] ?? null }) }
-    dataset.sunsetPlayer = JSON.stringify({ available, running, open: Object.keys(immersive ? this.player.places() : this.player.points(this.canvas)).length > 0 }); dataset.sunsetPlays = String(!!this.sound.pulse())
+    dataset.sunsetPlayer = JSON.stringify({ available, running, location: this.lounge?.standing ? 'last-resort' : 'radio', open: Object.keys(immersive ? this.player.places() : this.player.points(this.canvas)).length > 0 }); dataset.sunsetPlays = String(!!this.sound.pulse())
   }
   private dance(dt: number, here: Vec3) {
     { const { at, yaw, size } = PLACES.crabigail, [x, y, z] = this.cast.rigs.crabigail.where(CRABIGAIL.lamp, [0.6, 9.25, -0.9]), s = Math.sin(yaw), c = Math.cos(yaw); this.heard.now.lens = [at[0] + (x * c + z * s) * size, at[1] + y * size, at[2] + (z * c - x * s) * size, this.heard.now.light + yaw] }
@@ -429,5 +448,5 @@ export class SunsetBeach {
   broken(): string { return this.paint.broken() || this.gate!.broken() || this.sky!.broken() || this.balls!.broken() }
   /** Begins a rare event whatever plays, for the page's own checks. */
   showWonder(id: BeachWonderId) { this.wonders.show(id) }
-  dispose() { this.player.dispose(); this.sound.dispose(); this.gate?.dispose(); this.tv?.dispose(); this.signs?.dispose(); this.sky?.dispose(); this.balls?.dispose(); if (this.paint) this.paint.dispose(); this.root.dispose() }
+  dispose() { this.radio.dispose(); this.closeLounge(); this.sound.dispose(); this.gate?.dispose(); this.tv?.dispose(); this.signs?.dispose(); this.sky?.dispose(); this.balls?.dispose(); if (this.paint) this.paint.dispose(); this.root.dispose() }
 }
