@@ -188,6 +188,11 @@ import { NEON_COSTUME } from '../../../packages/neon/costumes.ts'
 import { BOOTH as CLUB_BOOTH } from '../../../packages/neon/plan.ts'
 import { BOOTH as GLEN_BOOTH, GLEN, WOOD_GATE, ground as glenFloor, leaves as leavesGlen } from '../../../packages/faerie/plan.ts'
 import { FAERIE_COSTUME } from '../../../packages/faerie/costumes.ts'
+import { SunsetBeach } from './sunsetBeach'
+import { SunsetGate } from './sunsetGate'
+import { BEACH, BEACH_TEAR, BOOTH as BEACH_BOOTH, ground as beachFloor } from '../../../packages/sunset/plan.ts'
+import { SUNSET_COSTUME } from '../../../packages/sunset/costumes.ts'
+import { OUTFALL } from '../../../packages/superfamous/outfall.ts'
 import { AbyssGate } from './abyssGate'
 import { SLUICE } from '../../../packages/superfamous/sluice.ts'
 import { SEA_COSTUME } from '../../../packages/abyssal/costumes.ts'
@@ -581,6 +586,7 @@ export async function start(onFirstFrame: () => void) {
     else if (!pose && startAt === 'abyssal') goAbyss()
     else if (!pose && startAt === 'faerie') goFaerie()
     else if (!pose && startAt === 'neon') goNeon()
+    else if (!pose && startAt === 'sunset') goBeach()
     else if (!pose && startAt === 'dream-theatre') goDream()
     else if (!pose && startAt === CONSTELLATION_GARDEN.id) goGarden()
     else if (!pose && startInCity) goCity()
@@ -638,7 +644,7 @@ export async function start(onFirstFrame: () => void) {
     roomSky.setRoom(zone === 'media-room' ? current : null)
     const environment = zone === 'media-room' ? current?.scene.environment : undefined
     // A gallery environment brings its own panorama and tints this light; everywhere else it is plain.
-    roomSky.cover(zone === 'constellation-garden' || zone === 'dream-theatre' || zone === 'neon' || zone === 'faerie' || zone === 'space-couch' || zone === 'superfamous' || zone === 'wizbattle' || zone === 'wasteland' || zone === 'abyssal' || zone === 'finders-keepers' || zone === 'alien-midwife' || (zone === 'infinite-gallery' && galleryRoom.config.environment !== 'void'))
+    roomSky.cover(zone === 'constellation-garden' || zone === 'dream-theatre' || zone === 'neon' || zone === 'faerie' || zone === 'sunset' || zone === 'space-couch' || zone === 'superfamous' || zone === 'wizbattle' || zone === 'wasteland' || zone === 'abyssal' || zone === 'finders-keepers' || zone === 'alien-midwife' || (zone === 'infinite-gallery' && galleryRoom.config.environment !== 'void'))
     ambient.diffuse = Color3.White(); ambient.groundColor = Color3.Black()
     if (environment) {
       const bg = Color3.FromHexString(environment.background)
@@ -684,6 +690,10 @@ export async function start(onFirstFrame: () => void) {
     } else if (zone === 'faerie') {
       scene.clearColor = new Color4(0.033, 0.056, 0.052, 1)
       ambient.diffuse = Color3.FromHexString('#bfe7cf'); ambient.intensity = .9
+    } else if (zone === 'sunset') {
+      // Behind the sky, and what the sisters stand in: a very low sun.
+      scene.clearColor = new Color4(.62, .16, .34, 1)
+      ambient.diffuse = Color3.FromHexString('#ffd9c0'); ambient.groundColor = Color3.FromHexString('#7a3a68'); ambient.intensity = .95
     } else if (zone === 'abyssal') {
       // The sea, as far as anybody can see.
       scene.clearColor = new Color4(0.012, 0.085, 0.17, 1)
@@ -1161,6 +1171,32 @@ export async function start(onFirstFrame: () => void) {
     wetAt = null
     canvas.dataset.dived = String(Number(canvas.dataset.dived ?? 0) + 1)
   }
+  // Nuclear Sunset, at the other end of the drain where Slag Causeway stops (resonance-worlds t-033).
+  const backToCauseway = () => { city.prepare(); toStreet(placeOf('sunset')!) }
+  const sunset = new SunsetBeach(scene, canvas, { desk: mediaBrowser.desk, pictures: mediaBrowser.pictures, leave: backToCauseway, use: id => effects.usePreset(id), preset: () => effects.preset(),
+    haptic: (side, strength) => cityHaptic(side, strength), put: (eyes, look, floor = BEACH.origin[1]) => { standAt(eyes, look, floor); if (immersive) faceTo(Math.atan2(look[0] - eyes[0], look[2] - eyes[2])) }, rise: high => { if (!immersive) camera.position.y = high },
+    down: by => { if (immersive) scene.activeCamera!.position.y -= by }, film: () => { const film = sharedMedia.cinemaFrame() ?? guestMedia.cinemaFrame(); return film ? film.source as CanvasImageSource : null } })
+  floors.push(sunset.floor)
+  const beachGate = new SunsetGate(scene, 0, OUTFALL, city.root, 2.5)
+  function goBeach() { const [x, y, z] = BEACH.arrival; standAt(sunset.point([x, y, z]), sunset.point(BEACH.look), BEACH.origin[1]); if (immersive) faceTo(0) }
+  /** Through the drain, either way, still walking. */
+  let drainAt: { zone: SpaceZone; at: Vec3 } | null = null
+  function crossTheDrain(here: Vector3) {
+    const inCity = zone === 'superfamous' && !ladder.riding ? city.within(here) : null, at = inCity ?? (zone === 'sunset' ? sunset.local(here) : null), was = drainAt
+    drainAt = at && { zone, at: [...at] }
+    if (!at || !was || was.zone !== zone) return
+    const step = inCity ? through(OUTFALL, BEACH_TEAR, was.at, at) : through(BEACH_TEAR, OUTFALL, was.at, at)
+    if (!step) return
+    const high = immersive ? eyeHeight() : 1.65, to = inCity ? sunset.point([Math.max(-1.3, Math.min(1.3, step.to[0])), high, step.to[2]]) : cityPoint([step.to[0], high, step.to[2]])
+    if (inCity) stopRiding(); else city.calm()
+    carryTurned(to, step.turn)
+    if (immersive) scene.activeCamera!.position.y = to[1]
+    drainAt = null
+    canvas.dataset.drained = String(Number(canvas.dataset.drained ?? 0) + 1)
+  }
+  camera.onAfterCheckInputsObservable.add(() => { if (!immersive && scene.activeCamera === camera && !cubeArena.active && zone === 'sunset' && spaceZone([camera.position.x, camera.position.y, camera.position.z]) === 'sunset') sunset.keepIn(camera.position) })
+  /** A press on the beach: the player and what hangs before everything first, then the sisters, then whatever is there. */
+  const pressBeach = (ray: Ray, side: 'left' | 'right' | null = null) => (!sunset.player.aim(ray) && pressDjs(ray)) || sunset.press(ray, side) || theatre.press(ray) || sunset.send(ray, side)
   /** Somebody who flies in at speed walks out. */
   function stopRiding() { city.carriedOff(); if (!immersive) stopWalking() }
   /** The room somebody walked into from the city's street: its own doorway leads them back out there. */
@@ -1339,6 +1375,7 @@ export async function start(onFirstFrame: () => void) {
     else if (id === 'abyssal') goAbyss()
     else if (id === 'faerie') goFaerie()
     else if (id === 'neon') goNeon()
+    else if (id === 'sunset') goBeach()
     else if (id === CONSTELLATION_GARDEN.id) goGarden()
     // Leaving the gallery leads back to the city or the hall, whichever they came from.
     else if (id === 'infinite-gallery') goGallery()
@@ -1354,7 +1391,7 @@ export async function start(onFirstFrame: () => void) {
   toolkit.connectPlaces({ groups: placeGroups(), here: () => HERE[zone] ?? zone, go: goPlace, way: what => ways.act(what),
     world: () => { const at = ways?.here(), ahead = scene.activeCamera?.getForwardRay(1).direction; return at && { ...at, you: at.you && { ...at.you, yaw: ahead ? Math.atan2(ahead.x, ahead.z) : 0 } } } })
   const goBack = element<HTMLButtonElement>('go-back')
-  goBack.addEventListener('click', () => { if (zone === 'finders-keepers') leaveHunt(); else if (zone === 'alien-midwife') leaveWard(); else if (zone === 'infinite-gallery') leaveGallery(); else if (zone === 'neon') backToChimera(); else if (zone === 'dream-theatre') toStreet(DREAM_FRONT); if (!immersive) blink(canvas); canvas.focus() })
+  goBack.addEventListener('click', () => { if (zone === 'finders-keepers') leaveHunt(); else if (zone === 'alien-midwife') leaveWard(); else if (zone === 'infinite-gallery') leaveGallery(); else if (zone === 'neon') backToChimera(); else if (zone === 'sunset') backToCauseway(); else if (zone === 'dream-theatre') toStreet(DREAM_FRONT); if (!immersive) blink(canvas); canvas.focus() })
   const TAP_KEY = 'holodeck-tap-to-go', tapButton = element<HTMLButtonElement>('tap-to-go')
   let tapToGo = storage()?.getItem(TAP_KEY) !== 'off'
   const showTap = () => { tapButton.setAttribute('aria-pressed', String(tapToGo)); tapButton.textContent = 'Tap to go: ' + (tapToGo ? 'on' : 'off') }
@@ -1540,7 +1577,7 @@ export async function start(onFirstFrame: () => void) {
   const modernQuest = isModernQuest(navigator.userAgent)
   const chooseVideo = () => { if (immersive || tabletOut()) toolkit.showLibrary(true); else if (mediaBrowserAvailable) void mediaBrowser.open(); else { toolkit.showLibrary(); takeTablet() } }
   const theatre = new Theatre(scene, canvas, { toggle: () => mediaBrowser.quickAction('toggle'), library: chooseVideo, change: patch => effects.change(patch) })
-  const theatreAt = (): Vec3 => zone === 'abyssal' ? ABYSS_SPACE.origin : zone === 'faerie' ? GLEN.origin : zone === 'neon' ? [...CLUB.origin] : zone === 'dream-theatre' ? [...DREAM.origin] : [0, 0, 0]
+  const theatreAt = (): Vec3 => zone === 'abyssal' ? ABYSS_SPACE.origin : zone === 'faerie' ? GLEN.origin : zone === 'neon' ? [...CLUB.origin] : zone === 'sunset' ? BEACH.origin : zone === 'dream-theatre' ? [...DREAM.origin] : [0, 0, 0]
   const screenHere = () => { const eyes = scene.activeCamera; if (eyes) theatre.bring(effects.world, theatreAt(), eyes.globalPosition, eyes.getDirection(Vector3.Forward())) }
   // Finding one's way in them (resonance-worlds t-029): the guide board by the way in, the mark over the music player, and the screen's own sign and bar.
   const worldPictures = new PlacePictures(512)
@@ -1551,7 +1588,7 @@ export async function start(onFirstFrame: () => void) {
     picture: id => worldPictures.get(MUSIC_WORLDS.find(place => place.id === id)!), pictures: () => worldPictures.revision,
   })
   /** A press on any of it. Whoever stands at the player's open face presses that, and nothing behind it. */
-  const pressWay = (ray: Ray) => !cubeArena.active && !worldSpeed?.running && !({ abyssal: abyss, faerie, neon, 'dream-theatre': dream } as Record<string, { player: { aim(ray: Ray): boolean } }>)[zone]?.player.aim(ray) && ways.press(ray)
+  const pressWay = (ray: Ray) => !cubeArena.active && !worldSpeed?.running && !({ abyssal: abyss, faerie, neon, sunset, 'dream-theatre': dream } as Record<string, { player: { aim(ray: Ray): boolean } }>)[zone]?.player.aim(ray) && ways.press(ray)
   const playOn = new PlayOn()
   mediaBrowser.followsFilm = seconds => theatre.playsFilm && seconds <= MUSIC_VIDEO && effects.resolved().screenAfter !== 'stop'
   mediaBrowser.filmAfter = (library, ids, ended) => playOn.next(library, ids, ended, effects.resolved().screenAfter)
@@ -1560,7 +1597,7 @@ export async function start(onFirstFrame: () => void) {
     music: () => player.heard(),
     video: document.querySelector<HTMLVideoElement>('#shared-media-video'),
     roomAnalyser: () => sharedMedia.roomAnalyser(), videoPiece: () => sharedMedia.piece, trims: [hub, cinema.station],
-    band: () => bandRoom.isPlaying ? bandRoom.pulseSource() : null, motion: bodySamples, haptic: (side, strength) => cityHaptic(side, strength), onStage: () => theatre.playsFilm, hush: () => theatre.hush, company: () => together.company(), moves: at => together.moves(at), others: () => together.view().line, test: () => worldSpeed?.heard ?? null })
+    band: () => bandRoom.isPlaying ? bandRoom.pulseSource() : sunset.sound.pulse(), motion: bodySamples, haptic: (side, strength) => cityHaptic(side, strength), onStage: () => theatre.playsFilm, hush: () => theatre.hush, company: () => together.company(), moves: at => together.moves(at), others: () => together.view().line, test: () => worldSpeed?.heard ?? null })
   const skyPanel = createSkyPanel(roomSky, spec => connection.requestSky(spec), () => resonance.status(), () => effects.followRoom())
   toolkit.connectSky(skyPanel)
   const motionHint = () => handsTaken() ? MOTION_HINTS.away : immersive ? MOTION_HINTS.headset : bindings.words(stands(), MOTION_HINTS.desk)
@@ -1797,6 +1834,7 @@ export async function start(onFirstFrame: () => void) {
     { zone: 'abyssal', djs: new ResidentDjs({ at: new Vector3(...abyss.point(SEA_BOOTH.at)), yaw: SEA_BOOTH.yaw, desk: () => abyss.desk, costume: SEA_COSTUME }, companionFigures, troupe, canvas) },
     { zone: 'faerie', djs: new ResidentDjs({ at: new Vector3(...faerie.point(GLEN_BOOTH.at)), yaw: GLEN_BOOTH.yaw, desk: () => faerie.desk, costume: FAERIE_COSTUME }, companionFigures, troupe, canvas) },
     { zone: 'neon', djs: new ResidentDjs({ at: new Vector3(CLUB.origin[0] + CLUB_BOOTH.at[0], CLUB.origin[1] + CLUB_BOOTH.at[1], CLUB.origin[2] + CLUB_BOOTH.at[2]), yaw: CLUB_BOOTH.yaw, desk: () => neon.desk, costume: NEON_COSTUME }, companionFigures, troupe, canvas) },
+    { zone: 'sunset', djs: new ResidentDjs({ at: new Vector3(...sunset.point(BEACH_BOOTH.at)), yaw: BEACH_BOOTH.yaw, desk: () => sunset.desk, costume: SUNSET_COSTUME }, companionFigures, troupe, canvas) },
   ]
   /** The booth in this world, if it has one, answers a press. */
   const pressDjs = (ray: Ray) => residents.some(at => at.zone === zone && at.djs.press(ray))
@@ -1806,6 +1844,7 @@ export async function start(onFirstFrame: () => void) {
     abyssal: { world: abyss, origin: ABYSS_SPACE.origin, rare: () => abyss.wonders?.sea, show: id => abyss.wonders?.show(id as never) },
     faerie: { world: faerie, origin: GLEN.origin, rare: () => faerie.wonders, show: id => faerie.wonders.show(id as never) },
     neon: { world: neon, origin: CLUB.origin, rare: () => neon.wonders, show: id => neon.wonders.show(id as never) },
+    sunset: { world: sunset, origin: BEACH.origin, rare: () => sunset.wonders, show: id => sunset.wonders.show(id as never) },
     theatre: { world: dream, origin: DREAM.origin, rare: () => undefined, show() {} },
     [CONSTELLATION_GARDEN.id]: { world: { get isBuilt() { return !garden.floor.isDisposed() } }, origin: CONSTELLATION_GARDEN.origin, rare: () => undefined, show() {} },
   }
@@ -2164,10 +2203,11 @@ export async function start(onFirstFrame: () => void) {
   }, PointerEventTypes.POINTERTAP)
   scene.onPointerObservable.add(info => {
     if (!immersive && !cubeArena.active && zone === 'finders-keepers' && (info.event as PointerEvent).button === 0) hunt.tap(scene.createPickingRay(scene.pointerX, scene.pointerY, null, scene.activeCamera))
-    if (toyClick || immersive || cubeArena.active || (zone !== 'wasteland' && zone !== 'abyssal' && zone !== 'faerie' && zone !== 'dream-theatre') || (info.event as PointerEvent).button !== 0) return
+    if (toyClick || immersive || cubeArena.active || (zone !== 'wasteland' && zone !== 'abyssal' && zone !== 'faerie' && zone !== 'sunset' && zone !== 'dream-theatre') || (info.event as PointerEvent).button !== 0) return
     if (zone !== 'wasteland' && pressWay(scene.createPickingRay(scene.pointerX, scene.pointerY, null, scene.activeCamera))) return
     // Most of what there is to press there hangs in the air, over no floor.
     if (zone === 'dream-theatre') { const ray = scene.createPickingRay(scene.pointerX, scene.pointerY, null, scene.activeCamera); if (!games.owns(scene.pick(scene.pointerX, scene.pointerY)?.pickedMesh) && !dream.press(ray, false, null, theatre.far(ray)) && !theatre.press(ray) && !dream.send(ray)) tapGround(); return }
+    if (zone === 'sunset') { if (!pressBeach(scene.createPickingRay(scene.pointerX, scene.pointerY, null, scene.activeCamera))) tapGround(); return }
     if (zone === 'faerie') {
       const ray = scene.createPickingRay(scene.pointerX, scene.pointerY, null, scene.activeCamera)
       if ((faerie.player.aim(ray) || !pressDjs(ray)) && !faerie.press(ray) && !theatre.press(ray) && !((info.event as PointerEvent).shiftKey ? faerie.plant(ray) : faerie.send(ray))) tapGround()
@@ -2186,7 +2226,7 @@ export async function start(onFirstFrame: () => void) {
   scene.onPointerObservable.add(info => {
     if (immersive || cubeArena.active) return
     const event = info.event as WheelEvent
-    if (posterWall.wheel(scene.pick(scene.pointerX, scene.pointerY), event.deltaY * (event.deltaMode === 1 ? 32 : 1.4)) || [jukebox, abyss.player, faerie.player, neon.player, dream.player].some(player => player.wheel(scene.createPickingRay(scene.pointerX, scene.pointerY, null, scene.activeCamera), event.deltaY, performance.now()))) event.preventDefault()
+    if (posterWall.wheel(scene.pick(scene.pointerX, scene.pointerY), event.deltaY * (event.deltaMode === 1 ? 32 : 1.4)) || [jukebox, abyss.player, faerie.player, neon.player, sunset.player, dream.player].some(player => player.wheel(scene.createPickingRay(scene.pointerX, scene.pointerY, null, scene.activeCamera), event.deltaY, performance.now()))) event.preventDefault()
   }, PointerEventTypes.POINTERWHEEL)
   scene.onPointerObservable.add(info => {
     // In the headset the trigger's own ray has already pressed it (select, below). Babylon's click comes as well when a pinch
@@ -2207,7 +2247,7 @@ export async function start(onFirstFrame: () => void) {
     if (zone === 'band-stage' && bandRoom.pick(info.pickInfo)) return
     if (zone === 'neon' && pressWay(scene.createPickingRay(scene.pointerX, scene.pointerY, null, scene.activeCamera))) return
     if (zone === 'neon' && !immersive && pressClub(scene.createPickingRay(scene.pointerX, scene.pointerY, null, scene.activeCamera))) return
-    if (zone !== 'wasteland' && zone !== 'abyssal' && zone !== 'faerie' && zone !== 'dream-theatre' && !tapGround()) handlePlacementPick(info.pickInfo)
+    if (zone !== 'wasteland' && zone !== 'abyssal' && zone !== 'faerie' && zone !== 'sunset' && zone !== 'dream-theatre' && !tapGround()) handlePlacementPick(info.pickInfo)
   }, PointerEventTypes.POINTERPICK)
   function joinRoom(service: string, roomId: string, bearer: string) {
     if (cubeArena.active) return
@@ -2605,7 +2645,7 @@ export async function start(onFirstFrame: () => void) {
       const out = spaceCouch.outToStreet(here)
       if (out) { const at = cityPoint(housePoint(out)); carryTurned([at[0], here.y, at[2]], -COUCH_ROUND.turn) }
     }
-    if (here && !cubeArena.active) { crossTheTear(here); crossTheSluice(here); crossFaerie(here); crossNeon(here) }
+    if (here && !cubeArena.active) { crossTheTear(here); crossTheSluice(here); crossFaerie(here); crossNeon(here); crossTheDrain(here) }
     let nextZone = here ? spaceZone([here.x, here.y, here.z]) : zone
     // The doorway of a room entered from the city's street is that street's, not the hall's.
     if (nextZone === 'hub' && cityDoor && cityDoor.door.kind === 'room' && cityDoor.door.room === zone) { toStreet(cityDoor); if (here) nextZone = spaceZone([here.x, here.y, here.z]) }
@@ -2660,22 +2700,28 @@ export async function start(onFirstFrame: () => void) {
     // The glen as well, for whoever comes near the ring of jade in Overflow Wood; and the wood again for whoever is by the arch.
     if (here && zone === 'superfamous' && !ladder.riding) { const at = city.within(here); if (at && Math.hypot(at[0] - WOOD_GATE.at[0], at[2] - WOOD_GATE.at[2]) < 40) faerie.approach(engine.getDeltaTime()) }
     if (zone === 'faerie' && here && faerie.local(here)[2] < -2) city.prepare()
+    // And the beach, for whoever comes down Slag Causeway.
+    const toDrain = lab ? farFrom(OUTFALL, lab) : Infinity
+    if (toDrain < 45) sunset.approach(engine.getDeltaTime())
+    if (toDrain < 200) beachGate.update(performance.now() / 1000, lab)
+    if (zone === 'sunset' && here && farFrom(BEACH_TEAR, sunset.local(here)) < 14) city.prepare()
     const song = player.view().track
     theatre.update({ world: effects.world, origin: theatreAt(), settings: effects.resolved(), frame: cinemaFrame, film: sharedMedia.cinemaShowing ?? guestMedia.cinemaShowing, paused: cinemaFrame?.source instanceof HTMLVideoElement && cinemaFrame.source.paused, joined: !!current,
       music: song ? { key: song.library + ':' + song.id, title: song.title, detail: [song.artist, song.album].filter(Boolean).join(' · '), cover: () => mediaBrowser.trackCover(song) } : null,
-      ground: zone === 'abyssal' ? seaFloor : zone === 'faerie' ? glenFloor : undefined, deltaMs: engine.getDeltaTime() })
+      ground: zone === 'abyssal' ? seaFloor : zone === 'faerie' ? glenFloor : zone === 'sunset' ? beachFloor : undefined, deltaMs: engine.getDeltaTime() })
     theatre.listen(resonance.rack)
     if (effects.world.screens) worldPictures.want(MUSIC_WORLDS)
     ways.update({ zone, world: effects.world, settings: effects.resolved(), screen: theatre.big, eyes: here, joined: !!current, playing: song?.title ?? '', film: theatre.playsFilm, now: performance.now(),
-      paused: cinemaFrame?.source instanceof HTMLVideoElement && cinemaFrame.source.paused, ground: zone === 'abyssal' ? seaFloor : zone === 'faerie' ? glenFloor : undefined })
+      paused: cinemaFrame?.source instanceof HTMLVideoElement && cinemaFrame.source.paused, ground: zone === 'abyssal' ? seaFloor : zone === 'faerie' ? glenFloor : zone === 'sunset' ? beachFloor : undefined })
     if (!immersive && effects.world.screens) ways.aim(fingers.matches ? null : scene.createPickingRay(scene.pointerX, scene.pointerY, null, scene.activeCamera))
     if (zone === 'abyssal') abyss.show(theatre.lamp)
     if (zone === 'neon') neon.show(theatre.lamp)
     if (zone === 'faerie') faerie.show(theatre.lamp)
+    if (zone === 'sunset') sunset.show(theatre.lamp)
     // The rare events of a world come to everybody there at once.
     if (abyss.wonders) together.shares('abyssal', abyss.wonders.sea.director)
-    together.shares('faerie', faerie.wonders.director); together.shares('neon', neon.wonders.director)
-    together.update(zone === 'abyssal' || zone === 'faerie' || zone === 'neon' || zone === 'dream-theatre' ? zone : null)
+    together.shares('faerie', faerie.wonders.director); together.shares('neon', neon.wonders.director); together.shares('sunset', sunset.wonders.director)
+    together.update(zone === 'abyssal' || zone === 'faerie' || zone === 'neon' || zone === 'sunset' || zone === 'dream-theatre' ? zone : null)
     if (!immersive && zone === 'neon') neon.aim(fingers.matches ? null : scene.createPickingRay(scene.pointerX, scene.pointerY, null, scene.activeCamera))
     neon.update(zone === 'neon', resonance.rack, here, engine.getDeltaTime(), scene.activeCamera?.getForwardRay(1).direction, { worn: immersive, modern: modernQuest, hz: immersive ? headset?.currentFrameRate ?? 72 : 60 })
     // The theatre is made while somebody walks up to its front.
@@ -2687,12 +2733,14 @@ export async function start(onFirstFrame: () => void) {
       if (!immersive) { const ray = fingers.matches ? null : scene.createPickingRay(scene.pointerX, scene.pointerY, null, scene.activeCamera); dream.aim(ray, ray ? theatre.far(ray) : Infinity) }
     }
     dream.update(zone === 'dream-theatre', resonance.rack, here, engine.getDeltaTime(), 1000 / (immersive ? headset?.currentFrameRate ?? 72 : 60))
-    abyss.listen(resonance.rack, zone === 'abyssal'); faerie.listen(resonance.rack, zone === 'faerie')
+    abyss.listen(resonance.rack, zone === 'abyssal'); faerie.listen(resonance.rack, zone === 'faerie'); sunset.listen(resonance.rack, zone === 'sunset')
     // Whoever leaves a booth changes first: there is one of each of them.
     for (const on of [false, true]) for (const at of residents) if ((at.zone === zone) === on) at.djs.listen(resonance.rack, on, mature)
     for (const at of residents) if (at.zone === zone) at.djs.update(here, engine.getDeltaTime())
     if (!immersive && zone === 'faerie') { const ray = fingers.matches ? null : scene.createPickingRay(scene.pointerX, scene.pointerY, null, scene.activeCamera); if (!faerie.aim(ray) && ray) theatre.hits(ray) }
     faerie.update(zone === 'faerie', here, scene.activeCamera?.getForwardRay(1).direction, engine.getDeltaTime(), immersive, !opened, modernQuest, immersive ? headset?.currentFrameRate : undefined)
+    if (!immersive && zone === 'sunset') { const ray = fingers.matches ? null : scene.createPickingRay(scene.pointerX, scene.pointerY, null, scene.activeCamera); if (!sunset.aim(ray) && ray) theatre.hits(ray) }
+    sunset.update(zone === 'sunset', here, scene.activeCamera?.getForwardRay(1).direction, engine.getDeltaTime(), immersive, !opened, modernQuest, immersive ? headset?.currentFrameRate : undefined)
     if (!immersive && zone === 'abyssal') {
       const ray = fingers.matches ? null : scene.createPickingRay(scene.pointerX, scene.pointerY, null, scene.activeCamera)
       abyss.aim(ray)
@@ -2717,7 +2765,7 @@ export async function start(onFirstFrame: () => void) {
     if (sidePanels.covered && !immersive && tabletOut() && toolkit.byKeys.page() !== 'sheet') sidePanels.close()
     const way = zone === 'finders-keepers' ? '← Leave the hunt' : zone === 'alien-midwife' ? '← Leave the ward' : zone === 'infinite-gallery' ? '← Leave the gallery' : ''
     powerButtons.update()
-    const wayBack = zone === 'neon' ? 'Back to Chimera Heights' : zone === 'dream-theatre' ? 'Back to Fuse Street' : way
+    const wayBack = zone === 'neon' ? 'Back to Chimera Heights' : zone === 'sunset' ? 'Back to Slag Causeway' : zone === 'dream-theatre' ? 'Back to Fuse Street' : way
     if (goBack.textContent !== wayBack) { goBack.textContent = wayBack; goBack.hidden = !wayBack }
     updateToys(here, engine.getDeltaTime() / 1000)
     resonance.update(engine.getDeltaTime())
@@ -2755,7 +2803,7 @@ export async function start(onFirstFrame: () => void) {
     canvas.dataset.cameraYaw = camera.rotation.y.toFixed(4)
     canvas.dataset.cameraPitch = camera.rotation.x.toFixed(4)
     // The card over the page goes once there is something behind it: the hall at once, the city when it stands (or it has had long enough).
-    if (!opened && ((zone !== 'superfamous' || city.isBuilt) && (zone !== 'wasteland' || wasteland.isBuilt) && (zone !== 'abyssal' || abyss.isBuilt) && (zone !== 'faerie' || faerie.isBuilt) && (zone !== 'neon' || neon.isBuilt) || performance.now() > 25000)) { opened = true; onFirstFrame() }
+    if (!opened && ((zone !== 'superfamous' || city.isBuilt) && (zone !== 'wasteland' || wasteland.isBuilt) && (zone !== 'abyssal' || abyss.isBuilt) && (zone !== 'faerie' || faerie.isBuilt) && (zone !== 'neon' || neon.isBuilt) && (zone !== 'sunset' || sunset.isBuilt) || performance.now() > 25000)) { opened = true; onFirstFrame() }
     if (renderedFrames < 10) {
       canvas.dataset.renderedFrames = String(++renderedFrames)
     }
@@ -2803,6 +2851,7 @@ export async function start(onFirstFrame: () => void) {
     dream.dispose()
     garden.dispose()
     faerie.dispose()
+    sunset.dispose(); beachGate.dispose()
     sluiceGate.dispose()
     hunt.dispose()
     ward.dispose()
@@ -3119,9 +3168,9 @@ export async function start(onFirstFrame: () => void) {
         if (effects.world.screens && !points(ray => ways.aim(ray))) ways.aim(null)
         if (zone === 'dream-theatre') { dream.touch(playerHands.fingertips().filter(tip => tip.side !== tablet.hand())); if (!points(ray => dream.aim(ray, theatre.far(ray)))) dream.aim(null); return }
         if (zone === 'neon') { neon.touch(playerHands.fingertips().filter(tip => tip.side !== tablet.hand())); if (!points(ray => neon.aim(ray))) neon.aim(null); return }
-        if (zone !== 'abyssal' && zone !== 'faerie') return
-        const world = zone === 'abyssal' ? abyss : faerie, tips = playerHands.fingertips().filter(tip => tip.side !== tablet.hand())
-        if (zone === 'abyssal') abyss.touch(tips, xr.baseExperience.camera.position); else faerie.touch(tips)
+        if (zone !== 'abyssal' && zone !== 'faerie' && zone !== 'sunset') return
+        const world = zone === 'abyssal' ? abyss : zone === 'sunset' ? sunset : faerie, tips = playerHands.fingertips().filter(tip => tip.side !== tablet.hand())
+        if (zone === 'abyssal') abyss.touch(tips, xr.baseExperience.camera.position); else world.touch(tips, xr.baseExperience.camera.position)
         const aims = points(ray => world.aim(ray))
         if (!aims) world.aim(null)
       })
@@ -3233,7 +3282,7 @@ export async function start(onFirstFrame: () => void) {
             return nearestIsWall[side]
           })) { stick = side; posterWall.surface.stick(tilt, seconds); continue }
           if (jukebox.aim(libraryRay)) { atPlayer = true; if (jukebox.stick(side, libraryRay, tablet.yours(side).x, now)) stick = side }
-          else if (dream.player.stick(side, libraryRay, tablet.yours(side).x, now) || neon.player.stick(side, libraryRay, tablet.yours(side).x, now) || abyss.player.stick(side, libraryRay, tablet.yours(side).x, now) || faerie.player.stick(side, libraryRay, tablet.yours(side).x, now)) stick = side
+          else if (dream.player.stick(side, libraryRay, tablet.yours(side).x, now) || neon.player.stick(side, libraryRay, tablet.yours(side).x, now) || abyss.player.stick(side, libraryRay, tablet.yours(side).x, now) || sunset.player.stick(side, libraryRay, tablet.yours(side).x, now) || faerie.player.stick(side, libraryRay, tablet.yours(side).x, now)) stick = side
         }
         if (immersive && !atPlayer) jukebox.aim(null)
         // Held a moment longer, so the end of a scroll is not the start of a teleport.
@@ -3333,6 +3382,7 @@ export async function start(onFirstFrame: () => void) {
           }
           return
         }
+        if (zone === 'sunset') { const side = event.inputSource.handedness; pressBeach(ray, side === 'left' || side === 'right' ? side : null); return }
         if (zone === 'neon') { const side = event.inputSource.handedness; if (pressClub(ray, side === 'left' || side === 'right' ? side : null)) void pulseToolkitFeedback(canvas.dataset.toolHaptics === 'true', event.inputSource.gamepad); return }
         if (zone === 'wasteland') { wasteland.pickRay(ray); return }
         if (zone === 'abyssal') {

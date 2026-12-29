@@ -10,12 +10,12 @@ export type Vec3 = [number, number, number]
 
 /** On the map far to the north, past the theatre. `radius`: what is this world's. */
 export const BEACH = { origin: [0, 0, 2520] as Vec3, radius: 60, arrival: [0, 1.65, -16.2] as Vec3, look: [0, 3.4, 30] as Vec3 }
-/** The water, where it meets the sand, and how far out somebody can wade. */
 /** The light that stands at the far end of the drain: Slime City is on the other side of it. */
 export const BEACH_TEAR = { at: [0, 1.32, -22.6] as Vec3, yaw: 0, half: [1.7, 1.55] as const }
+/** The water, where it meets the sand. */
 export const SEA = { level: -0.24, line: 19.5 }
 /** What people can walk on. The drain is the way between here and Slime City. */
-export const WALK = { west: 23.5, east: -18.6, south: -31, north: 28 }
+export const WALK = { west: 23.5, east: -16.6, south: -31, north: 23 }
 export const DRAIN = { at: [0, 0, -19.4] as Vec3, half: 1.75, high: 2.45, deep: 4.2, /** Where one place becomes the other. */ tear: -22.6 }
 
 export const noise = (x: number, z: number): number => {

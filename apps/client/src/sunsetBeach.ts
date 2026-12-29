@@ -126,8 +126,8 @@ export class SunsetBeach {
 
   constructor(private readonly scene: Scene, private readonly canvas: HTMLCanvasElement, private readonly host: BeachHost) {
     this.root = new TransformNode('nuclear-sunset', scene); this.root.position.copyFrom(this.home)
-    this.floor = MeshBuilder.CreateGround('sunset-path-floor', { width: WALK.north - WALK.south + 4, height: WALK.west - WALK.east + 12 }, scene)
-    this.floor.parent = this.root; this.floor.position.set((WALK.north + WALK.south) / 2, 0, (WALK.west + WALK.east) / 2 - 3); this.floor.visibility = 0; this.floor.checkCollisions = true
+    { const at: number[] = [], faces: number[] = []; for (const [x0, x1, z0, z1] of [[WALK.south, WALK.north, WALK.east, WALK.west], [-DRAIN.half + 0.2, DRAIN.half - 0.2, BEACH_TEAR.at[2] - 1.6, WALK.east]] as const) { const n = at.length / 3; at.push(x0, 0, z0, x1, 0, z0, x1, 0, z1, x0, 0, z1); faces.push(n, n + 2, n + 1, n, n + 3, n + 2) } const data = new VertexData(); data.positions = at; data.indices = faces; data.normals = at.map((_, i) => i % 3 === 1 ? 1 : 0); this.floor = new Mesh('sunset-path-floor', scene); data.applyToMesh(this.floor) }
+    this.floor.parent = this.root; this.floor.visibility = 0; this.floor.checkCollisions = true
     this.player = new WorldPlayer(scene, host.desk, host.pictures, SET, 'sunset-radio')
     this.wonders.onVoice = (id, part) => this.sound.wonder(id, part)
     this.root.setEnabled(false)
@@ -346,6 +346,11 @@ export class SunsetBeach {
       if (on && on !== this.inHand[side]) { this.choose(on as Board); this.host.haptic(side, 0.45) }
       this.inHand[side] = on
     }
+  }
+  /** The page's visitor, who goes no further than the sand does. */
+  keepIn(eyes: Vector3) {
+    const [x, , z] = this.local(eyes), wide = DRAIN.half - 0.35, inDrain = z < WALK.east && Math.abs(x) < wide + 0.6
+    eyes.x = this.home.x + (inDrain ? Math.max(-wide, Math.min(wide, x)) : Math.max(WALK.south + 0.3, Math.min(WALK.north - 0.3, x))); if (!inDrain) eyes.z = this.home.z + Math.max(WALK.east + 0.3, Math.min(WALK.west - 0.3, z))
   }
   /** A theatre screen hangs here, or none does (theatre.ts). */
   show(light: ShowLight) { if (this.built) { this.paint.show(light); this.sky!.light(light); this.balls!.light(light) } }
