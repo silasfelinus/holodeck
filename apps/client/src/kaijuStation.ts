@@ -2,7 +2,7 @@ import { Color3, DynamicTexture, MeshBuilder, StandardMaterial, Vector3 } from '
 import type { Mesh, Ray, Scene, TransformNode } from '@babylonjs/core'
 import { KAIJU, KAIJU_BOARD, KAIJU_NAMES, KAIJU_STAND, KaijuDance, kaijuKey, nearKaiju } from '../../../packages/sunset/kaiju.ts'
 import type { KaijuMove, KaijuPose } from '../../../packages/sunset/kaiju.ts'
-import { KaijuSpar } from '../../../packages/sunset/kaijuSpar.ts'
+import { KaijuSpar, visibleSparTime } from '../../../packages/sunset/kaijuSpar.ts'
 import type { SparSide, SparView } from '../../../packages/sunset/kaijuSpar.ts'
 import { MONSTERS } from '../../../packages/sunset/plan.ts'
 import type { MonsterId, Vec3 } from '../../../packages/sunset/plan.ts'
@@ -20,6 +20,7 @@ export class KaijuStation {
   private target?: Mesh
   private targetPaint?: StandardMaterial
   private gentle = false
+  private roundTime = 0
   private clock() { return performance.now() / 1000 }
   private readonly panel = document.createElement('section')
   private readonly choose = document.createElement('button')
@@ -61,12 +62,12 @@ export class KaijuStation {
     button.addEventListener('click', action); root.append(button); return button
   }
   private toggleSpar() {
-    if (this.spar.view(this.clock()).active) this.spar.leave()
+    if (this.spar.view(this.roundTime).active) this.spar.leave()
     else this.resetSpar()
     this.sync()
   }
-  private resetSpar() { if (this.dance.role && nearKaiju(this.at)) this.spar.start(this.clock(), this.gentle); this.sync() }
-  private pad(side: SparSide) { if (this.spar.strike(side, this.clock())) this.dance.move(side, this.clock()); this.sync() }
+  private resetSpar() { if (this.dance.role && nearKaiju(this.at)) this.spar.start(this.roundTime, this.gentle); this.sync() }
+  private pad(side: SparSide) { if (this.spar.strike(side, this.roundTime)) this.dance.move(side, this.clock()); this.sync() }
   hang(scene: Scene, root: TransformNode) {
     const mesh = MeshBuilder.CreatePlane('sunset-kaiju-shore-console', { width: KAIJU_STAND.width, height: KAIJU_STAND.height }, scene)
     mesh.parent = root; mesh.position.set(...KAIJU_BOARD); mesh.isPickable = false
@@ -84,7 +85,7 @@ export class KaijuStation {
     this.targetPaint.disableLighting = true; this.targetPaint.diffuseColor = Color3.Black(); this.target.material = this.targetPaint
     this.painted = ''; this.sync()
   }
-  private sync(view: SparView = this.spar.view(this.clock())) {
+  private sync(view: SparView = this.spar.view(this.roundTime)) {
     const id = this.dance.role
     this.moves.hidden = view.active; this.drill.hidden = !view.active
     const startLabel = view.active ? 'Back to Dance' : 'Start solo Brawl'
@@ -142,7 +143,7 @@ export class KaijuStation {
     if (!nearKaiju(this.at) || ray.direction.z <= 0.001) return false
     const [x, y, z] = local(ray.origin), [bx, by, bz] = KAIJU_BOARD, t = (bz - z) / ray.direction.z
     if (t < 0 || t > 7) return false
-    const key = kaijuKey((x + ray.direction.x * t - bx) / KAIJU_STAND.width + 0.5, 0.5 - (y + ray.direction.y * t - by) / KAIJU_STAND.height, this.spar.view(this.clock()).active)
+    const key = kaijuKey((x + ray.direction.x * t - bx) / KAIJU_STAND.width + 0.5, 0.5 - (y + ray.direction.y * t - by) / KAIJU_STAND.height, this.spar.view(this.roundTime).active)
     if (!key) return false
     if (key === 'brawl') this.toggleSpar()
     else if (key === 'reset') this.resetSpar()
@@ -162,15 +163,16 @@ export class KaijuStation {
     const now = performance.now() / 1000
     const samples = worn && now - this.touched <= 0.22 ? this.hands : []
     const pose = this.dance.step(at, this.yaw, samples, gentle, now, dt)
+    this.roundTime += visibleSparTime(dt, !document.hidden && !!pose)
     if (!pose || document.hidden) this.spar.leave()
     else if (worn) {
       const seen: Partial<Record<SparSide, number>> = {}
       for (const hand of samples) seen[hand.side] = pose[hand.side]
-      this.spar.hands(seen, now)
+      this.spar.hands(seen, this.roundTime)
     }
     if (pose) this.canvas.dataset.kaijuPose = [pose.left, pose.right, pose.lean, pose.bob, pose.yaw].map(n => n.toFixed(2)).join(',')
     else delete this.canvas.dataset.kaijuPose
-    this.sync(this.spar.view(now))
+    this.sync(this.spar.view(this.roundTime))
     return pose
   }
   leave() {

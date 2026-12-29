@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { KaijuSpar } from '../packages/sunset/kaijuSpar.ts'
+import { KaijuSpar, visibleSparTime } from '../packages/sunset/kaijuSpar.ts'
 import { kaijuKey } from '../packages/sunset/kaiju.ts'
 
 test('Brawl has explicit starts, eight fair live pads, and no duplicate points', () => {
@@ -58,4 +58,17 @@ test('regular targets move within a bounded lane, reduced motion holds still and
   assert.equal(kaijuKey(0.15, 0.8), 'brawl')
   assert.equal(kaijuKey(0.5, 0.8, true), 'reset')
   assert.equal(kaijuKey(0.8, 0.8, true), 'release')
+})
+
+
+test('a frame drop does not consume the unrendered sparring cue', () => {
+  const p = new KaijuSpar()
+  let now = 0
+  p.start(now, false)
+  now += visibleSparTime(30, false)
+  assert.equal(now, 0)
+  for (let i = 0; i < 20; i++) now += visibleSparTime(1.4, true)
+  assert.ok(now < 2.01)
+  assert.equal(p.view(now).side, 'left')
+  assert.ok(p.strike('left', now))
 })

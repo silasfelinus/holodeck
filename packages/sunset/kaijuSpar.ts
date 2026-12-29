@@ -4,6 +4,10 @@ const TARGETS: readonly SparSide[] = ['left', 'right', 'right', 'left', 'right',
 const READY = 0.72
 export type SparView = { active: boolean; done: boolean; side: SparSide | null; score: number; index: number; total: number; shift: number; gentle: boolean }
 
+/** Time not spent rendering a visible pose cannot consume a response window. */
+export const visibleSparTime = (dt: number, visible: boolean) =>
+  visible && Number.isFinite(dt) ? Math.max(0, Math.min(0.1, dt)) : 0
+
 export class KaijuSpar {
   private enabled = false
   private gentle = false
