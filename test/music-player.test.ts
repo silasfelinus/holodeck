@@ -125,7 +125,7 @@ test('a mature track stops when that is switched off, and is never written down'
   assert.equal(playing().length, 1)
   shown.mature = false; player.gateChanged(); await settle()
   assert.equal(playing().length, 0)
-  assert.deepEqual(player.queue.tracks.map(row => row.id), [hex(2)])
+  assert.deepEqual(player.visibleQueue.map(({track}) => track.id), [hex(2)])
   await player.playAll([track(1, { library: 'spicy' })]); await settle()
   assert.equal(playing().length, 0, 'nor can it be asked for')
 })
@@ -360,4 +360,33 @@ test('a shared start still gives up after a bounded wait', async t => {
   assert.match(player.message, /Press Play to retry/)
   ready(); await settle()
   assert.ok(elements.every(audio => audio.paused))
+})
+
+
+test('one ordered private queue moves audio to video and back; locked videos are hidden, not opened or saved', async t => {
+  const { player, shown, data, enter, log } = setup({ mature: new Set(['spicy']) })
+  t.after(() => player.forget())
+  shown.mature = true; enter()
+  const opened: string[] = []
+  let closed = 0
+  player.video = { async open(track) { opened.push(track.id) }, close() { closed++ }, toggle() { return true } }
+  await player.playAll([track(1), { ...track(2, { library: 'spicy' }), kind: 'video' }, track(3)])
+  assert.equal(player.shared()?.next, null)
+  await player.next()
+  assert.deepEqual(opened, [hex(2)])
+  assert.deepEqual(log.opened, [hex(1)])
+  assert(player.videoEnded('spicy', hex(2)))
+  await settle()
+  assert.deepEqual(log.opened, [hex(1), hex(3)])
+  assert(closed > 0)
+  shown.mature = false; player.gateChanged()
+  assert.deepEqual(player.visibleQueue.map(({track}) => track.id), [hex(1), hex(3)])
+  await player.goTo(1); player.remove(1)
+  assert.deepEqual(opened, [hex(2)])
+  assert.equal(player.queue.tracks.length, 3)
+  assert(![...data.values()].some(row => row.includes('spicy')))
+  shown.mature = true; player.gateChanged()
+  assert.equal(player.visibleQueue[1]?.track.kind, 'video')
+  player.forget(); enter(2)
+  assert.equal(player.visibleQueue.length, 0)
 })

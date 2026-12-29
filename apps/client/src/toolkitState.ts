@@ -68,6 +68,7 @@ export type LibraryModelDetail = { label: string; lines: string[]; tile?: Surfac
 /** The audiobook that is open: its cover, where it is, and what to press. */
 export type LibraryBookDetail = NonNullable<ReturnType<BookPlayer['view']>> & { tile?: SurfaceRow }
 export type LibraryTabletState = {
+  queueCount?: number
   available: boolean; library: string; path: string; status: string; notice?: string
   up: boolean; libraries: number; playing: string; transport?: TransportState
   /** What plays, and what is said of it, apart. */

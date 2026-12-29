@@ -69,3 +69,17 @@ test('an album runs on without a seam; a shuffle or another record does not', ()
   queue.shuffle = true
   assert.equal(queue.joined(a, b), false)
 })
+
+test('shuffle skips a locked video and later includes an unlocked one', () => {
+  const queue = new MusicQueue(() => 0)
+  const video = { library: 'movies', id: 'v', title: 'Synthetic video', kind: 'video' as const }
+  const song = { library: 'music', id: 'a', title: 'Synthetic song' }
+  let unlocked = false
+  queue.allowed = track => track.kind !== 'video' || unlocked
+  queue.set([video, song]); queue.shuffle = true
+  assert.equal(queue.next(), 1)
+  queue.go(1)
+  assert.equal(queue.next(), undefined)
+  unlocked = true
+  assert.equal(queue.next(), 0)
+})

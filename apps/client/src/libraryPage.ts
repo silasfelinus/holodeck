@@ -190,7 +190,7 @@ export class LibraryPage {
     tile.append(art, words)
     tile.title = row.kind === 'model' ? 'Show ' + row.label + ' in the room' : row.kind === 'video' || row.kind === 'book' ? (row.resume ? 'Resume ' : 'Play ') + row.label : row.label
     tile.addEventListener('click', () => row.open())
-    if (row.favorite || row.listed) return this.#favoriteCell(row, tile)
+    if (row.favorite || row.listed || row.queue) return this.#favoriteCell(row, tile)
     if (!row.remove) return tile
     return this.#removable(row, tile)
   }
@@ -246,7 +246,7 @@ export class LibraryPage {
       remove.addEventListener('click', () => row.remove?.()); cell.append(remove)
     }
     if (listed) cell.append(this.#listedButton(row.label, listed))
-    if (track && row.queue) {
+    if (row.queue) {
       const queue = node('button', 'media-favorite media-queue', '+')
       queue.type = 'button'
       queue.title = 'Add ' + row.label + ' to the queue'
