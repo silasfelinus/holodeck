@@ -19,7 +19,7 @@ export const CORONA = defineEffect({
   channels: { much: { mix: { active: 0.55, noteSure: 0.45, intensity: 0.25 }, up: 110, down: 620 } }, cost: nothing,
 })
 export const SHOCK_RINGS = defineEffect({
-  id: 'sunset-shock-rings', label: 'Rings of pressure go out from the sun and light the clouds they cross', follows: 'Every kick drum.',
+  id: 'sunset-shock-rings', label: 'Rings of pressure go out from the sun and light the clouds they cross', follows: 'Every kick drum: a ring goes out from the sun.',
   channels: { strength: { mix: { low: 0.6, intensity: 0.5 }, up: 20, down: 420 } }, fires: { on: ['hit-low'], gapMs: 400, when: { low: 0.2 } }, cost: nothing,
 })
 export const SUN_SLITS = defineEffect({
@@ -56,7 +56,7 @@ export const GLITTER_ROAD = defineEffect({
   channels: { wide: { mix: { intensity: 0.8, mid: 0.3 }, up: 500, down: 1600 } }, cost: nothing,
 })
 export const KICK_RINGS = defineEffect({
-  id: 'sunset-kick-rings', label: 'A ring of light runs out over the sand from the radio, and on into the sea', follows: 'Every kick drum.',
+  id: 'sunset-kick-rings', label: 'A ring of light runs out over the sand from the radio, and on into the sea', follows: 'Every kick drum: a ring runs over the sand from the radio.',
   channels: { strength: { mix: { low: 0.6, intensity: 0.5 }, up: 20, down: 420 } }, fires: { on: ['hit-low'], gapMs: 430, when: { low: 0.2 } }, cost: nothing,
 })
 export const SAND_IS_GLASS = defineEffect({

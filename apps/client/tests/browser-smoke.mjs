@@ -22,6 +22,7 @@ import { speedInXR, speedOnThePage } from './world-speed.mjs'
 import { anEveningAtTheTheatre, theTheatreInXR } from './dream-theatre.mjs'
 import { clubInXR, nightAtTheClub } from './neon.mjs'
 import { gatherInXR, walkTheGlen } from './faerie.mjs'
+import { beachInXR, eveningAtTheBeach } from './sunset.mjs'
 import { listenTogether } from './together.mjs'
 import { filmOnTheScreen } from './theatre.mjs'
 import { findTheWay, findTheWayInXR } from './wayfinding.mjs'
@@ -704,6 +705,7 @@ async function runBrowserSmoke() {
   await anEveningAtTheTheatre(page, shots)
   await nightAtTheClub(page, shots)
   await walkTheGlen(page, shots)
+  await eveningAtTheBeach(page, shots)
   await goTo(page, 'constellation-garden')
   await page.waitForFunction(() => { const {zone, effectWorld, studioLayers} = document.querySelector('#world').dataset; return zone === 'constellation-garden' && effectWorld === zone && studioLayers === '3' })
   if (shots) await page.screenshot({ path: shots + '/holodeck-constellation-garden.png' })
@@ -2605,7 +2607,7 @@ async function runBrowserSmoke() {
       console.log('PASS emulated Quest starts Cube World practice in its room, and walking out pauses it')
     }
     // Last, because sitting down turns the emulator's tracking space to face the TV.
-    if (cycle === 1) { await mediaInXR(xrPage, shots); await visitTheHouseInXR(xrPage); await crossTheTearInXR(xrPage); await swimInXR(xrPage); await gatherInXR(xrPage); await clubInXR(xrPage); await theTheatreInXR(xrPage); await findTheWayInXR(xrPage); await rideTheCouchInXR(xrPage); await fightInXR(xrPage, page, link => bringFriend(browser, roomOrigin, link, 'Sam')); await huntTogether(xrPage, page, shots); await goByTabletInXR(xrPage); await workTheTabletInXR(xrPage); await friendsInXR(xrPage) }
+    if (cycle === 1) { await mediaInXR(xrPage, shots); await visitTheHouseInXR(xrPage); await crossTheTearInXR(xrPage); await swimInXR(xrPage); await gatherInXR(xrPage); await beachInXR(xrPage); await clubInXR(xrPage); await theTheatreInXR(xrPage); await findTheWayInXR(xrPage); await rideTheCouchInXR(xrPage); await fightInXR(xrPage, page, link => bringFriend(browser, roomOrigin, link, 'Sam')); await huntTogether(xrPage, page, shots); await goByTabletInXR(xrPage); await workTheTabletInXR(xrPage); await friendsInXR(xrPage) }
     // Exercise both app-driven exit and system-driven session termination.
     if (cycle === 0) await xrEnter.evaluate(button => button.click())
     else await xrPage.evaluate(() => window.__holodeckTestSession.end())

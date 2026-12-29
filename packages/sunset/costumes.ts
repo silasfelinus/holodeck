@@ -84,7 +84,7 @@ const sequins: Pattern = ({ p, leg, turn, out, boot }, ink) => {
 const sabrina: Outfit = {
   name: 'The star of the picture', ...COLOURS.sabrina, pattern: sequins, gloves: { color: '#7a1430', up: 0.66 }, medium: AIR,
   cut(t) {
-    const { body } = t, { girth, belt } = body, top = belt - 0.016, y0 = girth.from[1], columns = 29, rows = 8, from = 0.74
+    const { body } = t, { girth, belt } = body, top = belt - 0.016, y0 = girth.from[1], columns = 29, rows = 7, from = 0.74
     const at = (angle: number, y: number, off: number): Vec3 => girth.point((y - y0) / girth.long, angle, off)
     // The sarong opens at her left hip and is longest behind; the sunset is painted on it, right down to the water.
     const angle = (c: number) => from + (TAU - 1.42) * c / (columns - 1), behind = (c: number) => 0.5 - 0.5 * Math.cos(angle(c)), long = (c: number) => (0.33 + 0.34 * behind(c)) * (0.55 + 0.45 * smooth(0, 0.34, c / (columns - 1))) * (0.66 + 0.34 * smooth(1, 0.8, c / (columns - 1)))

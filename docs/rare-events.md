@@ -9,6 +9,7 @@ musical prerequisites and configurable rarity. They should not happen predictabl
 | [The Abyssal Symphony](abyssal-wonders.md) | The Leviathan, the great spiral, the coral moon |
 | [The Faerie Frequency](faerie-frequency.md) | The Fairy Gathering, the Lantern Migration, the Grove Wakes |
 | [Neon Neko Underground](neon-neko.md) | The Neon Cat God, Nine lives, the city dreams |
+| [Nuclear Sunset](nuclear-sunset.md) | The green flash, Nana, the grunion run |
 
 The Dream Theatre has none on purpose: it is the one to sit still in.
 

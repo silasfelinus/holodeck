@@ -55,6 +55,8 @@ export class BeachHearing {
   /** How often each has gone off, for the tests and the page's own checks. */
   readonly went: Record<string, number> = {}
   harmony: ArrayLike<number> | null = null
+  /** How wide the serpent means to open its mouth: a head of that size takes a moment over it. */
+  private mouth = 0
   private shock = 0; private kick = 0; private burst = 0; private lull = 3; private bolts = 0; private seaRing = { age: 9, strength: 0 }
   private away: (() => void)[] = []
 
@@ -126,7 +128,7 @@ export class BeachHearing {
         if (figure !== d.figure && d.turn >= 1) { this.count('figure'); d.before = d.figure; d.figure = figure; d.turn = 0 }
         d.turn = Math.min(1, d.turn + dt / 2.2)
       }),
-      rack.mount(effects.SERPENT_SINGS, ({ values, fired, sound, deltaMs }) => { const s = now.sing, dt = deltaMs / 1000; s.high += (sound.height - s.high) * (1 - Math.exp(-dt / 0.45)); s.lit = values.sings; if (fired && sound.note !== null) { this.count('sung'); s.note = sound.note; s.open = 0.45 + 0.55 * values.sings } s.open += (values.sings * 0.30 - s.open) * (1 - Math.exp(-dt / 0.24)) }),
+      rack.mount(effects.SERPENT_SINGS, ({ values, fired, sound, deltaMs }) => { const s = now.sing, dt = deltaMs / 1000; s.high += (sound.height - s.high) * (1 - Math.exp(-dt / 0.45)); s.lit = values.sings; if (fired && sound.note !== null) { this.count('sung'); s.note = sound.note; this.mouth = 0.45 + 0.55 * values.sings } this.mouth += (values.sings * 0.30 - this.mouth) * (1 - Math.exp(-dt / 0.24)); s.open += (this.mouth - s.open) * (1 - Math.exp(-dt / 0.05)) }),
       rack.mount(effects.CLAWS_CLAP, ({ fired, deltaMs }) => { const dt = deltaMs / 1000; if (fired) { this.count('snap'); now.snap = 1; now.band.snare = 1; now.band.side = 1 - now.band.side } now.snap *= Math.exp(-dt / 0.14); now.band.snare *= Math.exp(-dt / 0.12); now.light = (now.light + dt * (0.5 + 1.1 * now.dance.lively)) % (Math.PI * 2) }),
       rack.mount(effects.BAND_PLAYS, ({ values }) => { Object.assign(now.band, { bass: values.bass, plays: values.plays, sax: values.sax }) }),
     ]
