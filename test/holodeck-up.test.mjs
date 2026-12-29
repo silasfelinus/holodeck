@@ -262,3 +262,45 @@ test('Windows socket parser includes wildcard owners and ignores unrelated conne
   ].join('\r\n')
   assert.deepEqual(windowsPortOwners(rows, '100.88.222.169', 5173), [21, 22])
 })
+
+import { loadLiveDepthSettings } from '../tools/holodeck-live-depth-settings.mjs'
+
+test('Live 3D settings are explicit, remembered by pointer and disable both lanes', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'holodeck-depth-settings-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const pointer = join(root, 'settings.json')
+  const settings = {
+    photos: true, movies: false, python: join(root, 'python'), ffmpeg: join(root, 'ffmpeg'),
+    leaseModule: join(root, 'gpu_lease.py'), leaseFile: join(root, 'gpu.lease'), quarantineFile: join(root, 'gpu.quarantine'),
+  }
+  await Promise.all([settings.python, settings.ffmpeg, settings.leaseModule, settings.leaseFile].map(path => writeFile(path, 'fixture')))
+  const options = parseUp(['--media', root, '--live-depth-settings', pointer])
+  const save = value => writeFile(pointer, JSON.stringify(value))
+  await save(settings)
+  const enabled = await loadLiveDepthSettings(options['live-depth-settings'])
+  assert.equal(enabled.pointer, pointer)
+  assert.deepEqual(await loadLiveDepthSettings(JSON.parse(JSON.stringify({ liveDepthSettings: enabled.pointer })).liveDepthSettings), enabled)
+  assert.equal(enabled.env.HOLODECK_LIVE_DEPTH_PHOTO, '1')
+  assert.equal(enabled.env.HOLODECK_LIVE_DEPTH_MOVIE, '0')
+  assert.equal(enabled.env.HOLODECK_VIDEO_FFMPEG, undefined)
+  await save({ ...settings, photos: false, movies: true })
+  const movies = (await loadLiveDepthSettings(pointer)).env
+  assert.equal(movies.HOLODECK_LIVE_DEPTH_PHOTO, '0')
+  assert.equal(movies.HOLODECK_LIVE_DEPTH_MOVIE, '1')
+  assert.equal(movies.HOLODECK_VIDEO_FFMPEG, settings.ffmpeg)
+  const rendered = ecosystem({ node: 'node', name: 'demo.example.ts.net', ip: '100.0.0.1', port: 8787, clientPort: 5173, rooms: root, media: root, key: 'key', cert: 'cert', liveDepth: movies, clientBuild: 'dist' })
+  const apps = JSON.parse(rendered.slice(rendered.indexOf('['), rendered.lastIndexOf(']') + 1))
+  assert.equal(apps[0].env.HOLODECK_LIVE_DEPTH_MOVIE, '1')
+  assert.equal(apps[1].env.HOLODECK_LIVE_DEPTH_MOVIE, undefined)
+  assert.equal(apps[1].env.KR_GPU_LEASE_FILE, undefined)
+  const off = { pointer: 'off', env: { HOLODECK_LIVE_DEPTH_PHOTO: '0', HOLODECK_LIVE_DEPTH_MOVIE: '0' } }
+  assert.deepEqual(await loadLiveDepthSettings(), off)
+  assert.deepEqual(await loadLiveDepthSettings('off'), off)
+  for (const invalid of [{ ...settings, extra: root }, { ...settings, python: 'relative' }, { ...settings, movies: true, ffmpeg: undefined }, { ...settings, leaseFile: join(root, 'missing') }]) {
+    await save(invalid)
+    await assert.rejects(loadLiveDepthSettings(pointer), error => /Invalid Live 3D settings/.test(error.message) && !error.message.includes(root))
+  }
+  await writeFile(pointer, ' '.repeat(8193))
+  await assert.rejects(loadLiveDepthSettings(pointer), /Invalid Live 3D settings/)
+  await assert.rejects(loadLiveDepthSettings('relative.json'), /Invalid Live 3D settings/)
+})
