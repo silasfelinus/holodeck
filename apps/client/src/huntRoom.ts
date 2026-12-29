@@ -733,9 +733,16 @@ export class FindersKeepers {
   /** The player is set down in the middle of the location. `label`: where leaving goes. */
   enter(where: HuntId | undefined, label = 'Back to the hub', quick = false) {
     const room = ROOMS.find(r => r.id === where) ?? this.room
+    this.setFullDome(false)
     this.leaveLabel = label; this.quick = quick; if (!this.built) this.room = room; this.prepare(); if (this.room !== room) this.move(room); this.stale = true
   }
   private quick = false
+  private domeOnly = false
+  setFullDome(on: boolean) {
+    this.domeOnly = on && this.room.id === 'stars'
+    this.scenery?.fullDome(this.domeOnly)
+    this.canvas.dataset.huntDome = this.domeOnly ? 'full' : 'landscape'
+  }
   /** What has been won here so far, for whoever hangs it on a wall. */
   won(where: HuntId) { return { jobs: ROOMS.find(r => r.id === where)!.challenges.map(c => { const best = this.saved.best[where + '/' + c.id]; return { name: c.name, medal: best?.medal ?? null, seconds: best?.seconds ?? null } }) } }
   /** A headset has been put on or taken off, or its own boundary has come in. */

@@ -737,7 +737,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       button('Equipment: ' + equipment.current.label, 32, 400, 344, 42)
       button('Station: ' + stationLabel(station), 392, 400, 344, 42)
       button('My avatar ▸', 32, 452, 344, 38, false, !wardrobe)
-      button('Sky and music ▸', 392, 452, 344, 38, false, !sky)
+      button('Sky, music and games ▸', 392, 452, 344, 38, false, !sky)
     } else if (state.page === 'avatar-wardrobe') {
       const view = wardrobe?.current()
       context.fillStyle = '#d8eadc'
@@ -836,7 +836,10 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       button('Music effects ▸', 392, 318, 344, 60, controls?.reacting, !on || !effects)
       context.fillStyle = '#a6c5d8'
       context.font = '24px sans-serif'
-      context.fillText(controls?.status ?? '', 32, 424, 704)
+      context.fillText(controls?.status ?? '', 32, 446, 704)
+      const game = controls?.game
+      button(game?.active ? 'Return to Holodeck' : 'Play Constellation Finder', 32, 384, 344, 42, false, !game?.available)
+      button(game?.active ? (game.dome ? 'Full dome: on' : 'Full dome: off') : 'Play in full dome', 392, 384, 344, 42, !!game?.dome, !game?.available)
       button('← Looks', 32, 452, 224, 48)
       button("Make this the room's sky", 272, 452, 464, 48, false, !controls?.canSave)
     } else if (isEffectsPage(state.page) && effects) {
@@ -1189,7 +1192,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       library?.tabletActivate(action)
       if (action === 'lib-queue') { mediaCategory = 'music'; state.page = 'library' }
     } else if (action === 'gallery-menu' || action === 'powers' || action === 'account' || action === 'sheet' || action === 'places' || action === 'items' || action === 'messages' || action === 'guestbook' || action === 'desktop' || action === 'desktop-keys' || action === 'comfort' || action === 'library' || action === 'library-player' || action === 'looks' || action === 'fit' || action === 'media-3d') state.page = action
-    else if (action === 'sky') state.page = sky && effects && !effects.inRooms ? 'effects' : 'sky'
+    else if (action === 'sky') state.page = 'sky'
     else if (isEffectsPage(action)) { if (effects) { state.page = action; effects.opened(action) } }
     else if (isLookId(action)) look = action
     else if (action === 'controls') { controlsPages.open(); state.page = action }
