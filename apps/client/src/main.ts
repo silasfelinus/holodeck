@@ -1312,7 +1312,8 @@ export async function start(onFirstFrame: () => void) {
   /** Where somebody was when they left for it: leaving sets them down there again. */
   let huntFrom: { position: Vec3; target: Vec3 } | null = null
   let skyVisit: { zone: SpaceZone; position: Vec3; target: Vec3; floor: number; dome: boolean; returning: boolean } | null = null
-  const canPlaySky = () => !!skyVisit || (zone !== 'finders-keepers' && !cubeArena.active && !games.inPlay && !wiz.inPlay)
+  let gameControllersReady = false
+  const canPlaySky = () => gameControllersReady && (!!skyVisit || (zone !== 'finders-keepers' && !cubeArena.active && !games.inPlay && !wiz.inPlay))
   function skyGameVisit(dome: boolean) {
     if (!canPlaySky() || skyVisit) return
     const eyes = scene.activeCamera
@@ -2248,6 +2249,7 @@ export async function start(onFirstFrame: () => void) {
     else { enter.disabled = !xrAvailable; reset.disabled = false }
     heading.textContent = active ? 'Cube World · Cubic Broadcasting Network' : current?.name ?? (sharedMode ? 'Private room' : 'Slime City')
   }, connection.sprintTransport())
+  gameControllersReady = true
   let xrAvailable = false
   // The flat practice game: from the tablet's list in, and by its own button on its panel out.
   element<HTMLButtonElement>('cube-practice').addEventListener('click', () => element<HTMLButtonElement>('cube-enter').click())
