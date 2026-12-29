@@ -23,7 +23,7 @@ import * as shapes from '../packages/sunset/shapes.ts'
 import { GARDEN, RESORT, RESORT_POSTS, RUINS, atomicRuins, bloom, gardenCrystals, resort } from '../packages/sunset/waterfront.ts'
 import { ARCH, POST, SIGNS, signposts } from '../packages/sunset/signs.ts'
 import { AGAIN, BEATS, LENGTH, SONG, TEMPO, score, seconds } from '../packages/sunset/tune.ts'
-import { BEACH_WONDERS, BeachWonders, GRUNION_RUN } from '../packages/sunset/wonders.ts'
+import { ATOMIC_BLOOM, BEACH_WONDERS, BeachWonders, CRYSTAL_RAIN, GRUNION_RUN, MONUMENT_AWAKENING, REVERSE_FALLOUT, falloutStep } from '../packages/sunset/wonders.ts'
 import { OUTFALL, OUTFALL_SPOT } from '../packages/superfamous/outfall.ts'
 import { through } from '../packages/wasteland/rift.ts'
 
@@ -147,11 +147,11 @@ test('everybody dances, nobody comes apart, and the largest keep their feet in t
   assert.ok(moved > 60 * 20 * PERFORMERS.length * 0.6)
 })
 
-test('rare events: three of them, each called once a visit, and never two together', () => {
-  assert.equal(BEACH_WONDERS.length, 3); for (const w of BEACH_WONDERS) assert.ok(w.lasts > 8 && w.lasts < 120, w.id)
+test('rare events: original three first, then new spectacles, each called once per visit', () => {
+  assert.equal(BEACH_WONDERS.length, 7); for (const w of BEACH_WONDERS) assert.ok(w.lasts > 8 && w.lasts < 120, w.id)
   const rack = new EffectRack(), wonders = new BeachWonders(() => 0.5); wonders.mount(rack); let t = 0; const go = (time: number) => { for (let i = 0; i < time * 60; i++) rack.update(song(t += 1 / 60), FULL_PROFILE, 1000 / 60) }
   go(1); assert.ok(wonders.canCall && wonders.call()); go(1); assert.equal(wonders.on, GRUNION_RUN.id); assert.ok(!wonders.canCall, 'not over another'); go(4); assert.ok(wonders.now.run[0] > 0.1)
-  const seen = [wonders.on]; for (let i = 0; i < 2; i++) { for (let k = 0; k < 200 && !wonders.canCall; k++) go(1); assert.ok(wonders.call()); go(1); seen.push(wonders.on) } assert.equal(new Set(seen).size, 3); for (let k = 0; k < 200 && wonders.on; k++) go(1); assert.ok(!wonders.canCall, 'each once')
+  const seen = [wonders.on]; for (let i = 1; i < BEACH_WONDERS.length; i++) { for (let k = 0; k < 200 && !wonders.canCall; k++) go(1); assert.ok(wonders.call()); go(1); seen.push(wonders.on) } assert.equal(new Set(seen).size, BEACH_WONDERS.length); for (let k = 0; k < 200 && wonders.on; k++) go(1); assert.ok(!wonders.canCall, 'each once')
   wonders.leave(); assert.equal(rack.list().length, 0)
 })
 test('the last wave is over the sand before it stops, and the sisters\' desk looks at the sea and the people', () => {
@@ -222,4 +222,37 @@ test('beach fabric sits above the sand and the bingo border stays outside the pr
     assert.ok([0, 2].some(axis => [-1, 1].some(side => corners.every(p => side * (p[axis]! - BINGO.at[axis]!) >= BINGO.half - 1e-8))))
   }
   assert.ok(border > 200)
+})
+
+test('new rare spectacles have exclusive slow envelopes, calm versions and fade when disabled', () => {
+  const specs = [ATOMIC_BLOOM, CRYSTAL_RAIN, REVERSE_FALLOUT, MONUMENT_AWAKENING] as const
+  for (const [channel, spec] of specs.entries()) for (const gentle of [false, true]) {
+    const rack = new EffectRack(), wonders = new BeachWonders(() => 0.99)
+    const profile = { ...FULL_PROFILE, settings: { ...FULL_PROFILE.settings, soft: gentle } }
+    wonders.mount(rack); let t = 0, peak = 0, rise = 0, prev = 0
+    const go = (frames: number, settings = profile) => { for (let i = 0; i < frames; i++) {
+      rack.update(song(t += 1 / 60), settings, 1000 / 60)
+      const current = wonders.now.spectacle[channel]!
+      assert.ok(wonders.now.spectacle.every((v, j) => j === channel || v === 0))
+      peak = Math.max(peak, current); rise = Math.max(rise, current - prev); prev = current
+    } }
+    go(1); wonders.show(spec.id, 0.2); go(60 * 22)
+    assert.equal(wonders.on, spec.id)
+    assert.ok(peak > (gentle ? 0.30 : 0.70) && peak <= (gentle ? 0.32 : 0.72))
+    assert.ok(rise < 0.004, spec.id + ' must unfold slowly')
+    go(60 * 5, { ...profile, reacting: false, strength: 0 })
+    assert.ok(wonders.now.spectacle[channel]! < 0.01)
+    wonders.leave(); assert.deepEqual(wonders.now.spectacle, [0, 0, 0, 0]); assert.equal(rack.list().length, 0)
+  }
+})
+
+test('reverse fallout reverses particle drift without a position jump, including in calm mode', () => {
+  const dt = 1 / 60, at = 123.4
+  assert.ok(falloutStep(at, dt, 0) > at)
+  for (const reverse of [0.32, 0.72]) {
+    const next = falloutStep(at, dt, reverse)
+    assert.ok(next < at && at - next <= dt)
+    assert.equal(falloutStep(at, 0, reverse), at)
+  }
+  assert.ok(falloutStep(at, 20, 0) - at <= 0.201)
 })

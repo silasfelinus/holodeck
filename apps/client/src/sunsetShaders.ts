@@ -8,6 +8,7 @@ import type { Scene } from '@babylonjs/core'
 import { BONES } from '../../../packages/sunset/rig.ts'
 import { FIRE, RADIO, SEA } from '../../../packages/sunset/plan.ts'
 import { LIT } from '../../../packages/sunset/kit.ts'
+import { falloutStep } from '../../../packages/sunset/wonders.ts'
 import { RIVER_MOUTH_Z } from '../../../packages/sunset/shapes.ts'
 import { BREAKERS, BURSTS, BURST_LIFE, KICKS, LAMPS, SHOCKS, SPRAY } from '../../../packages/sunset/hearing.ts'
 import type { BeachHearing } from '../../../packages/sunset/hearing.ts'
@@ -92,7 +93,7 @@ void main() {
 const SOLID = /* glsl */ `${BASE}
 varying vec3 vP; varying vec3 vN; varying vec4 vC; varying vec3 vLit; varying float vRough;
 ${AIR}${SHOW}
-uniform float aimed;
+uniform float aimed; uniform float monument;
 void main() {
   vec3 n = normalize(vN), v = normalize(eye - vP), a = abs(n); vec2 q = a.y > 0.62 ? vP.xz : a.x > a.z ? vP.zy : vP.xy; vec4 grain = texture2D(waves, q * 0.23); vec3 own = vC.rgb * (0.86 + 0.28 * grain.g);
   // Stone: beds of it at a slant, cracks across them, and corners the light catches.
@@ -100,6 +101,9 @@ void main() {
   float lit; vec3 light = lightOn(vP, n, v, lit);
   vec3 colour = printed(own, vP, n, v, lit) * (light + fromShow(vP, n));
   colour = mix(colour, vLit, clamp(vC.a, 0.0, 1.0)) + vLit * vC.a * 0.22 + vC.rgb * aimed * 0.3;
+  // Only the ruins use this material. A slow chromatic light travels up the aerials.
+  float climb = smoothstep(vP.y - 1.2, vP.y + 1.2, monument * 22.0);
+  colour += mix(vec3(0.16, 0.32, 0.62), vec3(0.5, 0.82, 0.38), smoothstep(0.0, 13.0, vP.y)) * climb * monument * 0.68;
   gl_FragColor = vec4(aired(kept(colour), vP) * houseLights(vP, eye), 1.0);
 }`
 
@@ -203,7 +207,7 @@ const DOME_VERTEX = `precision highp float; attribute vec3 position; uniform mat
 const DOME = /* glsl */ `${BASE}
 varying vec3 vP;
 ${AIR}${SHOW}
-uniform vec2 shocks[${SHOCKS}]; uniform vec4 bolt; uniform vec4 plume; uniform vec4 veil; uniform vec3 songTone; uniform vec4 beatIn; uniform vec4 visitor;
+uniform vec2 shocks[${SHOCKS}]; uniform vec4 bolt; uniform vec4 plume; uniform vec4 veil; uniform vec3 songTone; uniform vec4 beatIn; uniform vec4 visitor; uniform vec4 spectacle;
 float puff(vec2 p, vec2 at, vec2 size) { return length((p - at) / size); }
 /** A cloud that nobody ordered: how far inside it, and how it is lit. \`g\` is how far it has gone up. */
 vec2 mushroom(vec2 p, float g, float w) {
@@ -241,6 +245,14 @@ void main() {
   if (up > 0.08) { float fold = texture2D(waves, vec2(az * 0.47746 + time * 0.006, 0.17 + time * 0.002)).g, ray = texture2D(waves, vec2(az * 2.54648 + fold * 0.6, 0.63 + time * 0.004)).g, h = up - 0.24 - 0.20 * (fold - 0.5) - 0.20 * veil.y, sheet = smoothstep(0.0, 0.06, h) * exp(-max(0.0, h) * (6.0 - 3.0 * veil.x)) * smoothstep(0.40, 0.66, 0.6 * ray + 0.5 * fold); colour += mix(vec3(0.30, 1.0, 0.42), mix(songTone, bands[2], 0.3), smoothstep(0.0, 0.40, h)) * sheet * veil.x * 0.95; }
   // One crooked line of green for a snare.
   if (bolt.w > 0.01) { float x = az - bolt.x, y = up, path = 0.05 * (texture2D(waves, vec2(bolt.z, y * 1.3)).g - 0.5) * 2.4 + 0.022 * sin(y * 90.0 + bolt.z * 30.0), off = abs(x - path), fork = abs(x + path * 1.6 - (0.42 - y) * 0.22); colour += vec3(0.55, 1.0, 0.45) * (exp(-off * 420.0) + 0.16 * exp(-off * 26.0) + 0.6 * exp(-fork * 500.0) * step(y, 0.30)) * bolt.w * smoothstep(bolt.y, bolt.y - 0.06, y); }
+  // Atomic Bloom: a soft twelve-petal corona expands around the sun, tinted by the twelve notes.
+  if (spectacle.x > 0.001 && west > 0.0) {
+    float phase = (a / 6.2831853 + 0.5) * 12.0, petals = pow(0.5 + 0.5 * cos(6.2831853 * phase), 2.0);
+    float radius = 0.30 + spectacle.x * 0.38 + petals * 0.13;
+    float off = (r - radius) * 9.0, ring = exp(-off * off) * smoothstep(0.22, 0.30, r);
+    int note = int(mod(floor(phase), 12.0));
+    colour += mix(vec3(0.62, 0.30, 0.64), noteTones[note], 0.5) * spectacle.x * ring * (0.24 + 0.42 * petals);
+  }
   // Somebody's grandmother, as tall as the weather (the rarest thing here).
   if (visitor.w > 0.005) { vec2 q = vec2(az - visitor.x, up - 0.02) / 0.62; float w = texture2D(waves, q * 0.7).g - 0.5, arm = visitor.y, hem = q.y < 0.40 ? abs(q.x) / (0.30 - 0.36 * q.y + 0.02 * sin(q.x * 40.0)) : 9.0, trunk = puff(q, vec2(0.0, 0.42), vec2(0.17, 0.17)), head = puff(q, vec2(0.01, 0.72), vec2(0.115, 0.125)), bun = puff(q, vec2(-0.02, 0.88), vec2(0.06, 0.055)), ear = min(puff(q, vec2(-0.12, 0.74), vec2(0.05, 0.02)), puff(q, vec2(0.14, 0.74), vec2(0.05, 0.02))); vec2 e = q - vec2(0.15, 0.50); float ang = 1.0 + 0.45 * arm; e = mat2(cos(ang), -sin(ang), sin(ang), cos(ang)) * e; float limb = max(abs(e.y) / 0.034, abs(e.x - 0.16) / 0.19), hand = puff(e, vec2(0.36, 0.0), vec2(0.055, 0.05)), in_ = min(min(min(hem, trunk), min(head, bun)), min(ear, min(limb, hand))) + w * 0.10, on = smoothstep(1.04, 0.95, in_) * visitor.w; vec3 her = mix(bands[3] * 0.70, bands[2] * 0.75, smoothstep(0.9, 0.0, q.y)) + (sunTone * 0.8) * smoothstep(0.72, 1.0, in_) * 0.8; float spec = min(abs(puff(q, vec2(-0.035, 0.735), vec2(0.038, 0.034)) - 1.0), abs(puff(q, vec2(0.055, 0.735), vec2(0.038, 0.034)) - 1.0)); her = mix(her, sunTone * 1.2, smoothstep(0.22, 0.10, spec)); float smile = abs(length(q - vec2(0.01, 0.70)) - 0.055); her = mix(her, sunTone * 1.1, smoothstep(0.012, 0.004, smile) * step(q.y, 0.672)); float dotted = length(fract(q * 14.0) - 0.5); her = mix(her, her * 1.35 + 0.05, smoothstep(0.30, 0.24, dotted) * step(q.y, 0.52)); colour = mix(colour, her, on * 0.94); }
   // The green flash, and what comes up after it.
@@ -271,15 +283,18 @@ void main() {
 /** Every small light, and what is only air: \`kind\` says which. */
 const MOTE_VERTEX = /* glsl */ `${BASE}
 attribute vec3 position; attribute vec4 color; attribute vec2 own; attribute vec4 kind;
-uniform mat4 viewProjection; uniform vec3 home; uniform vec3 across; uniform vec3 above; uniform float share; uniform float flakes; uniform float fire; uniform vec4 breakers[${BREAKERS}]; uniform vec4 bursts[${BURSTS}]; uniform vec4 burstTones[${BURSTS}]; uniform vec4 run; uniform vec4 lens;
+uniform mat4 viewProjection; uniform vec3 home; uniform vec3 across; uniform vec3 above; uniform float share; uniform float flakes; uniform float fire; uniform vec4 breakers[${BREAKERS}]; uniform vec4 bursts[${BURSTS}]; uniform vec4 burstTones[${BURSTS}]; uniform vec4 run; uniform vec4 lens; uniform vec4 spectacle; uniform float fallTime;
 ${AIR}${SHOW}
 varying vec2 vUV; varying vec4 vC; varying float vKind;
 void main() {
   vec3 at = position, tint = color.rgb; float size = kind.y, light = color.a, seed = kind.w, tall = 1.0;
   if (kind.x < 0.5) {
     // Fallout, and very pretty it is: it comes down slowly, goes with whoever looks, and glitters with everything high.
-    vec3 box = vec3(24.0, 9.0, 24.0), mid = vec3(eye.x, 4.3, eye.z); at = position * box + vec3(sin(time * 0.4 + seed * 40.0) * 0.8, -time * (0.16 + 0.22 * fract(seed * 7.0)), cos(time * 0.33 + seed * 31.0) * 0.8); at = mod(at - mid + box * 0.5, box) - box * 0.5; vec3 q = abs(at / box) * 2.0; at += mid; float on = step(0.50, fract(seed * 13.7 + floor(time * 6.0) * 0.317)); int which = int(fract(seed * 91.0) * 11.99); tint = mix(vec3(0.62, 1.0, 0.45), noteTones[which], 0.62 * min(1.0, lampOf(which) * 1.6));
+    vec3 box = vec3(24.0, 9.0, 24.0), mid = vec3(eye.x, 4.3, eye.z); at = position * box + vec3(sin(time * 0.4 + seed * 40.0) * 0.8, -fallTime * (0.16 + 0.22 * fract(seed * 7.0)), cos(time * 0.33 + seed * 31.0) * 0.8); at = mod(at - mid + box * 0.5, box) - box * 0.5; vec3 q = abs(at / box) * 2.0; at += mid; float on = step(0.50, fract(seed * 13.7 + floor(time * 6.0) * 0.317)); int which = int(fract(seed * 91.0) * 11.99); tint = mix(vec3(0.62, 1.0, 0.45), noteTones[which], 0.62 * min(1.0, lampOf(which) * 1.6));
     light *= smoothstep(1.0, 0.7, length(q.xz)) * smoothstep(1.0, 0.85, q.y) * smoothstep(0.6, 1.8, length(at - eye)) * step(seed, share) * (0.22 + 0.14 * sin(time * 2.0 + seed * 90.0) + flakes * on * 1.7 + 0.5 * lampOf(which)); size *= 1.0 + 0.7 * flakes * on;
+    // Crystal Rain reshapes the existing budgeted motes; never adds another draw or particle system.
+    tint = mix(tint, mix(vec3(0.36, 0.68, 1.0), vec3(0.85, 0.58, 0.96), seed), spectacle.y);
+    tall += spectacle.y * 1.9; size *= 1.0 + spectacle.y * 0.4; light += light * spectacle.y * 0.35;
   } else if (kind.x < 1.5) { int which = int(kind.z + 0.5); float on = lampOf(which); light *= on; if (which < 24) tint = noteTones[which % 12]; size *= 0.8 + 0.35 * on; }
   else if (kind.x < 2.5) {
     // Fire: each tongue goes up, thins and is gone; it stands taller the louder it is.
@@ -314,22 +329,24 @@ const STOOD = ['position', 'normal', 'color', 'own', 'more']
 export class BeachPaint {
   private readonly made: ShaderMaterial[] = []
   private readonly waves
-  readonly solid; readonly opening; readonly sand; readonly sea; readonly dome; readonly tubes; readonly mote; readonly shade
+  readonly solid; readonly monument; readonly opening; readonly sand; readonly sea; readonly dome; readonly tubes; readonly mote; readonly shade
   private readonly dancers: ShaderMaterial[] = []
   private readonly scene: Scene
   private lit: Light | null = null
   private readonly home: Vector3
+  private fallTime = 0; private lastFrame: number | null = null; private reverse = 0
   constructor(scene: Scene, home: Vector3) {
     this.scene = scene; this.home = home; this.waves = gateWaves(scene)
-    this.solid = this.make('solid', SOLID_VERTEX, SOLID, { attributes: [...STOOD, 'tint'], uniforms: ['wind', 'opens'], both: true }); this.solid.setFloat('opens', 0)
-    this.opening = this.make('opening', SOLID_VERTEX, SOLID, { attributes: [...STOOD, 'tint'], uniforms: ['wind', 'opens'], both: true }); this.opening.setFloat('opens', 1)
+    this.solid = this.make('solid', SOLID_VERTEX, SOLID, { attributes: [...STOOD, 'tint'], uniforms: ['wind', 'opens', 'monument'], both: true }); this.solid.setFloat('opens', 0); this.solid.setFloat('monument', 0)
+    this.monument = this.make('monument', SOLID_VERTEX, SOLID, { attributes: [...STOOD, 'tint'], uniforms: ['wind', 'opens', 'monument'], both: true }); this.monument.setFloat('opens', 0); this.monument.setFloat('monument', 0)
+    this.opening = this.make('opening', SOLID_VERTEX, SOLID, { attributes: [...STOOD, 'tint'], uniforms: ['wind', 'opens', 'monument'], both: true }); this.opening.setFloat('opens', 1); this.opening.setFloat('monument', 0)
     this.sand = this.make('sand', SOLID_VERTEX, SAND, { attributes: STOOD, uniforms: ['wind', 'opens', 'kicks', 'glass', 'swash', 'songTone', 'fine'] }); this.sand.setFloat('opens', 0); this.sand.setFloat('fine', 1)
     this.sea = this.make('sea', SEA_VERTEX, SEA_LOOK, { attributes: ['position', 'more'], uniforms: ['swell', 'swash', 'breakers', 'songTone', 'glitter', 'seaRing'], both: true })
     this.shade = this.make('shade', SHADE_VERTEX, SHADE, { attributes: ['position', 'own'], blend: Constants.ALPHA_MULTIPLY, both: true })
-    this.dome = this.make('dome', DOME_VERTEX, DOME, { attributes: ['position'], uniforms: ['shocks', 'bolt', 'plume', 'veil', 'songTone', 'beatIn', 'visitor'], both: true })
+    this.dome = this.make('dome', DOME_VERTEX, DOME, { attributes: ['position'], uniforms: ['shocks', 'bolt', 'plume', 'veil', 'songTone', 'beatIn', 'visitor', 'spectacle'], both: true })
     this.tubes = this.make('tubes', TUBE_VERTEX, TUBE_LOOK, { attributes: ['position', 'normal', 'own', 'more'], uniforms: ['set_', 'snows'], samplers: ['channelA', 'channelB', 'channelC'], both: true })
-    this.mote = this.make('motes', MOTE_VERTEX, MOTE, { attributes: ['position', 'color', 'own', 'kind'], uniforms: ['across', 'above', 'share', 'flakes', 'fire', 'breakers', 'bursts', 'burstTones', 'run', 'lens'], blend: Constants.ALPHA_ONEONE, both: true })
-    this.mote.setFloat('share', 1); this.mote.setVector4('run', Vector4.Zero()); this.tubes.setFloats('snows', new Array(12).fill(0)); this.tubes.setVector4('set_', Vector4.Zero()); this.dome.setVector4('visitor', Vector4.Zero()); this.tones(new Array(36).fill(1)); this.show(DARK)
+    this.mote = this.make('motes', MOTE_VERTEX, MOTE, { attributes: ['position', 'color', 'own', 'kind'], uniforms: ['across', 'above', 'share', 'flakes', 'fire', 'breakers', 'bursts', 'burstTones', 'run', 'lens', 'spectacle', 'fallTime'], blend: Constants.ALPHA_ONEONE, both: true })
+    this.mote.setFloat('share', 1); this.mote.setFloat('fallTime', 0); this.mote.setVector4('spectacle', Vector4.Zero()); this.dome.setVector4('spectacle', Vector4.Zero()); this.mote.setVector4('run', Vector4.Zero()); this.tubes.setFloats('snows', new Array(12).fill(0)); this.tubes.setVector4('set_', Vector4.Zero()); this.dome.setVector4('visitor', Vector4.Zero()); this.tones(new Array(36).fill(1)); this.show(DARK)
   }
   private make(name: string, vertexSource: string, fragmentSource: string, { attributes, uniforms = [], samplers = [], blend, both }: Extra) {
     const m = new ShaderMaterial('sunset-' + name, this.scene, { vertexSource, fragmentSource }, { attributes, uniforms: [...SHARED, ...uniforms], samplers: ['waves', ...samplers], needAlphaBlending: blend !== undefined })
@@ -345,12 +362,19 @@ export class BeachPaint {
   tones(tones: number[]) { this.toned = tones; for (const m of this.made) m.setArray3('noteTones', tones) }
   /** The five bands of the sky, its sun, and the colour of its shadows (isotopes.ts). */
   light(light: Light) { this.lit = light; const bands = light.bands.flat(), sun = new Vector3(...light.sun), shade = new Vector3(...light.shade); for (const m of this.made) { m.setArray3('bands', bands); m.setVector3('sunTone', sun); m.setVector3('shadeTone', shade) } }
-  frame(time: number, eye: readonly [number, number, number], lampA: readonly number[], lampB: readonly number[]) { const at = new Vector3(...eye), a = four(lampA), b = four(lampB); for (const m of this.made) { m.setFloat('time', time); m.setVector3('eye', at); m.setVector4('lampA', a); m.setVector4('lampB', b) } }
+  frame(time: number, eye: readonly [number, number, number], lampA: readonly number[], lampB: readonly number[]) {
+    // Integrate motion rather than switching the sign of absolute time (which teleports flakes).
+    const dt = this.lastFrame === null ? 0 : Math.min(0.2, (time - this.lastFrame + 3600) % 3600)
+    if (this.lastFrame === null) this.fallTime = time
+    this.lastFrame = time; this.fallTime = falloutStep(this.fallTime, dt, this.reverse); this.mote.setFloat('fallTime', this.fallTime)
+    const at = new Vector3(...eye), a = four(lampA), b = four(lampB); for (const m of this.made) { m.setFloat('time', time); m.setVector3('eye', at); m.setVector4('lampA', a); m.setVector4('lampB', b) } }
   /** What the music does to all of it, once a frame. */
   hear(h: BeachHearing) {
     const { now } = h, lamps = Array.from(h.lamps), heat = four(now.heat), odd = four(now.odd), sun = new Vector3(0.03, now.sunUp, 0), song = new Vector3(...h.color.mix), breakers = h.breakers.flatMap(b => [b.at, b.high, b.over, b.seed])
     for (const m of this.made) { m.setArray4('lamps', lamps); m.setVector4('heat', heat); m.setVector4('odd', odd); m.setVector3('sunAt', sun) }
     this.solid.setFloat('wind', now.wind)
+    this.monument.setFloat('wind', now.wind); this.monument.setFloat('monument', now.spectacle[3])
+    this.dome.setVector4('spectacle', four(now.spectacle)); this.mote.setVector4('spectacle', four(now.spectacle)); this.reverse = now.spectacle[2]
     this.sand.setArray2('kicks', h.kicks.flatMap(k => [k.radius, k.lit])); this.sand.setVector4('glass', new Vector4(now.glass, now.grains, 0, 0)); this.sand.setFloat('swash', now.swash); this.sand.setVector3('songTone', song)
     this.sea.setFloat('swell', now.swell); this.sea.setFloat('swash', now.swash); this.sea.setArray4('breakers', breakers); this.sea.setVector3('songTone', song); this.sea.setFloat('glitter', now.glitter); this.sea.setVector4('seaRing', four(now.seaRing))
     this.dome.setArray2('shocks', h.shocks.flatMap(k => [k.radius, k.lit])); this.dome.setVector4('bolt', four(now.bolt)); this.dome.setVector4('plume', four(now.plume)); this.dome.setVector4('veil', four(now.veil)); this.dome.setVector3('songTone', song); this.dome.setVector4('beatIn', four(now.beatIn)); this.dome.setVector4('visitor', four(now.visitor))
