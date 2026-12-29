@@ -105,7 +105,7 @@ void main() {
 /** What dances: every point is carried by one bone, or by two that follow each other (packages/sunset/rig.ts). */
 /** Long shadows over the sand, since the sun is so low: they take light away and add nothing. */
 const SHADE_VERTEX = `precision highp float; attribute vec3 position; attribute vec2 own; uniform mat4 world; uniform mat4 viewProjection; uniform vec3 home; varying vec3 vP; varying vec2 vU; void main() { vec4 at = world * vec4(position, 1.0); vP = at.xyz - home; vU = own; gl_Position = viewProjection * at; }`
-const SHADE = `precision highp float; varying vec3 vP; varying vec2 vU; uniform vec3 eye; uniform sampler2D waves; void main() { float w = texture2D(waves, vP.xz * 0.35).g - 0.5, side = smoothstep(1.0, 0.45 + 0.2 * vU.y, abs(vU.x) + w * 0.35), k = side * smoothstep(1.0, 0.15, vU.y + w * 0.25) * smoothstep(70.0, 30.0, length(vP - eye)); gl_FragColor = vec4(mix(vec3(1.0), vec3(0.50, 0.40, 0.74), k * 0.86), 1.0); }`
+const SHADE = `precision highp float; varying vec3 vP; varying vec2 vU; uniform vec3 eye; uniform sampler2D waves; void main() { float w = texture2D(waves, vP.xz * 0.35).g - 0.5, side = smoothstep(1.0, 0.45 + 0.2 * vU.y, abs(vU.x) + w * 0.35), k = side * smoothstep(0.0, 0.09, vU.y + w * 0.10) * smoothstep(1.0, 0.15, vU.y + w * 0.25) * smoothstep(70.0, 30.0, length(vP - eye)); gl_FragColor = vec4(mix(vec3(1.0), vec3(0.50, 0.40, 0.74), k * 0.86), 1.0); }`
 
 const DANCER_VERTEX = /* glsl */ `${BASE}
 attribute vec3 position; attribute vec3 normal; attribute vec4 color; attribute vec2 own; attribute vec2 more;
