@@ -217,12 +217,18 @@ export function createGalleryPanel(root: HTMLElement, room: GalleryRoom, media: 
 
   let picked: string | null = null
   let clicked = false
+  // Catalog media can become ready after the editor has drawn. Refresh only
+  // the action so a loading slideshow never discards unsaved group edits.
+  function fillDepth() {
+    const hidden = !picked || !depth?.available(picked)
+    if (oneDepth.hidden !== hidden) oneDepth.hidden = hidden
+  }
   function fillOne() {
     const c = room.config, screens = galleryScreens(c)
     if (!picked || !screens.some(s => s.id === picked)) picked = screens[0]?.id ?? null
     if (oneScreen.options.length !== screens.length || oneScreen.options[0]?.value !== screens[0]?.id || oneScreen.options[screens.length - 1]?.value !== screens.at(-1)?.id)
       oneScreen.replaceChildren(...screens.map(s => new Option(screenLabel(s.id), s.id)))
-    oneDepth.hidden = !picked || !depth?.available(picked)
+    fillDepth()
     oneOwn.disabled = oneNext.disabled = oneKeep.disabled = !picked
     if (!picked) { oneStatus.textContent = 'There are no screens'; return }
     oneScreen.value = picked
@@ -300,7 +306,7 @@ export function createGalleryPanel(root: HTMLElement, room: GalleryRoom, media: 
   }
   /** Labels and the saved list only: never touches a setting being edited. */
   function fillStatus() {
-    oneDepth.hidden = !picked || !depth?.available(picked)
+    fillDepth()
     pause.textContent = room.allPaused() ? 'Resume all' : 'Pause all'
     travel.textContent = room.inside ? 'Back to the hub' : 'Go to the Infinite Gallery'
     const s = room.saved
@@ -512,6 +518,7 @@ export function createGalleryPanel(root: HTMLElement, room: GalleryRoom, media: 
   room.subscribe(() => {
     watchChip()
     if (!(root as HTMLDetailsElement).open) return
+    fillDepth()
     // Nobody reads this page from inside a headset, and the speed test there would measure it being written.
     const measured = room.speed.view.state === 'running' && room.immersive
     if (!measured && performance.now() - shownDiag > 400) { shownDiag = performance.now(); drawDiagnostics(); fillSpeed() }
@@ -540,6 +547,6 @@ export function createGalleryPanel(root: HTMLElement, room: GalleryRoom, media: 
     /** The private room was joined or left: catalog access changed. */
     accessChanged() { picker.forget(); if ((root as HTMLDetailsElement).open) { picker.open(kindNow()); void room.refreshSaved(); fill() } },
     /** The mature switch was turned, or there are other libraries. */
-    mediaChanged() { picker.recheck(); drawFolders() },
+    mediaChanged() { picker.recheck(); drawFolders(); fillDepth() },
   }
 }
