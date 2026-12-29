@@ -1,3 +1,4 @@
+import type { GalleryDepthActions } from './galleryTablet'
 // The Infinite Gallery's desktop panel (t-032): the whole screen engine on
 // the flat page. Layout and environment, screen counts and shapes, the Wall of
 // Wonders, Infinite Museum and Floating Dreamscape settings, groups and their programs (folders, timing, sync, audio), the
@@ -40,7 +41,7 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLEl
 }
 const labelled = (text: string, control: HTMLElement) => el('label', {}, text + ' ', control)
 
-export function createGalleryPanel(root: HTMLElement, room: GalleryRoom, media: GalleryMedia, go: () => void, leave: () => void) {
+export function createGalleryPanel(root: HTMLElement, room: GalleryRoom, media: GalleryMedia, go: () => void, leave: () => void, depth?: GalleryDepthActions) {
   const status = el('p', { id: 'gallery-status' })
   status.setAttribute('role', 'status')
   const travel = el('button', { id: 'gallery-go', type: 'button', textContent: 'Go to the Infinite Gallery' })
@@ -117,13 +118,14 @@ export function createGalleryPanel(root: HTMLElement, room: GalleryRoom, media: 
   const oneOwn = el('button', { type: 'button', id: 'gallery-screen-own', textContent: 'Give it its own program' })
   const oneFollow = el('button', { type: 'button', id: 'gallery-screen-follow', textContent: 'Follow its group' })
   const oneNext = el('button', { type: 'button', textContent: 'Next' }), oneKeep = el('button', { type: 'button', id: 'gallery-screen-keep', textContent: 'Keep this one' })
+  const oneDepth = el('button', { type: 'button', id: 'gallery-screen-depth', textContent: 'Play in 3D', hidden: true })
   const oneGroup = el('select', { id: 'gallery-screen-group' })
   const oneScale = el('input', { type: 'number', id: 'gallery-screen-scale', min: '40', max: '160', step: '10' })
   const oneAspect = el('select', { id: 'gallery-screen-aspect' })
   oneAspect.add(new Option('Like the others', ''))
   for (const a of ASPECTS) oneAspect.add(new Option(a, a))
   const one = el('fieldset', { id: 'gallery-one' }, el('legend', { textContent: 'One screen' }), labelled('Screen', oneScreen), oneStatus,
-    el('div', { className: 'gallery-row' }, oneOwn, oneFollow, oneNext, oneKeep),
+    el('div', { className: 'gallery-row' }, oneOwn, oneFollow, oneNext, oneKeep, oneDepth),
     el('div', { className: 'gallery-row' }, labelled('Group', oneGroup), labelled('Size (%)', oneScale), labelled('Shape', oneAspect)))
 
   // Groups: choose one, give it a program.
@@ -220,6 +222,7 @@ export function createGalleryPanel(root: HTMLElement, room: GalleryRoom, media: 
     if (!picked || !screens.some(s => s.id === picked)) picked = screens[0]?.id ?? null
     if (oneScreen.options.length !== screens.length || oneScreen.options[0]?.value !== screens[0]?.id || oneScreen.options[screens.length - 1]?.value !== screens.at(-1)?.id)
       oneScreen.replaceChildren(...screens.map(s => new Option(screenLabel(s.id), s.id)))
+    oneDepth.hidden = !picked || !depth?.available(picked)
     oneOwn.disabled = oneNext.disabled = oneKeep.disabled = !picked
     if (!picked) { oneStatus.textContent = 'There are no screens'; return }
     oneScreen.value = picked
@@ -242,6 +245,11 @@ export function createGalleryPanel(root: HTMLElement, room: GalleryRoom, media: 
     groups.scrollIntoView({ block: 'nearest' })
   })
   oneFollow.addEventListener('click', () => { if (picked) change(() => room.setConfig(followGroup(room.config, picked!)), screenLabel(picked) + ' follows its group') })
+  oneDepth.addEventListener('click', () => {
+    if (!picked || !depth?.available(picked)) return
+    oneDepth.disabled = true
+    void depth.play(picked).then(say).finally(() => { oneDepth.disabled = false })
+  })
   oneNext.addEventListener('click', () => { if (picked) room.nextScreen(picked) })
   oneKeep.addEventListener('click', () => { if (picked) change(() => room.keepScreen(picked!), screenLabel(picked) + ' updated') })
   oneGroup.addEventListener('change', () => { if (picked && oneGroup.value) change(() => room.setConfig(moveToGroup(room.config, picked!, oneGroup.value)), screenLabel(picked) + ' moved') })
@@ -292,6 +300,7 @@ export function createGalleryPanel(root: HTMLElement, room: GalleryRoom, media: 
   }
   /** Labels and the saved list only: never touches a setting being edited. */
   function fillStatus() {
+    oneDepth.hidden = !picked || !depth?.available(picked)
     pause.textContent = room.allPaused() ? 'Resume all' : 'Pause all'
     travel.textContent = room.inside ? 'Back to the hub' : 'Go to the Infinite Gallery'
     const s = room.saved

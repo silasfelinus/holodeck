@@ -1118,6 +1118,19 @@ export class GalleryRoom {
   nextGroup(id: string) { this.#runner.next(id, now()); this.#plannedAt = -Infinity; this.#changed() }
   nextScreen(id: string) { this.#runner.nextScreen(id, now()); this.#plannedAt = -Infinity; this.#changed() }
   /** What a screen shows now, in words for its controls. */
+  /** Resolve one real catalog item, never a synthetic test surface or the whole wall. */
+  depthSelection(id: string) {
+    if (!this.inside || this.#test || !this.#source.available) return undefined
+    const show = this.#runner.show(id)
+    if (show.kind !== 'image' && show.kind !== 'video') return undefined
+    const program = this.#config.groups.find(g => g.id === show.group)?.program
+    return {
+      kind: show.kind,
+      item: show.item,
+      folders: program?.kind === 'slideshow' ? program.folders : [],
+      at: show.kind === 'video' ? this.#decoders.get(show.key)?.slot.video.currentTime ?? 0 : 0,
+    }
+  }
   showing(id: string): 'picture' | 'video' | 'waiting' | 'pattern' | 'off' {
     const show = this.#runner.show(id)
     return show.kind === 'image' ? 'picture' : show.kind
