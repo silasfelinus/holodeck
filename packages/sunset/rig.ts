@@ -22,6 +22,14 @@ export class Rig {
     for (let i = 0; i < BONES; i++) this.out.set([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0], i * 12)
   }
   bend(bone: number, bend: Bend) { this.bends[bone] = bend }
+  /** Add a bounded puppeteer's controls to this frame's ambient dance. */
+  nudge(bone: number, bend: Bend) {
+    const own = this.bends[bone]
+    if (!own) return
+    const before = own.by ?? [0, 0, 0], by = bend.by ?? [0, 0, 0]
+    this.bends[bone] = { ...own, x: (own.x ?? 0) + (bend.x ?? 0), y: (own.y ?? 0) + (bend.y ?? 0), z: (own.z ?? 0) + (bend.z ?? 0),
+      by: [before[0] + by[0], before[1] + by[1], before[2] + by[2]] }
+  }
   /** Works out where every bone is, from the first on. */
   pose(): Float32Array {
     const { bones, bends, out } = this
