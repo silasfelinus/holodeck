@@ -62,6 +62,20 @@ export function hangScreens(spot: ScreenSpot, settings: Pick<ScreenSettings, 'sc
   const far = Math.hypot(at[0] - eyes[0], at[2] - eyes[2]), side = Math.atan(big.width / 2 / far) + Math.atan(big.width * WING / 2 / far) + GAP
   return [big, ...[-1, 1].map((s, i) => { const a = big.yaw + s * side; return hung('midsize-' + i, 'midsize', [eyes[0] + Math.sin(a) * far, at[1], eyes[2] + Math.cos(a) * far], eyes, width * WING, aspect) })]
 }
+/** All flat surfaces sample the same picture; only their local poses differ. */
+export function projectionScreens(screens: WorldScreens, spot: ScreenSpot, settings: Pick<ScreenSettings, 'screenShape' | 'screenSize'> & { screen: boolean }, aspect: number, ground?: (x: number, z: number) => number, stereo = false): SurfacePose[] {
+  const fixed = stereo ? undefined : screens.spots.find(p => p.id === screens.fixedSpot)
+  if (!fixed) return hangScreens(spot, settings, aspect, ground)
+  const [stage] = hangScreens(fixed, { ...settings, screenShape: 'one' }, aspect, ground)
+  if (!settings.screen) return [stage!]
+  const optional = hangScreens(spot, settings, aspect, ground)
+  // Default stage and side wings already contain the same main panel; a portable
+  // slot that lands right on the stage shouldn't stack coplanar quads either.
+  return [stage!, ...optional
+    .filter(p => Math.hypot(...p.position.map((v, i) => v - stage!.position[i]!)) > 0.75)
+    .map(p => ({ ...p, id: 'mirror-' + p.id }))]
+}
+
 /** Where a ray meets one of the screens, in metres along it; Infinity when it goes past, or comes from behind. */
 export function meetsScreen(pose: SurfacePose, from: Vec3, way: Vec3): number {
   const { across, up, face } = axes(pose), by = way[0] * face[0] + way[1] * face[1] + way[2] * face[2]

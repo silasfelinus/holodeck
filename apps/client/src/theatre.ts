@@ -11,7 +11,7 @@ import { buildFrames } from '../../../packages/gallery-core/frames.ts'
 import type { SurfacePose } from '../../../packages/gallery-core/screens.ts'
 import type { EffectRack } from '../../../packages/resonance/effects.ts'
 import type { EffectWorld, ResolvedSettings } from '../../../packages/resonance/profiles.ts'
-import { FilmLight, LOOKS, SCREEN_HALO, SCREEN_SPARKS, SPARKS, hangScreens, hereSpot, hushOf, meetsScreen, spotFor } from '../../../packages/resonance/screens.ts'
+import { FilmLight, LOOKS, SCREEN_HALO, SCREEN_SPARKS, SPARKS, projectionScreens, hereSpot, hushOf, meetsScreen, spotFor } from '../../../packages/resonance/screens.ts'
 import type { Vec3 } from '../../../packages/resonance/screens.ts'
 import { captionLines } from './cinemaLayout'
 import type { CinemaFrame } from './cinemaScreen'
@@ -190,12 +190,12 @@ export class Theatre {
   }
 
   /** Hangs the screens anew when anything about where, how many, how large or of what shape has changed. */
-  private hang(input: TheatreInput, aspect: number) {
+  private hang(input: TheatreInput, aspect: number, stereo: boolean) {
     const { world, settings } = input, screens = world.screens!, spot = spotFor(screens, world.id, settings.screenSpot)
-    const shape = Math.round(aspect * 100) / 100, as = [world.id, spot.id, spot.at, settings.screenShape, settings.screenSize, shape].join('|')
+    const shape = Math.round(aspect * 100) / 100, as = [world.id, spot.id, spot.at, settings.screen, settings.screenShape, settings.screenSize, shape, stereo].join('|')
     if (as === this.hungAs) return
     this.hungAs = as; this.aspect = shape
-    this.poses = hangScreens(spot, settings, shape, input.ground)
+    this.poses = projectionScreens(screens, spot, settings, shape, input.ground, stereo)
     this.origin.set(...input.origin); this.root.position.copyFrom(this.origin)
     const m = new Matrix(), at = new Vector3()
     const lay = (mesh: Mesh, out: (p: SurfacePose) => { x: number; y: number }, back: (i: number) => number, own = false) => {
@@ -223,9 +223,12 @@ export class Theatre {
   update(input: TheatreInput) {
     const { world, settings, film, deltaMs } = input, here = !!world.screens
     // Coming in with a film already on is no reason to open a screen that somebody left shut.
-    if (here && film !== null && film !== this.lastFilm && this.wasIn === world.id && !settings.screen) this.host.change({ screen: true })
+    const stereo = input.frame ? !isFlatVideo(input.frame.stereo) : this.showing === 'film' && film !== null && film === this.filmed && !this.face.isEnabled(false)
+    const fixed = !!world.screens?.fixedSpot && !stereo
+    const stagePlaying = fixed && (!!input.frame || !!input.music || film !== null)
+    if (here && !fixed && film !== null && film !== this.lastFilm && this.wasIn === world.id && !settings.screen) this.host.change({ screen: true })
     this.lastFilm = film; this.wasIn = world.id
-    const on = here && settings.screen
+    const on = here && (settings.screen || stagePlaying)
     if (on) {
       this.show(input)
       if (!this.isUp) { this.root.setEnabled(true); this.light.showing = 0 }
@@ -250,7 +253,7 @@ export class Theatre {
     const stereo = !!frame && !isFlatVideo(frame.stereo)
     const shape = !frame || frame.fit === 'cover' && !stereo ? 16 / 9 : stereo ? isImmersive(frame.stereo) ? 16 / 9 : film ? eyeAspect(frame.width, frame.height, frame.stereo!.layout) : frame.width / (2 * frame.height) : frame.width / frame.height
     // One picture for each eye there is only once.
-    this.hang(stereo ? { ...input, settings: { ...input.settings, screenShape: 'one' } } : input, shape)
+    this.hang(stereo ? { ...input, settings: { ...input.settings, screenShape: 'one' } } : input, shape, stereo)
     // The film's own two pictures are drawn by stereoScreen.ts, on this very spot.
     this.face.setEnabled(!stereo)
     if (film && frame && !stereo) this.film(frame)
@@ -381,7 +384,8 @@ export class Theatre {
     if (now - this.saidAt < 250) return
     this.saidAt = now
     const big = this.poses[0], point = big && this.isUp ? pagePoint(this.scene, this.canvas, Matrix.Translation(this.origin.x, this.origin.y, this.origin.z), new Vector3(...big.position)) : ''
-    const said = JSON.stringify({ on, world, up: this.isUp, screens: this.poses.length, showing: this.showing, wide: big ? Math.round(big.width * 10) / 10 : 0, aspect: this.aspect, effects: this.away.length, pressed: this.pressed, point,
+    const mirrors = this.isUp && this.poses.length > 1 ? this.poses.slice(1).map(p => pagePoint(this.scene, this.canvas, Matrix.Translation(this.origin.x, this.origin.y, this.origin.z), new Vector3(...p.position))) : []
+    const said = JSON.stringify({ on, world, mirrors, up: this.isUp, screens: this.poses.length, showing: this.showing, wide: big ? Math.round(big.width * 10) / 10 : 0, aspect: this.aspect, effects: this.away.length, pressed: this.pressed, point,
       tone: this.light.tone.map(v => Math.round(v * 100) / 100), broken: [this.paint, this.wood, this.glow, this.speck].filter(m => m.getEffect()?.getCompilationError()).map(m => m.name).join() })
     if (said !== this.said) this.canvas.dataset.theatre = this.said = said
   }

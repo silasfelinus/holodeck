@@ -36,7 +36,7 @@ export type ScreenSpot = {
   ring?: { middle: Vec3; radius: number }
 }
 /** What a world says of its screens. */
-export type WorldScreens = { spots: readonly ScreenSpot[]; /** Whose frames they have (gallery-core's frames.ts). */ frame: GalleryEnvironment }
+export type WorldScreens = { spots: readonly ScreenSpot[]; /** Whose frames they have (gallery-core's frames.ts). */ frame: GalleryEnvironment; /** Fixed projection location for flat prints and playback. */ fixedSpot?: string }
 
 /** The names of the two amounts. */
 export const SCREEN_LABELS = { screenSize: 'Size', screenDark: 'Lights down' } as const

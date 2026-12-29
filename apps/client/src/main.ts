@@ -1637,7 +1637,14 @@ export async function start(onFirstFrame: () => void) {
   // Theatre screens in the music worlds (resonance-worlds t-020): they show what the film player shows, or the cover of the music.
   const modernQuest = isModernQuest(navigator.userAgent)
   const chooseVideo = () => { if (immersive || tabletOut()) toolkit.showLibrary(true); else if (mediaBrowserAvailable) void mediaBrowser.open(); else { toolkit.showLibrary(); takeTablet() } }
-  const theatre = new Theatre(scene, canvas, { toggle: () => mediaBrowser.quickAction('toggle'), library: chooseVideo, change: patch => effects.change(patch) })
+  const theatre = new Theatre(scene, canvas, {
+    toggle: () => {
+      if (zone === 'dream-theatre' && !sharedMedia.cinemaShowing && guestMedia.cinemaShowing) guestMedia.tabletActivate('lib-toggle')
+      else mediaBrowser.quickAction('toggle')
+    },
+    library: chooseVideo,
+    change: patch => effects.change(patch),
+  })
   const theatreAt = (): Vec3 => zone === 'abyssal' ? ABYSS_SPACE.origin : zone === 'faerie' ? GLEN.origin : zone === 'neon' ? [...CLUB.origin] : zone === 'sunset' ? BEACH.origin : zone === 'dream-theatre' ? [...DREAM.origin] : [0, 0, 0]
   const screenHere = () => { const eyes = scene.activeCamera; if (eyes) theatre.bring(effects.world, theatreAt(), eyes.globalPosition, eyes.getDirection(Vector3.Forward())) }
   // Finding one's way in them (resonance-worlds t-029): the guide board by the way in, the mark over the music player, and the screen's own sign and bar.
