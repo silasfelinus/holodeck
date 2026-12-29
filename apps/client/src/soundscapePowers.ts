@@ -21,3 +21,30 @@ export class SoundscapeJump {
     return jump
   }
 }
+
+/** Taking a held grip back from a panel never starts a jet. Release first. */
+export class SoundscapeJet {
+  private zone = ''
+  private armed = false
+  reset() { this.zone = ''; this.armed = false }
+  step(zone: string, ready: boolean, down: boolean, amount: number) {
+    if (!ready || zone !== this.zone) {
+      this.zone = zone; this.armed = false
+      return 0
+    }
+    if (!down) this.armed = true
+    return this.armed && down && Number.isFinite(amount) ? Math.max(0, Math.min(1, amount)) : 0
+  }
+}
+
+/** A grip held on a prop/Tablet, or aimed too near horizontal, isn't thrust. */
+export function jetNozzle(down: number, blocked: boolean) {
+  return blocked || !Number.isFinite(down) ? 0 : Math.min(1, Math.max(0, (-down - 0.35) / 0.55))
+}
+
+/** Slow near the ceiling, then hold height; the world still checks overhead geometry. */
+export function jetClimb(height: number, gentle: boolean, throttle: number) {
+  const limit = gentle ? 1.2 : 2.8
+  const climb = gentle ? 1.15 : 2.8
+  return Math.min(climb * throttle, Math.max(0, (limit - height) * 2.5))
+}
