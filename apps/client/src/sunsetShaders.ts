@@ -137,7 +137,7 @@ ${AIR}${SHOW}
 uniform vec2 kicks[${KICKS}]; uniform vec4 glass; uniform float swash; uniform vec3 songTone; uniform float fine;
 void main() {
   vec2 p = vP.xz; float far = length(vP - eye); vec3 v = normalize(eye - vP), n = normalize(vN);
-  float a = texture2D(waves, p * 0.19).g, b = texture2D(waves, vec2(p.x * 0.30 + a * 0.10, p.y * 0.95)).b, near = smoothstep(26.0, 5.0, far); n = normalize(n + vec3((a - 0.5) * 0.7, 0.0, (b - 0.5) * 1.5) * near + vec3(0.0, 0.0, (texture2D(waves, p * 0.035).g - 0.5) * 0.9));
+  float a = texture2D(waves, p * 0.19).g, b = texture2D(waves, vec2(p.x * 0.30 + a * 0.10, p.y * 0.95)).b, near = smoothstep(26.0, 5.0, far); float comb = sin(p.y * 17.0 + a * 9.0 + sin(p.x * 0.9) * 1.6) * smoothstep(12.0, 3.0, far); n = normalize(n + vec3((a - 0.5) * 0.45, 0.0, (b - 0.5) * 0.55 + comb * 0.10) * near + vec3(0.0, 0.0, (texture2D(waves, p * 0.035).g - 0.5) * 0.7));
   float lit; vec3 light = lightOn(vP, n, v, lit); vec3 own = vC.rgb * (0.66 + 0.30 * a + 0.30 * smoothstep(0.28, 0.66, b) * near + 0.18 * (1.0 - near)), colour = own * mix(vec3(0.86, 0.72, 0.94), vec3(1.0), smoothstep(0.30, 0.62, b + 0.25 * (dots(vP, vec3(0.0, 1.0, 0.0), 26.0) - 0.35) * smoothstep(9.0, 3.0, far))) * (light * 0.94 + fromShow(vP, n)), shine = vec3(0.0);
   // Where the test shots went off the sand is glass, and it has kept some of the light.
   float seam = texture2D(waves, p * 0.055 + 0.13).a, where_ = smoothstep(0.50, 0.66, texture2D(waves, p * 0.017 + 0.4).b), vein = smoothstep(0.62, 0.95, seam) * where_; vec3 green = mix(vec3(0.42, 1.0, 0.30), songTone, 0.45);
@@ -247,14 +247,14 @@ void main() {
 const TUBE_VERTEX = /* glsl */ `${BASE}
 attribute vec3 position; attribute vec3 normal; attribute vec2 own; attribute vec2 more; uniform mat4 world; uniform mat4 viewProjection; uniform vec3 home; uniform float snows[12];
 varying vec3 vP; varying vec3 vN; varying vec4 vU; varying float vSnow;
-void main() { vec4 at = world * vec4(position, 1.0); vP = at.xyz - home; vN = normal; vU = vec4(own, more); vSnow = snows[int(more.y + 0.5)]; gl_Position = viewProjection * at; }`
+void main() { vec4 at = world * vec4(position, 1.0); vP = at.xyz - home; vN = normal; float dial = snows[int(more.y + 0.5)], by = floor(dial * 0.5 + 0.001); vU = vec4(own, mod(more.x + by, 3.0), more.y); vSnow = dial - by * 2.0; gl_Position = viewProjection * at; }`
 const TUBE_LOOK = /* glsl */ `${BASE}
 varying vec3 vP; varying vec3 vN; varying vec4 vU; varying float vSnow;
 ${AIR}${SHOW}
 uniform sampler2D channelA; uniform sampler2D channelB; uniform sampler2D channelC; uniform vec4 set_;
 void main() {
-  vec2 u = vU.xy; float seed = vU.w * 1.7, roll = fract(time * 0.05 + seed), wob = 0.012 * sin(u.y * 9.0 + time * 6.0 + seed) * smoothstep(0.96, 1.0, sin(time * 0.31 + seed)) + 0.05 * vSnow * sin(u.y * 30.0 + time * 40.0); vec2 q = vec2(u.x + wob, u.y) * 0.5 + 0.5; q.y = fract(q.y + vSnow * 1.7); vec2 e = vec2(0.004 + 0.004 * set_.x, 0.0);
-  vec3 c = vU.z < 0.5 ? vec3(texture2D(channelA, q + e).r, texture2D(channelA, q).g, texture2D(channelA, q - e).b) : vU.z < 1.5 ? vec3(texture2D(channelB, q + e).r, texture2D(channelB, q).g, texture2D(channelB, q - e).b) : vec3(texture2D(channelC, q + e).r, texture2D(channelC, q).g, texture2D(channelC, q - e).b);
+  vec2 u = vU.xy; float seed = vU.w * 1.7, roll = fract(time * 0.05 + seed), wob = 0.012 * sin(u.y * 9.0 + time * 6.0 + seed) * smoothstep(0.96, 1.0, sin(time * 0.31 + seed)) + 0.05 * vSnow * sin(u.y * 30.0 + time * 40.0); vec2 q = vec2(-u.x + wob, u.y) * 0.5 + 0.5; q.y = fract(q.y + vSnow * 1.7); vec2 e = vec2(0.004 + 0.004 * set_.x, 0.0);
+  vec3 c = vU.z < 0.5 || vU.z > 2.5 ? vec3(texture2D(channelA, q + e).r, texture2D(channelA, q).g, texture2D(channelA, q - e).b) : vU.z < 1.5 ? vec3(texture2D(channelB, q + e).r, texture2D(channelB, q).g, texture2D(channelB, q - e).b) : vec3(texture2D(channelC, q + e).r, texture2D(channelC, q).g, texture2D(channelC, q - e).b);
   float hiss = fract(sin(dot(floor(q * vec2(150.0, 110.0)) + floor(time * 14.0), vec2(12.9898, 78.233))) * 43758.5453); c = mix(c, vec3(0.75, 0.85, 0.92) * hiss, clamp(vSnow + 0.05, 0.0, 1.0));
   float near = smoothstep(7.0, 2.5, length(vP - eye)); c *= 1.0 - 0.26 * near * (0.5 + 0.5 * sin(q.y * 640.0)); c *= 0.92 + 0.16 * smoothstep(0.10, 0.0, abs(fract(q.y - roll) - 0.5)); c = c * (0.98 + 0.34 * set_.y) + vec3(0.02, 0.045, 0.05); c *= 1.0 - 0.55 * pow(max(abs(u.x), abs(u.y)), 7.0);
   vec3 v = normalize(eye - vP), n = normalize(vN), r = reflect(-v, n); c += skyAt(vec3(r.x, abs(r.y), r.z)) * 0.10 + sunTone * pow(max(0.0, dot(r, KEY)), 30.0) * 0.5;

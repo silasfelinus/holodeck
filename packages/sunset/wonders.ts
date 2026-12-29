@@ -55,7 +55,12 @@ export class BeachWonders {
       this.wanted += (this.director.wanted - this.wanted) * (1 - Math.exp(-deltaMs / 700)); this.tell(deltaMs / 1000, beats)
     })
   }
-  leave() { if (!this.off) return; this.off(); this.off = null; this.director.leave(); Object.assign(this.now, calm()); this.wanted = 0 }
+  leave() { if (!this.off) return; this.off(); this.off = null; this.director.leave(); this.called = 0; Object.assign(this.now, calm()); this.wanted = 0 }
+  /** Whether the deep would still come if it were called. */
+  get canCall() { return this.called < BEACH_WONDERS.length && !this.director.running }
+  /** Somebody asked at the board. Each of the three once a visit, and never over another. */
+  call(): boolean { if (!this.off || !this.canCall) return false; const { id } = [GRUNION_RUN, NANA, GREEN_FLASH][this.called++]!; if (this.director.start(id, true)) { this.parts = 0; this.wanted = Math.max(this.wanted, 0.01) } return true }
+  private called = 0
   /** Begins one whatever plays: for the tests, and for a visit that comes into the middle of one. */
   show(id: BeachWonderId, seed?: number) { this.director.begin(id, seed); this.parts = 0; this.wanted = Math.max(this.wanted, 0.01) }
   private tell(dt: number, beats: number) {
