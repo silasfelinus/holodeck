@@ -24,7 +24,7 @@ export const SIGNS: readonly Sign[] = [
   { id: 'tower', at: [TOWER.at[0], TOWER.high - 0.24, TOWER.at[2] - TOWER.half - 0.10], yaw: S, wide: 2.3, high: 0.46, lines: ['LIFEGUARD. MOSTLY ON DUTY.'], ground: '#d8324f', ink: '#fff', edge: '#fff' },
   { id: 'televisions', at: [15.7, 0.86, 7.4], yaw: S + 0.75, wide: 1.25, high: 0.62, lines: ['DO NOT FEED', 'THE TELEVISIONS'], ground: '#ffd23f', ink: '#2b1330', edge: '#2b1330' },
   ...CABANAS.map(({ id, at, yaw }, i): Sign => ({ id, at: [at[0] + Math.sin(yaw) * 0.08, CABANA.high + 0.18, at[2] + 0.08], yaw, wide: 1.25, high: 0.30, lines: [id.toUpperCase()], ground: ['#d8481f', '#2f52c4', '#4f9f22', '#a3202c', '#c42c86'][i]!, ink: '#fff6d8', edge: '#fff6d8' })),
-  { id: 'garden', at: [-30.1, 1.65, -8.5], yaw: Math.PI / 2, wide: 1.8, high: 0.65, lines: ['ISOTOPE GARDEN', 'PLEASE DO NOT FEED THE PETALS'], ground: '#24143f', ink: '#d0ff73', edge: '#ff5a7d', neon: true },
+  { id: 'garden', at: [-30.1, 1.65, -8.5], yaw: Math.PI / 2, wide: 1.8, high: 0.65, lines: ['ISOTOPE GARDEN', 'TOUCH OR SELECT A BLOOM TO PLAY'], ground: '#24143f', ink: '#d0ff73', edge: '#ff5a7d', neon: true },
   { id: 'last-resort', at: [-27, 3.08, 11.62], yaw: Math.PI, wide: 3.6, high: 0.55, lines: ['THE LAST RESORT', 'THE BEST SEAT AT THE END OF THE WORLD'], ground: '#172747', ink: '#ffe6af', edge: '#ff5a7d', neon: true },
   { id: 'out', at: OUT.at, yaw: OUT.yaw, wide: OUT.width, high: OUT.high, lines: ['SLIME CITY THIS WAY'], ground: '#2f9f4a', ink: '#eaffc4', edge: '#eaffc4' },
 ]

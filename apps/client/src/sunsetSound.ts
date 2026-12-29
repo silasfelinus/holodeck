@@ -56,6 +56,7 @@ export class BeachSound {
   private gig_: { source: AudioBufferSourceNode; gain: GainNode; node: AnalyserNode; from: number } | null = null
   private tune: AudioBuffer | null = null
   private learning = false
+  private isotopePending = false
   /** Where the band is to play, from when it was asked: a page has no sound until somebody's first press, and that may be this one. */
   private wanted: Vec3 | null = null
   /** `level` 0 away to 1 there; `music` how much of it there is; `at` in the beach's metres; `wash` how far up the sand the last wave is, 0 to 1. */
@@ -90,13 +91,13 @@ export class BeachSound {
     place.connect(into); if (this.room) place.connect(this.room)
     return place
   }
-  private tone(out: AudioNode, from: number, to: number, start: number, long: number, loud: number, attack = 0.004, type: OscillatorType = 'sine', shake = 0) {
+  private tone(out: AudioNode, from: number, to: number, start: number, long: number, loud: number, attack = 0.004, type: OscillatorType = 'sine', shake = 0, done?: () => void) {
     const on = this.ready; if (!on) return
     const t = on.now + start, tone = on.context.createOscillator(), g = on.context.createGain()
     tone.type = type; tone.frequency.setValueAtTime(from, t); if (to !== from) tone.frequency.exponentialRampToValueAtTime(to, t + long * 0.8)
     if (shake) { const w = on.context.createOscillator(), d = on.context.createGain(); w.frequency.value = 6.2; d.gain.value = from * shake; w.connect(d); d.connect(tone.frequency); w.start(t); w.stop(t + long + 0.05) }
     g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(loud, t + attack); g.gain.exponentialRampToValueAtTime(0.0001, t + long)
-    tone.connect(g); g.connect(out); tone.onended = () => g.disconnect(); tone.start(t); tone.stop(t + long + 0.05)
+    tone.connect(g); g.connect(out); tone.onended = () => { g.disconnect(); done?.() }; tone.start(t); tone.stop(t + long + 0.05)
   }
   private hiss(out: AudioNode, start: number, long: number, loud: number, at: number, to = at, attack = 0.004) {
     const on = this.ready; if (!on) return
@@ -154,6 +155,24 @@ export class BeachSound {
   wagon(at: Vec3) { const on = this.ready; if (!on) return; const out = this.from(on, at); for (const [t, long] of [[0, 0.16], [0.24, 0.55]] as const) for (const p of [349, 440, 523]) this.tone(out, p, p * 0.995, t, long, 0.07, 0.015, 'sawtooth') }
   clam(note: number, at: Vec3) { const on = this.ready; if (!on) return; const out = this.from(on, at, on.master, 14); [0, 4, 7, 12].forEach((n, i) => this.tone(out, NOTE(note + n, 5), NOTE(note + n, 5), i * 0.12, 0.6, 0.12, 0.006)); this.tone(out, 120, 118, 0, 0.7, 0.10, 0.02, 'sawtooth') }
   splash(at: Vec3) { const on = this.ready; if (!on) return; const out = this.from(on, at); this.hiss(out, 0, 0.3, 0.10, 900, 1900, 0.03); this.tone(out, 300, 620, 0.05, 0.12, 0.04) }
+  /** A single soft glass note from a bloom, also on the first visitor gesture. */
+  isotope(note: number, at: Vec3, hard: number) {
+    if (this.level <= 0 || !navigator.userActivation?.hasBeenActive) return
+    if (!this.context) this.start()
+    const context = this.context
+    const ring = () => {
+      const on = this.ready
+      if (!on || context !== on.context) return
+      const pitch = NOTE(note, 5)
+      const source = this.from(on, at)
+      this.tone(source, pitch, pitch, 0, 0.92, 0.05 + 0.04 * Math.max(0, Math.min(1, hard)), 0.025, 'sine', 0, () => source.disconnect())
+    }
+    if (context?.state !== 'suspended') { ring(); return }
+    if (this.isotopePending) return
+    this.isotopePending = true
+    void context.resume().then(ring, () => {}).finally(() => { this.isotopePending = false })
+  }
+
   /** A beach ball: rubber, and one note. */
   bounce(note: number, at: Vec3, hard: number) { const on = this.ready; if (!on) return; const out = this.from(on, at), p = NOTE(note, 4); this.tone(out, 210 + 80 * hard, 120, 0, 0.16, 0.22 + 0.2 * hard, 0.002); this.tone(out, p * 0.94, p, 0, 0.6, 0.07, 0.008, 'triangle') }
   whoosh(at: Vec3) { const on = this.ready; if (!on) return; const out = this.from(on, at); this.tone(out, 260, 1500, 0, 0.8, 0.045, 0.1, 'triangle', 0.02); this.hiss(out, 0, 0.7, 0.05, 700, 3200, 0.1) }

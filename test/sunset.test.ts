@@ -306,3 +306,26 @@ test('migration waits for a distinct sustained melody, not every verse or loud c
   assert.equal(director.running?.id, MIGRATION.id)
   assert.equal(director.running?.called, false)
 })
+
+test('all twelve isotope blooms answer near rays and low hands, without music or repeat hits while held', () => {
+  const blooms = TARGETS.filter(t => t.kind === 'isotope-bloom')
+  assert.deepEqual(blooms.map(t => t.index), Array.from({ length: 12 }, (_, i) => i))
+  const play = new BeachPlay(() => 0.8)
+  assert.equal(play.harmony, null)
+  for (const bloom of blooms) {
+    const [x, y, z] = bloom.at, sign = x < -27.25 ? 1 : -1
+    const from: Vec3 = [x + sign * 1.7, y, z], toward: Vec3 = [-sign, 0, 0]
+    assert.ok(y < 1.4, 'reachable while seated')
+    assert.equal(aimAt(from, toward)?.what, bloom)
+    assert.notEqual(aimAt([x, y, z - 8.1], [0, 0, 1])?.what, bloom, 'not from outside the garden')
+    assert.deepEqual(play.press(bloom).map(e => [e.kind, 'note' in e ? e.note : null]), [['isotope-bloom', bloom.index]])
+    const body: BeachBody = { eyes: from, hands: [{ side: 'left', at: bloom.at, speed: 0 }], apart: false }
+    const strikes = () => play.step(body.eyes, body, 0.016).filter(e => e.kind === 'isotope-bloom')
+    assert.deepEqual(strikes().map(e => e.note), [bloom.index])
+    assert.deepEqual(strikes(), [], 'holding the same bloom is not a second hit')
+    play.step(body.eyes, null, 0.016)
+    assert.equal(strikes().length, 1, 'releasing a hand rearms the bloom')
+    play.reset()
+    assert.equal(strikes().length, 1, 'leaving clears the hand latch')
+  }
+})
