@@ -301,7 +301,11 @@ attempt receives its own engine receipt. The result records the next offset
 (null at end), held rows and individual inspection outcomes. Partial/unreceipted
 files are not successful results. A failed engine run is not a completed batch,
 even if some per-item outputs can be inspected. The two-hour commandlet
-timeout bounds a window, not the lifetime of the whole vault. Preserve scratch
+timeout bounds a window, not the lifetime of the whole vault. Unreal sometimes
+finishes the export and never closes (seen with CuteKitten, 2026-12-28). Once
+the batch's last file, `batch-engine-result.json`, is there, Unreal gets two
+minutes to close by itself, is then closed, and the window counts as finished;
+every model is still inspected as usual (`tools/unreal-engine-run.mjs`). Preserve scratch
 and all receipts for follow-up; no automatic deduplication, retry or cleanup
 yet. Engine warnings in stdout can exceed the messages returned by the
 exporter (as observed with the pot's Subsurface fallback), so retain logs.
