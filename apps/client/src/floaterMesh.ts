@@ -19,7 +19,7 @@ void main() {
   int i = int(position.z + 0.5); vec4 b = balls[i]; vSkin = skins[i]; vMood = moods[i];
   vec3 to = eye - b.xyz; float far = length(to); to /= max(far, 0.001); vec3 side = normalize(cross(vec3(0.0, 1.0, 0.0), to) + vec3(0.0001, 0.0, 0.0)), up = cross(to, side);
   // Room below a balloon for its string.
-  vec2 own = position.xy; if (look > 2.5) own = vec2(own.x, own.y < 0.0 ? own.y * 2.6 : own.y); own *= 1.12;
+  vec2 own = position.xy; if (look > 2.5 && look < 3.5) own = vec2(own.x, own.y < 0.0 ? own.y * 2.6 : own.y); own *= 1.12;
   vec3 at = b.xyz + (side * own.x * (1.0 + 0.16 * vMood.y) + up * own.y * (1.0 - 0.16 * vMood.y)) * b.w; vU = own; vSide = side; vUp = up; vTo = to; vFar = far;
   vMood.w = clearOfShow(b.xyz, eye) * houseLights(b.xyz, eye) * smoothstep(0.10, 0.45, far);
   gl_Position = b.w > 0.001 ? viewProjection * vec4(at + home, 1.0) : vec4(2.0, 2.0, 2.0, 1.0);
@@ -45,12 +45,18 @@ void main() {
       float t = time * 0.6 + vSkin.w * 9.0; vec3 q = vec3(n.x * cos(t) + n.z * sin(t), n.y, n.z * cos(t) - n.x * sin(t)); float lon = atan(q.x, q.z), lat = asin(clamp(q.y, -1.0, 1.0));
       vec2 net = abs(fract(vec2(lon * 1.9099, lat * 2.8648)) - 0.5); float line = smoothstep(0.40, 0.47, max(net.x, net.y)), scan = 0.75 + 0.25 * sin(vU.y * 60.0 - time * 5.0);
       c = tone * (line * (0.55 + 0.9 * lit) + 0.10 + 0.45 * rim * rim + 0.55 * lit * exp(-r * 2.5)) * scan; a = 0.12 + 0.2 * line;
+    } else if (look > 3.5) {
+      // A beach ball: six panels, one in the colour of its note, that roll as it floats, with light in it when it is sung.
+      float t = time * 0.5 + vSkin.w * 9.0; vec3 q = vec3(n.x * cos(t) + n.y * sin(t), n.y * cos(t) - n.x * sin(t), n.z); float part = atan(q.x, q.z) / 6.2831853 * 6.0 + 3.0; int panel = int(mod(floor(part), 6.0));
+      vec3 skin = panel % 2 == 0 ? vec3(1.0, 0.95, 0.86) : panel == 1 ? tone : panel == 3 ? vec3(1.0, 0.30, 0.42) : vec3(0.10, 0.72, 0.78); skin = mix(skin, vec3(1.0, 0.95, 0.86), smoothstep(0.93, 0.95, abs(q.y))); skin *= 0.72 + 0.28 * smoothstep(0.0, 0.05, min(fract(part), 1.0 - fract(part)));
+      float shine = smoothstep(0.05, 0.0, dot(vU - vec2(-0.34, 0.42), vU - vec2(-0.34, 0.42)));
+      c = skin * (0.42 + 0.30 * day + 0.16 * n.y) + vec3(1.0, 0.55, 0.30) * pow(rim, 1.6) * 0.75 + tone * lit * (0.30 + 0.5 * (1.0 - rim)) + vec3(1.0, 0.96, 0.9) * shine * 0.6; a = 1.0; if (r > 0.95) { float k = smoothstep(1.0, 0.95, r); c *= k; a = k; }
     } else {
       // A balloon: thin rubber with the light coming through it.
       float shine = smoothstep(0.05, 0.0, dot((vU - vec2(-0.34, 0.40)) * vec2(1.0, 0.7), (vU - vec2(-0.34, 0.40)) * vec2(1.0, 0.7)));
       c = tone * (0.34 + 0.34 * day + 0.22 * n.y + 0.30 * rim + 0.85 * lit) + vec3(1.0, 0.95, 0.85) * shine * 0.6; a = 0.86; c *= 0.98; if (r > 0.94) { float k = smoothstep(1.0, 0.94, r); c *= k; a *= k; }
     }
-  } else if (look > 2.5) {
+  } else if (look > 2.5 && look < 3.5) {
     float down = -vU.y - 1.0, x = vU.x - 0.10 * sin(down * 3.0 + time * 1.2 + vSkin.w * 9.0) * down; if (down > 0.0 && down < 1.5) { a = smoothstep(0.03, 0.012, abs(x)) * 0.8; c = vec3(1.0, 0.86, 0.6) * a * 0.7; if (down < 0.12 && abs(vU.x) < 0.10 * (0.4 + down * 5.0)) { a = 0.9; c = tone * 0.5; } }
   }
   if (a + c.g + c.r < 0.004) discard;
