@@ -7,7 +7,7 @@ import { GULCH } from '../../../packages/wasteland/gulch.ts'
 import { RANGE } from '../../../packages/wasteland/range.ts'
 import { LAB_RIFT, TOWN_RIFT } from '../../../packages/wasteland/rift.ts'
 import { WASTE_SPACE } from '../src/spaceLayout.ts'
-import { click, tile, until } from './city-town.mjs'
+import { click, tileTo, until } from './city-town.mjs'
 
 const world = (page, key) => page.evaluate(key => document.querySelector('#world').dataset[key] ?? '', key)
 const isIn = (page, zone) => until(page, 'zone ' + zone, zone => document.querySelector('#world').dataset.zone === zone, zone)
@@ -36,8 +36,7 @@ async function into(page, key, zone) {
 async function toTheTear(page) {
   await page.locator('#world').focus()
   await page.keyboard.press('p'); await page.waitForTimeout(400)
-  await tile(page, 389, 198, LOOK); await page.waitForTimeout(400)
-  await tile(page, 838, 494, LOOK)
+  await tileTo(page, 'zuzu-wasteland', LOOK)
   await until(page, 'the laboratory', () => document.querySelector('#world').dataset.superfamousPlace === 'zuzu-wasteland')
   await until(page, 'the far side', () => document.querySelector('#world').dataset.wasteland === 'built', undefined, 120000)
   await page.waitForTimeout(500)
