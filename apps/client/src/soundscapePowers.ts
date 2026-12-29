@@ -48,3 +48,25 @@ export function jetClimb(height: number, gentle: boolean, throttle: number) {
   const climb = gentle ? 1.15 : 2.8
   return Math.min(climb * throttle, Math.max(0, (limit - height) * 2.5))
 }
+
+/** Up/down thrust brakes at the local height budget and settles gently at the floor. */
+export function flightClimb(height: number, gentle: boolean, demand: number) {
+  const cap = gentle ? 1.5 : 3.8, rate = gentle ? 1.25 : 2.6
+  if (!Number.isFinite(demand)) return 0
+  return Math.max(-Math.max(0, height) * 3, Math.min(Math.max(0, cap - height) * 3, Math.max(-1, Math.min(1, demand)) * rate))
+}
+
+export type FlightVector = readonly [number, number, number]
+/** Free-hand directions combine without doubling acceleration or opposing hand drift. */
+export function flightVector(hands: readonly FlightVector[]): FlightVector | null {
+  if (!hands.length) return null
+  const sum = [0, 0, 0]
+  for (const v of hands.slice(0, 2)) {
+    const n = Math.hypot(...v)
+    if (Number.isFinite(n) && n > 0.001) for (let i = 0; i < 3; i++) sum[i]! += v[i]! / n
+  }
+  const strength = Math.hypot(...sum)
+  if (strength < 0.1) return null
+  const pace = Math.min(1.35, strength)
+  return [sum[0]! / strength * pace, sum[1]! / strength * pace, sum[2]! / strength * pace]
+}
