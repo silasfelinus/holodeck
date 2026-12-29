@@ -120,7 +120,7 @@ export class LibraryTablet {
     this.#drawnAt = now
     if (state) this.#drawn = this.#signature(state)
     ctx.save()
-    ctx.fillStyle = '#0c1b2a'; ctx.fillRect(0, 0, 768, 512)
+    ctx.fillStyle = '#0c1b2a'; ctx.fillRect(0, 207, 768, 305)
     if (state?.model) this.#drawModel(ctx, state.model)
     else if (state?.book) this.#drawBook(ctx, state.book)
     else if (controls && state?.available) this.#drawGallery(ctx, controls, state, now)
@@ -135,7 +135,7 @@ export class LibraryTablet {
 
   #say(ctx: Ctx, text: string) {
     ctx.fillStyle = '#b9d3e2'; ctx.font = '600 27px ' + FACE; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
-    wrapText(ctx, text, 620, 4).forEach((line, i) => ctx.fillText(line, 384, 250 + i * 38))
+    wrapText(ctx, text, 620, 4).forEach((line, i) => ctx.fillText(line, 384, 314 + i * 38))
   }
 
   #drawGallery(ctx: Ctx, controls: LibraryTabletControls, state: LibraryTabletState, now: number) {
@@ -192,11 +192,11 @@ export class LibraryTablet {
     ctx.textAlign = 'left'
     ctx.fillStyle = '#ffffff'; ctx.font = '700 28px ' + FACE
     let y: number = text.y + 14
-    for (const line of wrapText(ctx, model.label, text.width, 3)) { ctx.fillText(line, text.x, y); y += 36 }
+    for (const line of wrapText(ctx, model.label, text.width, 1)) { ctx.fillText(line, text.x, y); y += 36 }
     ctx.fillStyle = '#a6c5d8'; ctx.font = '500 20px ' + FACE
-    for (const line of model.lines.flatMap(line => wrapText(ctx, line, text.width, 2))) { ctx.fillText(line, text.x, y); y += 27 }
+    for (const line of model.lines.slice(0, 2).map(line => fitText(ctx, line, text.width))) { ctx.fillText(line, text.x, y); y += 27 }
     ctx.fillStyle = '#ffd287'
-    for (const line of wrapText(ctx, model.status || (model.shown ? 'In front of you. Only you can see it.' : 'Only you will see it.'), text.width, 3)) { ctx.fillText(line, text.x, y + 6); y += 26 }
+    for (const line of wrapText(ctx, model.status || (model.shown ? 'In front of you. Only you can see it.' : 'Only you will see it.'), text.width, 1)) { ctx.fillText(line, text.x, y + 6); y += 26 }
     this.#button(ctx, model.shown ? 'Move in front of me' : 'Place in front of me', place, true)
     this.#button(ctx, 'Remove', remove, false, !model.shown)
     if (model.clip) this.#button(ctx, fitText(ctx, 'Next move · ' + model.clip, clip.width - 30), clip, false)
@@ -212,13 +212,13 @@ export class LibraryTablet {
     ctx.textAlign = 'left'; ctx.textBaseline = 'middle'
     ctx.fillStyle = '#ffffff'; ctx.font = '700 29px ' + FACE
     let y: number = text.y + 16
-    for (const row of wrapText(ctx, book.title, text.width, 2)) { ctx.fillText(row, text.x, y); y += 35 }
+    for (const row of wrapText(ctx, book.title, text.width, 1)) { ctx.fillText(row, text.x, y); y += 26 }
     ctx.fillStyle = '#a6c5d8'; ctx.font = '500 20px ' + FACE
-    for (const row of [book.facts, book.series].filter(Boolean)) { ctx.fillText(fitText(ctx, row, text.width), text.x, y); y += 27 }
+    for (const row of [[book.facts, book.series].filter(Boolean).join(' / ')].filter(Boolean)) { ctx.fillText(fitText(ctx, row, text.width), text.x, y); y += 27 }
     ctx.fillStyle = '#ffd287'; ctx.font = '700 22px ' + FACE
-    ctx.fillText(fitText(ctx, [book.count, book.chapter].filter(Boolean).join(' · '), text.width), text.x, 222)
+    ctx.fillText(fitText(ctx, [book.count, book.chapter].filter(Boolean).join(' · '), text.width), text.x, 334)
     ctx.fillStyle = '#a6c5d8'; ctx.font = '500 17px ' + FACE
-    ctx.fillText(fitText(ctx, book.note, text.width), text.x, 249)
+    ctx.fillText(fitText(ctx, book.note, text.width - 128), text.x, 348)
     const middle = line.y + line.height / 2, along = book.duration ? Math.min(1, book.position / book.duration) * line.width : 0
     ctx.fillStyle = '#28465a'; roundBox(ctx, { x: line.x, y: middle - 7, width: line.width, height: 14 }, 7); ctx.fill()
     ctx.fillStyle = '#65e6cf'; roundBox(ctx, { x: line.x, y: middle - 7, width: Math.max(14, along), height: 14 }, 7); ctx.fill()
@@ -238,19 +238,19 @@ export class LibraryTablet {
   }
 
   #drawBar(ctx: Ctx, state: LibraryTabletState | undefined, face: LibraryTabletFace) {
-    ctx.fillStyle = '#102438'; ctx.fillRect(0, 0, 768, LIBRARY_VIEW.y)
+    ctx.fillStyle = '#102438'; ctx.fillRect(0, 207, 768, LIBRARY_VIEW.y - 207)
     const bar = libraryBar(face.returning, !!state?.up || !!state?.model || !!state?.book)
     for (const { action, rect } of bar) {
       if (action === 'screen' && face.screen === 'none') continue
       this.#button(ctx, action === 'back' ? '‹ Back' : action === 'return' ? '← Back to Holodeck' : action === 'screen' ? (face.screen === 'away' ? 'Put away' : 'Big screen')
-        : 'Media ▸', rect, action === 'return')
+        : 'Player', rect, action === 'return')
     }
-    const left = bar[0]?.action === 'back' ? 116 : 16
-    const room = (bar.find(row => row.action !== 'back')?.rect.x ?? 756) - left - 12
-    const under = state?.model || state?.book ? '' : state?.notice || state?.path || state?.status || ''
+    const left = 116
+    const room = (bar.find(row => row.rect.x > 12)?.rect.x ?? 756) - left - 12
+    const under = state?.model || state?.book ? '' : state?.path || state?.notice || state?.status || ''
     ctx.textAlign = 'left'; ctx.textBaseline = 'middle'
     ctx.fillStyle = '#ffffff'; ctx.font = '700 25px ' + FACE
-    ctx.fillText(fitText(ctx, state?.book && !state.model ? 'Audiobook' : state?.library ?? 'Library', room), left, under ? 24 : 34)
-    if (under) { ctx.fillStyle = '#a6c5d8'; ctx.font = '500 17px ' + FACE; ctx.fillText(fitText(ctx, under, room), left, 49) }
+    ctx.fillText(fitText(ctx, state?.book && !state.model ? 'Audiobook' : state?.library ?? 'Library', room), left, under ? 223 : 235)
+    if (under) { ctx.fillStyle = '#a6c5d8'; ctx.font = '500 17px ' + FACE; ctx.fillText(fitText(ctx, under, room), left, 248) }
   }
 }

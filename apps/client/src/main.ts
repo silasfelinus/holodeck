@@ -1533,7 +1533,7 @@ export async function start(onFirstFrame: () => void) {
       if (!librarySurface().tabletSnapshot().playing && sharedMedia.roomTransport()) sharedMedia.seekRoomFraction(fraction)
       else librarySurface().seekFraction(fraction)
     },
-    shelves: () => librarySurface().mediaShelves(), openShelf: id => { if (mediaBrowserAvailable) mediaBrowser.openCategory(id) }, shuffleAll: () => { if (mediaBrowserAvailable) mediaBrowser.shuffleAll() },
+    shelves: () => librarySurface().mediaShelves(), openLibraryHome: () => { if (mediaBrowserAvailable) mediaBrowser.openLibraryHome() }, openShelf: id => { if (mediaBrowserAvailable) mediaBrowser.openCategory(id) }, shuffleAll: () => { if (mediaBrowserAvailable) mediaBrowser.shuffleAll() },
     tiles: () => librarySurface().tiles(),
     get pictures() { return librarySurface().pictures },
   })

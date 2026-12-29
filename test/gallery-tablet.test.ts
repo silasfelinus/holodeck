@@ -380,7 +380,7 @@ test('a screen that is gone never leaves its controls behind; a slow folder list
 })
 
 test('the tablet\'s Comfort page leads to the gallery, whose pages answer for themselves', () => {
-  for (const x of [100, 500]) assert.equal(tabletActionAt('comfort', x, 480), 'gallery')
+  for (const x of [100, 500]) assert.equal(tabletActionAt('gallery-menu', x, 480), 'gallery')
   for (const [x, y] of [[100, 300], [40, 100], [300, 40]] as const) assert.equal(tabletActionAt('gallery-tablet', x, y), null)
 })
 

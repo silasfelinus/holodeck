@@ -60,8 +60,6 @@ export async function everyTab(page) {
   for (const id of await tabsOf(page)) {
     await press(page, await openTab(page, id))
     assert.equal(await pageOf(page), id, 'a press on the tablet beside the picture opens its tab')
-    if (id === 'library') await press(page, libraryBar(false, false).find(row => row.action === 'menu').rect)
-    if (id === 'gallery-tablet') await press(page, GALLERY_EXIT)
   }
   await press(page, await openTab(page, 'powers'))
   assert.equal(await pageOf(page), 'powers')
@@ -79,12 +77,12 @@ export async function musicEffects(page, speed) {
   const pages = new EffectsTablet(new EffectProfiles(undefined), { snapshot: () => ({ enabled: true, offsetMs: 0 }), activate() {} })
   const spot = id => pages.view('effects').buttons.find(b => b.id === id)
   const now = () => page.locator('#world').evaluate(({ dataset: d }) => [d.xrTabletPage, d.effectWorld, d.effectPreset, d.effectStrength].join(' '))
-  await press(page, await openTab(page, 'looks')); await press(page, { x: 392, y: 452, width: 344, height: 38 }); await press(page, { x: 392, y: 318, width: 344, height: 60 })
+  await press(page, await openTab(page, 'comfort')); await press(page, { x: 392, y: 400, width: 344, height: 58 }); await press(page, { x: 392, y: 452, width: 344, height: 38 }); await press(page, { x: 392, y: 318, width: 344, height: 60 })
   assert.equal(await now(), 'effects rooms none 0.6', 'as strong as the hub is set to')
   // The same strength stands on the Media tab, and the effects have a tab of their own.
   await press(page, await openTab(page, 'library-player')); await press(page, await mediaKey(page, 'strength-up')); assert.equal(await now(), 'library-player rooms none 0.65')
   await press(page, await mediaKey(page, 'strength-down')); assert.equal(await now(), 'library-player rooms none 0.6')
-  await press(page, await openTab(page, 'effects')); assert.equal(await now(), 'effects rooms none 0.6')
+  await press(page, await openTab(page, 'comfort')); await press(page, { x: 32, y: 400, width: 344, height: 58 }); assert.equal(await now(), 'effects rooms none 0.6')
   await press(page, spot('preset|rave'))
   assert.equal(await now(), 'effects rooms rave 1')
   await page.locator('#effects-panel input[aria-label="Visual intensity"]').evaluate(slider => { slider.value = '40'; slider.dispatchEvent(new Event('input')) })

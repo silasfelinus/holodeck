@@ -601,10 +601,13 @@ export class MediaBrowser {
     return track && this.panel.privateNow()?.kind === 'image' ? { title: track.title, running, volume: settings.muted ? 0 : settings.volume } : undefined
   }
 
+  openLibraryHome() { this.chosen = undefined; this.bookPage = false; this.epoch++; this.search.value = ''; this.show({ at: 'home' }) }
+
   openCategory(id: CategoryId) {
     this.epoch++
     const shelf = this.categories.find(row => row.id === id)
     if (!shelf) return
+    this.chosen = undefined; this.bookPage = false
     this.search.value = ''
     if (shelf.libraries.length === 1) this.enterLibrary(shelf.libraries[0]!)
     else this.show({ at: 'category', id })
