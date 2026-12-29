@@ -1795,7 +1795,7 @@ export function createRoomService(options: Options) {
         return
       }
       if (match![2] === 'mesh-catalog') {
-        const paged = Object.hasOwn(body, 'before')
+        const paged = !!body && typeof body === 'object' && Object.hasOwn(body, 'before')
         const cmd = exact(body, paged ? ['baseRoomRevision', 'before'] : ['baseRoomRevision'])
         if (paged && cmd.before !== null && (!Number.isSafeInteger(cmd.before) || cmd.before < 1 || cmd.before > 9999999999)) fail('invalid', 'Invalid catalog position')
         const check = async () => serialize(roomId, async () => {
