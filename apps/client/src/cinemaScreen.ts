@@ -9,7 +9,7 @@ import { StereoVideoView } from './stereoScreen'
 import type { StereoPlacement } from './stereoScreen'
 import { isFlatVideo, isImmersive, presetIdOf } from './stereoVideo'
 import type { StereoMode } from './stereoVideo'
-export type CinemaFrame = { source: HTMLVideoElement | HTMLImageElement; width: number; height: number; fit: CinemaFit; zoom: number; revision?: number; caption?: string; stereo?: StereoMode }
+export type CinemaFrame = { source: HTMLVideoElement | HTMLImageElement; bitmap?: ImageBitmap; width: number; height: number; fit: CinemaFit; zoom: number; revision?: number; caption?: string; stereo?: StereoMode }
 const WIDTH=1024, HEIGHT=576
 const CAPTION_FONT=34, CAPTION_LINE=42, CAPTION_WIDTH=WIDTH-120
 // Captions are plain canvas text: legible from the couch on Quest 2 (34 px on
@@ -34,6 +34,7 @@ export class CinemaScreen {
   private last=-Infinity
   private source?: CinemaFrame['source']
   private revision?: number
+  private bitmap?: ImageBitmap
   private fit?: CinemaFit
   private zoom?: number
   private caption?: string
@@ -65,7 +66,7 @@ export class CinemaScreen {
       const ctx=this.texture.getContext()
       ctx.fillStyle='#000';ctx.fillRect(0,0,WIDTH,HEIGHT);this.texture.update()
     }
-    this.source=undefined;this.revision=undefined;this.fit=undefined;this.zoom=undefined;this.caption=undefined;this.time=-1;this.last=-Infinity
+    this.source=undefined;this.bitmap=undefined;this.revision=undefined;this.fit=undefined;this.zoom=undefined;this.caption=undefined;this.time=-1;this.last=-Infinity
     this.mesh.setEnabled(false)
     this.canvas.dataset.cinemaVisible='false'
     this.stereo.hide();delete this.canvas.dataset.cinemaStereo;this.canvas.dataset.cinemaImmersive="false"
@@ -85,7 +86,7 @@ export class CinemaScreen {
     if(stereo){
       // The flat plane gives way to the per-eye picture; the station's frame stays.
       if(this.source){const ctx=this.texture.getContext();ctx.fillStyle='#000';ctx.fillRect(0,0,WIDTH,HEIGHT);this.texture.update()}
-      this.source=undefined;this.revision=undefined;this.time=-1;this.last=-Infinity
+      this.source=undefined;this.bitmap=undefined;this.revision=undefined;this.time=-1;this.last=-Infinity
       this.mesh.setEnabled(false)
       this.stereo.update(frame.source,stereo,stage??{position:this.mesh.position.clone(),rotation:this.mesh.rotationQuaternion.clone()},frame.caption)
       const live=this.stereo.showing
@@ -96,7 +97,7 @@ export class CinemaScreen {
       return
     }
     if(this.stereo.showing){this.stereo.hide();delete this.canvas.dataset.cinemaStereo;this.canvas.dataset.cinemaImmersive='false'}
-    const changed=frame.source!==this.source||frame.revision!==this.revision||frame.fit!==this.fit||frame.zoom!==this.zoom||(frame.caption??'')!==(this.caption??'')
+    const changed=frame.source!==this.source||frame.bitmap!==this.bitmap||frame.revision!==this.revision||frame.fit!==this.fit||frame.zoom!==this.zoom||(frame.caption??'')!==(this.caption??'')
     const source=frame.source
     const video=source instanceof HTMLVideoElement
     const time=video?source.currentTime:-1
@@ -106,10 +107,10 @@ export class CinemaScreen {
     try {
       const ctx=this.texture.getContext()
       ctx.fillStyle='#000';ctx.fillRect(0,0,WIDTH,HEIGHT)
-      ctx.drawImage(frame.source,rect.x,rect.y,rect.width,rect.height)
+      ctx.drawImage(frame.bitmap??frame.source,rect.x,rect.y,rect.width,rect.height)
       if(frame.caption)drawCaption(ctx as unknown as CanvasRenderingContext2D,frame.caption)
       this.texture.update()
-      this.source=frame.source;this.revision=frame.revision;this.fit=frame.fit;this.zoom=frame.zoom;this.caption=frame.caption;this.time=time;this.last=now
+      this.source=frame.source;this.bitmap=frame.bitmap;this.revision=frame.revision;this.fit=frame.fit;this.zoom=frame.zoom;this.caption=frame.caption;this.time=time;this.last=now
       this.mesh.setEnabled(true)
       this.canvas.dataset.cinemaVisible='true';this.canvas.dataset.cinemaFit=frame.fit
       this.canvas.dataset.cinemaCaption=frame.caption?'true':'false'

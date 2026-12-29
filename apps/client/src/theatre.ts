@@ -114,6 +114,7 @@ export class Theatre {
   private poses: SurfacePose[] = []
   private hungAs = ''
   private slateAs = ''
+  private slateBitmap?: ImageBitmap
   private wordsAs = ''
   private lastFilm: string | null = null
   private wasIn = ''
@@ -288,10 +289,10 @@ export class Theatre {
   private still_(frame: CinemaFrame | undefined, music: NowPlaying | null, joined: boolean) {
     const image = frame?.source as HTMLImageElement | undefined, as = image ? 'photo:' + image.src + ':' + frame!.fit + frame!.zoom : music ? 'cover:' + music.key + music.title : 'card' + joined
     this.paint.setTexture('picture', this.slate); this.paint.setVector4('crop', new Vector4(0, 0, 1, 1))
-    if (as === this.slateAs) return
-    this.slateAs = as; this.still = false; this.lookedAt = -Infinity
+    if (as === this.slateAs && frame?.bitmap === this.slateBitmap) return
+    this.slateAs = as; this.slateBitmap = frame?.bitmap; this.still = false; this.lookedAt = -Infinity
     const turn = ++this.turn, c = this.slate.getContext() as unknown as CanvasRenderingContext2D, [W, H] = SLATE, done = () => { this.slate.update(); this.still = false; this.lookedAt = -Infinity }
-    if (image) { fill(c, image, image.naturalWidth, image.naturalHeight, W, H, frame!.fit === 'cover' ? 'cover' : 'whole', frame!.zoom); done(); return }
+    if (image && frame) { fill(c, frame.bitmap ?? image, frame.width, frame.height, W, H, frame!.fit === 'cover' ? 'cover' : 'whole', frame!.zoom); done(); return }
     if (!music) { card(c, W, H, joined); done(); return }
     cover(c, W, H, music, null); done()
     void music.cover().then(async url => {

@@ -8,11 +8,15 @@ import { createServer } from 'vite'
 const root = fileURLToPath(new URL('../', import.meta.url))
 const vite = await createServer({ root, configFile: false, server: { host: '127.0.0.1', port: 0 } })
 const site = 'https://room.fixture.test'
-const id = 'a'.repeat(64), next = 'b'.repeat(64), token = 'test-admin'
+const id = 'a'.repeat(64), next = 'b'.repeat(64), gifId = 'c'.repeat(64), blocked = 'f'.repeat(64), token = 'test-admin'
 const first = '/media/playback/' + 'd'.repeat(32), second = '/media/playback/' + 'e'.repeat(32)
 const seed = spawnSync('ffmpeg', ['-hide_banner','-loglevel','error','-f','lavfi','-i','testsrc2=size=80x40','-frames:v','1','-c:v','png','-threads','1','-f','image2pipe','pipe:1'])
 assert.equal(seed.status, 0)
 const png = seed.stdout
+const gifPath = '/media/playback/' + 'f'.repeat(32)
+const moving = spawnSync('ffmpeg', ['-hide_banner','-loglevel','error','-f','lavfi','-i','testsrc2=size=80x40:rate=4','-frames:v','4','-c:v','gif','-threads','1','-f','gif','pipe:1'])
+assert.equal(moving.status, 0)
+const gif = moving.stdout
 let browser
 try {
   await vite.listen()
@@ -20,7 +24,7 @@ try {
   browser = await chromium.launch(process.env.CHROME_BIN ? { executablePath: process.env.CHROME_BIN } : {})
   const page = await browser.newPage()
   page.setDefaultTimeout(10000)
-  let pauseDepth = false, requests = 0, finish
+  let pauseDepth = false, slowDepth = false, requests = 0, finish
   await page.route(origin + '/live-depth-fixture', async route => {
     const html = (await readFile(root + '/index.html', 'utf8')).replace('<script type="module" src="/src/startup.ts"></script>', '')
     await route.fulfill({ contentType: 'text/html', body: html })
@@ -35,11 +39,18 @@ try {
       const chosen = path.includes('/' + id + '/') ? first : second
       return route.fulfill({ headers, json: { path: chosen, mime: 'image/png', expiresAt: Date.now() + 240_000, depthPhotoAvailable: true } })
     }
+    if (path === '/media/libraries/photos/items/' + gifId + '/playback')
+      return route.fulfill({ headers, json: { path: gifPath, mime: 'image/gif', expiresAt: Date.now() + 240_000, previewAvailable: true } })
+    if (path === '/media/libraries/photos/items/' + blocked + '/playback')
+      return route.fulfill({ headers, status: 404, json: {} })
+    if (path === gifPath) return route.fulfill({ headers, contentType: 'image/gif', body: gif })
+    if (path === gifPath + '/preview') throw Error('Animated GIF must not request a still preview')
     if (path === first || path === second) return route.fulfill({ headers, contentType: 'image/png', body: png })
     if (path.endsWith('/revoke')) return route.fulfill({ headers, json: { revoked: true } })
     if (path === first + '/depth-photo' || path === second + '/depth-photo') {
       assert.equal(route.request().headers().authorization, 'Bearer ' + token)
       requests++
+      if (slowDepth && path === first + '/depth-photo') await new Promise(resolve => setTimeout(resolve, 12_000))
       if (pauseDepth) await new Promise(resolve => { finish = resolve })
       return route.fulfill({ headers: { ...headers, 'content-length': String(png.length) }, contentType: 'image/png', body: png }).catch(() => {})
     }
@@ -92,11 +103,31 @@ try {
     window.__liveDepth.panel.cinemaFrame()?.stereo?.layout === 'sbs', next)
   finish?.()
   assert.equal(requests, 3)
-  assert.equal(await button.textContent(), 'Back to 2D')
+  await page.waitForFunction(() => document.querySelector('#media-browser-live-depth')?.textContent === 'Back to 2D')
   await button.click()
   await page.waitForFunction(() => !window.__liveDepth.panel.cinemaFrame()?.stereo)
   await open()
   assert.equal(await button.textContent(), 'Play in 3D', 'opening another item starts flat')
+  slowDepth = true
+  assert.equal(await page.evaluate(([id, gifId, next, blocked]) =>
+    window.__liveDepth.panel.openFromBrowser('photos', 'image', id, [id, gifId, next, blocked]),
+  [id, gifId, next, blocked]), true)
+  await page.waitForFunction(() => window.__liveDepth.panel.cinemaFrame()?.width > 0)
+  await button.click()
+  await page.waitForFunction(() => window.__liveDepth.panel.cinemaFrame()?.stereo?.layout === 'sbs', undefined, { timeout: 18_000 })
+  assert.equal(await page.evaluate(() => window.__liveDepth.panel.privateNow()?.item), id, 'cold stereo result arrived before the slide advanced')
+  await page.evaluate(() => window.__liveDepth.media.tabletActivate('lib-next'))
+  await page.waitForFunction(() => window.__liveDepth.panel.cinemaFrame()?.bitmap)
+  await page.evaluate(() => { window.fixtureGifFrame = window.__liveDepth.panel.cinemaFrame().bitmap })
+  await page.waitForFunction(() => window.__liveDepth.panel.cinemaFrame()?.bitmap !== window.fixtureGifFrame)
+  assert.equal(await page.evaluate(() => window.__liveDepth.panel.cinemaFrame()?.stereo), undefined, 'GIF stays in moving 2D')
+  await page.evaluate(() => window.__liveDepth.media.tabletActivate('lib-next'))
+  await page.waitForFunction(next => window.__liveDepth.panel.privateNow()?.item === next &&
+    window.__liveDepth.panel.cinemaFrame()?.stereo?.layout === 'sbs', next)
+  await page.evaluate(() => window.__liveDepth.media.tabletActivate('lib-next'))
+  await page.waitForFunction(next => window.__liveDepth.panel.privateNow()?.item === next &&
+    !window.__liveDepth.panel.privateNow()?.running, next)
+  assert.ok(await page.evaluate(() => window.__liveDepth.panel.cinemaFrame()), 'denied slide does not close the previous photo')
   console.log('Desktop and narrow private Media showed only live playback; tablet Next reauthorized 3D for the next slide.')
 
 } finally {
