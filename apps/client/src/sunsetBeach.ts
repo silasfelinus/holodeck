@@ -20,6 +20,7 @@ import { boothControls, boothStill } from '../../../packages/sunset/booth.ts'
 import { SUNSET_PALETTE } from '../../../packages/sunset/effects.ts'
 import { BREAKERS, BURSTS, BeachHearing, SPRAY } from '../../../packages/sunset/hearing.ts'
 import { ISOTOPES, mixLight } from '../../../packages/sunset/isotopes.ts'
+import { SunsetPhases } from '../../../packages/sunset/phases.ts'
 import type { IsotopeId, Light } from '../../../packages/sunset/isotopes.ts'
 import { LIT } from '../../../packages/sunset/kit.ts'
 import type { Kitted } from '../../../packages/sunset/kit.ts'
@@ -116,6 +117,8 @@ export class SunsetBeach {
   private palette: Palette = SUNSET_PALETTE
   /** What the sunset burns like: from one isotope to another, and how far over it is. */
   private burns: { from: Light; to: IsotopeId; over: number } = { from: ISOTOPES.fission, to: 'fission', over: 1 }
+  private phases = new SunsetPhases()
+  private phaseUpdate = 0
   /** Everybody who dances: one mesh and one paint each, its bones worked out in packages/sunset/dance.ts. */
   private readonly cast = new Cast()
   private readonly actors: { id: Performer; mesh: Mesh; paint: ShaderMaterial }[] = []
@@ -239,7 +242,7 @@ export class SunsetBeach {
   local(eyes: Vector3): Vec3 { return [eyes.x - this.home.x, eyes.y - this.home.y, eyes.z - this.home.z] }
   point([x, y, z]: Vec3): Vec3 { return [this.home.x + x, this.home.y + y, this.home.z + z] }
   listen(rack: EffectRack, on: boolean) {
-    if (on) this.heard.mount(rack, settings => this.follow(settings), frame => { this.body = this.feel(frame); this.sound_ = frame.sound }); else { this.heard.leave(); this.body = null }
+    if (on) this.heard.mount(rack, settings => this.follow(settings), frame => { this.body = this.feel(frame); this.sound_ = frame.sound; this.phases.step(frame.sound, frame.deltaMs / 1000, frame.profile.reacting, this.calm || this.soft || !!frame.profile.reduced, frame.profile.strength) }); else { this.heard.leave(); this.body = null; this.phases = new SunsetPhases(); this.phaseUpdate = 0 }
     if (on) this.wonders.mount(rack); else this.wonders.leave()
     this.sky?.listen(rack, on)
   }
@@ -374,7 +377,12 @@ export class SunsetBeach {
     const pace = wish.pace * (this.calm ? 0.3 : 1); this.seconds += dt * pace
     const now = this.seconds, wide = scene.activeCamera?.getWorldMatrix()
     if (wide) { paint.mote.setVector3('across', Vector3.TransformNormal(Vector3.RightReadOnly, wide)); paint.mote.setVector3('above', Vector3.TransformNormal(Vector3.UpReadOnly, wide)) }
-    if (burns.over < 1) { burns.over = Math.min(1, burns.over + dt / 3.5); const t = burns.over * burns.over * (3 - 2 * burns.over); paint.light(mixLight(burns.from, ISOTOPES[burns.to], t)) }
+    this.phaseUpdate += dt
+    if (burns.over < 1 || this.phaseUpdate >= 0.2) {
+      this.phaseUpdate = 0; burns.over = Math.min(1, burns.over + dt / 3.5)
+      const t = burns.over * burns.over * (3 - 2 * burns.over)
+      paint.light(this.phases.light(mixLight(burns.from, ISOTOPES[burns.to], t)))
+    }
     { const { odd, visitor, run } = this.wonders.now; heard.now.odd = odd; heard.now.visitor = visitor; heard.now.run = run }
     this.play.harmony = heard.harmony; this.answer(this.play.step(here, this.body, dt, wish.creatures > 0.05)); this.celebrate(dt); this.play.asked.gig = this.sound.plays ? 1 : 0
     this.gate!.update(now, here); heard.step(dt, now, pace); this.castle(); this.dance(dt * pace, here)
@@ -394,7 +402,7 @@ export class SunsetBeach {
   private saying(now: number, here: Vec3, immersive: boolean) {
     if (now - this.said < 250) return
     this.said = now
-    const { dataset } = this.canvas, { available, running } = this.host.desk.now(), { bingo } = this.play; dataset.sunsetAt = here.map(v => v.toFixed(1)).join(','); dataset.sunsetWonder = this.wonders.on ?? ''; dataset.sunsetBroken = this.broken()
+    const { dataset } = this.canvas, { available, running } = this.host.desk.now(), { bingo } = this.play; dataset.sunsetAt = here.map(v => v.toFixed(1)).join(','); dataset.sunsetWonder = this.wonders.on ?? ''; dataset.sunsetPhase = this.phases.phase; dataset.sunsetBroken = this.broken()
     dataset.sunsetTv = JSON.stringify(this.tv!.on.map(o => o.film ? 'film' : o.programme)); dataset.sunsetBingo = JSON.stringify({ called: bingo.called.length, stamped: bingo.stamped.filter(Boolean).length, wins: bingo.wins, waits: bingo.card.findIndex((_, i) => bingo.waits(i)) })
     { const { went } = this.sky!.show, { floaters } = this.balls!, eyes = this.sky!.eyes; dataset.sunsetSky = JSON.stringify({ sent: went.sent ?? 0, hits: floaters.hits, ball: floaters.shown.filter(f => f.there > 0.9 && !f.flies).map(f => f.at.map((v, i) => Math.round((v - eyes[i]!) * 100) / 100)).sort((a, b) => Math.hypot(...a) - Math.hypot(...b))[0] ?? null }) }
     dataset.sunsetPlayer = JSON.stringify({ available, running, open: Object.keys(immersive ? this.player.places() : this.player.points(this.canvas)).length > 0 }); dataset.sunsetPlays = String(!!this.sound.pulse())
