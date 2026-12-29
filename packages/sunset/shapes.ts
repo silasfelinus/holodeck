@@ -26,13 +26,15 @@ export function sand(): Kitted {
   })
   return m.done()
 }
+/** The first ocean row and last river row meet here, without overlapping triangles. */
+export const RIVER_MOUTH_Z = 14
 /** The sea, to where it meets the sky, and the river that comes down to it. \`more\`: how far out it is that a wave can lift it, and 1 for the river. */
 export function sea(): Kitted {
-  const m = new Kit(), out = lines([14, 34, 0.8], [34, 60, 1.6], [60, 120, 6], [120, 260, 28], [260, 700, 110]), xs = lines([-600, -200, 100], [-200, -80, 24], [-80, -40, 5], [-40, 40, 1.9], [40, 80, 5], [80, 200, 24], [200, 600, 100])
+  const m = new Kit(), out = lines([RIVER_MOUTH_Z, 34, 0.8], [34, 60, 1.6], [60, 120, 6], [120, 260, 28], [260, 700, 110]), xs = lines([-600, -200, 100], [-200, -80, 24], [-80, -40, 5], [-40, 40, 1.9], [40, 80, 5], [80, 200, 24], [200, 600, 100])
   m.tag = at => [smooth(SEA.line - 2, SEA.line + 14, at[2]), 0]
   sheet(m, xs, out, (x, z) => x > 48 && z < 30 ? null : { y: SEA.level, colour: paint(T.white) })
   m.tag = [0, 1]
-  sheet(m, [-1, -0.5, 0, 0.5, 1], lines([-34, 24, 2]), (k, z) => ({ y: SEA.level + 0.04 + 0.004 * (14 - z), colour: paint(T.white) }))
+  sheet(m, [-1, -0.5, 0, 0.5, 1], lines([-34, RIVER_MOUTH_Z, 2]), (k, z) => ({ y: SEA.level + 0.04 * smooth(RIVER_MOUTH_Z, RIVER_MOUTH_Z - 6, z) + 0.004 * (RIVER_MOUTH_Z - z), colour: paint(T.white) }))
   // The river's points were laid straight: here they are taken to its bed.
   const { positions } = m.s; for (let v = 0; v < m.more.length / 2; v++) if (m.more[v * 2 + 1]) positions[v * 3] = RIVER.at(positions[v * 3 + 2]!) + positions[v * 3]! * (RIVER.half + 1.6 + 2.5 * smooth(6, 22, positions[v * 3 + 2]!))
   return m.done()
@@ -201,11 +203,11 @@ export function things(): Kitted {
     for (let k = 0; k < n; k++) { const nn = rim(k + 0.5, 1, 1.4), c = paint(stripes(a, b, k)); m.plate([rim(k, 0.02, 2.42), rim(k, 0.75, 2.24), rim(k + 1, 0.75, 2.24)], nn, c); m.plate([rim(k, 0.75, 2.24), rim(k, 1.32, 1.90), rim(k + 1, 1.32, 1.90), rim(k + 1, 0.75, 2.24)], nn, c); m.plate([rim(k, 1.32, 1.90), rim(k + 0.5, 1.34, 1.74), rim(k + 1, 1.32, 1.90)], rim(k + 0.5, 1, 0), paint(stripes(b, a, k))) }
     m.tag = still
   }
-  for (const [i, b] of BLANKETS.entries()) { const [a, c] = AWNINGS[(b.tone + 1) % 5]!, n = 9; m.at(b.at, b.yaw); for (let k = 0; k < n; k++) { const x = -0.85 + k * 1.7 / n, y = x + 1.7 / n, w = (u: number, v: number) => 0.022 + 0.014 * Math.sin(u * 5 + v * 3 + i); for (let j = 0; j < 4; j++) { const z = -1 + j / 2, q = z + 0.5; m.plate([[x, w(x, z), z], [y, w(y, z), z], [y, w(y, q), q], [x, w(x, q), q]], [0, 1, 0], paint(k % 3 === 1 ? c : k % 3 ? a : blend(a, T.dark, 0.25), 0, 1)) } } }
+  for (const [i, b] of BLANKETS.entries()) { const [a, c] = AWNINGS[(b.tone + 1) % 5]!, n = 9; m.at(b.at, b.yaw); for (let k = 0; k < n; k++) { const x = -0.85 + k * 1.7 / n, y = x + 1.7 / n, w = (u: number, v: number) => ground(b.at[0] + u * Math.cos(b.yaw) + v * Math.sin(b.yaw), b.at[2] - u * Math.sin(b.yaw) + v * Math.cos(b.yaw)) + 0.065 + 0.014 * Math.sin(u * 5 + v * 3 + i); for (let j = 0; j < 4; j++) { const z = -1 + j / 2, q = z + 0.5; m.plate([[x, w(x, z), z], [y, w(y, z), z], [y, w(y, q), q], [x, w(x, q), q]], [0, 1, 0], paint(k % 3 === 1 ? c : k % 3 ? a : blend(a, T.dark, 0.25), 0, 1)) } } }
   // A hamper, bottles that shine, and a pair of shoes nobody has come back for.
   for (const [x, z, k] of [[2.75, 5.1, 0], [15.7, -0.9, 1], [-21.3, 13.0, 2]] as const) { m.at([x, 0, z], k); m.block([0.62, 0.34, 0.4], [0, 0.18, 0], n => paint(n[1] > 0 ? T.cream : k === 1 ? T.red : T.teal)); for (let i = 0; i < 3; i++) { m.at([x + 0.45 + 0.16 * i, 0, z - 0.4 + 0.13 * i]).lathe([[0.034, 0], [0.036, 0.13], [0.013, 0.19], [0.013, 0.25]], 8, r => paint([T.toxic, T.hot, T.sunny][i]!, r < 2 ? 0.8 : 0.3), () => [(i * 4 + k) % 12, 0]) } }
   // --- bingo: a gingham cloth, with a brass weight on each corner
-  m.at(BINGO.at); { const h = BINGO.half + 0.42, n = 18; for (let i = 0; i < n; i++) for (let k = 0; k < n; k++) { if (i > 1 && i < n - 2 && k > 1 && k < n - 2) continue; const x = -h + i * h * 2 / n, z = -h + k * h * 2 / n, s = h * 2 / n; m.plate([[x, 0.018, z], [x + s, 0.018, z], [x + s, 0.018, z + s], [x, 0.018, z + s]], [0, 1, 0], paint(blend(T.cream, T.red, ((i % 2) + (k % 2)) / 2))) } for (const x of [-h, h]) for (const z of [-h, h]) m.ball([x, 0.09, z], [0.13, 0.11, 0.13], 9, 6, () => paint(T.sunny, 0.3), () => [LIT.bingo, 0]) }
+  m.at(BINGO.at); { const h = BINGO.half + 0.42, n = 18, edge = (i: number) => i < 2 ? -h + i * 0.21 : i > n - 2 ? h - (n - i) * 0.21 : -BINGO.half + (i - 2) * BINGO.half * 2 / (n - 4); for (let i = 0; i < n; i++) for (let k = 0; k < n; k++) { if (i > 1 && i < n - 2 && k > 1 && k < n - 2) continue; const x = edge(i), z = edge(k), x1 = edge(i + 1), z1 = edge(k + 1); m.plate([[x, 0.045, z], [x1, 0.045, z], [x1, 0.045, z1], [x, 0.045, z1]], [0, 1, 0], paint(blend(T.cream, T.red, ((i % 2) + (k % 2)) / 2))) } for (const x of [-h, h]) for (const z of [-h, h]) m.ball([x, 0.09, z], [0.13, 0.11, 0.13], 9, 6, () => paint(T.sunny, 0.3), () => [LIT.bingo, 0]) }
   // --- the fire, and logs to sit on
   m.at(FIRE); for (let i = 0; i < 7; i++) { const a = i / 7 * TAU, s = Math.sin(a), c = Math.cos(a); m.rod([s * 0.62, 0.02, c * 0.62], [-s * 0.10, 0.62, -c * 0.10], 0.075, 6, paint([0.30, 0.17, 0.16], 0.10), [LIT.fire, 0], 0.05) } for (let i = 0; i < 11; i++) { const a = i / 11 * TAU; m.ball([Math.sin(a) * 0.92, 0.04, Math.cos(a) * 0.92], [0.19, 0.14, 0.16], 7, 5, () => paint(T.slate, 0, 0.8 + 0.04 * (i % 4)), () => NONE) }
   for (const a of [0.55, 2.6, 4.75]) { const x = Math.sin(a) * 2.45, z = Math.cos(a) * 2.45, s = Math.cos(a) * 0.95, c = -Math.sin(a) * 0.95; m.rod([x - s, 0.17, z - c], [x + s, 0.20, z + c], 0.21, 9, paint(T.drift), NONE, 0.17) }

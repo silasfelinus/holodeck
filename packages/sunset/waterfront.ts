@@ -31,8 +31,9 @@ export function bloom(): Kitted {
     m.plate([[0, 1.03, 0], [0.39 * x - 0.17 * z, 1.18, 0.39 * z + 0.17 * x],
       [0.64 * x, 1.59, 0.64 * z], [0.39 * x + 0.17 * z, 1.18, 0.39 * z - 0.17 * x]],
       [x, 0.8, z], paint(i % 2 ? T.hot : T.lilac, 0.8), [0, 0])
-    m.plate([[0, 1.03, 0], [0.39 * x + 0.17 * z, 1.18, 0.39 * z - 0.17 * x],
-      [0.64 * x, 1.59, 0.64 * z], [0.39 * x - 0.17 * z, 1.18, 0.39 * z + 0.17 * x]],
+    // The underside has real thickness: the opening shader renders both faces.
+    m.plate([[0, 1.00, 0], [0.39 * x + 0.17 * z, 1.15, 0.39 * z - 0.17 * x],
+      [0.64 * x, 1.56, 0.64 * z], [0.39 * x - 0.17 * z, 1.15, 0.39 * z + 0.17 * x]],
       [-x, -0.8, -z], paint(T.plum, 0.5), [0, 0])
   }
   m.tag = [0, 0]

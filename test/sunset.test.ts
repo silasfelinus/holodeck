@@ -174,3 +174,52 @@ test('the irradiated garden keeps a walkable corridor and shelters the Last Reso
   assert.ok(RUINS.every(at => !canStand(at[0], at[2])))
   assert.ok(bloom().more.some((value, i) => i % 2 === 0 && value > 0))
 })
+
+
+test('beach water meets at a seam instead of competing overlapping sheets', () => {
+  const { positions, more, indices } = shapes.sea(), mouth = shapes.RIVER_MOUTH_Z
+  let riverEdge = 0, oceanEdge = 0
+  for (let i = 0; i < positions.length / 3; i++) {
+    const y = positions[i * 3 + 1]!, z = positions[i * 3 + 2]!, river = more[i * 2 + 1] === 1
+    assert.ok(river ? z <= mouth : z >= mouth)
+    if (Math.abs(z - mouth) < 1e-8) { assert.ok(Math.abs(y - SEA.level) < 1e-8); if (river) riverEdge++; else oceanEdge++ }
+  }
+  assert.ok(riverEdge >= 5 && oceanEdge > riverEdge)
+  for (let i = 0; i < indices.length; i += 3) {
+    const kinds = indices.slice(i, i + 3).map(v => more[v * 2 + 1])
+    assert.ok(kinds.every(k => k === kinds[0]))
+  }
+})
+
+test('the mutant blooms have no duplicate coplanar faces', () => {
+  const { positions, indices } = bloom(), seen = new Set<string>()
+  for (let i = 0; i < indices.length; i += 3) {
+    const corners = indices.slice(i, i + 3).map(v => positions.slice(v * 3, v * 3 + 3).map(n => n.toFixed(5)).join(',')).sort()
+    if (new Set(corners).size < 3) continue
+    const key = corners.join(';')
+    assert.ok(!seen.has(key), 'duplicate face: ' + key)
+    seen.add(key)
+  }
+})
+
+test('beach fabric sits above the sand and the bingo border stays outside the printed card', () => {
+  const { positions, indices } = shapes.things(), points = new Map<string, number[]>()
+  const key = (x: number, z: number) => x.toFixed(5) + ',' + z.toFixed(5)
+  for (let i = 0; i < positions.length; i += 3) {
+    const x = positions[i]!, y = positions[i + 1]!, z = positions[i + 2]!, k = key(x, z)
+    points.set(k, [...(points.get(k) ?? []), y])
+  }
+  for (const b of BLANKETS) for (let i = 0; i <= 9; i++) for (let j = 0; j <= 4; j++) {
+    const u = -0.85 + i * 1.7 / 9, v = -1 + j / 2
+    const x = b.at[0] + u * Math.cos(b.yaw) + v * Math.sin(b.yaw), z = b.at[2] - u * Math.sin(b.yaw) + v * Math.cos(b.yaw)
+    assert.ok(points.get(key(x, z))?.some(y => y - ground(x, z) >= 0.05), 'blanket clearance: ' + key(x, z))
+  }
+  let border = 0
+  for (let i = 0; i < indices.length; i += 3) {
+    const corners = indices.slice(i, i + 3).map(v => positions.slice(v * 3, v * 3 + 3))
+    if (!corners.every(([x, y, z]) => Math.abs(y! - 0.045) < 1e-8 && Math.abs(x! - BINGO.at[0]) <= BINGO.half + 0.421 && Math.abs(z! - BINGO.at[2]) <= BINGO.half + 0.421)) continue
+    border++
+    assert.ok([0, 2].some(axis => [-1, 1].some(side => corners.every(p => side * (p[axis]! - BINGO.at[axis]!) >= BINGO.half - 1e-8))))
+  }
+  assert.ok(border > 200)
+})
