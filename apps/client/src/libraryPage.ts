@@ -190,7 +190,7 @@ export class LibraryPage {
     tile.append(art, words)
     tile.title = row.kind === 'model' ? 'Show ' + row.label + ' in the room' : row.kind === 'video' || row.kind === 'book' ? (row.resume ? 'Resume ' : 'Play ') + row.label : row.label
     tile.addEventListener('click', () => row.open())
-    if (row.convert3d || row.favorite || row.listed || row.queue) return this.#favoriteCell(row, tile)
+    if (row.favorite || row.listed || row.queue) return this.#favoriteCell(row, tile)
     if (!row.remove) return tile
     return this.#removable(row, tile)
   }
@@ -240,13 +240,6 @@ export class LibraryPage {
     const { favorite, listed } = row
     const cell = node('div', 'media-recent' + (track ? ' media-favorite-track' : ''))
     cell.append(open)
-    if (row.convert3d) {
-      const convert = node('button', 'media-convert', 'Convert to 3D')
-      convert.type = 'button'
-      convert.setAttribute('aria-label', 'Convert to 3D: ' + row.label)
-      convert.addEventListener('click', () => row.convert3d?.())
-      cell.append(convert)
-    }
     if (row.remove && !favorite) {
       const remove = node('button', 'media-recent__remove', '×')
       remove.type = 'button'; remove.setAttribute('aria-label', row.removeLabel ?? 'Remove ' + row.label + ' from Recent')

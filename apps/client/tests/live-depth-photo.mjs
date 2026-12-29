@@ -37,7 +37,7 @@ try {
     }
     if (path === first || path === second) return route.fulfill({ headers, contentType: 'image/png', body: png })
     if (path.endsWith('/revoke')) return route.fulfill({ headers, json: { revoked: true } })
-    if (path === first + '/depth-photo') {
+    if (path === first + '/depth-photo' || path === second + '/depth-photo') {
       assert.equal(route.request().headers().authorization, 'Bearer ' + token)
       requests++
       if (pauseDepth) await new Promise(resolve => { finish = resolve })
@@ -72,10 +72,12 @@ try {
   }
   await open()
   const button = page.locator('#media-browser-live-depth')
+  assert.equal(await button.textContent(), 'Play in 3D')
+  assert.equal(await page.locator('button', { hasText: 'Convert to 3D' }).count(), 0)
   await button.click()
   await page.waitForFunction(() => window.__liveDepth.panel.cinemaFrame()?.stereo?.layout === 'sbs')
   assert.equal(await button.getAttribute('aria-pressed'), 'true')
-  assert.equal(await page.evaluate(() => window.__liveDepth.panel.privateNow().running), false, '3D pauses the slideshow on this photo')
+  assert.equal(await page.evaluate(() => window.__liveDepth.panel.privateNow().running), true, '3D preserves slideshow autoplay')
   await button.click()
   await page.waitForFunction(() => !window.__liveDepth.panel.cinemaFrame()?.stereo)
   pauseDepth = true
@@ -83,12 +85,20 @@ try {
   await page.waitForFunction(() => window.__liveDepth.panel.depthView().pending)
   for (let retries = 0; !finish && retries < 100; retries++) await new Promise(resolve => setTimeout(resolve, 25))
   assert.ok(finish, 'pending request reached the room service')
+  pauseDepth = false
+  await page.setViewportSize({ width: 390, height: 844 })
   await page.evaluate(() => window.__liveDepth.media.tabletActivate('lib-next'))
-  await page.waitForFunction(next => window.__liveDepth.panel.privateNow()?.item === next && !window.__liveDepth.panel.depthView().pending, next)
+  await page.waitForFunction(next => window.__liveDepth.panel.privateNow()?.item === next &&
+    window.__liveDepth.panel.cinemaFrame()?.stereo?.layout === 'sbs', next)
   finish?.()
-  assert.equal(await page.evaluate(() => window.__liveDepth.panel.depthView().active), false)
-  assert.equal(requests, 2)
-  console.log('Private Media button toggled stereo; late response after Next did not reappear.')
+  assert.equal(requests, 3)
+  assert.equal(await button.textContent(), 'Back to 2D')
+  await button.click()
+  await page.waitForFunction(() => !window.__liveDepth.panel.cinemaFrame()?.stereo)
+  await open()
+  assert.equal(await button.textContent(), 'Play in 3D', 'opening another item starts flat')
+  console.log('Desktop and narrow private Media showed only live playback; tablet Next reauthorized 3D for the next slide.')
+
 } finally {
   await browser?.close()
   await vite.close()

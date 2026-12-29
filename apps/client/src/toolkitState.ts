@@ -57,7 +57,7 @@ export type TabletPage = 'powers' | 'places' | 'account' | 'sheet' | 'items' | '
 // The Holodeck Media library on the tablet: the same libraries as the desktop
 // browser, as pictures (libraryTablet.ts). These are the presses beside them.
 export type LibraryTabletAction = 'lib-up' | TransportAction | 'lib-mature' | 'lib-pin' | `lib-pin-key-${MaturePinKey}` |
-  'lib-stop' | 'lib-live-depth' | 'lib-convert-3d' | LibraryMusicAction | 'lib-beside-toggle' | 'lib-beside-next' | 'lib-model-place' | 'lib-model-remove' | 'lib-model-clip' | 'lib-model-back' | LibraryBookAction
+  'lib-stop' | 'lib-live-depth' | LibraryMusicAction | 'lib-beside-toggle' | 'lib-beside-next' | 'lib-model-place' | 'lib-model-remove' | 'lib-model-clip' | 'lib-model-back' | LibraryBookAction
 export type LibraryMusicAction = 'lib-shuffle' | 'lib-repeat' | 'lib-favorite' | 'lib-queue' | 'lib-quieter' | 'lib-louder'
 export type LibraryBookAction = 'lib-book-back' | 'lib-book-chapters' | 'lib-book-chapter-previous' | 'lib-book-chapter-next' | 'lib-book-speed'
 export type LibraryRow = { label: string; detail: string; kind: 'folder' | 'image' | 'video' | 'audio' | 'model' | 'comic' | 'book'; picture?: string }
@@ -74,7 +74,6 @@ export type LibraryTabletState = {
   /** What plays, and what is said of it, apart. */
   title?: string; detail?: string
   depth?: { available: boolean; active: boolean; pending: boolean; note: string }
-  convert3d?: boolean; convertBusy?: boolean; convertMessage?: string
   matureAvailable?: boolean; matureEnabled?: boolean; pinLocked?: boolean; pin?: ReturnType<MatureMedia['view']>
   room?: boolean; roomHost?: boolean
   /** The music that plays while pictures are on show. */
