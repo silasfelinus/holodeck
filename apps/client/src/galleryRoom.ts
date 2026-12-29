@@ -25,6 +25,7 @@ import type { ScreenShow } from '../../../packages/gallery-core/programs.ts'
 import type { GalleryImage } from '../../../packages/gallery-core/timeline.ts'
 import { GalleryDenied } from './galleryMedia'
 import type { GalleryMedia, GallerySource, VideoSlot } from './galleryMedia'
+import type { GalleryAnimation } from './galleryGif'
 import { ScreenSheets } from './galleryScreenSheets'
 import type { Paint } from './galleryScreenSheets'
 import { FrameMeter, frameJob } from './galleryPerformance'
@@ -70,6 +71,9 @@ type View = {
   width: number; height: number
   /** What the still shows now, and what is on its way. */
   drawn: string; wanted: string
+  loading?: string
+  moving?: { key: string; animation: GalleryAnimation; at: number; frame: number }
+  motionAsked?: string
   /** When the floor's picture of its video was last renewed. */
   mirroredAt: number
 }
@@ -176,6 +180,11 @@ export class GalleryRoom {
   #tickedAt = 0
   #pools = new Map<string, { requested: number; signature: string }>()
   #loads = 0
+  #viewTurn = 0
+  #motionTurn = 0
+  #motionLoad = 0
+  #motionAt = -Infinity
+  #motionFrames = 0
   #inside = false
   #board: Mesh
   #boardTexture: DynamicTexture
@@ -390,7 +399,7 @@ export class GalleryRoom {
     this.#runner.configure(config, now())
     this.#pools.clear()
     if (rebuild && this.#built) this.#build()
-    else for (const view of this.#views.values()) view.wanted = ''
+    else for (const view of this.#views.values()) { view.wanted = ''; this.#dropMotion(view) }
     this.#plannedAt = this.#viewsAt = this.#boardAt = -Infinity
     if (config.performance.edges !== before.performance.edges || config.performance.pace !== before.performance.pace) this.#showEdges()
     if (JSON.stringify(config.performance) !== JSON.stringify(before.performance)) this.#keeper.reset()
@@ -492,9 +501,14 @@ export class GalleryRoom {
   /** Access or mature-media settings changed: ask the catalog again and redraw, keeping the same wall. */
   refreshMedia() {
     this.#pools.clear()
+    for (const want of this.#runner.wants()) this.#runner.setStatus(want.group, 'loading')
     for (const d of [...this.#decoders.values()]) this.#dropDecoder(d)
     this.#live.clear()
-    for (const view of this.#views.values()) view.drawn = view.wanted = ''
+    for (const view of this.#views.values()) {
+      this.#dropMotion(view)
+      this.#card(view, 'Checking access…', '', 'recheck')
+      view.drawn = view.wanted = ''
+    }
     this.#plannedAt = -Infinity
     // The saved list is asked for only while someone is in the gallery or has its panel open.
     this.#savedState = 'idle'
@@ -503,7 +517,7 @@ export class GalleryRoom {
 
   #build() {
     this.#built = true
-    for (const view of this.#views.values()) view.mesh.dispose()
+    for (const view of this.#views.values()) { this.#dropMotion(view); view.mesh.dispose() }
     this.#views.clear()
     const screens = this.#place()
     this.#placeFurniture()
@@ -841,7 +855,20 @@ export class GalleryRoom {
     // Slideshow deadlines are seconds apart: four checks a second are plenty.
     if (t - this.#tickedAt >= 250) { this.#tickedAt = t; this.#runner.tick(t); this.#refreshPools(t) }
     // What each screen should show changes a few times a second at most; the fades themselves run every frame.
-    if (clock - this.#viewsAt >= 100) { this.#viewsAt = clock; for (const view of this.#views.values()) this.#updateView(view) }
+    if (clock - this.#viewsAt >= 100) {
+      this.#viewsAt = clock
+      const views = [...this.#views.values()]
+      // Begin after the last screen admitted, not at the giant screen on every tick.
+      // Fast slideshow deadlines must not consume all four slots before later screens get a turn.
+      const start = views.length ? this.#viewTurn % views.length : 0
+      for (let step = 0; step < views.length; step++) {
+        const at = (start + step) % views.length, before = this.#loads
+        this.#updateView(views[at]!)
+        if (this.#loads > before) this.#viewTurn = at + 1
+      }
+      this.#canvas.dataset.galleryPicturesReady = String(views.filter(view => view.drawn.startsWith('image:') && this.#sheets.hung(view.screen.id)).length)
+    }
+    this.#movePictures(clock, immersive)
     this.#sheets.update(deltaMs, immersive)
     if (clock - this.#plannedAt > 500) { this.#plannedAt = clock; this.#planVideos(camera) }
     this.#drawVideos()
@@ -891,6 +918,7 @@ export class GalleryRoom {
   #updateView(view: View) {
     const show = this.#runner.show(view.screen.id)
     const key = this.#showKey(show)
+    if (view.moving && view.moving.key !== key) this.#dropMotion(view)
     if (show.kind === 'video') {
       const decoder = this.#decoders.get(show.key)
       const live = this.#live.has(show.key) && decoder?.ready && decoder.item === show.item.libraryId + ':' + show.item.itemId
@@ -901,6 +929,7 @@ export class GalleryRoom {
       return
     }
     this.#setLive(view, null)
+    if (show.kind === 'image' && view.loading) return
     if (key === view.drawn || key === view.wanted) return
     view.wanted = key
     if (show.kind === 'pattern') this.#pattern(view)
@@ -910,6 +939,53 @@ export class GalleryRoom {
         show.status === 'denied' ? ['Not available', 'on this device'] : show.status === 'empty' ? ['Nothing to show', 'in these folders'] : ['Loading…', '']
       this.#card(view, text[0]!, text[1]!, key)
     } else if (show.kind === 'image') this.#loadImage(view, show.item, key)
+  }
+
+  #dropMotion(view: View) {
+    view.moving?.animation.frames.forEach(frame => frame.close())
+    view.moving = undefined; view.motionAsked = undefined
+  }
+
+  #movePictures(t: number, immersive: boolean) {
+    const source = this.#source
+    if (!source.animation || !source.available || this.allPaused()) return
+    const limit = immersive ? 8 : 32, views = [...this.#views.values()]
+    const count = views.filter(view => view.moving).length
+    // Do not hand a busy headset more uploads per second than it can use.
+    if (t - this.#motionAt < (immersive || this.#keeper.level > 1 ? 125 : 60)) return
+    this.#motionAt = t
+    const start = views.length ? this.#motionTurn % views.length : 0
+    let painted = false
+    for (let step = 0; step < views.length; step++) {
+      const at = (start + step) % views.length, view = views[at]!
+      if (!view.mesh.isEnabled(false)) continue
+      const show = this.#runner.show(view.screen.id), key = this.#showKey(show)
+      if (show.kind !== 'image' || !show.item.gif || view.drawn !== key) continue
+      const moving = view.moving
+      if (moving?.key === key && t >= moving.at && !painted) {
+        const frame = moving.animation.frames[moving.frame]!
+        moving.at = t + moving.animation.interval
+        moving.frame = (moving.frame + 1) % moving.animation.frames.length
+        this.#sheets.paint(view.screen.id, (ctx, W, H) => {
+          if (view.moving !== moving) return
+          const rect = containRect(frame.width, frame.height, W, H)
+          ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H)
+          ctx.drawImage(frame, rect.x, rect.y, rect.width, rect.height)
+          this.#canvas.dataset.galleryMotionFrames = String(++this.#motionFrames)
+        }, false, true)
+        this.#motionTurn = at + 1
+        painted = true
+      } else if (!moving && view.motionAsked !== key && count + this.#motionLoad < limit && this.#motionLoad < 1) {
+        view.motionAsked = key; this.#motionLoad++
+        void source.animation(show.item).then(animation => {
+          if (!animation) return
+          if (!this.#inside || source !== this.#source || view.motionAsked !== key || this.#views.get(view.screen.id) !== view || this.#showKey(this.#runner.show(view.screen.id)) !== key) {
+            animation.frames.forEach(frame => frame.close()); return
+          }
+          view.moving = { key, animation, at: 0, frame: 0 }
+        }).finally(() => { this.#motionLoad-- })
+      }
+    }
   }
 
   /** A mirroring floor shows a playing video too: soft, so a new still every second will do. */
@@ -925,6 +1001,7 @@ export class GalleryRoom {
   #loadImage(view: View, item: GalleryImage, key: string) {
     if (this.#loads >= MAX_IMAGE_LOADS) { view.wanted = ''; return }
     this.#loads++
+    view.loading = key
     const large = view.screen.tier === 'giant' || view.screen.tier === 'midsize'
     void this.#source.picture(item, large, view.width, view.height).then(picture => {
       if (view.wanted !== key || this.#views.get(view.screen.id) !== view) return
@@ -932,7 +1009,7 @@ export class GalleryRoom {
       view.drawn = key
       // Faded in, never cropped.
       this.#sheets.hang(view.screen.id, picture)
-    }).finally(() => { this.#loads-- })
+    }).finally(() => { if (view.loading === key) view.loading = undefined; this.#loads-- })
   }
   #card(view: View, title: string, detail: string, key: string, background = '#0c0e1d') {
     this.#sheets.paint(view.screen.id, (ctx, W, H) => {
@@ -1079,7 +1156,7 @@ export class GalleryRoom {
     for (const d of [...this.#decoders.values()]) this.#dropDecoder(d)
     this.#live.clear()
     this.#media.clearImages()
-    for (const view of this.#views.values()) view.drawn = view.wanted = ''
+    for (const view of this.#views.values()) { this.#dropMotion(view); view.drawn = view.wanted = '' }
   }
   #diagnose(requested: number, suspended: number) {
     const target = this.#target(), frames = frameTimes(this.meter.intervals.list, target), pictures = [...this.#source.pictureTimes].sort((a, b) => a - b), clock = performance.now()

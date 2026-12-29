@@ -370,3 +370,19 @@ test('the lectern board: every button is distinct, on the board, and found where
   assert.equal(nextSoundFocus(g([false, true, true])), 'g1')
   assert.equal(nextSoundFocus(g([true, true, false])), null, 'after the last group, everything mutes')
 })
+
+test('private fixture walks the whole large image folder, preserving only opaque GIF hints', async () => {
+ const libraryId='art', folderId='1'.repeat(64), revision='2'.repeat(64), offsets:number[]=[]
+ const total=739
+ const catalog={async browse(_bearer:string,_library:string,o:{offset:number;limit:number;revision?:string}) {
+  offsets.push(o.offset)
+  if(o.offset) assert.equal(o.revision,revision)
+  const items=Array.from({length:Math.min(o.limit,total-o.offset)},(_,i)=>({kind:'image',id:(o.offset+i+1).toString(16).padStart(64,'0'),name:i%2?'ordinary.JPG':'ordinary.GIF'}))
+  return {revision,total,items,nextOffset:o.offset+o.limit<total?o.offset+o.limit:null}
+ }}
+ const items=await authorizedGalleryItems(catalog,'fixture',[{libraryId,folderId,recursive:true}],'image')
+ assert.equal(items.length,total)
+ assert.equal(items.filter(row=>row.gif===true).length,370)
+ assert.deepEqual(offsets,[0,100,200,300,400,500,600,700])
+ assert(!items.some(row=>'name' in row))
+})

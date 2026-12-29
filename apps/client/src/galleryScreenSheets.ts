@@ -25,7 +25,7 @@ const BYTES = { headset: 192 * 1024, page: 4 * 1024 * 1024 }
 const COPY = 0.25
 
 export type Paint = (context: CanvasRenderingContext2D, width: number, height: number) => void
-type Waiting = { paint?: Paint; picture?: Picture; fade: boolean }
+type Waiting = { paint?: Paint; picture?: Picture; fade: boolean; hung?: boolean }
 /** The picture being handed over: its desk is taken until all of it is in its layer. */
 type Job = { slot: Slot; layer: number; spare: boolean; picture: Picture; part?: PicturePart }
 type Slot = { sheet: Sheet; layer: number; next: number; mix: number; pose?: SurfacePose; shown: boolean; mirrored: boolean; hung: boolean }
@@ -169,7 +169,7 @@ export class ScreenSheets {
     slot.sheet.moved = true
   }
   /** Paint a screen's picture soon: at once over what is there, or faded in. The last one asked for wins. */
-  paint(id: string, paint: Paint, fade = false) { if (this.#slots.has(id)) this.#queue.set(id, { paint, fade }) }
+  paint(id: string, paint: Paint, fade = false, hung = false) { if (this.#slots.has(id)) this.#queue.set(id, { paint, fade, hung }) }
   /** Hang a picture made for this screen's size: faded in over what is there. The last one asked for wins. */
   hang(id: string, picture: Picture) {
     const sheet = this.#slots.get(id)?.sheet
@@ -186,7 +186,7 @@ export class ScreenSheets {
     const started = performance.now()
     let bytes = steady ? BYTES.headset : BYTES.page
     if (this.#job) bytes = this.#carryOn(this.#job, bytes)
-    if (bytes > 0) for (const [id, { paint, picture, fade }] of this.#queue) {
+    if (bytes > 0) for (const [id, { paint, picture, fade, hung }] of this.#queue) {
       const slot = this.#slots.get(id)!, spare = fade && slot.shown
       // Fading already, or nowhere to paint the next one yet: its turn comes.
       if (slot.next !== slot.layer || (spare && !slot.sheet.free.length)) continue
@@ -195,7 +195,7 @@ export class ScreenSheets {
       if (picture) bytes = this.#carryOn({ slot, layer, spare, picture }, bytes)
       else {
         this.#upload(slot.sheet, layer, paint!)
-        this.#show(slot, layer, spare, false)
+        this.#show(slot, layer, spare, !!hung)
         if (steady) bytes = 0
       }
       if (bytes <= 0 || performance.now() - started > PAINT_MS) break
