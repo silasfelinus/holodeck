@@ -146,7 +146,7 @@ export async function goByTabletInXR(page) {
     await tap(libraryBar(false, false).find(row => row.action === 'menu').rect)
     assert.equal(await pageOf(page), 'library-player', 'Media brings back the ordinary tabs')
   }
-  for (const [id, zone] of [['space-couch', 'space-couch'], ['infinite-gallery', 'infinite-gallery'], ['cube-world', 'cube-world'], ['city', 'superfamous'], ['hall', 'hub']]) {
+  for (const [id, zone] of [['band-stage', 'band-stage'], ['infinite-gallery', 'infinite-gallery'], ['cube-world', 'cube-world'], ['city', 'superfamous'], ['hall', 'hub']]) {
     await tap(await openTab(page, 'places'))
     assert.equal(await pageOf(page), 'places', 'the headset Places tab is open before going to ' + id)
     await tap(placeSpot(id)); await stands(page, zone)
