@@ -13,8 +13,9 @@ import { ANEMONES, BINGO, BOARDS, CABANA, CABANAS, CASTLE, DRUM, DRUMS, FIRE, GR
 import type { MonsterId, Vec3 } from './plan.ts'
 import { CRAB_SPOTS } from './puppets.ts'
 import { TUBE, tvPlace } from './shapes.ts'
+import { GARDEN } from './waterfront.ts'
 
-export type Kind = 'board' | 'pan' | 'tube' | 'cabana' | 'guard' | 'monster' | 'player' | 'fire' | 'anemone' | 'crab' | 'tower' | 'wagon' | 'draw' | 'square' | 'clam'
+export type Kind = 'board' | 'pan' | 'tube' | 'cabana' | 'guard' | 'monster' | 'player' | 'fire' | 'anemone' | 'isotope-bloom' | 'crab' | 'tower' | 'wagon' | 'draw' | 'square' | 'clam'
 export type Target = { kind: Kind; index: number; at: Vec3; /** How near a hand has to come, and how wide a ray may miss it. */ hand: number; aim: number }
 export type BeachEvent = { kind: Exclude<Kind, 'square' | 'draw'>; index: number; note: number; at: Vec3; hard: number } | { kind: 'splash' | 'wave-back'; index: number; note: number; at: Vec3; hard: number } | (BingoEvent & { at: Vec3 })
 export type BeachHand = { side: 'left' | 'right'; at: Vec3; speed: number }
@@ -26,6 +27,8 @@ const face = (id: Performer, up: number): Vec3 => { const { at, size } = PLACES[
 /** Everything that answers. A ray takes the nearest it comes past; a hand, what it touches. */
 export const TARGETS: readonly Target[] = [
   ...BOARDS.map((b): Target => ({ kind: 'board', index: b.note, at: [b.at[0], 1.25, b.at[2]], hand: 0.42, aim: 0.36 })), ...BOARDS.map((b): Target => ({ kind: 'board', index: b.note, at: [b.at[0], 0.6, b.at[2]], hand: 0.3, aim: 0.3 })),
+  // The twelve reachable flower heads are a chromatic instrument, not a floor trigger.
+  ...GARDEN.map(({ at: [x, y, z], note, size }): Target => ({ kind: 'isotope-bloom', index: note, at: [x, y + 1.20 * size, z], hand: 0.38, aim: 0.40 })),
   ...DRUMS.map((d, i): Target => ({ kind: 'pan', index: i, at: [d.at[0], DRUM.high, d.at[2]], hand: 0.38, aim: 0.42 })),
   ...TELEVISIONS.map((t, i): Target => ({ kind: 'tube', index: i, at: tvPlace(t)(TUBE.at), hand: 0.40 * t.size, aim: 0.46 * t.size })),
   ...CABANAS.map((c, i): Target => ({ kind: 'cabana', index: i, at: [c.at[0], CABANA.high * 0.55, c.at[2]], hand: 0.75, aim: 0.85 })),
@@ -60,7 +63,7 @@ export class BeachPlay {
   /** One thing is touched or pressed. */
   press({ kind, index, at }: Pick<Target, 'kind' | 'index' | 'at'>, hard = 0.7): BeachEvent[] {
     const events: BeachEvent[] = [], tuned = (i: number) => inTune(this.harmony, i), say = (note: number, where: Vec3 = at) => this.say(events, { kind: kind as 'board', index, note, at: where, hard })
-    if (kind === 'board' || kind === 'anemone' || kind === 'tower') say(index)
+    if (kind === 'board' || kind === 'anemone' || kind === 'tower' || kind === 'isotope-bloom') say(index)
     else if (kind === 'pan') say(tuned(index))
     else if (kind === 'tube') { this.snow[index] = 1; this.turned[index]!++; say(tuned(this.step_++)) }
     else if (kind === 'cabana') { if (this.open[index]! <= PEEP - 0.8) { this.open[index] = PEEP; say(tuned(index)) } }
@@ -108,7 +111,7 @@ export function aimAt(from: Vec3, way: Vec3, reach = 24): { what: Target; far: n
   for (const t of TARGETS) {
     if (t.kind === 'square') continue
     const o = [t.at[0] - from[0], t.at[1] - from[1], t.at[2] - from[2]] as const, along = o[0] * way[0] + o[1] * way[1] + o[2] * way[2], far = t.kind === 'monster' || t.kind === 'clam'
-    if (along <= 0.1 || along > (far ? 110 : reach) || along >= (best?.far ?? Infinity)) continue
+    if (along <= 0.1 || along > (far ? 110 : t.kind === 'isotope-bloom' ? Math.min(8, reach) : reach) || along >= (best?.far ?? Infinity)) continue
     if (Math.hypot(o[0] - way[0] * along, o[1] - way[1] * along, o[2] - way[2] * along) < t.aim) best = { what: t, far: along }
   }
   // A square of the card, where the ray comes down on the blanket.

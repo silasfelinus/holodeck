@@ -272,6 +272,11 @@ export class SunsetBeach {
       else if (e.kind === 'player') { if (e.index === 0 && !sound.plays && !this.busy) this.strike(true); else sound.player(e.index, e.note, e.at); heard.puff([e.at[0], e.at[1] + 0.8, e.at[2]], tone(e.note), 0.5); felt = 0.45 }
       else if (e.kind === 'fire') { sound.fire(e.at); light(LIT.fire, 1.3); heard.puff([e.at[0], 1.1, e.at[2]], [1, 0.6, 0.2], 0.8) }
       else if (e.kind === 'anemone') { sound.anemone(e.note, e.at); light(e.index); heard.puff(e.at, tone(e.note), 0.35) }
+      else if (e.kind === 'isotope-bloom') {
+        sound.isotope(e.note, e.at, e.hard)
+        light(e.index, this.calm || this.soft ? 0.48 : 0.72)
+        felt = 0.20
+      }
       else if (e.kind === 'crab') { sound.crab(e.at); felt = 0.15 }
       else if (e.kind === 'tower') { sound.tower(e.note, e.at); light(e.index); heard.puff([e.at[0], 0.5, e.at[2]], [1, 0.8, 0.5], 0.4) }
       else if (e.kind === 'wagon') { sound.wagon(e.at); light(LIT.lamps, 1.3); felt = 0.5 }
