@@ -202,7 +202,7 @@ export type VaultTabletControls = {
   editSearch(key: MediaSearchKey): void
   searchDraft(): string
 }
-export type TabletAction = 'controls' | MeshTransformAction | DesktopTabletAction | SteamTabletAction | VaultTabletAction | AvatarAction | MediaSearchAction | TabletPage | 'snap' | 'tablet-size' | 'haptics' | 'tablet-hand' | 'grip-placement' | MediaTabletAction | LibraryTabletAction | 'art-sorter' | 'gallery' | 'equipment-style' | 'station-style' | SkyTabletAction | FitTabletAction | 'art-refresh' | 'art-previous' | 'art-next' | 'art-select' | 'art-clear' | 'asset-refresh' | 'asset-prev' | 'asset-next' | 'asset-place' | LookId
+export type TabletAction = 'controls' | MeshTransformAction | DesktopTabletAction | SteamTabletAction | VaultTabletAction | AvatarAction | MediaSearchAction | TabletPage | 'snap' | 'tablet-size' | 'haptics' | 'tablet-hand' | 'grip-placement' | MediaTabletAction | LibraryTabletAction | 'art-sorter' | 'gallery' | 'equipment-style' | 'station-style' | SkyTabletAction | FitTabletAction | 'art-refresh' | 'art-previous' | 'art-next' | 'art-select' | 'art-clear' | 'asset-library' | 'asset-refresh' | 'asset-prev' | 'asset-next' | 'asset-card-0' | 'asset-card-1' | 'asset-place' | LookId
 
 // Coordinates match the 768 x 512 texture. No actions in blank margins.
 export function tabletActionAt(page: TabletPage | 'controls', x: number, y: number,
@@ -237,10 +237,13 @@ export function tabletActionAt(page: TabletPage | 'controls', x: number, y: numb
     return null
   }
   if (page === 'assets') {
-    if (inside(32, 220, 344, 56)) return 'asset-refresh'
+    if (inside(32, 220, 160, 56)) return 'asset-refresh'
+    if (inside(200, 220, 176, 56)) return 'asset-library'
     if (inside(VAULT_TABLET_ENTRY.x, VAULT_TABLET_ENTRY.y, VAULT_TABLET_ENTRY.width, VAULT_TABLET_ENTRY.height)) return 'vault'
-    if (inside(32, 286, 344, 60)) return 'asset-prev'
-    if (inside(392, 286, 344, 60)) return 'asset-next'
+    if (inside(32, 286, 56, 60)) return 'asset-prev'
+    if (inside(96, 286, 280, 60)) return 'asset-card-0'
+    if (inside(392, 286, 280, 60)) return 'asset-card-1'
+    if (inside(680, 286, 56, 60)) return 'asset-next'
     if (inside(32, 356, 704, 60)) return 'asset-place'
     if (inside(32, 435, 344, 42)) return 'items'
     if (selectedMesh && inside(392, 435, 344, 42)) return 'asset-transform'

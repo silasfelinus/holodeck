@@ -2131,7 +2131,7 @@ export async function start(onFirstFrame: () => void) {
   manifestationPanel = new ManifestationPanel(connection)
   artCollections = new ArtCollectionPanel(connection)
   toolkit.connectArtCollections(signal => connection.listArtCollections(signal))
-  toolkit.connectMeshes({ list: signal => connection.listMeshes(signal), place: choice => connection.placeMesh(choice), transform: (id, action) => connection.transformMesh(id, action) })
+  toolkit.connectMeshes({ list: (before, signal) => connection.listMeshes(before, signal), place: choice => connection.placeMesh(choice), transform: (id, action) => connection.transformMesh(id, action) })
   window.addEventListener('pagehide', () => toolkit.setArtRoom(0), { once: true })
   const sorterAvailable = () => !sorter.disabled && !sorter.hidden && !cubeArena.active
   async function launchSorter() {
