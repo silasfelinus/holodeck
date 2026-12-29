@@ -5,7 +5,7 @@
 // (packages/sunset/tune.ts), which the Resonance Engine then hears like any band. Made on the
 // spot; no recordings.
 import type { Vec3 } from '../../../packages/sunset/plan.ts'
-import { AGAIN, LENGTH, score, seconds } from '../../../packages/sunset/tune.ts'
+import { AGAIN, LENGTH, TEMPO, score, seconds } from '../../../packages/sunset/tune.ts'
 import type { BeachWonderId } from '../../../packages/sunset/wonders.ts'
 
 const NOTE = (note: number, octave: number) => 440 * 2 ** ((note - 9) / 12 + octave - 4), RATE = 32_000
@@ -30,13 +30,18 @@ export async function perform(): Promise<AudioBuffer> {
   const env = (t: number, long: number, loud: number, to: AudioNode, attack = 0.002) => { const g = off.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(Math.max(0.0002, loud), t + attack); g.gain.exponentialRampToValueAtTime(0.0001, t + long); g.connect(to); return g }
   const hiss = (t: number, long: number, loud: number, kind: BiquadFilterType, at: number, q = 0.8) => { const s = off.createBufferSource(), f = off.createBiquadFilter(); s.buffer = noise; s.loop = true; f.type = kind; f.frequency.value = at; f.Q.value = q; s.connect(f); f.connect(env(t, long, loud, kit)); s.start(t, (t * 7.3) % 0.8); s.stop(t + long + 0.02) }
   const thud = (t: number, from: number, to: number, long: number, loud: number) => { const o = off.createOscillator(); o.frequency.setValueAtTime(from, t); o.frequency.exponentialRampToValueAtTime(to, t + long * 0.45); o.connect(env(t, long, loud, kit)); o.start(t); o.stop(t + long + 0.02) }
-  for (const n of score()) {
+  const play = (n: ReturnType<typeof score>[number]) => {
     const t = seconds(n.at), long = seconds(n.long)
     if (n.voice === 'lead' || n.voice === 'chop' || n.voice === 'bass') { const s = off.createBufferSource(), g = off.createGain(), hold = n.voice === 'lead' ? Math.max(0.16, long) : long; s.buffer = n.voice === 'bass' ? string(n.note, 1.1, 0.42) : string(n.note, 1.6, n.voice === 'chop' ? 0.72 : 0.82); g.gain.setValueAtTime(n.loud, t); g.gain.setValueAtTime(n.loud, t + hold * 0.86); g.gain.linearRampToValueAtTime(0, t + hold + 0.05); s.connect(g); g.connect(n.voice === 'lead' ? lead : n.voice === 'chop' ? chop : bass); if (n.voice === 'bass') { const o = off.createOscillator(); o.type = 'triangle'; o.frequency.value = pitch(n.note); o.connect(env(t, long + 0.06, 0.55 * n.loud, bass, 0.006)); o.start(t); o.stop(t + long + 0.1) } s.start(t); s.stop(t + hold + 0.08) }
     else if (n.voice === 'sax') { const g = off.createGain(), f = off.createBiquadFilter(), way = off.createOscillator(), wide = off.createGain(); f.type = 'lowpass'; f.frequency.setValueAtTime(900, t); f.frequency.linearRampToValueAtTime(3000, t + 0.08); f.Q.value = 2; way.frequency.value = 5.4; wide.gain.setValueAtTime(0, t); wide.gain.linearRampToValueAtTime(pitch(n.note) * 0.013, t + 0.3); way.connect(wide); for (const [type, off_] of [['sawtooth', 0.997], ['square', 1.003]] as const) { const o = off.createOscillator(); o.type = type; o.frequency.setValueAtTime(pitch(n.note) * 0.94, t); o.frequency.exponentialRampToValueAtTime(pitch(n.note) * off_, t + 0.05); wide.connect(o.frequency); o.connect(f); o.start(t); o.stop(t + long + 0.05) } g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(n.loud, t + 0.035); g.gain.setValueAtTime(n.loud * 0.85, t + Math.max(0.04, long * 0.82)); g.gain.linearRampToValueAtTime(0, t + long + 0.02); f.connect(g); g.connect(sax); way.start(t); way.stop(t + long + 0.05) }
     else if (n.voice === 'kick') { thud(t, 150, 48, 0.26, 0.85 * n.loud); hiss(t, 0.012, 0.18, 'highpass', 2500) } else if (n.voice === 'snare') { thud(t, 240, 170, 0.11, 0.34 * n.loud); hiss(t, 0.17, 0.42 * n.loud, 'bandpass', 2600, 0.5); hiss(t, 0.09, 0.2 * n.loud, 'highpass', 5200) }
     else if (n.voice === 'tom') thud(t, pitch(n.note) * 1.5, pitch(n.note), 0.24, 0.55 * n.loud); else if (n.voice === 'hat') hiss(t, 0.05, 0.10 * n.loud, 'highpass', 8200); else if (n.voice === 'crash') { hiss(t, 1.5, 0.20 * n.loud, 'highpass', 4800); hiss(t, 0.5, 0.10 * n.loud, 'bandpass', 3100, 2) } else { thud(t, 2200, 1700, 0.05, 0.3 * n.loud); hiss(t, 0.02, 0.15, 'bandpass', 3000) }
   }
+  // Two seconds of notes are laid out at a time, just before they are due: every note that waits costs the
+  // render as much as one that sounds, and all of them at once took it twenty seconds.
+  const notes = score().map(n => [seconds(n.at), n] as const).sort((a, b) => a[0] - b[0]), PAGE = 2, EARLY = 0.1; let next = 0
+  const turn = (until: number) => { for (; next < notes.length && notes[next]![0] < until; next++) play(notes[next]![1]) }
+  if (!off.suspend) turn(Infinity); else { turn(PAGE); for (let at = PAGE; at < seconds(LENGTH); at += PAGE) void off.suspend(at - EARLY).then(() => { turn(at + PAGE); return off.resume() }) }
   return off.startRendering()
 }
 
@@ -51,14 +56,17 @@ export class BeachSound {
   private gig_: { source: AudioBufferSourceNode; gain: GainNode; node: AnalyserNode; from: number } | null = null
   private tune: AudioBuffer | null = null
   private learning = false
+  /** Where the band is to play, from when it was asked: a page has no sound until somebody's first press, and that may be this one. */
+  private wanted: Vec3 | null = null
   /** `level` 0 away to 1 there; `music` how much of it there is; `at` in the beach's metres; `wash` how far up the sand the last wave is, 0 to 1. */
   update(level: number, music: number, at: Vec3, look: Vec3 = [0, 0, 1], wash = 0) {
     this.level = level
-    if (level <= 0 && this.gig_) this.rest()
+    if (level <= 0 && this.plays) this.rest()
     if (!this.context) { if (level <= 0 || !navigator.userActivation?.hasBeenActive) return; this.start() }
     const { context, master, shore, surf } = this
     if (!context || !master || !shore || !surf) return
     if (level > 0 && context.state === 'suspended') void context.resume().catch(() => {})
+    if (this.wanted && !this.gig_ && !this.learning) this.strike()
     const now = context.currentTime; master.gain.setTargetAtTime(level, now, 0.5); shore.gain.setTargetAtTime(1 - 0.90 * Math.min(1, music), now, 1.2); surf.gain.gain.setTargetAtTime(0.10 + 0.34 * wash, now, 0.35); surf.tone.frequency.setTargetAtTime(700 + 2600 * wash, now, 0.4)
     const ears = context.listener, [x, y, z] = at, [fx, fy, fz] = look
     // Web Audio's ears are right-handed: its z runs the other way.
@@ -98,17 +106,19 @@ export class BeachSound {
 
   // --- the band ----------------------------------------------------------
   /** Whether The Half-Lifes play their own tune, or are on their way to it. */
-  get plays() { return !!this.gig_ || this.learning }
+  get plays() { return !!this.wanted }
   /** Counts them in. They learn it the first time, which takes them a moment. */
-  gig(at: Vec3) {
-    if (this.gig_ || this.learning || !this.ready) return
-    const begin = () => { this.learning = false; const on = this.ready, { tune } = this; if (!on || !tune || this.gig_) return
+  gig(at: Vec3) { this.wanted = at; if (!this.gig_ && !this.learning) this.strike() }
+  private strike() {
+    const at = this.wanted, ready = this.ready; if (!at || !ready) return
+    const begin = () => { const on = this.ready, { tune } = this; if (!on || !tune || this.gig_ || !this.wanted) return
       const { context } = on, source = context.createBufferSource(), gain = context.createGain(), node = context.createAnalyser(), place = this.from(on, at, on.master, 11), wide = context.createGain(); source.buffer = tune; source.loop = true; source.loopStart = seconds(AGAIN); source.loopEnd = seconds(LENGTH); wide.gain.value = 0.28; gain.gain.value = 0.55; source.connect(node); source.connect(gain); gain.connect(place); gain.connect(wide); wide.connect(on.master); source.start(); this.gig_ = { source, gain, node, from: context.currentTime } }
     if (this.tune) { begin(); return }
-    this.learning = true; void perform().then(b => { this.tune = b; begin() }, () => { this.learning = false })
+    const sticks = this.from(ready, at, ready.master, 11); for (let i = 0; i < 4; i++) this.hiss(sticks, i * 60 / TEMPO * 2, 0.04, 0.5, 2600)
+    this.learning = true; void perform().then(b => { this.tune = b; this.learning = false; begin() }, () => { this.learning = false; this.wanted = null })
   }
   /** They let the last chord ring. */
-  rest() { const { gig_: g, context } = this; this.learning = false; if (!g || !context) return; this.gig_ = null; g.gain.gain.setTargetAtTime(0, context.currentTime, 0.18); g.source.stop(context.currentTime + 1); g.source.onended = () => { g.gain.disconnect(); g.node.disconnect() } }
+  rest() { const { gig_: g, context } = this; this.wanted = null; if (!g || !context) return; this.gig_ = null; g.gain.gain.setTargetAtTime(0, context.currentTime, 0.18); g.source.stop(context.currentTime + 1); g.source.onended = () => { g.gain.disconnect(); g.node.disconnect() } }
   /** What the Resonance Engine listens to while they do (roomEars.ts, `band`). */
   pulse(): { node: AnalyserNode; position: number } | null { const { gig_: g, context } = this; return g && context?.state === 'running' && this.level > 0 ? { node: g.node, position: context.currentTime - g.from } : null }
 
