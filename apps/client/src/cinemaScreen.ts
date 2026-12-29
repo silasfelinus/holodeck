@@ -69,10 +69,10 @@ export class CinemaScreen {
     this.source=undefined;this.bitmap=undefined;this.revision=undefined;this.fit=undefined;this.zoom=undefined;this.caption=undefined;this.time=-1;this.last=-Infinity
     this.mesh.setEnabled(false)
     this.canvas.dataset.cinemaVisible='false'
-    this.stereo.hide();delete this.canvas.dataset.cinemaStereo;this.canvas.dataset.cinemaImmersive="false"
+    this.stereo.hide();delete this.canvas.dataset.cinemaStereoSurfaces;delete this.canvas.dataset.cinemaStereo;this.canvas.dataset.cinemaImmersive="false"
   }
   /** `stage`: a theatre screen in a music world (theatre.ts) that a film in 3D shows on instead. */
-  update(frame: CinemaFrame | undefined,spawn: Pose | undefined,room: string | undefined,now: number,stage?: StereoPlacement) {
+  update(frame: CinemaFrame | undefined,spawn: Pose | undefined,room: string | undefined,now: number,stage?: StereoPlacement, mirror?: StereoPlacement) {
     if(room!==this.room){this.clear();this.room=room}
     // The station stands in every joined room, screen on or off.
     if(spawn&&room){this.station.place(cinemaScreenPose(spawn));this.canvas.dataset.mediaStation=this.station.style;this.canvas.dataset.mediaStationParts=String(this.station.partCount)}
@@ -88,7 +88,8 @@ export class CinemaScreen {
       if(this.source){const ctx=this.texture.getContext();ctx.fillStyle='#000';ctx.fillRect(0,0,WIDTH,HEIGHT);this.texture.update()}
       this.source=undefined;this.bitmap=undefined;this.revision=undefined;this.time=-1;this.last=-Infinity
       this.mesh.setEnabled(false)
-      this.stereo.update(frame.source,stereo,stage??{position:this.mesh.position.clone(),rotation:this.mesh.rotationQuaternion.clone()},frame.caption)
+      this.stereo.update(frame.source,stereo,stage??{position:this.mesh.position.clone(),rotation:this.mesh.rotationQuaternion.clone()},frame.caption,stage ? mirror : undefined)
+      this.canvas.dataset.cinemaStereoSurfaces=String(this.stereo.surfaces)
       const live=this.stereo.showing
       this.canvas.dataset.cinemaVisible=live?'true':'false'
       this.canvas.dataset.cinemaStereo=live?presetIdOf(stereo)+(stereo.swap?':swap':''):'waiting'
@@ -96,6 +97,7 @@ export class CinemaScreen {
       this.canvas.dataset.cinemaCaption=frame.caption?'true':'false'
       return
     }
+    delete this.canvas.dataset.cinemaStereoSurfaces
     if(this.stereo.showing){this.stereo.hide();delete this.canvas.dataset.cinemaStereo;this.canvas.dataset.cinemaImmersive='false'}
     const changed=frame.source!==this.source||frame.bitmap!==this.bitmap||frame.revision!==this.revision||frame.fit!==this.fit||frame.zoom!==this.zoom||(frame.caption??'')!==(this.caption??'')
     const source=frame.source

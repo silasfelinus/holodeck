@@ -33,6 +33,8 @@ export function presetIndex(mode: StereoMode) {
 }
 export function presetLabel(mode: StereoMode) { return STEREO_PRESETS[presetIndex(mode)]!.label }
 export function isFlatVideo(mode: StereoMode | undefined) { return !mode || (mode.layout === 'mono' && mode.projection === 'screen') }
+/** Only a fixed, stationary SBS picture can be mirrored onto another room surface. */
+export function canMirrorStereo(mode: StereoMode | undefined) { return mode?.projection === 'screen' && mode.layout === 'sbs' }
 export function isStereo(mode: StereoMode | undefined) { return !!mode && mode.layout !== 'mono' }
 export function isImmersive(mode: StereoMode | undefined) { return !!mode && mode.projection !== 'screen' }
 

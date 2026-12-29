@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { FLAT_VIDEO, StereoChoices, chooseMode, equirectMesh, eyeAspect, eyeRect, isFlatVideo, layoutFromTitle, modeFromPreset, presetLabel, remapUv, screenSize, stepPreset, yawOf } from '../apps/client/src/stereoVideo.ts'
+import { FLAT_VIDEO, StereoChoices, canMirrorStereo, chooseMode, equirectMesh, eyeAspect, eyeRect, isFlatVideo, layoutFromTitle, modeFromPreset, presetLabel, remapUv, screenSize, stepPreset, yawOf } from '../apps/client/src/stereoVideo.ts'
 import { matroskaTracks, probeStereo, scanMoov } from '../apps/client/src/stereoMetadata.ts'
 
 test('each eye sees its own half, and swapping trades them', () => {
@@ -166,4 +166,12 @@ test('unknown or truncated files are reported as having no 3D info', async () =>
   assert.deepEqual(await probeStereo(reader([1, 2, 3, 4, 5, 6, 7, 8, 9])), { none: true })
   assert.deepEqual(await probeStereo(reader([0x1a, 0x45, 0xdf, 0xa3, 0x00])), { none: true })
   assert.deepEqual(await probeStereo(reader([...be32(4), ...[...'ftyp'].map(c => c.charCodeAt(0))])), { none: true })
+})
+
+
+test('only stationary side-by-side content offers a stereo mirror', () => {
+  assert.equal(canMirrorStereo(undefined), false)
+  for (const layout of ['mono', 'sbs', 'tb'] as const) for (const projection of ['screen', '180', '360'] as const)
+    for (const swap of [false, true])
+      assert.equal(canMirrorStereo({ layout, projection, swap }), layout === 'sbs' && projection === 'screen')
 })

@@ -2699,7 +2699,8 @@ export async function start(onFirstFrame: () => void) {
     cinema.update(galleryProjection || !theatre.draws(cinemaFrame) ? cinemaFrame : undefined,
       galleryProjection ?? current?.scene.spawn ?? MEDIA_ENTRY_POSE,
       galleryProjection ? 'gallery-private-depth' : current?.roomId ?? 'media-room-idle',
-      performance.now(), galleryProjection ? undefined : theatre.stage)
+      performance.now(), galleryProjection ? undefined : theatre.stage,
+      zone === 'dream-theatre' && !galleryProjection ? theatre.stereoMirror : undefined)
     hub.setMediaJoined(!!current || !!cinemaFrame)
     // The desktop picture takes the screen while it runs; the poster wall steps aside as it does for a film.
     desktopScreen.update(cubeArena.active ? undefined : current?.scene.spawn, current?.roomId)

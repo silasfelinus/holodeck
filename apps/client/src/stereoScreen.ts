@@ -19,7 +19,7 @@
 import { Color3, DynamicTexture, Mesh, MeshBuilder, Quaternion, StandardMaterial, Texture, Vector3, VertexBuffer, VertexData, VideoTexture } from '@babylonjs/core'
 import type { Camera, Node, Observer, Scene } from '@babylonjs/core'
 import { captionLines } from './cinemaLayout'
-import { equirectMesh, eyeAspect, eyeRect, isFlatVideo, isImmersive, remapUv, screenSize, yawOf } from './stereoVideo'
+import { canMirrorStereo, equirectMesh, eyeAspect, eyeRect, isFlatVideo, isImmersive, remapUv, screenSize, yawOf } from './stereoVideo'
 import type { Eye, StereoMode } from './stereoVideo'
 
 export const LEFT_EYE_LAYER = 0x10000000
@@ -41,6 +41,8 @@ export class StereoVideoView {
   private sourceSize = ''
   private uploadedAt = -1
   private screen: EyePair
+  private mirror?: Pick<EyePair, 'left' | 'right'>
+  private mirrorCaption?: Mesh
   private spheres = new Map<'180' | '360', EyePair>()
   private shown?: EyePair
   private uvKey = ''
@@ -126,11 +128,12 @@ export class StereoVideoView {
   }
   /** True while a 3D or immersive picture is on show. */
   get showing() { return !!this.shown }
+  get surfaces() { return this.shown ? this.mirror?.left.isEnabled() ? 2 : 1 : 0 }
   get immersive() { return !!this.shown && isImmersive(this.mode) }
   /** Turn the 180°/360° picture to face where the viewer is looking now. */
   recenter() { this.recenterWanted = true }
 
-  update(source: HTMLVideoElement | HTMLImageElement | undefined, mode: StereoMode | undefined, screen: StereoPlacement | undefined, caption?: string) {
+  update(source: HTMLVideoElement | HTMLImageElement | undefined, mode: StereoMode | undefined, screen: StereoPlacement | undefined, caption?: string, mirror?: StereoPlacement) {
     if (!source || !mode || isFlatVideo(mode)) { this.hide(); return }
     const video = source instanceof HTMLVideoElement
     const width = video ? source.videoWidth : source.naturalWidth
@@ -160,15 +163,41 @@ export class StereoVideoView {
         pair[eye].scaling.setAll(1)
       }
       this.tagOverlay()
-    } else if (screen) {
-      const size = screenSize(video ? eyeAspect(width, height, mode.layout) : width / (2 * height), screen.room?.width, screen.room?.height)
-      for (const eye of ['left', 'right'] as Eye[]) {
-        pair[eye].position.copyFrom(screen.position)
-        pair[eye].rotationQuaternion = screen.rotation.clone()
-        pair[eye].scaling.set(size.width, size.height, 1)
-      }
     }
+    const aspect = video ? eyeAspect(width, height, mode.layout) : width / (2 * height)
+    if (!isImmersive(mode) && screen) this.placeScreen(pair, screen, aspect)
+    const extra = canMirrorStereo(mode) && screen ? mirror : undefined
+    if (extra) {
+      // Clones share the corresponding eye's geometry and UV buffer. Both
+      // eyes and both places all sample the one material/decoded frame.
+      this.mirror ??= {
+        left: this.screen.left.clone('stereo-mirror-left', null, true),
+        right: this.screen.right.clone('stereo-mirror-right', null, true),
+      }
+      this.mirror.left.layerMask = LEFT_EYE_LAYER
+      this.mirror.right.layerMask = RIGHT_EYE_LAYER
+      this.placeScreen(this.mirror, extra, aspect)
+      this.mirror.left.setEnabled(true); this.mirror.right.setEnabled(true)
+    } else this.hideMirror()
     this.placeCaption(caption ?? '', mode, screen)
+    if (extra && caption) {
+      this.mirrorCaption ??= this.captionMesh.clone('stereo-mirror-caption', null, true)
+      this.placeStationaryCaption(this.mirrorCaption, extra)
+      this.mirrorCaption.setEnabled(true)
+    } else this.mirrorCaption?.setEnabled(false)
+  }
+  private placeScreen(pair: Pick<EyePair, 'left' | 'right'>, screen: StereoPlacement, aspect: number) {
+    const size = screenSize(aspect, screen.room?.width, screen.room?.height)
+    for (const mesh of [pair.left, pair.right]) {
+      mesh.position.copyFrom(screen.position)
+      mesh.rotationQuaternion ??= Quaternion.Identity()
+      mesh.rotationQuaternion.copyFrom(screen.rotation)
+      mesh.scaling.set(size.width, size.height, 1)
+    }
+  }
+  private hideMirror() {
+    this.mirror?.left.setEnabled(false); this.mirror?.right.setEnabled(false)
+    this.mirrorCaption?.setEnabled(false)
   }
   private ensureTexture(video: HTMLVideoElement) {
     const size = video.videoWidth + 'x' + video.videoHeight
@@ -220,18 +249,20 @@ export class StereoVideoView {
       const eye = camera?.globalPosition
       this.captionMesh.position.set((eye?.x ?? 0) + Math.sin(this.yaw) * distance, (eye?.y ?? 1.6) - 0.75, (eye?.z ?? 0) + Math.cos(this.yaw) * distance)
       this.captionMesh.rotationQuaternion = Quaternion.RotationYawPitchRoll(this.yaw, 0.28, 0)
-    } else if (screen) {
-      // Low on the screen, a hand's width toward the viewer so it never
-      // flickers against the picture; both eyes see this one caption.
-      this.captionMesh.rotationQuaternion = screen.rotation.clone()
-      const toward = (this.scene.activeCamera?.globalPosition ?? screen.position).subtract(screen.position)
-      toward.y = 0
-      const length = toward.length()
-      this.captionMesh.position.set(screen.position.x, screen.position.y - (screen.room ? screen.room.height * 0.36 : 0.8), screen.position.z)
-      if (length > 0.01) this.captionMesh.position.addInPlace(toward.scaleInPlace(0.04 / length))
-    }
-    this.captionMesh.scaling.setAll(isImmersive(mode) || !screen?.room ? 1 : screen.room.width / 4)
+      this.captionMesh.scaling.setAll(1)
+    } else if (screen) this.placeStationaryCaption(this.captionMesh, screen)
     this.captionMesh.setEnabled(true)
+  }
+  private placeStationaryCaption(mesh: Mesh, screen: StereoPlacement) {
+    // Both eyes see the same caption texture at each stationary screen.
+    mesh.rotationQuaternion ??= Quaternion.Identity()
+    mesh.rotationQuaternion.copyFrom(screen.rotation)
+    const toward = (this.scene.activeCamera?.globalPosition ?? screen.position).subtract(screen.position)
+    toward.y = 0
+    const length = toward.length()
+    mesh.position.set(screen.position.x, screen.position.y - (screen.room ? screen.room.height * 0.36 : 0.8), screen.position.z)
+    if (length > 0.01) mesh.position.addInPlace(toward.scaleInPlace(0.04 / length))
+    mesh.scaling.setAll(screen.room ? screen.room.width / 4 : 1)
   }
   /** Mark hands, tablet and help meshes so they stay visible inside immersive video. */
   private tagOverlay() {
@@ -284,6 +315,7 @@ export class StereoVideoView {
     if (this.shown) { this.shown.left.setEnabled(false); this.shown.right.setEnabled(false) }
     this.shown = undefined; this.mode = undefined; this.uvKey = ''
     this.captionMesh.setEnabled(false)
+    this.hideMirror()
     this.releaseTexture()
   }
   dispose() {
@@ -292,6 +324,7 @@ export class StereoVideoView {
     this.scene.onAfterCameraRenderObservable.remove(this.after)
     this.scene.onBeforeRenderObservable.remove(this.tick)
     for (const pair of [this.screen, ...this.spheres.values()]) { pair.left.dispose(); pair.right.dispose() }
+    this.mirror?.left.dispose(); this.mirror?.right.dispose(); this.mirrorCaption?.dispose()
     this.captionMesh.dispose(false, true)
     this.material.dispose()
   }
