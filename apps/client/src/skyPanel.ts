@@ -17,9 +17,11 @@ function element<T extends HTMLElement>(id: string): T {
   return node as T
 }
 
+export type SkyGame = { state(): NonNullable<SkyTabletState['game']>; play(): void; dome(): void }
+
 export function createSkyPanel(sky: RoomSky, saveRoomSky: (spec: SkySpec) => boolean, listening: () => string = () => '',
     /** The person's own music strength gives way to the room's again (effectProfiles.ts). */
-    followRoom: () => void = () => {}):
+    followRoom: () => void = () => {}, skyGame?: SkyGame):
     SkyTabletControls & { status(message: string): void } {
   const enabled = element<HTMLButtonElement>('sky-enabled')
   const preset = element<HTMLSelectElement>('sky-preset')
@@ -28,6 +30,8 @@ export function createSkyPanel(sky: RoomSky, saveRoomSky: (spec: SkySpec) => boo
   const offset = element<HTMLInputElement>('sky-offset')
   const save = element<HTMLButtonElement>('sky-room-save')
   const note = element('sky-status')
+  const game = element<HTMLButtonElement>('sky-game'), dome = element<HTMLButtonElement>('sky-game-dome')
+  let lastGame = ''
   let message = ''
   let pending = ''
   let lastListening = ''
@@ -61,6 +65,12 @@ export function createSkyPanel(sky: RoomSky, saveRoomSky: (spec: SkySpec) => boo
     follow.value = !f ? 'room' : f.music && f.video ? 'both' : f.video ? 'video' : f.music ? 'music' : 'none'
     if (document.activeElement !== offset) offset.value = String(settings.beatOffsetMs)
     save.disabled = !canSave()
+    const play = skyGame?.state()
+    lastGame = JSON.stringify(play)
+    game.disabled = dome.disabled = !play?.available
+    game.textContent = play?.active ? 'Return to Holodeck' : 'Play Constellation Finder'
+    dome.textContent = play?.active ? (play.dome ? 'Full dome: on' : 'Full dome: off') : 'Play in full dome'
+    if (play?.active) dome.setAttribute('aria-pressed', String(play.dome)); else dome.removeAttribute('aria-pressed')
     lastListening = listening()
     note.textContent = message || (settings.enabled
       ? 'Showing ' + sky.label() + (sky.resolved().reduced ? ' · reduced effects' : '') + (lastListening ? ' · ' + lastListening : '') + ' · detail ' + sky.detail()
@@ -74,9 +84,11 @@ export function createSkyPanel(sky: RoomSky, saveRoomSky: (spec: SkySpec) => boo
   offset.addEventListener('change', () => change({ beatOffsetMs: Number.isFinite(offset.valueAsNumber)
     ? Math.max(-BEAT_OFFSET_LIMIT, Math.min(BEAT_OFFSET_LIMIT, Math.round(offset.valueAsNumber))) : 0 }))
   save.addEventListener('click', requestSave)
+  game.addEventListener('click', () => { skyGame?.play(); render() })
+  dome.addEventListener('click', () => { skyGame?.dome(); render() })
   sky.subscribe(render)
   // What the sky is listening to changes without any setting changing.
-  window.setInterval(() => { if (listening() !== lastListening) render() }, 1000)
+  window.setInterval(() => { if (listening() !== lastListening || JSON.stringify(skyGame?.state()) !== lastGame) render() }, 1000)
   render()
 
   return {
@@ -90,12 +102,14 @@ export function createSkyPanel(sky: RoomSky, saveRoomSky: (spec: SkySpec) => boo
         label: sky.label(), following: settings.preset === 'room', inRoom: sky.inRoom(), enabled: settings.enabled,
         reduced: settings.reduced === null ? 'auto' : settings.reduced ? 'on' : 'off', canSave: canSave(),
         status: message || (sky.inRoom() ? 'Room sky: ' : 'Hub sky: ') + SKY_LABELS[sky.roomDefault().preset],
-        reacting: resolved.reactive && resolved.intensity > 0, followMusic: f.music, followVideo: f.video, offsetMs: settings.beatOffsetMs, listening: listening(),
+        game: skyGame?.state(), reacting: resolved.reactive && resolved.intensity > 0, followMusic: f.music, followVideo: f.video, offsetMs: settings.beatOffsetMs, listening: listening(),
       }
     },
     activate(action: SkyTabletAction) {
       const settings = sky.settings()
-      if (action === 'sky-toggle') change({ enabled: !settings.enabled })
+      if (action === 'sky-game') { skyGame?.play(); render() }
+      else if (action === 'sky-game-dome') { skyGame?.dome(); render() }
+      else if (action === 'sky-toggle') change({ enabled: !settings.enabled })
       else if (action === 'sky-room') change({ preset: 'room' })
       else if (action === 'sky-previous' || action === 'sky-next') {
         if (settings.enabled) change({ preset: nextSkyPreset(sky.resolved().preset, action === 'sky-next' ? 1 : -1) })

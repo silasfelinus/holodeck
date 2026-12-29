@@ -48,6 +48,8 @@ export abstract class HuntSet {
   protected backdrop(stage: Stage): Mesh { return MeshBuilder.CreateSphere('hunt-sky', { diameter: 240, segments: 12 }, stage.scene) }
   protected still(mesh: Mesh) { mesh.freezeWorldMatrix(); mesh.doNotSyncBoundingInfo = true; return this.keep(mesh) }
   protected keep(mesh: Mesh) { this.made.push(mesh); return mesh }
+  /** Presentation only; no effect on collision or challenge selection. */
+  fullDome(_on: boolean) {}
   /** How high the slope is drawn at a bearing, over what can be reached. */
   abstract crest(heap: Heap, bearing: number): number
   /** Handfuls of the heap that nobody can reach: over the top, along the foot and round the ends. */
@@ -253,6 +255,7 @@ class Night extends HuntSet {
   readonly notices = HILL_NOTICES
   readonly slope: ShaderMaterial
   private open = true
+  private domeOnly = false
   private readonly hill: Mesh[]
   /** Made when an Earth is first wanted. */
   private earth: { pieces: { mesh: Mesh; way: Vector3; cap: boolean; about: Vector3 }[]; signs: Record<'notice' | 'back' | 'pop', Prop>; bomb: Mesh; spark: Mesh; bang: Mesh; boom: Mesh; everybody: Mesh; cow: TransformNode; crumbs: Mesh[]; smoke: Batch } | null = null
@@ -265,11 +268,18 @@ class Night extends HuntSet {
     this.hill = [stage.mesh('below', farmBelow(), paint.scenery), stage.mesh('hill', hill(HILL_NOTICES), paint.near)]; for (const mesh of this.hill) this.still(mesh)
   }
   override get grounded() { return this.open }
+  override fullDome(on: boolean) {
+    this.domeOnly = on
+    // Keep the hill underfoot in either view. Clear the surrounding farm and
+    // horizon, not the lawn, notices, targets, or the later Earth puzzle.
+    this.hill[0]!.setEnabled(this.open && !on)
+  }
   override lay(pop: Population) {
     this.open = pop.challenge.sky?.view !== 'earth'; this.age = -1
     // By starlight, on the hill; in front of the whole sky it is a good deal brighter.
     this.stage.paint.dusk(this.open ? 0.94 : 0.3, this.open ? 0.42 : 0.12)
-    for (const mesh of this.hill) mesh.setEnabled(this.open)
+    this.hill[0]!.setEnabled(this.open && !this.domeOnly)
+    this.hill[1]!.setEnabled(this.open)
     if (!this.open && !this.earth) this.earth = this.build()
     const { stance, size } = pop.space, wide = stance === 'walk' && size > 2 ? size * 0.54 : 0.98, key = this.open ? '' : [wide, ...pop.board.at, ...pop.mouth.at].join()
     if (key !== this.patched) {
