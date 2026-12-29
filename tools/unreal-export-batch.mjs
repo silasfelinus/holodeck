@@ -1,5 +1,4 @@
 // Bounded, noninteractive pack export. No catalog, network delivery or cleanup.
-import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { lstatSync, readFileSync, realpathSync, writeFileSync, existsSync } from 'node:fs'
 import { basename, join, resolve, relative } from 'node:path'
@@ -7,6 +6,7 @@ import { fileURLToPath } from 'node:url'
 import { engineContentNote, planPackCandidates } from './fab-pack-policy.mjs'
 import { candidateManifest, stageProject } from './unreal-inventory.mjs'
 import { inspectFile } from './inspect-glb.mjs'
+import { runEngine } from './unreal-engine-run.mjs'
 import { cacheIdentity, findCompletedBatch, packageFingerprint } from './unreal-batch-resume.mjs'
 
 const hash = bytes => createHash('sha256').update(bytes).digest('hex')
@@ -115,7 +115,7 @@ export function collectBatch(folder, batch, { engineSucceeded = false } = {}) {
     totalCandidates: batch.totalCandidates, held: batch.held, results, catalogApproved: false }
 }
 
-export function runBatch(source, workspace, editorPath, inventoryPath, ledgerPath, options = {}) {
+export function runBatch(source, workspace, editorPath, inventoryPath, ledgerPath, options = {}, engine = runEngine) {
   const batch = prepareBatch(readFileSync(inventoryPath), JSON.parse(readFileSync(ledgerPath, 'utf8')), source, options)
   if (!batch.requests.length) return { ...batch, status: 'no-eligible-candidates', catalogApproved: false }
   const editor = realpathSync(resolve(editorPath))
@@ -135,14 +135,15 @@ export function runBatch(source, workspace, editorPath, inventoryPath, ledgerPat
   writeFileSync(join(staged.folder, 'batch-request.json'), JSON.stringify(batch, null, 2), { flag: 'wx' })
   const script = fileURLToPath(new URL('./unreal-export-batch.py', import.meta.url))
   console.log('Isolated batch workspace:', staged.folder, 'eligible:', batch.requests.length, 'held:', batch.held.length)
-  const result = spawnSync(editor, [staged.project, '-run=pythonscript', '-script=' + script,
+  const finished = join(staged.folder, 'batch-engine-result.json')
+  const result = engine(editor, [staged.project, '-run=pythonscript', '-script=' + script,
     '-unattended', '-nop4', '-nosplash', '-nosound', '-AllowCommandletRendering'], {
-    cwd: staged.folder, shell: false, stdio: 'inherit', timeout: 120 * 60 * 1000,
+    cwd: staged.folder, finished,
     env: { ...process.env, HOLODECK_UNREAL_INVENTORY_OUT: join(staged.folder, 'inventory.json') },
   })
   const final = collectBatch(staged.folder, batch, {
     engineSucceeded: !result.error && result.status === 0 &&
-      existsSync(join(staged.folder, 'batch-engine-result.json')),
+      existsSync(finished),
   })
   writeFileSync(join(staged.folder, 'batch-result.json'), JSON.stringify(final, null, 2), { flag: 'wx' })
   return final
