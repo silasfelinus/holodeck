@@ -15,9 +15,9 @@ export type KaijuPose = { id: MonsterId; left: number; right: number; lean: numb
 type Side = 'left' | 'right'
 const clamp = (x: number) => Math.max(-1, Math.min(1, x))
 const isRole = (id: string): id is MonsterId => KAIJU.includes(id as MonsterId) && Object.hasOwn(MONSTERS, id)
-export function kaijuKey(u: number, v: number): MonsterId | 'release' | null {
+export function kaijuKey(u: number, v: number, spar = false): MonsterId | 'release' | 'brawl' | 'reset' | null {
   if (!Number.isFinite(u + v) || u < 0.035 || u > 0.965 || v < 0.02 || v > 0.97) return null
-  if (v >= 0.66 && v <= 0.9) return 'release'
+  if (v >= 0.66 && v <= 0.9) return spar && u > 0.33 && u < 0.66 ? 'reset' : u < (spar ? 0.33 : 0.48) ? 'brawl' : 'release'
   if (v < 0.3 || v > 0.58) return null
   return KAIJU[Math.min(3, Math.floor(u * 4))] ?? null
 }
