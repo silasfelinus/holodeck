@@ -125,8 +125,8 @@ ${AIR}${SHOW}
 uniform float aimed; uniform float wet; uniform float size;
 void main() {
   vec3 n = normalize(vN), v = normalize(eye - vP); float lit; vec3 light = lightOn(vP, n, v, lit), r = reflect(-v, n); float turned = pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 2.5);
-  vec3 own = vC.rgb; float far = length(vP - eye), d = dots(vP, n, 26.0 / size), s = 0.46 * (1.0 - lit); own = mix(own, own * vec3(0.72, 0.60, 0.86), smoothstep(s + 0.06, s - 0.06, d) * 0.55 * step(0.03, s) * smoothstep(13.0 * size, 5.0 * size, far));
-  vec3 colour = own * (light + fromShow(vP, n)); colour += (skyAt(vec3(r.x, abs(r.y), r.z)) * turned * 0.45 + sunTone * pow(max(0.0, dot(r, KEY)), 26.0) * 0.9) * wet;
+  vec3 own = vC.rgb; float far = length(vP - eye), d = dots(vP, n, 26.0 / size), s = 0.46 * (1.0 - lit); own = mix(own, own * vec3(0.80, 0.68, 0.92), smoothstep(s + 0.06, s - 0.06, d) * 0.55 * step(0.03, s) * smoothstep(13.0 * size, 5.0 * size, far));
+  vec3 colour = own * (light * 1.16 + fromShow(vP, n)); colour = max(vec3(0.0), mix(vec3(dot(colour, vec3(0.30, 0.59, 0.11))), colour, 1.30)); colour += (skyAt(vec3(r.x, abs(r.y), r.z)) * turned * 0.45 + sunTone * pow(max(0.0, dot(r, KEY)), 26.0) * 0.9) * wet;
   colour = mix(colour, vLit, clamp(vC.a, 0.0, 1.0)) + vLit * vC.a * 0.22 + own * aimed * 0.3;
   gl_FragColor = vec4(aired(kept(colour), vP) * houseLights(vP, eye), 1.0);
 }`
@@ -138,7 +138,7 @@ uniform vec2 kicks[${KICKS}]; uniform vec4 glass; uniform float swash; uniform v
 void main() {
   vec2 p = vP.xz; float far = length(vP - eye); vec3 v = normalize(eye - vP), n = normalize(vN);
   float a = texture2D(waves, p * 0.19).g, b = texture2D(waves, vec2(p.x * 0.30 + a * 0.10, p.y * 0.95)).b, near = smoothstep(26.0, 5.0, far); n = normalize(n + vec3((a - 0.5) * 0.7, 0.0, (b - 0.5) * 1.5) * near + vec3(0.0, 0.0, (texture2D(waves, p * 0.035).g - 0.5) * 0.9));
-  float lit; vec3 light = lightOn(vP, n, v, lit); vec3 own = vC.rgb * (0.66 + 0.30 * a + 0.30 * smoothstep(0.28, 0.66, b) * near + 0.18 * (1.0 - near)), colour = printed(own, vP, vec3(0.0, 1.0, 0.0), v, 0.62 + 0.38 * smoothstep(0.36, 0.60, b)) * (light * 0.94 + fromShow(vP, n)), shine = vec3(0.0);
+  float lit; vec3 light = lightOn(vP, n, v, lit); vec3 own = vC.rgb * (0.66 + 0.30 * a + 0.30 * smoothstep(0.28, 0.66, b) * near + 0.18 * (1.0 - near)), colour = own * mix(vec3(0.86, 0.72, 0.94), vec3(1.0), smoothstep(0.30, 0.62, b + 0.25 * (dots(vP, vec3(0.0, 1.0, 0.0), 26.0) - 0.35) * smoothstep(9.0, 3.0, far))) * (light * 0.94 + fromShow(vP, n)), shine = vec3(0.0);
   // Where the test shots went off the sand is glass, and it has kept some of the light.
   float seam = texture2D(waves, p * 0.055 + 0.13).a, where_ = smoothstep(0.50, 0.66, texture2D(waves, p * 0.017 + 0.4).b), vein = smoothstep(0.62, 0.95, seam) * where_; vec3 green = mix(vec3(0.42, 1.0, 0.30), songTone, 0.45);
   colour = mix(colour, vec3(0.16, 0.42, 0.26), vein * 0.5 * smoothstep(40.0, 14.0, far)); shine += green * vein * (0.10 + 1.0 * glass.x) * smoothstep(46.0, 10.0, far);
@@ -286,9 +286,12 @@ void main() {
   } else if (kind.x < 5.5) {
     // Whatever goes off: sand, sparks or confetti, all of one burst at once.
     vec4 cloud = bursts[int(kind.z + 0.5)], tone = burstTones[int(kind.z + 0.5)]; float t = cloud.w, go = 1.0 - exp(-t * 2.6); at = cloud.xyz + position * vec3(1.5, 1.0, 1.5) * go * tone.w + vec3(0.0, (1.9 * go - 0.9 * t * t) * (0.4 + 0.9 * seed) * tone.w, 0.0); tint = mix(tone.rgb, vec3(1.0, 0.95, 0.8), 0.4 * fract(seed * 9.0)); light *= smoothstep(0.0, 0.04, t) * smoothstep(${BURST_LIFE.toFixed(1)}, ${(BURST_LIFE * 0.3).toFixed(2)}, t) * step(0.01, tone.w); size *= 0.6 + 0.6 * tone.w;
-  } else {
+  } else if (kind.x < 6.5) {
     // The run of the grunion: fish by the hundred, out on the wet sand to dance, and every one of them shines.
     float u = position.x, turn = run.y + u * 6.2831853 * 3.0, ringOf = floor(position.y * 5.0), rr = 2.0 + ringOf * 1.15, hop = abs(sin(run.z * 3.14159 + u * 3.0 + ringOf)); vec3 ring = vec3(sin(turn + ringOf) * rr * 1.5, 0.05 + 0.55 * hop, 15.5 + cos(turn + ringOf) * rr * 0.62), from = vec3((u - 0.5) * 50.0, -0.3, 27.0 + 6.0 * seed); float k = smoothstep(0.0, 1.0, clamp(run.x * 1.5 - 0.5 * fract(seed * 17.0), 0.0, 1.0)); at = mix(from, ring, k); at.y += 1.6 * k * (1.0 - k); int which = int(mod(floor(u * 60.0), 12.0)); tint = mix(vec3(0.55, 1.0, 0.75), noteTones[which], 0.55); light *= smoothstep(0.0, 0.1, run.x) * (0.55 + 0.45 * hop + 0.6 * lampOf(which)) * step(seed, max(0.35, share)); size *= 0.8 + 0.5 * hop; tall = 0.45;
+  } else {
+    // The beam of the lighthouse, both ways, wider and fainter as it goes.
+    float side = kind.z, t = position.x; at = lens.xyz + vec3(sin(lens.w), -0.02, cos(lens.w)) * side * t * 34.0; size *= 0.35 + 3.2 * t; light *= (1.0 - t) * (1.0 - t) * lampOf(33) * smoothstep(0.0, 0.06, t); tint = vec3(1.0, 0.90, 0.58);
   }
   light *= clearOfShow(at, eye); vUV = own; vKind = kind.x; vC = vec4(tint, light); vec3 side = across, up_ = above; if (kind.x > 1.5 && kind.x < 2.5) up_ = vec3(0.0, 1.0, 0.0);
   gl_Position = light < 0.004 ? vec4(2.0, 2.0, 2.0, 1.0) : viewProjection * vec4(at + home + side * own.x * size + up_ * own.y * size * tall, 1.0);
@@ -307,6 +310,7 @@ export class BeachPaint {
   readonly solid; readonly opening; readonly sand; readonly sea; readonly dome; readonly tubes; readonly mote; readonly shade
   private readonly dancers: ShaderMaterial[] = []
   private readonly scene: Scene
+  private lit: Light | null = null
   private readonly home: Vector3
   constructor(scene: Scene, home: Vector3) {
     this.scene = scene; this.home = home; this.waves = gateWaves(scene)
@@ -329,10 +333,11 @@ export class BeachPaint {
     return m
   }
   /** A material for one of those who dance, with its own bones. `size`: how large the printer's dots on it are. */
-  dancer(name: string, size = 1, wet = 1): ShaderMaterial { const m = this.make('dancer-' + name, DANCER_VERTEX, DANCER, { attributes: STOOD, uniforms: ['bones', 'wet', 'size'], both: true }); m.setFloat('wet', wet); m.setFloat('size', size); m.setArray4('bones', Array.from({ length: BONES * 12 }, (_, i) => [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0][i % 12]!)); this.dancers.push(m); return m }
-  tones(tones: number[]) { for (const m of this.made) m.setArray3('noteTones', tones) }
+  dancer(name: string, size = 1, wet = 1): ShaderMaterial { const m = this.make('dancer-' + name, DANCER_VERTEX, DANCER, { attributes: STOOD, uniforms: ['bones', 'wet', 'size'], both: true }); m.setFloat('wet', wet); m.setFloat('size', size); m.setArray4('bones', Array.from({ length: BONES * 12 }, (_, i) => [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0][i % 12]!)); this.dancers.push(m); if (this.lit) this.light(this.lit); if (this.toned) m.setArray3('noteTones', this.toned); return m }
+  private toned: number[] | null = null
+  tones(tones: number[]) { this.toned = tones; for (const m of this.made) m.setArray3('noteTones', tones) }
   /** The five bands of the sky, its sun, and the colour of its shadows (isotopes.ts). */
-  light(light: Light) { const bands = light.bands.flat(), sun = new Vector3(...light.sun), shade = new Vector3(...light.shade); for (const m of this.made) { m.setArray3('bands', bands); m.setVector3('sunTone', sun); m.setVector3('shadeTone', shade) } }
+  light(light: Light) { this.lit = light; const bands = light.bands.flat(), sun = new Vector3(...light.sun), shade = new Vector3(...light.shade); for (const m of this.made) { m.setArray3('bands', bands); m.setVector3('sunTone', sun); m.setVector3('shadeTone', shade) } }
   frame(time: number, eye: readonly [number, number, number], lampA: readonly number[], lampB: readonly number[]) { const at = new Vector3(...eye), a = four(lampA), b = four(lampB); for (const m of this.made) { m.setFloat('time', time); m.setVector3('eye', at); m.setVector4('lampA', a); m.setVector4('lampB', b) } }
   /** What the music does to all of it, once a frame. */
   hear(h: BeachHearing) {
@@ -342,7 +347,7 @@ export class BeachPaint {
     this.sand.setArray2('kicks', h.kicks.flatMap(k => [k.radius, k.lit])); this.sand.setVector4('glass', new Vector4(now.glass, now.grains, 0, 0)); this.sand.setFloat('swash', now.swash); this.sand.setVector3('songTone', song)
     this.sea.setFloat('swell', now.swell); this.sea.setFloat('swash', now.swash); this.sea.setArray4('breakers', breakers); this.sea.setVector3('songTone', song); this.sea.setFloat('glitter', now.glitter); this.sea.setVector4('seaRing', four(now.seaRing))
     this.dome.setArray2('shocks', h.shocks.flatMap(k => [k.radius, k.lit])); this.dome.setVector4('bolt', four(now.bolt)); this.dome.setVector4('plume', four(now.plume)); this.dome.setVector4('veil', four(now.veil)); this.dome.setVector3('songTone', song); this.dome.setVector4('beatIn', four(now.beatIn)); this.dome.setVector4('visitor', four(now.visitor))
-    this.mote.setFloat('flakes', now.flakes); this.mote.setFloat('fire', now.fire); this.mote.setArray4('breakers', breakers); this.mote.setArray4('bursts', h.bursts.flatMap(b => [...b.at, b.age])); this.mote.setArray4('burstTones', h.bursts.flatMap(b => [...b.tone, b.size])); this.mote.setVector4('run', four(now.run))
+    this.mote.setFloat('flakes', now.flakes); this.mote.setFloat('fire', now.fire); this.mote.setArray4('breakers', breakers); this.mote.setArray4('bursts', h.bursts.flatMap(b => [...b.at, b.age])); this.mote.setArray4('burstTones', h.bursts.flatMap(b => [...b.tone, b.size])); this.mote.setVector4('run', four(now.run)); this.mote.setVector4('lens', four(now.lens))
     this.tubes.setVector4('set_', new Vector4(now.flakes, now.tubes, 0, 0))
   }
   show(light: ShowLight) { showOn(this.made, light) }

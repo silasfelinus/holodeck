@@ -24,6 +24,9 @@ import { LIT } from '../../../packages/sunset/kit.ts'
 import type { Kitted } from '../../../packages/sunset/kit.ts'
 import { ANEMONES, BALLS, BEACH, BOOTH, CABANA, CABANAS, CASTLE, CLIFF, FIRE, GRILL, RADIO, ROCKS, TOWER, WALK, WAGON, ground } from '../../../packages/sunset/plan.ts'
 import type { Vec3 } from '../../../packages/sunset/plan.ts'
+import { Cast, PERFORMERS, PLACES, PUPPETS } from '../../../packages/sunset/dance.ts'
+import type { Asked, Performer } from '../../../packages/sunset/dance.ts'
+import { CRABIGAIL } from '../../../packages/sunset/puppets.ts'
 import * as shapes from '../../../packages/sunset/shapes.ts'
 import { FloaterMesh } from './floaterMesh'
 import type { MusicDesk } from './musicDesk'
@@ -82,6 +85,10 @@ export class SunsetBeach {
   private palette: Palette = SUNSET_PALETTE
   /** What the sunset burns like: from one isotope to another, and how far over it is. */
   private burns: { from: Light; to: IsotopeId; over: number } = { from: ISOTOPES.fission, to: 'fission', over: 1 }
+  /** Everybody who dances: one mesh and one paint each, its bones worked out in packages/sunset/dance.ts. */
+  private readonly cast = new Cast()
+  private readonly actors: { id: Performer; mesh: Mesh; paint: ShaderMaterial }[] = []
+  private asked: Asked = { hello: Object.fromEntries(PERFORMERS.map(id => [id, 0])) as Asked['hello'], whistle: 0, cage: 0, calls: 0, curtains: [0, 0, 0, 0, 0], fled: [], gig: 0 }
   private towers!: { mesh: Mesh; matrices: Float32Array }
   sky: SkyShowMesh | null = null
   balls: FloaterMesh | null = null
@@ -125,6 +132,7 @@ export class SunsetBeach {
     this.mesh('boards', shapes.boards(), paint.solid); this.mesh('wagon', shapes.wagon(), paint.solid); this.mesh('televisions', shapes.televisions(), paint.solid); yield
     this.copies('anemones', shapes.anemone(), ANEMONES.map(a => ({ at: a.at, yaw: a.note, size: a.size, note: a.note })), paint.opening)
     this.towers = this.copies('castle', shapes.castleTower(), CASTLE.towers.map(t => ({ at: [CASTLE.at[0] + t.at[0], 0, CASTLE.at[2] + t.at[2]] as Vec3, yaw: t.note, size: 1, note: t.note })), paint.solid, true); yield
+    for (const id of PERFORMERS) { const { at, yaw, size, dots } = PLACES[id], skin = paint.dancer(id, dots, id === 'changing' || id === 'guitarist' ? 0.5 : 1), mesh = this.mesh(id, PUPPETS[id]().shape, skin, false); mesh.position.set(...at); mesh.rotation.y = yaw; mesh.scaling.setAll(size); mesh.computeWorldMatrix(true); mesh.freezeWorldMatrix(); mesh.alwaysSelectAsActiveMesh = true; this.actors.push({ id, mesh, paint: skin }); yield }
     this.sky = new SkyShowMesh(scene, this.root, this.home, SKY_STYLES.sunset, this.heard.color, 24); this.balls = new FloaterMesh(scene, this.root, this.home, 'sunset', BALLOONS, this.heard.color, 34); yield
     this.motes(); yield
     this.walls()
@@ -152,6 +160,7 @@ export class SunsetBeach {
     for (let i = 0; i < SPRAY; i++) put([any() - 0.5, 0, 0], [1, 1, 1, 0.8], [4, 0.10 + 0.14 * any(), i % BREAKERS, any()])
     for (let i = 0; i < BURSTS * 26; i++) { const a = i * 2.399, r = Math.sqrt(any()); put([Math.sin(a) * r, any() - 0.2, Math.cos(a) * r], [1, 1, 1, 0.9], [5, 0.03 + 0.035 * any(), i % BURSTS, any()]) }
     for (let i = 0; i < 300; i++) put([(i + 0.5) / 300, (i * 0.618034) % 1, 0], [1, 1, 1, 0.95], [6, 0.10 + 0.05 * any(), 0, (i * 0.754878) % 1])
+    for (const side of [-1, 1]) for (let i = 0; i < 22; i++) put([(i + 0.5) / 22, 0, 0], [1, 1, 1, 0.30], [7, 1, side, 0])
     for (let i = 0; i < 620; i++) put([any(), any(), any()], [0.7, 1, 0.5, 0.85], [0, 0.020 + 0.030 * any() ** 2, 0, (i + 0.5) / 620])
     const mesh = new Mesh('sunset-motes', this.scene), data = new VertexData(); data.positions = positions; data.colors = colors; data.indices = indices; data.applyToMesh(mesh); mesh.setVerticesData('own', own, false, 2); mesh.setVerticesData('kind', kinds, false, 4)
     mesh.hasVertexAlpha = false; mesh.material = this.paint.mote; mesh.parent = this.root; mesh.isPickable = false; mesh.alwaysSelectAsActiveMesh = true; mesh.metadata = { seenFrom: 900 }; mesh.alphaIndex = 30
@@ -203,11 +212,15 @@ export class SunsetBeach {
     const now = this.seconds, wide = scene.activeCamera?.getWorldMatrix()
     if (wide) { paint.mote.setVector3('across', Vector3.TransformNormal(Vector3.RightReadOnly, wide)); paint.mote.setVector3('above', Vector3.TransformNormal(Vector3.UpReadOnly, wide)) }
     if (burns.over < 1) { burns.over = Math.min(1, burns.over + dt / 3.5); const t = burns.over * burns.over * (3 - 2 * burns.over); paint.light(mixLight(burns.from, ISOTOPES[burns.to], t)) }
-    heard.step(dt, now, pace); this.castle()
+    heard.step(dt, now, pace); this.castle(); this.dance(dt * pace, here)
     paint.hear(heard); this.sky!.update(deltaMs, here, look ? [look.x, look.y, look.z] : [0, 0, 1], pace)
     this.balls!.floaters.step(deltaMs, here, this.sound_, pace); this.balls!.draw(deltaMs, here, 1, null)
     paint.frame(now % 3600, here, [FIRE[0], 0.9, FIRE[2], (0.9 + 0.12 * Math.sin(now * 11) + 0.10 * Math.sin(now * 17)) * (0.7 + 0.9 * heard.now.fire)], [RADIO.at[0], 1.6, RADIO.at[2] - 1.1, 0.7 + 0.35 * heard.now.neon])
     this.player.update(eyes, performance.now())
+  }
+  private dance(dt: number, here: Vec3) {
+    { const { at, yaw, size } = PLACES.crabigail, [x, y, z] = this.cast.rigs.crabigail.where(CRABIGAIL.lamp, [0.6, 9.25, -0.9]), s = Math.sin(yaw), c = Math.cos(yaw); this.heard.now.lens = [at[0] + (x * c + z * s) * size, at[1] + y * size, at[2] + (z * c - x * s) * size, this.heard.now.light + yaw] }
+    this.cast.step(this.heard, this.seconds, dt, here, this.asked); for (const a of this.actors) a.paint.setArray4('bones', this.cast.rigs[a.id].out as unknown as number[])
   }
   /** The sandcastle: twelve towers, up and down. */
   private castle() {

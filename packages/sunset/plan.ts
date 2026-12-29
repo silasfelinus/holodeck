@@ -38,7 +38,7 @@ export const BOOTH = { at: [-13.4, 0, 5.2] as Vec3, yaw: 1.98 }
 export const boothPoint = ([x, y, z]: Vec3): Vec3 => { const s = Math.sin(BOOTH.yaw), c = Math.cos(BOOTH.yaw); return [BOOTH.at[0] + x * c + z * s, BOOTH.at[1] + y, BOOTH.at[2] - x * s + z * c] }
 /** Who else is in The Half-Lifes: their places on the stand, beside the sisters. */
 export const BAND: Record<'drums' | 'guitar' | 'bass' | 'sax', { at: Vec3; yaw: number }> = {
-  drums: { at: [0, 0.5, -3.1], yaw: 0 }, guitar: { at: [-4.5, 0.28, -0.9], yaw: 0.35 }, bass: { at: [4.6, 0.28, -1.0], yaw: -0.35 }, sax: { at: [-6.6, 0.28, 0.5], yaw: 0.6 },
+  drums: { at: [0, 0.42, -3.2], yaw: 0 }, guitar: { at: [-4.9, 0.2, 0.1], yaw: 0.35 }, bass: { at: [4.9, 0.2, 0], yaw: -0.35 }, sax: { at: [-6.8, 0.2, 1.3], yaw: 0.6 },
 }
 /** Twelve surfboards stood in the sand on the way to the band, one for each note. */
 export const BOARDS: readonly { note: number; at: Vec3; yaw: number; lean: number }[] = Array.from({ length: 12 }, (_, note) => {
@@ -95,10 +95,10 @@ export const GRILL = { at: [-19, 12.6, -25.5] as Vec3, yaw: 0.16 }
 // --- the show at sea ------------------------------------------------------
 /** The monsters, where they stand in the water, and how tall they are. All of them our own. */
 export const MONSTERS = {
-  tsunamona: { at: [25, -1.2, 47] as Vec3, high: 17, yaw: Math.PI + 0.42 },
-  pompadorsal: { at: [-27, -1, 52] as Vec3, high: 19, yaw: Math.PI - 0.42 },
-  crabigail: { at: [47, 0.2, 30] as Vec3, high: 9, yaw: Math.PI + 1.0 },
-  kickline: { at: [-1, -0.6, 41] as Vec3, high: 7.5, yaw: Math.PI },
+  tsunamona: { at: [21, -1.4, 50] as Vec3, high: 17, size: 1.45, yaw: Math.PI + 0.36 },
+  pompadorsal: { at: [-25, -1.4, 52] as Vec3, high: 19, size: 1.4, yaw: Math.PI - 0.40 },
+  crabigail: { at: [37.5, 0, 37] as Vec3, high: 9, size: 1.1, yaw: Math.PI + 0.75 },
+  kickline: { at: [-2.5, 0.2, 49] as Vec3, high: 7.5, size: 1.3, yaw: Math.PI },
 } as const
 export type MonsterId = keyof typeof MONSTERS
 /** Beach balls, for batting about. */

@@ -16,7 +16,7 @@ export const PUPPETS: Readonly<Record<Performer, () => Puppet>> = { tsunamona: p
 const inBand = (who: keyof typeof BAND) => ({ at: boothPoint(BAND[who].at), yaw: BOOTH.yaw + BAND[who].yaw, size: 1.12 })
 /** Where each of them stands, and how large the printer's dots on them are. */
 export const PLACES: Readonly<Record<Performer, { at: Vec3; yaw: number; size: number; dots: number }>> = {
-  ...(Object.fromEntries((Object.keys(MONSTERS) as MonsterId[]).map(id => [id, { at: MONSTERS[id].at, yaw: MONSTERS[id].yaw, size: 1, dots: 7 }])) as Record<MonsterId, { at: Vec3; yaw: number; size: number; dots: number }>),
+  ...(Object.fromEntries((Object.keys(MONSTERS) as MonsterId[]).map(id => [id, { at: MONSTERS[id].at, yaw: MONSTERS[id].yaw, size: MONSTERS[id].size, dots: 7 }])) as Record<MonsterId, { at: Vec3; yaw: number; size: number; dots: number }>),
   drummer: { ...inBand('drums'), dots: 1 }, guitarist: { ...inBand('guitar'), dots: 1 }, bassist: { ...inBand('bass'), dots: 1 }, saxophonist: { ...inBand('sax'), dots: 1 },
   lifeguard: { at: [TOWER.at[0] - 0.62, TOWER.high, TOWER.at[2] + 0.1], yaw: 0, size: 1, dots: 1 }, caller: { at: BINGO.caller, yaw: Math.PI, size: 1.15, dots: 1 }, changing: { at: [0, 0, 0], yaw: 0, size: 1, dots: 1 }, crabs: { at: [0, 0, 0], yaw: 0, size: 1, dots: 1 },
 }
@@ -65,7 +65,7 @@ export class Cast {
   private pompadorsal(h: BeachHearing, b: number, soft: number, s: (every: number, late?: number) => number, hello: number) {
     const r = this.rigs.pompadorsal, B = p.POMPADORSAL, { sing, awake, band } = h.now, up = (sing.high - 0.45) * 5.2 * Math.min(1, sing.lit * 1.6) + 0.35 * s(4) - 0.4 + 1.2 * hello
     r.bend(0, { by: [0.8 * s(8) * soft, up, 0], z: 0.05 * s(8) }); for (let i = 1; i < B.joints; i++) r.bend(i, { z: 0.085 * soft * s(4, i * 0.24), x: 0.045 * soft * s(2, i * 0.18) + 0.012 })
-    r.bend(B.head, { z: -0.10 * s(4, 2.2) * soft, x: -0.05 - 0.38 * sing.open + 0.10 * s(1, 0.1) * soft * (1 - sing.lit) + 0.06, y: 0.28 * s(16) - 0.15 * hello }); r.bend(B.jaw, { x: 0.05 + 0.62 * Math.max(sing.open, hello * 0.8) })
+    r.bend(B.head, { z: -0.10 * s(4, 2.2) * soft, x: 0.34 - 0.36 * sing.open + 0.10 * s(1, 0.1) * soft * (1 - sing.lit) + 0.06, y: 0.28 * s(16) - 0.15 * hello }); r.bend(B.jaw, { x: 0.05 + 0.62 * Math.max(sing.open, hello * 0.8) })
     for (let i = 0; i < 3; i++) r.bend(B.wave + i, { x: -0.10 * band.kick * (1 + i * 0.5) + 0.07 * soft * s(1, 0.2 + i * 0.15), z: 0.06 * s(4, 2 + i * 0.3) * soft }); r.bend(B.glasses, { x: 0.34 * smooth(0.2, 0.7, hello), by: [0, -0.55 * smooth(0.2, 0.7, hello), 0.3 * smooth(0.2, 0.7, hello)] })
     for (let i = 0; i < 3; i++) r.bend(B.humps + i, { by: [0, (0.7 + 0.5 * soft) * Math.sin(TAU * b / 4 - 0.9 - i * 0.8) - 0.3, 0], z: 0.06 * s(4, i * 0.4) }); void awake
   }
@@ -83,7 +83,7 @@ export class Cast {
       r.bend(i * 4, { z: 0.07 * s(4, i * 0.1) * live + 0.05 * Math.sin(this.t * 0.7 + i * 0.6), by: [0, 0.25 * dance * Math.abs(s(2)) - 0.4 * (1 - now.awake), 0], x: -0.10 * kick })
       r.bend(i * 4 + 1, { x: -0.22 * kick - 0.55 * knee, z: idle * Math.sin(this.t * 0.8 + i * 0.7) }); r.bend(i * 4 + 2, { x: 0.95 * kick + 1.25 * knee + 0.10, z: idle * Math.sin(this.t * 0.8 + i * 0.7 - 0.7) }); r.bend(i * 4 + 3, { x: 0.75 * kick - 0.25 * knee + 0.16, z: idle * 1.2 * Math.sin(this.t * 0.8 + i * 0.7 - 1.4) + 0.2 * s(2, i * 0.2) * live })
     }
-    r.bend(B.head, { by: [0.7 * s(8) * live, 0.5 * s(2) * dance + 0.35 * Math.sin(this.t * 0.6) - 0.6 + 0.8 * hello, 0], z: 0.05 * s(4) }); r.bend(B.lids, { x: Math.max(blink * 1.5, 0.35 * (1 - now.awake)) }); r.bend(B.hat, { by: [0, 1.1 * now.plume[1] + 0.5 * hello + 0.10 * now.band.kick, 0], z: 0.14 * s(4, 0.3) * live })
+    r.bend(B.head, { by: [0.7 * s(8) * live, 0.5 * s(2) * dance + 0.35 * Math.sin(this.t * 0.6) + 3.4 + 0.8 * hello, 0], z: 0.05 * s(4), size: 1.12 }); r.bend(B.lids, { x: Math.max(blink * 1.5, 0.35 * (1 - now.awake)) }); r.bend(B.hat, { by: [0, 1.1 * now.plume[1] + 0.5 * hello + 0.10 * now.band.kick, 0], z: 0.14 * s(4, 0.3) * live })
   }
   private band(h: BeachHearing, b: number, soft: number, s: (every: number, late?: number) => number, blink: (n: number, every?: number) => number, asked: Asked, only: ReadonlySet<Performer>) {
     const { band, sing, awake } = h.now, plays = Math.max(band.plays * awake, asked.gig)
