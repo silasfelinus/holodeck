@@ -201,7 +201,9 @@ async function runBrowserSmoke() {
       if (bearer === 'mock.jwt.viewer' || bearer === 'mockmock.session1.viewer01') return { id: 2, admin: false }
       return null
     },
-    async authorize(_bearer, ref) { return ref.kind !== 'asset' },
+    async authorize(bearer, ref) {
+      return ref.kind !== 'asset' || (bearer === 'mock.jwt.owner' && ref.id === 'mesh-75-' + 'a'.repeat(64))
+    },
     async playerName() { return 'Robin' },
     async showsMature(bearer) { return bearer === 'mock.jwt.owner' },
     async artCollections() { return [{ id: 12, label: 'Public sketches' }] },
