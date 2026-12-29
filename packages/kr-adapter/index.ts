@@ -308,7 +308,7 @@ export function kindRobotsAdapter(base: string, request: typeof fetch = fetch): 
       if (!response.ok) throw Error('Mesh catalogue unavailable')
       const body = await response.json()
       const next = body.next
-      if (next !== null && (!Number.isSafeInteger(next) || next < 1 || (before !== null && next >= before))) throw Error('Invalid catalog position')
+      if (next !== null && (!Number.isSafeInteger(next) || next < 1 || next > 2147483647 || (before !== null && next >= before))) throw Error('Invalid catalog position')
       return { items: meshChoicesFromPublicCatalog(body), next }
     },
     async meshChoice(bearer, id) {
