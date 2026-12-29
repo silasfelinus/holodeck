@@ -1795,7 +1795,9 @@ export function createRoomService(options: Options) {
         return
       }
       if (match![2] === 'mesh-catalog') {
-        const cmd = exact(body, ['baseRoomRevision'])
+        const paged = Object.hasOwn(body, 'before')
+        const cmd = exact(body, paged ? ['baseRoomRevision', 'before'] : ['baseRoomRevision'])
+        if (paged && cmd.before !== null && (!Number.isSafeInteger(cmd.before) || cmd.before < 1 || cmd.before > 9999999999)) fail('invalid', 'Invalid catalog position')
         const check = async () => serialize(roomId, async () => {
           const db = await refresh(session)
           const current = await db.read(roomId, actor.id)
@@ -1805,17 +1807,27 @@ export function createRoomService(options: Options) {
         })
         const revision = await check()
         if (!options.identity.meshCatalog) fail('unavailable', 'Mesh catalog unavailable')
-        const items = await options.identity.meshCatalog!(bearer)
+        const page = paged && options.identity.meshCatalogPage
+          ? await options.identity.meshCatalogPage(bearer, cmd.before)
+          : { items: await options.identity.meshCatalog!(bearer), next: null }
         await check()
-        respond(res, 200, { roomRevision: revision, items })
+        respond(res, 200, paged ? { roomRevision: revision, ...page } : { roomRevision: revision, items: page.items })
         return
       }
       if (match![2] === 'mesh-place') {
         const cmd = exact(body, ['baseRoomRevision', 'id', 'sha256'])
         if (!actor.admin || !options.identity.meshCatalog) fail('forbidden', 'Admin catalog required')
-        const choices = await options.identity.meshCatalog!(bearer)
-        const choice = choices.find(item => item.id === cmd.id && item.sha256 === cmd.sha256)
-        if (!choice) return fail('not-found', 'Mesh unavailable')
+        if (!Number.isSafeInteger(cmd.id) || cmd.id < 1 || cmd.id > 9999999999 || typeof cmd.sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(cmd.sha256)) fail('invalid', 'Invalid mesh reference')
+        await serialize(roomId, async () => {
+          const db = await refresh(session)
+          const current = await db.read(roomId, actor.id)
+          if (!session.actor.admin || roomRole(current.access, actor.id) === 'viewer') fail('forbidden', 'Admin editor required')
+          if (current.revision !== cmd.baseRoomRevision) fail('conflict', 'Room revision changed')
+        })
+        const choice = options.identity.meshChoice
+          ? await options.identity.meshChoice(bearer, cmd.id)
+          : (await options.identity.meshCatalog!(bearer)).find(item => item.id === cmd.id)
+        if (!choice || choice.sha256 !== cmd.sha256) return fail('not-found', 'Mesh unavailable')
         const ref = meshReference(choice)
         const objectId = 'prop-' + randomUUID()
         await serialize(roomId, async () => {

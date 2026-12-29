@@ -48,6 +48,8 @@ export interface IdentityAdapter {
   /** What this account is called at Kind Robots, for the others in a game; never an address. */
   playerName?(bearer: string): Promise<string | null>
   meshCatalog?(bearer: string): Promise<MeshChoice[]>
+  meshCatalogPage?(bearer: string, before: number | null): Promise<{ items: MeshChoice[]; next: number | null }>
+  meshChoice?(bearer: string, id: number): Promise<MeshChoice | undefined>
   meshBytes?(ref: { id: string; revision: number }): Promise<Uint8Array>
   artCollections?(bearer: string): Promise<ArtCollectionChoice[]>
   playerAppearance?(bearer: string): Promise<PlayerAppearance | null>
@@ -297,6 +299,25 @@ export function kindRobotsAdapter(base: string, request: typeof fetch = fetch): 
       })
       if (!response.ok) throw Error('Mesh catalogue unavailable')
       return meshChoicesFromPublicCatalog(await response.json())
+    },
+    async meshCatalogPage(bearer, before) {
+      const url = new URL('/api/art/meshes/runtime-catalog', origin)
+      if (before !== null) url.searchParams.set('before', String(before))
+      const response = await request(url, { headers: { authorization: 'Bearer ' + bearer }, redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(8000) })
+      if (response.status === 404 && before === null) return { items: await this.meshCatalog!(bearer), next: null }
+      if (!response.ok) throw Error('Mesh catalogue unavailable')
+      const body = await response.json()
+      const next = body.next
+      if (next !== null && (!Number.isSafeInteger(next) || next < 1 || (before !== null && next >= before))) throw Error('Invalid catalog position')
+      return { items: meshChoicesFromPublicCatalog(body), next }
+    },
+    async meshChoice(bearer, id) {
+      const url = new URL('/api/art/meshes/runtime-catalog', origin)
+      url.searchParams.set('id', String(id))
+      const response = await request(url, { headers: { authorization: 'Bearer ' + bearer }, redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(8000) })
+      if (response.status === 404) return (await this.meshCatalog!(bearer)).find(item => item.id === id)
+      if (!response.ok) throw Error('Mesh unavailable')
+      return meshChoicesFromPublicCatalog(await response.json()).find(item => item.id === id)
     },
     async meshBytes(ref) {
       const { response, mesh } = await runtimeResponse(ref)

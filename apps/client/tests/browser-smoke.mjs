@@ -5,7 +5,7 @@ import { AvatarAccountError } from '../../../packages/kr-adapter/index.ts'
 import { verifySpaceCouch } from './space-couch-preview.mjs'
 import { hangTheArt } from './city-billboards.mjs'
 import { messagesOnTheTablet, messagesStandIn } from './messages.mjs'
-import { goByTabletInXR, goTo, layoutOfThePage, motionLight, musicEffects, press, show, tablet, tabletAway, tap } from './page-tools.mjs'
+import { goByTabletInXR, goTo, layoutOfThePage, motionLight, musicEffects, openTab, pageOf, press, show, tablet, tabletAway, tap } from './page-tools.mjs'
 import { workTheTabletInXR } from './tablet-hands.mjs'
 import { flyByGamepad, playByGamepad } from './gamepad.mjs'
 import { mediaInXR } from './media-tab.mjs'
@@ -175,7 +175,17 @@ async function runBrowserSmoke() {
   const messages = messagesStandIn()
   // Listed only while the wardrobe is being checked.
   let sister = null
+  const meshFixture = (id) => ({ id, title: 'Synthetic approved model ' + id, bytes: 32, triangles: 2, sha256: 'a'.repeat(64) })
+  const meshReads = []
   const identity = {
+    async meshCatalog() { return [meshFixture(77), meshFixture(76)] },
+    async meshCatalogPage(bearer, before) {
+      assert.equal(bearer, 'mock.jwt.owner')
+      meshReads.push(before)
+      return before === null ? { items: [meshFixture(77), meshFixture(76)], next: 76 }
+        : { items: [meshFixture(75)], next: null }
+    },
+    async meshChoice(_bearer, id) { return id === 75 ? meshFixture(id) : undefined },
     messages: messages.messages,
     async companionAvatars(bearer) {
       if (bearer !== 'mock.jwt.owner' || !sister) throw new AvatarAccountError('unavailable')
@@ -366,6 +376,33 @@ async function runBrowserSmoke() {
     assert.ok(process.env.HOLODECK_IWER_BUNDLE, 'Missing test-only IWER bundle')
     const bundle = await readFile(process.env.HOLODECK_IWER_BUNDLE, 'utf8')
     await listenTogether(browser, { key, cert, origin, scratch, bundle, shots: process.env.HOLODECK_SCREENSHOT_DIR })
+    return
+  }
+  if (process.argv.includes('--asset-gallery')) {
+    const context = await browser.newContext({ viewport: { width: 1280, height: 800 } })
+    const page = await context.newPage()
+    await page.goto(origin + '/?start=hall', { waitUntil: 'load' })
+    await joinRoom(page, 'mock.jwt.owner')
+    await tablet(page, true)
+    await press(page, await openTab(page, 'items'))
+    const assets = { x: 530, y: 476 }
+    // Authorization/first page can finish just after the room snapshot.
+    for (let i = 0; i < 10 && await pageOf(page) !== 'assets'; i++) {
+      await press(page, assets)
+      await page.waitForTimeout(150)
+    }
+    assert.equal(await pageOf(page), 'assets')
+    assert.equal(meshReads.includes(76), false, 'later pages must not preload')
+    const next = { x: 710, y: 316 }
+    for (let i = 0; i < 10 && !meshReads.includes(76); i++) {
+      await press(page, next)
+      await page.waitForTimeout(150)
+    }
+    assert.equal(meshReads.includes(76), true, 'the real tablet reaches page 2')
+    await press(page, { x: 482, y: 318 })
+    await press(page, { x: 330, y: 390 })
+    await page.waitForFunction(() => document.querySelector('#world')?.dataset.roomRevision === '2')
+    console.log('PASS tablet Assets places the selected model from page 2')
     return
   }
   // The bar takes less of a window than the page round it did: this one has a picture of the size that these checks have always walked, and aimed, in.
