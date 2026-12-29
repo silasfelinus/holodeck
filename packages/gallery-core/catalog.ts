@@ -2,7 +2,7 @@
 // service passes its PrivateMediaCatalog, the browser a fetch over the same
 // authorized /media/libraries/:id/items route (no Node types in the client).
 export type CatalogBrowse = { browse(bearer: string, libraryId: string, options: { kind: 'image' | 'video'; folderId: string; recursive: boolean; offset: number; limit: number; revision?: string }):
-  Promise<{ revision: string; items: readonly { kind: string; id: string }[]; total: number; nextOffset: number | null }> }
+  Promise<{ revision: string; items: readonly { kind: string; id: string; name?: string }[]; total: number; nextOffset: number | null }> }
 import { galleryImages, MAX_GALLERY_IMAGES } from './timeline.ts'
 import type { GalleryImage } from './timeline.ts'
 export type GalleryFolder = { libraryId: string; folderId: string; recursive: boolean }
@@ -45,7 +45,7 @@ export async function authorizedGalleryItems(catalog: CatalogBrowse, bearer:stri
     revisions.set(folder.libraryId,page.revision)
     for(const item of page.items){
       if(item.kind!==kind||!opaque.test(item.id))throw Error('Invalid gallery catalog response')
-      if(images.size<MAX_GALLERY_IMAGES)images.set(folder.libraryId+':'+item.id,{libraryId:folder.libraryId,itemId:item.id})
+      if(images.size<MAX_GALLERY_IMAGES)images.set(folder.libraryId+':'+item.id,{libraryId:folder.libraryId,itemId:item.id,...(kind==='image'&&typeof item.name==='string'&&/\.gif$/i.test(item.name)&&{gif:true as const})})
     }
     if(page.nextOffset!==null&&(!Number.isSafeInteger(page.nextOffset)||page.nextOffset<=offset))throw Error('Invalid gallery pagination')
     return page

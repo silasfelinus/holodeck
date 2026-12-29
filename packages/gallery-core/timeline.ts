@@ -1,6 +1,6 @@
 // Pure gallery timeline: opaque authorized references only. This state is not
 // a playback capability. Callers must reauthorize selection and every grant.
-export type GalleryImage = { libraryId: string; itemId: string }
+export type GalleryImage = { libraryId: string; itemId: string; gif?: true }
 export type GalleryFrame = { image: GalleryImage | null; due: number | null; pinned: boolean }
 export type GallerySettings = { minSeconds: number; maxSeconds: number; staticMode: boolean }
 export const MAX_GALLERY_IMAGES = 4000
@@ -15,7 +15,7 @@ export function galleryImages(input: readonly GalleryImage[]): GalleryImage[] {
   for (const row of input) {
     if (!row || typeof row.libraryId !== 'string' || typeof row.itemId !== 'string' ||
         !slug.test(row.libraryId) || !opaque.test(row.itemId)) throw Error('Invalid image reference')
-    unique.set(key(row), { libraryId: row.libraryId, itemId: row.itemId })
+    unique.set(key(row), { libraryId: row.libraryId, itemId: row.itemId, ...(row.gif === true && { gif: true }) })
   }
   return [...unique.values()].sort((a,b) => key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0)
 }

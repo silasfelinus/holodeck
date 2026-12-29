@@ -16,6 +16,8 @@ import type { TileArt } from './libraryTileArt'
 import { isCategory, libraryCategory } from '../../../packages/media-catalog/category'
 import type { GalleryArt } from '../../../packages/media-catalog/gallery'
 import { MediaPlayback } from './mediaPlayback'
+import { gifFrames } from './galleryGif'
+import type { GalleryAnimation } from './galleryGif'
 import { PictureMaker } from './pictureMaker'
 import { parseGalleryConfig } from '../../../packages/gallery-core/screens'
 import type { GalleryConfig } from '../../../packages/gallery-core/screens'
@@ -34,6 +36,7 @@ export type GallerySource = {
   items(folders: readonly GalleryFolder[], kind: 'image' | 'video'): Promise<GalleryImage[]>
   /** A picture at a screen's size in pixels, ready to hang; undefined when it cannot be had. */
   picture(ref: GalleryImage, large: boolean, width: number, height: number): Promise<Picture | undefined>
+  animation?(ref: GalleryImage): Promise<GalleryAnimation | undefined>
   clearImages(): void
   decoder(): VideoSlot | undefined
   /** Milliseconds the latest pictures took, from being asked for until decoded. */
@@ -169,6 +172,7 @@ export class GalleryMedia implements GallerySource, PickerMedia {
     const key = kind + JSON.stringify(folders)
     const cached = this.#pools.get(key)
     if (cached && performance.now() - cached.at < POOL_TTL) return cached.items
+    const access = this.#access()
     const catalog = {
       browse: async (_bearer: string, libraryId: string, o: { kind?: string; folderId?: string; recursive?: boolean; offset?: number; limit?: number; revision?: string }) => {
         const q = new URLSearchParams()
@@ -177,7 +181,10 @@ export class GalleryMedia implements GallerySource, PickerMedia {
         if (o.folderId) q.set('folderId', o.folderId)
         if (o.recursive !== undefined) q.set('recursive', String(o.recursive))
         if (o.revision) q.set('revision', o.revision)
-        return await this.#json('/media/libraries/' + libraryId + '/items?' + q.toString())
+        if (!this.allows(libraryId) || !access || this.#access()?.bearer !== access.bearer) throw new GalleryDenied()
+        const data = await this.#patient('/media/libraries/' + libraryId + '/items?' + q.toString())
+        if (!this.allows(libraryId) || this.#access()?.bearer !== access.bearer) throw new GalleryDenied()
+        return data
       },
     } as CatalogBrowse
     const items = authorizedGalleryItems(catalog, '', folders, kind)
@@ -189,14 +196,15 @@ export class GalleryMedia implements GallerySource, PickerMedia {
 
   /** A picture's file. Large screens ask for the 1600 px preview, small ones the 360 px thumbnail. */
   #file(ref: GalleryImage, large: boolean) {
-    return large ? this.#preview(ref).then(b => b ?? this.#thumbnail(ref)) : this.#thumbnail(ref).then(b => b ?? this.#preview(ref))
+    const thumb = () => this.#thumbnail(ref).catch(() => undefined), preview = () => this.#preview(ref).catch(() => undefined)
+    return large ? preview().then(b => b ?? thumb()) : thumb().then(b => b ?? preview())
   }
   picture(ref: GalleryImage, large: boolean, width: number, height: number): Promise<Picture | undefined> {
     if (!this.allows(ref.libraryId)) return Promise.resolve(undefined)
     const key = width + 'x' + height + ':' + ref.libraryId + ':' + ref.itemId, hit = this.#pictures.get(key)
     if (hit) { this.#pictures.delete(key); this.#pictures.set(key, hit); return hit }
     const asked = performance.now(), work = this.#file(ref, large).then(file => file && this.#maker.make(file, width, height)).catch(() => undefined)
-    void work.then(p => { if (p) this.#took(asked) })
+    void work.then(p => { if (p) this.#took(asked); else if (this.#pictures.get(key) === work) this.#pictures.delete(key) })
     this.#pictures.set(key, work)
     while (this.#pictures.size > IMAGE_CACHE) this.#pictures.delete(this.#pictures.keys().next().value!)
     return work
@@ -222,12 +230,12 @@ export class GalleryMedia implements GallerySource, PickerMedia {
   }
   async #thumbnail(ref: GalleryImage) {
     const access = this.#access()
-    if (!access) return undefined
+    if (!access || !this.allows(ref.libraryId)) return undefined
     const res = await fetch(access.origin + '/media/libraries/' + ref.libraryId + '/items/' + ref.itemId + '/thumbnail', {
       headers: { Authorization: 'Bearer ' + access.bearer }, credentials: 'omit', cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(20000) })
     if (!res.ok || res.headers.get('Content-Type') !== 'image/jpeg') return undefined
     const blob = await res.blob()
-    if (blob.size > 2 * 1024 * 1024 || !this.allows(ref.libraryId)) return undefined
+    if (blob.size > 2 * 1024 * 1024 || this.#access()?.bearer !== access.bearer || !this.allows(ref.libraryId)) return undefined
     return blob
   }
   /** One private grant at a time for previews, revoked as soon as the bytes are in. */
@@ -243,12 +251,35 @@ export class GalleryMedia implements GallerySource, PickerMedia {
         const res = await fetch(url, { credentials: 'include', cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(30000) })
         if (!res.ok || !/^image\//.test(res.headers.get('Content-Type') ?? '')) return undefined
         const blob = await res.blob()
-        if (blob.size > 24 * 1024 * 1024) return undefined
+        if (blob.size > 24 * 1024 * 1024 || this.#access()?.bearer !== access.bearer || !this.allows(ref.libraryId)) return undefined
         return blob
       } finally { await playback.close().catch(() => {}) }
     })
     this.#grantQueue = run
     return run
+  }
+  /** Original GIF bytes are available only through the same private grant as a still. */
+  async animation(ref: GalleryImage): Promise<GalleryAnimation | undefined> {
+    if (!ref.gif || typeof ImageDecoder === 'undefined') return undefined
+    const asked = this.#access()
+    if (!asked || !this.allows(ref.libraryId)) return undefined
+    const work = this.#grantQueue.catch(() => {}).then(async () => {
+      if (this.#access()?.bearer !== asked.bearer || !this.allows(ref.libraryId)) return undefined
+      const playback = new MediaPlayback(asked.origin + '/', () => asked.bearer)
+      try {
+        const grant = await playback.open(ref.libraryId, ref.itemId)
+        if (grant.mime !== 'image/gif') return undefined
+        const response = await fetch(grant.url, { credentials: 'include', cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(8000) })
+        if (!response.ok || response.headers.get('Content-Type') !== 'image/gif') return undefined
+        if (this.#access()?.bearer !== asked.bearer || !this.allows(ref.libraryId)) return undefined
+        return await gifFrames(response)
+      } finally { await playback.close().catch(() => {}) }
+    }).catch(() => undefined)
+    this.#grantQueue = work
+    const animation = await work
+    if (this.#access()?.bearer === asked.bearer && this.allows(ref.libraryId)) return animation
+    animation?.frames.forEach(frame => frame.close())
+    return undefined
   }
   /** Drop every decoded picture (leaving the gallery, or a maturity change). */
   clearImages() {
