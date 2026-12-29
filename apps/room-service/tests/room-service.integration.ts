@@ -1478,8 +1478,10 @@ test('admin tablet mesh catalog persists a pinned prop; family can view but not 
     assert.deepEqual((await next.json()).items.map((item: { id: number }) => item.id), [76])
     assert.equal((await run.post(roomPath + 'mesh-catalog', 2, {...body, before: 77})).status, 403)
     assert.equal((await run.post(roomPath + 'mesh-catalog', 1, {...body, before: -1})).status, 400)
+    assert.equal((await run.post(roomPath + 'mesh-catalog', 1, {...body, before: 2147483648})).status, 400)
     const choice = {...body, id: 77, sha256: runtimeSha}
     assert.equal((await run.post(roomPath + 'mesh-place', 2, choice)).status, 403)
+    assert.equal((await run.post(roomPath + 'mesh-place', 1, {...choice, id: 2147483648})).status, 400)
     assert.equal((await run.post(roomPath + 'mesh-place', 1, {...choice, sha256: 'f'.repeat(64)})).status, 404)
     const placed = await run.post(roomPath + 'mesh-place', 1, choice)
     assert.equal(placed.status, 200)
