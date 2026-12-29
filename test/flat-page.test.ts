@@ -29,7 +29,7 @@ test('the Places tab reaches every place on the list, on the face, under the tab
     placed.forEach(({ place, rect: a }, i) => {
       assert.ok(a.x >= 32 && a.x + a.width <= 736.01 && a.y >= 149 && a.y + a.height < PLACES_BACK.y && a.height > 80, JSON.stringify(a))
       for (const { rect: b } of placed.slice(i + 1)) assert.ok(a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y)
-      assert.deepEqual(placesAt(page, a.x + a.width / 2, a.y + a.height / 2), { go: place.id })
+      assert.deepEqual(placesAt(page, a.x + a.width / 2, a.y + a.height / 2), place.preview ? null : { go: place.id })
     })
     assert.deepEqual(placesAt(page, PLACES_NEXT.x + 5, PLACES_NEXT.y + 5), { turn: 1 })
     assert.deepEqual(placesAt(page, PLACES_BACK.x + 5, PLACES_BACK.y + 5), { turn: -1 })
