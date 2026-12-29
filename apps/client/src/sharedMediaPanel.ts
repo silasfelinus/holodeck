@@ -208,7 +208,6 @@ export class SharedMediaPanel {
     this.slideNext.addEventListener('click', () => { if (!this.slideNext.disabled) void this.stepSlide(1) })
     this.slideAuto.addEventListener('click', () => {
       if (this.slideAuto.disabled) return
-      if (!this.slideRunning) this.clearDepthPhoto()
       this.slideRunning = !this.slideRunning; this.scheduleSlide(); this.controls()
     })
     this.slideInterval.addEventListener('click', () => {
@@ -312,7 +311,7 @@ export class SharedMediaPanel {
       document.getElementById('world')?.focus({ preventScroll: true })
     })
     this.cinema.addEventListener('change', () => {
-      if (!this.cinema.checked) this.depthMovie.disable()
+      if (!this.cinema.checked) { this.depthMovie.disable(); this.stopDepthPhoto() }
       this.leftCinema = !this.cinema.checked
       this.controls()
     })
@@ -350,6 +349,7 @@ export class SharedMediaPanel {
     this.image.addEventListener('load', () => { this.controls(); this.scheduleSlide(); this.warmNextPhoto() })
     this.controls()
   }
+  private photoDepthWanted = false
   private depthRequest?: AbortController
   private depthPicture?: { image: HTMLImageElement; url: string }
   private depthNote = ''
@@ -368,12 +368,16 @@ export class SharedMediaPanel {
       available: true, active: this.depthMovie.enabled, pending: this.depthMovie.pending,
       note: this.depthMovie.note || (this.depthMovie.pending ? 'Preparing 3D. 2D stays on' : ''),
     }
-    return { available: this.depthEligible(), active: !!this.depthPicture, pending: !!this.depthRequest, note: this.depthNote }
+    return { available: this.depthEligible() || this.photoDepthWanted, active: this.photoDepthWanted, pending: !!this.depthRequest, note: this.depthNote }
   }
   private clearDepthPhoto() {
     this.depthRequest?.abort(); this.depthRequest = undefined
     if (this.depthPicture) URL.revokeObjectURL(this.depthPicture.url)
     this.depthPicture = undefined; this.depthNote = ''
+  }
+  private stopDepthPhoto() {
+    this.photoDepthWanted = false
+    this.clearDepthPhoto()
   }
   async toggleDepthPhoto() {
     if (this.depthMovie.enabled) { this.depthMovie.disable(); return }
@@ -382,13 +386,17 @@ export class SharedMediaPanel {
       this.leftCinema = false; this.cinema.checked = true; this.controls()
       return
     }
-    if (this.depthPicture || this.depthRequest) { this.clearDepthPhoto(); return }
+    if (this.photoDepthWanted) { this.stopDepthPhoto(); return }
+    if (!this.depthEligible()) return
+    this.photoDepthWanted = true
+    await this.loadDepthPhoto()
+  }
+  private async loadDepthPhoto() {
     const auth = this.auth, grant = this.playback, selection = this.privateNow(), epoch = this.epoch
-    if (!auth || !grant || !selection || !this.depthEligible()) return
+    if (!this.photoDepthWanted || !auth || !grant || !selection || !this.depthEligible()) return
     const controller = new AbortController()
-    this.slideRunning = false; window.clearTimeout(this.slideTimer); this.controls()
     this.depthRequest = controller; this.depthNote = 'Preparing 3D… 2D stays on'
-    const current = () => this.depthRequest === controller && !controller.signal.aborted &&
+    const current = () => this.photoDepthWanted && this.depthRequest === controller && !controller.signal.aborted &&
       this.auth === auth && this.playback === grant && this.epoch === epoch &&
       this.privateNow()?.item === selection.item && this.depthEligible()
     let url: string | undefined
@@ -484,6 +492,7 @@ export class SharedMediaPanel {
   get insideCinema() { return this.cinema.checked && isImmersive(this.stereoMode) && this.kindNow() === 'video' && !!this.playback }
   returnToRoom() {
     this.depthMovie.disable()
+    this.stopDepthPhoto()
     if (!this.insideCinema) return
     // Leave only this viewer's projection, not XR or the shared film. A
     // late metadata response must not turn the sphere back on.
@@ -642,7 +651,7 @@ export class SharedMediaPanel {
   }
   private clearMedia() {
     this.depthMovie.disable()
-    this.clearDepthPhoto()
+    this.stopDepthPhoto()
     this.photoWarm?.abort(); this.photoWarm = undefined
     this.epoch++
     window.clearTimeout(this.renew)
@@ -1141,6 +1150,7 @@ export class SharedMediaPanel {
       this.showPhoto(grant)
       this.controls(); this.scheduleRenew(epoch, playback, grant.expiresAt)
       this.message('Private photo · no room invitation')
+      if (this.photoDepthWanted) void this.loadDepthPhoto()
     } catch { if (epoch === this.epoch) this.mediaFailure('Slideshow authorization unavailable') }
   }
   private warmNextPhoto() {

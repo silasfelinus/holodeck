@@ -83,27 +83,24 @@ test('the strength there is the world’s own, asking for more has it listen aga
   profiles.enter(worldAt('hub')); assert.equal(tablet.place().strength, profiles.resolved().intensity, 'each place keeps its own')
 })
 
-test('eligible media can open the private converter without replacing Media controls', () => {
-  assert.ok(!on(STATES.film!).includes('lib-convert-3d'))
+test('eligible films and slideshows offer Play in 3D with existing controls', () => {
   for (const playing of [video, slides]) {
-    const state = now({ lib: lib({ ...playing, convert3d: true }), film: film({ subtitles: true, volume: 0.5, 'slide-interval': true }) })
-    const view = mediaView(state), key = view.buttons.find(button => button.id === 'lib-convert-3d')!
-    assert.ok(key.width >= 140)
-    assert.deepEqual(mediaAt(view, key.x + key.width / 2, key.y + key.height / 2), { id: 'lib-convert-3d', along: 0 })
+    const state = now({ lib: lib({ ...playing, depth: { available: true, active: false, pending: false, note: '' } }), film: film({ subtitles: true, volume: 0.5, 'slide-interval': true }) })
+    const view = mediaView(state), key = view.buttons.find(button => button.id === 'lib-live-depth')!
+    assert.equal(key.label, 'Play in 3D')
+    assert.deepEqual(mediaAt(view, key.x + key.width / 2, key.y + key.height / 2), { id: 'lib-live-depth', along: 0 })
+    assert.ok(!on(state).includes('lib-convert-3d' as never))
     assert.ok(on(state).includes('lib-stop'))
     assert.ok(on(state).includes(playing === video ? 'subtitles' : 'slide-interval'))
-    const busy = mediaView({ ...state, lib: { ...state.lib!, convertBusy: true, convertMessage: 'Preparing your file' } })
-    assert.equal(mediaAt(busy, key.x + key.width / 2, key.y + key.height / 2), 'off')
-    assert.ok(busy.texts.some(line => line.text === 'Preparing your file' && line.tone === 'notice'))
   }
 })
 
-test('live photo depth is distinct from the export action and can be cancelled', () => {
+test('live photo depth can be cancelled', () => {
   const state = now({ lib: lib({ playing: 'Photo', transport: transport({ kind: 'image' }),
-    depth: { available: true, active: false, pending: true, note: 'Preparing 3D' }, convert3d: true }) })
+    depth: { available: true, active: false, pending: true, note: 'Preparing 3D' } }) })
   const v = mediaView(state)
   assert.equal(v.buttons.find(b => b.id === 'lib-live-depth')?.label, 'Cancel 3D')
-  assert.ok(v.buttons.some(b => b.id === 'lib-convert-3d'))
+  assert.ok(!v.buttons.some(b => String(b.id) === 'lib-convert-3d'))
   assert.match(said(state), /Preparing 3D/)
   const done = mediaView({ ...state, lib: { ...state.lib!, depth: { available: true, active: true, pending: false, note: '' } } })
   assert.equal(done.buttons.find(b => b.id === 'lib-live-depth')?.label, 'Back to 2D')
