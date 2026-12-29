@@ -1019,8 +1019,50 @@ export async function start(onFirstFrame: () => void) {
     if (galleryFromCity) { goCity(); return }
     const spot = throughGate ? hubGateReturn() : HUB_SPAWN; throughGate = false; standAt(spot.position, spot.target)
   }
-  const galleryPanel = createGalleryPanel(element('gallery-panel'), galleryRoom, galleryMedia, () => goGallery(), leaveGallery)
-  const galleryTablet = new GalleryTablet(galleryRoom, galleryMedia, { go: () => goGallery(), leave: leaveGallery })
+  let galleryDepthOpening = false
+  let galleryDepthSession: string | undefined
+  let galleryDepthPose: Pose | undefined
+  const galleryDepth = {
+    available(id: string) {
+      const selected = galleryRoom.depthSelection(id)
+      return !sorter.hidden && !galleryDepthOpening && !sharedMedia.privateNow() &&
+        !!selected && sharedMedia.canBrowse() && maturity.allows(selected.item.libraryId)
+    },
+    async play(id: string) {
+      const selected = galleryRoom.depthSelection(id), access = sharedMedia.catalogAccess()
+      if (!selected || !access || !galleryDepth.available(id)) return '3D playback is unavailable'
+      galleryDepthOpening = true
+      const { kind, item, folders, at } = selected
+      const stillAllowed = () => {
+        const current = sharedMedia.catalogAccess()
+        return zone === 'infinite-gallery' && galleryRoom.inside && !sorter.hidden && maturity.allows(item.libraryId) &&
+          current?.origin === access.origin && current.bearer === access.bearer
+      }
+      try {
+        if (!await connection.authorizeArtSorter() || !stillAllowed()) return 'A private admin session is required for Live 3D'
+        const pool = kind === 'image' && folders.length ? await galleryMedia.items(folders, 'image') : []
+        if (!stillAllowed() || !sharedMedia.canBrowse() || sharedMedia.privateNow()) return '3D playback is unavailable'
+        const siblings = [...new Set([item.itemId, ...pool.filter(p => p.libraryId === item.libraryId).map(p => p.itemId)])].slice(0, 100)
+        const head = scene.activeCamera ?? camera
+        const forward = head.getForwardRay(1).direction
+        galleryDepthPose = toPose(head.globalPosition, Quaternion.RotationAxis(Vector3.Up(), Math.atan2(forward.x, forward.z)))
+        galleryDepthSession = item.libraryId + ':' + item.itemId
+        const opened = await sharedMedia.openFromBrowser(item.libraryId, kind, item.itemId, siblings, at)
+        if (!opened || !stillAllowed()) {
+          if (sharedMedia.showing === galleryDepthSession) sharedMedia.closePrivate()
+          galleryDepthSession = undefined; galleryDepthPose = undefined
+          return '3D playback is unavailable'
+        }
+        if (kind === 'video') sharedMedia.activate('play')
+        if (!sharedMedia.depthView().available) return 'Live 3D unavailable; playing this selection in 2D'
+        void sharedMedia.toggleDepthPhoto()
+        return 'Opening this selection on your private 3D screen'
+      } catch { return '3D playback is unavailable' }
+      finally { galleryDepthOpening = false }
+    },
+  }
+  const galleryPanel = createGalleryPanel(element('gallery-panel'), galleryRoom, galleryMedia, () => goGallery(), leaveGallery, galleryDepth)
+  const galleryTablet = new GalleryTablet(galleryRoom, galleryMedia, { go: () => goGallery(), leave: leaveGallery, depth: galleryDepth })
   // Every key of the PIN pad is told too: only what may be shown, or which libraries there are, matters to a wall of folders.
   let foldersMay = ''
   maturity.subscribe(() => { const may = maturity.enabled + ':' + maturity.catalogVersion; if (may !== foldersMay) { foldersMay = may; galleryTablet.mediaChanged(); galleryPanel.mediaChanged() } })
@@ -2631,7 +2673,12 @@ export async function start(onFirstFrame: () => void) {
     const cinemaFrame = sharedMedia.cinemaFrame() ?? guestMedia.cinemaFrame()
     comicStand.update(cubeArena.active ? undefined : mediaBrowser.comicView(), comicEyes)
     // The Media Room keeps its screen station, switched off, before a room is joined.
-    cinema.update(theatre.draws(cinemaFrame) ? undefined : cinemaFrame, current?.scene.spawn ?? MEDIA_ENTRY_POSE, current?.roomId ?? 'media-room-idle', performance.now(), theatre.stage)
+    const galleryProjection = zone === 'infinite-gallery' && galleryDepthSession &&
+      sharedMedia.cinemaShowing === galleryDepthSession ? galleryDepthPose : undefined
+    cinema.update(galleryProjection || !theatre.draws(cinemaFrame) ? cinemaFrame : undefined,
+      galleryProjection ?? current?.scene.spawn ?? MEDIA_ENTRY_POSE,
+      galleryProjection ? 'gallery-private-depth' : current?.roomId ?? 'media-room-idle',
+      performance.now(), galleryProjection ? undefined : theatre.stage)
     hub.setMediaJoined(!!current || !!cinemaFrame)
     // The desktop picture takes the screen while it runs; the poster wall steps aside as it does for a film.
     desktopScreen.update(cubeArena.active ? undefined : current?.scene.spawn, current?.roomId)
@@ -2665,7 +2712,7 @@ export async function start(onFirstFrame: () => void) {
     // The doorway of a room entered from the city's street is that street's, not the hall's.
     if (nextZone === 'hub' && cityDoor && cityDoor.door.kind === 'room' && cityDoor.door.room === zone) { toStreet(cityDoor); if (here) nextZone = spaceZone([here.x, here.y, here.z]) }
     // Down to WizBattle and back up is still the same visit to Cube World.
-    if (nextZone !== zone) { if (cityDoor && nextZone !== 'superfamous' && nextZone !== 'wizbattle' && !(cityDoor.door.kind === 'room' && cityDoor.door.room === nextZone)) cityDoor = null; zone = nextZone; canvas.dataset.zone = zone; applyEnvironment(); toolkit.galleryEntered(zone === 'infinite-gallery'); toolkit.worldEntered(!effectsTablet.inRooms) }
+    if (nextZone !== zone) { if (zone === 'infinite-gallery' && galleryDepthSession) { if (sharedMedia.showing === galleryDepthSession) sharedMedia.closePrivate(); galleryDepthSession = undefined; galleryDepthPose = undefined } if (cityDoor && nextZone !== 'superfamous' && nextZone !== 'wizbattle' && !(cityDoor.door.kind === 'room' && cityDoor.door.room === nextZone)) cityDoor = null; zone = nextZone; canvas.dataset.zone = zone; applyEnvironment(); toolkit.galleryEntered(zone === 'infinite-gallery'); toolkit.worldEntered(!effectsTablet.inRooms) }
     hub.update(here, true, engine.getDeltaTime())
     cubeRoom.update(zone === 'cube-world', engine.getDeltaTime())
     // The arena is built while somebody is still in the studio.

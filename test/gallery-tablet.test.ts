@@ -410,3 +410,29 @@ test('the speed test is one press on Home, which shows how it goes and what came
   room.inside = false
   assert.ok(find('Speed test ▸').disabled, 'it tests the gallery, so it starts there')
 })
+
+test('Play in 3D routes only the selected eligible Gallery screen, never its group or wall', async () => {
+  const room = new FakeRoom(), calls: string[] = []
+  let authorized = false
+  const t = new GalleryTablet(room, media(), {
+    go() {}, leave() {},
+    depth: {
+      available: id => authorized && id === 'small-3',
+      async play(id) { calls.push(id); return 'Opening privately' },
+    },
+  })
+  const key = () => t.view().buttons.find(b => b.id === 'play-depth')
+  t.openScreen('small-3')
+  assert.equal(key(), undefined)
+  authorized = true
+  const button = key()!
+  assert.equal(button.label, 'Play in 3D')
+  assert.ok(t.press(button.x + button.width / 2, button.y + button.height / 2))
+  await settle()
+  assert.deepEqual(calls, ['small-3'])
+  const scope = t.view().buttons.find(b => b.id === 'scope|every')!
+  assert.ok(t.press(scope.x + scope.width / 2, scope.y + scope.height / 2))
+  assert.equal(key(), undefined)
+  t.openScreen('small-4')
+  assert.equal(key(), undefined)
+})

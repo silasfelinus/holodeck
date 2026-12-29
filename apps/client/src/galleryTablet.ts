@@ -25,6 +25,7 @@ export type Rect = { x: number; y: number; width: number; height: number }
 export type TabletButtonView = Rect & { id: string; label: string; active?: boolean; disabled?: boolean; align?: 'left' | 'center'; size?: number }
 export type TabletTextView = { x: number; y: number; width: number; text: string; size: number; bold?: boolean; tone?: 'plain' | 'quiet' | 'notice' }
 export type GalleryTabletView = { page: GalleryTabletPage; buttons: TabletButtonView[]; texts: TabletTextView[] }
+export type GalleryDepthActions = { available(id: string): boolean; play(id: string): Promise<string> }
 export type GalleryTabletPage = 'home' | 'screen' | 'folders' | 'saved'
 
 /** What the tablet needs of the gallery; galleryRoom.ts is one. */
@@ -86,7 +87,7 @@ export class GalleryTablet {
   onChange: () => void = () => {}
   #room: GalleryTabletRoom
   #media: GalleryTabletMedia
-  #travel: { go(): void; leave(): void }
+  #travel: { go(): void; leave(): void; depth?: GalleryDepthActions }
   #now: () => number
   #page: GalleryTabletPage = 'home'
   /** The screen pointed at, if that is how the page was opened. */
@@ -105,7 +106,7 @@ export class GalleryTablet {
   /** The folders a program had before it was switched off. */
   #remembered = new Map<string, GalleryFolder[]>()
 
-  constructor(room: GalleryTabletRoom, media: GalleryTabletMedia, travel: { go(): void; leave(): void }, now: () => number = () => performance.now()) {
+  constructor(room: GalleryTabletRoom, media: GalleryTabletMedia, travel: { go(): void; leave(): void; depth?: GalleryDepthActions }, now: () => number = () => performance.now()) {
     this.#room = room; this.#media = media; this.#travel = travel; this.#now = now
     this.#picker = new FolderPicker(media, { chosen: () => programFolders(this.#program() ?? { kind: 'pattern' }), toggle: folder => this.#toggle(folder), changed: () => { if (this.#page === 'folders') this.onChange() } })
     this.#shelf = new FolderShelf(this.#picker, media.pictures)
@@ -257,6 +258,12 @@ export class GalleryTablet {
       case 'folders': this.#openFolders(); return
       case 'pace': { const p = this.#program(); if (p) this.#setProgram(stepPace(p, Number(arg) as 1 | -1)); return }
       case 'next': if (this.#scope === 'one' && this.#screen) room.nextScreen(this.#screen); else for (const g of this.#groups()) room.nextGroup(g.id); return
+      case 'play-depth': {
+        const id = this.#screen, depth = this.#travel.depth
+        if (this.#scope === 'one' && id && depth?.available(id))
+          void depth.play(id).then(message => { if (this.#screen === id) this.#say(message) })
+        return
+      }
       case 'keep': {
         if (!this.#screen) return
         // Choosing a slideshow or videos again later starts from the same folders.
@@ -423,9 +430,12 @@ export class GalleryTablet {
       const playing = !program || kind === 'slideshow' || kind === 'videos', playRow = y(row++), heard = this.#heard()
       if (one && id) {
         const kept = own && kind === 'fixed', shows = room.showing(id)
-        button('next', 'Next', third(0, playRow), { disabled: !playing })
-        button('keep', kept ? 'Let it go' : 'Keep this one', third(1, playRow), { active: kept, disabled: !kept && shows !== 'picture' && shows !== 'video' })
-        button('sound', heard ? 'Sound: on' : 'Sound: off', third(2, playRow), { active: heard })
+        const canDepth = this.#travel.depth?.available(id)
+        const slot = canDepth ? quarter : third
+        button('next', 'Next', slot(0, playRow), { disabled: !playing })
+        button('keep', kept ? 'Let it go' : 'Keep this one', slot(1, playRow), { active: kept, disabled: !kept && shows !== 'picture' && shows !== 'video' })
+        button('sound', heard ? 'Sound: on' : 'Sound: off', slot(2, playRow), { active: heard })
+        if (canDepth) button('play-depth', 'Play in 3D', slot(3, playRow))
         const scale = screenScale(c, id), last = y(row)
         this.#stepper(d, 'size', 0.1, 'Size: ' + Math.round(scale * 100) + '%', half(0, last), scale <= 0.4, scale >= 1.6)
         button('follow', 'Play what the others do', half(1, last), { disabled: !own, size: 23 })
