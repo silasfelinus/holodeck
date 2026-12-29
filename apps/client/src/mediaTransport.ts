@@ -10,6 +10,7 @@ export type TransportState = {
   kind: 'image' | 'audio' | 'video'; running: boolean
   previous: boolean; next: boolean; toggle: boolean
   position: number; duration: number
+  queueClip?: boolean
   /** An open comic: pages, not a slideshow. */
   comic?: boolean
   /** An audiobook: back and forward are 30 second skips. */

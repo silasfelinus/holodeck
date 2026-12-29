@@ -73,7 +73,7 @@ export class LibraryTablet {
       if (!row) return null
       if (row.convert3d && onConvertCorner(this.surface.rect(pressed.tile), pressed.x, pressed.y)) { row.convert3d(); return 'pressed' }
       if (row.listed && onListCorner(this.surface.rect(pressed.tile), pressed.x, pressed.y)) { if (!row.listed.busy) row.listed.toggle(); return 'pressed' }
-      if (row.queue && this.surface.source.layout === 'tracks' && onQueueCorner(this.surface.rect(pressed.tile), pressed.x, pressed.y)) { row.queue(); return 'pressed' }
+      if (row.queue && onQueueCorner(this.surface.rect(pressed.tile), pressed.x, pressed.y, this.surface.source.layout !== 'tracks')) { row.queue(); return 'pressed' }
       if (row.favorite && onRemoveCorner(this.surface.rect(pressed.tile), pressed.x, pressed.y)) { if (!row.favorite.busy) row.favorite.toggle(); return 'pressed' }
       if (row.remove && onRemoveCorner(this.surface.rect(pressed.tile), pressed.x, pressed.y)) { row.remove(); return 'pressed' }
       this.#flash = { tile: pressed.tile, until: now + 250 }
@@ -163,8 +163,8 @@ export class LibraryTablet {
         roundBox(ctx, { x: corner.x + 6, y: corner.y + 6, width: 38, height: 38 }, 19); ctx.fillStyle = '#0c1b2acc'; ctx.fill()
         drawRibbon(ctx, corner.x + 25, corner.y + 25, 20, row.listed.saved, row.listed.busy ? '#a3a9aa' : '#ffd287')
       }
-      if (row?.queue && surface.source.layout === 'tracks') {
-        const corner = queueCorner(rect)
+      if (row?.queue) {
+        const corner = queueCorner(rect, surface.source.layout !== 'tracks')
         roundBox(ctx, { x: corner.x + 6, y: corner.y + 6, width: 38, height: 38 }, 19); ctx.fillStyle = '#0c1b2acc'; ctx.fill()
         ctx.fillStyle = '#ffd287'; ctx.font = '700 32px ' + FACE; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('+', corner.x + 25, corner.y + 26)
       }

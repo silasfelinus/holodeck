@@ -421,6 +421,7 @@ export class MusicPanel {
   private async savePlaylist(replace: boolean) {
     const view = this.playlistView
     const credentials = this.credentials
+    if (this.player.queue.tracks.some(track => track.kind === 'video' || !this.player.queue.allowed(track))) return
     if (!view || view.hasHiddenTracks || !credentials || !this.available || this.playlistBusy || !this.player.queue.tracks.length) return
     const selected = view.playlists.find(row => row.id === this.playlistSelect.value)
     const name = replace ? selected?.name : this.playlistName.value.trim()
@@ -579,12 +580,13 @@ export class MusicPanel {
 
   private renderQueue() {
     const { queue } = this.player
-    const drawn = queue.at + '|' + queue.tracks.map(track => track.id).join()
+    const visible = this.player.visibleQueue
+    const drawn = queue.at + '|' + visible.map(({track}) => track.id).join()
     if (drawn === this.drawnQueue) return
     this.drawnQueue = drawn
-    this.list.replaceChildren(...queue.tracks.map((track, index) => {
+    this.list.replaceChildren(...visible.map(({track, index}) => {
       const row = document.createElement('li'), button = document.createElement('button')
-      button.type = 'button'; button.textContent = labelOf(track)
+      button.type = 'button'; button.textContent = (track.kind === 'video' ? 'Video: ' : 'Music: ') + labelOf(track)
       button.setAttribute('aria-current', String(index === queue.at))
       button.addEventListener('click', () => { void this.player.goTo(index) })
       const remove = document.createElement('button')
@@ -644,7 +646,7 @@ export class MusicPanel {
     this.preferenceLoad.disabled = !ready || !this.actorId || this.preferenceBusy
     this.preferenceSave.disabled = this.preferenceLoad.disabled || this.preferenceRevision === undefined
     const playlistReady = ready && !!this.actorId && !this.playlistBusy
-    const editable = playlistReady && !!this.playlistView && !this.playlistView.hasHiddenTracks
+    const editable = playlistReady && !!this.playlistView && !this.playlistView.hasHiddenTracks && this.player.queue.tracks.every(track => track.kind !== 'video' && this.player.queue.allowed(track))
     this.playlistRefresh.disabled = !playlistReady
     this.playlistSelect.disabled = !playlistReady || !this.playlistView?.playlists.length
     this.playlistLoad.disabled = this.playlistSelect.disabled || !this.playlistSelect.value
