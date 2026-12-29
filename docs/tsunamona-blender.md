@@ -12,8 +12,19 @@ origin is the shoreline anchor. Four contiguous regions start at Blender frames
 1, 49, 97 and 145 (quiet, mellow, beat, section). The 24 FPS authoring clock represents
 120 BPM, four beats per region; these are rehearsal poses, not another music engine.
 
-Next: register the private approved GLB in the existing catalog; drive its phase from
-`BeachHearing` alongside the existing `SunsetDance` driver, with a short phrase blend.
-Retain the procedural performer whenever the private GLB isn't available. Apply Reduced
-Effects to joint deltas, not camera motion; reveal the change only after a normal-beach
-view A/B and Quest frame-time check. This source-only pilot changes no runtime.
+The local integration test uses the actual Nuclear Sunset entry at its default arrival
+camera with synthetic dance clock values. From `apps/client`, run
+`node tests/tsunamona-fixture.mjs <private-output-dir>/tsunamona.glb`
+with Chrome installed. The GLB is passed directly into the test page, not served
+or embedded. It blocks nonlocalhost browser requests.
+
+`SunsetBeach.installTsunamona` accepts only already-authorized bytes. The
+procedural performer remains visible unless the bounded, self-contained GLB
+successfully loads and validates. The rig samples the existing beach beat clock;
+the section blends across the existing figure transition, and Reduced Effects
+scales down joint movement without moving the camera.
+
+Production intentionally has no caller yet. Enroll this exact approved GLB only
+through the existing private catalog and per-visitor authorization mechanism
+before supplying it to the method. Do not ship it to unauthorized beach guests.
+Human visual comparison and physical Quest frame-time checks remain separate.

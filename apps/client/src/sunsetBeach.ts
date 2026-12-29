@@ -26,6 +26,7 @@ import { LIT } from '../../../packages/sunset/kit.ts'
 import type { Kitted } from '../../../packages/sunset/kit.ts'
 import { ANEMONES, BALLS, BEACH, BEACH_TEAR, BINGO, BOOTH, CABANA, CABANAS, CASTLE, CLIFF, DRAIN, FIRE, GRILL, MONSTERS, RADIO, RESORT_CONSOLE, ROCKS, SEATS, TELEVISIONS, TOWER, WALK, WAGON, boothPoint, ground, resortControlsAt } from '../../../packages/sunset/plan.ts'
 import type { Vec3 } from '../../../packages/sunset/plan.ts'
+import { loadTsunamona } from './tsunamonaModel.ts'
 import { Cast, PERFORMERS, PLACES, PUPPETS } from '../../../packages/sunset/dance.ts'
 import type { Performer } from '../../../packages/sunset/dance.ts'
 import { BeachPlay, SEA_MONSTERS, aimAt } from '../../../packages/sunset/play.ts'
@@ -130,6 +131,33 @@ export class SunsetBeach {
   private phaseUpdate = 0
   /** Everybody who dances: one mesh and one paint each, its bones worked out in packages/sunset/dance.ts. */
   private readonly cast = new Cast()
+  private tsunamona: Awaited<ReturnType<typeof loadTsunamona>> = null
+  private tsunamonaLoading = false
+  private reducedDance = false
+
+  /** The caller must already be authorized to read the asset. No public fallback URL. */
+  async installTsunamona(bytes: Uint8Array): Promise<boolean> {
+    const actor = this.actors.find(a => a.id === 'tsunamona')
+    if (!actor || this.tsunamona || this.tsunamonaLoading || this.root.isDisposed()) return false
+    const mount = new TransformNode('sunset-tsunamona-rig-mount', this.scene)
+    const { at, yaw } = PLACES.tsunamona
+    mount.parent = this.root
+    mount.position.set(...at)
+    mount.rotation.y = yaw
+    mount.scaling.setAll(5.8)
+    this.tsunamonaLoading = true
+    try {
+      const model = await loadTsunamona(bytes, mount)
+      if (!model) { mount.dispose(); return false }
+      this.tsunamona = model
+      actor.mesh.setEnabled(false)
+      return true
+    } catch {
+      mount.dispose()
+      return false
+    } finally { this.tsunamonaLoading = false }
+  }
+
   private readonly actors: { id: Performer; mesh: Mesh; paint: ShaderMaterial }[] = []
   private towers!: { mesh: Mesh; matrices: Float32Array }
   sky: SkyShowMesh | null = null
@@ -254,7 +282,7 @@ export class SunsetBeach {
   local(eyes: Vector3): Vec3 { return [eyes.x - this.home.x, eyes.y - this.home.y, eyes.z - this.home.z] }
   point([x, y, z]: Vec3): Vec3 { return [this.home.x + x, this.home.y + y, this.home.z + z] }
   listen(rack: EffectRack, on: boolean) {
-    if (on) this.heard.mount(rack, settings => this.follow(settings), frame => { this.body = this.feel(frame); this.sound_ = frame.sound; this.phases.step(frame.sound, frame.deltaMs / 1000, frame.profile.reacting, this.calm || this.soft || !!frame.profile.reduced, frame.profile.strength) }); else { this.heard.leave(); this.body = null; this.phases = new SunsetPhases(); this.phaseUpdate = 0 }
+    if (on) this.heard.mount(rack, settings => this.follow(settings), frame => { this.reducedDance = !!frame.profile.reduced; this.body = this.feel(frame); this.sound_ = frame.sound; this.phases.step(frame.sound, frame.deltaMs / 1000, frame.profile.reacting, this.calm || this.soft || !!frame.profile.reduced, frame.profile.strength) }); else { this.heard.leave(); this.body = null; this.phases = new SunsetPhases(); this.phaseUpdate = 0 }
     if (on) this.wonders.mount(rack); else this.wonders.leave()
     this.sky?.listen(rack, on)
   }
@@ -436,6 +464,7 @@ export class SunsetBeach {
     dataset.sunsetPlayer = JSON.stringify({ available, running, location: this.lounge?.standing ? 'last-resort' : 'radio', open: Object.keys(immersive ? this.player.places() : this.player.points(this.canvas)).length > 0 }); dataset.sunsetPlays = String(!!this.sound.pulse())
   }
   private dance(dt: number, here: Vec3) {
+    this.tsunamona?.step(this.heard.now.dance, this.heard.now.music, this.calm || this.soft || this.reducedDance)
     { const { at, yaw, size } = PLACES.crabigail, [x, y, z] = this.cast.rigs.crabigail.where(CRABIGAIL.lamp, [0.6, 9.25, -0.9]), s = Math.sin(yaw), c = Math.cos(yaw); this.heard.now.lens = [at[0] + (x * c + z * s) * size, at[1] + y * size, at[2] + (z * c - x * s) * size, this.heard.now.light + yaw] }
     this.cast.step(this.heard, this.seconds, dt, here, this.play.asked, this.level > 1 && (this.frames = !this.frames) ? NEAR_ONES : undefined); for (const a of this.actors) a.paint.setArray4('bones', this.cast.rigs[a.id].out as unknown as number[])
   }
