@@ -24,12 +24,15 @@ export const SIGNS: readonly Sign[] = [
   { id: 'tower', at: [TOWER.at[0], TOWER.high - 0.24, TOWER.at[2] - TOWER.half - 0.10], yaw: S, wide: 2.3, high: 0.46, lines: ['LIFEGUARD. MOSTLY ON DUTY.'], ground: '#d8324f', ink: '#fff', edge: '#fff' },
   { id: 'televisions', at: [15.7, 0.86, 7.4], yaw: S + 0.75, wide: 1.25, high: 0.62, lines: ['DO NOT FEED', 'THE TELEVISIONS'], ground: '#ffd23f', ink: '#2b1330', edge: '#2b1330' },
   ...CABANAS.map(({ id, at, yaw }, i): Sign => ({ id, at: [at[0] + Math.sin(yaw) * 0.08, CABANA.high + 0.18, at[2] + 0.08], yaw, wide: 1.25, high: 0.30, lines: [id.toUpperCase()], ground: ['#d8481f', '#2f52c4', '#4f9f22', '#a3202c', '#c42c86'][i]!, ink: '#fff6d8', edge: '#fff6d8' })),
+  { id: 'garden', at: [-30.1, 1.65, -8.5], yaw: Math.PI / 2, wide: 1.8, high: 0.65, lines: ['ISOTOPE GARDEN', 'PLEASE DO NOT FEED THE PETALS'], ground: '#24143f', ink: '#d0ff73', edge: '#ff5a7d', neon: true },
+  { id: 'last-resort', at: [-27, 3.08, 11.62], yaw: Math.PI, wide: 3.6, high: 0.55, lines: ['THE LAST RESORT', 'THE BEST SEAT AT THE END OF THE WORLD'], ground: '#172747', ink: '#ffe6af', edge: '#ff5a7d', neon: true },
   { id: 'out', at: OUT.at, yaw: OUT.yaw, wide: OUT.width, high: OUT.high, lines: ['SLIME CITY THIS WAY'], ground: '#2f9f4a', ink: '#eaffc4', edge: '#eaffc4' },
 ]
 /** Posts, an arch over the path with a bulb for every note, and boards to paint on. */
 export function signposts(): Kitted {
   const m = new Kit(), wood = paint(T.drift, 0, 0.9)
   for (const s of SIGNS) { m.at(s.at, s.yaw); if (s.id !== 'out' || true) m.block([s.wide + 0.10, s.high + 0.10, 0.06], [0, 0, -0.045], n => paint(blend(T.wood, T.drift, 0.5), 0, n[2] > 0 ? 1 : 0.7)) }
+  m.at([-30.1, 0, -8.5]).rod([0, 0, 0], [0, 1.65, 0], 0.055, 7, wood)
   // The arch: two palms' worth of pole, and an arrow that has been pointing at the sun since 1954.
   for (const s of [-1, 1]) { m.at([s * ARCH.half, 0, ARCH.z]).lathe([[0.13, 0], [0.11, 1.4], [0.10, ARCH.high + 0.75]], 9, r => paint(r % 2 ? T.teal : T.cream), () => NONE); m.ball([0, ARCH.high + 0.86, 0], [0.16, 0.16, 0.16], 10, 7, () => paint(T.sunny, 1), () => [LIT.beacon, 0]) }
   for (let i = 0; i < 24; i++) { const x = -3.2 + i * 6.4 / 23; for (const up of [-1, 1]) m.at([x, ARCH.high + up * 0.66, ARCH.z - 0.10]).ball([0, 0, 0], [0.045, 0.045, 0.045], 6, 4, () => paint(i % 2 ? T.sunny : T.cream, 1), () => [(i + (up > 0 ? 0 : 6)) % 12, 0]) }

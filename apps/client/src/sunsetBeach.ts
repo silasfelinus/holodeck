@@ -31,6 +31,7 @@ import { BeachPlay, SEA_MONSTERS, aimAt } from '../../../packages/sunset/play.ts
 import type { BeachBody, BeachEvent } from '../../../packages/sunset/play.ts'
 import { CRABIGAIL } from '../../../packages/sunset/puppets.ts'
 import * as shapes from '../../../packages/sunset/shapes.ts'
+import { GARDEN, RESORT_POSTS, atomicRuins, bloom, gardenCrystals, resort } from '../../../packages/sunset/waterfront.ts'
 import { ARCH, CALLS, OUT, POST, RULES, signposts } from '../../../packages/sunset/signs.ts'
 import { BeachWonders } from '../../../packages/sunset/wonders.ts'
 import type { BeachWonderId } from '../../../packages/sunset/wonders.ts'
@@ -160,6 +161,8 @@ export class SunsetBeach {
     this.mesh('rocks', shapes.rocks(), paint.solid); yield
     this.mesh('far', shapes.far(), paint.solid); this.mesh('grill', shapes.grill(), paint.solid); yield
     this.mesh('things', shapes.things(), paint.solid); yield
+    this.copies('mutant-blooms', bloom(), GARDEN, paint.opening); this.mesh('garden-crystals', gardenCrystals(), paint.solid); yield
+    this.mesh('last-resort', resort(), paint.solid); this.mesh('atomic-ruins', atomicRuins(), paint.solid); yield
     this.mesh('boards', shapes.boards(), paint.solid); this.mesh('wagon', shapes.wagon(), paint.solid); this.mesh('televisions', shapes.televisions(), paint.solid); yield
     this.stage(); this.mesh('signposts', signposts(), paint.solid); this.signs = new BeachSigns(scene, this.root); yield
     this.tv = new BeachTv(scene); this.tv.channels.forEach((t, i) => paint.tubes.setTexture('channel' + 'ABC'[i], t)); this.mesh('tubes', shapes.tubes(), paint.tubes); yield
@@ -194,6 +197,7 @@ export class SunsetBeach {
     for (const [i, x] of [-1.7, -0.55, 0.55, 1.7].entries()) wall('booth-' + i, boothPoint([x, 0, 0.1]), 0.85)
     TELEVISIONS.forEach((t, i) => wall('television-' + i, t.at, 0.42 * t.size))
     ROCKS.forEach((r, i) => wall('rock-' + i, r.at, Math.max(r.size[0], r.size[2]) * 0.86))
+    GARDEN.forEach((g, i) => wall('mutant-bloom-' + i, g.at, 0.33)); RESORT_POSTS.forEach((at, i) => wall('resort-post-' + i, at, 0.12))
     for (const c of CABANAS) wall(c.id, [c.at[0], 0, c.at[2] - CABANA.deep / 2 - 0.2], 0.8)
     for (const x of [-1, 1]) for (const z of [-1, 1]) wall('tower-' + x + z, [TOWER.at[0] + x * TOWER.half, 0, TOWER.at[2] + z * TOWER.half], 0.2)
   }

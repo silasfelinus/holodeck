@@ -179,6 +179,10 @@ void main() {
   vec3 deep = mix(vec3(0.03, 0.26, 0.34), vec3(0.06, 0.44, 0.44), smoothstep(60.0, 22.0, p.y)) + songTone * 0.07, colour = mix(deep, skyAt(d), 0.30 + 0.62 * turned);
   // The sun on the water: a road of it, in pieces, wider when it is loud; and in it, piece by piece, the colours of the chord.
   float road = exp(-s.x * s.x * (26.0 - 14.0 * glitter)) * smoothstep(0.75, 0.0, abs(s.y)), chip = smoothstep(0.60 - 0.16 * glitter, 0.70, 0.5 * one.b + 0.5 * two.g + 0.06 * sin(time * 2.0 + p.x)); colour += (sunTone * 1.15 + vec3(0.25, 0.16, 0.05)) * road * (0.22 + 1.1 * chip);
+  // Liquid mercury catches the low sunset in silvery, coloured seams rather than a new light or playback pass.
+  float mercury = smoothstep(0.36, 0.68, one.g * 0.62 + two.b * 0.38);
+  vec3 metal = mix(vec3(0.46, 0.57, 0.66), sunTone, 0.28 + 0.18 * glitter);
+  colour = mix(colour, metal + skyAt(d) * 0.35, mercury * (0.15 + 0.30 * turned) * (1.0 - river));
   float wide = exp(-s.x * s.x * 2.2) * smoothstep(0.9, 0.05, abs(s.y)); colour += noteTones[lane] * sung * wide * (0.12 + 0.95 * chip);
   // The sun comes through a wave that stands up, and what is in the water shines green in it.
   float through_ = smoothstep(0.25, 1.15, high) * max(0.0, dot(-v, KEY)); colour += (vec3(0.16, 0.95, 0.52) * 0.75 + songTone * 0.35) * through_ * (0.55 + 0.6 * one.g) * (0.6 + 0.6 * vW.y);
