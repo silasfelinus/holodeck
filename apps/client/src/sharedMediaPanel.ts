@@ -380,16 +380,19 @@ export class SharedMediaPanel {
       note: this.depthMovie.note || (this.depthMovie.pending ? 'Preparing 3D. 2D stays on' : ''),
     }
     const eligible = this.depthEligible()
-    return { available: eligible, active: eligible && this.photoDepthWanted, pending: eligible && !!this.depthRequest, note: eligible ? this.depthNote : '' }
+    return { available: eligible, active: eligible && !!this.depthPicture, pending: eligible && !!this.depthRequest, note: eligible ? this.depthNote : '' }
   }
+  get presentingDepthPhoto() { return this.photoDepthWanted && this.depthEligible() }
   private clearDepthPhoto() {
     this.depthRequest?.abort(); this.depthRequest = undefined
     if (this.depthPicture) URL.revokeObjectURL(this.depthPicture.url)
     this.depthPicture = undefined; this.depthNote = ''
   }
   private stopDepthPhoto() {
+    const waiting = !!this.depthRequest
     this.photoDepthWanted = false
     this.clearDepthPhoto()
+    if (waiting) this.scheduleSlide()
   }
   async toggleDepthPhoto() {
     if (this.depthMovie.enabled) { this.depthMovie.disable(); return }
@@ -398,7 +401,7 @@ export class SharedMediaPanel {
       this.leftCinema = false; this.cinema.checked = true; this.controls()
       return
     }
-    if (this.photoDepthWanted) { this.stopDepthPhoto(); return }
+    if (this.photoDepthWanted) { this.stopDepthPhoto(); this.controls(); return }
     if (!this.depthEligible()) return
     this.photoDepthWanted = true
     await this.loadDepthPhoto()
@@ -408,6 +411,8 @@ export class SharedMediaPanel {
     if (!this.photoDepthWanted || !auth || !grant || !selection || !this.depthEligible()) return
     const controller = new AbortController()
     this.depthRequest = controller; this.depthNote = 'Preparing 3D… 2D stays on'
+    // Start this hold with the request, not with when the original slide opened.
+    this.scheduleSlide()
     const current = () => this.photoDepthWanted && this.depthRequest === controller && !controller.signal.aborted &&
       this.auth === auth && this.playback === grant && this.epoch === epoch &&
       this.privateNow()?.item === selection.item && this.depthEligible()
@@ -424,13 +429,19 @@ export class SharedMediaPanel {
       if (image.naturalWidth <= 0 || image.naturalWidth > 1280 || image.naturalWidth % 2 ||
           image.naturalHeight <= 0 || image.naturalHeight > 640) throw Error('Invalid stereo photo')
       this.depthPicture = { image, url }; url = undefined; this.depthNote = ''
-      this.leftCinema = false; this.cinema.checked = true; this.controls(); this.scheduleSlide()
+      this.leftCinema = false; this.cinema.checked = true
     } catch (error) {
-      if (current()) this.depthNote = (error as { status?: number }).status === 503
-        ? '3D is busy or unavailable. Still in 2D.' : 'Couldn’t open 3D. Still in 2D.'
+      if (current()) {
+        this.photoDepthWanted = false
+        this.depthNote = (error as { status?: number }).status === 503
+          ? '3D is busy or unavailable. Still in 2D.' : 'Couldn’t open 3D. Still in 2D.'
+      }
     } finally {
       if (url) URL.revokeObjectURL(url)
-      if (this.depthRequest === controller) this.depthRequest = undefined
+      if (this.depthRequest === controller) {
+        this.depthRequest = undefined
+        this.controls(); this.scheduleSlide()
+      }
     }
   }
   cinemaFrame(): CinemaFrame | undefined {
@@ -1130,19 +1141,12 @@ export class SharedMediaPanel {
   }
   private scheduleSlide() {
     window.clearTimeout(this.slideTimer)
-    if (this.slideRunning && (this.privateKind === 'image' || (this.sharedSlides() && !this.sharedStep)) && this.playback && !this.pending &&
-        this.slideItems.length > 1 && this.image.complete && this.image.naturalWidth > 0) {
+    if (!this.depthRequest && this.slideRunning && (this.privateKind === 'image' || (this.sharedSlides() && !this.sharedStep)) &&
+        this.playback && !this.pending && this.slideItems.length > 1 && this.image.complete && this.image.naturalWidth > 0) {
       const epoch = this.epoch
-      const deadline = performance.now() + Math.max(this.slideSeconds * 1000, 25_000)
-      const advance = () => {
-        if (epoch !== this.epoch || !this.slideRunning) return
-        const wait = deadline - performance.now()
-        if (this.depthRequest && wait > 0) {
-          this.slideTimer = window.setTimeout(advance, Math.min(wait, 250)); return
-        }
-        void this.stepSlide(1)
-      }
-      this.slideTimer = window.setTimeout(advance, this.slideSeconds * 1000)
+      this.slideTimer = window.setTimeout(() => {
+        if (epoch === this.epoch && this.slideRunning && !this.depthRequest) void this.stepSlide(1)
+      }, this.slideSeconds * 1000)
     }
   }
   private async stepSlide(direction: -1 | 1) {

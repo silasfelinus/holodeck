@@ -1080,6 +1080,8 @@ export async function start(onFirstFrame: () => void) {
         }
         if (kind === 'video') sharedMedia.activate('play')
         if (!sharedMedia.depthView().available) return 'Live 3D unavailable; playing this selection in 2D'
+        // The private projection is the focus. The guide remains available on request.
+        if (kind === 'image' && immersive) galleryRoom.putBoardAway()
         void sharedMedia.toggleDepthPhoto()
         return 'Opening this selection on your private 3D screen'
       } catch { return '3D playback is unavailable' }
@@ -3242,7 +3244,7 @@ export async function start(onFirstFrame: () => void) {
       stale: build.stale, room: current ? current.name ?? 'Private room' : null, walk: walking.walk, sea: zone === 'abyssal' }), {
       here: () => zone === 'infinite-gallery', near: head => galleryRoom.boardNear(head), call: (head, ahead) => galleryRoom.callBoard(head, ahead),
       hide: () => galleryRoom.putBoardAway(), stay: () => galleryRoom.keepBoard(CARD_SECONDS.arriving),
-    })
+    }, () => sharedMedia.presentingDepthPhoto)
     const AHEAD = Vector3.Forward()
     const heading = Vector3.Zero()
     const walkRay = new Ray(Vector3.Zero(), Vector3.Forward(), 1)
