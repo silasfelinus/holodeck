@@ -4,6 +4,7 @@
 // the grip. Every part that moves by itself is a lump of its own.
 import { Clay, ball, box, lathe, rod } from './clay.ts'
 import type { Lump, Press } from './clay.ts'
+import { butterflyShapes } from './butterflyShapes.ts'
 import { FOES } from './horde.ts'
 import { HUES } from './balls.ts'
 import type { Vec3 } from './world.ts'
@@ -279,13 +280,16 @@ function pocketDisco() {
 
 export type Shape = 'superball' | 'superball-barrel' | 'superball-crank' | 'upper' | 'lower' | 'brow' | 'crate' | 'spring' | 'head' | 'gasbag' | 'rubber' |
   'laser' | 'laser-rings' | 'cat' | 'cat-coat' | 'cat-face' | 'cat-left' | 'cat-right' | 'cat-tail' | 'trampoline' | 'trampoline-mat' | 'disco' | 'ash' | 'ash-eyes' |
+  'butterfly-body' | 'butterfly-dock' | 'butterfly-left' | 'butterfly-right' |
   'sparkler' | 'rainbow' | 'poi' | 'poi-head' | 'poi-cord' | 'confetti' | 'bubble-fish' | 'dancefloor' | 'square'
 const made = new Map<string, Lump>()
 function all(): Map<string, Lump> {
   if (made.size) return made
   const gun = superball(), box = jack(), ray = laser(), puss = cat(), bouncer = trampoline(), dust = ash(), fire = poi(), night = pocketDisco()
+  const butterfly = butterflyShapes()
   for (const [name, lump] of Object.entries({ superball: gun.body, 'superball-barrel': gun.barrel, 'superball-crank': gun.crank, upper: jaw(true), lower: jaw(false), brow: brow(), crate: box.crate, spring: box.spring, head: box.head, gasbag: gasbag(), rubber: rubber(),
     laser: ray.body, 'laser-rings': ray.rings, cat: bazooka(), 'cat-coat': puss.coat, 'cat-face': puss.face, 'cat-left': puss.left, 'cat-right': puss.right, 'cat-tail': puss.tail, trampoline: bouncer.frame, 'trampoline-mat': bouncer.mat, disco: disco(), ash: dust.heap, 'ash-eyes': dust.eyes,
+    'butterfly-body': butterfly.body, 'butterfly-dock': butterfly.dock, 'butterfly-left': butterfly.left, 'butterfly-right': butterfly.right,
     sparkler: sparkler(), rainbow: rainbow(), poi: fire.grip, 'poi-head': fire.head, 'poi-cord': fire.cord, confetti: confetti(), 'bubble-fish': bubbleFish(), dancefloor: night.chest, square: night.square } satisfies Record<Shape, Lump>)) made.set(name, lump)
   return made
 }
@@ -310,6 +314,7 @@ export const FISH = { muzzle: [0, 0.085, 0.19] as Vec3 }
 export const LOOP = { ring: [0, -0.02, 0.018] as Vec3 }
 /** What each item looks like put down, for its picture: these shapes, each at a place and this big. */
 export const PICTURED: Readonly<Record<string, readonly { shape: Shape; at?: Vec3; size?: number }[]>> = {
+  butterfly: [{ shape: 'butterfly-body' }, { shape: 'butterfly-left' }, { shape: 'butterfly-right' }],
   sparkler: [{ shape: 'sparkler' }], rainbow: [{ shape: 'rainbow' }], confetti: [{ shape: 'confetti' }], bubbles: [{ shape: 'bubble-fish' }], dancefloor: [{ shape: 'dancefloor' }],
   poi: [{ shape: 'poi' }, { shape: 'poi-cord', at: [0, -0.02, 0.02], size: 0.16 }, { shape: 'poi-head', at: [0, -0.02, 0.23], size: 0.055 }],
 }
