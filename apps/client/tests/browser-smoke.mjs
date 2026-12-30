@@ -284,6 +284,12 @@ async function runBrowserSmoke() {
   shelf = await audiobookshelf({ books: [{ path: 'Ann Author/The Long Walk', title: 'The Long Walk', author: 'Ann Author', narrator: 'Nel Voice', cover: await readFile(bookCover),
     files: ['01.wav', '02.wav'].map(name => ({ name, size: reading.length, duration: 60 })), chapters: [{ title: 'Out', start: 0, end: 90 }, { title: 'Home', start: 90, end: 120 }] }] })
   const listener = shelf.user('viewer')
+  const portableTest = process.argv.includes('--portable-player')
+  const matureVideo = join(scratch, 'private-video')
+  if (portableTest) {
+    await mkdir(matureVideo)
+    await writeFile(join(matureVideo, 'private-mature-film.webm'), await readFile(join(videoRoot, 'motion.webm')))
+  }
   const media = await PrivateMediaCatalog.create({ identity, idKey: Buffer.alloc(32, 13), audiobookshelf: { url: shelf.url, listeners: [{ userId: 2, key: listener.key }] },
     roots: [{ id: 'music', root: mediaRoot, label: 'Music', enabled: true, allowedUserIds: [1, 2],
       classification: 'reviewed-general', kinds: ['audio'] },
@@ -291,6 +297,8 @@ async function runBrowserSmoke() {
       classification: 'reviewed-general', kinds: ['audio'] },
     { id: 'video', root: videoRoot, label: 'Video', enabled: true, allowedUserIds: [1, 2],
       classification: 'reviewed-general', kinds: ['video'] },
+    ...(portableTest ? [{ id: 'personal-portable', root: matureVideo, label: 'Private mature film', enabled: true,
+      allowedUserIds: [1, 2], classification: 'reviewed-general', kinds: ['video'] }] : []),
     { id: 'photos', root: photoRoot, label: 'Photos', enabled: true, allowedUserIds: [1, 2],
       classification: 'reviewed-general', kinds: ['image'] },
     { id: 'comics', root: comicRoot, label: 'Comics', enabled: true, allowedUserIds: [1, 2],
@@ -400,6 +408,16 @@ async function runBrowserSmoke() {
         })()
       ` })
     }
+    const guest = await context.newPage()
+    await guest.goto(origin + '/?start=hall', { waitUntil: 'load' })
+    await tap(guest, '#guest-media-open')
+    await guest.locator('#guest-media').getByRole('button', { name: 'Classic Shuffle' }).click()
+    await guest.waitForFunction(() => document.querySelector('#guest-media-film')?.currentTime > .05)
+    assert.equal(await guest.locator('#media-browser-open').isVisible(), false)
+    assert.equal(await guest.locator('#world').getAttribute('data-portable-player'), null)
+    assert.equal(await guest.evaluate(() => JSON.parse(document.querySelector('#world').dataset.tabletMedia ?? '{}').keys?.portable), undefined)
+    await guest.close()
+    console.log('PASS signed-out Classic Shuffle does not provide a private catalog or Pocket screen')
     const page = await context.newPage()
     await page.goto(origin + '/?start=hall', { waitUntil: 'load' })
     await page.waitForFunction(() => !!document.querySelector('#room-endpoint')?.value)
@@ -452,6 +470,36 @@ async function runBrowserSmoke() {
       await page.evaluate(() => window.__holodeckTestSession.end())
       console.log('PASS emulated free controller takes and releases the pocket mirror')
     }
+    await tap(page, '#media-browser-open')
+    const mature = page.locator('#media-mature-toggle')
+    const privateFilm = page.locator('.media-browser__tab', { hasText: 'Private mature film' })
+    assert.equal(await privateFilm.count(), 0)
+    await mature.click()
+    await privateFilm.click()
+    await page.locator('#media-browser-grid .media-tile--video').first().click()
+    await page.waitForFunction(() => document.querySelector('#shared-media-video')?.videoWidth > 0)
+    if (await page.locator('#media-browser-close').isVisible()) await page.locator('#media-browser-close').click()
+    await tablet(page, true)
+    await press(page, await openTab(page, 'library-player'))
+    await page.waitForFunction(() => !!JSON.parse(document.querySelector('#world').dataset.tabletMedia ?? '{}').keys?.portable)
+    const maturePlace = await page.evaluate(() => JSON.parse(document.querySelector('#world').dataset.tabletMedia).keys.portable)
+    await press(page, { x: maturePlace[0], y: maturePlace[1], width: maturePlace[2], height: maturePlace[3] })
+    await page.waitForFunction(() => document.querySelector('#world').dataset.portablePlayer === 'mirror')
+    await tap(page, '#media-browser-open')
+    await mature.click()
+    await page.waitForFunction(() => !document.querySelector('#world').dataset.portablePlayer &&
+      !JSON.parse(document.querySelector('#world').dataset.tabletMedia ?? '{}').keys?.portable)
+    await page.close()
+    const viewer = await context.newPage()
+    await viewer.goto(origin + '/?start=hall', { waitUntil: 'load' })
+    await viewer.waitForFunction(() => !!document.querySelector('#room-endpoint')?.value)
+    await joinRoom(viewer, 'mock.jwt.viewer')
+    await tap(viewer, '#media-browser-open')
+    await viewer.locator('.media-browser__tab', { hasText: 'Video' }).waitFor()
+    const viewerMature = viewer.locator('#media-mature-toggle')
+    assert.equal(await viewerMature.isVisible(), false)
+    assert.equal(await viewer.locator('.media-browser__tab', { hasText: 'Private mature film' }).count(), 0)
+    console.log('PASS Mature Pocket screen follows the current owner toggle; viewer cannot select the private film')
     return
   }
   if (process.argv.includes('--asset-gallery')) {
