@@ -127,7 +127,7 @@ export function isFitTabletAction(action: unknown): action is FitTabletAction {
  * The tablet's tabs, the one list of them: the tablet in the hand and the one beside the picture on the page are the
  * same canvas (creatorTablet.ts). Powers is first, and what it opens on (owner direction 2026-12-23: "Primary tab").
  */
-export const TABLET_TABS = [['powers', 'Powers'], ['places', 'Places'], ['items', 'Assets'], ['library-player', 'Media'], ['gallery-menu', 'Gallery'], ['comfort', 'Settings']] as const
+export const TABLET_TABS = [['powers', 'Powers'], ['places', 'Places'], ['items', 'Assets'], ['library-player', 'Media'], ['gallery-menu', 'Gallery'], ['avatar-wardrobe', 'Character Maker'], ['comfort', 'Settings']] as const
 /** Administrators have Messages too (messages.ts); the row then holds one more, a little narrower. */
 export const ADMIN_TABS = [...TABLET_TABS.slice(0, 3), ['messages', 'Messages'], ...TABLET_TABS.slice(3)] as const
 export type TabletTab = typeof ADMIN_TABS[number][0]
@@ -135,12 +135,18 @@ export const tabletTabs = (admin: boolean): readonly (readonly [TabletTab, strin
 export const TAB_X = (index: number, count: number = TABLET_TABS.length) => 32 + index * Math.floor(707 / count)
 export const tabWidth = (count: number) => Math.floor(707 / count) - 3
 export const TAB_WIDTH = tabWidth(TABLET_TABS.length)
-/** The tab a page belongs under, or undefined for the desktop's pages and the wardrobe. */
+export function tabletTabAt(x: number, y: number, admin = false): TabletTab | undefined {
+  const tabs = tabletTabs(admin)
+  if (y < 85 || y >= 149) return undefined
+  return tabs.find((_, i) => x >= TAB_X(i, tabs.length) && x < TAB_X(i, tabs.length) + tabWidth(tabs.length))?.[0]
+}
+/** The tab a page belongs under, or undefined for the desktop's pages. */
 export function tabOf(page: TabletPage | 'controls'): TabletTab | undefined {
   if (page === 'controls') return 'comfort'
   if (page === 'assets' || page === 'asset-transform' || page === 'vault' || page === 'vault-search') return 'items'
   if (page === 'media-3d' || page === 'friends' || page === 'library') return 'library-player'
   if (page === 'fit') return 'comfort'
+  if (page === 'avatar-pieces' || page === 'avatar-head' || page === 'avatar-makeover') return 'avatar-wardrobe'
   if (isEffectsPage(page) || page === 'sky' || page === 'looks') return 'comfort'
   if (page === 'gallery-tablet' || page === 'artwork') return 'gallery-menu'
   return ADMIN_TABS.find(([tab]) => tab === page)?.[0]
@@ -212,8 +218,8 @@ export function tabletActionAt(page: TabletPage | 'controls', x: number, y: numb
   // The gallery's pages and the library have the whole face and do their own hit testing.
   if (page === 'gallery-tablet') return null
   if (inside(DESKTOP_TABLET_ENTRY.x, DESKTOP_TABLET_ENTRY.y, DESKTOP_TABLET_ENTRY.width, DESKTOP_TABLET_ENTRY.height)) return 'desktop'
-  const tabs = tabletTabs(admin)
-  for (const [index, [tab]] of tabs.entries()) if (inside(TAB_X(index, tabs.length), 85, tabWidth(tabs.length), 64)) return tab
+  const tab = tabletTabAt(x, y, admin)
+  if (tab) return tab
   if (page === 'gallery-menu') {
     if (inside(32, 168, 704, 76)) return 'gallery-tablet'
     if (artworkAvailable && inside(32, 258, 704, 76)) return 'artwork'
