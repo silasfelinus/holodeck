@@ -1,3 +1,5 @@
+import { FlapCycle, wingLift, wingWorld } from './butterflyWings'
+import { ButterflyWingVisual } from './butterflyWingVisual'
 import { SoundscapeJet, SoundscapeJump, flightClimb, flightVector, jetClimb, jetNozzle, soundscapePace, soundscapeZone } from './soundscapePowers'
 import type { FlightVector } from './soundscapePowers'
 import { isModernQuest } from '../../../packages/abyssal/detail.ts'
@@ -1101,10 +1103,19 @@ export async function start(onFirstFrame: () => void) {
   function goCity() { const spot = city.arrival(); standAt(spot.position, spot.target) }
   // Superpowers: the tablet's first tab, and the same on the page (owner direction 2026-12-23).
   const fingers = matchMedia('(pointer: coarse)')
-  const powers = { view: () => {
+  const flap = new FlapCycle(), wings = new ButterflyWingVisual(scene)
+  let wingsOn = false, easyWings = false, wingStroke = 0, wingLanding = false
+  const flapButton = element<HTMLButtonElement>('wing-flap')
+  flapButton.addEventListener('click', () => { if (!immersive && wingsReady()) wingStroke = 0.28; canvas.focus({ preventScroll: true }) })
+  const powers = { wings: (action: 'equip' | 'range') => {
+    if (action === 'range') easyWings = !easyWings
+    else if (wingWorld(zone)) wingsOn = !wingsOn
+    wingStroke = 0; flap.reset()
+  }, view: () => {
     const view = !immersive && fingers.matches ? forTouch(city.powers(false), city.lastPower) : city.powers(immersive)
-    if (!soundscapeZone(zone)) return view
-    return { ...view, works: true, how: city.equippedMove === 'speed'
+    const wingView = { available: wingWorld(zone), equipped: wingsOn, easy: easyWings }
+    if (!soundscapeZone(zone)) return { ...view, wings: wingView }
+    return { ...view, wings: wingView, works: true, how: city.equippedMove === 'speed'
       ? zone === 'abyssal' ? 'Speed boosts swimming. Use the usual swim controls.' : immersive ? 'Speed: push the walking stick to run. A jumps.' : fingers.matches ? 'Speed: walk to run. Tap Jump to hop.' : 'Speed: WASD runs. Space jumps.'
       : city.equippedMove === 'jet'
         ? immersive ? 'Jetpack: squeeze a free hand pointed down.' : fingers.matches ? 'Jetpack: hold Fly, then walk to steer.' : 'Jetpack: hold Space and steer with WASD.'
@@ -1396,8 +1407,9 @@ export async function start(onFirstFrame: () => void) {
   const powerPace = () => soundscapePace(zone, city.equippedMove, comfort.value === 'gentle', motionBlocked())
   const flatPowerJump = new SoundscapeJump(), xrPowerJump = new SoundscapeJump()
   const flatPowerJet = new SoundscapeJet(), xrPowerJets = { left: new SoundscapeJet(), right: new SoundscapeJet() }
-  const jetReady = () => soundscapeZone(zone) && city.equippedMove === 'jet' && !motionBlocked()
-  const flightReady = () => soundscapeZone(zone) && city.equippedMove === 'soar' && !motionBlocked()
+  const wingsReady = () => wingsOn && wingWorld(zone) && !motionBlocked() && !ladder.riding
+  const jetReady = () => !wingsOn && soundscapeZone(zone) && city.equippedMove === 'jet' && !motionBlocked()
+  const flightReady = () => !wingsOn && soundscapeZone(zone) && city.equippedMove === 'soar' && !motionBlocked()
   const flatFlight = new SoundscapeJet(), xrFlight = { left: new SoundscapeJet(), right: new SoundscapeJet() }
   let jetThrottle = 0, flightLift: number | null = null
   const powerButtons = new PowerButtons(element('power-move'), element('power-big'), cityKeys, () => {
@@ -1413,6 +1425,7 @@ export async function start(onFirstFrame: () => void) {
   canvas.addEventListener('keydown', event => {
     if (!event.repeat && !immersive && toys.key(event.code)) return
     cityKeys.add(event.code)
+    if (event.code === 'Space' && !immersive && wingsReady() && !event.repeat && !event.ctrlKey && !event.metaKey && !event.altKey) { wingStroke = 0.28; event.preventDefault() }
     if (zone === 'wasteland' && (event.code === 'KeyC' || event.code === 'KeyR')) wasteland.key(event.code === 'KeyC' ? 'duck' : 'load', true)
     if (soundscapeZone(zone) && event.code === 'Space') event.preventDefault()
     if (zone !== 'superfamous') return
@@ -2326,21 +2339,25 @@ export async function start(onFirstFrame: () => void) {
     flatPowerJet.reset(); xrPowerJets.left.reset(); xrPowerJets.right.reset()
     flatFlight.reset(); xrFlight.left.reset(); xrFlight.right.reset()
     jetThrottle = 0; flightLift = null
+    wingStroke = 0; flap.reset(); wingsOn = wingLanding = false
     if (soundscapeZone(zone)) hop.high = hop.up = 0
   }
   function hopOn(eyes: { position: Vector3 }, seconds: number) {
     // Sent somewhere else in the middle of one: they stand where they were put.
-    if (hop.zone !== zone) { hop.zone = zone; hop.high = hop.up = 0 }
+    if (hop.zone !== zone) { hop.zone = zone; hop.high = hop.up = wingStroke = 0; flap.reset(); wingsOn = wingLanding = false }
     const flying = zone !== 'abyssal' && flightReady() && flightLift !== null
-    if (!hop.high && hop.up <= 0 && !(flying && flightLift! > 0) && !(zone !== 'abyssal' && jetReady() && jetThrottle > 0)) return
+    const flapping = wingsReady() && wingStroke > 0
+    if (!hop.high && hop.up <= 0 && !flapping && !(flying && flightLift! > 0) && !(zone !== 'abyssal' && jetReady() && jetThrottle > 0)) return
     const dt = Math.min(0.05, seconds), over: Vec3 = [eyes.position.x, eyes.position.y, eyes.position.z]
     hop.up -= 9 * dt
+    if (flapping) { wingLanding = true; hop.up = wingLift(hop.high, comfort.value === 'gentle') }
+    else if (wingLanding) hop.up = Math.max(-1.35, hop.up)
     if (zone !== 'abyssal' && jetReady() && jetThrottle > 0) hop.up = jetClimb(hop.high, comfort.value === 'gentle', jetThrottle)
     if (flying) hop.up = flightClimb(hop.high, comfort.value === 'gentle', flightLift!)
     let step = Math.max(-hop.high, hop.up * dt)
     if (step > 0 && toyRooms.trace(over, [over[0], over[1] + step + 0.2, over[2]], 0.1)) step = hop.up = 0
     hop.high += step; eyes.position.y += step
-    if (hop.high <= 1e-4) hop.high = hop.up = 0
+    if (hop.high <= 1e-4) { hop.high = hop.up = 0; wingLanding = false }
   }
   const toyWay = Vector3.Forward(), toyRight = Vector3.Right(), TO_RIGHT = Vector3.Right()
   function updateToys(here: Vector3 | undefined, seconds: number) {
@@ -2348,6 +2365,11 @@ export async function start(onFirstFrame: () => void) {
     if (!here || !eyes) return
     eyes.getDirectionToRef(AHEAD_ON_PAGE, toyWay); eyes.getDirectionToRef(TO_RIGHT, toyRight)
     if (zone === 'superfamous') { hop.high = hop.up = 0; hop.zone = zone } else hopOn(eyes, seconds)
+    wingStroke = Math.max(0, wingStroke - Math.min(0.05, seconds))
+    wings.update(wingsOn && wingWorld(zone), here, Math.atan2(toyWay.x, toyWay.z), wingStroke / 0.28, comfort.value === 'gentle')
+    flapButton.hidden = immersive || !wingsOn || !wingWorld(zone)
+    canvas.dataset.wings = wingsOn && wingWorld(zone) ? 'equipped' : 'off'
+    canvas.dataset.wingHeight = hop.high.toFixed(3)
     const inCity = zone === 'superfamous', tall = immersive ? eyeHeight() : 1.65, floor = inCity ? 0 : Math.round((here.y - hop.high - tall) * 10) / 10
     if (!immersive) { const ray = scene.createPickingRay(scene.pointerX, scene.pointerY, null, eyes); toys.pointer = { from: ray.origin, way: ray.direction }; reserveWebButton(inCity, toys.waves) }
     toys.update(seconds, { eyes: here, way: toyWay, right: toyRight, tall, floor, world: toyWorld(here, floor), camera: eyes, immersive, dancing: !!effects.world.screens, placeKey: zone,
@@ -2789,12 +2811,13 @@ export async function start(onFirstFrame: () => void) {
       const free = scene.activeCamera === camera && !!camera.inputs.attachedToElement && !document.hidden && document.hasFocus()
       jetThrottle = flatPowerJet.step(zone, jetReady() && scene.activeCamera === camera && !!camera.inputs.attachedToElement && !document.hidden, cityKeys.has('Space'), 1)
       const up = holds(cityKeys, 'city', 'up'), down = holds(cityKeys, 'city', 'down')
+      if (!free) wingStroke = 0
       const flight = flightReady() && free
       const directed = flatFlight.step(zone, flight, up || down, 1)
       flightLift = flight ? directed ? Number(up) - Number(down) : fingers.matches && !up ? -0.7 : 0 : null
     }
     camera.speed = (comfort.value === 'gentle' ? 0.12 : 0.22) * (zone === 'abyssal' ? 1 : flightReady() && flightLift !== null && hop.high > 0 ? (comfort.value === 'gentle' ? 1.15 : 1.55) : pace)
-    if (flatPowerJump.step(zone, !immersive && zone !== 'abyssal' && pace > 1 && scene.activeCamera === camera && !!camera.inputs.attachedToElement, cityKeys.has('Space')) && hop.zone === zone && !hop.high && hop.up <= 0) hop.up = 3.2
+    if (flatPowerJump.step(zone, !immersive && zone !== 'abyssal' && !wingsOn && pace > 1 && scene.activeCamera === camera && !!camera.inputs.attachedToElement, cityKeys.has('Space')) && hop.zone === zone && !hop.high && hop.up <= 0) hop.up = 3.2
     if (heldMove && scene.activeCamera === camera) {
       camera.cameraDirection.addInPlace(camera.getDirection(Vector3.Forward()).scale(heldMove * camera.speed * Math.min(engine.getDeltaTime(), 50) / 80))
     }
@@ -3381,9 +3404,22 @@ export async function start(onFirstFrame: () => void) {
         wasteland.holdHands(hands)
       })
       const jetRay = new Ray(Vector3.Zero(), Vector3.Forward(), 20)
-      const walkFrame = manager.onXRFrameObservable.add(() => {
+      const walkFrame = manager.onXRFrameObservable.add(frame => {
         jetThrottle = 0
         const free = immersive && session.visibilityState === 'visible' && floorPending === undefined && !steam.gameKeys
+        if (free && wingsReady() && !tablet.hand()) {
+          const hands: Partial<Record<'left' | 'right', DOMPointReadOnly>> = {}
+          for (const controller of xr.input.controllers) {
+            const source = controller.inputSource, side = source.handedness
+            if ((side !== 'left' && side !== 'right') || source.targetRayMode !== 'tracked-pointer' || !source.gripSpace ||
+                gameHands[side] || toys.holds(side) || toys.reaches(side) || tablet.holding(controller) || tablet.within(controller) ||
+                source.gamepad?.buttons.slice(0, 2).some(button => button.pressed)) continue
+            hands[side] = frame.getPose(source.gripSpace, manager.referenceSpace)?.transform.position
+          }
+          const person = frame.getViewerPose(manager.referenceSpace)?.transform.position
+          if (!person || !hands.left || !hands.right) wingStroke = 0
+          if (flap.step(performance.now(), person, hands.left, hands.right, easyWings)) wingStroke = 0.28
+        } else { flap.reset(); wingStroke = 0 }
         const activeJet = free && jetReady(), activeFlight = free && flightReady()
         const aim: FlightVector[] = []
         const present = new Set<'left' | 'right'>()
@@ -3410,7 +3446,7 @@ export async function start(onFirstFrame: () => void) {
         const airborne = flightVector(aim)
         flightLift = activeFlight ? airborne?.[1] ?? 0 : null
         const pace = powerPace()
-        const powerJumpReady = immersive && zone !== 'abyssal' && pace > 1 && session.visibilityState === 'visible' && floorPending === undefined && !tablet.hand() && !steam.gameKeys && !!moves.walk && !gameHands.right
+        const powerJumpReady = immersive && !wingsOn && zone !== 'abyssal' && pace > 1 && session.visibilityState === 'visible' && floorPending === undefined && !tablet.hand() && !steam.gameKeys && !!moves.walk && !gameHands.right
         if (xrPowerJump.step(zone, powerJumpReady, tablet.yours('right').face) && hop.zone === zone && !hop.high && hop.up <= 0) hop.up = 2.8
         if (zone === 'superfamous' || zone === 'wizbattle' || zone === 'finders-keepers' || zone === 'alien-midwife' || ladder.riding) return
         if (!immersive || cubeArena.active || session.visibilityState !== 'visible' || (!moves.walk && !airborne) || steam.gameKeys || spaceCouch.holdsSticks || (!!moves.walk && libraryStick === moves.walk)) return
@@ -3987,6 +4023,9 @@ export async function start(onFirstFrame: () => void) {
       canvas.dataset.xrPoseZ = xr.baseExperience.camera.position.z.toFixed(3)
     })
     xr.baseExperience.onStateChangedObservable.add((state) => {
+      if (immersive && state !== WebXRState.IN_XR && (wingsOn || wingLanding)) {
+        wingsOn = wingLanding = false; wingStroke = hop.high = hop.up = 0; flap.reset()
+      }
       immersive = state === WebXRState.IN_XR
       coverTablet()
       if (!immersive && toAsk) askWho()

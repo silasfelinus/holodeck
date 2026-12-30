@@ -1121,6 +1121,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       const pressed = powerAt(powers.view(), powerTab, x, y)
       if (pressed) {
         if (pressed === 'go') powers.go()
+        else if (pressed === 'wing:equip' || pressed === 'wing:range') powers.wings?.(pressed === 'wing:equip' ? 'equip' : 'range')
         else {
           const tab = POWER_TABS.find(tab => pressed === `tab:${tab}`)
           if (tab) powerTab = tab

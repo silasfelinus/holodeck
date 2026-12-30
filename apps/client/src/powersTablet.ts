@@ -17,19 +17,22 @@ export type PowersView = {
   controller?: boolean
   /** Whether powers work where the visitor is now. */
   works: boolean
+  wings?: { available: boolean; equipped: boolean; easy: boolean }
 }
-export type PowersControls = { view(): PowersView; choose(id: PowerId): void; go(): void }
+export type PowersControls = { view(): PowersView; choose(id: PowerId): void; go(): void; wings?(action: 'equip' | 'range'): void }
 /** A picture that can be drawn, or null while there is none. */
 export type PowerPicture = (id: PowerId) => CanvasImageSource & { width: number; height: number } | null
 export type Rect = { x: number; y: number; width: number; height: number }
 
-export const POWER_TABS = ['mobility', 'speed', 'attack', 'utility', 'big', 'lab'] as const
+export const POWER_TABS = ['mobility', 'speed', 'attack', 'utility', 'big', 'lab', 'wings'] as const
 export type PowerTab = typeof POWER_TABS[number]
-const XR_TAB: Record<PowerTab, string> = { mobility: 'Grip', speed: 'Stick + A', attack: 'R Trigger', utility: 'L Trigger', big: 'R B / Wrist', lab: 'Ideas Lab' }
+const XR_TAB: Record<PowerTab, string> = { mobility: 'Grip', speed: 'Stick + A', attack: 'R Trigger', utility: 'L Trigger', big: 'R B / Wrist', lab: 'Ideas Lab', wings: 'Wings' }
 export const POWERS_GO: Rect = { x: 520, y: 456, width: 216, height: 48 }
 const LEFT = 32, WIDE = 704
 const within = ({ x, y, width, height }: Rect, px: number, py: number) => px >= x && px < x + width && py >= y && py < y + height
-const tabs = POWER_TABS.map((tab, i) => ({ tab, x: LEFT + i * 118, y: 154, width: 114, height: 48 }))
+const tabs = POWER_TABS.map((tab, i) => ({ tab, x: LEFT + i * 100.8, y: 154, width: 97, height: 48 }))
+const WING_EQUIP = { x: 32, y: 412, width: 270, height: 44 }
+const WING_RANGE = { x: 314, y: 412, width: 260, height: 44 }
 export const tabOf = (card: Pick<PowerCard, 'id' | 'slot'>): PowerTab => card.id === 'speed' ? 'speed' : card.slot
 export function powerLayout(cards: readonly PowerCard[], tab: PowerTab) {
   const group = cards.filter(card => tabOf(card) === tab)
@@ -37,19 +40,25 @@ export function powerLayout(cards: readonly PowerCard[], tab: PowerTab) {
   return group.map((card, i) => ({ card, rect: { x: LEFT + i * (width + 8), y: 244, width, height: 124 } }))
 }
 type TabKey = `tab:${PowerTab}`
-export function powerAt(view: PowersView, tab: PowerTab, x: number, y: number): PowerId | 'go' | TabKey | null {
+export function powerAt(view: PowersView, tab: PowerTab, x: number, y: number): PowerId | 'go' | 'wing:equip' | 'wing:range' | TabKey | null {
   if (!view.works && within(POWERS_GO, x, y)) return 'go'
   const button = tabs.find(rect => within(rect, x, y))
   if (button) return `tab:${button.tab}`
+  if (tab === 'wings') {
+    if (view.wings?.available && within(WING_EQUIP, x, y)) return 'wing:equip'
+    if (within(WING_RANGE, x, y)) return 'wing:range'
+    return null
+  }
   const on = powerLayout(view.cards, tab).find(({ rect }) => within(rect, x, y))?.card
   return on && !on.hidden ? on.id : null
 }
 export const powersSpots = (view: PowersView, tab: PowerTab) => [
   ...tabs.map(({ tab, ...rect }) => ({ ...rect, key: `tab:${tab}` })),
   ...powerLayout(view.cards, tab).filter(({ card }) => !card.hidden).map(({ card, rect }) => ({ ...rect, key: card.id })),
+  ...(tab === 'wings' ? [...(view.wings?.available ? [{ ...WING_EQUIP, key: 'wing:equip' }] : []), { ...WING_RANGE, key: 'wing:range' }] : []),
   ...(view.works ? [] : [{ ...POWERS_GO, key: 'go' }]),
 ]
-export const powersSignature = (view: PowersView | undefined, tab: PowerTab, pictures: number) => view ? JSON.stringify([tab, view.works, view.controller, view.slots, view.how, pictures, view.cards]) : ''
+export const powersSignature = (view: PowersView | undefined, tab: PowerTab, pictures: number) => view ? JSON.stringify([tab, view.works, view.controller, view.slots, view.how, view.wings, pictures, view.cards]) : ''
 
 function lines(c: CanvasRenderingContext2D, content: string, x: number, y: number, width: number) {
   let line = ''
@@ -69,7 +78,30 @@ export function drawPowers(c: CanvasRenderingContext2D, view: PowersView, tab: P
     c.fillStyle = rect.tab === tab ? '#23796f' : '#182a3c'
     c.fillRect(rect.x, rect.y, rect.width, rect.height)
     c.textAlign = 'center'; c.fillStyle = '#fff'; c.font = 'bold 19px ' + BODY
-    c.fillText(view.controller ? XR_TAB[rect.tab] : rect.tab === 'lab' ? 'Ideas Lab' : rect.tab === 'speed' ? 'Run / Jump' : view.slots[rect.tab].name, rect.x + rect.width / 2, rect.y + 30, rect.width - 12)
+    c.fillText(view.controller ? XR_TAB[rect.tab] : rect.tab === 'wings' ? 'Wings' : rect.tab === 'lab' ? 'Ideas Lab' : rect.tab === 'speed' ? 'Run / Jump' : view.slots[rect.tab].name, rect.x + rect.width / 2, rect.y + 30, rect.width - 12)
+  }
+  if (tab === 'wings') {
+    c.textAlign = 'left'; c.fillStyle = '#f7afd8'; c.font = 'bold 30px ' + BODY
+    c.fillText('Butterfly Wings', LEFT, 252, WIDE)
+    for (const side of [-1,1]) {
+      c.save(); c.translate(650, 260); c.scale(side, 1);
+      c.fillStyle = '#ef8ed8'; c.beginPath(); c.moveTo(0, 0); c.bezierCurveTo(8, -29, 65, -42, 70, -24); c.bezierCurveTo(74, -7, 45, 5, 0, 0); c.fill();
+      c.fillStyle = '#b88cf8'; c.beginPath(); c.moveTo(0, 0); c.bezierCurveTo(26, -4, 58, 4, 50, 22); c.bezierCurveTo(42, 37, 13, 23, 0, 0); c.fill(); c.restore();
+    }
+    c.fillStyle = '#fff'; c.font = '21px ' + BODY
+    lines(c, view.wings?.available ? view.controller
+      ? 'Equip, put the tablet away, spread both arms low, raise them, then flap down. The stick still steers. Use Smaller strokes if seated.'
+      : 'Equip and tap Flap wings, or press Space once per flap. Walk to steer. Stop flapping to land.'
+      : 'Try the wings in Faerie Glen, Nuclear Sunset or Neon. Your other powers stay as equipped.', LEFT, 290, WIDE)
+    const button = (rect: Rect, label: string, active: boolean) => {
+      c.fillStyle = active ? '#23796f' : '#283852'; c.fillRect(rect.x, rect.y, rect.width, rect.height)
+      c.fillStyle = '#fff'; c.font = 'bold 21px ' + BODY
+      c.fillText(label, rect.x + 12, rect.y + 29, rect.width - 24)
+    }
+    if (view.wings?.available) button(WING_EQUIP, view.wings.equipped ? 'Take wings off' : 'Equip wings', !!view.wings.equipped)
+    button(WING_RANGE, view.wings?.easy ? 'Strokes: Smaller / seated' : 'Strokes: Standard', !!view.wings?.easy)
+    c.restore()
+    return
   }
   c.textAlign = 'left'; c.fillStyle = '#a6e4ed'; c.font = 'bold 22px ' + BODY
   c.fillText(tab === 'lab' ? 'Ideas Lab · no controls assigned' : tab === 'speed' ? view.controller ? 'Walking stick to run; right A to jump' : 'Run and jump' : view.slots[tab].by, LEFT, 230, WIDE)
