@@ -3,9 +3,9 @@
 // the first screen for somebody who is not, "otherwise it should be a small icon in the
 // tablet corner, near settings"). Layout, drawing and hit test only.
 export type Rect = { x: number; y: number; width: number; height: number }
-/** out: nobody signed in. busy: on the way in, or back. in: in a room. trouble: turned away. */
-export type AccountState = 'out' | 'busy' | 'in' | 'trouble'
-export type AccountView = { state: AccountState; line: string; room: string; canLeave: boolean; canSignOut: boolean; canRejoin?: boolean }
+/** out: nobody signed in. ready: signed in outside a room. busy: on the way in, or back. in: in a room. trouble: turned away. */
+export type AccountState = 'out' | 'ready' | 'busy' | 'in' | 'trouble'
+export type AccountView = { state: AccountState; line: string; room: string; canLeave: boolean; canSignOut: boolean; canRejoin?: boolean; retryLabel?: string }
 export type AccountControls = {
   view(): AccountView
   /** On the page: its own sheets with the sign-in boxes and with everything else. */
@@ -25,7 +25,7 @@ export function cornerSpots(onPage: boolean): { action: CornerAction; rect: Rect
 const within = ({ x, y, width, height }: Rect, px: number, py: number) => px >= x && px < x + width && py >= y && py < y + height
 export const cornerAt = (onPage: boolean, x: number, y: number): CornerAction | null => cornerSpots(onPage).find(({ rect }) => within(rect, x, y))?.action ?? null
 
-const DOT: Readonly<Record<AccountState, string>> = { out: '#8fa3b5', busy: '#ffd287', in: '#6dff9a', trouble: '#ff8a7a' }
+const DOT: Readonly<Record<AccountState, string>> = { out: '#8fa3b5', ready: '#8ad9ee', busy: '#ffd287', in: '#6dff9a', trouble: '#ff8a7a' }
 export function drawCorner(c: CanvasRenderingContext2D, onPage: boolean, state: AccountState, open: CornerAction | null) {
   c.save()
   for (const { action, rect: { x, y, width, height } } of cornerSpots(onPage)) {
@@ -54,7 +54,7 @@ export function drawAccount(c: CanvasRenderingContext2D, view: AccountView, butt
   c.fillText(view.room || (view.state === 'out' ? 'Looking round as a guest' : 'Kind Robots'), 32, 205, 704)
   c.fillStyle = '#a6c5d8'; c.font = '25px sans-serif'
   c.fillText(view.line, 32, 248, 704)
-  if (view.state === 'out' || view.state === 'trouble') c.fillText('Sign in on the page before you put the headset on.', 32, 288, 704)
-  button(view.canRejoin ? 'Rejoin room' : 'Leave room', ACCOUNT_LEAVE.x, ACCOUNT_LEAVE.y, ACCOUNT_LEAVE.width, ACCOUNT_LEAVE.height, false, !view.canLeave && !view.canRejoin)
+  if (view.state === 'out' || (view.state === 'trouble' && !view.canRejoin)) c.fillText('Sign in on the page before you put the headset on.', 32, 288, 704)
+  button(view.canRejoin ? (view.retryLabel ?? 'Rejoin room') : 'Leave room', ACCOUNT_LEAVE.x, ACCOUNT_LEAVE.y, ACCOUNT_LEAVE.width, ACCOUNT_LEAVE.height, false, !view.canLeave && !view.canRejoin)
   button('Sign out', ACCOUNT_SIGN_OUT.x, ACCOUNT_SIGN_OUT.y, ACCOUNT_SIGN_OUT.width, ACCOUNT_SIGN_OUT.height, false, !view.canSignOut)
 }

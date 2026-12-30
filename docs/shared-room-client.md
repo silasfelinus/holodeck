@@ -33,6 +33,15 @@ and the box asks again. "Sign out on this device" forgets it. The popup above
 stays under Other ways to join, and a session from it is remembered the same
 way. Pasting a token still works and is never stored.
 
+A valid Family sign-in is not the same thing as a room membership or a
+library grant. If no room is shared with the account, Media shows that state
+alongside the public shelves. Use **Check room access** after an owner adds
+the account to a room. **Choose a room** opens the existing account picker
+when multiple rooms are assigned. If the room opens but the private media
+library is empty, an administrator still needs to share an eligible library
+with that account. None of these actions joins a room the account is not
+entitled to, grants new media, or changes the public lobby's playback rules.
+
 Sign in with Google (owner request 2026-12-20): Google only returns to
 kindrobots.org, and its pages cut a popup's link to its opener, so this button
 sends the whole tab to `kindrobots.org/holodeck/connect?return=<this
