@@ -333,7 +333,8 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
   /** The Media tab: what plays, what can be started, and how the place answers (mediaTablet.ts). */
   let drawnMedia = ''
   let mediaCategory: MediaShelf['id'] | undefined
-  const mediaNow = () => mediaView({ browsing: state.page === 'library', category: mediaCategory, ...(library?.shelves() ?? { shelves: [], shuffle: false }), lib: library?.tabletSnapshot(), film: media?.snapshot(), place: effects?.place(), wall: wall?.state() ?? 'none', friends: !!friends, guestbook: !!guestbook })
+  let portable: { state(): 'none' | 'call' | 'away'; toggle(): void } | undefined
+  const mediaNow = () => mediaView({ browsing: state.page === 'library', category: mediaCategory, ...(library?.shelves() ?? { shelves: [], shuffle: false }), lib: library?.tabletSnapshot(), film: media?.snapshot(), place: effects?.place(), wall: wall?.state() ?? 'none', portable: portable?.state(), friends: !!friends, guestbook: !!guestbook })
   const mediaSignature = () => { const pin = library?.tabletSnapshot().pin; return JSON.stringify(pin ?? [mediaNow(), library?.pictures.arrived]) }
   let drawnSorter = false
   let lastReturn = false
@@ -1001,6 +1002,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     else if (id === 'strength-up' || id === 'strength-down') effects?.strength(id === 'strength-up' ? 'up' : 'down')
     else if (id === 'screen') effects?.toggleScreen()
     else if (id === 'wall') wall?.toggle()
+    else if (id === 'portable') portable?.toggle()
     else if (id === 'guestbook') { state.page = id; guestbook?.open(inCity()) }
     else if (id === 'friends' || id === 'media-3d') state.page = id
     else if (id === 'join') media?.activate(media.snapshot().join ? 'join' : 'enable')
@@ -1886,6 +1888,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     /** The page about friends, on the tablet in the hand or on the page. */
     showFriends() { if (immersed()) state.equip('tablet'); state.page = 'friends'; sync() },
     connectMedia(controls: MediaTabletControls) { media = controls; sync() },
+    connectPortable(controls: NonNullable<typeof portable>) { portable = controls; sync() },
     connectMeshes(controls: NonNullable<typeof meshControls>) { meshControls = controls; if (meshRoom) void refreshMeshes() },
     setMeshRoom,
     connectWardrobe(value: AvatarWardrobe) {

@@ -24,10 +24,11 @@ export type MediaNow = MediaShelves & {
   place: { strength: number; world: boolean; screen: boolean | null } | undefined
   /** The poster wall as this person's own big screen. */
   wall: 'none' | 'call' | 'away'
+  portable?: 'none' | 'call' | 'away'
   friends: boolean; guestbook: boolean; browsing?: boolean; category?: CategoryId
 }
 export type MediaPress = LibraryTabletAction | `shelf-${CategoryId}` | 'browse-library' | 'shuffle-all' | 'media-3d' | 'subtitles' | 'slide-interval' | 'volume-down' | 'volume-up' | 'join'
-  | 'seek' | 'strength' | 'strength-down' | 'strength-up' | 'screen' | 'wall' | 'friends' | 'guestbook'
+  | 'seek' | 'strength' | 'strength-down' | 'strength-up' | 'screen' | 'wall' | 'friends' | 'guestbook' | 'portable'
 export type MediaButton = Rect & { id: MediaPress; label: string; active: boolean; disabled: boolean; size: number }
 export type MediaBar = Rect & { id: 'seek' | 'strength'; value: number; label: string }
 export type MediaView = {
@@ -118,6 +119,7 @@ export function mediaView(now: MediaNow): MediaView {
   }
 
   const foot: Key[] = []
+  if (now.portable && now.portable !== 'none') foot.push(['portable', now.portable === 'away' ? 'Pocket screen away' : 'Pocket screen', 1.4, { active: now.portable === 'away' }])
   if (lib?.matureAvailable) foot.push(['lib-mature', lib.matureEnabled ? 'Mature: on' : 'Mature: off', 1, { active: lib.matureEnabled }], ['lib-pin', lib.pinLocked ? 'Remove PIN' : 'Set PIN', 1])
   if (now.friends) foot.push(['friends', 'Friends ▸', 1])
   if (now.guestbook) foot.push(['guestbook', 'Guestbook ▸', 1])

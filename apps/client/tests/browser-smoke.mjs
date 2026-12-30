@@ -380,6 +380,34 @@ async function runBrowserSmoke() {
     await listenTogether(browser, { key, cert, origin, scratch, bundle, shots: process.env.HOLODECK_SCREENSHOT_DIR })
     return
   }
+  if (process.argv.includes('--portable-player')) {
+    const context = await browser.newContext({ viewport: { width: 1280, height: 800 } })
+    const page = await context.newPage()
+    await page.goto(origin + '/?start=hall', { waitUntil: 'load' })
+    await page.waitForFunction(() => !!document.querySelector('#room-endpoint')?.value)
+    await joinRoom(page, 'mock.jwt.owner')
+    await tablet(page, true)
+    await tap(page, '#media-browser-open')
+    await page.locator('.media-browser__tab', { hasText: 'Video' }).click()
+    await page.locator('#media-browser-grid .media-tile--video').first().click()
+    const video = page.locator('#shared-media-video')
+    await page.waitForFunction(() => document.querySelector('#shared-media-video')?.videoWidth > 0)
+    await video.evaluate(video => { video.pause(); video.currentTime = .5 })
+    await page.locator('#media-browser-close').click()
+    await press(page, await openTab(page, 'library-player'))
+    const place = await page.evaluate(() => JSON.parse(document.querySelector('#world').dataset.tabletMedia ?? '{}').keys?.portable)
+    assert.ok(place, 'authorized media exposes the Pocket screen action')
+    const [x, y, width, height] = place
+    const before = await video.evaluate(video => ({ source: video.src, time: video.currentTime, muted: video.muted, amount: document.querySelectorAll('video').length }))
+    await press(page, { x, y, width, height })
+    await page.waitForFunction(() => document.querySelector('#world').dataset.portablePlayer === 'mirror')
+    assert.deepEqual(await video.evaluate(video => ({ source: video.src, time: video.currentTime, muted: video.muted, amount: document.querySelectorAll('video').length })), before,
+      'a mirror did not change the main media session, decoder count or audio')
+    await press(page, { x, y, width, height })
+    await page.waitForFunction(() => !document.querySelector('#world').dataset.portablePlayer)
+    console.log('PASS real tablet pocket mirror uses the existing media, then stows cleanly')
+    return
+  }
   if (process.argv.includes('--asset-gallery')) {
     const context = await browser.newContext({ viewport: { width: 1280, height: 800 } })
     const page = await context.newPage()

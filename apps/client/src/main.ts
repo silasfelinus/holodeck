@@ -92,6 +92,7 @@ import { jukeboxCase } from './jukebox'
 import { JUKEBOX, jukeboxPose } from './jukeboxLayout'
 import { WorldPlayer } from './worldPlayer'
 import { CinemaScreen } from './cinemaScreen'
+import { PortableMedia } from './portableMedia'
 import { ComicStand } from './comicStand'
 import { DesktopClient } from './desktopClient'
 import { DesktopScreen } from './desktopScreen'
@@ -1614,6 +1615,8 @@ export async function start(onFirstFrame: () => void) {
     return roots
   }
   const cinema = new CinemaScreen(scene, canvas, 'kind-robots-nexus', handsAndTools)
+  const portableMedia = new PortableMedia(scene, canvas)
+  toolkit.connectPortable({ state: () => portableMedia.status, toggle: () => { portableMedia.toggle(scene.activeCamera) } })
   bandRoom.hands = handsAndTools
   sharedMedia.onRecenter(() => cinema.stereo.recenter())
   cinema.station.setStyle(toolkit.connectStation(style => cinema.station.setStyle(style)))
@@ -2794,7 +2797,11 @@ export async function start(onFirstFrame: () => void) {
       preview.yaw = stepCharacterGaze(preview.yaw, characterGazeTarget(local.x, local.z, distance), engine.getDeltaTime())
       preview.head.rotation.y = preview.yaw
     }
-    const cinemaFrame = sharedMedia.cinemaFrame() ?? guestPresentation.cinemaFrame() ?? guestMedia.cinemaFrame()
+    const viewerFrame = sharedMedia.cinemaFrame()
+    const cinemaFrame = viewerFrame ?? guestPresentation.cinemaFrame() ?? guestMedia.cinemaFrame()
+    const portableViewer = !visiting && !cubeArena.active && current ? sharedMedia.portableViewerScope() : undefined
+    portableMedia.update(viewerFrame, current && portableViewer !== undefined ? current.roomId + ':' + zone + ':' + portableViewer : undefined,
+      scene.activeCamera, immersive, performance.now())
     comicStand.update(cubeArena.active ? undefined : mediaBrowser.comicView(), comicEyes)
     // The Media Room keeps its screen station, switched off, before a room is joined.
     const galleryProjection = zone === 'infinite-gallery' && galleryDepthSession &&
@@ -3061,6 +3068,7 @@ export async function start(onFirstFrame: () => void) {
     games.dispose()
     cinema.dispose()
     comicStand.dispose()
+    portableMedia.dispose()
     desktop.clear()
     steam.clear()
     vault.clear()
@@ -3547,6 +3555,7 @@ export async function start(onFirstFrame: () => void) {
         if (!immersive || cubeArena.active || (side !== 'left' && side !== 'right')) return
         // In the city a closing hand moves its owner.
         if (zone === 'superfamous' || zone === 'wizbattle' || zone === 'finders-keepers' || zone === 'alien-midwife') return
+        if (portableMedia.grab(controller)) { void pulseToolkitFeedback(canvas.dataset.toolHaptics === 'true', controller.inputSource.gamepad); return }
         const took = comicStand.grab(side, controller.grip?.absolutePosition, () => {
           const ray = new Ray(Vector3.Zero(), Vector3.Forward(), 20)
           controller.getWorldPointerRayToRef(ray)
@@ -3559,7 +3568,13 @@ export async function start(onFirstFrame: () => void) {
         const side = event.inputSource.handedness
         if ((side === 'left' || side === 'right') && comicStand.release(side)) void pulseToolkitFeedback(canvas.dataset.toolHaptics === 'true', event.inputSource.gamepad)
       }
-      const comicDrop = () => comicStand.drop()
+      const comicDrop = () => { comicStand.drop(); portableMedia.putAway() }
+      const portableRelease = (event: XRInputSourceEvent) => {
+        const controller = xr.input.controllers.find(input => input.inputSource === event.inputSource)
+        if (controller) portableMedia.release(controller)
+      }
+      const portableRemoved = xr.input.onControllerRemovedObservable.add(controller => portableMedia.release(controller))
+      session.addEventListener('squeezeend', portableRelease)
       session.addEventListener('squeezeend', comicRelease)
       session.addEventListener('visibilitychange', comicDrop)
       session.addEventListener('inputsourceschange', comicDrop)
@@ -3841,6 +3856,9 @@ export async function start(onFirstFrame: () => void) {
         session.removeEventListener('selectend', wallDrop)
         posterWall.letGo()
         session.removeEventListener('squeezeend', comicRelease)
+        session.removeEventListener('squeezeend', portableRelease)
+        xr.input.onControllerRemovedObservable.remove(portableRemoved)
+        portableMedia.putAway()
         session.removeEventListener('visibilitychange', comicDrop)
         session.removeEventListener('inputsourceschange', comicDrop)
         toolkit.connectHold(() => {})
