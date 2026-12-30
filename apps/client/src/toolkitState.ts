@@ -137,7 +137,7 @@ export const tabWidth = (count: number) => Math.floor(707 / count) - 3
 export const TAB_WIDTH = tabWidth(TABLET_TABS.length)
 export function tabletTabAt(x: number, y: number, admin = false): TabletTab | undefined {
   const tabs = tabletTabs(admin)
-  if (y < 85 || y >= 149) return undefined
+  if (!(y >= 85 && y < 149)) return undefined
   return tabs.find((_, i) => x >= TAB_X(i, tabs.length) && x < TAB_X(i, tabs.length) + tabWidth(tabs.length))?.[0]
 }
 /** The tab a page belongs under, or undefined for the desktop's pages. */

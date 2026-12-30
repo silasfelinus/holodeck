@@ -14,6 +14,7 @@ test('Character Maker has one main header hit for guest and admin without moving
     assert.equal(tabletActionAt('powers',x,117,{admin}),'avatar-wardrobe')
     assert.equal(tabletActionAt('looks',x,117,{admin}),'avatar-wardrobe')
     assert.equal(tabletTabAt(x,151,admin),undefined)
+    assert.equal(tabletTabAt(x,NaN,admin),undefined)
   }
   for (const page of ['avatar-wardrobe','avatar-head','avatar-pieces','avatar-makeover'] as const) assert.equal(tabOf(page),'avatar-wardrobe')
   assert.equal(tabOf('looks'),'comfort')
