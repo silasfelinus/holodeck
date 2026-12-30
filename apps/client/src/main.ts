@@ -3963,6 +3963,9 @@ export async function start(onFirstFrame: () => void) {
       canvas.dataset.xrPoseZ = xr.baseExperience.camera.position.z.toFixed(3)
     })
     xr.baseExperience.onStateChangedObservable.add((state) => {
+      if (immersive && state !== WebXRState.IN_XR && (wingsOn || wingLanding)) {
+        wingsOn = wingLanding = false; wingStroke = hop.high = hop.up = 0; flap.reset()
+      }
       immersive = state === WebXRState.IN_XR
       coverTablet()
       if (!immersive && toAsk) askWho()

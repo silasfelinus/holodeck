@@ -3,19 +3,19 @@ import { readFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import { chromium } from 'playwright'
 import { preview } from 'vite'
-import { goTo, openTab, press, tablet } from './page-tools.mjs'
+import { openTab, press, tablet } from './page-tools.mjs'
 import { powersSpots } from '../src/powersTablet.ts'
 import { stickTwice } from './stick-twice.mjs'
 
 const client = new URL('..', import.meta.url)
 process.chdir(fileURLToPath(client))
-const server = await preview({ preview: { host: '127.0.0.1', port: 0 } })
+const server = await preview({ configFile: false, preview: { host: '127.0.0.1', port: 0 } })
 const origin = 'http://127.0.0.1:' + server.httpServer.address().port
 const opts = process.env.HOLODECK_TEST_CHROMIUM ? { executablePath: process.env.HOLODECK_TEST_CHROMIUM } : {}
 const browser = await chromium.launch({ ...opts, args: ['--disable-dev-shm-usage', '--enable-unsafe-swiftshader', '--use-gl=angle', '--use-angle=swiftshader'] })
+const deadline = setTimeout(() => { console.error('Wings browser fixture exceeded four minutes'); process.exit(1) }, 240000).unref()
 const spots = powersSpots({ cards: [], works: true, wings: { available: true } }, 'wings')
 const wingsTab = spots.find(s => s.key === 'tab:wings'), equip = spots.find(s => s.key === 'wing:equip')
-const zone = (page, id) => page.waitForFunction(id => document.querySelector('#world')?.dataset.zone === id, id)
 const wing = (page, state) => page.waitForFunction(state => document.querySelector('#world')?.dataset.wings === state, state)
 const height = page => page.locator('#world').getAttribute('data-wing-height').then(Number)
 const rises = page => page.waitForFunction(() => Number(document.querySelector('#world')?.dataset.wingHeight) > 0.04)
@@ -54,7 +54,7 @@ try {
   console.log('PASS desktop: actual Powers tab, equip, Space, accessible button, land, take off wings')
   await desktop.context().close()
   if (process.env.HOLODECK_IWER_BUNDLE) {
-    const ctx = await browser.newContext({ viewport: { width: 1280, height: 760 } })
+    const ctx = await browser.newContext({ viewport: { width: 470, height: 360 } })
     await ctx.addInitScript({ content: await readFile(process.env.HOLODECK_IWER_BUNDLE,'utf8') + `
       ;(() => {
         const d = new IWER.XRDevice(IWER.metaQuest2); d.installRuntime({ forceInstall: true }); window.__holodeckTestDevice=d
@@ -65,26 +65,41 @@ try {
     const xr = await pageFor(ctx)
     await tablet(xr,false); await xr.locator('#enter').click()
     await xr.waitForFunction(() => document.querySelector('#enter').textContent === 'Exit VR')
-    await goTo(xr,'sunset'); await zone(xr,'sunset')
+    assert.equal(await xr.locator('#world').getAttribute('data-zone'), 'sunset')
     await xr.evaluate(() => { const d=window.__holodeckTestDevice,{x,y,z}=d.position; d.quaternion.set(0,0,0,1); d.controllers.left.position.set(x-0.17,y-0.4,z-0.36) })
     assert.equal(await stickTwice(xr),'left')
     await xrPress(xr,await openTab(xr,'powers')); await xrPress(xr,wingsTab); await xrPress(xr,equip); await wing(xr,'equipped')
     await stickTwice(xr)
     const gesture = async both => xr.evaluate(async both => {
       const d=window.__holodeckTestDevice,s=window.__holodeckTestSession,{x,y,z}=d.position
-      const frames=async n=>{while(n--) await new Promise(r=>s.requestAnimationFrame(r))}
       const to=(l,r)=>{ d.controllers.left.position.set(x-0.43,y+l,z-0.24); d.controllers.right.position.set(x+0.43,y+r,z-0.24) }
-      to(-0.66,-0.66); await frames(3)
-      to(-0.12,both ? -0.12 : -0.66); await new Promise(r=>setTimeout(r,145)); await frames(1)
-      to(-0.66,-0.66); await frames(1)
+      const room = await s.requestReferenceSpace('local-floor')
+      const snapshot = () => new Promise(resolve => s.requestAnimationFrame((ms, frame) => {
+        const headY = frame.getViewerPose(room)?.transform.position.y
+        const handY = Object.fromEntries([...s.inputSources].map(src => [src.handedness, frame.getPose(src.gripSpace, room)?.transform.position.y - headY]))
+        resolve({ ms, handY, height: Number(document.querySelector('#world').dataset.wingHeight) })
+      }))
+      to(-0.66,-0.66); const low = await snapshot()
+      to(-0.12,both ? -0.12 : -0.66); const high = await snapshot()
+      await new Promise(resolve => setTimeout(resolve, 120))
+      to(-0.66,-0.66); const down = await snapshot()
+      return { low, high, down }
     },both)
-    await gesture(false); assert.equal(await height(xr),0)
-    await gesture(true); await rises(xr); await landed(xr)
+    const one = await gesture(false)
+    assert.ok(one.high.handY.left > -0.22 && one.high.handY.right < -0.52)
+    assert.equal(await height(xr), 0)
+    const two = await gesture(true)
+    assert.ok(two.high.handY.left > -0.22 && two.high.handY.right > -0.22)
+    assert.ok(two.down.handY.left < -0.52 && two.down.handY.right < -0.52)
+    await rises(xr)
+    console.log('XR movement: ' + JSON.stringify({ oneArm: one.down.height, twoArm: await height(xr), downstrokeMs: Math.round(two.down.ms - two.high.ms) }))
+    await landed(xr)
     await xr.locator('#enter').evaluate(b=>b.click())
     await xr.waitForFunction(() => document.querySelector('#enter').textContent === 'Enter VR')
     await wing(xr,'off')
     console.log('PASS simulated Quest: head-mounted tablet equip, one arm ignored, two-arm motion raises, lands, exit restores')
   }
 } finally {
+  clearTimeout(deadline)
   await browser.close(); await new Promise(resolve => server.httpServer.close(resolve))
 }
