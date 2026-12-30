@@ -205,6 +205,7 @@ export class MediaBrowser {
   private chapterButton = document.getElementById('media-browser-chapters') as HTMLButtonElement
   private speedButton = document.getElementById('media-browser-speed') as HTMLButtonElement
   private clipButton = document.getElementById('media-browser-clip') as HTMLButtonElement
+  private danceButton = document.createElement('button')
   private ticker?: number
   private models?: ModelViewer
   private loading?: Promise<void>
@@ -242,6 +243,12 @@ export class MediaBrowser {
         if (this.view && !this.book.view()?.running) this.render()
       } })
     this.chapterButton.addEventListener('click', () => this.openChapters())
+    this.danceButton.id = 'media-browser-dance'
+    this.danceButton.type = 'button'
+    this.danceButton.className = this.clipButton.className
+    this.danceButton.hidden = true
+    this.clipButton.after(this.danceButton)
+    this.danceButton.addEventListener('click', () => { this.models?.toggleDance(); this.renderNow() })
     this.clipButton.addEventListener('click', () => { this.models?.nextClip(); this.renderNow() })
     this.speedButton.addEventListener('click', () => { this.book.nextSpeed(); this.renderNow() })
     window.addEventListener('pagehide', () => this.book.close())
@@ -1183,7 +1190,7 @@ export class MediaBrowser {
       (shown.scale !== 1 ? ' (shown at ' + Math.round(shown.scale * 100) + '%)' : ''))
     else if (item.bytes > MAX_MODEL_BYTES) lines.push('Too large to open here')
     return { label: chosen.label, lines, tile, drawing: !!art && !this.art.missing(art), shown: !!shown, status: chosen.status,
-      clip: shown?.clip && shown.clip.count > 1 ? shown.clip.name : undefined }
+      clip: shown?.clip && shown.clip.count > 1 ? shown.clip.name : undefined, dance: shown?.dance }
   }
 
   /** Put the chosen model on the floor in front of the viewer (or move it there again). */
@@ -1207,6 +1214,12 @@ export class MediaBrowser {
     if (action === 'lib-book-speed') { this.book.nextSpeed(); this.renderNow(); return }
     if (action === 'lib-book-chapter-previous' || action === 'lib-book-chapter-next') { void this.book.stepChapter(action === 'lib-book-chapter-next' ? 1 : -1).then(() => this.renderNow()); return }
     if (action === 'lib-model-back') { this.chosen = undefined; return }
+    if (action === 'lib-model-dance') {
+      const chosen = this.chosen, open = this.models?.shown?.source
+      if (chosen && open?.item === chosen.item.id && open.library === chosen.library && this.maturity.allows(chosen.library)) this.models?.toggleDance()
+      this.renderNow()
+      return
+    }
     if (action === 'lib-model-clip') { this.models?.nextClip(); this.renderNow(); return }
     if (action === 'lib-model-place') { void this.placeChosen(); return }
     if (action === 'lib-model-remove') {
@@ -1668,7 +1681,10 @@ export class MediaBrowser {
     else if (book && this.bookDrawn !== book.chapterIndex) { this.bookDrawn = book.chapterIndex; if (this.view?.at === 'chapters') { this.version++; this.render() } }
     this.chapterButton.hidden = !book?.chapters
     this.speedButton.hidden = !book
-    const clip = this.models?.shown?.clip
+    const clip = this.models?.shown?.clip, dance = this.models?.shown?.dance
+    this.danceButton.hidden = !dance
+    this.danceButton.textContent = dance?.active ? 'Stop dancing' : 'Dance'
+    this.danceButton.setAttribute('aria-pressed', String(!!dance?.active))
     this.clipButton.hidden = !clip || clip.count < 2
     if (clip) { this.clipButton.textContent = 'Next move'; this.clipButton.title = 'Now: ' + clip.name }
     const model = this.models?.shown

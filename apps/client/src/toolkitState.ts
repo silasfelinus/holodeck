@@ -57,14 +57,14 @@ export type TabletPage = 'powers' | 'places' | 'account' | 'sheet' | 'items' | '
 // The Holodeck Media library on the tablet: the same libraries as the desktop
 // browser, as pictures (libraryTablet.ts). These are the presses beside them.
 export type LibraryTabletAction = 'lib-up' | TransportAction | 'lib-mature' | 'lib-pin' | `lib-pin-key-${MaturePinKey}` |
-  'lib-stop' | 'lib-live-depth' | LibraryMusicAction | 'lib-beside-toggle' | 'lib-beside-next' | 'lib-model-place' | 'lib-model-remove' | 'lib-model-clip' | 'lib-model-back' | LibraryBookAction
+  'lib-stop' | 'lib-live-depth' | LibraryMusicAction | 'lib-beside-toggle' | 'lib-beside-next' | 'lib-model-place' | 'lib-model-remove' | 'lib-model-clip' | 'lib-model-dance' | 'lib-model-back' | LibraryBookAction
 export type LibraryMusicAction = 'lib-shuffle' | 'lib-repeat' | 'lib-favorite' | 'lib-queue' | 'lib-quieter' | 'lib-louder'
 export type LibraryBookAction = 'lib-book-back' | 'lib-book-chapters' | 'lib-book-chapter-previous' | 'lib-book-chapter-next' | 'lib-book-speed'
 export type LibraryRow = { label: string; detail: string; kind: 'folder' | 'image' | 'video' | 'audio' | 'model' | 'comic' | 'book'; picture?: string }
 /** A 3D model chosen on the tablet: its picture, facts, and whether it stands in front of you now. */
 export type LibraryModelDetail = { label: string; lines: string[]; tile?: SurfaceRow; drawing: boolean; shown: boolean; status: string; localPreview?: boolean
   /** The animation playing now, when there is another to switch to. */
-  clip?: string }
+  clip?: string; dance?: { active: boolean } }
 /** The audiobook that is open: its cover, where it is, and what to press. */
 export type LibraryBookDetail = NonNullable<ReturnType<BookPlayer['view']>> & { tile?: SurfaceRow }
 export type LibraryTabletState = {
