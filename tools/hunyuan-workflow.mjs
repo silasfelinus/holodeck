@@ -78,11 +78,32 @@ export function requireVerifiedReference(verifiedReference, reference, jobId) {
     'Invalid verified mesh reference')
 }
 
-export function buildHunyuanPrompt({ profile, reference, jobId, seed }, info, { verifiedReference } = {}) {
+const angles = Object.freeze(['front', 'left', 'back', 'right'])
+
+function fourViewReferences(views, profile, reference, verifiedReference) {
+  if (views === undefined) return undefined
+  requireThat(profile === 'mv-turbo', 'Four views require the MV Turbo profile')
+  requireThat(verifiedReference === undefined, 'Single-reference proof cannot authorize four views')
+  requireThat(views && typeof views === 'object' &&
+    (Object.getPrototypeOf(views) === Object.prototype || Object.getPrototypeOf(views) === null) &&
+    Reflect.ownKeys(views).length === angles.length &&
+    angles.every(angle => Object.hasOwn(views, angle)), 'Expected exactly front, left, back and right views')
+  const references = Object.fromEntries(angles.map(angle => [angle, imageName(views[angle])]))
+  requireThat(references.front === reference, 'Front view must match the primary reference')
+  requireThat(new Set(Object.values(references).map(name => name.toLowerCase())).size === angles.length,
+    'Each angle needs a distinct reference file')
+  return references
+}
+
+// Four-view preparation is opt-in by the graph caller, never a request field.
+// Until the executor binds a four-file receipt, every angle must be separately
+// registered in the local schema. The legacy single-file bypass stays separate.
+export function buildHunyuanPrompt({ profile, reference, jobId, seed }, info, { verifiedReference, labelledViews } = {}) {
   requireThat(Object.hasOwn(profiles, profile), 'Unknown local mesh profile')
   requireThat(typeof jobId === 'string' && /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}$/.test(jobId), 'Invalid job ID')
   requireThat(Number.isSafeInteger(seed) && seed >= 0, 'Invalid deterministic seed')
   const p = profiles[profile]
+  const views = fourViewReferences(labelledViews, profile, reference, verifiedReference)
   const loader = info?.ImageOnlyCheckpointLoader?.input?.required?.ckpt_name
   const checkpoint = specOptions(loader)?.find(x => typeof x === 'string' && normalize(x) === p.checkpoint)
   requireThat(checkpoint, 'Expected local checkpoint not registered: ' + p.checkpoint)
@@ -91,8 +112,17 @@ export function buildHunyuanPrompt({ profile, reference, jobId, seed }, info, { 
   add('1', 'ImageOnlyCheckpointLoader', { ckpt_name: checkpoint })
   add('2', 'LoadImage', { image: imageName(reference) })
   add('3', 'CLIPVisionEncode', { clip_vision: ['1', 1], image: ['2', 0], crop: p.crop })
-  add('4', p.multi ? 'Hunyuan3Dv2ConditioningMultiView' : 'Hunyuan3Dv2Conditioning',
-    p.multi ? { front: ['3', 0] } : { clip_vision_output: ['3', 0] })
+  const conditioning = p.multi ? { front: ['3', 0] } : { clip_vision_output: ['3', 0] }
+  if (views) {
+    for (const [index, angle] of angles.slice(1).entries()) {
+      const load = String(12 + index * 2)
+      const encode = String(13 + index * 2)
+      add(load, 'LoadImage', { image: views[angle] })
+      add(encode, 'CLIPVisionEncode', { clip_vision: ['1', 1], image: [load, 0], crop: p.crop })
+      conditioning[angle] = [encode, 0]
+    }
+  }
+  add('4', p.multi ? 'Hunyuan3Dv2ConditioningMultiView' : 'Hunyuan3Dv2Conditioning', conditioning)
   const flow = info.ModelSamplingAuraFlow?.input
   const modelInputs = { model: ['1', 0], shift: 1 }
   if (flow?.required?.sampling || flow?.optional?.sampling) modelInputs.sampling = 'flow'
@@ -110,6 +140,7 @@ export function buildHunyuanPrompt({ profile, reference, jobId, seed }, info, { 
   requireVerifiedReference(verifiedReference, reference, jobId)
   validate(graph, info, verifiedReference)
   return { schemaVersion: 1, profile, checkpoint, reference, seed, jobId,
+    ...(views ? { labelledViews: views } : {}),
     outputNode: '11', outputPrefix: graph['11'].inputs.filename_prefix, prompt: graph,
     outputKind: 'geometry-only', requiresGpuLease: true }
 }

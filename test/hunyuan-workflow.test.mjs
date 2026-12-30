@@ -42,6 +42,51 @@ test('headless graph uses exact registered model and native multiview front cond
   assert.deepEqual(second.prompt['8'].inputs.positive, ['4', 0])
   assert.equal(second.prompt['7'], undefined)
 })
+const labelledViews = { back: 'back.png', right: 'right.webp', front: 'ref.png', left: 'left.jpg' }
+const fourViewInfo = {
+  ...info,
+  LoadImage: node({ image: [Object.values(labelledViews)] }, ['IMAGE', 'MASK']),
+  Hunyuan3Dv2ConditioningMultiView: node({}, ['CONDITIONING', 'CONDITIONING'],
+    Object.fromEntries(Object.keys(labelledViews).map(angle => [angle, t('CLIP_VISION_OUTPUT')]))),
+}
+
+test('opt-in four-view graph binds each distinct view to its matching conditioning slot', () => {
+  const plan = buildHunyuanPrompt(request, fourViewInfo, { labelledViews })
+  assert.deepEqual(Object.keys(plan.labelledViews), ['front', 'left', 'back', 'right'])
+  assert.deepEqual(plan.labelledViews, labelledViews)
+  const slots = plan.prompt['4'].inputs
+  assert.deepEqual(Object.keys(slots), ['front', 'left', 'back', 'right'])
+  for (const [angle, edge] of Object.entries(slots)) {
+    const encoder = plan.prompt[edge[0]]
+    const loader = plan.prompt[encoder.inputs.image[0]]
+    assert.equal(encoder.class_type, 'CLIPVisionEncode')
+    assert.equal(loader.class_type, 'LoadImage')
+    assert.equal(loader.inputs.image, labelledViews[angle])
+    assert.deepEqual(encoder.inputs.clip_vision, ['1', 1])
+  }
+  assert.equal(plan.outputKind, 'geometry-only')
+  assert.deepEqual(buildHunyuanPrompt({ ...request, labelledViews }, fourViewInfo),
+    buildHunyuanPrompt(request, info))
+})
+
+test('four-view input fails closed for partial, duplicate, misplaced or unregistered images', () => {
+  const plan = (views, overrides = {}, schema = fourViewInfo) =>
+    buildHunyuanPrompt({ ...request, ...overrides }, schema, { labelledViews: views })
+  assert.throws(() => plan({ front: 'ref.png' }), /Expected exactly front, left, back and right/)
+  assert.throws(() => plan({ ...labelledViews, top: 'top.png' }), /Expected exactly front, left, back and right/)
+  assert.throws(() => plan({ ...labelledViews, right: 'REF.png' }), /distinct reference/)
+  assert.throws(() => plan({ ...labelledViews, right: '../outside.png' }), /safe staged/)
+  assert.throws(() => plan({ ...labelledViews, right: 'https://example.test/right.png' }), /safe staged/)
+  assert.throws(() => plan({ ...labelledViews, front: 'new.png' }), /must match/)
+  assert.throws(() => plan({ ...labelledViews, right: 'missing.png' }), /Unregistered option/)
+  assert.throws(() => plan(labelledViews, { profile: 'v2.1' }), /require the MV Turbo profile/)
+  assert.throws(() => plan(labelledViews, {}, { ...fourViewInfo,
+    Hunyuan3Dv2ConditioningMultiView: info.Hunyuan3Dv2ConditioningMultiView }), /Unknown input/)
+  assert.throws(() => buildHunyuanPrompt(request, fourViewInfo, {
+    labelledViews, verifiedReference: request.reference,
+  }), /Single-reference proof/)
+})
+
 test('graph fails closed on missing checkpoint, unknown nodes, traversal and schema drift', () => {
   assert.throws(() => buildHunyuanPrompt({ ...request, reference: '../ref.png' }, info), /safe staged/)
   assert.throws(() => buildHunyuanPrompt({ ...request, jobId: '../x' }, info), /Invalid job/)
