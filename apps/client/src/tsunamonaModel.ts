@@ -64,6 +64,6 @@ export async function loadTsunamona(bytes: Uint8Array, parent: TransformNode) {
         Quaternion.SlerpToRef(animation.evaluate(at(pose)), poseA, motion, target.rotationQuaternion!)
       }
     },
-    dispose() { set.removeAllFromScene(); set.dispose() },
+    dispose() { root.parent = null; set.removeAllFromScene(); set.dispose() },
   }
 }

@@ -36,9 +36,23 @@ try {
     const { sunset, scene, camera } = window.$tsunamonaTest
     const old = scene.getMeshByName('sunset-tsunamona')
     const fallback = old.isEnabled()
-    const refused = !await sunset.installTsunamona(Uint8Array.from([1,2,3]))
+    const grant = { access: { origin: location.origin, bearer: 'fixture-only-token' },
+      item: { library: 'private-test', item: 'fake-asset-id', name: 'tsunamona.glb', bytes: bytes.length } }
+    let correctGrant = false
+    const transport = (url, options, status, corrupt = false) => {
+      correctGrant = url === location.origin + '/media/libraries/private-test/items/fake-asset-id/content' &&
+        options.headers.Authorization === 'Bearer fixture-only-token' &&
+        options.headers.Range === 'bytes=0-' + (bytes.length - 1) &&
+        options.cache === 'no-store' && options.redirect === 'error'
+      if (status !== 206) return new Response(null,{status})
+      const body = Uint8Array.from(bytes)
+      if (corrupt) body[body.length - 1] ^= 1
+      return new Response(body, { status, headers: { 'Content-Type':'model/gltf-binary' } })
+    }
+    const refused = !await sunset.selectPrivateTsunamona(grant,(...args) => transport(...args,403))
+    const corrupt = !await sunset.selectPrivateTsunamona(grant,(...args) => transport(...args,206,true))
     const kept = old.isEnabled()
-    const installed = await sunset.installTsunamona(Uint8Array.from(bytes))
+    const installed = await sunset.selectPrivateTsunamona(grant,(...args) => transport(...args,206))
     if (!installed) return { fallback, refused, kept, installed, names: scene.animationGroups.map(a=>a.name) }
     const joint = scene.getTransformNodeByName('upper.L')
     const mount = scene.getTransformNodeByName('sunset-tsunamona-rig-mount')
@@ -58,10 +72,20 @@ try {
     sunset.dance(1/60,[0,0,0], { id:'tsunamona', left:0, right:0, lean:0, bob:0, yaw:0 })
     const kaijuFallback = old.isEnabled() && !mount.isEnabled()
     sunset.dance(1/60,[0,0,0], null)
-    return { kaijuFallback, fallback, refused, kept, installed, hidden:!old.isEnabled(), mesh:!!mount.getChildMeshes().find(m=> m.getTotalVertices() > 0 && m.isEnabled()), camera:camera.position.asArray(), at:mount.getAbsolutePosition().asArray(), mellow:d(quiet,mellow), beat:d(quiet,beat), phrase:d(beat,phrase), reduced:d(quiet,low), full:d(quiet,phrase) }
+    const view = { correctGrant, corrupt, kaijuFallback, fallback, refused, kept, installed, hidden:!old.isEnabled(), mesh:!!mount.getChildMeshes().find(m=> m.getTotalVertices() > 0 && m.isEnabled()), camera:camera.position.asArray(), at:mount.getAbsolutePosition().asArray(), mellow:d(quiet,mellow), beat:d(quiet,beat), phrase:d(beat,phrase), reduced:d(quiet,low), full:d(quiet,phrase) }
+    await sunset.selectPrivateTsunamona(null)
+    view.revoked = old.isEnabled() && mount.isDisposed() && !scene.getTransformNodeByName('upper.L')
+    let resume
+    const inFlight = sunset.selectPrivateTsunamona(grant,(...args) => new Promise(resolve => {
+      resume = () => resolve(transport(...args,206))
+    }))
+    await sunset.selectPrivateTsunamona(null)
+    resume()
+    view.lateRevoked = !await inFlight && old.isEnabled()
+    return view
   },binary)
   console.log(JSON.stringify(result))
-  assert.ok(result.kaijuFallback && result.fallback && result.refused && result.kept && result.installed && result.hidden && result.mesh)
+  assert.ok(result.correctGrant && result.corrupt && result.revoked && result.lateRevoked && result.kaijuFallback && result.fallback && result.refused && result.kept && result.installed && result.hidden && result.mesh)
   assert.ok(result.mellow > .06 && result.beat > result.mellow && result.phrase > .025)
   assert.ok(result.reduced > 0 && result.reduced < result.full * .5)
 } finally { await browser.close(); await server.close() }

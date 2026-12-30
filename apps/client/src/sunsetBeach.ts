@@ -28,6 +28,8 @@ import type { Kitted } from '../../../packages/sunset/kit.ts'
 import { ANEMONES, BALLS, BEACH, BEACH_TEAR, BINGO, BOOTH, CABANA, CABANAS, CASTLE, CLIFF, DRAIN, FIRE, GRILL, MONSTERS, RADIO, RESORT_CONSOLE, ROCKS, SEATS, TELEVISIONS, TOWER, WALK, WAGON, boothPoint, ground, resortControlsAt } from '../../../packages/sunset/plan.ts'
 import type { Vec3 } from '../../../packages/sunset/plan.ts'
 import { loadTsunamona } from './tsunamonaModel.ts'
+import { readPrivateTsunamona } from './sunsetAssetGrant'
+import type { SunsetAssetGrant } from './sunsetAssetGrant'
 import { KaijuStation } from './kaijuStation'
 import type { KaijuPose } from '../../../packages/sunset/kaiju.ts'
 import { Cast, PERFORMERS, PLACES, PUPPETS } from '../../../packages/sunset/dance.ts'
@@ -138,8 +140,25 @@ export class SunsetBeach {
   private tsunamona: { model: NonNullable<Awaited<ReturnType<typeof loadTsunamona>>>; mount: TransformNode; fallback: Mesh } | null = null
   private tsunamonaLoading = false
 
+  private tsunamonaGrantEpoch = 0
+  /** Invoke on an authorized catalog selection, and again with null on session/room loss. */
+  async selectPrivateTsunamona(grant: SunsetAssetGrant | null, fetcher: typeof fetch = fetch): Promise<boolean> {
+    const epoch = ++this.tsunamonaGrantEpoch
+    if (this.tsunamona) {
+      const { model, mount, fallback } = this.tsunamona
+      this.tsunamona = null
+      model.dispose()
+      mount.dispose()
+      fallback.setEnabled(true)
+    }
+    if (!grant || this.root.isDisposed()) return false
+    const bytes = await readPrivateTsunamona(grant, fetcher)
+    if (!bytes || epoch !== this.tsunamonaGrantEpoch) return false
+    return this.installTsunamona(bytes, () => epoch === this.tsunamonaGrantEpoch)
+  }
+
   /** The caller must already be authorized to read the asset. No public fallback URL. */
-  async installTsunamona(bytes: Uint8Array): Promise<boolean> {
+  private async installTsunamona(bytes: Uint8Array, current: () => boolean): Promise<boolean> {
     const actor = this.actors.find(a => a.id === 'tsunamona')
     if (!actor || this.tsunamona || this.tsunamonaLoading || this.root.isDisposed()) return false
     const mount = new TransformNode('sunset-tsunamona-rig-mount', this.scene)
@@ -151,7 +170,7 @@ export class SunsetBeach {
     this.tsunamonaLoading = true
     try {
       const model = await loadTsunamona(bytes, mount)
-      if (!model) { mount.dispose(); return false }
+      if (!model || !current()) { model?.dispose(); mount.dispose(); return false }
       this.tsunamona = { model, mount, fallback: actor.mesh }
       actor.mesh.setEnabled(false)
       return true
