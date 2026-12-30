@@ -24,11 +24,10 @@ const landed = page => page.waitForFunction(() => Number(document.querySelector(
 async function pageFor(context) {
   await context.route('**/*', route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort())
   const page = await context.newPage()
-  await page.goto(origin + '/?start=hall')
-  await zone(page, 'rooms')
+  page.on('pageerror', error => console.error('Holodeck page:', error.message))
+  await page.goto(origin + '/?start=sunset', { waitUntil: 'domcontentloaded', timeout: 60000 })
+  await page.waitForFunction(() => document.querySelector('#world')?.dataset.sunset === 'built', null, { timeout: 90000 })
   await tablet(page, true)
-  await goTo(page, 'sunset')
-  await zone(page, 'sunset')
   return page
 }
 async function xrPress(page, { x, y, width, height }) {

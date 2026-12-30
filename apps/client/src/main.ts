@@ -1101,7 +1101,6 @@ export async function start(onFirstFrame: () => void) {
   const fingers = matchMedia('(pointer: coarse)')
   const flap = new FlapCycle(), wings = new ButterflyWingVisual(scene)
   let wingsOn = false, easyWings = false, wingStroke = 0, wingLanding = false
-  const wingKey = new SoundscapeJump()
   const flapButton = element<HTMLButtonElement>('wing-flap')
   flapButton.addEventListener('click', () => { if (!immersive && wingsReady()) wingStroke = 0.28; canvas.focus({ preventScroll: true }) })
   const powers = { wings: (action: 'equip' | 'range') => {
@@ -1422,6 +1421,7 @@ export async function start(onFirstFrame: () => void) {
   canvas.addEventListener('keydown', event => {
     if (!event.repeat && !immersive && toys.key(event.code)) return
     cityKeys.add(event.code)
+    if (event.code === 'Space' && !immersive && wingsReady() && !event.repeat && !event.ctrlKey && !event.metaKey && !event.altKey) { wingStroke = 0.28; event.preventDefault() }
     if (zone === 'wasteland' && (event.code === 'KeyC' || event.code === 'KeyR')) wasteland.key(event.code === 'KeyC' ? 'duck' : 'load', true)
     if (soundscapeZone(zone) && event.code === 'Space') event.preventDefault()
     if (zone !== 'superfamous') return
@@ -2785,7 +2785,6 @@ export async function start(onFirstFrame: () => void) {
       const free = scene.activeCamera === camera && !!camera.inputs.attachedToElement && !document.hidden && document.hasFocus()
       jetThrottle = flatPowerJet.step(zone, jetReady() && scene.activeCamera === camera && !!camera.inputs.attachedToElement && !document.hidden, cityKeys.has('Space'), 1)
       const up = holds(cityKeys, 'city', 'up'), down = holds(cityKeys, 'city', 'down')
-      if (wingKey.step(zone, free && wingsReady(), cityKeys.has('Space'))) wingStroke = 0.28
       if (!free) wingStroke = 0
       const flight = flightReady() && free
       const directed = flatFlight.step(zone, flight, up || down, 1)
