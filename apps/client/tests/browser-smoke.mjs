@@ -284,7 +284,9 @@ async function runBrowserSmoke() {
   shelf = await audiobookshelf({ books: [{ path: 'Ann Author/The Long Walk', title: 'The Long Walk', author: 'Ann Author', narrator: 'Nel Voice', cover: await readFile(bookCover),
     files: ['01.wav', '02.wav'].map(name => ({ name, size: reading.length, duration: 60 })), chapters: [{ title: 'Out', start: 0, end: 90 }, { title: 'Home', start: 90, end: 120 }] }] })
   const listener = shelf.user('viewer')
-  const portableTest = process.argv.includes('--portable-player')
+  const testPocketClip = process.argv.includes('--portable-clip')
+  const portableTest = process.argv.includes('--portable-player') || testPocketClip
+  if (testPocketClip) await writeFile(join(videoRoot, 'Zulu Pocket Clip.webm'), await readFile(join(videoRoot, 'motion.webm')))
   const matureVideo = join(scratch, 'private-video')
   if (portableTest) {
     await mkdir(matureVideo)
@@ -388,7 +390,7 @@ async function runBrowserSmoke() {
     await listenTogether(browser, { key, cert, origin, scratch, bundle, shots: process.env.HOLODECK_SCREENSHOT_DIR })
     return
   }
-  if (process.argv.includes('--portable-player')) {
+  if (portableTest) {
     const context = await browser.newContext({ viewport: { width: 1280, height: 800 } })
     await context.route('**/*', route => [origin, roomOrigin].includes(new URL(route.request().url()).origin) ? route.continue() : route.abort())
     if (process.env.HOLODECK_IWER_BUNDLE) {
@@ -415,6 +417,7 @@ async function runBrowserSmoke() {
     await guest.waitForFunction(() => document.querySelector('#guest-media-film')?.currentTime > .05)
     assert.equal(await guest.locator('#media-browser-open').isVisible(), false)
     assert.equal(await guest.locator('#world').getAttribute('data-portable-player'), null)
+    assert.equal(await guest.locator('#world').getAttribute('data-pocket-clip'), null)
     assert.equal(await guest.evaluate(() => JSON.parse(document.querySelector('#world').dataset.tabletMedia ?? '{}').keys?.portable), undefined)
     await guest.close()
     console.log('PASS signed-out Classic Shuffle does not provide a private catalog or Pocket screen')
@@ -443,6 +446,44 @@ async function runBrowserSmoke() {
     await press(page, { x, y, width, height })
     await page.waitForFunction(() => !document.querySelector('#world').dataset.portablePlayer)
     console.log('PASS real tablet pocket mirror uses the existing media, then stows cleanly')
+    const pocketKey = async (id) => {
+      await page.waitForFunction(key => !!JSON.parse(document.querySelector('#world').dataset.tabletMedia ?? '{}').keys?.[key], id)
+      const [x, y, width, height] = await page.evaluate(key => JSON.parse(document.querySelector('#world').dataset.tabletMedia).keys[key], id)
+      await press(page, { x, y, width, height })
+    }
+    if (testPocketClip) {
+      await page.evaluate(() => {
+        const create = document.createElement.bind(document)
+        document.createElement = (tag, ...args) => {
+          const element = create(tag, ...args)
+          if (tag === 'video') (window.__pocketFixtureVideos ??= []).push(element)
+          return element
+        }
+      })
+      await pocketKey('pocket-choose')
+      await page.waitForFunction(() => document.querySelector('#world').dataset.pocketClip === 'choose')
+      await tap(page, '#media-browser-open')
+      await page.locator('.media-browser__tab', { hasText: 'Video' }).click()
+      await page.locator('#media-browser-grid .media-tile--video', { hasText: /Pocket Clip/i }).click()
+      if (await page.locator('#media-browser-close').isVisible()) await page.locator('#media-browser-close').click()
+      await page.waitForFunction(() => document.querySelector('#world').dataset.pocketClip === 'playing' &&
+        document.querySelector('#world').dataset.portablePlayer === 'mirror')
+      const clip = await page.evaluate(() => window.__pocketFixtureVideos.map(video => ({ mute: video.muted, src: video.src })).filter(row => row.src.includes('/media/playback/')))
+      assert.equal(clip.length, 1, 'exactly one independent supplemental decoder')
+      assert.equal(clip[0].mute, true)
+      assert.notEqual(clip[0].src, before.source)
+      assert.deepEqual(await video.evaluate(video => ({ source: video.src, time: video.currentTime, muted: video.muted, amount: document.querySelectorAll('video').length })), before,
+        'Pocket playback does not use or change the primary video')
+      await pocketKey('pocket-toggle')
+      await page.waitForFunction(() => document.querySelector('#world').dataset.pocketClip === 'paused')
+      await pocketKey('pocket-toggle')
+      await page.waitForFunction(() => document.querySelector('#world').dataset.pocketClip === 'playing')
+      const revoked = page.waitForResponse(response => response.url() === clip[0].src + '/revoke' && response.ok())
+      await pocketKey('pocket-stop')
+      await revoked
+      await page.waitForFunction(() => !document.querySelector('#world').dataset.pocketClip && !document.querySelector('#world').dataset.portablePlayer)
+      console.log('PASS chosen Pocket clip starts muted, pauses, resumes, and revokes without changing main playback')
+    }
     if (process.env.HOLODECK_IWER_BUNDLE) {
       await page.waitForFunction(() => !document.querySelector('#enter')?.disabled)
       await page.locator('#enter').click()
@@ -491,6 +532,23 @@ async function runBrowserSmoke() {
     await mature.click()
     await page.waitForFunction(() => !document.querySelector('#world').dataset.portablePlayer &&
       !JSON.parse(document.querySelector('#world').dataset.tabletMedia ?? '{}').keys?.portable)
+    if (testPocketClip) {
+      await mature.click()
+      await page.locator('#media-browser-close').click()
+      await pocketKey('pocket-choose')
+      await tap(page, '#media-browser-open')
+      await page.locator('.media-browser__tab', { hasText: 'Private mature film' }).click()
+      // One eligible video library in Mature while picking a Pocket clip.
+      await page.locator('#media-browser-grid .media-tile--video').first().click()
+      await page.waitForFunction(() => document.querySelector('#world').dataset.pocketClip === 'playing')
+      const href = await page.evaluate(() => window.__pocketFixtureVideos.at(-1).src)
+      const revokeMature = page.waitForResponse(response => response.url() === href + '/revoke' && response.ok())
+      if (!await mature.isVisible()) await tap(page, '#media-browser-open')
+      await mature.click()
+      await revokeMature
+      await page.waitForFunction(() => !document.querySelector('#world').dataset.pocketClip && !document.querySelector('#world').dataset.portablePlayer)
+      console.log('PASS disabling Mature immediately stows and revokes the supplemental clip')
+    }
     await page.close()
     const viewer = await context.newPage()
     await viewer.goto(origin + '/?start=hall', { waitUntil: 'load' })
