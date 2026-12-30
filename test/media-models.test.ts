@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { PrivateMediaCatalog, intakeDisplayName } from '../packages/media-catalog/index.ts'
 import { mediaMime } from '../packages/media-catalog/delivery.ts'
-import { clipLabel, startingClip, modelExtension, modelScale, readModelBytes } from '../apps/client/src/modelFormat.ts'
+import { clipLabel, startingClip, modelMoveChoices, modelExtension, modelScale, readModelBytes } from '../apps/client/src/modelFormat.ts'
 
 const glb = () => {
   const head = Buffer.alloc(12)
@@ -143,4 +143,13 @@ test('an animal starts at rest when it can, and its animation names read as word
   assert.equal(startingClip(['Attack', 'Walk']), 0)
   assert.equal(clipLabel('ANIM_Unicorn_Walk_Fwd'), 'Unicorn Walk Fwd')
   assert.equal(clipLabel('__'), 'Animation')
+})
+
+test('private family dance is opt-in and never an ordinary model move', () => {
+  const names = ['FamilyDance', 'Running', 'Idle', 'Walking']
+  assert.deepEqual(modelMoveChoices(names, true), { regular: [1, 2, 3], dance: 0, initial: 2 })
+  assert.deepEqual(modelMoveChoices(names, false), { regular: [1, 2, 3], dance: undefined, initial: 2 })
+  assert.deepEqual(modelMoveChoices(['FamilyDance'], true), { regular: [], dance: 0, initial: undefined })
+  assert.deepEqual(modelMoveChoices(['FamilyDance', 'Walk', 'FamilyDance'], true), { regular: [1], dance: undefined, initial: 1 })
+  assert.equal(modelMoveChoices(['familydance', 'Dance'], true).dance, undefined)
 })

@@ -8,7 +8,7 @@ import {
 } from '../apps/client/src/skyModel.ts'
 import { HUE_SPEED } from '../packages/resonance/color.ts'
 import { SKY_FRAGMENT } from '../apps/client/src/skyShader.ts'
-import { TAB_X, tabletActionAt, isSkyTabletAction } from '../apps/client/src/toolkitState.ts'
+import { TAB_X, tabletActionAt, isSkyTabletAction, tabletTabs, tabWidth } from '../apps/client/src/toolkitState.ts'
 
 const sky = { version: 1, preset: 'aurora', seed: 42, reactive: true, intensity: 0.5, follow: { music: true, video: false } }
 const scene = (environment: unknown) => ({ spawn: { position: [0, 1.65, 4], rotation: [0, 0, 0, 1] }, environment, lights: [], objects: [] })
@@ -251,7 +251,12 @@ test('the tablet reaches the Sky page from Looks', () => {
   assert.equal(tabletActionAt('sky', 100, 340), 'sky-reduced')
   assert.equal(tabletActionAt('sky', 100, 470), 'looks')
   assert.equal(tabletActionAt('sky', 500, 470), 'sky-save')
-  assert.equal(tabletActionAt('sky', TAB_X(5) + 5, 100), 'comfort', 'the shared Settings tab stays reachable')
+  for (const admin of [false, true]) {
+    const tabs = tabletTabs(admin), settings = tabs.findIndex(([page]) => page === 'comfort')
+    assert.ok(settings >= 0, 'Settings is a main tab')
+    const x = TAB_X(settings, tabs.length) + tabWidth(tabs.length) / 2
+    assert.equal(tabletActionAt('sky', x, 100, { admin }), 'comfort', 'the shared Settings tab stays reachable')
+  }
   assert.equal(tabletActionAt('comfort', 500, 430), 'looks', 'Looks is nested under Settings')
   assert.equal(isSkyTabletAction('sky-toggle'), true)
   assert.equal(isSkyTabletAction('sky'), false)

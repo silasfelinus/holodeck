@@ -6,7 +6,7 @@
 // here, a shape in shapes.ts and what its trigger does, named in toyBox.ts; holding,
 // dropping, throwing, the special's bar and, for a weapon, the horde then come with it.
 
-export type ItemId = 'superball' | 'laser' | 'cat' | 'trampoline' | 'sparkler' | 'rainbow' | 'poi' | 'confetti' | 'bubbles' | 'dancefloor'
+export type ItemId = 'butterfly' | 'superball' | 'laser' | 'cat' | 'trampoline' | 'sparkler' | 'rainbow' | 'poi' | 'confetti' | 'bubbles' | 'dancefloor' | 'bubble-machine' | 'bubble-gun'
 export type Shelf = 'toys' | 'party'
 export type Item = {
   name: string
@@ -18,12 +18,16 @@ export type Item = {
   weapon: boolean
   /** What its leaderboard ranks: hordes, or the highest anybody went. A party has none. */
   board: 'horde' | 'height' | null
+  /** A toy without a charged alternate action. */
+  plain?: true
   /** Seconds from one shot to the next while the trigger is held. */
   every: number
   /** What the trigger does, in a word or two. */
   does: string
   /** Its trigger is held and not fired: no kick, and on the page the hand goes where the pointer goes. */
   wand?: true
+  /** A single press toggles the action; moving or holding the pointer is not required. */
+  tap?: true
   /** What else to know of it, for the tablet, where others have their leaderboard. */
   tips?: readonly string[]
   special: { name: string; line: string }
@@ -33,12 +37,15 @@ export const ITEMS: Readonly<Record<ItemId, Item>> = {
   laser: { name: 'Laser gun', line: 'It comes off the walls.', color: '#7a4be0', shelf: 'toys', weapon: true, board: 'horde', every: 0.22, does: 'fire', special: { name: 'Mirror ball', line: 'It hangs there and finds everybody.' } },
   cat: { name: 'Cat bazooka', line: 'Nine cats, who enjoy it and walk back.', color: '#8f9a3a', shelf: 'toys', weapon: true, board: 'horde', every: 0.42, does: 'fire', special: { name: 'Nine lives', line: 'Every cat at once.' } },
   trampoline: { name: 'Trampoline', line: 'Higher every bounce, up to the roofs.', color: '#e02a77', shelf: 'toys', weapon: false, board: 'height', every: 0.6, does: 'throw it down', special: { name: 'To the moon', line: 'The next bounce clears everything.' } },
+  butterfly: { name: 'Rainbow butterfly', line: 'Enamel robot with a charging perch.', color: '#a957d7', shelf: 'party', weapon: false, board: null, every: 0.25, does: 'release or recall', wand: true, tap: true, tips: ['Tap once: it flies. Tap again: it comes back.', 'It returns by itself after a short flight.', 'Put away packs up the robot and its perch.'], special: { name: 'Come home', line: 'Call it back when charged.' } },
   sparkler: { name: 'Sparkler', line: 'Hold the trigger and write with light.', color: '#ffb02e', shelf: 'party', weapon: false, board: null, every: 0.1, does: 'write with light', wand: true, tips: ['Cymbals make it spit.', 'One in each hand: touch the tips together.'], special: { name: 'Fountain', line: 'Sparks from the floor, as high as the bass.' } },
   rainbow: { name: 'Rainbow brush', line: 'Paint the air. Each band has its notes.', color: '#e0529c', shelf: 'party', weapon: false, board: null, every: 0.1, does: 'paint', wand: true, tips: ['It lights up with the song and stays a while.', 'Run your other hand through it: it plays.'], special: { name: 'Over the rainbow', line: 'A whole one, over where you point.' } },
   poi: { name: 'Fire poi', line: 'A ball of fire on a cord. Swing it.', color: '#ff6a2b', shelf: 'party', weapon: false, board: null, every: 0.1, does: 'spin it in time', wand: true, tips: ['Swing it yourself, or let the trigger do it.', 'One in each hand is the idea.'], special: { name: 'Fire flower', line: 'Five petals of fire for eight seconds.' } },
   confetti: { name: 'Confetti cannon', line: 'It goes off. Nobody sweeps.', color: '#27b6a6', shelf: 'party', weapon: false, board: null, every: 0.42, does: 'pop', tips: ['Saved for the drop, it is twice as much.', 'What falls is gone after a while.'], special: { name: 'Ticker tape', line: 'It rains on the whole floor.' } },
   bubbles: { name: 'Bubble fish', line: 'Every bubble holds a note of the song.', color: '#3f9be8', shelf: 'party', weapon: false, board: null, every: 0.15, does: 'blow bubbles', tips: ['Pop them with a hand or a sparkler: they ring.', 'On the page, the pointer pops them.'], special: { name: 'The Whale', line: 'One huge one, with ten small ones in it.' } },
   dancefloor: { name: 'Pocket disco', line: 'Throw it down: a dance floor opens.', color: '#8c4bff', shelf: 'party', weapon: false, board: null, every: 0.6, does: 'throw it down', tips: ['Each square is a note. Your feet play them.', 'Close a hand at the box to pack it up.'], special: { name: 'Big night', line: 'With beams, and confetti at every drop.' } },
+  'bubble-machine': { name: 'Bubble machine', line: 'Set it down and let it fill the air.', color: '#25ceb8', shelf: 'party', weapon: false, board: null, every: 1, plain: true, does: 'turn on or off', tips: ['Bubbles float out automatically while it runs.', 'Put away removes it and clears the bubbles.'], special: { name: '', line: '' } },
+  'bubble-gun': { name: 'Bubble gun', line: 'A handheld toy that only blows bubbles.', color: '#ff766a', shelf: 'party', weapon: false, board: null, every: 0.27, plain: true, does: 'blow bubbles', tips: ['Hold the trigger to keep blowing bubbles.', 'Let go or put the toy down to stop.'], special: { name: '', line: '' } },
 }
 export const ITEM_ORDER = Object.keys(ITEMS) as ItemId[]
 export const SHELVES: readonly { id: Shelf; name: string }[] = [{ id: 'toys', name: 'Toys' }, { id: 'party', name: 'Party' }]

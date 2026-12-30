@@ -39,7 +39,7 @@ import {
 } from '@babylonjs/core'
 import { Ray } from '@babylonjs/core'
 import type { Scene, WebXRDefaultExperience, WebXRInputSource } from '@babylonjs/core'
-import { MAKEOVER_ROW, Toolkit, shapeSpot, tabletActionAt, TABLET_SCALE, GRIP_PLACEMENTS, tabOf, pulseToolkitFeedback, TABLET_RETURN, isTabletReturn, MEDIA_SEARCH_ROWS, isMediaSearchAction, isLibraryTabletAction, tabletTabs, tabWidth, TAB_X } from './toolkitState'
+import { MAKEOVER_ROW, Toolkit, shapeSpot, tabletActionAt, TABLET_SCALE, GRIP_PLACEMENTS, tabOf, pulseToolkitFeedback, TABLET_RETURN, isTabletReturn, MEDIA_SEARCH_ROWS, isMediaSearchAction, isLibraryTabletAction, tabletTabAt, tabletTabs, tabWidth, TAB_X } from './toolkitState'
 import { LibraryTablet } from './libraryTablet'
 import type { TabletTab, Hand, DesktopTabletControls, MediaTabletControls, MediaSearchKey, LibraryTabletControls, SkyTabletControls } from './toolkitState'
 import { isSkyTabletAction, isFitTabletAction, isEffectsPage, fitTurn, FIT_ROW_Y, FIT_STEP_X, FIT_STEP_WIDTH } from './toolkitState'
@@ -333,7 +333,12 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
   /** The Media tab: what plays, what can be started, and how the place answers (mediaTablet.ts). */
   let drawnMedia = ''
   let mediaCategory: MediaShelf['id'] | undefined
-  const mediaNow = () => mediaView({ browsing: state.page === 'library', category: mediaCategory, ...(library?.shelves() ?? { shelves: [], shuffle: false }), lib: library?.tabletSnapshot(), film: media?.snapshot(), place: effects?.place(), wall: wall?.state() ?? 'none', friends: !!friends, guestbook: !!guestbook })
+  let portable: {
+    state(): 'none' | 'call' | 'away'; toggle(): void
+    pocket(): import('./pocketClip').PocketClipState
+    choose(): boolean; playPause(): void; stop(): void
+  } | undefined
+  const mediaNow = () => mediaView({ browsing: state.page === 'library', category: mediaCategory, ...(library?.shelves() ?? { shelves: [], shuffle: false }), lib: library?.tabletSnapshot(), film: media?.snapshot(), place: effects?.place(), wall: wall?.state() ?? 'none', portable: portable?.state(), pocket: portable?.pocket(), friends: !!friends, guestbook: !!guestbook })
   const mediaSignature = () => { const pin = library?.tabletSnapshot().pin; return JSON.stringify(pin ?? [mediaNow(), library?.pictures.arrived]) }
   let drawnSorter = false
   let lastReturn = false
@@ -558,8 +563,11 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       spot(x, 85, wide, 64)
       context.fillStyle = active ? FRONT.accent : FRONT.ink
       context.font = tabs.length > 9 ? '600 14px system-ui' : '600 15px system-ui'
-      const width = Math.min(wide - 6, context.measureText(label).width)
-      context.fillText(label, x + (wide - width) / 2, 122, wide - 6)
+      const lines = label === 'Character Maker' ? ['Character', 'Maker'] : [label]
+      lines.forEach((line, i) => {
+        const width = Math.min(wide - 6, context.measureText(line).width)
+        context.fillText(line, x + (wide - width) / 2, lines.length === 2 ? 111 + 18 * i : 122, wide - 6)
+      })
     }
     tabs.forEach(([tab, label], index) => tabButton(tab === 'messages' ? messagesTabLabel(messages!) : label, TAB_X(index, tabs.length), tab === tabOf(state.page)))
     if (messages?.admin && messages.unread && !messages.recording) talk.unread(context as unknown as CanvasRenderingContext2D, messages.unread, TAB_X(tabs.findIndex(([tab]) => tab === 'messages'), tabs.length) + wide - 13, 98)
@@ -962,6 +970,16 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
   const spotsNow = () => state.page === 'library' ? [...spots, ...shelf.spots(canReturn(), wall?.state() ?? 'none')] : [...spots, ...(state.page === 'gallery-tablet' && gallery?.controls.shelf?.spots() || [])]
 
   function openTab(tab: TabletTab) {
+    if (portable?.pocket() === 'choose') portable.choose()
+    if (tab === 'avatar-wardrobe') {
+      if (!wardrobe) return
+      // Always enter the maker on the player's own existing draft, even after editing a sister.
+      // Selecting this subject does not cancel or copy either wardrobe.
+      state.page = tab
+      wardrobe.setSubject('me')
+      wardrobe.open()
+      return
+    }
     state.page = tab
   }
   /** The tab beside this one, from any page but those that are being typed on. */
@@ -1001,6 +1019,13 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     else if (id === 'strength-up' || id === 'strength-down') effects?.strength(id === 'strength-up' ? 'up' : 'down')
     else if (id === 'screen') effects?.toggleScreen()
     else if (id === 'wall') wall?.toggle()
+    else if (id === 'portable') portable?.toggle()
+    else if (id === 'pocket-choose') {
+      if (portable?.choose()) { mediaCategory = undefined; library?.openLibraryHome(); state.page = 'library' }
+      else if (state.page === 'library') state.page = 'library-player'
+    }
+    else if (id === 'pocket-toggle') portable?.playPause()
+    else if (id === 'pocket-stop') portable?.stop()
     else if (id === 'guestbook') { state.page = id; guestbook?.open(inCity()) }
     else if (id === 'friends' || id === 'media-3d') state.page = id
     else if (id === 'join') media?.activate(media.snapshot().join ? 'join' : 'enable')
@@ -1045,7 +1070,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       shelf.press(x, y, now)
       const pressed = shelf.release(x, y, now, canReturn())
       if (pressed === 'return') { returnToHolodeck(); state.page = 'library-player' }
-      else if (pressed === 'menu') state.page = 'library-player'
+      else if (pressed === 'menu') { if (portable?.pocket() === 'choose') portable.choose(); state.page = 'library-player' }
       else if (pressed === 'screen') wall?.toggle()
       if (pressed) felt()
       if (!library?.tabletSnapshot().up && pressed === 'pressed') mediaCategory = undefined
@@ -1185,7 +1210,8 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         if (action === 'search-submit') state.page = 'steam'
       }
     } else if (action === 'avatar-wardrobe') {
-      if (wardrobe) { state.page = action; wardrobe.open() }
+      if (tabletTabAt(x, y, messages?.admin) === action) openTab(action)
+      else if (wardrobe) { state.page = action; wardrobe.open() }
     } else if (action === 'avatar-pieces' || action === 'avatar-head' || action === 'avatar-makeover') {
       // A sister's clothes are her own; her body, hair and makeup are what can change.
       if (wardrobe && wardrobe.current().subject === 'me') state.page = action
@@ -1887,6 +1913,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     /** The page about friends, on the tablet in the hand or on the page. */
     showFriends() { if (immersed()) state.equip('tablet'); state.page = 'friends'; sync() },
     connectMedia(controls: MediaTabletControls) { media = controls; sync() },
+    connectPortable(controls: NonNullable<typeof portable>) { portable = controls; sync() },
     connectMeshes(controls: NonNullable<typeof meshControls>) { meshControls = controls; if (meshRoom) void refreshMeshes() },
     setMeshRoom,
     connectWardrobe(value: AvatarWardrobe) {
@@ -1906,6 +1933,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       controls.onChange = () => { if (isEffectsPage(state.page) && inUse()) updateXR() }
       sync()
     },
+    showMedia() { state.page = 'library-player'; sync() },
     showLibrary(reveal = false) { if (reveal && immersed()) state.equip('tablet'); state.page = 'library'; sync() },
     connectDesktop(controls: DesktopTabletControls) { desktop = controls; sync() },
     refreshDesktop() { if ((state.page === 'desktop' || state.page === 'desktop-keys') && inUse()) updateXR() },

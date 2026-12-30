@@ -11,6 +11,7 @@ export type ToyView = {
   /** The two shelves; the cards are those of the one that is open. */
   shelves: readonly { id: Shelf; name: string; open: boolean }[]
   cards: readonly { id: ItemId; name: string; color: string; chosen: boolean; hands: readonly Side[] }[]
+  plain?: boolean; machine?: 'Not placed' | 'Running' | 'Off' | 'Blocked' | null
   name: string; line: string; special: { name: string; line: string }
   side: Side; headset: boolean
   /** They stand somewhere that has toys of its own. */
@@ -19,7 +20,7 @@ export type ToyView = {
   /** Null for what nobody keeps count of: then there are tips. */
   board: { kind: 'horde' | 'height'; /** The room's, or this device's. */ room: boolean; rows: readonly Row[] } | null; who: string
   /** What its trigger does, and whether it is waved and not fired. */
-  does: string; wand: boolean; tips: readonly string[]
+  does: string; wand: boolean; tap?: boolean; tips: readonly string[]
   /** The row that was just made. */
   fresh: number | null
   limit: number | null
@@ -34,9 +35,9 @@ type Spot = Rect & { key: string; action: ToyAction | 'models' }
 
 const CARDS: Rect = { x: 32, y: 206, width: 356, height: 240 }, GAP = 8, PANEL = { x: 404, width: 332 }
 const FOOT = (i: number): Rect => ({ x: 32 + i * 182, y: 456, width: 174, height: 46 })
-/** Two columns, and as many rows as it takes. */
+/** Use three columns for the fuller Party shelf without shrinking its rows. */
 export function toyCards(view: ToyView): { id: ItemId; rect: Rect }[] {
-  const many = view.cards.length, columns = many > 1 ? 2 : 1, rows = Math.ceil(many / columns), width = (CARDS.width - (columns - 1) * GAP) / columns, height = (CARDS.height - (rows - 1) * GAP) / rows
+  const many = view.cards.length, columns = many > 6 ? 3 : many > 1 ? 2 : 1, rows = Math.ceil(many / columns), width = (CARDS.width - (columns - 1) * GAP) / columns, height = (CARDS.height - (rows - 1) * GAP) / rows
   return view.cards.map(({ id }, i) => ({ id, rect: { x: CARDS.x + i % columns * (width + GAP), y: CARDS.y + Math.floor(i / columns) * (height + GAP), width, height } }))
 }
 /** Everything there is to press. `models`: whether this person may place the room's 3D models. */
@@ -63,9 +64,11 @@ export const toyRow = (kind: 'horde' | 'height', { score, wave }: Pick<Row, 'sco
 /** Under the open item: what a press has done, or would. */
 export function toyLine(view: ToyView): string {
   if (view.away) return 'Not in here: this place has its own toys.'
+  if (view.machine === 'Blocked') return 'Face a clear spot and try again.'
+  if (view.machine) return view.machine === 'Not placed' ? 'Press to place and start.' : view.machine === 'Running' ? 'Running · press to stop.' : 'Off · press to start.'
   const card = view.cards.find(one => one.chosen)
   if (!card?.hands.length) return `Press the picture to have it in your ${view.side} hand.`
-  return card.hands.length > 1 ? 'One in each hand.' : `In your ${card.hands[0]} hand.` + (view.headset ? ' It shows once the tablet is away.' : view.wand ? ' Hold the button in the picture and move.' : ' Click in the picture: ' + view.does + '.')
+  return card.hands.length > 1 ? 'One in each hand.' : `In your ${card.hands[0]} hand.` + (view.headset ? ' It shows once the tablet is away.' : view.tap ? ' Click once in the picture.' : view.wand ? ' Hold the button in the picture and move.' : ' Click in the picture: ' + view.does + '.')
 }
 
 export function drawToys(c: CanvasRenderingContext2D, view: ToyView, models: boolean, picture: ToyPicture) {
@@ -96,10 +99,10 @@ export function drawToys(c: CanvasRenderingContext2D, view: ToyView, models: boo
     c.textAlign = 'center'; c.font = `bold ${height > 40 ? 23 : 22}px sans-serif`; c.fillStyle = '#ffffff'; c.fillText(label[0], x + width / 2, y + height / 2 + 8, width - 12)
   }
   write(view.name, PANEL.x, 228, 'bold 25px sans-serif'); write(toyLine(view), PANEL.x, 251, '17px sans-serif', view.away ? '#ffd287' : '#a6c5d8')
-  write(`${view.headset ? 'A or X' : 'T'}: ${view.special.name}. ${view.special.line}`, PANEL.x, 274, '16px sans-serif', '#d3ecfe')
+  if (!view.plain) write(`${view.headset ? 'A or X' : 'T'}: ${view.special.name}. ${view.special.line}`, PANEL.x, 274, '16px sans-serif', '#d3ecfe')
   if (!view.board) {
     // What else there is to know, a line for each.
-    write(`${view.headset ? 'Trigger' : view.wand ? 'Hold and move' : 'Click'}: ${view.does}.`, PANEL.x, 312, 'bold 19px sans-serif', '#65e6cf')
+    write(view.machine ? 'Automatic bubble stream' : `${view.headset ? 'Trigger' : view.tap ? 'Click once' : view.wand ? 'Hold and move' : 'Click'}: ${view.does}.`, PANEL.x, 312, 'bold 19px sans-serif', '#65e6cf')
     view.tips.slice(0, 4).forEach((tip, i) => write(tip, PANEL.x, 342 + i * 27, '17px sans-serif', '#ffffff'))
     c.restore()
     return

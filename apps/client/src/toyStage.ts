@@ -64,7 +64,7 @@ export interface Play {
   special(grip: Grip): boolean
   step(seconds: number): void
   /** Each frame in a hand, before it is drawn: `on` while the trigger is held. For what is held and not fired. */
-  hold?(grip: Grip, seconds: number, on: boolean): void
+  hold?(grip: Grip, seconds: number, on: boolean, pressed?: boolean): void
   /** Out of that hand, or gone from it for now. */
   rest?(side: Side): void
   /** The ends of it that can touch something. */

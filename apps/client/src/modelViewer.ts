@@ -6,7 +6,7 @@ import { Vector3 } from '@babylonjs/core'
 import type { AbstractMesh, AssetContainer, Scene } from '@babylonjs/core'
 import { LoadAssetContainerAsync } from '@babylonjs/core/Loading/sceneLoader'
 import '@babylonjs/loaders/glTF/2.0'
-import { clipLabel, modelExtension, modelScale, readModelBytes, startingClip } from './modelFormat'
+import { clipLabel, modelExtension, modelMoveChoices, modelScale, readModelBytes } from './modelFormat'
 import type { ModelAccess, ModelSource } from './modelFormat'
 import { guestId } from '../../../packages/media-catalog/guest-media.ts'
 import { MAX_PUBLIC_GLB, publicGlb } from '../../../packages/media-catalog/public-glb.ts'
@@ -23,11 +23,13 @@ export class ModelViewer {
   private anchor: Vector3
   private container?: AssetContainer
   private epoch = 0
-  private clip = 0
+  private clip?: number
+  private previous?: number
+  private moves?: ReturnType<typeof modelMoveChoices>
   private position?: Vector3
   shown?: { source: ModelSource; triangles: number; meshes: number; scale: number; size: [number, number, number]
     /** The animation now playing, for a model that has any. */
-    clip?: { name: string; index: number; count: number } }
+    clip?: { name: string; index: number; count: number }; dance?: { active: boolean } }
 
   constructor(scene: Scene, anchor: Vector3) {
     this.scene = scene
@@ -39,7 +41,7 @@ export class ModelViewer {
    * (default: the viewer's fixed spot). False when it cannot be read or parsed here.
    */
   async open(access: ModelAccess, source: ModelSource, fetcher: typeof fetch = fetch, at?: Vector3) {
-    return this.openBytes(source, () => readModelBytes(access, source, fetcher), at)
+    return this.openBytes(source, () => readModelBytes(access, source, fetcher), at, true)
   }
 
   /** No private origin, credential, URL, storage write or room command accepts a guest model. */
@@ -70,7 +72,7 @@ export class ModelViewer {
     for (const mesh of this.container?.meshes ?? []) if (!mesh.parent) mesh.rotateAround(this.position, Vector3.Up(), Math.PI / 6)
   }
 
-  private async openBytes(source: ModelSource, read: () => Promise<Uint8Array | undefined>, at?: Vector3) {
+  private async openBytes(source: ModelSource, read: () => Promise<Uint8Array | undefined>, at?: Vector3, privateView = false) {
     const epoch = ++this.epoch
     this.close(false)
     const ext = modelExtension(source.name)
@@ -84,6 +86,7 @@ export class ModelViewer {
       const roots = container.meshes.filter(mesh => !mesh.parent)
       if (!roots.length) { container.dispose(); return false }
       this.container = container
+      for (const group of container.animationGroups) group.stop()
       container.addAllToScene()
       for (const mesh of container.meshes) { mesh.isPickable = false; mesh.checkCollisions = false; if (mesh.skeleton) mesh.alwaysSelectAsActiveMesh = true }
       const { min, max } = this.bounds(roots)
@@ -99,7 +102,9 @@ export class ModelViewer {
       const triangles = container.meshes.reduce((sum, mesh) => sum + Math.floor((mesh.getTotalIndices() || mesh.getTotalVertices()) / 3), 0)
       const size = max.subtract(min).scale(scale)
       this.shown = { source, triangles, meshes: container.meshes.length, scale, size: [size.x, size.y, size.z] }
-      this.play(startingClip(container.animationGroups.map(group => group.name)))
+      this.moves = modelMoveChoices(container.animationGroups.map(group => group.name), privateView)
+      if (this.moves.dance !== undefined) this.shown.dance = { active: false }
+      this.play(this.moves.initial)
       return true
     } catch {
       if (epoch === this.epoch) this.close(false)
@@ -107,19 +112,31 @@ export class ModelViewer {
     }
   }
 
-  /** The next animation of an animal or character; false when it has none. */
-  nextClip() { return this.play(this.clip + 1) }
+  /** The next ordinary animation. The private dance must be chosen directly. */
+  nextClip() {
+    const regular = this.moves?.regular ?? []
+    if (!regular.length) return false
+    return this.play(regular[(regular.indexOf(this.previous ?? -1) + 1) % regular.length])
+  }
 
-  private play(index: number) {
-    const groups = this.container?.animationGroups ?? []
-    if (!groups.length || !this.shown) return false
-    for (const group of groups) group.stop()
-    this.clip = index % groups.length
-    const group = groups[this.clip]!
-    // From the resting pose, so a bone the last clip moved is not left behind.
-    for (const skeleton of this.container!.skeletons) skeleton.returnToRest()
-    group.start(true)
-    this.shown.clip = { name: clipLabel(group.name), index: this.clip, count: groups.length }
+  toggleDance() {
+    const dance = this.moves?.dance
+    if (dance === undefined) return false
+    return this.play(this.clip === dance ? this.previous : dance)
+  }
+
+  private play(index?: number) {
+    if (!this.container || !this.shown || !this.moves) return false
+    const groups = this.container.animationGroups
+    const group = index === undefined ? undefined : groups[index]
+    for (const item of groups) item.stop()
+    for (const skeleton of this.container.skeletons) skeleton.returnToRest()
+    this.clip = index
+    if (group && index !== this.moves.dance) this.previous = index
+    group?.start(true)
+    this.shown.clip = group && index !== undefined
+      ? { name: clipLabel(group.name), index, count: this.moves.regular.length } : undefined
+    if (this.shown.dance) this.shown.dance.active = index === this.moves.dance
     return true
   }
 
@@ -128,6 +145,8 @@ export class ModelViewer {
     for (const group of this.container?.animationGroups ?? []) group.stop()
     this.container?.dispose()
     this.container = undefined
+    this.moves = undefined
+    this.clip = this.previous = undefined
     this.shown = undefined
     this.position = undefined
   }
