@@ -53,6 +53,7 @@ export function wireAvatarWardrobe(wardrobe: AvatarWardrobe, sitters?: Sitters) 
   const actions = {
     load: button<HTMLButtonElement>('load'), save: button<HTMLButtonElement>('save'), cancel: button<HTMLButtonElement>('cancel'),
   }
+  const reset = button<HTMLButtonElement>('reset')
   const subjects = button('subjects')
   const versions = document.createElement('div')
   const switchVersion = document.createElement('button')
@@ -247,12 +248,22 @@ export function wireAvatarWardrobe(wardrobe: AvatarWardrobe, sitters?: Sitters) 
       tile.setAttribute('aria-pressed', String(!!view.appearance &&
         AVATAR_COLORS.every(channel => view.appearance![channel] === wardrobe.presets()[index]!.appearance[channel])))
     })
+    reset.hidden = sister
+    reset.disabled = !view.ready
     actions.load.disabled = view.busy
     actions.save.disabled = !view.canSave
     actions.cancel.disabled = !view.canCancel
     actions.save.textContent = view.subject !== 'me' ? 'Save ' + view.name.split(' ')[0] + "'s look" : view.mode === 'account' ? 'Save to account' : 'Save in this browser'
   }
   trigger.addEventListener('click', () => { if (!dialog.open) { dialog.showModal(); wardrobe.open(); render() } })
+  reset.addEventListener('click', () => {
+    const view = wardrobe.current()
+    if (view.subject !== 'me' || !view.ready) return
+    const scope = view.mode === 'account' ? 'your Kind Robots account' : 'this browser'
+    if (window.confirm('Reset your saved avatar in ' + scope + ' to defaults? Unsaved changes will be lost.')) {
+      void wardrobe.resetPlayerLook()
+    }
+  })
   zoom.addEventListener('click', () => { faceOnly = !faceOnly; render() })
   rotate.addEventListener('click', () => { yaw = (yaw + Math.PI / 2) % (Math.PI * 2); render() })
   button('close').addEventListener('click', () => dialog.close())
