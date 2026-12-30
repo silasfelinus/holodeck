@@ -909,7 +909,7 @@ export async function start(onFirstFrame: () => void) {
   mediaBrowser.setModelViewer(new ModelViewer(scene, new Vector3(...MEDIA_MODEL_SPOT)))
   // Owner feedback 2026-12-21: a model opened from the tablet or browser stands
   // on the floor about 1.6 m in front of whoever opened it, wherever they are.
-  mediaBrowser.setModelSpot(() => {
+  const modelSpot = () => {
     const viewer = scene.activeCamera
     if (!viewer) return undefined
     const eye = viewer.globalPosition
@@ -921,6 +921,13 @@ export async function start(onFirstFrame: () => void) {
     const below = scene.pickWithRay(new Ray(new Vector3(spot.x, eye.y + 0.5, spot.z), new Vector3(0, -1, 0), 8), mesh => floors.includes(mesh as (typeof floors)[number]))
     spot.y = below?.hit && below.pickedPoint ? below.pickedPoint.y : Math.max(0, eye.y - 1.6)
     return spot
+  }
+  mediaBrowser.setModelSpot(modelSpot)
+  const guestModel = new ModelViewer(scene, new Vector3(...MEDIA_MODEL_SPOT))
+  guestMedia.setModelPreview({
+    open: (id, title, sha256) => { const at = modelSpot(); return at ? guestModel.openPublic(id, title, sha256, at) : Promise.resolve(false) },
+    rotate: () => guestModel.turnPublic(),
+    close: () => guestModel.close(),
   })
   let mediaBrowserAvailable = false, joining = false
   window.setInterval(() => {
@@ -1611,8 +1618,9 @@ export async function start(onFirstFrame: () => void) {
   sharedMedia.onRecenter(() => cinema.stereo.recenter())
   cinema.station.setStyle(toolkit.connectStation(style => cinema.station.setStyle(style)))
   toolkit.connectMedia(sharedMedia)
-  toolkit.connectReturn(() => sharedMedia.insideCinema || mediaBrowser.modelOpen, () => {
+  toolkit.connectReturn(() => sharedMedia.insideCinema || mediaBrowser.modelOpen || guestMedia.modelOpen, () => {
     if (sharedMedia.insideCinema) sharedMedia.returnToRoom()
+    else if (guestMedia.modelOpen) guestMedia.closeModel()
     else mediaBrowser.closeModel()
   })
   /** How high this viewer's eyes are above the floor they stand on. */
@@ -2841,6 +2849,7 @@ export async function start(onFirstFrame: () => void) {
         if (cityDoor && nextZone !== 'superfamous' && nextZone !== 'wizbattle' && !(cityDoor.door.kind === 'room' && cityDoor.door.room === nextZone)) cityDoor = null
         if (leavingSky) { skyVisit = null; huntFrom = null; hunt.setFullDome(false) }
       }
+      guestMedia.closeModel()
       zone = nextZone; canvas.dataset.zone = zone
       applyEnvironment(); toolkit.galleryEntered(zone === 'infinite-gallery'); toolkit.worldEntered(!effectsTablet.inRooms)
     }

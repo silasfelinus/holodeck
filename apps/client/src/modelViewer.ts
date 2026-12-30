@@ -8,6 +8,8 @@ import { LoadAssetContainerAsync } from '@babylonjs/core/Loading/sceneLoader'
 import '@babylonjs/loaders/glTF/2.0'
 import { clipLabel, modelExtension, modelScale, readModelBytes, startingClip } from './modelFormat'
 import type { ModelAccess, ModelSource } from './modelFormat'
+import { guestId } from '../../../packages/media-catalog/guest-media.ts'
+import { MAX_PUBLIC_GLB, publicGlb } from '../../../packages/media-catalog/public-glb.ts'
 
 // The less common loaders are fetched only when a model of that kind is opened.
 async function registerLoader(ext: string) {
@@ -22,6 +24,7 @@ export class ModelViewer {
   private container?: AssetContainer
   private epoch = 0
   private clip = 0
+  private position?: Vector3
   shown?: { source: ModelSource; triangles: number; meshes: number; scale: number; size: [number, number, number]
     /** The animation now playing, for a model that has any. */
     clip?: { name: string; index: number; count: number } }
@@ -36,31 +39,64 @@ export class ModelViewer {
    * (default: the viewer's fixed spot). False when it cannot be read or parsed here.
    */
   async open(access: ModelAccess, source: ModelSource, fetcher: typeof fetch = fetch, at?: Vector3) {
+    return this.openBytes(source, () => readModelBytes(access, source, fetcher), at)
+  }
+
+  /** No private origin, credential, URL, storage write or room command accepts a guest model. */
+  async openPublic(id: string, title: string, sha256: string, at?: Vector3) {
+    if (!guestId.test(id) || !/^[a-f0-9]{64}$/.test(sha256)) return false
+    return this.openBytes({ library: 'public-preview', item: id, name: title + '.glb', bytes: 0 }, async () => {
+      const res = await fetch('/guest-media/files/' + id, { credentials: 'omit', cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(8000) })
+      const size = Number(res.headers.get('Content-Length'))
+      if (!res.ok || res.headers.get('Content-Type') !== 'model/gltf-binary' || !Number.isSafeInteger(size) || size < 32 || size > MAX_PUBLIC_GLB || !res.body) return undefined
+      const reader = res.body.getReader(), bytes = new Uint8Array(size)
+      let offset = 0
+      try {
+        for (;;) {
+          const { done, value } = await reader.read()
+          if (done) break
+          if (value.length > size - offset) return undefined
+          bytes.set(value, offset); offset += value.length
+        }
+      } finally { await reader.cancel().catch(() => {}) }
+      if (offset !== size || !publicGlb(bytes)) return undefined
+      const digest = await crypto.subtle.digest('SHA-256', bytes)
+      return Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, '0')).join('') === sha256 ? bytes : undefined
+    }, at)
+  }
+
+  turnPublic() {
+    if (this.shown?.source.library !== 'public-preview' || !this.position) return
+    for (const mesh of this.container?.meshes ?? []) if (!mesh.parent) mesh.rotateAround(this.position, Vector3.Up(), Math.PI / 6)
+  }
+
+  private async openBytes(source: ModelSource, read: () => Promise<Uint8Array | undefined>, at?: Vector3) {
     const epoch = ++this.epoch
     this.close(false)
     const ext = modelExtension(source.name)
     if (!ext) return false
     try {
       await registerLoader(ext)
-      const bytes = await readModelBytes(access, source, fetcher)
+      const bytes = await read()
       if (!bytes || epoch !== this.epoch || this.scene.isDisposed) return false
       const container = await LoadAssetContainerAsync(bytes, this.scene, { pluginExtension: ext, name: 'media-model' + ext })
       if (epoch !== this.epoch || this.scene.isDisposed) { container.dispose(); return false }
       const roots = container.meshes.filter(mesh => !mesh.parent)
       if (!roots.length) { container.dispose(); return false }
+      this.container = container
       container.addAllToScene()
       for (const mesh of container.meshes) { mesh.isPickable = false; mesh.checkCollisions = false; if (mesh.skeleton) mesh.alwaysSelectAsActiveMesh = true }
       const { min, max } = this.bounds(roots)
       const scale = modelScale(max.subtract(min))
-      if (scale === undefined) { container.dispose(); return false }
+      if (scale === undefined) { this.close(false); return false }
       const centre = min.add(max).scale(0.5)
       const anchor = at ?? this.anchor
+      this.position = anchor.clone()
       for (const root of roots) {
         root.scaling.scaleInPlace(scale)
         root.position.addInPlace(new Vector3(anchor.x - centre.x * scale, anchor.y - min.y * scale, anchor.z - centre.z * scale))
       }
       const triangles = container.meshes.reduce((sum, mesh) => sum + Math.floor((mesh.getTotalIndices() || mesh.getTotalVertices()) / 3), 0)
-      this.container = container
       const size = max.subtract(min).scale(scale)
       this.shown = { source, triangles, meshes: container.meshes.length, scale, size: [size.x, size.y, size.z] }
       this.play(startingClip(container.animationGroups.map(group => group.name)))
@@ -93,6 +129,7 @@ export class ModelViewer {
     this.container?.dispose()
     this.container = undefined
     this.shown = undefined
+    this.position = undefined
   }
 
   private bounds(roots: AbstractMesh[]) {

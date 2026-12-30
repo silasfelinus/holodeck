@@ -62,7 +62,7 @@ export type LibraryMusicAction = 'lib-shuffle' | 'lib-repeat' | 'lib-favorite' |
 export type LibraryBookAction = 'lib-book-back' | 'lib-book-chapters' | 'lib-book-chapter-previous' | 'lib-book-chapter-next' | 'lib-book-speed'
 export type LibraryRow = { label: string; detail: string; kind: 'folder' | 'image' | 'video' | 'audio' | 'model' | 'comic' | 'book'; picture?: string }
 /** A 3D model chosen on the tablet: its picture, facts, and whether it stands in front of you now. */
-export type LibraryModelDetail = { label: string; lines: string[]; tile?: SurfaceRow; drawing: boolean; shown: boolean; status: string
+export type LibraryModelDetail = { label: string; lines: string[]; tile?: SurfaceRow; drawing: boolean; shown: boolean; status: string; localPreview?: boolean
   /** The animation playing now, when there is another to switch to. */
   clip?: string }
 /** The audiobook that is open: its cover, where it is, and what to press. */

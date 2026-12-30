@@ -195,8 +195,8 @@ export class LibraryTablet {
     for (const line of model.lines.slice(0, 2).map(line => fitText(ctx, line, text.width))) { ctx.fillText(line, text.x, y); y += 27 }
     ctx.fillStyle = '#ffd287'
     for (const line of wrapText(ctx, model.status || (model.shown ? 'In front of you. Only you can see it.' : 'Only you will see it.'), text.width, 1)) { ctx.fillText(line, text.x, y + 6); y += 26 }
-    this.#button(ctx, model.shown ? 'Move in front of me' : 'Place in front of me', place, true)
-    this.#button(ctx, 'Remove', remove, false, !model.shown)
+    this.#button(ctx, model.localPreview ? model.shown ? 'Rotate preview' : 'Preview locally' : model.shown ? 'Move in front of me' : 'Place in front of me', place, true, model.drawing)
+    this.#button(ctx, model.localPreview ? 'Close preview' : 'Remove', remove, false, !model.shown)
     if (model.clip) this.#button(ctx, fitText(ctx, 'Next move · ' + model.clip, clip.width - 30), clip, false)
   }
 
