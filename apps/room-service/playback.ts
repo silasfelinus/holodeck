@@ -330,7 +330,9 @@ export class PlaybackSessions {
       if ((issue || shared) && req.method === 'POST') {
         if (!bearer) return deny()
         this.#prune()
+        const started = performance.now()
         const actor = await this.#actor(bearer)
+        const authorized = performance.now()
         const scope = shared ? await this.#shared?.(shared[1]!, shared[2]!, actor.id, bearer) : undefined
         if (shared && !scope) return deny()
         const libraryId = scope?.libraryId ?? issue![1]!
@@ -425,7 +427,8 @@ export class PlaybackSessions {
         json(res, 201, { path: base(id), expiresAt: grant.until, mime: grant.mime, fallbackAvailable: fallbackAvailable && !compatible, convertible,
           ...(this.#depthMovieConverter && actor.admin && this.#depthMovieEligible(grant) ? { depthMovieAvailable: true } : {}),
           depthPhotoAvailable: !!this.#depthPhotoConverter && !!actor.admin && !scope && this.#depthEligible(grant), previewAvailable: !!this.#previews && grant.mime.startsWith('image/') },
-          { 'Set-Cookie': cookie(id, secret, TTL / 1000) })
+          { 'Set-Cookie': cookie(id, secret, TTL / 1000),
+            ...(grant.mime.startsWith('image/') ? { 'Server-Timing': `identity;dur=${Math.round(authorized - started)}, grant;dur=${Math.round(performance.now() - authorized)}` } : {}) })
         return
       }
       const movieDepthRoute = /^\/media\/playback\/([0-9a-f]{32})\/depth-movie\?t=(\d{1,5}(?:\.\d{1,3})?)$/.exec(url)
@@ -440,6 +443,7 @@ export class PlaybackSessions {
       }
       const previewRoute = /^\/media\/playback\/([0-9a-f]{32})\/preview$/.exec(url)
       if (previewRoute && req.method === 'GET') {
+        const started = performance.now()
         const grant = this.#get(previewRoute[1]!, req, origin)
         if (grant.guestRecipient || !this.#previews || !grant.mime.startsWith('image/')) return deny()
         if (grant.scope && !await grant.scope.authorize()) deny()
@@ -450,6 +454,7 @@ export class PlaybackSessions {
         this.#current(grant)
         if (res.destroyed) return
         res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Content-Length': String(data.length),
+          'Server-Timing': `preview;dur=${Math.round(performance.now() - started)}`,
           'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff',
           'Content-Security-Policy': "default-src 'none'; sandbox" })
         res.end(data)

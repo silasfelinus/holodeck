@@ -98,6 +98,122 @@ test('playback requires scoped proof, origin, same actor, unchanged file and liv
 })
 
 
+test('six reopened still photos use one final live preview probe without weakening private access', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'holodeck-six-photos-'))
+  let server: ReturnType<typeof createServer> | undefined
+  let sessions: PlaybackSessions | undefined
+  try {
+    const image = Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), Buffer.alloc(64)])
+    const jpeg = Buffer.from([255, 216, 255, 217])
+    for (let i = 1; i <= 6; i++) await writeFile(join(root, 'photo-' + i + '.png'), image)
+    let identityReads = 0, conversions = 0, active = true, actorId = 1, now = 100_000
+    let pauseIdentity: (() => Promise<void>) | undefined
+    const identity = {
+      async identify(bearer: string) {
+        identityReads++
+        await new Promise(done => setTimeout(done, 20))
+        const pause = pauseIdentity
+        pauseIdentity = undefined
+        if (pause) await pause()
+        return active && bearer === 'owner' ? { id: actorId, admin: true } : null
+      },
+      async authorize() { return false },
+    }
+    const { PhotoPreviewCache } = await import('../packages/media-catalog/photo-previews.ts')
+    const catalog = await PrivateMediaCatalog.create({ identity, idKey: Buffer.alloc(32, 17),
+      roots: [{ id: 'art', label: 'Art', root, enabled: true, allowedUserIds: [1, 2],
+        classification: 'reviewed-general', kinds: ['image'] }] })
+    const cache = await PhotoPreviewCache.create(root, async () => { conversions++; return jpeg })
+    const { items } = await catalog.browse('owner', 'art')
+    assert.equal(items.length, 6)
+    sessions = new PlaybackSessions(catalog, identity, () => now, undefined, undefined, undefined, cache)
+    const origin = 'https://client.example.test'
+    server = createServer((req, res) => { void sessions!.handle(req, res, req.headers.origin ?? '', req.headers.authorization) })
+    await new Promise<void>(resolve => server!.listen(0, '127.0.0.1', resolve))
+    const address = server.address()
+    assert.ok(address && typeof address === 'object')
+    const base = 'http://127.0.0.1:' + address.port
+    const open = async (item: string) => {
+      const issued = await fetch(base + '/media/libraries/art/items/' + item + '/playback',
+        { method: 'POST', headers: { Origin: origin, Authorization: 'owner' } })
+      assert.equal(issued.status, 201)
+      const cookie = issued.headers.get('set-cookie')!.split(';')[0]!
+      const grant = await issued.json()
+      assert.equal(grant.previewAvailable, true)
+      const headers = { Origin: origin, Cookie: cookie }
+      return {
+        grantTiming: issued.headers.get('server-timing'),
+        read: (signal?: AbortSignal) => fetch(base + grant.path + '/preview', { headers, signal }),
+        close: async () => { const res = await fetch(base + grant.path + '/revoke', { method: 'POST',
+          headers: { ...headers, Authorization: 'owner' } }); await res.arrayBuffer(); assert.equal(res.status, 200) },
+      }
+    }
+    const cold: number[] = [], warm: number[] = [], probes: number[] = []
+    let grantTiming: string | null = null, previewTiming: string | null = null
+    for (const [pass, timings] of [[0, cold], [1, warm]] as const) {
+      for (const item of items) {
+        const view = await open(item.id)
+        const before = identityReads
+        const started = performance.now()
+        const photo = await view.read()
+        assert.equal(photo.status, 200)
+        assert.equal(photo.headers.get('cache-control'), 'private, no-store')
+        assert.deepEqual(Buffer.from(await photo.arrayBuffer()), jpeg)
+        timings.push(performance.now() - started)
+        if (pass === 1) probes.push(identityReads - before)
+        grantTiming = view.grantTiming; previewTiming = photo.headers.get('server-timing')
+        await view.close()
+      }
+    }
+    const percentile = (samples: number[], percentile: number) => Math.round([...samples].sort((a, b) => a - b)[Math.ceil(samples.length * percentile) - 1]!)
+    console.log('six synthetic photos with 20 ms per identity request:', {
+      coldP50Ms: percentile(cold, .5), coldP95Ms: percentile(cold, .95),
+      reopenP50Ms: percentile(warm, .5), reopenP95Ms: percentile(warm, .95), previewBytes: jpeg.length, reopenIdentityReads: probes,
+    })
+    assert.equal(conversions, 6)
+    assert.deepEqual(probes, [2, 2, 2, 2, 2, 2])
+    assert.match(grantTiming ?? '', /^identity;dur=\d+, grant;dur=\d+$/)
+    assert.match(previewTiming ?? '', /^preview;dur=\d+$/)
+    const revoked = await open(items[0]!.id)
+    active = false
+    assert.equal((await revoked.read()).status, 403)
+    active = true
+    const changed = await open(items[1]!.id)
+    await writeFile(join(root, 'photo-2.png'), Buffer.concat([image, Buffer.from([1])]))
+    assert.equal((await changed.read()).status, 403)
+    const otherActor = await open(items[2]!.id)
+    actorId = 2
+    assert.equal((await otherActor.read()).status, 403)
+    actorId = 1
+    const timedOut = await open(items[3]!.id)
+    now += 300_001
+    assert.equal((await timedOut.read()).status, 403)
+
+    const raced = await open(items[4]!.id)
+    let resume = () => {}
+    let entered = () => {}
+    const enteredIdentity = new Promise<void>(resolve => { entered = resolve })
+    pauseIdentity = async () => { entered(); await new Promise<void>(resolve => { resume = resolve }) }
+    const late = raced.read()
+    try { await enteredIdentity; await raced.close() } finally { resume() }
+    assert.equal((await late).status, 403)
+
+    const cancelled = await open(items[5]!.id)
+    const controller = new AbortController()
+    const disconnected = assert.rejects(cancelled.read(controller.signal), { name: 'AbortError' })
+    controller.abort()
+    await disconnected
+    const stillAllowed = await cancelled.read()
+    assert.equal(stillAllowed.status, 200)
+    await stillAllowed.arrayBuffer()
+    assert.equal(conversions, 6)
+  } finally {
+    sessions?.close()
+    if (server) { server.closeAllConnections(); await new Promise<void>(resolve => server!.close(() => resolve())) }
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
 test('shared grants bind the live participant and cannot outlive room membership', async () => {
   const root = await mkdtemp(join(tmpdir(), 'holodeck-shared-playback-'))
   let server: ReturnType<typeof createServer> | undefined
