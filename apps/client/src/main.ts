@@ -1311,16 +1311,40 @@ export async function start(onFirstFrame: () => void) {
   }, open => { if (cubeArena.active) return; goHunt(open.room as HuntId); hunt.join(open.id); canvas.focus() })
   /** Where somebody was when they left for it: leaving sets them down there again. */
   let huntFrom: { position: Vec3; target: Vec3 } | null = null
+  let skyVisit: { zone: SpaceZone; position: Vec3; target: Vec3; floor: number; dome: boolean; returning: boolean } | null = null
+  let gameControllersReady = false
+  const canPlaySky = () => gameControllersReady && (!!skyVisit || (zone !== 'finders-keepers' && !cubeArena.active && !games.inPlay && !wiz.inPlay))
+  function skyGameVisit(dome: boolean) {
+    if (!canPlaySky() || skyVisit) return
+    const eyes = scene.activeCamera
+    if (!eyes) return
+    const at = eyes.position, direction = eyes.getForwardRay(1).direction
+    skyVisit = { zone, position: [at.x, at.y, at.z], target: [at.x + 4 * direction.x, at.y + 4 * direction.y, at.z + 4 * direction.z], floor: immersive ? at.y - eyeHeight() : 0, dome, returning: false }
+    goHunt('stars', undefined, false, 'Return to Holodeck')
+    hunt.setFullDome(dome)
+    if (immersive) faceTo(0)
+    else { sidePanels.close(); blink(canvas) }
+    canvas.focus({ preventScroll: true })
+  }
   /** Without a room it is the one they were in last. `back` is where they come out again, when that is not where they stand. */
-  function goHunt(room?: HuntId, back?: { position: Vec3; target: Vec3 }, quick = false) {
+  function goHunt(room?: HuntId, back?: { position: Vec3; target: Vec3 }, quick = false, backLabel?: string) {
     if (zone === 'finders-keepers') return
     const at = scene.activeCamera?.position, ahead = scene.activeCamera?.getForwardRay(1).direction
     huntFrom = back ?? (at && ahead ? { position: [at.x, at.y, at.z], target: [at.x + ahead.x * 4, at.y + ahead.y * 4, at.z + ahead.z * 4] } : null)
-    hunt.enter(room, zone === 'superfamous' ? 'Back to the city' : 'Back', quick)
+    hunt.enter(room, backLabel ?? (zone === 'superfamous' ? 'Back to the city' : 'Back'), quick)
     const [x, y, z] = HUNT_SPACE.origin
     standAt([x, y + 1.6, z], [x, y + 1.35, z + 4])
   }
   function leaveHunt() {
+    if (skyVisit) {
+      if (skyVisit.returning) return
+      const { position, target, floor } = skyVisit
+      skyVisit.returning = true; huntFrom = null
+      hunt.setFullDome(false)
+      standAt(position, target, floor)
+      if (immersive) faceTo(Math.atan2(target[0] - position[0], target[2] - position[2]))
+      return
+    }
     if (!huntFrom) { goCity(); return }
     const { position, target } = huntFrom; huntFrom = null
     standAt(position, target, zone === 'finders-keepers' && !immersive ? 0 : Math.max(0, position[1] - eyeHeight()))
@@ -1361,6 +1385,11 @@ export async function start(onFirstFrame: () => void) {
     if (zone === 'superfamous' && city.isBuilt) return city.buttons
     return jetReady() || flightReady() || (powerPace() > 1 && zone !== 'abyssal') ? { ...city.buttons, move: city.equippedMove, mobilityOnly: true } : null
   }, () => { if (zone === 'superfamous') city.bigPower(); canvas.focus() })
+  window.addEventListener('keydown', event => {
+    if (event.code !== 'Escape' || event.defaultPrevented || !skyVisit || skyVisit.returning || immersive || document.pointerLockElement) return
+    if (event.target instanceof HTMLElement && event.target.closest('input, textarea, select, [contenteditable=true]')) return
+    event.preventDefault(); leaveHunt(); sidePanels.close(); blink(canvas); canvas.focus({ preventScroll: true })
+  })
   canvas.addEventListener('keydown', event => {
     if (!event.repeat && !immersive && toys.key(event.code)) return
     cityKeys.add(event.code)
@@ -1671,7 +1700,14 @@ export async function start(onFirstFrame: () => void) {
     video: document.querySelector<HTMLVideoElement>('#shared-media-video'),
     roomAnalyser: () => sharedMedia.roomAnalyser(), videoPiece: () => sharedMedia.piece, trims: [hub, cinema.station],
     band: () => bandRoom.isPlaying ? bandRoom.pulseSource() : sunset.sound.pulse(), motion: bodySamples, haptic: (side, strength) => cityHaptic(side, strength), onStage: () => theatre.playsFilm, hush: () => theatre.hush, company: () => together.company(), moves: at => together.moves(at), others: () => together.view().line, test: () => worldSpeed?.heard ?? null })
-  const skyPanel = createSkyPanel(roomSky, spec => connection.requestSky(spec), () => resonance.status(), () => effects.followRoom())
+  const skyPanel = createSkyPanel(roomSky, spec => connection.requestSky(spec), () => resonance.status(), () => effects.followRoom(), {
+    state: () => ({ available: canPlaySky(), active: !!skyVisit && !skyVisit.returning, dome: !!skyVisit?.dome && !skyVisit.returning }),
+    play: () => skyVisit ? leaveHunt() : skyGameVisit(false),
+    dome: () => {
+      if (!skyVisit) skyGameVisit(true)
+      else if (!skyVisit.returning) { skyVisit.dome = !skyVisit.dome; hunt.setFullDome(skyVisit.dome) }
+    },
+  })
   toolkit.connectSky(skyPanel)
   const motionHint = () => handsTaken() ? MOTION_HINTS.away : immersive ? MOTION_HINTS.headset : bindings.words(stands(), MOTION_HINTS.desk)
   const effectsTablet = new EffectsTablet(effects, skyPanel)
@@ -2095,7 +2131,7 @@ export async function start(onFirstFrame: () => void) {
   manifestationPanel = new ManifestationPanel(connection)
   artCollections = new ArtCollectionPanel(connection)
   toolkit.connectArtCollections(signal => connection.listArtCollections(signal))
-  toolkit.connectMeshes({ list: signal => connection.listMeshes(signal), place: choice => connection.placeMesh(choice), transform: (id, action) => connection.transformMesh(id, action) })
+  toolkit.connectMeshes({ list: (before, signal) => connection.listMeshes(before, signal), place: choice => connection.placeMesh(choice), transform: (id, action) => connection.transformMesh(id, action) })
   window.addEventListener('pagehide', () => toolkit.setArtRoom(0), { once: true })
   const sorterAvailable = () => !sorter.disabled && !sorter.hidden && !cubeArena.active
   async function launchSorter() {
@@ -2213,6 +2249,7 @@ export async function start(onFirstFrame: () => void) {
     else { enter.disabled = !xrAvailable; reset.disabled = false }
     heading.textContent = active ? 'Cube World · Cubic Broadcasting Network' : current?.name ?? (sharedMode ? 'Private room' : 'Slime City')
   }, connection.sprintTransport())
+  gameControllersReady = true
   let xrAvailable = false
   // The flat practice game: from the tablet's list in, and by its own button on its panel out.
   element<HTMLButtonElement>('cube-practice').addEventListener('click', () => element<HTMLButtonElement>('cube-enter').click())
@@ -2749,7 +2786,21 @@ export async function start(onFirstFrame: () => void) {
     // The doorway of a room entered from the city's street is that street's, not the hall's.
     if (nextZone === 'hub' && cityDoor && cityDoor.door.kind === 'room' && cityDoor.door.room === zone) { toStreet(cityDoor); if (here) nextZone = spaceZone([here.x, here.y, here.z]) }
     // Down to WizBattle and back up is still the same visit to Cube World.
-    if (nextZone !== zone) { if (zone === 'infinite-gallery' && galleryDepthSession) { if (sharedMedia.showing === galleryDepthSession) sharedMedia.closePrivate(); galleryDepthSession = undefined; galleryDepthPose = undefined } if (cityDoor && nextZone !== 'superfamous' && nextZone !== 'wizbattle' && !(cityDoor.door.kind === 'room' && cityDoor.door.room === nextZone)) cityDoor = null; zone = nextZone; canvas.dataset.zone = zone; applyEnvironment(); toolkit.galleryEntered(zone === 'infinite-gallery'); toolkit.worldEntered(!effectsTablet.inRooms) }
+    if (nextZone !== zone) {
+      const enteringSky = nextZone === 'finders-keepers' && !!skyVisit && !skyVisit.returning
+      const leavingSky = zone === 'finders-keepers' && !!skyVisit
+      if (!enteringSky) {
+        const from = leavingSky ? skyVisit!.zone : zone
+        if (from === 'infinite-gallery' && nextZone !== 'infinite-gallery' && galleryDepthSession) {
+          if (sharedMedia.showing === galleryDepthSession) sharedMedia.closePrivate()
+          galleryDepthSession = undefined; galleryDepthPose = undefined
+        }
+        if (cityDoor && nextZone !== 'superfamous' && nextZone !== 'wizbattle' && !(cityDoor.door.kind === 'room' && cityDoor.door.room === nextZone)) cityDoor = null
+        if (leavingSky) { skyVisit = null; huntFrom = null; hunt.setFullDome(false) }
+      }
+      zone = nextZone; canvas.dataset.zone = zone
+      applyEnvironment(); toolkit.galleryEntered(zone === 'infinite-gallery'); toolkit.worldEntered(!effectsTablet.inRooms)
+    }
     hub.update(here, true, engine.getDeltaTime())
     cubeRoom.update(zone === 'cube-world', engine.getDeltaTime())
     // The arena is built while somebody is still in the studio.
@@ -2864,7 +2915,7 @@ export async function start(onFirstFrame: () => void) {
     if (sidePanels.covered && !immersive && tabletOut() && toolkit.byKeys.page() !== 'sheet') sidePanels.close()
     const way = zone === 'finders-keepers' ? '← Leave the hunt' : zone === 'alien-midwife' ? '← Leave the ward' : zone === 'infinite-gallery' ? '← Leave the gallery' : ''
     powerButtons.update()
-    const wayBack = zone === 'neon' ? 'Back to Chimera Heights' : zone === 'sunset' ? 'Back to Slag Causeway' : zone === 'dream-theatre' ? 'Back to Fuse Street' : way
+    const wayBack = zone === 'finders-keepers' && skyVisit ? 'Return to Holodeck' : zone === 'neon' ? 'Back to Chimera Heights' : zone === 'sunset' ? 'Back to Slag Causeway' : zone === 'dream-theatre' ? 'Back to Fuse Street' : way
     if (goBack.textContent !== wayBack) { goBack.textContent = wayBack; goBack.hidden = !wayBack }
     updateToys(here, engine.getDeltaTime() / 1000)
     resonance.update(engine.getDeltaTime())

@@ -453,3 +453,12 @@ button.media-browser__crumb { cursor: pointer; text-decoration: underline dotted
 .media-convert { position: absolute; z-index: 2; left: .4rem; bottom: 3.55rem; min-height: 2.75rem; max-width: calc(100% - .8rem); padding: .25rem .55rem; background: #130d22ed; color: #ffe4ae; border: 1px solid #f2c46b90; border-radius: .6rem; font: 700 .78rem/1.1 system-ui, sans-serif; cursor: pointer; }
 .media-convert:hover, .media-convert:focus-visible { background: #483020; border-color: #ffd98a; }
 .media-convert-status { font-size: .8rem; color: #ffe4ae; }
+
+.kaiju-station { position:absolute; z-index:7; right:.75rem; bottom:.75rem; width:max-content; max-width:calc(100% - 1.5rem); color:#fff0cf; }
+.kaiju-station [hidden], .kaiju-station[hidden] { display:none; }
+.kaiju-station > div { margin-top:.3rem; border:1px solid #c88055; background:#1b2530; border-radius:.6rem; padding:.45rem; }
+.kaiju-station > div > div { display:flex; flex-wrap:wrap; gap:.25rem; }
+.kaiju-station [role=status] { display:block; margin:.3rem 0; }
+.kaiju-station button { color:#fff0cf; background:#263d43; border:1px solid #8e8e72; border-radius:.35rem; min-height:44px; padding:.3rem .65rem; }
+.kaiju-station button[aria-pressed=true] { background:#74313b; border-color:#ffcf8e; }
+.kaiju-station button:focus-visible { outline:2px solid #fff0cf; outline-offset:2px; }

@@ -2,7 +2,7 @@
 // what it says, and the wood they are nailed to. sunsetSigns.ts paints them.
 import { Kit, LIT, NONE, TONES, blend, paint } from './kit.ts'
 import type { Kitted } from './kit.ts'
-import { BINGO, BOOTH, CABANA, CABANAS, DRAIN, GRILL, RADIO, TOWER, boothPoint } from './plan.ts'
+import { RESORT_CONSOLE, BINGO, BOOTH, CABANA, CABANAS, DRAIN, GRILL, RADIO, TOWER, boothPoint } from './plan.ts'
 import type { Vec3 } from './plan.ts'
 
 /** `yaw`: which way it looks. `ground`, `ink` and `edge` are its colours; `lines` are drawn as large as they fit, the first the largest. */
@@ -15,6 +15,7 @@ export const RULES = { at: [-4.7, 1.42, -13.3] as Vec3, yaw: S - 0.42 }
 export const POST = { at: [RADIO.at[0] + 1.75, 1.2, RADIO.at[2] + 0.35] as Vec3, yaw: S + 0.62, width: 0.92, high: 1.24 }
 /** What the caller has drawn, over his head. */
 export const CALLS = { at: [BINGO.caller[0], 2.52, BINGO.caller[2] + 0.95] as Vec3, yaw: S, width: 2.9, high: 1.45 }
+export const LAST_SONG = { at: [RESORT_CONSOLE.at[0] - 0.15, 1.75, RESORT_CONSOLE.at[2]] as Vec3, yaw: -Math.PI / 2, width: 1.36, high: 0.49 }
 export const OUT = { at: [0, DRAIN.high + 1.62, DRAIN.at[2] + 1.5] as Vec3, yaw: 0, width: 2.7, high: 0.52 }
 export const SIGNS: readonly Sign[] = [
   { id: 'title', at: [0, ARCH.high, ARCH.z - 0.07], yaw: S, wide: 6.5, high: 1.16, lines: ['NUCLEAR SUNSET', 'A STATE BEACH. ASK IT WHICH STATE.'], ground: '#0d6d78', ink: '#fff1cf', edge: '#ff5a7d', neon: true },
@@ -37,6 +38,7 @@ export function signposts(): Kitted {
   for (const s of [-1, 1]) { m.at([s * ARCH.half, 0, ARCH.z]).lathe([[0.13, 0], [0.11, 1.4], [0.10, ARCH.high + 0.75]], 9, r => paint(r % 2 ? T.teal : T.cream), () => NONE); m.ball([0, ARCH.high + 0.86, 0], [0.16, 0.16, 0.16], 10, 7, () => paint(T.sunny, 1), () => [LIT.beacon, 0]) }
   for (let i = 0; i < 24; i++) { const x = -3.2 + i * 6.4 / 23; for (const up of [-1, 1]) m.at([x, ARCH.high + up * 0.66, ARCH.z - 0.10]).ball([0, 0, 0], [0.045, 0.045, 0.045], 6, 4, () => paint(i % 2 ? T.sunny : T.cream, 1), () => [(i + (up > 0 ? 0 : 6)) % 12, 0]) }
   m.at([0, 0, 0]).rod([RULES.at[0] - Math.cos(RULES.yaw) * 0.55, 0, RULES.at[2] + Math.sin(RULES.yaw) * 0.55 + 0.08], [RULES.at[0] - Math.cos(RULES.yaw) * 0.55, 2.2, RULES.at[2] + Math.sin(RULES.yaw) * 0.55 + 0.08], 0.06, 7, wood); m.rod([RULES.at[0] + Math.cos(RULES.yaw) * 0.55, 0, RULES.at[2] - Math.sin(RULES.yaw) * 0.55 + 0.08], [RULES.at[0] + Math.cos(RULES.yaw) * 0.55, 2.2, RULES.at[2] - Math.sin(RULES.yaw) * 0.55 + 0.08], 0.06, 7, wood)
+  m.at(LAST_SONG.at, LAST_SONG.yaw).block([LAST_SONG.width + 0.05, LAST_SONG.high + 0.05, 0.05], [0, 0, -0.04], () => paint(T.teal))
   // The board of presets, on the end of an old surfboard; and the caller's, on two oars.
   m.at([POST.at[0], 0, POST.at[2]], POST.yaw); m.block([POST.width + 0.12, POST.high + 0.12, 0.05], [0, POST.at[1], -0.05], () => paint(T.teal)); m.rod([0, 0, -0.09], [0, 2.0, -0.09], 0.055, 7, wood)
   m.at([CALLS.at[0], 0, CALLS.at[2]], CALLS.yaw); m.block([CALLS.width + 0.14, CALLS.high + 0.14, 0.06], [0, CALLS.at[1], -0.06], () => paint(T.hot)); for (const s of [-1, 1]) m.rod([s * 1.25, 0, -0.12], [s * 1.25, CALLS.at[1] + 0.95, -0.12], 0.05, 7, wood)

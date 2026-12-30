@@ -91,9 +91,10 @@ export function isLibraryTabletAction(action: unknown): action is LibraryTabletA
 // The tablet's Sky page (t-105): this person's own sky choices, plus the owner's room default.
 // How strongly it follows music is on the Music effects pages (effectsTablet.ts).
 export type SkyTabletAction = 'sky-previous' | 'sky-next' | 'sky-room' | 'sky-toggle' | 'sky-reduced' | 'sky-save' |
-  'sky-follow-music' | 'sky-follow-video' | 'sky-offset-down' | 'sky-offset-up'
+  'sky-follow-music' | 'sky-follow-video' | 'sky-offset-down' | 'sky-offset-up' | 'sky-game' | 'sky-game-dome'
 export type SkyTabletState = {
   label: string; following: boolean; inRoom: boolean; enabled: boolean
+  game?: { available: boolean; active: boolean; dome: boolean }
   reduced: 'auto' | 'on' | 'off'; canSave: boolean; status: string
   /** Whether the sky reacts to sound now, and to which. */
   reacting: boolean; followMusic: boolean; followVideo: boolean; offsetMs: number; listening: string
@@ -101,7 +102,7 @@ export type SkyTabletState = {
 export type SkyTabletControls = { snapshot(): SkyTabletState; activate(action: SkyTabletAction): void }
 export function isSkyTabletAction(action: unknown): action is SkyTabletAction {
   return typeof action === 'string' &&
-    /^sky-(previous|next|room|toggle|reduced|save|follow-music|follow-video|offset-down|offset-up)$/.test(action)
+    /^sky-(previous|next|room|toggle|reduced|save|follow-music|follow-video|offset-down|offset-up|game|game-dome)$/.test(action)
 }
 // The tablet's Fit and walking page: turn the hand or tablet mesh a few degrees
 // at a time, and choose which thumbstick walks. Saved on every press.
@@ -201,7 +202,7 @@ export type VaultTabletControls = {
   editSearch(key: MediaSearchKey): void
   searchDraft(): string
 }
-export type TabletAction = 'controls' | MeshTransformAction | DesktopTabletAction | SteamTabletAction | VaultTabletAction | AvatarAction | MediaSearchAction | TabletPage | 'snap' | 'tablet-size' | 'haptics' | 'tablet-hand' | 'grip-placement' | MediaTabletAction | LibraryTabletAction | 'art-sorter' | 'gallery' | 'equipment-style' | 'station-style' | SkyTabletAction | FitTabletAction | 'art-refresh' | 'art-previous' | 'art-next' | 'art-select' | 'art-clear' | 'asset-refresh' | 'asset-prev' | 'asset-next' | 'asset-place' | LookId
+export type TabletAction = 'controls' | MeshTransformAction | DesktopTabletAction | SteamTabletAction | VaultTabletAction | AvatarAction | MediaSearchAction | TabletPage | 'snap' | 'tablet-size' | 'haptics' | 'tablet-hand' | 'grip-placement' | MediaTabletAction | LibraryTabletAction | 'art-sorter' | 'gallery' | 'equipment-style' | 'station-style' | SkyTabletAction | FitTabletAction | 'art-refresh' | 'art-previous' | 'art-next' | 'art-select' | 'art-clear' | 'asset-library' | 'asset-refresh' | 'asset-prev' | 'asset-next' | 'asset-card-0' | 'asset-card-1' | 'asset-place' | LookId
 
 // Coordinates match the 768 x 512 texture. No actions in blank margins.
 export function tabletActionAt(page: TabletPage | 'controls', x: number, y: number,
@@ -236,10 +237,13 @@ export function tabletActionAt(page: TabletPage | 'controls', x: number, y: numb
     return null
   }
   if (page === 'assets') {
-    if (inside(32, 220, 344, 56)) return 'asset-refresh'
+    if (inside(32, 220, 160, 56)) return 'asset-refresh'
+    if (inside(200, 220, 176, 56)) return 'asset-library'
     if (inside(VAULT_TABLET_ENTRY.x, VAULT_TABLET_ENTRY.y, VAULT_TABLET_ENTRY.width, VAULT_TABLET_ENTRY.height)) return 'vault'
-    if (inside(32, 286, 344, 60)) return 'asset-prev'
-    if (inside(392, 286, 344, 60)) return 'asset-next'
+    if (inside(32, 286, 56, 60)) return 'asset-prev'
+    if (inside(96, 286, 280, 60)) return 'asset-card-0'
+    if (inside(392, 286, 280, 60)) return 'asset-card-1'
+    if (inside(680, 286, 56, 60)) return 'asset-next'
     if (inside(32, 356, 704, 60)) return 'asset-place'
     if (inside(32, 435, 344, 42)) return 'items'
     if (selectedMesh && inside(392, 435, 344, 42)) return 'asset-transform'
@@ -320,6 +324,8 @@ export function tabletActionAt(page: TabletPage | 'controls', x: number, y: numb
     if (inside(392, 244, 344, 60)) return 'sky-toggle'
     if (inside(32, 318, 344, 60)) return 'sky-reduced'
     if (inside(392, 318, 344, 60)) return 'effects'
+    if (inside(32, 384, 344, 42)) return 'sky-game'
+    if (inside(392, 384, 344, 42)) return 'sky-game-dome'
     if (inside(32, 452, 224, 48)) return 'looks'
     if (inside(272, 452, 464, 48)) return 'sky-save'
     return null

@@ -22,9 +22,11 @@ or embedded. It blocks nonlocalhost browser requests.
 procedural performer remains visible unless the bounded, self-contained GLB
 successfully loads and validates. The rig samples the existing beach beat clock;
 the section blends across the existing figure transition, and Reduced Effects
-scales down joint movement without moving the camera.
+scales down joint movement without moving the camera. While a visitor controls
+Tsunamona in Kaiju Dance, the existing procedural body continues to mirror their
+inputs; the rig resumes after control is released.
 
 Production intentionally has no caller yet. Enroll this exact approved GLB only
 through the existing private catalog and per-visitor authorization mechanism
-before supplying it to the method. Do not ship it to unauthorized beach guests.
+before supplying it to the method. The public room-set loader is not suitable. Do not ship it to unauthorized beach guests.
 Human visual comparison and physical Quest frame-time checks remain separate.

@@ -171,9 +171,11 @@ export class RoomConnection {
     return this.roomReadRequest('guestbook', body)
   }
 
-  async listMeshes(signal?: AbortSignal): Promise<MeshChoice[]> {
-    const data = await this.roomReadRequest('mesh-catalog', { baseRoomRevision: this.revision }, signal) as { items?: unknown }
-    return parseMeshChoices(data.items)
+  async listMeshes(before: number | null, signal?: AbortSignal): Promise<{ items: MeshChoice[]; next: number | null }> {
+    const data = await this.roomReadRequest('mesh-catalog', { baseRoomRevision: this.revision, before }, signal) as { items?: unknown; next?: unknown }
+    const next = data.next ?? null
+    if (next !== null && (typeof next !== 'number' || !Number.isSafeInteger(next) || next < 1 || next > 2147483647 || (before !== null && next >= before))) throw Error('Invalid catalog position')
+    return { items: parseMeshChoices(data.items), next }
   }
   async placeMesh(choice: MeshChoice) {
     const result = await this.meshRequest('mesh-place', { id: choice.id, sha256: choice.sha256 })

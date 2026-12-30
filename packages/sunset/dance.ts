@@ -7,6 +7,7 @@ import { BAND, BINGO, CABANAS, MONSTERS, TOWER, boothPoint, BOOTH } from './plan
 import type { MonsterId, Vec3 } from './plan.ts'
 import * as p from './puppets.ts'
 import type { Puppet } from './puppets.ts'
+import type { KaijuPose } from './kaiju.ts'
 import { Rig } from './rig.ts'
 
 const TAU = Math.PI * 2
@@ -34,7 +35,8 @@ export class Cast {
   private cage = 0
   private t = 0
   /** Everybody, once a frame. `t`: seconds; `here`: whoever watches. `only`: those near enough to matter. */
-  step(h: BeachHearing, t: number, dt: number, here: Vec3, asked: Asked, only: ReadonlySet<Performer> = new Set(PERFORMERS)) {
+  step(h: BeachHearing, t: number, dt: number, here: Vec3, asked: Asked, only: ReadonlySet<Performer> = new Set(PERFORMERS), dancer?: KaijuPose | null) {
+    if (dancer && !only.has(dancer.id)) only = new Set([...only, dancer.id])
     this.t = t; const { now } = h, d = now.dance, b = d.beats, live = d.lively, over = smooth(0, 1, d.turn), of = (f: (figure: number) => number) => over >= 1 ? f(d.figure) : f(d.before) * (1 - over) + f(d.figure) * over
     const s = (every: number, late = 0) => Math.sin(TAU * (b - late) / every), blink = (n: number, every = 4.3) => { const q = (t + n * 1.7) % every; return q < 0.22 ? Math.sin(q / 0.22 * Math.PI) : 0 }, soft = 0.35 + 0.65 * live
     if (only.has('tsunamona')) this.tsunamona(h, b, soft, of, s, blink(0), asked.hello.tsunamona)
@@ -46,7 +48,30 @@ export class Cast {
     if (only.has('caller')) this.caller(h, dt, soft, s, asked)
     if (only.has('changing')) this.changing(soft, s, blink, asked)
     if (only.has('crabs')) this.crabs(b, live, now.awake, asked)
+    if (dancer) this.follow(dancer)
     for (const id of only) this.rigs[id].pose()
+  }
+  private follow({ id, left, right, lean, bob, yaw }: KaijuPose) {
+    const r = this.rigs[id], hands = [left, right]
+    if (id === 'tsunamona') {
+      const b = p.TSUNAMONA
+      r.nudge(b.hips, { z: lean * 0.24, by: [lean * 0.95, bob * 0.30, 0] })
+      r.nudge(b.head, { y: yaw * 0.55 })
+      b.arms.forEach((a, i) => { const n = hands[i % 2]!, side = i % 2 ? -1 : 1; r.nudge(a, { z: n * side * (i > 1 ? 0.55 : 0.86) }); r.nudge(a + 1, { y: -side * n * 0.32 }) })
+    } else if (id === 'pompadorsal') {
+      const b = p.POMPADORSAL
+      r.nudge(b.neck, { z: lean * 0.12, by: [lean * 0.55, bob * 0.65, 0] })
+      r.nudge(b.head, { y: yaw * 0.5, z: (left - right) * 0.25 })
+      for (let i = 0; i < 3; i++) r.nudge(b.wave + i, { x: (left + right) * 0.18, z: (left - right) * 0.16 })
+    } else if (id === 'crabigail') {
+      const b = p.CRABIGAIL
+      r.nudge(b.body, { x: bob * 0.10, y: yaw * 0.32, by: [lean * 1.1, bob * 0.30, 0] })
+      b.arms.forEach((a, i) => { const side = i ? -1 : 1, n = hands[i]!; r.nudge(a, { z: side * n * 0.68 }); r.nudge(a + 2, { z: side * n * 0.38 }) })
+    } else {
+      const b = p.KICKLINE
+      r.nudge(b.head, { y: yaw * 0.38, by: [lean * 0.45, bob * 0.44, 0] })
+      for (let i = 0; i < b.legs; i++) r.nudge(i * b.joints + 2, { x: hands[i < b.legs / 2 ? 0 : 1]! * 0.78, z: lean * 0.25 })
+    }
   }
   private tsunamona(h: BeachHearing, b: number, soft: number, of: (f: (n: number) => number) => number, s: (every: number, late?: number) => number, blink: number, hello: number) {
     const r = this.rigs.tsunamona, B = p.TSUNAMONA, { now } = h, hip = (late = 0) => soft * of(f => [0.26 * s(2, late), 0.20 * s(4, late), 0.16 * s(1, late) + 0.10 * s(4, late), 0.24 * s(2, late)][f]!), round = soft * 0.22 * Math.cos(TAU * b / 2), bob = 0.32 * soft * Math.abs(Math.sin(TAU * b / 2)) - 0.45 * now.band.kick * now.awake * soft

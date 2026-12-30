@@ -38,8 +38,8 @@ try {
     const get = (music, sure, lively, figure, reduced) => {
       const d = { beats: 1, sure, lively, figure, before: 0, turn: 1 }
       Object.assign(sunset.heard.now.dance,d); sunset.heard.now.music=music
-      sunset.reducedDance=reduced
-      sunset.dance(1/60,[0,0,0])
+      sunset.reduced=reduced
+      sunset.dance(1/60,[0,0,0],null)
       return joint.rotationQuaternion.asArray()
     }
     const quiet=get(0,0,0,0,false)
@@ -48,10 +48,13 @@ try {
     const phrase=get(.8,.9,.8,1,false)
     const low=get(.8,.9,.8,1,true)
     const d=(x,y)=>Math.hypot(...x.map((v,i)=>v-y[i]))
-    return { fallback, refused, kept, installed, hidden:!old.isEnabled(), mesh:!!mount.getChildMeshes().find(m=> m.getTotalVertices() > 0 && m.isEnabled()), camera:camera.position.asArray(), at:mount.getAbsolutePosition().asArray(), mellow:d(quiet,mellow), beat:d(quiet,beat), phrase:d(beat,phrase), reduced:d(quiet,low), full:d(quiet,phrase) }
+    sunset.dance(1/60,[0,0,0], { id:'tsunamona', left:0, right:0, lean:0, bob:0, yaw:0 })
+    const kaijuFallback = old.isEnabled() && !mount.isEnabled()
+    sunset.dance(1/60,[0,0,0], null)
+    return { kaijuFallback, fallback, refused, kept, installed, hidden:!old.isEnabled(), mesh:!!mount.getChildMeshes().find(m=> m.getTotalVertices() > 0 && m.isEnabled()), camera:camera.position.asArray(), at:mount.getAbsolutePosition().asArray(), mellow:d(quiet,mellow), beat:d(quiet,beat), phrase:d(beat,phrase), reduced:d(quiet,low), full:d(quiet,phrase) }
   },binary)
   console.log(JSON.stringify(result))
-  assert.ok(result.fallback && result.refused && result.kept && result.installed && result.hidden && result.mesh)
+  assert.ok(result.kaijuFallback && result.fallback && result.refused && result.kept && result.installed && result.hidden && result.mesh)
   assert.ok(result.mellow > .06 && result.beat > result.mellow && result.phrase > .025)
   assert.ok(result.reduced > 0 && result.reduced < result.full * .5)
 } finally { await browser.close(); await server.close() }

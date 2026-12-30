@@ -21,12 +21,15 @@ import { SUNSET_PALETTE } from '../../../packages/sunset/effects.ts'
 import { BREAKERS, BURSTS, BeachHearing, SPRAY } from '../../../packages/sunset/hearing.ts'
 import { ISOTOPES, mixLight } from '../../../packages/sunset/isotopes.ts'
 import { SunsetPhases } from '../../../packages/sunset/phases.ts'
+import { LastSong } from '../../../packages/sunset/journey.ts'
 import type { IsotopeId, Light } from '../../../packages/sunset/isotopes.ts'
 import { LIT } from '../../../packages/sunset/kit.ts'
 import type { Kitted } from '../../../packages/sunset/kit.ts'
 import { ANEMONES, BALLS, BEACH, BEACH_TEAR, BINGO, BOOTH, CABANA, CABANAS, CASTLE, CLIFF, DRAIN, FIRE, GRILL, MONSTERS, RADIO, RESORT_CONSOLE, ROCKS, SEATS, TELEVISIONS, TOWER, WALK, WAGON, boothPoint, ground, resortControlsAt } from '../../../packages/sunset/plan.ts'
 import type { Vec3 } from '../../../packages/sunset/plan.ts'
 import { loadTsunamona } from './tsunamonaModel.ts'
+import { KaijuStation } from './kaijuStation'
+import type { KaijuPose } from '../../../packages/sunset/kaiju.ts'
 import { Cast, PERFORMERS, PLACES, PUPPETS } from '../../../packages/sunset/dance.ts'
 import type { Performer } from '../../../packages/sunset/dance.ts'
 import { BeachPlay, SEA_MONSTERS, aimAt } from '../../../packages/sunset/play.ts'
@@ -34,7 +37,7 @@ import type { BeachBody, BeachEvent } from '../../../packages/sunset/play.ts'
 import { CRABIGAIL } from '../../../packages/sunset/puppets.ts'
 import * as shapes from '../../../packages/sunset/shapes.ts'
 import { GARDEN, RESORT_POSTS, atomicRuins, bloom, gardenCrystals, resort } from '../../../packages/sunset/waterfront.ts'
-import { ARCH, CALLS, OUT, POST, RULES, signposts } from '../../../packages/sunset/signs.ts'
+import { ARCH, CALLS, LAST_SONG, OUT, POST, RULES, signposts } from '../../../packages/sunset/signs.ts'
 import { BeachWonders } from '../../../packages/sunset/wonders.ts'
 import type { BeachWonderId } from '../../../packages/sunset/wonders.ts'
 import { FloaterMesh } from './floaterMesh'
@@ -129,11 +132,11 @@ export class SunsetBeach {
   private burns: { from: Light; to: IsotopeId; over: number } = { from: ISOTOPES.fission, to: 'fission', over: 1 }
   private phases = new SunsetPhases()
   private phaseUpdate = 0
+  private readonly lastSong = new LastSong()
   /** Everybody who dances: one mesh and one paint each, its bones worked out in packages/sunset/dance.ts. */
   private readonly cast = new Cast()
-  private tsunamona: Awaited<ReturnType<typeof loadTsunamona>> = null
+  private tsunamona: { model: NonNullable<Awaited<ReturnType<typeof loadTsunamona>>>; mount: TransformNode; fallback: Mesh } | null = null
   private tsunamonaLoading = false
-  private reducedDance = false
 
   /** The caller must already be authorized to read the asset. No public fallback URL. */
   async installTsunamona(bytes: Uint8Array): Promise<boolean> {
@@ -149,7 +152,7 @@ export class SunsetBeach {
     try {
       const model = await loadTsunamona(bytes, mount)
       if (!model) { mount.dispose(); return false }
-      this.tsunamona = model
+      this.tsunamona = { model, mount, fallback: actor.mesh }
       actor.mesh.setEnabled(false)
       return true
     } catch {
@@ -158,6 +161,7 @@ export class SunsetBeach {
     } finally { this.tsunamonaLoading = false }
   }
 
+  private readonly kaiju: KaijuStation
   private readonly actors: { id: Performer; mesh: Mesh; paint: ShaderMaterial }[] = []
   private towers!: { mesh: Mesh; matrices: Float32Array }
   sky: SkyShowMesh | null = null
@@ -168,6 +172,7 @@ export class SunsetBeach {
     this.root = new TransformNode('nuclear-sunset', scene); this.root.position.copyFrom(this.home)
     { const at: number[] = [], faces: number[] = []; for (const [x0, x1, z0, z1] of [[WALK.south, WALK.north, WALK.east, WALK.west], [-DRAIN.half + 0.2, DRAIN.half - 0.2, BEACH_TEAR.at[2] - 1.6, WALK.east]] as const) { const n = at.length / 3; at.push(x0, 0, z0, x1, 0, z0, x1, 0, z1, x0, 0, z1); faces.push(n, n + 2, n + 1, n, n + 3, n + 2) } const data = new VertexData(); data.positions = at; data.indices = faces; data.normals = at.map((_, i) => i % 3 === 1 ? 1 : 0); this.floor = new Mesh('sunset-path-floor', scene); data.applyToMesh(this.floor) }
     this.floor.parent = this.root; this.floor.visibility = 0; this.floor.checkCollisions = true
+    this.kaiju = new KaijuStation(canvas)
     this.radio = new WorldPlayer(scene, host.desk, host.pictures, SET, 'sunset-radio')
     this.wonders.onVoice = (id, part) => this.sound.wonder(id, part)
     this.root.setEnabled(false)
@@ -203,7 +208,7 @@ export class SunsetBeach {
     this.copies('mutant-blooms', bloom(), GARDEN, paint.garden); this.mesh('garden-crystals', gardenCrystals(), paint.solid); yield
     this.mesh('last-resort', resort(), paint.solid); this.mesh('atomic-ruins', atomicRuins(), paint.monument); yield
     this.mesh('boards', shapes.boards(), paint.solid); this.mesh('wagon', shapes.wagon(), paint.solid); this.mesh('televisions', shapes.televisions(), paint.solid); yield
-    this.stage(); this.mesh('signposts', signposts(), paint.solid); this.signs = new BeachSigns(scene, this.root); yield
+    this.kaiju.hang(scene, this.root); this.stage(); this.mesh('signposts', signposts(), paint.solid); this.signs = new BeachSigns(scene, this.root); yield
     this.tv = new BeachTv(scene); this.tv.channels.forEach((t, i) => paint.tubes.setTexture('channel' + 'ABC'[i], t)); this.mesh('tubes', shapes.tubes(), paint.tubes); yield
     this.copies('anemones', shapes.anemone(), ANEMONES.map(a => ({ at: a.at, yaw: a.note, size: a.size, note: a.note })), paint.opening)
     this.towers = this.copies('castle', shapes.castleTower(), CASTLE.towers.map(t => ({ at: [CASTLE.at[0] + t.at[0], 0, CASTLE.at[2] + t.at[2]] as Vec3, yaw: t.note, size: 1, note: t.note })), paint.solid, true); yield
@@ -282,7 +287,7 @@ export class SunsetBeach {
   local(eyes: Vector3): Vec3 { return [eyes.x - this.home.x, eyes.y - this.home.y, eyes.z - this.home.z] }
   point([x, y, z]: Vec3): Vec3 { return [this.home.x + x, this.home.y + y, this.home.z + z] }
   listen(rack: EffectRack, on: boolean) {
-    if (on) this.heard.mount(rack, settings => this.follow(settings), frame => { this.reducedDance = !!frame.profile.reduced; this.body = this.feel(frame); this.sound_ = frame.sound; this.phases.step(frame.sound, frame.deltaMs / 1000, frame.profile.reacting, this.calm || this.soft || !!frame.profile.reduced, frame.profile.strength) }); else { this.heard.leave(); this.body = null; this.phases = new SunsetPhases(); this.phaseUpdate = 0 }
+    if (on) this.heard.mount(rack, settings => this.follow(settings), frame => { this.body = this.feel(frame); this.sound_ = frame.sound; this.reduced = !!frame.profile.reduced; this.phases.step(frame.sound, frame.deltaMs / 1000, frame.profile.reacting, this.calm || this.soft || !!frame.profile.reduced, frame.profile.strength) }); else { this.heard.leave(); this.body = null; this.reduced = false; this.phases = new SunsetPhases(); this.phaseUpdate = 0 }
     if (on) this.wonders.mount(rack); else this.wonders.leave()
     this.sky?.listen(rack, on)
   }
@@ -327,6 +332,7 @@ export class SunsetBeach {
     }
   }
   private soft = false
+  private reduced = false
   /** Somebody else's music plays: then the band follows it and does not start its own. */
   private get busy() { return this.host.desk.now().running }
   /** The Half-Lifes begin their own tune, or stop. */
@@ -337,12 +343,14 @@ export class SunsetBeach {
   private boardAt(ray: Ray): Board | null {
     const [x, y, z] = this.local(ray.origin), way = ray.direction
     const meets = (at: Vec3, yaw: number, wide: number, high: number) => { const n = [Math.sin(yaw), 0, Math.cos(yaw)] as const, by = way.x * n[0] + way.z * n[2]; if (Math.abs(by) < 1e-4) return null; const k = ((at[0] - x) * n[0] + (at[2] - z) * n[2]) / by; if (k < 0 || k > 10) return null; const px = x + way.x * k - at[0], py = y + way.y * k - at[1], pz = z + way.z * k - at[2], u = px * n[2] - pz * n[0]; return Math.abs(u) < wide / 2 && Math.abs(py) < high / 2 ? 0.5 - py / high : null }
+    if (resortControlsAt([x, y, z], this.lounge?.standing) && meets(LAST_SONG.at, LAST_SONG.yaw, LAST_SONG.width, LAST_SONG.high) !== null) return 'last-song'
     const row = meets(POST.at, POST.yaw, POST.width, POST.high)
     if (row !== null) return BOARDS[Math.min(BOARDS.length - 1, Math.floor(row * BOARDS.length))]!.id
     return meets(OUT.at, OUT.yaw, OUT.width, OUT.high) !== null ? 'out' : null
   }
   private choose(id: Board) {
     this.canvas.dataset.sunsetBoard = id
+    if (id === 'last-song') { this.lastSong.select(this.host.desk.songClock()); return }
     if (id === 'out') { this.host.leave(); return }
     const row = BOARDS.find(b => b.id === id)!
     if ('preset' in row) this.host.use(row.preset); else if (id === 'band') this.strike(); else this.wonders.call()
@@ -368,6 +376,7 @@ export class SunsetBeach {
   press(ray: Ray, side: Side | null = null): boolean {
     if (!this.inside || !this.built) return false
     if (this.player.press(ray)) { if (side) this.host.haptic(side, 0.35); return true }
+    if (this.kaiju.press(ray, p => this.local(p))) return true
     const board = this.boardAt(ray)
     if (board) { this.choose(board); if (side) this.host.haptic(side, 0.35); return true }
     const from = this.local(ray.origin), way: Vec3 = [ray.direction.x, ray.direction.y, ray.direction.z], seat = this.seatAt(ray), found = aimAt(from, way), ball = this.balls!.floaters.find(from, way)
@@ -386,6 +395,7 @@ export class SunsetBeach {
   /** Fingers at the radio, the balls and the board; the rest of what hands do comes by the shared recogniser. */
   touch(tips: readonly { side: Side; at: Vector3 }[]) {
     if (!this.built || !this.inside) return
+    this.kaiju.touch(tips, p => this.local(p))
     const used = this.player.touch(tips); for (const side of used) this.host.haptic(side, 0.35)
     this.balls!.floaters.touch(tips.filter(t => !used.includes(t.side)).map(t => ({ side: t.side, at: this.local(t.at) })), Math.min(0.1, (performance.now() - this.touched) / 1000)); this.touched = performance.now()
     for (const side of ['left', 'right'] as const) {
@@ -417,8 +427,8 @@ export class SunsetBeach {
   update(inside: boolean, eyes: Vector3 | undefined, look: Vector3 | undefined, deltaMs: number, immersive: boolean, covered = false, modernQuest = false, hz = 72) {
     if (inside !== this.inside) {
       this.inside = inside; this.root.setEnabled(inside); this.canvas.dataset.sunsetInside = String(inside)
-      this.play.reset(); this.seated = null; this.inHand.left = this.inHand.right = ''; this.fireworks.left = 0
-      if (!inside) { this.radio.away(); this.closeLounge() }
+      this.kaiju.leave(); this.play.reset(); this.seated = null; this.inHand.left = this.inHand.right = ''; this.fireworks.left = 0
+      if (!inside) { this.radio.away(); this.closeLounge(); this.lastSong.stop(true); delete this.canvas.dataset.sunsetJourney }
     }
     const here: Vec3 = eyes ? this.local(eyes) : [0, 0, 0]
     this.sound.update(inside ? 1 : 0, this.heard.now.music, here, look ? [look.x, look.y, look.z] : undefined, this.heard.now.swash)
@@ -433,15 +443,18 @@ export class SunsetBeach {
     const pace = wish.pace * (this.calm ? 0.3 : 1); this.seconds += dt * pace
     const now = this.seconds, wide = scene.activeCamera?.getWorldMatrix()
     if (wide) { paint.mote.setVector3('across', Vector3.TransformNormal(Vector3.RightReadOnly, wide)); paint.mote.setVector3('above', Vector3.TransformNormal(Vector3.UpReadOnly, wide)) }
+    const song = this.host.desk.songClock()
+    this.lastSong.step(song, dt)
+    this.signs!.lastSong(this.lastSong.active, this.lastSong.status, !!song?.running)
     this.phaseUpdate += dt
     if (burns.over < 1 || this.phaseUpdate >= 0.2) {
       this.phaseUpdate = 0; burns.over = Math.min(1, burns.over + dt / 3.5)
       const t = burns.over * burns.over * (3 - 2 * burns.over)
-      paint.light(this.phases.light(mixLight(burns.from, ISOTOPES[burns.to], t)))
+      paint.light(this.lastSong.light(this.phases.light(mixLight(burns.from, ISOTOPES[burns.to], t)), this.calm || this.soft || this.reduced))
     }
     { const { odd, visitor, run, spectacle, finale } = this.wonders.now; heard.now.odd = odd; heard.now.visitor = visitor; heard.now.run = run; heard.now.spectacle = spectacle; heard.now.finale = finale }
     this.play.harmony = heard.harmony; this.answer(this.play.step(here, this.body, dt, wish.creatures > 0.05)); this.celebrate(dt); this.play.asked.gig = this.sound.plays ? 1 : 0
-    this.gate!.update(now, here); heard.step(dt, now, pace); this.castle(); this.dance(dt * pace, here)
+    this.gate!.update(now, here); heard.step(dt, now, pace); this.castle(); this.dance(dt * pace, here, this.kaiju.step(here, look, immersive, this.calm || this.soft, dt))
     { const d = heard.now.dance; this.tv!.update(deltaMs, this.level, { beat: d.sure > 0.3 ? d.beats : now * 2, loud: d.lively, bands: Array.from(heard.lamps.subarray(48, 52)) }, this.host.film?.() ?? null); paint.tubes.setFloats('snows', this.play.snow.map((v, i) => Math.min(0.99, v) + this.play.turned[i]! % 3 * 2)); paint.tubes.setVector3('filmChannels', new Vector3(...this.tv!.on.map(o => o.film ? 1 : 0) as [number, number, number])); this.signs!.presets(this.host.preset(), this.sound.plays, this.wonders.canCall); this.signs!.bingo(this.play.bingo, now) }
     paint.hear(heard); this.sky!.update(deltaMs, here, look ? [look.x, look.y, look.z] : [0, 0, 1], pace)
     this.balls!.floaters.step(deltaMs, here, this.sound_, pace); this.balls!.draw(deltaMs, here, 1, this.hover as never)
@@ -461,12 +474,18 @@ export class SunsetBeach {
     const { dataset } = this.canvas, { available, running } = this.host.desk.now(), { bingo } = this.play; dataset.sunsetAt = here.map(v => v.toFixed(1)).join(','); dataset.sunsetWonder = this.wonders.on ?? ''; dataset.sunsetPhase = this.phases.phase; dataset.sunsetBroken = this.broken()
     dataset.sunsetTv = JSON.stringify(this.tv!.on.map(o => o.film ? 'film' : o.programme)); dataset.sunsetBingo = JSON.stringify({ called: bingo.called.length, stamped: bingo.stamped.filter(Boolean).length, wins: bingo.wins, waits: bingo.card.findIndex((_, i) => bingo.waits(i)) })
     { const { went } = this.sky!.show, { floaters } = this.balls!, eyes = this.sky!.eyes; dataset.sunsetSky = JSON.stringify({ sent: went.sent ?? 0, hits: floaters.hits, ball: floaters.shown.filter(f => f.there > 0.9 && !f.flies).map(f => f.at.map((v, i) => Math.round((v - eyes[i]!) * 100) / 100)).sort((a, b) => Math.hypot(...a) - Math.hypot(...b))[0] ?? null }) }
+    dataset.sunsetJourney = this.lastSong.active ? this.lastSong.status : ''
     dataset.sunsetPlayer = JSON.stringify({ available, running, location: this.lounge?.standing ? 'last-resort' : 'radio', open: Object.keys(immersive ? this.player.places() : this.player.points(this.canvas)).length > 0 }); dataset.sunsetPlays = String(!!this.sound.pulse())
   }
-  private dance(dt: number, here: Vec3) {
-    this.tsunamona?.step(this.heard.now.dance, this.heard.now.music, this.calm || this.soft || this.reducedDance)
+  private dance(dt: number, here: Vec3, puppet: KaijuPose | null) {
+    if (this.tsunamona) {
+      const performed = puppet?.id === 'tsunamona'
+      this.tsunamona.mount.setEnabled(!performed)
+      this.tsunamona.fallback.setEnabled(performed)
+      if (!performed) this.tsunamona.model.step(this.heard.now.dance, this.heard.now.music, this.calm || this.soft || this.reduced)
+    }
     { const { at, yaw, size } = PLACES.crabigail, [x, y, z] = this.cast.rigs.crabigail.where(CRABIGAIL.lamp, [0.6, 9.25, -0.9]), s = Math.sin(yaw), c = Math.cos(yaw); this.heard.now.lens = [at[0] + (x * c + z * s) * size, at[1] + y * size, at[2] + (z * c - x * s) * size, this.heard.now.light + yaw] }
-    this.cast.step(this.heard, this.seconds, dt, here, this.play.asked, this.level > 1 && (this.frames = !this.frames) ? NEAR_ONES : undefined); for (const a of this.actors) a.paint.setArray4('bones', this.cast.rigs[a.id].out as unknown as number[])
+    this.cast.step(this.heard, this.seconds, dt, here, this.play.asked, this.level > 1 && (this.frames = !this.frames) ? NEAR_ONES : undefined, puppet); for (const a of this.actors) a.paint.setArray4('bones', this.cast.rigs[a.id].out as unknown as number[])
   }
   private frames = false
   /** The sandcastle: twelve towers, up and down. */

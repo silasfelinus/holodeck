@@ -45,6 +45,14 @@ const mockFetch: typeof fetch = async (input, init) => {
   if (url.pathname === '/api/art/meshes') return Response.json({ success: true, data: [
     { id: 77, title: 'Fixture sculpture', runtime: { bytes: runtimeBytes.length, sha256: runtimeSha, triangles: 12 } },
   ] })
+  if (url.pathname === '/api/art/meshes/runtime-catalog') {
+    assert.equal(new Headers(init?.headers).get('authorization')?.endsWith('.1'), true)
+    const before = url.searchParams.get('before'), id = url.searchParams.get('id')
+    const items = id ? [+id].filter(n => n === 77 || n === 76) : before === '77' ? [76] : [77]
+    return Response.json({ success: true, next: id || before ? null : 77, data: items.map(id => ({
+      id, title: 'Fixture sculpture ' + id, runtime: { bytes: runtimeBytes.length, sha256: runtimeSha, triangles: 12 },
+    })) })
+  }
   if (url.pathname === '/api/art/meshes/77/runtime') return new Response(runtimeBytes, {
     headers: { 'Content-Type': 'model/gltf-binary', ETag: '"' + runtimeSha + '"' },
   })
@@ -1462,8 +1470,18 @@ test('admin tablet mesh catalog persists a pinned prop; family can view but not 
       { id: 77, title: 'Fixture sculpture', bytes: runtimeBytes.length, sha256: runtimeSha, triangles: 12 },
     ])
     assert.equal((await run.post(roomPath + 'mesh-catalog', 2, body)).status, 403)
+    const first = await run.post(roomPath + 'mesh-catalog', 1, {...body, before: null})
+    assert.equal(first.status, 200)
+    assert.equal((await first.json()).next, 77)
+    const next = await run.post(roomPath + 'mesh-catalog', 1, {...body, before: 77})
+    assert.equal(next.status, 200)
+    assert.deepEqual((await next.json()).items.map((item: { id: number }) => item.id), [76])
+    assert.equal((await run.post(roomPath + 'mesh-catalog', 2, {...body, before: 77})).status, 403)
+    assert.equal((await run.post(roomPath + 'mesh-catalog', 1, {...body, before: -1})).status, 400)
+    assert.equal((await run.post(roomPath + 'mesh-catalog', 1, {...body, before: 2147483648})).status, 400)
     const choice = {...body, id: 77, sha256: runtimeSha}
     assert.equal((await run.post(roomPath + 'mesh-place', 2, choice)).status, 403)
+    assert.equal((await run.post(roomPath + 'mesh-place', 1, {...choice, id: 2147483648})).status, 400)
     assert.equal((await run.post(roomPath + 'mesh-place', 1, {...choice, sha256: 'f'.repeat(64)})).status, 404)
     const placed = await run.post(roomPath + 'mesh-place', 1, choice)
     assert.equal(placed.status, 200)

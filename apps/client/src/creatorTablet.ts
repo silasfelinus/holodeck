@@ -101,9 +101,10 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
   // A closing hand that is not taking the tablet across takes hold of something in the room.
   let takesHold: (controller: WebXRInputSource) => void = () => {}
   let returnToHolodeck = () => {}
-  let meshControls: { list(signal: AbortSignal): Promise<MeshChoice[]>; place(choice: MeshChoice): Promise<string>; transform(objectId: string, action: MeshTransformAction): Promise<void> } | undefined
+  let meshControls: { list(before: number | null, signal: AbortSignal): Promise<{ items: MeshChoice[]; next: number | null }>; place(choice: MeshChoice): Promise<string>; transform(objectId: string, action: MeshTransformAction): Promise<void> } | undefined
   let meshRoom = 0, meshIndex = 0, meshAuthorized = false, meshBusy = false
   let meshItems: MeshChoice[] = []
+  let meshOffset = 0, meshNext: number | null = null
   let meshStatus = 'Approved runtime meshes'
   let meshAbort: AbortController | undefined
   let roomMeshes = new Set<string>()
@@ -113,25 +114,39 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     if (revision === meshRoom) return
     meshRoom = revision
     meshAbort?.abort()
-    meshAuthorized = false; meshBusy = false; meshItems = []; meshIndex = 0
+    meshAuthorized = false; meshBusy = false; meshItems = []; meshIndex = 0; meshOffset = 0; meshNext = null
     if (!revision) { if (state.page === 'assets' || state.page === 'asset-transform' || state.page === 'vault' || state.page === 'vault-search') state.page = 'items'; updateXR(); return }
     void refreshMeshes()
   }
-  async function refreshMeshes() {
-    if (!meshRoom || !meshControls) return
+  async function refreshMeshes(append = false) {
+    if (!meshRoom || !meshControls || (append && (meshBusy || meshNext === null || !meshAuthorized))) return
+    const before = append ? meshNext : null
     meshAbort?.abort()
     const request = new AbortController()
     meshAbort = request; meshBusy = true; meshStatus = 'Loading approved assets'; updateXR()
     try {
-      const items = await meshControls.list(request.signal)
+      const { items, next } = await meshControls.list(before, request.signal)
       if (request.signal.aborted) return
-      meshAuthorized = true; meshItems = items; meshIndex = 0
-      meshStatus = items.length ? 'Reviewed headset-ready models' : 'No approved runtime meshes yet'
+      meshAuthorized = true; meshNext = next
+      if (append) {
+        const seen = new Set(meshItems.map(item => item.id))
+        meshItems.push(...items.filter(item => !seen.has(item.id)))
+        if (meshOffset + 1 < meshItems.length) meshOffset++
+      } else { meshItems = items; meshOffset = 0; meshIndex = 0 }
+      meshStatus = meshItems.length ? 'Ready to place (no previews available)' : next !== null ? 'More results to scan' : 'No approved runtime meshes yet'
     } catch {
       if (request.signal.aborted) return
-      meshAuthorized = false; meshItems = []; meshStatus = 'Asset catalogue unavailable'
+      meshAuthorized = false; meshItems = []; meshNext = null; meshStatus = 'Asset catalogue unavailable'
       if (state.page === 'assets' || state.page === 'vault' || state.page === 'vault-search') state.page = 'items'
     } finally { if (!request.signal.aborted) { meshBusy = false; updateXR() } }
+  }
+  function scrollMeshes(by: 1 | -1) {
+    if (!meshAuthorized || meshBusy) return false
+    if (by > 0 && meshOffset + 2 >= meshItems.length && meshNext !== null) { void refreshMeshes(true); return true }
+    const next = Math.max(0, Math.min(Math.max(0, meshItems.length - 2), meshOffset + by))
+    if (next === meshOffset) return false
+    meshOffset = next
+    return true
   }
   async function transformSelectedMesh(action: MeshTransformAction) {
     const id = state.selectedObject
@@ -702,10 +717,15 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       context.fillText(meshStatus, 32, 177, 704)
       context.fillStyle = '#ffffff'; context.font = 'bold 30px sans-serif'
       context.fillText(item ? (meshIndex + 1) + ' / ' + meshItems.length + ' · ' + item.title : 'No asset selected', 32, 208, 704)
-      button('Refresh assets', 32, 220, 344, 56, false, meshBusy)
+      button('Refresh', 32, 220, 160, 56, false, meshBusy)
+      button('Model library', 200, 220, 176, 56, false, !library?.shelves().shelves.some(shelf => shelf.id === 'models'))
       button('Unreal vault ▸', VAULT_TABLET_ENTRY.x, VAULT_TABLET_ENTRY.y, VAULT_TABLET_ENTRY.width, VAULT_TABLET_ENTRY.height, false, !vault)
-      button('Previous', 32, 286, 344, 60, false, meshBusy || meshItems.length < 2)
-      button('Next', 392, 286, 344, 60, false, meshBusy || meshItems.length < 2)
+      button('<', 32, 286, 56, 60, false, meshBusy || meshOffset === 0)
+      button('>', 680, 286, 56, 60, false, meshBusy || (meshOffset + 2 >= meshItems.length && meshNext === null))
+      for (let card = 0; card < 2; card++) {
+        const asset = meshItems[meshOffset + card]
+        if (asset) button(asset.title, 96 + 296 * card, 286, 280, 60, meshOffset + card === meshIndex, meshBusy)
+      }
       button('Download & place', 32, 356, 704, 60, false, meshBusy || !item)
       button('← Items', 32, 435, 344, 42)
       if (hasSelectedMesh()) button('Turn or resize ▸', 392, 435, 344, 42)
@@ -737,7 +757,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       button('Equipment: ' + equipment.current.label, 32, 400, 344, 42)
       button('Station: ' + stationLabel(station), 392, 400, 344, 42)
       button('My avatar ▸', 32, 452, 344, 38, false, !wardrobe)
-      button('Sky and music ▸', 392, 452, 344, 38, false, !sky)
+      button('Sky, music and games ▸', 392, 452, 344, 38, false, !sky)
     } else if (state.page === 'avatar-wardrobe') {
       const view = wardrobe?.current()
       context.fillStyle = '#d8eadc'
@@ -836,7 +856,10 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       button('Music effects ▸', 392, 318, 344, 60, controls?.reacting, !on || !effects)
       context.fillStyle = '#a6c5d8'
       context.font = '24px sans-serif'
-      context.fillText(controls?.status ?? '', 32, 424, 704)
+      context.fillText(controls?.status ?? '', 32, 446, 704)
+      const game = controls?.game
+      button(game?.active ? 'Return to Holodeck' : 'Play Constellation Finder', 32, 384, 344, 42, false, !game?.available)
+      button(game?.active ? (game.dome ? 'Full dome: on' : 'Full dome: off') : 'Play in full dome', 392, 384, 344, 42, !!game?.dome, !game?.available)
       button('← Looks', 32, 452, 224, 48)
       button("Make this the room's sky", 272, 452, 464, 48, false, !controls?.canSave)
     } else if (isEffectsPage(state.page) && effects) {
@@ -953,6 +976,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
   function turnList(by: 1 | -1) {
     const listed = gallery?.controls.view().buttons.find(button => button.id === 'page|' + by && !button.disabled)
     if (state.page === 'places') { if (!scrollPlaces(by * PLACES_SCROLL_STEP)) return false }
+    else if (state.page === 'assets') { if (!scrollMeshes(by)) return false }
     else if (state.page === 'messages' && messages?.scrolls) void messages.press((messages.view === 'thread') === by > 0 ? 'newer' : 'older')
     else if (state.page === 'controls') controlsPages.turn(controlsNow(), by)
     else if (state.page === 'steam' && (steam?.snapshot().pages ?? 0) > 1) steam!.activate(by > 0 ? 'steam-next' : 'steam-prev')
@@ -1135,9 +1159,13 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     } else if (isMeshTransformAction(action)) void transformSelectedMesh(action)
     else if (action === 'assets') {
       if (meshAuthorized) { state.page = 'assets'; void refreshMeshes() }
-    } else if (action === 'asset-refresh') void refreshMeshes()
+    } else if (action === 'asset-library') { if (library?.shelves().shelves.some(shelf => shelf.id === 'models')) { library.openShelf('models'); state.page = 'library' } }
+    else if (action === 'asset-refresh') void refreshMeshes()
     else if (action === 'asset-prev' || action === 'asset-next') {
-      if (!meshBusy && meshItems.length) meshIndex = (meshIndex + meshItems.length + (action === 'asset-prev' ? -1 : 1)) % meshItems.length
+      scrollMeshes(action === 'asset-prev' ? -1 : 1)
+    } else if (action === 'asset-card-0' || action === 'asset-card-1') {
+      const index = meshOffset + Number(action.at(-1))
+      if (!meshBusy && meshItems[index]) meshIndex = index
     } else if (action === 'asset-place') void placeMesh()
     else if (action === 'artwork') {
       if (artwork.available) state.page = 'artwork'
@@ -1189,7 +1217,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       library?.tabletActivate(action)
       if (action === 'lib-queue') { mediaCategory = 'music'; state.page = 'library' }
     } else if (action === 'gallery-menu' || action === 'powers' || action === 'account' || action === 'sheet' || action === 'places' || action === 'items' || action === 'messages' || action === 'guestbook' || action === 'desktop' || action === 'desktop-keys' || action === 'comfort' || action === 'library' || action === 'library-player' || action === 'looks' || action === 'fit' || action === 'media-3d') state.page = action
-    else if (action === 'sky') state.page = sky && effects && !effects.inRooms ? 'effects' : 'sky'
+    else if (action === 'sky') state.page = 'sky'
     else if (isEffectsPage(action)) { if (effects) { state.page = action; effects.opened(action) } }
     else if (isLookId(action)) look = action
     else if (action === 'controls') { controlsPages.open(); state.page = action }
@@ -1759,7 +1787,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     if (!onPage) return
     if (!immersed()) watch(() => {})
     // The library is pulled with a finger; everywhere else a finger may scroll the page.
-    const touch = wallNow() || state.page === 'places' ? 'none' : 'pan-y'
+    const touch = wallNow() || state.page === 'places' || state.page === 'assets' ? 'none' : 'pan-y'
     if (face.style.touchAction !== touch) face.style.touchAction = touch
     watching = requestAnimationFrame(watchPage)
   }
@@ -1767,6 +1795,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     if (event.button || !event.isPrimary) return
     const at = facePoint(event)
     pressed = { id: event.pointerId, ...at }
+    if (state.page === 'assets' && at.y >= 286 && at.y < 346) { face.setPointerCapture(event.pointerId); return }
     if (state.page === 'places' && placesPage()[placesOpen]?.catalog && inPlacesCatalog(at)) {
       placesPull = { id: event.pointerId, y: at.y, moved: false }; face.setPointerCapture(event.pointerId); return
     }
