@@ -2324,7 +2324,7 @@ export async function start(onFirstFrame: () => void) {
     if (zone === 'superfamous') { hop.high = hop.up = 0; hop.zone = zone } else hopOn(eyes, seconds)
     const inCity = zone === 'superfamous', tall = immersive ? eyeHeight() : 1.65, floor = inCity ? 0 : Math.round((here.y - hop.high - tall) * 10) / 10
     if (!immersive) { const ray = scene.createPickingRay(scene.pointerX, scene.pointerY, null, eyes); toys.pointer = { from: ray.origin, way: ray.direction }; reserveWebButton(inCity, toys.waves) }
-    toys.update(seconds, { eyes: here, way: toyWay, right: toyRight, tall, floor, world: toyWorld(here, floor), camera: eyes, immersive, dancing: !!effects.world.screens,
+    toys.update(seconds, { eyes: here, way: toyWay, right: toyRight, tall, floor, world: toyWorld(here, floor), camera: eyes, immersive, dancing: !!effects.world.screens, placeKey: zone,
       rising: inCity ? city.rising : hop.up, grounded: inCity ? city.onFeet : !hop.high && hop.up <= 0,
       // The roofs are in the city; a room is for a hop.
       jump: (up, x, z) => { if (inCity) city.launch(up, x, z); else hop.up = Math.min(8.4, up) } })

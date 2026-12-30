@@ -16,11 +16,11 @@ const spots = toySpots({ shelves: SHELVES, cards: shelfOf('party').map(id => ({ 
 const at = key => { const one = spots.find(spot => spot.key === key); assert.ok(one, key); return one }
 const state = page => page.locator('#world').evaluate(world => {
   const data = JSON.parse(world.dataset.toys)
-  return { flight: data.butterfly[1], hand: data.right, loose: data.loose }
+  return { flight: data.butterfly[1], hand: data.right, bubbles: data.party.bubbleToys }
 })
 const check = (page, fn, arg = null) => page.waitForFunction(new Function('arg', `
   const data = JSON.parse(document.querySelector('#world').dataset.toys ?? 'null')
-  return !!data && (${fn})({ flight: data.butterfly[1], hand: data.right, loose: data.loose }, arg)
+  return !!data && (${fn})({ flight: data.butterfly[1], hand: data.right, bubbles: data.party.bubbleToys }, arg)
 `), arg, { timeout: 120000, polling: 200 })
 async function context(xr = false) {
   const context = await browser.newContext({ viewport: { width: 1024, height: 700 } })
@@ -53,6 +53,10 @@ async function enterShelf(page, tap) {
 }
 async function play(page, tap, trigger) {
   await enterShelf(page, tap)
+  await tap(at('item-bubble-machine'))
+  await check(page, 's => s.bubbles.running && s.bubbles.placed && s.bubbles.live > 0')
+  await tap(at('item-bubble-machine'))
+  await check(page, 's => s.bubbles.placed && !s.bubbles.running')
   await tap(at('item-butterfly'))
   await check(page, 's => s.hand === "butterfly" && s.flight === "rest"')
   await trigger(1)
@@ -65,6 +69,15 @@ async function play(page, tap, trigger) {
   await check(page, 's => s.flight !== "flying"')
   await trigger(0)
   await check(page, 's => s.flight === "rest"')
+  await trigger(1)
+  await check(page, 's => s.flight === "flying"')
+  await trigger(0)
+  await tap(at('item-bubble-gun'))
+  await check(page, 's => s.hand === "bubble-gun" && s.flight === "rest"')
+  const emitted = (await state(page)).bubbles.emitted
+  await trigger(1)
+  await check(page, '(s, n) => s.bubbles.emitted > n && s.flight === "rest"', emitted)
+  await trigger(0)
   await tap(at('away'))
   await check(page, 's => s.flight === "rest" && s.hand === "none"')
 }
@@ -76,7 +89,7 @@ try {
   })
   assert.deepEqual(desktop.errors, [])
   await desktop.context.close()
-  console.log('PASS desktop Assets / Party: select, release, sustained press, recall and put away')
+  console.log('PASS desktop Assets / Party: select, machine, release, sustained press, recall, gun switch and put away')
   if (process.env.HOLODECK_IWER_BUNDLE) {
     const xr = await context(true), page = xr.page
     await page.locator('#enter').evaluate(button => button.click())
@@ -90,6 +103,6 @@ try {
     await page.evaluate(() => window.__holodeckTestSession.end())
     assert.deepEqual(xr.errors, [])
     await xr.context.close()
-    console.log('PASS emulated Quest 2 Assets / Party: select, release, sustained squeeze, recall and cleanup')
+    console.log('PASS emulated Quest 2 Assets / Party: select, machine, release, sustained squeeze, recall, gun switch and cleanup')
   }
 } finally { await browser.close() }
