@@ -23,6 +23,7 @@ import type { Shape } from '../../../packages/toys/shapes.ts'
 import { PartyFx } from './partyFx'
 import { PartyBubbles, PartyFloor, PartyPopper } from './partyThings'
 import { PartyBrush, PartyPoi, PartySparkler } from './partyWands'
+import { BubbleGun, BubbleMachine } from './toyBubblePair'
 import { ToyBalls } from './toyBalls'
 import { ToyCats } from './toyCats'
 import { Crowd, ToyPaint } from './toyClay'
@@ -56,10 +57,11 @@ export type ToyScene = {
   camera: Camera | null; immersive: boolean
   /** They are in one of the music worlds: the tab opens on what is for a party. */
   dancing?: boolean
+  placeKey?: string
 }
 /** The page has no hands: what its pointer and keys ask for. */
 export type ToyPointer = { from: Vector3; way: Vector3 } | null
-type Held = { id: ItemId; shown: boolean; grow: number; cool: number; kick: number; warm: number; charge: number; help: number; frame: Matrix; at: Vector3; turn: Quaternion; way: Vec3 }
+type Held = { id: ItemId; triggerReady: boolean; shown: boolean; grow: number; cool: number; kick: number; warm: number; charge: number; help: number; frame: Matrix; at: Vector3; turn: Quaternion; way: Vec3 }
 type Loose = Body & { id: ItemId; charge: number; turn: Quaternion; axis: Vector3; /** A trampoline that has come to rest, this far open. */ pad: Pad | null; open: number; mega: boolean }
 type Store = Pick<Storage, 'getItem' | 'setItem'>
 type Kit = { root: TransformNode; paint: ToyPaint; fx: ToyFx; party: PartyFx; plate: ToyPlate; horde: ToyHorde; plays: Record<ItemId, Play>; balls: ToyBalls }
@@ -108,6 +110,8 @@ export class ToyBox implements Stage {
   /** The room's boards, while one is joined that keeps them. */
   private room: { ask(body: object): Promise<unknown>; boards: Record<ItemId, Row[]> | null } | null = null
   private scenery: ToyScene | null = null
+  private bubblePlacementBlocked = false
+  private get bubbleMachine() { return this.kit?.plays['bubble-machine'] as BubbleMachine | undefined }
   private told = ''
   private toldAt = 0
   private turnOf: Side = 'right'
@@ -121,14 +125,37 @@ export class ToyBox implements Stage {
     if (kept?.side === 'left') this.side = 'left'
     this.limit = SUPERBALL_LIMIT_CHOICES.find(one => one === kept?.limit) ?? 24
   }
+  private toggleBubbles() {
+    const scenery = this.scenery, toys = this.bubbleMachine?.toys
+    if (!scenery?.world || !toys) return
+    this.bubblePlacementBlocked = false
+    if (toys.placed) { toys.toggle(null); return }
+    const { eyes, floor, way } = scenery, yaw = Math.atan2(way.x, way.z)
+    for (const distance of [1.9, 1.25, 0.8]) {
+      const x = eyes.x + Math.sin(yaw) * distance, z = eyes.z + Math.cos(yaw) * distance
+      const ground = scenery.world.under(x, z, floor + 0.45)
+      if (!Number.isFinite(ground) || Math.abs(ground - floor) > 0.45) continue
+      if (scenery.world.trace([eyes.x, floor + 0.32, eyes.z], [x, ground + 0.32, z], 0.21)) continue
+      toys.toggle({ at: [x, ground, z], yaw })
+      return
+    }
+    this.bubblePlacementBlocked = true
+  }
+  private resetBubbleToys() {
+    this.bubblePlacementBlocked = false
+    this.bubbleMachine?.clear()
+    for (const side of SIDES) if (this.hands[side]?.id === 'bubble-gun') this.vanish(side)
+    for (let i = this.loose.length - 1; i >= 0; i--) if (this.loose[i]!.id === 'bubble-gun') this.lift(this.loose[i]!)
+  }
   private keep() { try { this.store?.setItem(KEY, JSON.stringify({ side: this.side, limit: this.limit })) } catch { /* kept for this visit */ } }
   /** Everything it takes to show one, made when the first is called up. */
   private open(): Kit {
     if (this.kit) return this.kit
     const { scene } = this, root = new TransformNode('toys', scene), fx = new ToyFx(scene, this.still), party = new PartyFx(scene), balls = new ToyBalls(this)
     balls.balls.setLimit(this.limit)
+    const bubbles = new BubbleMachine(this, this.still)
     return this.kit = { root, paint: new ToyPaint(scene), fx, party, plate: new ToyPlate(scene), horde: new ToyHorde(this), balls, plays: { superball: balls, laser: new ToyLaser(this), cat: new ToyCats(this), trampoline: new ToySprings(this),
-      sparkler: new PartySparkler(this), rainbow: new PartyBrush(this), poi: new PartyPoi(this), confetti: new PartyPopper(this), bubbles: new PartyBubbles(this), dancefloor: new PartyFloor(this) } }
+      sparkler: new PartySparkler(this), rainbow: new PartyBrush(this), poi: new PartyPoi(this), confetti: new PartyPopper(this), bubbles: new PartyBubbles(this), dancefloor: new PartyFloor(this), 'bubble-machine': bubbles, 'bubble-gun': new BubbleGun(this, bubbles) } }
   }
   // ----- what the items are given -----
   get fx(): ToyFx { return this.open().fx }
@@ -167,12 +194,13 @@ export class ToyBox implements Stage {
   call(id: ItemId, side: Side = this.side) {
     const { sound } = this
     this.open(); this.chosen = id; this.shelf = ITEMS[id].shelf
+    if (id === 'bubble-machine') { this.toggleBubbles(); return }
     if (this.hands[side]?.id === id) { this.vanish(side); return }
     this.unhand(side)
     this.hands[side] = this.fresh(id); this.grasps[side].forget(this.seen[side]?.closed)
     if (!this.inHeadset) sound.poof(null)
   }
-  private fresh(id: ItemId, charge = 0.5): Held { return { id, shown: false, grow: 0, cool: SOON, kick: 0, warm: 0, charge, help: 8, frame: new Matrix(), at: Vector3.Zero(), turn: Quaternion.Identity(), way: [0, 0, 1] } }
+  private fresh(id: ItemId, charge = 0.5): Held { return { id, triggerReady: false, shown: false, grow: 0, cool: SOON, kick: 0, warm: 0, charge, help: 8, frame: new Matrix(), at: Vector3.Zero(), turn: Quaternion.Identity(), way: [0, 0, 1] } }
   /** What was in this hand no longer is: whatever it swung or drew with it ends. */
   private unhand(side: Side) { const held = this.hands[side]; if (held) this.kit?.plays[held.id].rest?.(side) }
   private vanish(side: Side) {
@@ -188,7 +216,7 @@ export class ToyBox implements Stage {
     if (this.kit) { for (const id of ITEM_ORDER) this.kit.plays[id].clear(); this.kit.party.clear() }
   }
   /** In a room its boards are the ones that count; the device keeps its own as well. */
-  joined(ask: ((body: object) => Promise<unknown>) | null) { this.room = ask && { ask, boards: null }; if (ask) void this.ask({ action: 'read' }) }
+  joined(ask: ((body: object) => Promise<unknown>) | null) { this.resetBubbleToys(); this.room = ask && { ask, boards: null }; if (ask) void this.ask({ action: 'read' }) }
   private askedAt = 0
   private async ask(body: object) { const { room } = this; this.askedAt = performance.now(); try { const boards = boardsOf(await room?.ask(body)); if (room && boards) room.boards = boards } catch { /* a room without boards, or a score in the same breath: the device's own stand */ } }
   private share() { const { last } = this; if (last && last.score > 0 && this.room?.boards) void this.ask({ action: 'add', item: last.id, run: last.run, row: { who: this.scores.who, score: last.score, wave: Math.max(1, last.wave) } }) }
@@ -219,9 +247,10 @@ export class ToyBox implements Stage {
       shelves: SHELVES.map(({ id, name }) => ({ id, name, open: id === opened })),
       cards: shelfOf(opened).map(id => ({ id, name: ITEMS[id].name, color: ITEMS[id].color, chosen: id === shown, hands: SIDES.filter(side => this.hands[side]?.id === id) })),
       name: item.name, line: item.line, special: item.special, side: this.side, headset: this.inHeadset, away: this.away,
+      plain: !!item.plain, machine: shown === 'bubble-machine' ? this.bubbleMachine?.toys.placed ? this.bubbleMachine.toys.placed.on ? 'Running' : 'Off' : this.bubblePlacementBlocked ? 'Blocked' : 'Not placed' : null,
       horde: item.weapon ? { on: !!rules?.on, wave: rules?.on ? rules.wave : 0, score: rules?.on ? rules.score : 0 } : null,
       board: item.board && { kind: item.board, room: !!this.room?.boards, rows: (this.room?.boards?.[shown] ?? this.scores.best(shown)).slice(0, 5) }, does: item.does, wand: !!item.wand, tips: item.tips ?? [], who: this.scores.who, fresh: this.latest(),
-      limit: shown === 'superball' ? this.limit : null, out: this.loose.length + SIDES.filter(side => this.hands[side]).length,
+      limit: shown === 'superball' ? this.limit : null, out: this.loose.length + Number(!!this.bubbleMachine?.busy) + SIDES.filter(side => this.hands[side]).length,
     }
   }
   /** Which row of the board that shows was just made. */
@@ -273,7 +302,7 @@ export class ToyBox implements Stage {
       else if (act === 'drop') this.drop(side)
     }
   }
-  leave() { this.inHeadset = false; for (const side of SIDES) { delete this.seen[side]; this.grasps[side].forget(); this.pressed[side] = false; this.unhand(side) } }
+  leave() { this.resetBubbleToys(); this.inHeadset = false; for (const side of SIDES) { delete this.seen[side]; this.grasps[side].forget(); this.pressed[side] = false; this.unhand(side) } }
   private take(side: Side, hand: ToyHand) {
     const one = this.nearest(hand)
     if (!one) return
@@ -313,7 +342,7 @@ export class ToyBox implements Stage {
   }
   private special(side = SIDES.find(one => this.hands[one])) {
     const held = side && this.hands[side]
-    if (!side || !held?.shown) return
+    if (!side || !held?.shown || ITEMS[held.id].plain) return
     if (held.charge < 1) { this.sound.empty(vec(held.at)); return }
     if (!this.kit!.plays[held.id].special(this.grip(side, held))) { this.sound.empty(vec(held.at)); return }
     held.charge = 0; held.kick = 1.6; held.help = Math.min(held.help, 1)
@@ -323,6 +352,7 @@ export class ToyBox implements Stage {
   // ----- each frame -----
   update(seconds: number, scenery: ToyScene) {
     const dt = Math.min(0.1, Math.max(0, seconds))
+    if (this.scenery?.placeKey !== scenery.placeKey) this.resetBubbleToys()
     this.now += dt; this.scenery = scenery
     const { kit } = this, away = !scenery.world
     if (away !== this.away) { this.away = away; if (away) this.leavePlace() }
@@ -406,7 +436,7 @@ export class ToyBox implements Stage {
       const held = this.hands[side], hand = this.seen[side]
       if (!held) { this.pressed[side] = false; continue }
       const item = ITEMS[held.id], here = this.inHeadset ? !!hand && !hand.tablet : !!camera
-      if (!here) { if (held.shown) this.unhand(side); held.shown = false; held.grow = 0; continue }
+      if (!here) { if (held.shown) this.unhand(side); held.shown = false; held.grow = 0; held.triggerReady = false; continue }
       const s = side === 'left' ? -1 : 1
       if (this.inHeadset) { held.at.copyFrom(hand!.at); held.turn.copyFrom(hand!.turn); held.way = vec(hand!.way) }
       else {
@@ -421,7 +451,7 @@ export class ToyBox implements Stage {
       }
       if (!held.shown) { held.shown = true; held.cool = SOON; if (this.inHeadset) { this.sound.poof(vec(held.at)); this.haptic(side, 0.7) } kit!.fx.poof(vec(held.at), rgb(item.color), 0.12) }
       held.grow = Math.min(1, held.grow + dt * 5); held.cool -= dt; held.kick = Math.max(0, held.kick - dt * 7); held.warm = Math.max(0, held.warm - dt * 0.4); held.help = Math.max(0, held.help - dt)
-      const was = held.charge; held.charge = Math.min(1, held.charge + dt / SPECIAL.waits)
+      const was = held.charge; if (!item.plain) held.charge = Math.min(1, held.charge + dt / SPECIAL.waits)
       if (was < 1 && held.charge >= 1) { this.sound.charged(vec(held.at)); this.haptic(side, 0.4) }
       // Pops up too big, and the shot pushes it back and up.
       const grown = held.grow < 1 ? held.grow * (1 + 0.6 * Math.sin(held.grow * Math.PI)) : 1, back = held.kick * held.kick
@@ -430,12 +460,13 @@ export class ToyBox implements Stage {
       place.copyFromFloats(0, 0, -0.045 * back).applyRotationQuaternionInPlace(held.turn).addInPlace(held.at)
       Matrix.ComposeToRef(size, posed, place, held.frame)
       const turn = this.inHeadset ? hand!.trigger : this.firing && (this.turnOf === side || !this.hands[side === 'left' ? 'right' : 'left'])
+      if (!(this.inHeadset ? hand!.trigger : this.firing)) held.triggerReady = true
       if (item.wand) {
         const on = turn && held.cool <= 0
         if (on) { this.shotAt = this.now; held.help = Math.min(held.help, 2) }
         kit!.plays[held.id].hold?.(this.grip(side, held), dt, on)
-      } else if (turn && held.cool <= 0) {
-        held.cool = item.every; this.shotAt = this.now; held.kick = Math.max(held.kick, 0.75); held.warm = Math.min(1, held.warm + 0.09); held.help = Math.min(held.help, 2)
+      } else if (turn && held.cool <= 0 && (held.id !== 'bubble-gun' || held.triggerReady)) {
+        held.cool = item.every; this.shotAt = this.now; held.kick = item.plain ? 0 : Math.max(held.kick, 0.75); held.warm = Math.min(1, held.warm + 0.09); held.help = Math.min(held.help, 2)
         kit!.plays[held.id].fire(this.grip(side, held)); this.turnOf = side === 'left' ? 'right' : 'left'
       }
       const face = this.inHeadset && hand!.face
@@ -493,12 +524,12 @@ export class ToyBox implements Stage {
     if (this.away || !camera || (!held && !over && !rules.on)) { kit.plate.show(null, place, null); return }
     const id = held?.id ?? kit.horde.weapon, item = ITEMS[id]
     const view: PlateView = {
-      name: item.name, color: item.color, special: held ? { name: item.special.name, charge: held.charge } : null,
+      name: item.name, color: item.color, special: held && !item.plain ? { name: item.special.name, charge: held.charge } : null,
       horde: rules.on ? { hearts: rules.hearts, most: HORDE.hearts, wave: rules.wave, score: rules.score, combo: rules.combo } : null,
       over: over && this.verdict(over),
-      help: !rules.on && held && held.help > 0 ? [`${this.inHeadset ? 'Trigger' : item.wand ? 'Hold and move' : 'Click'}: ${item.does} · ${this.inHeadset ? 'A or X' : 'T'}: ${item.special.name}`, id === 'trampoline' ? 'Then walk onto it, and take it up again' : id === 'dancefloor' ? 'Then dance on it, and take it up again' : this.inHeadset ? 'Close and open your hand: drop or throw' : 'G: put it down or take it up'] : null,
+      help: !rules.on && held && held.help > 0 ? [`${this.inHeadset ? 'Trigger' : item.wand ? 'Hold and move' : 'Click'}: ${item.does}${item.plain ? '' : ` · ${this.inHeadset ? 'A or X' : 'T'}: ${item.special.name}`}`, id === 'trampoline' ? 'Then walk onto it, and take it up again' : id === 'dancefloor' ? 'Then dance on it, and take it up again' : this.inHeadset ? 'Close and open your hand: drop or throw' : 'G: put it down or take it up'] : null,
     }
-    if (!view.horde && !view.over && !view.help && !(held && held.charge < 1)) { kit.plate.show(null, place, null); return }
+    if (!view.horde && !view.over && !view.help && !(held && !item.plain && held.charge < 1)) { kit.plate.show(null, place, null); return }
     if (this.inHeadset && held) {
       // Over the weapon, and a little toward the middle of what they see.
       const eye = camera.globalPosition, ahead = this.scenery!.way, far = Vector3.Distance(eye, held.at)
@@ -535,7 +566,7 @@ export class ToyBox implements Stage {
   /** Of the items for a party: what hangs in the air, and what has been done with it. */
   private partied() {
     const { plays, party } = this.kit!, brush = plays.rainbow as PartyBrush, fish = plays.bubbles as PartyBubbles, floor = plays.dancefloor as PartyFloor, poi = [...(plays.poi as PartyPoi).swung.values()]
-    return { paint: party.paint.busy(party.now) ? party.paint.filled : 0, trails: party.trails.busy(party.now) ? party.trails.filled : 0, strokes: brush.strokes, strummed: brush.strummed, bubbles: fish.bubbles.list.length, /** Where one of them is that can be burst. */ bubble: fish.bubbles.list.find(one => one.age > 0.6)?.at.map(v => Math.round(v * 100) / 100) ?? null, popped: fish.popped, pops: (plays.confetti as PartyPopper).pops, floors: floor.nights.size, played: floor.played, fast: Math.round(Math.max(0, ...poi.map(one => one.poi.fast))), song: Math.round(this.song.on * 10) / 10 }
+    return { paint: party.paint.busy(party.now) ? party.paint.filled : 0, trails: party.trails.busy(party.now) ? party.trails.filled : 0, strokes: brush.strokes, strummed: brush.strummed, bubbles: fish.bubbles.list.length, /** Where one of them is that can be burst. */ bubble: fish.bubbles.list.find(one => one.age > 0.6)?.at.map(v => Math.round(v * 100) / 100) ?? null, popped: fish.popped, pops: (plays.confetti as PartyPopper).pops, floors: floor.nights.size, played: floor.played, fast: Math.round(Math.max(0, ...poi.map(one => one.poi.fast))), song: Math.round(this.song.on * 10) / 10, bubbleToys: { placed: !!this.bubbleMachine?.toys.placed, running: !!this.bubbleMachine?.toys.placed?.on, live: this.bubbleMachine?.toys.bubbles.list.length ?? 0, emitted: this.bubbleMachine?.toys.emitted ?? 0 } }
   }
   dispose() {
     for (const crowd of this.crowds.values()) crowd.dispose()
