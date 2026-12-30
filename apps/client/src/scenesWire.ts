@@ -1,23 +1,31 @@
 // Wire the Scenes panel. Call from main.ts after createPlacesPanel.
-// Base path defaults to a relative media route; change if your host differs.
+// Default base path maps to kindrobots/3d-assets/universe via the media host.
 import { createScenesPanel } from './scenesPanel'
+import { LoadAssetContainerAsync } from '@babylonjs/core/Loading/sceneLoader'
+import type { AssetContainer, Scene, Vector3 } from '@babylonjs/core'
 
 export const UNIVERSE_BASE = '/media/libraries/3d-assets/content/universe'
 
-export function wireScenesPanel(goPlace: (id: string) => void, returnTo: () => void) {
+export type ScenesWireOptions = {
+  goPlace: (id: string) => void
+  returnTo: () => void
+  scene: Scene
+  /** Place the camera at a sensible entry point after the container is added. */
+  placeCamera: (position: Vector3, target: Vector3) => void
+}
+
+export function wireScenesPanel(opts: ScenesWireOptions) {
   return createScenesPanel({
-    goPlace,
+    goPlace: opts.goPlace,
     loadLocal: async (rel: string) => {
-      // Relative path under kindrobots/3d-assets/universe
       const url = `${UNIVERSE_BASE}/${rel}`
-      // TODO: replace with your real LoadAssetContainerAsync + place-user logic
-      console.log('Load local scene from', url)
-      // Example sketch:
-      // const container = await LoadAssetContainerAsync(url, scene)
-      // container.addAllToScene()
-      // position camera inside bounding box
-      throw new Error('loadLocal not fully wired yet — see docs/scenes-panel.md')
+      const container: AssetContainer = await LoadAssetContainerAsync(url, opts.scene)
+      container.addAllToScene()
+      // Simple entry: look at the origin of the loaded content.
+      const { Vector3 } = await import('@babylonjs/core')
+      const origin = container.rootNodes[0]?.position ?? new Vector3(0, 1.6, 0)
+      opts.placeCamera(origin.add(new Vector3(0, 0, -3)), origin)
     },
-    returnTo,
+    returnTo: opts.returnTo,
   })
 }
