@@ -290,7 +290,7 @@ async function runBrowserSmoke() {
     await mkdir(matureVideo)
     await writeFile(join(matureVideo, 'private-mature-film.webm'), await readFile(join(videoRoot, 'motion.webm')))
   }
-  const media = await PrivateMediaCatalog.create({ identity, idKey: Buffer.alloc(32, 13), audiobookshelf: { url: shelf.url, listeners: [{ userId: 2, key: listener.key }] },
+  const media = await PrivateMediaCatalog.create({ identity, adultOwnerUserId: 1, idKey: Buffer.alloc(32, 13), audiobookshelf: { url: shelf.url, listeners: [{ userId: 2, key: listener.key }] },
     roots: [{ id: 'music', root: mediaRoot, label: 'Music', enabled: true, allowedUserIds: [1, 2],
       classification: 'reviewed-general', kinds: ['audio'] },
     { id: 'literotica', root: matureRoot, label: 'Mature audio', enabled: true, allowedUserIds: [1, 2],
