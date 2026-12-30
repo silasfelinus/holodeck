@@ -37,7 +37,7 @@ const identity = { async identify(bearer: string) { return bearer === 'silas' ? 
 async function library(files: string[], jellyfin: ReturnType<typeof server>, clock = { now: 0 }) {
   const scratch = await mkdtemp(join(tmpdir(), 'holodeck-jellyfin-')), root = join(scratch, 'personal', 'vids')
   for (const file of files) { await mkdir(dirname(join(root, file)), { recursive: true }); await writeFile(join(root, file), mp4) }
-  const catalog = await PrivateMediaCatalog.create({ identity, idKey: Buffer.alloc(32, 5), fetch: jellyfin.request, jellyfin: { url: 'http://alexandria.test:8096/', key: KEY }, now: () => clock.now,
+  const catalog = await PrivateMediaCatalog.create({ identity, adultOwnerUserId: 1, idKey: Buffer.alloc(32, 5), fetch: jellyfin.request, jellyfin: { url: 'http://alexandria.test:8096/', key: KEY }, now: () => clock.now,
     roots: [{ id: 'personal-vids', label: 'Vids', root, enabled: true, allowedUserIds: [1, 9], classification: 'reviewed-general', kinds: ['video'], mature: true }] })
   return { scratch, catalog, clock }
 }
@@ -110,7 +110,7 @@ test('the setting beside the configuration is optional and never stops the room 
   try {
     await mkdir(root); await mkdir(at); await writeFile(join(root, 'a.mp4'), mp4)
     await writeFile(join(at, 'media-id.key'), Buffer.alloc(32, 7))
-    await writeFile(join(at, 'media-config.json'), JSON.stringify({ schemaVersion: 1, roots: [{ id: 'personal-vids', label: 'Vids', root, enabled: true, allowedUserIds: [1], classification: 'reviewed-general', kinds: ['video'], mature: true }] }))
+    await writeFile(join(at, 'media-config.json'), JSON.stringify({ schemaVersion: 1, adultOwnerUserId: 1, roots: [{ id: 'personal-vids', label: 'Vids', root, enabled: true, allowedUserIds: [1], classification: 'reviewed-general', kinds: ['video'], mature: true }] }))
     const load = () => loadMediaCatalog({ configPath: join(at, 'media-config.json'), keyPath: join(at, 'media-id.key'), roomRoot: join(scratch, 'rooms'), tlsEnabled: true, identity })
     for (const setting of [undefined, '{', '{"url":"http://a.test","key":"short"}', '{"url":"http://127.0.0.1:9","key":"' + KEY + '"}']) {
       if (setting) await writeFile(join(at, 'jellyfin.json'), setting)

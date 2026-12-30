@@ -109,6 +109,26 @@ still validate the selected file and current authorization. No production
 startup provisioning or real directory scan is performed.
 
 
+## Adult catalog and room isolation
+
+Reviewed ordinary movies and music can still be presented in a room, regardless
+of film rating. Holodeck does not infer adult content from an R rating. An
+explicit adult shelf or a legacy shelf with an adult identifier stays private:
+it cannot be shared by Watch Together or Soundscape, including to another
+connection signed into the owner account. This rule covers catalog-driven
+presentation, not an owner separately using desktop screen sharing.
+
+Before updating an installation that uses adult shelves, the operator can
+designate exactly one owner with the top-level integer `adultOwnerUserId` in
+the existing server-only media JSON. This never grants access by itself: the
+account also needs the shelf's existing allowlist, active authenticated admin
+status, and the stored Kind Robots mature opt-in. A missing owner keeps adult
+shelves closed even for the only administrator in a legacy allowlist; it does
+not affect approved ordinary shelves. Do not add a generic admin or family
+account as an automatic fallback. If a legacy adult shelf contains ordinary
+films, review its inventory and move or reclassify it separately; do not
+weaken the adult gate.
+
 ## Operator-provisioned startup
 
 The room service now accepts two optional environment settings:

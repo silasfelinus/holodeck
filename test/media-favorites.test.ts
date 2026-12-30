@@ -67,7 +67,7 @@ test('HTTPS favorites enforce trusted origin, identity, current catalog rights a
       id, root: join(root, id), label: id, enabled: true, classification: 'reviewed-general' as const,
       allowedUserIds: [11, 22], kinds, ...extra,
     })
-    const mediaOptions = { identity, idKey: Buffer.alloc(32, 1), now: () => now, roots: [
+    const mediaOptions = { identity, adultOwnerUserId: 11, idKey: Buffer.alloc(32, 1), now: () => now, roots: [
       library('photos', ['image']), library('music', ['audio']), library('stories', ['audio'], { mature: true }),
       library('owner', ['image'], { allowedUserIds: [11], adminOnly: true }),
     ] }

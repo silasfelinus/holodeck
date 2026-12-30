@@ -32,7 +32,7 @@ async function house(more: Record<string, unknown> = {}) {
     ...episodes.map(row => 'television/Garden Show/Season 01/' + row.file.split('/').at(-1))]
   for (const file of files) { await mkdir(dirname(join(scratch, file)), { recursive: true }); await writeFile(join(scratch, file), mp4) }
   const root = (id: string, path: string, more = {}) => ({ id, label: id, root: join(scratch, path), enabled: true, allowedUserIds: [1, 9], classification: 'reviewed-general' as const, kinds: ['video' as const], ...more })
-  const catalog = await PrivateMediaCatalog.create({ identity, idKey: Buffer.alloc(32, 5), now: () => clock.now, snapshotMs: 21_600_000,
+  const catalog = await PrivateMediaCatalog.create({ identity, adultOwnerUserId: 1, idKey: Buffer.alloc(32, 5), now: () => clock.now, snapshotMs: 21_600_000,
     roots: [root('movies', 'movies'), root('movies-sensual', 'movies/sensual', { mature: true }), root('television', 'television')] })
   const plex = plexStandIn({ films, shows, episodes, collections, now: () => clock.now, wishes: [{ watch: watch(12), title: 'The Robot' }, { watch: watch(99), title: 'Not Out Yet', year: 2027 }], ...more })
   const sync = new PlexSync(catalog, plex.source, { fetch: plex.request as typeof fetch, now: () => clock.now })

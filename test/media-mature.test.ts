@@ -9,27 +9,28 @@ import { buildConfig, parseArgs, previousFolders } from '../tools/media-provisio
 
 // Accounts: 1 owner (Kind Robots shows mature), 2 adult granted the library
 // whose Kind Robots account does not show mature, 9 child (never granted).
-async function fixture(showsMature?: (bearer: string) => Promise<boolean>) {
+async function fixture(showsMature?: (bearer: string) => Promise<boolean>, configured = true) {
   const scratch = await mkdtemp(join(tmpdir(), 'holodeck-mature-'))
   const dirs = { music: join(scratch, 'music'), stories: join(scratch, 'stories'), art: join(scratch, 'art'), named: join(scratch, 'named'), plain: join(scratch, 'plain') }
   for (const dir of Object.values(dirs)) { await mkdir(dir); await writeFile(join(dir, 'a.mp3'), Buffer.concat([Buffer.from('ID3'), Buffer.alloc(32)])) }
   let now = 1_000_000
   const asked: string[] = []
+  let ownerAdmin = true
   const identity = {
-    async identify(bearer: string) { return /^[129]$/.test(bearer) ? { id: Number(bearer), admin: bearer === '1' } : null },
+    async identify(bearer: string) { return /^[129]$/.test(bearer) ? { id: Number(bearer), admin: bearer === '1' ? ownerAdmin : bearer === '2' } : null },
     async authorize() { return false },
     ...(showsMature ? { showsMature: async (bearer: string) => { asked.push(bearer); return showsMature(bearer) } } : {}),
   }
   const library = (id: string, root: string, allowedUserIds: number[], extra = {}) =>
     ({ id, label: id, root, enabled: true, allowedUserIds, classification: 'reviewed-general' as const, kinds: ['audio' as const], ...extra })
-  const catalog = await PrivateMediaCatalog.create({ identity, idKey: Buffer.alloc(32, 7), now: () => now, roots: [
+  const catalog = await PrivateMediaCatalog.create({ identity, adultOwnerUserId: configured ? 1 : undefined, idKey: Buffer.alloc(32, 7), now: () => now, roots: [
     library('music', dirs.music, [1, 2, 9]),
     library('stories', dirs.stories, [1, 2], { mature: true }),
     library('literotica', dirs.art, [1, 2]),
     library('owner-shelf', dirs.named, [1], { mature: false }),
     library('folder-plain', dirs.plain, [1]),
   ] })
-  return { scratch, catalog, asked, advance: (ms: number) => { now += ms } }
+  return { scratch, catalog, asked, revokeAdmin: () => { ownerAdmin = false }, advance: (ms: number) => { now += ms } }
 }
 const ids = async (catalog: PrivateMediaCatalog, bearer: string) => (await catalog.libraryView(bearer)).libraries.map(row => row.id)
 
@@ -61,6 +62,24 @@ test('mature libraries are served only to a granted account that Kind Robots sho
     await assert.rejects(f.catalog.browse('9', 'stories', {}), /Media unavailable/)
     assert.deepEqual(f.asked, [])
   } finally { await rm(f.scratch, { recursive: true, force: true }) }
+})
+
+test('only the configured owner can use adult media, even among opted-in admins', async () => {
+  const unconfigured = await fixture(async () => true, false)
+  const configured = await fixture(async () => true)
+  try {
+    assert.equal((await ids(unconfigured.catalog, '1')).includes('stories'), false)
+    assert.deepEqual(unconfigured.asked, [])
+    assert.equal((await ids(configured.catalog, '2')).includes('stories'), false, 'an allowed second admin is not the configured owner')
+    const item = (await configured.catalog.browse('1', 'stories')).items[0]!
+    assert.equal((await configured.catalog.readRange('1', 'stories', item.id, 'bytes=0-0')).data.toString(), 'I')
+    configured.revokeAdmin()
+    await assert.rejects(configured.catalog.readRange('1', 'stories', item.id, 'bytes=0-0'), /Media unavailable/)
+    assert.equal((await ids(configured.catalog, '1')).includes('stories'), false)
+    assert.equal((await ids(configured.catalog, '1')).includes('music'), true)
+  } finally {
+    for (const f of [configured, unconfigured]) await rm(f.scratch, { recursive: true, force: true })
+  }
 })
 
 test('no answer, an error or an adapter that cannot ask all hide mature libraries', async () => {

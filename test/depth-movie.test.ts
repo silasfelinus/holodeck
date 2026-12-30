@@ -25,7 +25,7 @@ test('private movie window grants are opt-in, bound to the live admin and stop o
     const identity = { async identify(token: string) {
       return token === 'one' ? { id: 1, admin } : token === 'two' ? { id: 2, admin: false } : null
     }, async showsMature(token: string) { return token === 'one' }, async authorize() { return false } }
-    const catalog = await PrivateMediaCatalog.create({ identity, idKey: Buffer.alloc(32, 33),
+    const catalog = await PrivateMediaCatalog.create({ identity, adultOwnerUserId: 1, idKey: Buffer.alloc(32, 33),
       roots: [{ id: 'movies', label: 'Movies', root, enabled: true,
         allowedUserIds: [1, 2], classification: 'reviewed-general', kinds: ['video'] },
       { id: 'adult-movies', label: 'Mature Movies', root: mature, enabled: true, mature: true,

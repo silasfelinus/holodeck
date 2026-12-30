@@ -286,8 +286,8 @@ test('the routes answer only for comics this person may open, mature ones when a
     await mkdir(root); await writeFile(join(root, name + ' 1.cbz'), cbz()); await writeFile(join(root, 'notes.txt'), 'plain words')
     roots.push({ id: name, label: name, root, enabled: true, allowedUserIds: [1], classification: 'reviewed-general', kinds: ['document'], ...(mature ? { mature } : {}) })
   }
-  await writeFile(join(at, 'media-config.json'), JSON.stringify({ schemaVersion: 1, roots }))
-  const identity = { async identify(bearer: string) { return { id: bearer === 'silas' ? 1 : 2, admin: false } }, async authorize() { return false }, async showsMature() { return true } }
+  await writeFile(join(at, 'media-config.json'), JSON.stringify({ schemaVersion: 1, adultOwnerUserId: 1, roots }))
+  const identity = { async identify(bearer: string) { return { id: bearer === 'silas' ? 1 : 2, admin: bearer === 'silas' } }, async authorize() { return false }, async showsMature() { return true } }
   const load = () => loadMediaCatalog({ configPath: join(at, 'media-config.json'), keyPath: join(at, 'media-id.key'), roomRoot: join(scratch, 'rooms'), tlsEnabled: true, identity })
   for (const [setting, on] of [[undefined, false], ['{', false], ['{"url":"http://127.0.0.1:9"}', false], ['{"url":"http://127.0.0.1:9","userId":0}', false], ['{"url":"http://127.0.0.1:9/","userId":1}', true]] as const) {
     if (setting) await writeFile(join(at, 'yacreader.json'), setting)

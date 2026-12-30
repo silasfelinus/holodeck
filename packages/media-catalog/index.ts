@@ -272,6 +272,7 @@ const MATURE_RETRY = 5_000
 
 export class PrivateMediaCatalog {
   #identity: IdentityAdapter
+  #adultOwnerUserId?: number
   #key: Buffer
   #roots: Root[]
   #maxEntries: number
@@ -324,6 +325,8 @@ export class PrivateMediaCatalog {
     // Do not generate a new key on each process restart.
     idKey: Buffer
     roots: RootConfig[]
+    /** The one operator-designated adult catalog owner; missing means adult access is off. */
+    adultOwnerUserId?: number
     maxEntries?: number
     maxDepth?: number
     snapshotMs?: number
@@ -345,7 +348,8 @@ export class PrivateMediaCatalog {
     now?: () => number
     fetch?: typeof fetch
   }) {
-    if (!Buffer.isBuffer(options.idKey) || options.idKey.length < 32 ||
+    if ((options.adultOwnerUserId !== undefined && !validUser(options.adultOwnerUserId)) ||
+      !Buffer.isBuffer(options.idKey) || options.idKey.length < 32 ||
       !Array.isArray(options.roots) || options.roots.length > 32) throw new Error('Invalid private media configuration')
     const roots: Root[] = []
     for (const value of options.roots) {
@@ -395,6 +399,7 @@ export class PrivateMediaCatalog {
         maxEntries: boundedInteger(options.maxCachedEntries ?? Math.max(250_000, maxEntries + 1), maxEntries + 1, 500_000),
         now: options.now ?? Date.now,
       }))
+    catalog.#adultOwnerUserId = options.adultOwnerUserId
     if (options.fetch) catalog.#fetch = options.fetch
     catalog.#shelf = shelf
     catalog.#now = options.now ?? Date.now
@@ -692,7 +697,16 @@ export class PrivateMediaCatalog {
   }
 
   async #allowed(bearer: string, root: Root, actor: { id: number; admin?: boolean }) {
-    return this.#granted(root, actor) && (!matureLibrary(root) || await this.#showsMature(bearer, actor.id))
+    if (!this.#granted(root, actor)) return false
+    if (!matureLibrary(root)) return true
+    return actor.admin === true && this.#adultOwnerUserId === actor.id && await this.#showsMature(bearer, actor.id)
+  }
+
+  /** Room presentation may never make an adult shelf into a shared source.
+   * This classification is distinct from an individual's media ACL and film rating. */
+  allowsRoomPresentation(libraryId: string): boolean {
+    const root = this.#roots.find(row => row.id === libraryId)
+    return !!root && root.enabled && root.classification === 'reviewed-general' && !matureLibrary(root)
   }
 
   async libraryView(bearer: string): Promise<{ actorId: number; libraries: Library[] }> {
