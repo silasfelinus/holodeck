@@ -63,3 +63,19 @@ A world with rare events of its own joins with one line in `main.ts`: `together.
 `test/together.test.ts` runs whole pages against the service's bookkeeping, on lines with different delays, clocks that disagree and players that take a while over a
 jump. The room service's integration test has the real line, sign-ins and libraries. `apps/client/tests/together.mjs`
 has a page, an emulated Quest 3 and a guest in a browser. None of it is two real headsets in one room, or a commercial recording.
+
+
+### A visitor following the room
+
+An invited visitor can choose Watch the room screen or Listen with the room
+while the authorized host presents ordinary media. The theatre and the world
+listen affordance make the same local choice in the room. The visitor sees
+only the active presentation and follows the host's play, pause and seek;
+Stop following is local and doesn't change the host's player.
+
+The short-lived HTTPS receipt is unique to the current visit socket and
+presentation source. It cannot be used to browse the host's catalog, open a
+different item, control the host's playback or extend access after departure.
+Changing the item, ending the presentation or losing the host invalidates the
+previous receipt. Adult shelves remain private; a film's ordinary age rating
+does not by itself put it in an adult shelf.

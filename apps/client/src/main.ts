@@ -82,6 +82,7 @@ import { ART_SORTER_DESTINATION, authorizeSorterLaunch } from './artSorterLaunch
 import { SharedMediaPanel } from './sharedMediaPanel'
 import { TheatrePictures } from './theatrePictures.ts'
 import { GuestMedia } from './guestMedia'
+import { GuestPresentation } from './guestPresentation'
 import { publicMediaAccount } from './roomAccessNotice'
 import type { RoomAccessCheck } from './roomAccessNotice'
 import { MatureMedia } from './matureMedia'
@@ -891,6 +892,7 @@ export async function start(onFirstFrame: () => void) {
   const music = new MusicPanel(maturity, player)
   bandRoom.ownTrack = { current: () => player.open, pause: () => player.pause() }
   const sharedMedia = new SharedMediaPanel(command => connection.sendMedia(command), maturity)
+  const guestPresentation = new GuestPresentation((handle, signal) => connection.openGuestPresentation(handle, signal))
   const mediaBrowser = new MediaBrowser(sharedMedia, maturity, player)
   music.extras = { cover: track => mediaBrowser.trackCover(track), heart: track => mediaBrowser.heart(track) }
   const theatrePictures = new TheatrePictures(() => sharedMedia.catalogAccess())
@@ -1235,7 +1237,7 @@ export async function start(onFirstFrame: () => void) {
   const backToCauseway = () => { city.prepare(); toStreet(placeOf('sunset')!) }
   const sunset = new SunsetBeach(scene, canvas, { desk: mediaBrowser.desk, pictures: mediaBrowser.pictures, leave: backToCauseway, use: id => effects.usePreset(id), preset: () => effects.preset(),
     haptic: (side, strength) => cityHaptic(side, strength), put: (eyes, look, floor = BEACH.origin[1]) => { standAt(eyes, look, floor); if (immersive) faceTo(Math.atan2(look[0] - eyes[0], look[2] - eyes[2])) }, rise: high => { if (!immersive) camera.position.y = high },
-    down: by => { if (immersive) scene.activeCamera!.position.y -= by }, film: () => { const film = sharedMedia.cinemaFrame() ?? guestMedia.cinemaFrame(); return film ? film.source as CanvasImageSource : null } })
+    down: by => { if (immersive) scene.activeCamera!.position.y -= by }, film: () => { const film = sharedMedia.cinemaFrame() ?? guestPresentation.cinemaFrame() ?? guestMedia.cinemaFrame(); return film ? film.source as CanvasImageSource : null } })
   floors.push(sunset.floor)
   const beachGate = new SunsetGate(scene, 0, OUTFALL, city.root, 2.5)
   function goBeach() { const [x, y, z] = BEACH.arrival; standAt(sunset.point([x, y, z]), sunset.point(BEACH.look), BEACH.origin[1]); if (immersive) faceTo(0) }
@@ -1677,9 +1679,10 @@ export async function start(onFirstFrame: () => void) {
   }
   // Theatre screens in the music worlds (resonance-worlds t-020): they show what the film player shows, or the cover of the music.
   const modernQuest = isModernQuest(navigator.userAgent)
-  const chooseVideo = () => { if (immersive || tabletOut()) toolkit.showLibrary(true); else if (mediaBrowserAvailable) void mediaBrowser.open(); else { toolkit.showLibrary(); takeTablet() } }
+  const chooseVideo = () => { if (guestPresentation.join('watch')) return; if (immersive || tabletOut()) toolkit.showLibrary(true); else if (mediaBrowserAvailable) void mediaBrowser.open(); else { toolkit.showLibrary(); takeTablet() } }
   const theatre = new Theatre(scene, canvas, {
     toggle: () => {
+      if (guestPresentation.canWatch) { guestPresentation.join('watch'); return }
       if (zone === 'dream-theatre' && !sharedMedia.cinemaShowing && guestMedia.cinemaShowing) guestMedia.tabletActivate('lib-toggle')
       else mediaBrowser.quickAction('toggle')
     },
@@ -1691,7 +1694,7 @@ export async function start(onFirstFrame: () => void) {
   // Finding one's way in them (resonance-worlds t-029): the guide board by the way in, the mark over the music player, and the screen's own sign and bar.
   const worldPictures = new PlacePictures(512)
   ways = new Wayfinder(scene, canvas, {
-    go: goPlace, choose: chooseVideo, here: screenHere, change: patch => effects.change(patch), toggle: () => mediaBrowser.quickAction('toggle'), next: () => mediaBrowser.quickAction('next'),
+    go: goPlace, choose: chooseVideo, here: screenHere, change: patch => effects.change(patch), toggle: () => { if (!guestPresentation.join('listen')) mediaBrowser.quickAction('toggle') }, next: () => mediaBrowser.quickAction('next'),
     join: () => { if (immersive) toolkit.showAccount(); else sidePanels.show('account-panel') },
     toPlayer: (feet, look) => { if (zone === 'abyssal') abyss.arrived(); if (zone === 'dream-theatre') dream.arrived(); standAt([feet[0], feet[1] + (immersive ? eyeHeight() : 1.65), feet[2]], look, feet[1]); if (immersive) faceTo(Math.atan2(look[0] - feet[0], look[2] - feet[2])) },
     picture: id => worldPictures.get(MUSIC_WORLDS.find(place => place.id === id)!), pictures: () => worldPictures.revision,
@@ -1941,6 +1944,7 @@ export async function start(onFirstFrame: () => void) {
     })
   // One song, one world: whoever plays for the room leads everybody who listens along, each with their own copy.
   const together = new Together({ player, send: command => connection.sendSong(command), changed: () => { music.renderNow(); mediaBrowser.musicChanged(); const { offer } = together; songHere.heard(offer ? [offer] : null) } })
+  connection.onGuestPresentation = event => guestPresentation.receive(event)
   connection.onSong = event => together.receive(event)
   connection.onSongRefused = () => together.refused()
   music.together = mediaBrowser.together = together
@@ -2782,7 +2786,7 @@ export async function start(onFirstFrame: () => void) {
       preview.yaw = stepCharacterGaze(preview.yaw, characterGazeTarget(local.x, local.z, distance), engine.getDeltaTime())
       preview.head.rotation.y = preview.yaw
     }
-    const cinemaFrame = sharedMedia.cinemaFrame() ?? guestMedia.cinemaFrame()
+    const cinemaFrame = sharedMedia.cinemaFrame() ?? guestPresentation.cinemaFrame() ?? guestMedia.cinemaFrame()
     comicStand.update(cubeArena.active ? undefined : mediaBrowser.comicView(), comicEyes)
     // The Media Room keeps its screen station, switched off, before a room is joined.
     const galleryProjection = zone === 'infinite-gallery' && galleryDepthSession &&
@@ -2895,7 +2899,7 @@ export async function start(onFirstFrame: () => void) {
     if (toDrain < 200) beachGate.update(performance.now() / 1000, lab)
     if (zone === 'sunset' && here && farFrom(BEACH_TEAR, sunset.local(here)) < 14) city.prepare()
     const song = player.view().track
-    theatre.update({ world: effects.world, origin: theatreAt(), settings: effects.resolved(), frame: cinemaFrame, film: sharedMedia.cinemaShowing ?? guestMedia.cinemaShowing, paused: cinemaFrame?.source instanceof HTMLVideoElement && cinemaFrame.source.paused, joined: !!current,
+    theatre.update({ world: effects.world, origin: theatreAt(), settings: effects.resolved(), frame: cinemaFrame, film: sharedMedia.cinemaShowing ?? guestPresentation.showing ?? guestMedia.cinemaShowing, paused: cinemaFrame?.source instanceof HTMLVideoElement && cinemaFrame.source.paused, joined: !!current,
       music: song ? { key: song.library + ':' + song.id, title: song.title, detail: [song.artist, song.album].filter(Boolean).join(' · '), cover: () => mediaBrowser.trackCover(song) } : null,
       ground: zone === 'abyssal' ? seaFloor : zone === 'faerie' ? glenFloor : zone === 'sunset' ? beachFloor : undefined, deltaMs: engine.getDeltaTime() })
     theatre.listen(resonance.rack)
