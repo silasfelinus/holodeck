@@ -20,7 +20,7 @@ export type ToyView = {
   /** Null for what nobody keeps count of: then there are tips. */
   board: { kind: 'horde' | 'height'; /** The room's, or this device's. */ room: boolean; rows: readonly Row[] } | null; who: string
   /** What its trigger does, and whether it is waved and not fired. */
-  does: string; wand: boolean; tips: readonly string[]
+  does: string; wand: boolean; tap?: boolean; tips: readonly string[]
   /** The row that was just made. */
   fresh: number | null
   limit: number | null
@@ -68,7 +68,7 @@ export function toyLine(view: ToyView): string {
   if (view.machine) return view.machine === 'Not placed' ? 'Press to place and start.' : view.machine === 'Running' ? 'Running · press to stop.' : 'Off · press to start.'
   const card = view.cards.find(one => one.chosen)
   if (!card?.hands.length) return `Press the picture to have it in your ${view.side} hand.`
-  return card.hands.length > 1 ? 'One in each hand.' : `In your ${card.hands[0]} hand.` + (view.headset ? ' It shows once the tablet is away.' : view.wand ? ' Hold the button in the picture and move.' : ' Click in the picture: ' + view.does + '.')
+  return card.hands.length > 1 ? 'One in each hand.' : `In your ${card.hands[0]} hand.` + (view.headset ? ' It shows once the tablet is away.' : view.tap ? ' Click once in the picture.' : view.wand ? ' Hold the button in the picture and move.' : ' Click in the picture: ' + view.does + '.')
 }
 
 export function drawToys(c: CanvasRenderingContext2D, view: ToyView, models: boolean, picture: ToyPicture) {
@@ -102,7 +102,7 @@ export function drawToys(c: CanvasRenderingContext2D, view: ToyView, models: boo
   if (!view.plain) write(`${view.headset ? 'A or X' : 'T'}: ${view.special.name}. ${view.special.line}`, PANEL.x, 274, '16px sans-serif', '#d3ecfe')
   if (!view.board) {
     // What else there is to know, a line for each.
-    write(view.machine ? 'Automatic bubble stream' : `${view.headset ? 'Trigger' : view.wand ? 'Hold and move' : 'Click'}: ${view.does}.`, PANEL.x, 312, 'bold 19px sans-serif', '#65e6cf')
+    write(view.machine ? 'Automatic bubble stream' : `${view.headset ? 'Trigger' : view.tap ? 'Click once' : view.wand ? 'Hold and move' : 'Click'}: ${view.does}.`, PANEL.x, 312, 'bold 19px sans-serif', '#65e6cf')
     view.tips.slice(0, 4).forEach((tip, i) => write(tip, PANEL.x, 342 + i * 27, '17px sans-serif', '#ffffff'))
     c.restore()
     return

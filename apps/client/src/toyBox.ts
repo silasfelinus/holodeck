@@ -25,6 +25,7 @@ import { PartyBubbles, PartyFloor, PartyPopper } from './partyThings'
 import { PartyBrush, PartyPoi, PartySparkler } from './partyWands'
 import { BubbleGun, BubbleMachine } from './toyBubblePair'
 import { ToyBalls } from './toyBalls'
+import { ToyButterfly } from './toyButterfly'
 import { ToyCats } from './toyCats'
 import { Crowd, ToyPaint } from './toyClay'
 import { ToyFx, rgb } from './toyFx'
@@ -155,6 +156,7 @@ export class ToyBox implements Stage {
     balls.balls.setLimit(this.limit)
     const bubbles = new BubbleMachine(this, this.still)
     return this.kit = { root, paint: new ToyPaint(scene), fx, party, plate: new ToyPlate(scene), horde: new ToyHorde(this), balls, plays: { superball: balls, laser: new ToyLaser(this), cat: new ToyCats(this), trampoline: new ToySprings(this),
+      butterfly: new ToyButterfly(this, this.still),
       sparkler: new PartySparkler(this), rainbow: new PartyBrush(this), poi: new PartyPoi(this), confetti: new PartyPopper(this), bubbles: new PartyBubbles(this), dancefloor: new PartyFloor(this), 'bubble-machine': bubbles, 'bubble-gun': new BubbleGun(this, bubbles) } }
   }
   // ----- what the items are given -----
@@ -249,7 +251,7 @@ export class ToyBox implements Stage {
       name: item.name, line: item.line, special: item.special, side: this.side, headset: this.inHeadset, away: this.away,
       plain: !!item.plain, machine: shown === 'bubble-machine' ? this.bubbleMachine?.toys.placed ? this.bubbleMachine.toys.placed.on ? 'Running' : 'Off' : this.bubblePlacementBlocked ? 'Blocked' : 'Not placed' : null,
       horde: item.weapon ? { on: !!rules?.on, wave: rules?.on ? rules.wave : 0, score: rules?.on ? rules.score : 0 } : null,
-      board: item.board && { kind: item.board, room: !!this.room?.boards, rows: (this.room?.boards?.[shown] ?? this.scores.best(shown)).slice(0, 5) }, does: item.does, wand: !!item.wand, tips: item.tips ?? [], who: this.scores.who, fresh: this.latest(),
+      board: item.board && { kind: item.board, room: !!this.room?.boards, rows: (this.room?.boards?.[shown] ?? this.scores.best(shown)).slice(0, 5) }, does: item.does, wand: !!item.wand, tap: !!item.tap, tips: item.tips ?? [], who: this.scores.who, fresh: this.latest(),
       limit: shown === 'superball' ? this.limit : null, out: this.loose.length + Number(!!this.bubbleMachine?.busy) + SIDES.filter(side => this.hands[side]).length,
     }
   }
@@ -464,7 +466,7 @@ export class ToyBox implements Stage {
       if (item.wand) {
         const on = turn && held.cool <= 0
         if (on) { this.shotAt = this.now; held.help = Math.min(held.help, 2) }
-        kit!.plays[held.id].hold?.(this.grip(side, held), dt, on)
+        kit!.plays[held.id].hold?.(this.grip(side, held), dt, on, turn)
       } else if (turn && held.cool <= 0 && (held.id !== 'bubble-gun' || held.triggerReady)) {
         held.cool = item.every; this.shotAt = this.now; held.kick = item.plain ? 0 : Math.max(held.kick, 0.75); held.warm = Math.min(1, held.warm + 0.09); held.help = Math.min(held.help, 2)
         kit!.plays[held.id].fire(this.grip(side, held)); this.turnOf = side === 'left' ? 'right' : 'left'
@@ -560,7 +562,7 @@ export class ToyBox implements Stage {
     if (this.now - this.toldAt < 0.2) return
     this.toldAt = this.now
     const rules = this.kit!.horde.rules, name = (side: Side) => this.hands[side] ? this.hands[side]!.id + (this.hands[side]!.shown ? '' : ' waits') : 'none'
-    const now = JSON.stringify({ left: name('left'), right: name('right'), loose: this.loose.length, balls: this.kit!.balls.balls.list.length, horde: rules.on ? rules.wave : -1, foes: rules.foes.length, score: rules.score, seen: this.spotted(), cats: 9 - (this.kit!.plays.cat as ToyCats).cats.in, pads: this.pads.length, up: this.flight ? Math.round(this.flight.peak * 10) / 10 : 0, full: SIDES.some(side => (this.hands[side]?.charge ?? 0) >= 1), party: this.partied() })
+    const now = JSON.stringify({ left: name('left'), right: name('right'), butterfly: (this.kit!.plays.butterfly as ToyButterfly).state(), loose: this.loose.length, balls: this.kit!.balls.balls.list.length, horde: rules.on ? rules.wave : -1, foes: rules.foes.length, score: rules.score, seen: this.spotted(), cats: 9 - (this.kit!.plays.cat as ToyCats).cats.in, pads: this.pads.length, up: this.flight ? Math.round(this.flight.peak * 10) / 10 : 0, full: SIDES.some(side => (this.hands[side]?.charge ?? 0) >= 1), party: this.partied() })
     if (now !== this.told) this.canvas.dataset.toys = this.told = now
   }
   /** Of the items for a party: what hangs in the air, and what has been done with it. */
