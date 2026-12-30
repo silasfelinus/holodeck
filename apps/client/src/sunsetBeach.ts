@@ -27,6 +27,9 @@ import { LIT } from '../../../packages/sunset/kit.ts'
 import type { Kitted } from '../../../packages/sunset/kit.ts'
 import { ANEMONES, BALLS, BEACH, BEACH_TEAR, BINGO, BOOTH, CABANA, CABANAS, CASTLE, CLIFF, DRAIN, FIRE, GRILL, MONSTERS, RADIO, RESORT_CONSOLE, ROCKS, SEATS, TELEVISIONS, TOWER, WALK, WAGON, boothPoint, ground, resortControlsAt } from '../../../packages/sunset/plan.ts'
 import type { Vec3 } from '../../../packages/sunset/plan.ts'
+import { loadTsunamona } from './tsunamonaModel.ts'
+import { readPrivateTsunamona } from './sunsetAssetGrant'
+import type { SunsetAssetGrant } from './sunsetAssetGrant'
 import { KaijuStation } from './kaijuStation'
 import { loadCrabigail, readCrabigail } from './crabigailModel'
 import type { CrabigailGrant } from './crabigailModel'
@@ -136,6 +139,49 @@ export class SunsetBeach {
   private readonly lastSong = new LastSong()
   /** Everybody who dances: one mesh and one paint each, its bones worked out in packages/sunset/dance.ts. */
   private readonly cast = new Cast()
+  private tsunamona: { model: NonNullable<Awaited<ReturnType<typeof loadTsunamona>>>; mount: TransformNode; fallback: Mesh } | null = null
+  private tsunamonaLoading = false
+
+  private tsunamonaGrantEpoch = 0
+  /** Invoke on an authorized catalog selection, and again with null on session/room loss. */
+  async selectPrivateTsunamona(grant: SunsetAssetGrant | null, fetcher: typeof fetch = fetch): Promise<boolean> {
+    const epoch = ++this.tsunamonaGrantEpoch
+    if (this.tsunamona) {
+      const { model, mount, fallback } = this.tsunamona
+      this.tsunamona = null
+      model.dispose()
+      mount.dispose()
+      fallback.setEnabled(true)
+    }
+    if (!grant || this.root.isDisposed()) return false
+    const bytes = await readPrivateTsunamona(grant, fetcher)
+    if (!bytes || epoch !== this.tsunamonaGrantEpoch) return false
+    return this.installTsunamona(bytes, () => epoch === this.tsunamonaGrantEpoch)
+  }
+
+  /** The caller must already be authorized to read the asset. No public fallback URL. */
+  private async installTsunamona(bytes: Uint8Array, current: () => boolean): Promise<boolean> {
+    const actor = this.actors.find(a => a.id === 'tsunamona')
+    if (!actor || this.tsunamona || this.tsunamonaLoading || this.root.isDisposed()) return false
+    const mount = new TransformNode('sunset-tsunamona-rig-mount', this.scene)
+    const { at, yaw } = PLACES.tsunamona
+    mount.parent = this.root
+    mount.position.set(...at)
+    mount.rotation.y = yaw
+    mount.scaling.setAll(5.8)
+    this.tsunamonaLoading = true
+    try {
+      const model = await loadTsunamona(bytes, mount)
+      if (!model || !current()) { model?.dispose(); mount.dispose(); return false }
+      this.tsunamona = { model, mount, fallback: actor.mesh }
+      actor.mesh.setEnabled(false)
+      return true
+    } catch {
+      mount.dispose()
+      return false
+    } finally { this.tsunamonaLoading = false }
+  }
+
   private readonly kaiju: KaijuStation
   private crabigailEpoch = 0
   private crabigailRig: { model: NonNullable<Awaited<ReturnType<typeof loadCrabigail>>>; mount: TransformNode; fallback: Mesh } | null = null
@@ -487,6 +533,12 @@ export class SunsetBeach {
     dataset.sunsetPlayer = JSON.stringify({ available, running, location: this.lounge?.standing ? 'last-resort' : 'radio', open: Object.keys(immersive ? this.player.places() : this.player.points(this.canvas)).length > 0 }); dataset.sunsetPlays = String(!!this.sound.pulse())
   }
   private dance(dt: number, here: Vec3, puppet: KaijuPose | null) {
+    if (this.tsunamona) {
+      const performed = puppet?.id === 'tsunamona'
+      this.tsunamona.mount.setEnabled(!performed)
+      this.tsunamona.fallback.setEnabled(performed)
+      if (!performed) this.tsunamona.model.step(this.heard.now.dance, this.heard.now.music, this.calm || this.soft || this.reduced)
+    }
     const rig = this.crabigailRig
     if (rig) {
       const piloted = puppet?.id === 'crabigail'
