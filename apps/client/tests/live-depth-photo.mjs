@@ -24,7 +24,7 @@ try {
   browser = await chromium.launch(process.env.CHROME_BIN ? { executablePath: process.env.CHROME_BIN } : {})
   const page = await browser.newPage()
   page.setDefaultTimeout(10000)
-  let pauseDepth = false, slowDepth = false, requests = 0, finish
+  let pauseDepth = false, slowDepth = false, busyDepth = false, requests = 0, finish
   await page.route(origin + '/live-depth-fixture', async route => {
     const html = (await readFile(root + '/index.html', 'utf8')).replace('<script type="module" src="/src/startup.ts"></script>', '')
     await route.fulfill({ contentType: 'text/html', body: html })
@@ -50,6 +50,7 @@ try {
     if (path === first + '/depth-photo' || path === second + '/depth-photo') {
       assert.equal(route.request().headers().authorization, 'Bearer ' + token)
       requests++
+      if (busyDepth) return route.fulfill({ headers, status: 503, body: '' })
       if (slowDepth && path === first + '/depth-photo') await new Promise(resolve => setTimeout(resolve, 12_000))
       if (pauseDepth) await new Promise(resolve => { finish = resolve })
       return route.fulfill({ headers: { ...headers, 'content-length': String(png.length) }, contentType: 'image/png', body: png }).catch(() => {})
@@ -124,6 +125,7 @@ try {
   await page.evaluate(async () => {
     const { Theatre } = await import('/src/theatre.ts')
     const babylon = performance.getEntriesByType('resource').find(entry => entry.name.includes('/deps/@babylonjs_core.js'))
+    window.fixtureBabylon = babylon.name
     const { NullEngine, Scene } = await import(babylon.name)
     const engine = new NullEngine(), scene = new Scene(engine)
     const screen = new Theatre(scene, document.createElement('canvas'), {})
@@ -151,7 +153,67 @@ try {
   await page.waitForFunction(next => window.__liveDepth.panel.privateNow()?.item === next &&
     !window.__liveDepth.panel.privateNow()?.running, next)
   assert.ok(await page.evaluate(() => window.__liveDepth.panel.cinemaFrame()), 'denied slide does not close the previous photo')
-  console.log('Desktop and narrow private Media showed only live playback; tablet Next reauthorized 3D for the next slide.')
+  // Starting 3D just before auto-advance must keep the same flat picture, even
+  // after the old timer's maximum. Use the real browser controls and route.
+  slowDepth = false
+  await page.clock.install()
+  await open()
+  await page.clock.runFor(9_000)
+  finish = undefined; pauseDepth = true
+  await button.click()
+  for (let retries = 0; !finish && retries < 100; retries++) await new Promise(resolve => setTimeout(resolve, 25))
+  assert.ok(finish, 'late request reached the room service')
+  assert.equal(await button.textContent(), 'Cancel 3D')
+  await page.evaluate(() => {
+    const panel = window.__liveDepth.panel
+    window.flatBeforeDepth = panel.cinemaFrame()?.source
+    if (!window.flatBeforeDepth) throw Error('flat frame missing at request start')
+  })
+  await page.clock.runFor(20_000)
+  assert.deepEqual(await page.evaluate(() => {
+    const { panel } = window.__liveDepth
+    return { item: panel.privateNow()?.item, flat: panel.cinemaFrame()?.source === window.flatBeforeDepth,
+      stereo: Boolean(panel.cinemaFrame()?.stereo), pending: panel.depthView().pending }
+  }), { item: id, flat: true, stereo: false, pending: true })
+  assert.equal(await button.getAttribute('aria-pressed'), 'false', 'still in flat mode while waiting')
+  pauseDepth = false; finish()
+  await page.waitForFunction(() => window.__liveDepth.panel.cinemaFrame()?.stereo?.layout === 'sbs')
+  await page.clock.runFor(9_000)
+  assert.equal(await page.evaluate(() => window.__liveDepth.panel.privateNow()?.item), id, 'ready 3D gets a fresh viewing interval')
+  await button.click()
+  busyDepth = true
+  await button.click()
+  await page.waitForFunction(() => window.__liveDepth.panel.depthView().note.includes('busy'))
+  assert.equal(await button.textContent(), 'Play in 3D', 'busy failure returns to retryable 2D')
+  assert.equal(await page.evaluate(() => window.__liveDepth.panel.cinemaFrame()?.source === window.flatBeforeDepth), true)
+  busyDepth = false
+  await button.click()
+  await page.waitForFunction(() => window.__liveDepth.panel.cinemaFrame()?.stereo?.layout === 'sbs')
+  assert.equal(await page.evaluate(() => window.__liveDepth.panel.privateNow()?.item), id)
+
+  await page.evaluate(async () => {
+    const { attachXRHelp } = await import('/src/xrHelpPanel.ts')
+    const { NullEngine, Scene, Observable, FreeCamera, Vector3, WebXRState } = await import(window.fixtureBabylon)
+    const engine = new NullEngine(), scene = new Scene(engine)
+    const camera = new FreeCamera('head', new Vector3(0, 1.6, 0), scene)
+    const states = new Observable(), frames = new Observable()
+    const experience = { input: { controllers: [] }, baseExperience: { camera, state: WebXRState.IN_XR,
+      onStateChangedObservable: states, sessionManager: { onXRFrameObservable: frames } } }
+    const canvas = document.createElement('canvas'), panel = window.__liveDepth.panel
+    let clicked = false, requested = 0
+    attachXRHelp(scene, experience, canvas, () => clicked, () => ({ stale: false, build: '', room: null }),
+      { here: () => true, near: () => false, call: () => { requested++ }, hide: () => {}, stay: () => {} },
+      () => panel.presentingDepthPhoto)
+    states.notifyObservers(WebXRState.IN_XR)
+    window.depthHelp = { shown: () => canvas.dataset.xrHelp === 'shown',
+      request: () => { clicked = true; frames.notifyObservers(); clicked = false; return requested },
+      dispose: () => { scene.dispose(); engine.dispose() } }
+  })
+  await page.clock.runFor(800)
+  assert.equal(await page.evaluate(() => window.depthHelp.shown()), false, 'photo depth prevents the unsolicited headset tutorial')
+  assert.equal(await page.evaluate(() => window.depthHelp.request()), 1, 'explicit gallery help is still available')
+  await page.evaluate(() => window.depthHelp.dispose())
+  console.log('Private 2D stayed visible past the former slide deadline, swapped in place, and retried after Busy. Headset help stayed request-only during photo depth.')
 
 } finally {
   await browser?.close()

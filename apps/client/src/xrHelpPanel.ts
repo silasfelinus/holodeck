@@ -13,7 +13,8 @@ import type { PlaceCard } from './timedCard'
 const W = 1024, H = 640
 export function attachXRHelp(scene: Scene, xr: WebXRDefaultExperience, canvas: HTMLCanvasElement,
     /** The left stick was clicked by itself in the frame just gone. */ clicked: () => boolean,
-    status: () => Omit<HelpStatus, 'controllers' | 'teleport' | 'bare'>, place: PlaceCard) {
+    status: () => Omit<HelpStatus, 'controllers' | 'teleport' | 'bare'>, place: PlaceCard,
+    quietHelp: () => boolean = () => false) {
   const plane = MeshBuilder.CreatePlane('xr-help', { width: 1.1, height: 1.1 * H / W }, scene)
   plane.isPickable = false
   plane.setEnabled(false)
@@ -28,6 +29,7 @@ export function attachXRHelp(scene: Scene, xr: WebXRDefaultExperience, canvas: H
   let last = ''
   // The first time a visit goes over to bare hands, the card says how they work: they have no button to ask with.
   let metHands = false
+  let automatic = false
 
   const bare = () => xr.input.controllers.length > 0 && xr.input.controllers.every(c => !!c.inputSource.hand)
   function current(): HelpStatus {
@@ -65,7 +67,9 @@ export function attachXRHelp(scene: Scene, xr: WebXRDefaultExperience, canvas: H
     if (forward.lengthSquared() < 1e-4) forward.set(0, 0, 1)
     return forward.normalize()
   }
-  function show(seconds = CARD_SECONDS.arriving) {
+  function show(seconds = CARD_SECONDS.arriving, auto = false) {
+    if (auto && quietHelp()) return
+    automatic = auto
     const camera = xr.baseExperience.camera, forward = ahead()
     plane.position.copyFrom(camera.position.add(forward.scale(1.4)))
     plane.position.y = camera.position.y - 0.05
@@ -108,7 +112,7 @@ export function attachXRHelp(scene: Scene, xr: WebXRDefaultExperience, canvas: H
 
   const stateObserver = xr.baseExperience.onStateChangedObservable.add(value => {
     metHands = false
-    if (value === WebXRState.IN_XR) window.setTimeout(() => { if (xr.baseExperience.state === WebXRState.IN_XR) show() }, 600)
+    if (value === WebXRState.IN_XR) window.setTimeout(() => { if (xr.baseExperience.state === WebXRState.IN_XR) show(CARD_SECONDS.arriving, true) }, 600)
     else { hide(); note.setEnabled(false) }
   })
   const frame = xr.baseExperience.sessionManager.onXRFrameObservable.add(() => {
@@ -123,7 +127,8 @@ export function attachXRHelp(scene: Scene, xr: WebXRDefaultExperience, canvas: H
     }
     if (left?.mapping !== 'xr-standard' || !left.buttons[3]) place.stay()
     follow()
-    if (!metHands && bare()) { metHands = true; show() }
+    if (!metHands && bare()) { metHands = true; show(CARD_SECONDS.arriving, true) }
+    if (automatic && card.shown && quietHelp()) hide()
     if (card.expire()) hide()
     if (!card.shown) return
     draw()
