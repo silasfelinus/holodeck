@@ -39,7 +39,7 @@ import {
 } from '@babylonjs/core'
 import { Ray } from '@babylonjs/core'
 import type { Scene, WebXRDefaultExperience, WebXRInputSource } from '@babylonjs/core'
-import { MAKEOVER_ROW, Toolkit, shapeSpot, tabletActionAt, TABLET_SCALE, GRIP_PLACEMENTS, tabOf, pulseToolkitFeedback, TABLET_RETURN, isTabletReturn, MEDIA_SEARCH_ROWS, isMediaSearchAction, isLibraryTabletAction, tabletTabs, tabWidth, TAB_X } from './toolkitState'
+import { MAKEOVER_ROW, Toolkit, shapeSpot, tabletActionAt, TABLET_SCALE, GRIP_PLACEMENTS, tabOf, pulseToolkitFeedback, TABLET_RETURN, isTabletReturn, MEDIA_SEARCH_ROWS, isMediaSearchAction, isLibraryTabletAction, tabletTabAt, tabletTabs, tabWidth, TAB_X } from './toolkitState'
 import { LibraryTablet } from './libraryTablet'
 import type { TabletTab, Hand, DesktopTabletControls, MediaTabletControls, MediaSearchKey, LibraryTabletControls, SkyTabletControls } from './toolkitState'
 import { isSkyTabletAction, isFitTabletAction, isEffectsPage, fitTurn, FIT_ROW_Y, FIT_STEP_X, FIT_STEP_WIDTH } from './toolkitState'
@@ -558,8 +558,11 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       spot(x, 85, wide, 64)
       context.fillStyle = active ? FRONT.accent : FRONT.ink
       context.font = tabs.length > 9 ? '600 14px system-ui' : '600 15px system-ui'
-      const width = Math.min(wide - 6, context.measureText(label).width)
-      context.fillText(label, x + (wide - width) / 2, 122, wide - 6)
+      const lines = label === 'Character Maker' ? ['Character', 'Maker'] : [label]
+      lines.forEach((line, i) => {
+        const width = Math.min(wide - 6, context.measureText(line).width)
+        context.fillText(line, x + (wide - width) / 2, lines.length === 2 ? 111 + 18 * i : 122, wide - 6)
+      })
     }
     tabs.forEach(([tab, label], index) => tabButton(tab === 'messages' ? messagesTabLabel(messages!) : label, TAB_X(index, tabs.length), tab === tabOf(state.page)))
     if (messages?.admin && messages.unread && !messages.recording) talk.unread(context as unknown as CanvasRenderingContext2D, messages.unread, TAB_X(tabs.findIndex(([tab]) => tab === 'messages'), tabs.length) + wide - 13, 98)
@@ -962,6 +965,15 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
   const spotsNow = () => state.page === 'library' ? [...spots, ...shelf.spots(canReturn(), wall?.state() ?? 'none')] : [...spots, ...(state.page === 'gallery-tablet' && gallery?.controls.shelf?.spots() || [])]
 
   function openTab(tab: TabletTab) {
+    if (tab === 'avatar-wardrobe') {
+      if (!wardrobe) return
+      // Always enter the maker on the player's own existing draft, even after editing a sister.
+      // Selecting this subject does not cancel or copy either wardrobe.
+      state.page = tab
+      wardrobe.setSubject('me')
+      wardrobe.open()
+      return
+    }
     state.page = tab
   }
   /** The tab beside this one, from any page but those that are being typed on. */
@@ -1184,7 +1196,8 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         if (action === 'search-submit') state.page = 'steam'
       }
     } else if (action === 'avatar-wardrobe') {
-      if (wardrobe) { state.page = action; wardrobe.open() }
+      if (tabletTabAt(x, y, messages?.admin) === action) openTab(action)
+      else if (wardrobe) { state.page = action; wardrobe.open() }
     } else if (action === 'avatar-pieces' || action === 'avatar-head' || action === 'avatar-makeover') {
       // A sister's clothes are her own; her body, hair and makeup are what can change.
       if (wardrobe && wardrobe.current().subject === 'me') state.page = action

@@ -47,7 +47,7 @@ test('the tablet keeps only the current room objects and drops the selection wit
 })
 
 test('tablet hit areas route tabs and actions without treating whitespace as a control', () => {
-  assert.deepEqual(TABLET_TABS.map(([page]) => page), ['powers', 'places', 'items', 'library-player', 'gallery-menu', 'comfort'])
+  assert.deepEqual(TABLET_TABS.map(([page]) => page), ['powers', 'places', 'items', 'library-player', 'gallery-menu', 'avatar-wardrobe', 'comfort'])
   for (const [index, [page]] of TABLET_TABS.entries()) assert.equal(tabletActionAt('comfort', TAB_X(index) + 70, 100), page)
   assert.equal(tabletActionAt('comfort', TAB_X(1) - 3, 100), null, 'the gap between tabs')
   assert.equal(tabletActionAt('comfort', 755, 100), null, 'the right margin stays blank')
