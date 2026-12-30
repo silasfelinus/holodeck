@@ -11,7 +11,7 @@ const has = (page, id) => until(page, 'the Media tab has ' + id, id => !!JSON.pa
 const opens = (page, id) => until(page, 'the ' + id + ' page', id => document.querySelector('#world').dataset.xrTabletPage === id, id)
 
 /** The free hand points its ray at the middle of a key, from a hand's breadth before it, and pulls its trigger once. `tab` is the way to the Media tab, from the library or any other page. */
-async function pull(page, hand, id) {
+export async function pull(page, hand, id) {
   if (id !== 'tab') await has(page, id)
   const library = id === 'tab' && await page.evaluate(() => document.querySelector('#world').dataset.xrTabletPage === 'library')
   const { x, y, width, height } = library ? libraryBar(false, false).find(row => row.action === 'menu').rect : id === 'tab' ? await openTab(page, 'library-player') : await mediaKey(page, id)

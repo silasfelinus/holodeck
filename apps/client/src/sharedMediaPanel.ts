@@ -29,6 +29,7 @@ export class SharedMediaPanel {
   private send: (command: MediaCommand) => boolean
   private auth?: { origin: string; bearer: string }
   private self?: string
+  private portableViewerGeneration = 0
   private canHost = false
   private invitation?: string
   private state?: SharedMediaState
@@ -650,6 +651,7 @@ export class SharedMediaPanel {
   }
   disconnect() { this.reset(); this.auth = undefined; this.maturity.bind() }
   reset() {
+    this.portableViewerGeneration++
     this.clearMedia()
     this.self = undefined; this.canHost = false
     this.mute.checked = true; this.video.muted = true
@@ -910,6 +912,12 @@ export class SharedMediaPanel {
   roomAnalyser() { return this.spatialGraph.analyser() }
   /** A film, an audiobook or the room's own film with its sound on: the listener's music makes way for it. */
   get sounding() { return this.privateKind === 'video' || (!!this.state && this.accepted && this.state.kind !== 'image' && !this.video.muted) }
+  /** Opaque live viewer scope; never a library identifier, credential or grant URL. */
+  portableViewerScope(): number | undefined {
+    const library = this.privateKind ? this.privateLibrary : this.state?.item.libraryId
+    return this.auth && this.self && library && this.maturity.allows(library) ? this.portableViewerGeneration : undefined
+  }
+
   canBrowse() { return !!this.auth && !!this.self && !this.state && !this.pending }
   /** Bearer-scoped catalog access for the Holodeck Media browser; never persisted. */
   catalogAccess(): { origin: string; bearer: string } | undefined { return this.auth && this.self ? { ...this.auth } : undefined }
