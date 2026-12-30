@@ -28,6 +28,8 @@ import type { Kitted } from '../../../packages/sunset/kit.ts'
 import { ANEMONES, BALLS, BEACH, BEACH_TEAR, BINGO, BOOTH, CABANA, CABANAS, CASTLE, CLIFF, DRAIN, FIRE, GRILL, MONSTERS, RADIO, RESORT_CONSOLE, ROCKS, SEATS, TELEVISIONS, TOWER, WALK, WAGON, boothPoint, ground, resortControlsAt } from '../../../packages/sunset/plan.ts'
 import type { Vec3 } from '../../../packages/sunset/plan.ts'
 import { KaijuStation } from './kaijuStation'
+import { loadCrabigail, readCrabigail } from './crabigailModel'
+import type { CrabigailGrant } from './crabigailModel'
 import type { KaijuPose } from '../../../packages/sunset/kaiju.ts'
 import { Cast, PERFORMERS, PLACES, PUPPETS } from '../../../packages/sunset/dance.ts'
 import type { Performer } from '../../../packages/sunset/dance.ts'
@@ -135,6 +137,40 @@ export class SunsetBeach {
   /** Everybody who dances: one mesh and one paint each, its bones worked out in packages/sunset/dance.ts. */
   private readonly cast = new Cast()
   private readonly kaiju: KaijuStation
+  private crabigailEpoch = 0
+  private crabigailRig: { model: NonNullable<Awaited<ReturnType<typeof loadCrabigail>>>; mount: TransformNode; fallback: Mesh } | null = null
+  /** Use only a current catalog grant, and call with null when that grant is lost. */
+  async selectPrivateCrabigail(grant: CrabigailGrant | null, fetcher: typeof fetch = fetch) {
+    const epoch = ++this.crabigailEpoch
+    const previous = this.crabigailRig
+    this.crabigailRig = null
+    if (previous) {
+      previous.model.dispose()
+      previous.mount.dispose()
+      previous.fallback.setEnabled(true)
+    }
+    if (!grant || this.root.isDisposed()) return false
+    const fallback = this.actors.find(actor => actor.id === 'crabigail')?.mesh
+    if (!fallback) return false
+    const bytes = await readCrabigail(grant, fetcher)
+    if (!bytes || epoch !== this.crabigailEpoch || this.root.isDisposed()) return false
+    const mount = new TransformNode('sunset-crabigail-rig', this.scene)
+    mount.parent = this.root
+    mount.position.set(...PLACES.crabigail.at)
+    mount.rotation.y = PLACES.crabigail.yaw
+    mount.scaling.setAll(12)
+    mount.setEnabled(false)
+    try {
+      const model = await loadCrabigail(bytes, mount)
+      if (!model || epoch !== this.crabigailEpoch || this.root.isDisposed()) {
+        model?.dispose()
+        mount.dispose()
+        return false
+      }
+      this.crabigailRig = { model, mount, fallback }
+      return true
+    } catch { mount.dispose(); return false }
+  }
   private readonly actors: { id: Performer; mesh: Mesh; paint: ShaderMaterial }[] = []
   private towers!: { mesh: Mesh; matrices: Float32Array }
   sky: SkyShowMesh | null = null
@@ -451,6 +487,13 @@ export class SunsetBeach {
     dataset.sunsetPlayer = JSON.stringify({ available, running, location: this.lounge?.standing ? 'last-resort' : 'radio', open: Object.keys(immersive ? this.player.places() : this.player.points(this.canvas)).length > 0 }); dataset.sunsetPlays = String(!!this.sound.pulse())
   }
   private dance(dt: number, here: Vec3, puppet: KaijuPose | null) {
+    const rig = this.crabigailRig
+    if (rig) {
+      const piloted = puppet?.id === 'crabigail'
+      rig.fallback.setEnabled(piloted)
+      rig.mount.setEnabled(!piloted)
+      if (!piloted) rig.model.step(this.heard.now.dance, this.heard.now.music, this.reduced)
+    }
     { const { at, yaw, size } = PLACES.crabigail, [x, y, z] = this.cast.rigs.crabigail.where(CRABIGAIL.lamp, [0.6, 9.25, -0.9]), s = Math.sin(yaw), c = Math.cos(yaw); this.heard.now.lens = [at[0] + (x * c + z * s) * size, at[1] + y * size, at[2] + (z * c - x * s) * size, this.heard.now.light + yaw] }
     this.cast.step(this.heard, this.seconds, dt, here, this.play.asked, this.level > 1 && (this.frames = !this.frames) ? NEAR_ONES : undefined, puppet); for (const a of this.actors) a.paint.setArray4('bones', this.cast.rigs[a.id].out as unknown as number[])
   }
@@ -463,5 +506,5 @@ export class SunsetBeach {
   broken(): string { return this.paint.broken() || this.gate!.broken() || this.sky!.broken() || this.balls!.broken() }
   /** Begins a rare event whatever plays, for the page's own checks. */
   showWonder(id: BeachWonderId) { this.wonders.show(id) }
-  dispose() { this.radio.dispose(); this.closeLounge(); this.sound.dispose(); this.gate?.dispose(); this.tv?.dispose(); this.signs?.dispose(); this.sky?.dispose(); this.balls?.dispose(); if (this.paint) this.paint.dispose(); this.root.dispose() }
+  dispose() { void this.selectPrivateCrabigail(null); this.radio.dispose(); this.closeLounge(); this.sound.dispose(); this.gate?.dispose(); this.tv?.dispose(); this.signs?.dispose(); this.sky?.dispose(); this.balls?.dispose(); if (this.paint) this.paint.dispose(); this.root.dispose() }
 }
