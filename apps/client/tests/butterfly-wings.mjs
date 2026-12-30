@@ -74,15 +74,29 @@ try {
       const d=window.__holodeckTestDevice,s=window.__holodeckTestSession,{x,y,z}=d.position
       const to=(l,r)=>{ d.controllers.left.position.set(x-0.43,y+l,z-0.24); d.controllers.right.position.set(x+0.43,y+r,z-0.24) }
       const room = await s.requestReferenceSpace('local-floor')
-      const snapshot = () => new Promise(resolve => s.requestAnimationFrame((ms, frame) => {
+      const read = (ms, frame) => {
         const headY = frame.getViewerPose(room)?.transform.position.y
         const handY = Object.fromEntries([...s.inputSources].map(src => [src.handedness, frame.getPose(src.gripSpace, room)?.transform.position.y - headY]))
-        resolve({ ms, handY, height: Number(document.querySelector('#world').dataset.wingHeight) })
-      }))
-      to(-0.66,-0.66); const low = await snapshot()
-      to(-0.12,both ? -0.12 : -0.66); const high = await snapshot()
-      await new Promise(resolve => setTimeout(resolve, 120))
-      to(-0.66,-0.66); const down = await snapshot()
+        return { ms, handY, height: Number(document.querySelector('#world').dataset.wingHeight) }
+      }
+      const {low, high, down} = await new Promise(resolve => {
+        to(-0.66,-0.66)
+        s.requestAnimationFrame((ms, frame) => {
+          const low=read(ms,frame)
+          to(-0.12,both ? -0.12 : -0.66)
+          s.requestAnimationFrame((ms, frame) => {
+            const high=read(ms,frame)
+            // Synchronous pose switching avoids an extra software-rendered frame
+            // between observing the raised pose and emitting the downstroke.
+            const stroke = () => {
+              to(-0.66,-0.66)
+              s.requestAnimationFrame((ms,frame)=>resolve({low,high,down:read(ms,frame)}))
+            }
+            if (high.ms-low.ms >= 95) stroke()
+            else setTimeout(stroke, 110)
+          })
+        })
+      })
       return { low, high, down }
     },both)
     const one = await gesture(false)
@@ -91,6 +105,7 @@ try {
     const two = await gesture(true)
     assert.ok(two.high.handY.left > -0.22 && two.high.handY.right > -0.22)
     assert.ok(two.down.handY.left < -0.52 && two.down.handY.right < -0.52)
+    assert.ok(two.down.ms - two.high.ms >= 95 && two.down.ms - two.high.ms <= 760, 'emulated downstroke must fit the actual gesture window')
     await rises(xr)
     console.log('XR movement: ' + JSON.stringify({ oneArm: one.down.height, twoArm: await height(xr), downstrokeMs: Math.round(two.down.ms - two.high.ms) }))
     await landed(xr)
