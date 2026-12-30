@@ -247,7 +247,7 @@ export function createRoomService(options: Options) {
   let guestRequests = 0
   let avatarAccountRequests = 0, messageRequests = 0
   let publicCabinetRequests = 0
-  const playback = options.media ? new PlaybackSessions(options.media, options.mediaIdentity ?? options.identity, Date.now, sharedPlaybackScope, options.audioConverter, options.videoStreamer, options.photoPreviews, options.depthPhotoConverter, options.depthMovieConverter) : undefined
+  const playback = options.media ? new PlaybackSessions(options.media, options.mediaIdentity ?? options.identity, () => Date.now(), sharedPlaybackScope, options.audioConverter, options.videoStreamer, options.photoPreviews, options.depthPhotoConverter, options.depthMovieConverter) : undefined
   const playlists = options.media ? new PlaylistStore(options.root) : undefined
   const musicPreferences = options.media ? new MusicPreferenceStore(options.root) : undefined
   const mediaFavorites = options.media ? new MediaFavoriteStore(options.root) : undefined
@@ -621,8 +621,79 @@ export function createRoomService(options: Options) {
       return fail('invalid', 'Invalid voice negotiation direction')
     send(recipient, { type: 'voice-signal', roomId, from: peer.id, signal: command.signal })
   }
+  type PresentationChannel = 'watch' | 'listen'
+  type Presentation = { stamp: object | string; source: { libraryId: string; itemId: string }; kind: 'audio' | 'image' | 'video'; host: Peer; revision: number; playing: boolean; position: number; at: number }
+  type GuestOffer = { handle: string; stamp: Presentation['stamp']; hostId: string; revision: number }
+  const guestOffers = new WeakMap<Peer, Partial<Record<PresentationChannel, GuestOffer>>>()
+  const presentationChannels = ['watch', 'listen'] as const
+  function presentation(roomId: string, channel: PresentationChannel): Presentation | undefined {
+    const media = channel === 'watch' ? sharedMedia.get(roomId) : undefined
+    const song = channel === 'listen' ? songs.of(roomId) : undefined
+    const state = media?.state ?? song
+    if (!state || !options.media?.allowsRoomPresentation(state.item.libraryId)) return
+    const host = roomPeers(roomId).find(peer => peer.id === (media?.state.hostPeerId ?? song?.host))
+    if (!host || !host.session || host.session.guest || host.session.until <= Date.now()) return
+    return { stamp: media?.version ?? song!.id + ':' + song!.turn, source: state.item, kind: media?.state.kind ?? 'audio',
+      host, revision: state.revision, playing: state.playing, position: state.position, at: state.at }
+  }
+  function publishGuestPresentation(peer: Peer) {
+    const session = peer.session
+    if (!session?.guest || peer.closed || !mayStay(session.guest)) return
+    const offers = guestOffers.get(peer) ?? {}
+    guestOffers.set(peer, offers)
+    for (const channel of presentationChannels) {
+      const current = presentation(session.roomId, channel), old = offers[channel]
+      if (!current) {
+        if (old) { delete offers[channel]; send(peer, { type: 'guest-presentation', channel, state: null }) }
+        continue
+      }
+      if (old && old.stamp === current.stamp && old.hostId === current.host.id && old.revision === current.revision) continue
+      const handle = old?.stamp === current.stamp && old.hostId === current.host.id ? old.handle : randomBytes(16).toString('hex')
+      offers[channel] = { handle, stamp: current.stamp, hostId: current.host.id, revision: current.revision }
+      const { kind, revision, playing } = current, at = Date.now()
+      const position = Math.min(86400, current.position + (playing ? Math.max(0, at - current.at) / 1000 : 0))
+      send(peer, { type: 'guest-presentation', channel, state: { handle, kind, revision, playing, position, at } })
+    }
+  }
+  function publishGuestRoom(roomId: string) {
+    for (const peer of roomPeers(roomId)) if (peer.session?.guest) publishGuestPresentation(peer)
+  }
+  async function guestPlaybackScope(handle: string, bearer: string, origin: string) {
+    const guest = desk.guest(bearer)
+    if (!guest || !mayStay(guest)) return
+    for (const peer of roomPeers(guest.roomId)) {
+      const session = peer.session, offers = guestOffers.get(peer)
+      if (peer.origin !== origin || session?.bearer !== bearer || session.guest !== guest || !offers) continue
+      for (const channel of presentationChannels) {
+        const offered = offers[channel], current = presentation(guest.roomId, channel)
+        if (!offered || offered.handle !== handle || !current || current.host.id !== offered.hostId || current.stamp !== offered.stamp) continue
+        const hostSession = current.host.session!
+        const valid = () => {
+          const latest = presentation(guest.roomId, channel)
+          return !peer.closed && peer.session === session && session.until > Date.now() && mayStay(guest) &&
+            current.host.session === hostSession && latest?.host === current.host && latest.stamp === current.stamp &&
+            guestOffers.get(peer)?.[channel]?.handle === handle
+        }
+        const authorize = async () => {
+          if (!valid()) return false
+          try {
+            const db = await refresh(hostSession)
+            const role = roomRole((await db.read(guest.roomId, hostSession.actor.id)).access, hostSession.actor.id)
+            return valid() && (role === 'owner' || role === 'editor')
+          } catch { return false }
+        }
+        if (!await authorize()) return
+        const source = await options.media!.readRange(hostSession.bearer, current.source.libraryId, current.source.itemId, 'bytes=0-0', hostSession.actor.id)
+        if (!valid() || source.mime.split('/')[0] !== current.kind) return
+        if (channel === 'watch' && sharedMedia.get(guest.roomId)?.version.version !== source.version) return
+        return { ...current.source, version: source.version, valid, authorize,
+          recipient: peer.id + ':' + channel, sourceBearer: hostSession.bearer, sourceActorId: hostSession.actor.id }
+      }
+    }
+  }
   function mediaEnd(roomId: string, media: MediaRoom) {
     sharedMedia.remove(roomId, media)
+    publishGuestRoom(roomId)
     for (const peer of roomPeers(roomId)) {
       if (media.members.has(peer.id) || media.invited.has(peer.id)) send(peer, { type: 'media-ended', sessionId: media.state.sessionId })
     }
@@ -708,6 +779,7 @@ export function createRoomService(options: Options) {
         if (peer.id === media.state.hostPeerId) { mediaEnd(roomId, media); return }
       }
     }
+    publishGuestRoom(roomId)
   }
   // --- One person's music for the room (docs/visiting-together.md) --------------------
   const songs = new Songs()
@@ -757,7 +829,7 @@ export function createRoomService(options: Options) {
     const message = { type: 'song-open', roomId, open: song ? { id: song.id, by: song.by, mine: song.host === peer.id, may } : null }, text = JSON.stringify(message)
     if (peer.songOpen !== text) { peer.songOpen = text; send(peer, message) }
   }
-  const songOpens = (roomId: string) => { for (const peer of roomPeers(roomId)) void songOpen(peer) }
+  const songOpens = (roomId: string) => { publishGuestRoom(roomId); for (const peer of roomPeers(roomId)) void songOpen(peer) }
   function songLeave(peer: Peer) {
     const roomId = peer.session?.roomId, song = roomId ? songs.of(roomId) : undefined
     if (!song?.listeners.has(peer.id)) return
@@ -789,6 +861,7 @@ export function createRoomService(options: Options) {
       const before = song?.turn, shared = songs.share(roomId, peer.id, nameOf(session), command, now)
       if (!shared) return fail('conflict', 'Somebody else is playing for the room')
       if (shared !== song || shared.turn !== before) songOpens(roomId)
+      else publishGuestRoom(roomId)
       for (const id of shared.listeners.keys()) { const other = songPeer(shared, id); if (other) void songAsk(shared, other) }
       return
     }
@@ -804,6 +877,7 @@ export function createRoomService(options: Options) {
       if (song.host !== peer.id) return fail('forbidden', 'It is not your music')
       const { turn } = song, asks = songs.set(song, command, now)
       if (song.turn !== turn) songOpens(roomId)
+      else publishGuestRoom(roomId)
       for (const id of song.listeners.keys()) {
         const other = songPeer(song, id)
         if (!other) continue
@@ -1150,6 +1224,17 @@ export function createRoomService(options: Options) {
           else respond(res, httpStatus(error), { error: publicCode(error) })
         } else if (!res.destroyed) res.destroy()
       } finally { messageRequests-- }
+      return
+    }
+    const guestPresentation = /^\/media\/presentation\/([0-9a-f]{32})$/.exec(url)
+    if (guestPresentation && playback && !closing) {
+      if (!options.tls || !origins.has(origin)) { respond(res, 403, { error: 'forbidden' }); return }
+      if (req.method !== 'POST') { respond(res, 405, { error: 'invalid' }); return }
+      if (playbackControls >= 4) { respond(res, 503, { error: 'busy' }); return }
+      playbackControls++
+      try { await playback.guest(req, res, origin, bearerOf(req), guestPresentation[1]!, guestPlaybackScope) }
+      catch { if (!res.destroyed && !res.headersSent) respond(res, 403, { error: 'forbidden' }) }
+      finally { playbackControls-- }
       return
     }
     if (playback && !closing && (url.startsWith('/media/playback/') || url.startsWith('/media/shared/') ||
@@ -2290,6 +2375,7 @@ export function createRoomService(options: Options) {
               peer.session = active
               clearTimeout(joinTimeout)
               snapshot(peer, scene, 'snapshot', true)
+              publishGuestPresentation(peer)
               tellCompany(active.roomId)
               return
             }

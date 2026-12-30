@@ -1,3 +1,5 @@
+import { spawnSync } from 'node:child_process'
+import { request as tlsRequest } from 'node:https'
 import { createHash } from 'node:crypto'
 import { mock, test } from 'node:test'
 import { defaultSong } from '../../../packages/band/song.ts'
@@ -2136,6 +2138,155 @@ test('adult catalog sources never enter a room presentation, even for another ow
     }
   } finally {
     await run.service.close()
+    await rm(root, { recursive: true, force: true })
+  }
+})
+const guestTlsAvailable = spawnSync('openssl', ['version'], { stdio: 'ignore' }).status === 0
+
+test('a supervised guest grant reveals only the current ordinary presentation', { skip: !guestTlsAvailable }, async () => {
+  const root = await mkdtemp(join(tmpdir(), 'holodeck-guest-presentation-'))
+  const files = join(root, 'media'), rooms = join(root, 'rooms'), key = join(root, 'fixture-key.pem'), cert = join(root, 'fixture-cert.pem')
+  await mkdir(files); await mkdir(rooms)
+  await writeFile(join(files, 'fixture-one.mp3'), 'ID3one')
+  await writeFile(join(files, 'fixture-two.mp3'), 'ID3two')
+  await writeFile(join(files, 'ordinary.mp4'), Buffer.from('00000018667479706d70343200000000', 'hex'))
+  await writeFile(join(files, 'original.png'), Buffer.from('89504e470d0a1a0a00000000', 'hex'))
+  await writeFile(join(files, 'other.png'), Buffer.from('89504e470d0a1a0a00000001', 'hex'))
+  const ssl = spawnSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', key, '-out', cert,
+    '-days', '1', '-subj', '/CN=127.0.0.1', '-addext', 'subjectAltName=IP:127.0.0.1'], { stdio: 'ignore' })
+  assert.equal(ssl.status, 0)
+  const tls = { key: await readFile(key), cert: await readFile(cert) }
+  const media = await PrivateMediaCatalog.create({ identity: kindRobotsAdapter('https://kr.example.test', mockFetch),
+    idKey: Buffer.alloc(32, 29), roots: [{ id: 'music', label: 'Music', root: files, enabled: true, allowedUserIds: [1],
+      classification: 'reviewed-general', kinds: ['audio', 'video', 'image'] }] })
+  const items = (await media.browse(identity(1), 'music')).items
+  const one = { libraryId: 'music', itemId: items.find(item => item.name.includes('one'))!.id }
+  const two = { libraryId: 'music', itemId: items.find(item => item.name.includes('two'))!.id }
+  const ref = (name: string) => ({ libraryId: 'music', itemId: items.find(item => item.name === name)!.id })
+  const service = createRoomService({ root: rooms, origins: [origin], identity: kindRobotsAdapter('https://kr.example.test', mockFetch), tls, media })
+  const address = await service.listen(0)
+  assert.ok(address && typeof address === 'object')
+  const port = address.port
+  const request = (path: string, method: string, { bearer, cookie, body, range }: { bearer?: string; cookie?: string; body?: unknown; range?: string } = {}) =>
+    new Promise<{ status: number; text: string; cookie?: string }>((resolve, reject) => {
+      const raw = body === undefined ? '' : JSON.stringify(body)
+      const req = tlsRequest({ hostname: '127.0.0.1', port, path, method, ca: tls.cert,
+        headers: { Origin: origin, ...(bearer ? { Authorization: 'Bearer ' + bearer } : {}), ...(cookie ? { Cookie: cookie } : {}),
+          ...(range ? { Range: range } : {}), ...(raw ? { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(raw) } : {}) } }, res => {
+        const chunks: Buffer[] = []
+        res.on('data', (chunk: Buffer) => chunks.push(chunk))
+        res.on('end', () => resolve({ status: res.statusCode!, text: Buffer.concat(chunks).toString(), cookie: res.headers['set-cookie']?.[0]?.split(';')[0] }))
+        res.on('error', reject)
+      })
+      req.on('error', reject); req.end(raw)
+    })
+  const connect = async (bearer: string) => {
+    const ticket = await request('/rooms/' + ROOM + '/ticket', 'POST', { bearer, body: {} })
+    assert.equal(ticket.status, 200)
+    const ws = new WebSocket('wss://127.0.0.1:' + port + '/socket', { origin, ca: tls.cert })
+    const messages: any[] = []
+    ws.on('message', data => messages.push(JSON.parse(data.toString())))
+    await once(ws, 'open')
+    const send = (value: unknown) => ws.send(JSON.stringify(value))
+    send({ type: 'join', ticket: JSON.parse(ticket.text).ticket })
+    await until(() => revision({ messages }, 1), 'connected')
+    return { ws, messages, send }
+  }
+  try {
+    assert.equal((await request('/rooms', 'POST', { bearer: identity(1), body: draft() })).status, 201)
+    const owner = await connect(identity(1))
+    owner.send({ type: 'company-watch' })
+    owner.send({ type: 'invite-make' })
+    const invite = await until(() => owner.messages.find(m => m.type === 'company' && m.invite)?.invite, 'guest link')
+    const visit = async (name: string, page: string) => {
+      const response = await request('/rooms/guest', 'POST', { body: { action: 'enter', code: invite.code, name, page } })
+      const guest = JSON.parse(response.text)
+      assert.equal(typeof guest.key, 'string')
+      return { key: guest.key as string, ...await connect(guest.key) }
+    }
+    const first = await visit('Visitor One', 'a'.repeat(24))
+    owner.send({ type: 'media-create', item: one })
+    const hostState = await until(() => owner.messages.find(m => m.type === 'media-state'), 'ordinary presentation')
+    const offered = async (peer: typeof first, channel: string, check: (s: any) => boolean = () => true) => until(() =>
+      peer.messages.filter(m => m.type === 'guest-presentation' && m.channel === channel && check(m.state)).at(-1), 'visitor ' + channel)
+    const watch = (await offered(first, 'watch', s => !!s)).state
+    assert.deepEqual(Object.keys(watch).sort(), ['at', 'handle', 'kind', 'playing', 'position', 'revision'])
+    assert.ok(!JSON.stringify(first.messages).includes(one.itemId))
+    const late = await visit('Visitor Two', 'b'.repeat(24))
+    const lateWatch = (await offered(late, 'watch', s => !!s)).state
+    assert.notEqual(watch.handle, lateWatch.handle)
+    const issue = (handle: string, bearer: string) => request('/media/presentation/' + handle, 'POST', { bearer })
+    assert.equal((await issue(watch.handle, late.key)).status, 403)
+    assert.equal((await issue(watch.handle, identity(1))).status, 403)
+    const granted = await issue(watch.handle, first.key)
+    assert.equal(granted.status, 201)
+    assert.ok(granted.cookie)
+    const path = JSON.parse(granted.text).path
+    assert.equal((await request(path, 'GET')).status, 403)
+    assert.equal((await request(path, 'GET', { cookie: granted.cookie, range: 'bytes=0-2' })).text, 'ID3')
+    const renewed = await issue(watch.handle, first.key)
+    assert.equal(JSON.parse(renewed.text).path, path)
+    assert.equal((await request(path, 'GET', { cookie: granted.cookie })).status, 403)
+    assert.equal((await request(path, 'GET', { cookie: renewed.cookie })).status, 200)
+    assert.equal((await request(path + '/renew', 'POST', { bearer: first.key, cookie: granted.cookie })).status, 403)
+    assert.equal((await request('/media/libraries/music/items/' + one.itemId + '/playback', 'POST', { bearer: first.key })).status, 403)
+    first.send({ type: 'media-control', sessionId: hostState.sessionId, revision: 1, action: 'play' })
+    await until(() => first.messages.find(m => m.type === 'error' && m.code === 'forbidden'), 'guest cannot control')
+    owner.send({ type: 'media-control', sessionId: hostState.sessionId, revision: 1, action: 'play' })
+    await offered(first, 'watch', s => s?.playing)
+    owner.send({ type: 'media-control', sessionId: hostState.sessionId, revision: 2, action: 'seek', position: 13 })
+    await offered(late, 'watch', s => s?.position >= 13)
+    owner.send({ type: 'media-control', sessionId: hostState.sessionId, revision: 3, action: 'pause' })
+    await offered(first, 'watch', s => s?.revision === 4 && s.playing === false)
+    owner.send({ type: 'media-control', sessionId: hostState.sessionId, revision: 4, action: 'stop' })
+    await offered(first, 'watch', s => s === null)
+    assert.equal((await issue(watch.handle, first.key)).status, 403)
+    assert.equal((await request(path, 'GET', { cookie: renewed.cookie })).status, 403)
+    owner.send({ type: 'media-create', item: ref('ordinary.mp4') })
+    const film = await offered(first, 'watch', state => state?.kind === 'video')
+    const filmGrant = await issue(film.state.handle, first.key)
+    assert.equal(filmGrant.status, 201)
+    assert.equal(JSON.parse(filmGrant.text).mime, 'video/mp4')
+    const filmId = owner.messages.filter(m => m.type === 'media-state').at(-1).sessionId
+    owner.send({ type: 'media-control', sessionId: filmId, revision: 1, action: 'stop' })
+    await until(() => first.messages.findLast(m => m.type === 'guest-presentation' && m.channel === 'watch')?.state === null || undefined, 'film ended')
+    owner.send({ type: 'media-create', item: ref('original.png') })
+    const picture = await offered(first, 'watch', state => state?.kind === 'image')
+    const pictureGrant = await issue(picture.state.handle, first.key)
+    assert.equal(pictureGrant.status, 201)
+    assert.equal(JSON.parse(pictureGrant.text).mime, 'image/png')
+    const photoId = owner.messages.filter(m => m.type === 'media-state').at(-1).sessionId
+    owner.send({ type: 'media-control', sessionId: photoId, revision: 1, action: 'show', item: ref('other.png') })
+    const other = await offered(first, 'watch', state => state?.kind === 'image' && state.handle !== picture.state.handle)
+    assert.equal((await issue(picture.state.handle, first.key)).status, 403)
+    assert.equal((await request(JSON.parse(pictureGrant.text).path, 'GET', { cookie: pictureGrant.cookie })).status, 403)
+    const expiryGrant = await issue(other.state.handle, first.key)
+    const at = Date.now()
+    const clock = mock.method(Date, 'now', () => at + 121_000)
+    try { assert.equal((await request(JSON.parse(expiryGrant.text).path, 'GET', { cookie: expiryGrant.cookie })).status, 403) }
+    finally { clock.mock.restore() }
+    const song = (item: object) => ({ item, next: null, position: 0, at: Date.now(), playing: true })
+    owner.send({ type: 'song-share', ...song(one) })
+    const listen = await offered(first, 'listen', s => !!s)
+    const receipt = await issue(listen.state.handle, first.key)
+    assert.equal(receipt.status, 201)
+    const listenPath = JSON.parse(receipt.text).path
+    owner.send({ type: 'song-set', ...song(two) })
+    const replacement = await offered(first, 'listen', s => s && s.handle !== listen.state.handle)
+    assert.equal((await request(listenPath, 'GET', { cookie: receipt.cookie })).status, 403)
+    assert.equal((await issue(listen.state.handle, first.key)).status, 403)
+    const newGrant = await issue(replacement.state.handle, first.key)
+    assert.equal(newGrant.status, 201)
+    const closed = once(first.ws, 'close'); first.ws.close(); await closed
+    assert.equal((await request(JSON.parse(newGrant.text).path, 'GET', { cookie: newGrant.cookie })).status, 403)
+    const lateListen = await offered(late, 'listen', state => !!state)
+    const lateGrant = await issue(lateListen.state.handle, late.key)
+    assert.equal(lateGrant.status, 201)
+    const hostClosed = once(owner.ws, 'close'); owner.ws.close(); await hostClosed
+    await offered(late, 'listen', state => state === null)
+    assert.equal((await request(JSON.parse(lateGrant.text).path, 'GET', { cookie: lateGrant.cookie })).status, 403)
+  } finally {
+    await service.close()
     await rm(root, { recursive: true, force: true })
   }
 })

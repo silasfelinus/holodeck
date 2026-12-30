@@ -18,11 +18,13 @@ export type SharedPlaybackScope = {
   libraryId: string; itemId: string; version: string; valid: () => boolean
   authorize: () => Promise<boolean>
 }
+export type GuestPlaybackScope = SharedPlaybackScope & { recipient: string; sourceBearer: string; sourceActorId: number }
+type GuestScopeResolver = (handle: string, guestBearer: string, origin: string) => Promise<GuestPlaybackScope | undefined>
 type SharedScopeResolver = (sessionId: string, peerId: string, actorId: number, bearer: string) => Promise<SharedPlaybackScope | undefined>
 type Grant = {
   id: string; digest: Buffer; actorId: number; bearer: string; origin: string
   libraryId: string; itemId: string; version: string; size: number; mime: string
-  until: number; scope?: SharedPlaybackScope; depthPhoto?: boolean; depthMovie?: boolean
+  until: number; scope?: SharedPlaybackScope; guestRecipient?: string; depthPhoto?: boolean; depthMovie?: boolean
   converted?: Buffer; sourceSize?: number; sourceMime?: string
   // Full-length compatibility stream (private only): probed once, streamed per start time.
   stream?: SourceProbe; format?: StreamFormat; streaming?: AbortController
@@ -287,6 +289,38 @@ export class PlaybackSessions {
       grant.size > 0 && isDepthMovieMime(grant.mime)
   }
 
+  async guest(req: IncomingMessage, res: ServerResponse, origin: string, bearer: string, handle: string, resolve: GuestScopeResolver) {
+    try {
+      if (this.#closed || req.method !== 'POST') deny()
+      const scope = await resolve(handle, bearer, origin)
+      if (!scope || !scope.valid() || !await scope.authorize()) return deny()
+      const item = await this.#catalog.readRange(scope.sourceBearer, scope.libraryId, scope.itemId, 'bytes=0-0', scope.sourceActorId)
+      if (!/^(?:audio|video|image)\//.test(item.mime) || item.version !== scope.version ||
+          !scope.valid() || this.#closed || res.destroyed) return deny()
+      this.#prune()
+      const existing = [...this.#grants.values()].find(g => g.guestRecipient === scope.recipient)
+      const secret = randomBytes(32).toString('base64url'), expiresAt = this.#now() + 120_000
+      // Same live guest and unchanged source: rotate cookie proof without
+      // ejecting the native decoder or resuming from the beginning.
+      if (existing && existing.origin === origin && existing.version === scope.version &&
+          existing.libraryId === scope.libraryId && existing.itemId === scope.itemId && existing.scope?.valid()) {
+        existing.digest = hash(secret)
+        existing.until = expiresAt
+        json(res, 201, { path: base(existing.id), expiresAt, mime: existing.mime }, { 'Set-Cookie': cookie(existing.id, secret, 120) })
+        return
+      }
+      if (existing) this.#grants.delete(existing.id)
+      if (this.#grants.size >= 128) { json(res, 503, { error: 'busy' }); return }
+      const id = randomBytes(16).toString('hex')
+      this.#grants.set(id, { id, digest: hash(secret), guestRecipient: scope.recipient,
+        actorId: scope.sourceActorId, bearer: scope.sourceBearer, origin, scope,
+        libraryId: scope.libraryId, itemId: scope.itemId, version: scope.version, mime: item.mime, size: item.size, until: expiresAt })
+      json(res, 201, { path: base(id), expiresAt, mime: item.mime }, { 'Set-Cookie': cookie(id, secret, 120) })
+    } catch {
+      if (!res.destroyed && !res.headersSent) json(res, 403, { error: 'forbidden' })
+    }
+  }
+
   async handle(req: IncomingMessage, res: ServerResponse, origin: string, bearer: string | undefined) {
     try {
       if (this.#closed) deny()
@@ -307,7 +341,7 @@ export class PlaybackSessions {
         if (scope && (!scope.valid() || scope.version !== item.version)) deny()
         if (this.#closed || res.destroyed) return
         this.#prune()
-        if (this.#grants.size >= 128 || [...this.#grants.values()].filter(g => g.actorId === actor.id).length >= 8) {
+        if (this.#grants.size >= 128 || [...this.#grants.values()].filter(g => !g.guestRecipient && g.actorId === actor.id).length >= 8) {
           json(res, 503, { error: 'busy' }); return
         }
         const convertible = !!this.#streamer && !scope && STREAM_SOURCE_MIMES.has(item.mime)
@@ -377,7 +411,7 @@ export class PlaybackSessions {
             if (this.#converting === controller) this.#converting = undefined
           }
           this.#prune()
-          if (this.#grants.size >= 128 || [...this.#grants.values()].filter(g => g.actorId === actor.id).length >= 8) {
+          if (this.#grants.size >= 128 || [...this.#grants.values()].filter(g => !g.guestRecipient && g.actorId === actor.id).length >= 8) {
             json(res, 503, { error: 'busy' }); return
           }
         }
@@ -407,7 +441,7 @@ export class PlaybackSessions {
       const previewRoute = /^\/media\/playback\/([0-9a-f]{32})\/preview$/.exec(url)
       if (previewRoute && req.method === 'GET') {
         const grant = this.#get(previewRoute[1]!, req, origin)
-        if (!this.#previews || !grant.mime.startsWith('image/')) return deny()
+        if (grant.guestRecipient || !this.#previews || !grant.mime.startsWith('image/')) return deny()
         if (grant.scope && !await grant.scope.authorize()) deny()
         const data = await this.#previews.get(this.#catalog, grant.bearer, grant.libraryId, grant.itemId,
           'preview', grant.actorId, grant.version)
@@ -430,6 +464,7 @@ export class PlaybackSessions {
       if (!route) { json(res, 404, { error: 'not-found' }); return }
       const grant = this.#get(route[1]!, req, origin)
       if (route[2] && req.method === 'POST') {
+        if (grant.guestRecipient) return deny()
         if (!bearer || (await this.#actor(bearer)).id !== grant.actorId) deny()
         this.#current(grant)
         if (route[2] === 'revoke') {

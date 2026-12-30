@@ -11,6 +11,7 @@ import { parseMediaCommand, parseMediaEvent } from '../../../packages/scene-prot
 import { parseVoiceCommand, parseVoiceEvent } from '../../../packages/scene-protocol/voice'
 import type { VoiceCommand, VoiceEvent } from '../../../packages/scene-protocol/voice'
 import type { MediaCommand, MediaEvent } from '../../../packages/scene-protocol/media'
+import { parseGuestPresentation, type GuestPresentationEvent } from './guestPresentation'
 import { parseSongEvent } from '../../../packages/scene-protocol/together'
 import type { SongCommand, SongEvent } from '../../../packages/scene-protocol/together'
 import { parsePresenceFrame } from '../../../packages/scene-protocol/presence'
@@ -107,6 +108,18 @@ export class RoomConnection {
   onCompanyRefused: () => void = () => {}
   private companyTold?: WebSocket
   /** Music somebody plays for the whole room (together.ts). */
+  onGuestPresentation: (event: GuestPresentationEvent | null) => void = () => {}
+  async openGuestPresentation(handle: string, signal: AbortSignal) {
+    const source = this.credentials
+    if (!source || !this.revision || !/^[0-9a-f]{32}$/.test(handle)) throw Error('Unavailable')
+    const reply = await fetch(source.origin + '/media/presentation/' + handle, { method: 'POST',
+      headers: { Authorization: 'Bearer ' + source.bearer }, credentials: 'include', cache: 'no-store', redirect: 'error', signal })
+    if (!reply.ok || this.credentials !== source) throw Error('Unavailable')
+    const { path, expiresAt } = await reply.json()
+    if (typeof path !== 'string' || !/^\/media\/playback\/[0-9a-f]{32}$/.test(path) || !Number.isFinite(expiresAt))
+      throw Error('Invalid guest grant')
+    return { url: source.origin + path, expiresAt }
+  }
   onSong: (event: SongEvent) => void = () => {}
   onSongRefused: () => void = () => {}
   sendSong(command: SongCommand): boolean {
@@ -560,6 +573,7 @@ export class RoomConnection {
     this.chat(null)
     this.onCompany(null)
     this.media(null)
+    this.onGuestPresentation(null)
     this.voice(null)
     this.stopCharacterWalk('Walk cancelled by disconnect')
     this.finishMove('Move cancelled by disconnect')
@@ -592,6 +606,7 @@ export class RoomConnection {
     this.chat(null)
     this.onCompany(null)
     this.media(null)
+    this.onGuestPresentation(null)
     this.voice(null)
     this.stopCharacterWalk('Walk interrupted; reconnecting')
     this.finishMove('Move interrupted; reconnecting')
@@ -709,6 +724,11 @@ export class RoomConnection {
             const event = parseSongEvent(data)
             if (!this.revision || ('roomId' in event && event.roomId !== credentials.room)) throw Error('Invalid room music')
             this.onSong(event)
+            return
+          }
+          if (data.type === 'guest-presentation') {
+            if (!this.revision) throw Error('Unavailable')
+            this.onGuestPresentation(parseGuestPresentation(data))
             return
           }
           if (typeof data.type === 'string' && data.type.startsWith('media-')) {
