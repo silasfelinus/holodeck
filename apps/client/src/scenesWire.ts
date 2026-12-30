@@ -22,8 +22,9 @@ export function wireScenesPanel(opts: ScenesWireOptions) {
       const container: AssetContainer = await LoadAssetContainerAsync(url, opts.scene)
       container.addAllToScene()
       // Simple entry: look at the origin of the loaded content.
-      const { Vector3 } = await import('@babylonjs/core')
-      const origin = container.rootNodes[0]?.position ?? new Vector3(0, 1.6, 0)
+      const { TransformNode, Vector3 } = await import('@babylonjs/core')
+      const root = container.rootNodes[0]
+      const origin = root instanceof TransformNode ? root.position : new Vector3(0, 1.6, 0)
       opts.placeCamera(origin.add(new Vector3(0, 0, -3)), origin)
     },
     returnTo: opts.returnTo,
