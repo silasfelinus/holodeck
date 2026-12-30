@@ -462,3 +462,11 @@ button.media-browser__crumb { cursor: pointer; text-decoration: underline dotted
 .kaiju-station button { color:#fff0cf; background:#263d43; border:1px solid #8e8e72; border-radius:.35rem; min-height:44px; padding:.3rem .65rem; }
 .kaiju-station button[aria-pressed=true] { background:#74313b; border-color:#ffcf8e; }
 .kaiju-station button:focus-visible { outline:2px solid #fff0cf; outline-offset:2px; }
+
+/* Public assets are local previews, not room placement tools. */
+.guest-local-model { position: fixed; z-index: 6; bottom: max(1rem, env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%);
+  width: max-content; max-width: calc(100% - 1rem); padding: .7rem; border: 1px solid #5bb7a8; border-radius: .75rem;
+  background: #102739; color: #f1f8f8; display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; }
+.guest-local-model[hidden] { display: none; }
+.guest-local-model button, .guest-local-model a { min-height: 44px; display: inline-flex; align-items: center; }
+.guest-local-model a { color: #9ae7d9; }

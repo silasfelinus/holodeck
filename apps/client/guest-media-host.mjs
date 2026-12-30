@@ -1,7 +1,10 @@
+import { createHash } from 'node:crypto'
 import { lstat, open, realpath } from 'node:fs/promises'
 import { resolve, join } from 'node:path'
 import { pipeline } from 'node:stream/promises'
 import { guestId, parseGuestManifest } from '../../packages/media-catalog/guest-media.ts'
+
+import { MAX_PUBLIC_GLB, publicGlb } from '../../packages/media-catalog/public-glb.ts'
 
 const PREFIX = '/guest-media'
 const headers = { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff',
@@ -55,16 +58,24 @@ export function guestMediaHost(directory) {
     try {
       const data = await manifest()
       if (path === PREFIX + '/catalog') { send(res, 200, data); return }
-      const row = data.entries.find(row => row.id === id && row.play)
+      const row = data.entries.find(row => row.id === id && (row.play || row.preview))
       if (!row || !base) { send(res, 404, { error: 'not_found' }); return }
+      const model = row.preview === 'model'
       const movie = row.play === 'classic'
       const webm = movie && row.format === 'webm'
-      const location = join(base, movie ? 'Classic' : 'Art', row.id + (webm ? '.webm' : movie ? '.mp4' : '.webp'))
+      const location = join(base, model ? 'Models' : movie ? 'Classic' : 'Art', row.id + (model ? '.glb' : webm ? '.webm' : movie ? '.mp4' : '.webp'))
       const info = await verified(location)
-      if (!info.size || info.size > (movie ? 4 * 1024 ** 3 : 16 * 1024 ** 2)) throw Error('Unavailable')
+      if (!info.size || info.size > (model ? MAX_PUBLIC_GLB : movie ? 4 * 1024 ** 3 : 16 * 1024 ** 2)) throw Error('Unavailable')
       file = await open(location)
       const stat = await file.stat()
       if (stat.ino !== info.ino || stat.dev !== info.dev || stat.size !== info.size) throw Error('Unavailable')
+      if (model) {
+        const bytes = Buffer.alloc(stat.size)
+        if ((await file.read(bytes, 0, bytes.length, 0)).bytesRead !== bytes.length || (createHash('sha256').update(bytes).digest('hex') !== row.sha256 || !publicGlb(bytes))) throw Error('Unavailable')
+        res.writeHead(200, { ...headers, 'Content-Type': 'model/gltf-binary', 'Content-Length': bytes.length, 'Accept-Ranges': 'none' })
+        res.end(req.method === 'HEAD' ? undefined : bytes)
+        return
+      }
       const signature = Buffer.alloc(12)
       const { bytesRead } = await file.read(signature, 0, signature.length, 0)
       if (bytesRead !== signature.length ||

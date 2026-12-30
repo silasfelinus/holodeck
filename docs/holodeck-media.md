@@ -742,6 +742,18 @@ which chooses a different eligible edition when the shelf has more than one.
 Regular playback still uses the original authenticated service and per-library
 grants; neither the guest catalog nor its playback endpoint calls that service.
 
+Public model previews use this same curated drop. Mark an explicitly published
+non-adult model with `"kind":"model", "preview":"model"`, a link to its rights
+record in `rights` and the lowercase hex digest in `sha256` for the exact file.
+Put that exact file in `Models/<public-id>.glb` beneath the drop. The server checks
+the digest and shape before releasing any bytes. The local viewer rotates and
+closes one preview without room placement, files from a private index or a
+room/account write. An ordinary model listing without `preview` is browse-only.
+This first path accepts static self-contained triangle GLBs (2 MiB, up to 20,000
+triangles), no textures, animations, external references or loader extensions.
+It does not publish any files or derive public visibility from movie ratings.
+Existing local Effects controls stay available; ordinary titles still don't get
+a guest play button.
 On Ferngrotto, the launcher points Vite to `guest-media` inside the media
 configuration directory. That directory is a **separate, curated public
 drop**, not a private library or an Alexandria mount. Make it operator-only
