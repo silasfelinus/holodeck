@@ -30,6 +30,14 @@ export function startingClip(names: readonly string[]) {
   const idle = names.findIndex(name => /idle/i.test(name))
   return idle < 0 ? 0 : idle
 }
+/** This exact reserved clip is opt-in and never part of ordinary cycling. */
+export function modelMoveChoices(names: readonly string[], privateView: boolean) {
+  const regular = names.flatMap((name, index) => name === 'FamilyDance' ? [] : [index])
+  const dances = names.flatMap((name, index) => name === 'FamilyDance' ? [index] : [])
+  return { regular, dance: privateView && dances.length === 1 ? dances[0] : undefined,
+    initial: regular[startingClip(regular.map(index => names[index]!))] }
+}
+
 /** "ANIM_Unicorn_Walk_Fwd" -> "Unicorn Walk Fwd", for a button. */
 export function clipLabel(name: string) {
   return name.replace(/^(?:anim|as|a)_/i, '').replace(/[_\s]+/g, ' ').trim().slice(0, 40) || 'Animation'

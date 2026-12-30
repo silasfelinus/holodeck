@@ -136,3 +136,11 @@ test('only the corner of a Recent tile takes it off the list', () => {
   assert.equal(onRemoveCorner(tile, 200, 90), true)
   assert.equal(onRemoveCorner(tile, 100, 180), false)
 })
+
+test('private model dance has a distinct optional tablet hit target', () => {
+  const { dance, clip, place } = LIBRARY_MODEL
+  assert.equal(libraryModelAt(dance.x + 5, dance.y + 5, true), null)
+  assert.equal(libraryModelAt(dance.x + 5, dance.y + 5, true, true), 'lib-model-dance')
+  assert.equal(libraryModelAt(clip.x + 5, clip.y + 5, true, true), 'lib-model-clip')
+  assert.equal(libraryModelAt(place.x + 5, place.y + 5, true, true), 'lib-model-place')
+})

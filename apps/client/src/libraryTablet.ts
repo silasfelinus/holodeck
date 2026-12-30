@@ -82,7 +82,7 @@ export class LibraryTablet {
     const bar = libraryBarAt(x, y, returning, state.up || !!state.model || !!state.book)
     if (bar === 'back') { controls.tabletActivate(state.model ? 'lib-model-back' : state.book ? 'lib-book-back' : 'lib-up'); return 'pressed' }
     if (bar) return bar
-    const model = state.model && libraryModelAt(x, y, !!state.model.clip)
+    const model = state.model && libraryModelAt(x, y, !!state.model.clip, !!state.model.dance)
     if (model) { controls.tabletActivate(model); return 'pressed' }
     const book = state.book && !state.model ? libraryBookAt(x, y) : null
     if (typeof book === 'number') { controls.seekFraction(book); return 'pressed' }
@@ -99,6 +99,7 @@ export class LibraryTablet {
       out.push({ ...LIBRARY_MODEL.place, key: 'place' })
       if (state.model.shown) out.push({ ...LIBRARY_MODEL.remove, key: 'remove' })
       if (state.model.clip) out.push({ ...LIBRARY_MODEL.clip, key: 'clip' })
+      if (state.model.dance) out.push({ ...LIBRARY_MODEL.dance, key: 'dance' })
     } else if (state?.book) {
       for (const [action, rect] of LIBRARY_BOOK.buttons) if (state.book.chapters || !/chapter/.test(action)) out.push({ ...rect, key: action })
     } else if (state?.available && this.surface.grid.total) {
@@ -181,7 +182,7 @@ export class LibraryTablet {
   }
 
   #drawModel(ctx: Ctx, model: NonNullable<LibraryTabletState['model']>) {
-    const { picture: box, text, place, remove, clip } = LIBRARY_MODEL
+    const { picture: box, text, place, remove, clip, dance } = LIBRARY_MODEL
     roundBox(ctx, box, 14); ctx.fillStyle = '#24384a'; ctx.fill()
     const picture = model.tile && this.#controls?.pictures.get(model.tile, box.width)
     ctx.textBaseline = 'middle'
@@ -192,12 +193,13 @@ export class LibraryTablet {
     let y: number = text.y + 14
     for (const line of wrapText(ctx, model.label, text.width, 1)) { ctx.fillText(line, text.x, y); y += 36 }
     ctx.fillStyle = '#a6c5d8'; ctx.font = '500 20px ' + FACE
-    for (const line of model.lines.slice(0, 2).map(line => fitText(ctx, line, text.width))) { ctx.fillText(line, text.x, y); y += 27 }
+    for (const line of model.lines.slice(0, 2).map(line => fitText(ctx, line, model.dance ? dance.x - text.x - 10 : text.width))) { ctx.fillText(line, text.x, y); y += 27 }
     ctx.fillStyle = '#ffd287'
-    for (const line of wrapText(ctx, model.status || (model.shown ? 'In front of you. Only you can see it.' : 'Only you will see it.'), text.width, 1)) { ctx.fillText(line, text.x, y + 6); y += 26 }
+    for (const line of wrapText(ctx, model.status || (model.shown ? 'In front of you. Only you can see it.' : 'Only you will see it.'), model.dance ? dance.x - text.x - 10 : text.width, 1)) { ctx.fillText(line, text.x, y + 6); y += 26 }
     this.#button(ctx, model.localPreview ? model.shown ? 'Rotate preview' : 'Preview locally' : model.shown ? 'Move in front of me' : 'Place in front of me', place, true, model.drawing)
     this.#button(ctx, model.localPreview ? 'Close preview' : 'Remove', remove, false, !model.shown)
     if (model.clip) this.#button(ctx, fitText(ctx, 'Next move · ' + model.clip, clip.width - 30), clip, false)
+    if (model.dance) this.#button(ctx, model.dance.active ? 'Stop dancing' : 'Dance', dance, true)
   }
 
   #drawBook(ctx: Ctx, book: NonNullable<LibraryTabletState['book']>) {
