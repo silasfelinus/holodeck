@@ -472,9 +472,11 @@ async function runBrowserSmoke() {
     }
     await tap(page, '#media-browser-open')
     const mature = page.locator('#media-mature-toggle')
-    const privateFilm = page.locator('.media-browser__tab', { hasText: 'Private mature film' })
-    assert.equal(await privateFilm.count(), 0)
+    const matureCategory = page.getByRole('button', { name: 'Mature', exact: true })
+    const privateFilm = page.locator('#media-browser-grid .media-tile--folder', { hasText: 'Private mature film' })
+    assert.equal(await matureCategory.count(), 0)
     await mature.click()
+    await matureCategory.click()
     await privateFilm.click()
     await page.locator('#media-browser-grid .media-tile--video').first().click()
     await page.waitForFunction(() => document.querySelector('#shared-media-video')?.videoWidth > 0)
@@ -498,7 +500,7 @@ async function runBrowserSmoke() {
     await viewer.locator('.media-browser__tab', { hasText: 'Video' }).waitFor()
     const viewerMature = viewer.locator('#media-mature-toggle')
     assert.equal(await viewerMature.isVisible(), false)
-    assert.equal(await viewer.locator('.media-browser__tab', { hasText: 'Private mature film' }).count(), 0)
+    assert.equal(await viewer.getByRole('button', { name: 'Mature', exact: true }).count(), 0)
     console.log('PASS Mature Pocket screen follows the current owner toggle; viewer cannot select the private film')
     return
   }
