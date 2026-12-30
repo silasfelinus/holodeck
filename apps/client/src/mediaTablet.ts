@@ -25,10 +25,11 @@ export type MediaNow = MediaShelves & {
   /** The poster wall as this person's own big screen. */
   wall: 'none' | 'call' | 'away'
   portable?: 'none' | 'call' | 'away'
+  pocket?: import('./pocketClip').PocketClipState
   friends: boolean; guestbook: boolean; browsing?: boolean; category?: CategoryId
 }
 export type MediaPress = LibraryTabletAction | `shelf-${CategoryId}` | 'browse-library' | 'shuffle-all' | 'media-3d' | 'subtitles' | 'slide-interval' | 'volume-down' | 'volume-up' | 'join'
-  | 'seek' | 'strength' | 'strength-down' | 'strength-up' | 'screen' | 'wall' | 'friends' | 'guestbook' | 'portable'
+  | 'seek' | 'strength' | 'strength-down' | 'strength-up' | 'screen' | 'wall' | 'friends' | 'guestbook' | 'portable' | 'pocket-choose' | 'pocket-toggle' | 'pocket-stop'
 export type MediaButton = Rect & { id: MediaPress; label: string; active: boolean; disabled: boolean; size: number }
 export type MediaBar = Rect & { id: 'seek' | 'strength'; value: number; label: string }
 export type MediaView = {
@@ -58,6 +59,13 @@ export function mediaView(now: MediaNow): MediaView {
     keys.forEach(([id, label, , more], i) => view.buttons.push({ ...rects[i]!, id, label, active: false, disabled: false, size: name === 'keys' ? 25 : name === 'shelves' ? 23 : 19, ...more }))
   }
   const text = (words: string, x: number, y: number, width: number, size: number, tone: 'plain' | 'quiet' | 'notice' = 'plain') => { view.texts.push({ text: words, x, y, width, size, tone }) }
+
+  // The dedicated picker uses the catalog below but never replaces main playback.
+  if (now.browsing && now.pocket === 'choose') {
+    text('Choose a video for the Pocket screen.', LEFT, 188, 480, 21, 'notice')
+    row('shelves', [['pocket-choose', 'Cancel pick', 1]], 530, 206)
+    return view
+  }
 
   // What to play.
   if (now.shelves.length || lib?.available) row('shelves', [
@@ -120,6 +128,11 @@ export function mediaView(now: MediaNow): MediaView {
 
   const foot: Key[] = []
   if (now.portable && now.portable !== 'none') foot.push(['portable', now.portable === 'away' ? 'Pocket screen away' : 'Pocket screen', 1.4, { active: now.portable === 'away' }])
+  if (now.pocket === 'select' || now.pocket === 'choose')
+    foot.push(['pocket-choose', now.pocket === 'choose' ? 'Cancel clip pick' : 'Choose pocket clip', 1.65, { active: now.pocket === 'choose' }])
+  else if (now.pocket === 'opening') foot.push(['pocket-stop', 'Cancel clip', 1.5])
+  else if (now.pocket === 'paused' || now.pocket === 'playing') foot.push(
+    ['pocket-toggle', now.pocket === 'paused' ? 'Play clip' : 'Pause clip', 1.1], ['pocket-stop', 'Stop clip', 1])
   if (lib?.matureAvailable) foot.push(['lib-mature', lib.matureEnabled ? 'Mature: on' : 'Mature: off', 1, { active: lib.matureEnabled }], ['lib-pin', lib.pinLocked ? 'Remove PIN' : 'Set PIN', 1])
   if (now.friends) foot.push(['friends', 'Friends ▸', 1])
   if (now.guestbook) foot.push(['guestbook', 'Guestbook ▸', 1])

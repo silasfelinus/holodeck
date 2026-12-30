@@ -163,6 +163,7 @@ export class MediaBrowser {
   private catalog: Library[] = []
   private get libraries() { return this.catalog.filter(row => this.maturity.allows(row.id)) }
   private get categories() { return categoriesOf(this.libraries) }
+  private get pickCategories() { return categoriesOf(this.libraries.filter(row => row.kinds.includes('video'))) }
   private recentRows() { return this.recent.list().filter(row => this.maturity.allows(row.libraryId)) }
   private get hasMatureMedia() { return this.catalog.some(row => this.maturity.isMature(row.id) && this.maturity.hasLibrary(row.id)) }
   private matureButton = document.querySelector<HTMLButtonElement>('#media-mature-toggle')!
@@ -222,6 +223,7 @@ export class MediaBrowser {
   /** The viewer's own Plex, when they linked one. */
   private plex = new PlexLibrary((path, options = {}) => this.get(path, undefined, options.patience, options.json), () => this.plexChanged())
   // The 3D model chosen on the tablet.
+  pocketSelection?: { choosing(): boolean; pick(library: string, item: string, title: string): void }
   private chosen?: { library: string; item: Item; label: string; folder: string; status: string; art?: ArtRef; tile: SurfaceRow }
   private modelSpot?: () => Vector3 | undefined
 
@@ -625,7 +627,7 @@ export class MediaBrowser {
 
   openCategory(id: CategoryId) {
     this.epoch++
-    const shelf = this.categories.find(row => row.id === id)
+    const shelf = (this.pocketSelection?.choosing() ? this.pickCategories : this.categories).find(row => row.id === id)
     if (!shelf) return
     this.chosen = undefined; this.bookPage = false
     this.search.value = ''
@@ -770,6 +772,7 @@ export class MediaBrowser {
   }
 
   private homeRows(): SurfaceRow[] {
+    if (this.pocketSelection?.choosing()) return this.pickCategories.map(shelf => this.categoryRow(shelf))
     const rows: SurfaceRow[] = this.categories.map(shelf => this.categoryRow(shelf))
     if (this.plex.linked) rows.push({ key: 'plex', label: 'Plex', detail: 'Continue watching, Watchlist, collections and genres', kind: 'folder', hue: posterHue('plex'), art: this.plexShelves().find(row => row.art)?.art,
       open: () => this.openPlex() })
@@ -975,7 +978,14 @@ export class MediaBrowser {
     return { key: item.id, label: tile.title ?? title.title, detail: title.detail, kind, hue: posterHue(item.id), art, favorite, number: index + 1,
       ...this.playedRow(library.id, kind, item.id, entry),
       ...(kind === 'video' && { queue: () => { this.player.add({ library: library.id, id: item.id, title: tile.title ?? title.title, kind: 'video' }); this.say(this.player.message) } }),
-      open: () => void this.play(library.id, kind, item.id, item.name, kind === 'video' || !view ? [item.id] : () => this.neighbours(view, item)) }
+      open: () => {
+        if (this.pocketSelection?.choosing()) {
+          if (kind === 'video') this.pocketSelection.pick(library.id, item.id, item.name)
+          else this.say('Choose a video for the Pocket screen')
+          return
+        }
+        void this.play(library.id, kind, item.id, item.name, kind === 'video' || !view ? [item.id] : () => this.neighbours(view, item))
+      } }
   }
 
   /** How far in, watched, and on the Watchlist: Plex's word for a film it knows, this device's own otherwise. */
@@ -1244,7 +1254,10 @@ export class MediaBrowser {
 
   /** The front page's stops in order, for the tabs. */
   private stops(): { id: string; label: string; open: () => void }[] {
-    return [{ id: 'home', label: 'Library', open: () => { this.epoch++; this.search.value = ''; this.show({ at: 'home' }) } },
+    const home = { id: 'home', label: 'Library', open: () => { this.epoch++; this.search.value = ''; this.show({ at: 'home' }) } }
+    if (this.pocketSelection?.choosing()) return [home, ...this.pickCategories.map(shelf =>
+      ({ id: shelf.id, label: shelf.label, open: () => this.openCategory(shelf.id) }))]
+    return [home,
       ...(this.plex.linked ? [{ id: 'plex', label: 'Plex', open: () => this.openPlex() }] : []),
       ...(this.favoriteActor ? [{ id: 'favorites', label: 'Favorites', open: () => this.openFavorites() }] : []),
       ...(this.readingNow().length || this.takenOff().length ? [{ id: 'reading', label: 'Reading', open: () => this.openReading() }] : []),

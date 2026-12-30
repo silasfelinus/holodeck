@@ -92,6 +92,7 @@ import { jukeboxCase } from './jukebox'
 import { JUKEBOX, jukeboxPose } from './jukeboxLayout'
 import { WorldPlayer } from './worldPlayer'
 import { CinemaScreen } from './cinemaScreen'
+import { PocketClip } from './pocketClip'
 import { PortableMedia } from './portableMedia'
 import { ComicStand } from './comicStand'
 import { DesktopClient } from './desktopClient'
@@ -895,6 +896,8 @@ export async function start(onFirstFrame: () => void) {
   const sharedMedia = new SharedMediaPanel(command => connection.sendMedia(command), maturity)
   const guestPresentation = new GuestPresentation((handle, signal) => connection.openGuestPresentation(handle, signal))
   const mediaBrowser = new MediaBrowser(sharedMedia, maturity, player)
+  const pocketClip = new PocketClip(library => maturity.allows(library))
+  window.addEventListener('pagehide', () => pocketClip.stop())
   music.extras = { cover: track => mediaBrowser.trackCover(track), heart: track => mediaBrowser.heart(track) }
   const theatrePictures = new TheatrePictures(() => sharedMedia.catalogAccess())
   bandRoom.picture = name => theatrePictures.get(name)
@@ -1616,7 +1619,27 @@ export async function start(onFirstFrame: () => void) {
   }
   const cinema = new CinemaScreen(scene, canvas, 'kind-robots-nexus', handsAndTools)
   const portableMedia = new PortableMedia(scene, canvas)
-  toolkit.connectPortable({ state: () => portableMedia.status, toggle: () => { portableMedia.toggle(scene.activeCamera) } })
+  let pocketFrameReady = false
+  toolkit.connectPortable({
+    state: () => portableMedia.status,
+    toggle: () => {
+      const stowing = portableMedia.status === 'away'
+      portableMedia.toggle(scene.activeCamera)
+      if (stowing) pocketClip.stop()
+    },
+    pocket: () => pocketClip.state,
+    choose: () => {
+      const choosing = pocketClip.choose()
+      if (choosing) portableMedia.putAway()
+      return choosing
+    },
+    playPause: () => pocketClip.toggle(),
+    stop: () => { pocketClip.stop(); portableMedia.putAway() },
+  })
+  mediaBrowser.pocketSelection = {
+    choosing: () => pocketClip.state === 'choose',
+    pick: (library, item, title) => { void pocketClip.pick({ library, item, title }); toolkit.showMedia() },
+  }
   bandRoom.hands = handsAndTools
   sharedMedia.onRecenter(() => cinema.stereo.recenter())
   cinema.station.setStyle(toolkit.connectStation(style => cinema.station.setStyle(style)))
@@ -2800,8 +2823,18 @@ export async function start(onFirstFrame: () => void) {
     const viewerFrame = sharedMedia.cinemaFrame()
     const cinemaFrame = viewerFrame ?? guestPresentation.cinemaFrame() ?? guestMedia.cinemaFrame()
     const portableViewer = !visiting && !cubeArena.active && current ? sharedMedia.portableViewerScope() : undefined
-    portableMedia.update(viewerFrame, current && portableViewer !== undefined ? current.roomId + ':' + zone + ':' + portableViewer : undefined,
+    const pocketScope = !visiting && !cubeArena.active && current ? current.roomId + ':' + zone : undefined
+    pocketClip.updateAccess(pocketScope, sharedMedia.catalogAccess())
+    const clipFrame = pocketClip.frame
+    const portableWasOpen = portableMedia.status === 'away'
+    portableMedia.update(clipFrame ?? viewerFrame, clipFrame ? pocketScope + ':clip' :
+      pocketScope && portableViewer !== undefined ? pocketScope + ':' + portableViewer : undefined,
       scene.activeCamera, immersive, performance.now())
+    if (clipFrame && !pocketFrameReady) portableMedia.toggle(scene.activeCamera)
+    else if (clipFrame && portableWasOpen && portableMedia.status !== 'away') pocketClip.stop()
+    pocketFrameReady = !!clipFrame
+    if (pocketClip.state === 'unavailable' || pocketClip.state === 'select') delete canvas.dataset.pocketClip
+    else canvas.dataset.pocketClip = pocketClip.state
     comicStand.update(cubeArena.active ? undefined : mediaBrowser.comicView(), comicEyes)
     // The Media Room keeps its screen station, switched off, before a room is joined.
     const galleryProjection = zone === 'infinite-gallery' && galleryDepthSession &&
@@ -3068,6 +3101,7 @@ export async function start(onFirstFrame: () => void) {
     games.dispose()
     cinema.dispose()
     comicStand.dispose()
+    pocketClip.stop()
     portableMedia.dispose()
     desktop.clear()
     steam.clear()
@@ -3568,12 +3602,20 @@ export async function start(onFirstFrame: () => void) {
         const side = event.inputSource.handedness
         if ((side === 'left' || side === 'right') && comicStand.release(side)) void pulseToolkitFeedback(canvas.dataset.toolHaptics === 'true', event.inputSource.gamepad)
       }
-      const comicDrop = () => { comicStand.drop(); portableMedia.putAway() }
+      const comicDrop = () => { comicStand.drop(); portableMedia.putAway(); pocketClip.stop() }
       const portableRelease = (event: XRInputSourceEvent) => {
         const controller = xr.input.controllers.find(input => input.inputSource === event.inputSource)
-        if (controller) portableMedia.release(controller)
+        if (controller) {
+          const wasOpen = portableMedia.status === 'away'
+          portableMedia.release(controller)
+          if (wasOpen && portableMedia.status !== 'away') pocketClip.stop()
+        }
       }
-      const portableRemoved = xr.input.onControllerRemovedObservable.add(controller => portableMedia.release(controller))
+      const portableRemoved = xr.input.onControllerRemovedObservable.add(controller => {
+        const wasOpen = portableMedia.status === 'away'
+        portableMedia.release(controller)
+        if (wasOpen && portableMedia.status !== 'away') pocketClip.stop()
+      })
       session.addEventListener('squeezeend', portableRelease)
       session.addEventListener('squeezeend', comicRelease)
       session.addEventListener('visibilitychange', comicDrop)
@@ -3858,7 +3900,7 @@ export async function start(onFirstFrame: () => void) {
         session.removeEventListener('squeezeend', comicRelease)
         session.removeEventListener('squeezeend', portableRelease)
         xr.input.onControllerRemovedObservable.remove(portableRemoved)
-        portableMedia.putAway()
+        portableMedia.putAway(); pocketClip.stop()
         session.removeEventListener('visibilitychange', comicDrop)
         session.removeEventListener('inputsourceschange', comicDrop)
         toolkit.connectHold(() => {})
