@@ -393,8 +393,9 @@ async function runBrowserSmoke() {
     const video = page.locator('#shared-media-video')
     await page.waitForFunction(() => document.querySelector('#shared-media-video')?.videoWidth > 0)
     await video.evaluate(video => { video.pause(); video.currentTime = .5 })
-    await page.locator('#media-browser-close').click()
+    if (await page.locator('#media-browser-close').isVisible()) await page.locator('#media-browser-close').click()
     await press(page, await openTab(page, 'library-player'))
+    await page.waitForFunction(() => !!JSON.parse(document.querySelector('#world').dataset.tabletMedia ?? '{}').keys?.portable)
     const place = await page.evaluate(() => JSON.parse(document.querySelector('#world').dataset.tabletMedia ?? '{}').keys?.portable)
     assert.ok(place, 'authorized media exposes the Pocket screen action')
     const [x, y, width, height] = place
