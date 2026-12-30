@@ -537,7 +537,7 @@ async function runBrowserSmoke() {
       await page.locator('#media-browser-close').click()
       await pocketKey('pocket-choose')
       await tap(page, '#media-browser-open')
-      await matureCategory.click()
+      await page.locator('.media-browser__tab', { hasText: 'Private mature film' }).click()
       // One eligible video library in Mature while picking a Pocket clip.
       await page.locator('#media-browser-grid .media-tile--video').first().click()
       await page.waitForFunction(() => document.querySelector('#world').dataset.pocketClip === 'playing')
