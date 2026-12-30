@@ -8,7 +8,7 @@ import { messagesOnTheTablet, messagesStandIn } from './messages.mjs'
 import { goByTabletInXR, goTo, layoutOfThePage, motionLight, musicEffects, openTab, pageOf, press, show, tablet, tabletAway, tap } from './page-tools.mjs'
 import { workTheTabletInXR } from './tablet-hands.mjs'
 import { flyByGamepad, playByGamepad } from './gamepad.mjs'
-import { mediaInXR } from './media-tab.mjs'
+import { mediaInXR, pull as pullMediaInXR } from './media-tab.mjs'
 import { playWithToys } from './toys.mjs'
 import { downThePlughole, until, visitTheHouseInXR, walkTheTown } from './city-town.mjs'
 import { useBareHands } from './bare-hands.mjs'
@@ -382,6 +382,24 @@ async function runBrowserSmoke() {
   }
   if (process.argv.includes('--portable-player')) {
     const context = await browser.newContext({ viewport: { width: 1280, height: 800 } })
+    await context.route('**/*', route => [origin, roomOrigin].includes(new URL(route.request().url()).origin) ? route.continue() : route.abort())
+    if (process.env.HOLODECK_IWER_BUNDLE) {
+      const bundle = await readFile(process.env.HOLODECK_IWER_BUNDLE, 'utf8')
+      await context.addInitScript({ content: bundle + `
+        ;(() => {
+          const device = new IWER.XRDevice(IWER.metaQuest2)
+          device.stereoEnabled = true
+          device.installRuntime({ forceInstall: true })
+          window.__holodeckTestDevice = device
+          const request = navigator.xr.requestSession.bind(navigator.xr)
+          navigator.xr.requestSession = async (...args) => {
+            const session = await request(...args)
+            if (args[0] === 'immersive-vr') window.__holodeckTestSession = session
+            return session
+          }
+        })()
+      ` })
+    }
     const page = await context.newPage()
     await page.goto(origin + '/?start=hall', { waitUntil: 'load' })
     await page.waitForFunction(() => !!document.querySelector('#room-endpoint')?.value)
@@ -407,6 +425,33 @@ async function runBrowserSmoke() {
     await press(page, { x, y, width, height })
     await page.waitForFunction(() => !document.querySelector('#world').dataset.portablePlayer)
     console.log('PASS real tablet pocket mirror uses the existing media, then stows cleanly')
+    if (process.env.HOLODECK_IWER_BUNDLE) {
+      await page.waitForFunction(() => !document.querySelector('#enter')?.disabled)
+      await page.locator('#enter').click()
+      await page.waitForFunction(() => document.querySelector('#enter')?.textContent === 'Exit VR')
+      await page.evaluate(() => {
+        const device = window.__holodeckTestDevice, { x, y, z } = device.position
+        device.quaternion.set(0, 0, 0, 1)
+        device.controllers.left.position.set(x - .15, y - .35, z - .35)
+        device.controllers.right.position.set(x + .35, y - .30, z - .20)
+      })
+      assert.equal(await stickTwice(page), 'left')
+      if (await pageOf(page) !== 'library-player') await pullMediaInXR(page, 'right', 'tab')
+      await pullMediaInXR(page, 'right', 'portable')
+      await page.waitForFunction(() => document.querySelector('#world').dataset.portablePlayer === 'mirror')
+      await page.evaluate(async () => {
+        const device = window.__holodeckTestDevice, session = window.__holodeckTestSession, { x, y, z } = device.position
+        const hand = device.controllers.right
+        hand.position.set(x + .30, y - .21, z - .74); hand.quaternion.set(0, 0, 0, 1)
+        for (let i = 0; i < 4; i++) await new Promise(resolve => session.requestAnimationFrame(resolve))
+        hand.updateButtonValue('squeeze', 1)
+      })
+      await page.waitForFunction(() => document.querySelector('#world').dataset.portablePlayer === 'held')
+      await page.evaluate(() => window.__holodeckTestDevice.controllers.right.updateButtonValue('squeeze', 0))
+      await page.waitForFunction(() => !document.querySelector('#world').dataset.portablePlayer)
+      await page.evaluate(() => window.__holodeckTestSession.end())
+      console.log('PASS emulated free controller takes and releases the pocket mirror')
+    }
     return
   }
   if (process.argv.includes('--asset-gallery')) {
