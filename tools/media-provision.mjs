@@ -12,7 +12,7 @@ import { randomBytes } from 'node:crypto'
 import { constants } from 'node:fs'
 import { mkdir, open, readdir, readFile, realpath, stat, writeFile, rename } from 'node:fs/promises'
 import { isAbsolute, join, relative, sep } from 'node:path'
-import { PrivateMediaCatalog } from '../packages/media-catalog/index.ts'
+import { PrivateMediaCatalog, matureLibrary } from '../packages/media-catalog/index.ts'
 import { loadMediaCatalog } from '../apps/room-service/media-config.ts'
 
 // Owner direction 2026-12-16: selective general roots under Alexandria pc,
@@ -385,6 +385,10 @@ async function main() {
     for (const row of options.folders) row.id = priorFolders.find(prior => prior.path.toLowerCase() === row.path.toLowerCase())?.id
   }
   const { config, skipped, personalOther } = await buildConfig(options, undefined, arr)
+  // Preserve a deliberately configured owner. Never infer one from the ACL,
+  // including when a provisioner command happens to name only one listener.
+  if (Number.isSafeInteger(earlier.adultOwnerUserId) && earlier.adultOwnerUserId > 0)
+    config.adultOwnerUserId = earlier.adultOwnerUserId
   const custom = config.roots.filter(root => root.id.startsWith('folder-'))
   if (custom.length) console.log('Custom folders (every image, video, audio and 3D format): ' + custom.map(root => root.label + ' (' + root.root + ')').join(', '))
   const personal = config.roots.filter(root => root.id.startsWith('personal-'))
@@ -427,11 +431,17 @@ async function main() {
   const adults = config.roots.filter(root => root.id.startsWith('movies-'))
   if (adults.length) console.log('Separate adult genre libraries: ' + adults.map(root => root.label).join(', '))
   if (options.check) for (const root of config.roots.filter(root => root.enabled)) {
+    const adult = matureLibrary(root)
+    const actor = adult ? config.adultOwnerUserId : root.allowedUserIds[0]
+    if (adult && (actor === undefined || !root.allowedUserIds.includes(actor))) {
+      console.log('  ' + root.label.padEnd(28) + 'not indexed: no configured adult owner on its allowlist')
+      continue
+    }
     const started = Date.now()
     console.log('  ' + root.label.padEnd(28) + 'indexing… (a saved index is reused; a first walk of a big library over Tailscale takes minutes)')
     try {
       await catalog.prewarm(root.id)
-      const counts = await Promise.all(root.kinds.map(async kind => [kind, (await catalog.browse('operator-check:' + root.allowedUserIds[0], root.id, { kind, limit: 1 })).total]))
+      const counts = await Promise.all(root.kinds.map(async kind => [kind, (await catalog.browse('operator-check:' + actor, root.id, { kind, limit: 1 })).total]))
       console.log('  ' + root.label.padEnd(28) + counts.map(([kind, n]) => n + ' ' + kind).join(', ') + ' · indexed in ' + ((Date.now() - started) / 1000).toFixed(1) + 's')
     } catch (error) {
       const detail = error instanceof Error ? [error.name, error.code, error.message].filter(Boolean).join(' ') : String(error)

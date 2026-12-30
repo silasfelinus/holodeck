@@ -154,7 +154,7 @@ export async function loadMediaCatalog(options: Startup): Promise<PrivateMediaCa
       if (key.data.length !== 32 || configuration.canonical === key.canonical) invalid()
       phase = 'configuration-schema'
       const value = record(JSON.parse(configuration.data.toString('utf8')))
-      keys(value, ['schemaVersion', 'roots', 'maxEntries', 'maxDepth', 'snapshotMs', 'maxCachedEntries', 'indexDir', 'walkSnapshotMs'],
+      keys(value, ['schemaVersion', 'roots', 'adultOwnerUserId', 'maxEntries', 'maxDepth', 'snapshotMs', 'maxCachedEntries', 'indexDir', 'walkSnapshotMs'],
         ['schemaVersion', 'roots'])
       if (value.schemaVersion !== 1 || !Array.isArray(value.roots) || value.roots.length > 32) invalid()
       const keyFiles: string[] = []
@@ -197,6 +197,7 @@ export async function loadMediaCatalog(options: Startup): Promise<PrivateMediaCa
         return n
       }
       const catalogOptions = { identity: options.identity, idKey: key.data, roots,
+        adultOwnerUserId: number('adultOwnerUserId'),
         maxEntries: number('maxEntries'), maxDepth: number('maxDepth'),
         jellyfin: await jellyfinSetting(configuration.canonical), audiobookshelf: await audiobookshelfSetting(configuration.canonical), yacreader: await yacreaderSetting(configuration.canonical), comicArchiver: options.comicArchiver,
         snapshotMs: number('snapshotMs'), maxCachedEntries: number('maxCachedEntries'),

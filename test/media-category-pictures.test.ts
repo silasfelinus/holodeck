@@ -17,8 +17,8 @@ async function setup(t: { after(work: () => Promise<void>): void }, answer: () =
   t.after(() => rm(scratch, { recursive: true, force: true }))
   for (const name of ['clips', 'vids']) { await mkdir(join(scratch, name)); await writeFile(join(scratch, name, 'one.mp4'), mp4) }
   const mature = new Set(['silas'])
-  const catalog = await PrivateMediaCatalog.create({ idKey: Buffer.alloc(32, 5), now: () => clock.now,
-    identity: { async identify(bearer: string) { return bearer ? { id: 1, admin: false } : null }, async authorize() { return false }, async showsMature(bearer: string) { return mature.has(bearer) } },
+  const catalog = await PrivateMediaCatalog.create({ adultOwnerUserId: 1, idKey: Buffer.alloc(32, 5), now: () => clock.now,
+    identity: { async identify(bearer: string) { return bearer ? { id: 1, admin: true } : null }, async authorize() { return false }, async showsMature(bearer: string) { return mature.has(bearer) } },
     fetch: (async (url: string, init?: RequestInit) => { asked.push(url); assert.equal(init?.headers, undefined, 'no sign-in leaves the room service'); return answer() }) as typeof fetch,
     roots: [{ id: 'clips', label: 'Clips', root: join(scratch, 'clips'), enabled: true, allowedUserIds: [1], classification: 'reviewed-general', kinds: ['video'] },
       { id: 'vids', label: 'Vids', root: join(scratch, 'vids'), enabled: true, allowedUserIds: [1], classification: 'reviewed-general', kinds: ['video'], mature: true }] })

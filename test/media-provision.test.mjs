@@ -55,7 +55,7 @@ test('provisions config and key once, validates with the room service loader and
     assert.deepEqual(config.roots.map(r => [r.id, r.enabled, r.classification]), [['movies', true, 'reviewed-general'], ['movies-sensual', true, 'reviewed-general'], ['pictures', true, 'reviewed-general']])
     assert.equal(config.snapshotMs, 30 * 60 * 1000)
     assert.equal(config.indexDir, join(out, 'index'))
-    assert.deepEqual((await readdir(join(out, 'index'))).sort(), ['movies-sensual.index', 'movies.index', 'pictures.index'])
+    assert.deepEqual((await readdir(join(out, 'index'))).sort(), ['movies.index', 'pictures.index'])
     const again = await run(process.execPath, [tool, '--out', out, '--users', '1,2', '--share', share, '--no-check'])
     assert.match(again.stdout, /kept existing key/)
     assert.deepEqual(await readFile(join(out, 'media-id.key')), key, 'key is never rotated silently')
@@ -114,7 +114,7 @@ test('Radarr and Sonarr are found from their own config.xml and their key stays 
   } finally { await rm(scratch, { recursive: true, force: true }) }
 })
 
-test('mature audio exists only when its listeners are named, and indexes as one of them', async () => {
+test('mature audio requires an explicit owner for indexing and retains that setting on rebuild', async () => {
   const present = async () => true
   const plain = await buildConfig(parseArgs(['--out', '/srv/media', '--users', '7', '--share', '/srv/x/pc', '--only', 'music']), present)
   assert.deepEqual(plain.config.roots.map(r => r.id), ['music'], 'no flag, no library, even when the folder exists')
@@ -130,11 +130,18 @@ test('mature audio exists only when its listeners are named, and indexes as one 
     await writeFile(join(share, 'pictures', 'a.png'), png)
     await writeFile(join(stories, '01 Night.mp3'), Buffer.concat([Buffer.from('ID3'), Buffer.alloc(32)]))
     await writeFile(join(scratch, 'personal', 'silas', 'video', 'never.mp4'), Buffer.alloc(32))
-    const result = await run(process.execPath, [tool, '--out', out, '--users', '1', '--literotica-users', '2', '--share', share])
-    assert.match(result.stdout, /Mature audio only for Kind Robots user IDs 2/)
+    const flags = [tool, '--out', out, '--users', '1', '--literotica-users', '1,2', '--share', share]
+    const closed = await run(process.execPath, flags)
+    assert.match(closed.stdout, /Mature audio\s+not indexed: no configured adult owner/)
+    const path = join(out, 'media-config.json')
+    const initial = JSON.parse(await readFile(path, 'utf8'))
+    assert.equal(initial.adultOwnerUserId, undefined, 'the provisioner never guesses from the ACL')
+    await writeFile(path, JSON.stringify({ ...initial, adultOwnerUserId: 2 }))
+    const result = await run(process.execPath, flags)
     assert.match(result.stdout, /Mature audio\s+1 audio/)
-    const config = JSON.parse(await readFile(join(out, 'media-config.json'), 'utf8'))
-    assert.deepEqual(config.roots.map(r => [r.id, r.allowedUserIds]), [['pictures', [1]], ['literotica', [2]]])
+    const config = JSON.parse(await readFile(path, 'utf8'))
+    assert.equal(config.adultOwnerUserId, 2, 'the explicit owner is carried over')
+    assert.deepEqual(config.roots.map(r => [r.id, r.allowedUserIds]), [['pictures', [1]], ['literotica', [1, 2]]])
     assert.ok(!JSON.stringify(config).includes(join('silas', 'video')), 'other personal folders are never configured')
   } finally { await rm(scratch, { recursive: true, force: true }) }
 })

@@ -2069,3 +2069,73 @@ test('one song for the room: everybody by their own sign-in, a late one into the
     await rm(root, { recursive: true, force: true })
   }
 })
+
+test('adult catalog sources never enter a room presentation, even for another owner login', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'holodeck-private-owner-'))
+  const general = join(root, 'general'), adult = join(root, 'owner'), rooms = join(root, 'rooms')
+  await Promise.all([general, adult, rooms].map(path => mkdir(path)))
+  await Promise.all([
+    writeFile(join(general, 'General R-rated fixture.mp4'), Buffer.from('00000018667479706d70343200000000', 'hex')),
+    writeFile(join(general, 'ordinary.mp3'), 'ID3ordinary'),
+    writeFile(join(adult, 'private.mp3'), 'ID3opaque'),
+    writeFile(join(adult, 'private.mp4'), Buffer.from('00000018667479706d70343200000000', 'hex')),
+    writeFile(join(adult, 'private.png'), Buffer.from('89504e470d0a1a0a00000000', 'hex')),
+  ])
+  const adapter = kindRobotsAdapter('https://kr.example.test', mockFetch)
+  const media = await PrivateMediaCatalog.create({
+    identity: { ...adapter, showsMature: async () => true },
+    adultOwnerUserId: 1, idKey: Buffer.alloc(32, 41),
+    roots: [
+      { id: 'general', label: 'General', root: general, enabled: true, allowedUserIds: [1, 2], classification: 'reviewed-general', kinds: ['audio', 'video'] },
+      { id: 'owner-fixture', label: 'Owner', root: adult, enabled: true, allowedUserIds: [1, 2], classification: 'reviewed-general', mature: true, kinds: ['audio', 'video', 'image'] },
+    ],
+  })
+  const adultItems = (await media.browse(identity(1), 'owner-fixture')).items
+    .map(item => ({ libraryId: 'owner-fixture', itemId: item.id, kind: item.kind }))
+  assert.equal(adultItems.length, 3)
+  const privateItem = adultItems.find(item => item.kind === 'audio')!
+  const selection = ({ libraryId, itemId }: typeof privateItem) => ({ libraryId, itemId })
+  const normal = (await media.browse(identity(1), 'general')).items
+  const ordinary = { libraryId: 'general', itemId: normal.find(item => item.kind === 'audio')!.id }
+  const video = { libraryId: 'general', itemId: normal.find(item => item.kind === 'video')!.id }
+  assert.equal((await media.readRange(identity(1), privateItem.libraryId, privateItem.itemId, 'bytes=0-0')).data.toString(), 'I')
+  await assert.rejects(media.readRange(identity(2), privateItem.libraryId, privateItem.itemId, 'bytes=0-0'), /Media unavailable/)
+  const run = await launch(rooms, media)
+  try {
+    assert.equal((await run.post('/rooms', 1, draft())).status, 201)
+    const owner = await run.connect(await run.ticket(1))
+    const secondOwner = await run.connect(await run.ticket(1))
+    const editor = await run.connect(await run.ticket(2))
+    for (const peer of [owner, secondOwner, editor]) await until(() => revision(peer, 1), 'join')
+    const song = (item: object, next: object | null = null) => ({ item, next, playing: true, position: 0, at: Date.now() })
+    secondOwner.send({ type: 'song-watch' })
+    await until(() => secondOwner.messages.find(m => m.type === 'song-open' && m.open === null), 'watch acknowledges no room song')
+    for (const [index, item] of adultItems.entries()) {
+      owner.send({ type: 'media-create', item: selection(item) })
+      await until(() => owner.messages.filter(m => m.scope === 'media' && m.code === 'forbidden').length > index, 'adult room creation denied: ' + item.kind)
+    }
+    owner.send({ type: 'song-share', ...song(selection(privateItem)) })
+    await until(() => owner.messages.find(m => m.scope === 'song' && m.code === 'forbidden'), 'adult song creation denied')
+    assert.equal(secondOwner.messages.some(m => m.type === 'media-invite' || m.type === 'media-state' || (m.type === 'song-open' && m.open)), false)
+    owner.send({ type: 'media-create', item: video })
+    const shown = await until(() => owner.messages.find(m => m.type === 'media-state' && m.kind === 'video'), 'ordinary R-rated fixture can be shared')
+    await until(() => editor.messages.find(m => m.type === 'media-invite'), 'general video invitation')
+    editor.send({ type: 'media-join', sessionId: shown.sessionId })
+    await until(() => editor.messages.find(m => m.type === 'media-state' && m.item.itemId === video.itemId), 'general video shared')
+    owner.send({ type: 'song-share', ...song(ordinary, selection(privateItem)) })
+    const listening = await until(() => owner.messages.find(m => m.type === 'song-state' && m.track?.itemId === ordinary.itemId), 'ordinary song')
+    assert.equal(listening.next, null, 'adult next track has no room metadata')
+    await until(() => secondOwner.messages.find(m => m.type === 'song-open' && m.open?.may === 'yes'), 'ordinary song invitation')
+    secondOwner.send({ type: 'song-join', world: null })
+    await until(() => secondOwner.messages.find(m => m.type === 'song-state' && m.track?.itemId === ordinary.itemId), 'ordinary song shared')
+    owner.send({ type: 'song-set', ...song(selection(privateItem)) })
+    await until(() => secondOwner.messages.find(m => m.type === 'song-left'), 'adult switch ends existing room presentation')
+    for (const item of adultItems) {
+      assert.equal(JSON.stringify(secondOwner.messages).includes(item.itemId), false)
+      assert.equal(JSON.stringify(editor.messages).includes(item.itemId), false)
+    }
+  } finally {
+    await run.service.close()
+    await rm(root, { recursive: true, force: true })
+  }
+})

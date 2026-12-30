@@ -50,7 +50,7 @@ async function fixture() {
   }) as typeof globalThis.fetch
   const arr = (service: 'radarr' | 'sonarr', base: string) => ({ service, url: 'http://alexandria.test:7878', key: KEY, base })
   const general = { enabled: true, allowedUserIds: [1, 9], classification: 'reviewed-general' as const, kinds: ['video' as const] }
-  const catalog = await PrivateMediaCatalog.create({ identity, idKey: Buffer.alloc(32, 5), fetch, roots: [
+  const catalog = await PrivateMediaCatalog.create({ identity, adultOwnerUserId: 1, idKey: Buffer.alloc(32, 5), fetch, roots: [
     { id: 'movies', label: 'Movies', root: movies, ...general, arr: arr('radarr', movies) },
     { id: 'movies-sensual', label: 'Sensual', root: join(movies, 'sensual'), ...general, allowedUserIds: [1], arr: arr('radarr', movies) },
     { id: 'tv', label: 'Television', root: tv, ...general, arr: arr('sonarr', tv) },

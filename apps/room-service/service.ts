@@ -645,6 +645,7 @@ export function createRoomService(options: Options) {
       const role = roomRole(snapshot.access, session.actor.id)
       if (host && role !== 'owner' && role !== 'editor') return false
       const item = media.state.item
+      if (!options.media.allowsRoomPresentation(item.libraryId)) return false
       const result = await options.media.readRange(session.bearer, item.libraryId, item.itemId,
         'bytes=0-0', session.actor.id)
       return peer.session === session && !peer.closed && result.version === media.version.version &&
@@ -718,7 +719,8 @@ export function createRoomService(options: Options) {
     if (guest || !options.media) return []
     const found: SongTrack[] = [], words = (value: unknown) => typeof value === 'string' && value.trim() ? value.trim().slice(0, 300) : undefined
     try {
-      await options.media.authorizedPlaylistTracks(bearer, actor.id, refs, (ref, item) => {
+      await options.media.authorizedPlaylistTracks(bearer, actor.id,
+        refs.filter(ref => options.media!.allowsRoomPresentation(ref.libraryId)), (ref, item) => {
         const { title, artist, album } = (item.metadata ?? {}) as Record<string, unknown>
         found.push({ libraryId: ref.libraryId, itemId: ref.itemId, name: item.name.slice(0, 1000), ...words(title) && { title: words(title) }, ...words(artist) && { artist: words(artist) }, ...words(album) && { album: words(album) } })
       })
@@ -747,10 +749,11 @@ export function createRoomService(options: Options) {
   async function songOpen(peer: Peer) {
     const session = peer.session
     if (!session || peer.songOpen === undefined) return
-    const { roomId } = session, song = songs.of(roomId), turn = song?.turn
+    const { roomId } = session, held = songs.of(roomId), turn = held?.turn
+    const song = held && options.media?.allowsRoomPresentation(held.item.libraryId) ? held : undefined
     let may: SongMay = 'account'
     if (song && !session.guest) may = songs.hears(song, peer.id) || (await songTracks(session, [song.item]))?.length ? 'yes' : 'track'
-    if (peer.closed || peer.session !== session || songs.of(roomId) !== song || song?.turn !== turn) return
+    if (peer.closed || peer.session !== session || songs.of(roomId) !== held || held?.turn !== turn) return
     const message = { type: 'song-open', roomId, open: song ? { id: song.id, by: song.by, mine: song.host === peer.id, may } : null }, text = JSON.stringify(message)
     if (peer.songOpen !== text) { peer.songOpen = text; send(peer, message) }
   }
@@ -773,6 +776,15 @@ export function createRoomService(options: Options) {
     if (type === 'song-watch') { if (peer.songOpen === undefined) { peer.songOpen = ''; void songOpen(peer) } return }
     // Music is for accounts: a guest hears of it, and that is all.
     if (session.guest || !options.media) return fail('forbidden', 'Music needs an account')
+    if (command.type === 'song-share' || command.type === 'song-set') {
+      if (!options.media.allowsRoomPresentation(command.item.libraryId)) {
+        // A host can switch to private playback without handing the new source
+        // or its metadata to anyone, including other logins of the same owner.
+        if (song?.host === peer.id) songLeave(peer)
+        return fail('forbidden', 'This source cannot be presented to the room')
+      }
+      if (command.next && !options.media.allowsRoomPresentation(command.next.libraryId)) command.next = null
+    }
     if (type === 'song-share') {
       const before = song?.turn, shared = songs.share(roomId, peer.id, nameOf(session), command, now)
       if (!shared) return fail('conflict', 'Somebody else is playing for the room')
@@ -817,6 +829,7 @@ export function createRoomService(options: Options) {
       const role = roomRole(current.access, session.actor.id)
       if (role !== 'owner' && role !== 'editor') return fail('forbidden', 'Media host must be a room editor')
       if (sharedMedia.get(roomId)) return fail('conflict', 'A room media session already exists')
+      if (!options.media.allowsRoomPresentation(cmd.item.libraryId)) return fail('forbidden', 'Media unavailable')
       let result
       try { result = await options.media.readRange(session.bearer, cmd.item.libraryId, cmd.item.itemId,
         'bytes=0-0', session.actor.id) }
@@ -882,6 +895,7 @@ export function createRoomService(options: Options) {
     }
     if (cmd.action === 'show') {
       if (media.state.kind !== 'image') return fail('invalid', 'Only photo sessions change photos')
+      if (!options.media.allowsRoomPresentation(cmd.item.libraryId)) return fail('forbidden', 'Media unavailable')
       let result
       try { result = await options.media.readRange(session.bearer, cmd.item.libraryId, cmd.item.itemId,
         'bytes=0-0', session.actor.id) }
