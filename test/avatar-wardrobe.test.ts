@@ -83,3 +83,33 @@ test('head choices persist in the browser and survive palette presets; tablet ro
     assert.equal(tabletActionAt('avatar-head', i%2 === 0 ? 350 : 600, 225+Math.floor(i/2)*55), 'avatar-head-'+slot)
   assert.equal(tabletActionAt('avatar-head', 600, 480), 'avatar-save')
 })
+
+test('confirmed player reset uses current revision and keeps guest and account storage separate', async () => {
+  const values = new Map<string, string>()
+  const storage = { getItem: (key: string) => values.get(key) ?? null, setItem: (key: string, value: string) => { values.set(key, value) } }
+  const guest = new BrowserAvatarStore(() => storage)
+  await guest.save({ baseRevision: 0, appearance: AVATAR_PRESETS[1].appearance })
+  let account: AvatarAccount = { version: 1, revision: 9, appearance: { ...AVATAR_PRESETS[2].appearance } }
+  const updates: unknown[] = []
+  const wardrobe = new AvatarWardrobe(new AvatarDraft({
+    available: () => true,
+    load: async () => account,
+    save: async update => {
+      updates.push(update)
+      account = { version: 1, revision: 10, appearance: { ...AVATAR_PRESETS[0].appearance } }
+      return account
+    },
+  }), () => storage)
+  await wardrobe.load()
+  await wardrobe.resetPlayerLook()
+  assert.equal((await guest.load()).revision, 2)
+  assert.deepEqual((await guest.load()).appearance, AVATAR_PRESETS[0].appearance)
+  assert.deepEqual(updates, [])
+  wardrobe.setMode('account')
+  await wardrobe.load()
+  await wardrobe.resetPlayerLook()
+  assert.deepEqual(updates, [{ baseRevision: 9, appearance: null }])
+  assert.deepEqual(wardrobe.current().appearance, AVATAR_PRESETS[0].appearance)
+  assert.equal(wardrobe.current().status, 'Saved look reset to defaults.')
+  assert.equal((await guest.load()).revision, 2)
+})

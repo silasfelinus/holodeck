@@ -298,6 +298,17 @@ export class AvatarWardrobe {
       this.color(channel, values[(values.indexOf(value ?? '') + 1) % values.length]!)
     }
   }
+  /** Reset only the player's own saved look, using the existing revisioned transport. */
+  async resetPlayerLook() {
+    if (this.subject !== 'me' || !this.current().ready) return
+    const draft = this.draft, generation = this.generation
+    const result = draft.reset()
+    this.changed()
+    const reset = await result
+    if (generation !== this.generation) return
+    this.status = reset ? 'Saved look reset to defaults.' : 'Could not confirm the reset.'
+    this.changed()
+  }
   private async save() {
     if (!this.current().canSave) return
     const draft = this.draft, generation = this.generation, subject = this.subject
