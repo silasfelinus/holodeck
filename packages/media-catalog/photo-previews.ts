@@ -213,12 +213,21 @@ export class PhotoPreviewCache {
     if (!Object.hasOwn(SIZES, variant)) throw new MediaAccessError()
     const lane = speculative ? 'warm' as const : 'preview' as const
     speculative?.throwIfAborted()
+    const name = (version: string, size: PhotoVariant) => createHash('sha256').update(version + ':' + size).digest('hex') + '.jpg'
+    // A playback grant already pins the version. Load candidate derivatives
+    // locally before the live ACL/source check, never sending them without that
+    // check. A warm hit then needs only one authorization and share probe.
+    const ready = variant === 'preview' && actorId !== undefined && expectedVersion !== undefined
+      ? await Promise.all([this.#read(name(expectedVersion, 'preview')), this.#read(name(expectedVersion, 'page'))])
+      : undefined
     const initial = await catalog.readRange(bearer, library, item, 'bytes=0-0', actorId)
     if (!Object.hasOwn(formats, initial.mime) || initial.size > (speculative ? MAX_WARM_SOURCE : MAX_SOURCE) || initial.size <= 0 ||
         (expectedVersion !== undefined && initial.version !== expectedVersion)) throw new MediaAccessError()
     speculative?.throwIfAborted()
     const size: PhotoVariant = initial.comic && variant === 'preview' ? 'page' : variant
-    const key = createHash('sha256').update(initial.version + ':' + size).digest('hex') + '.jpg'
+    const cached = ready?.[size === 'page' ? 1 : 0]
+    if (cached) return cached
+    const key = name(initial.version, size)
     let data = await this.#read(key)
     if (!data) {
       const small = variant !== 'preview'
