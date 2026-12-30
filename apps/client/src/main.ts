@@ -82,6 +82,8 @@ import { ART_SORTER_DESTINATION, authorizeSorterLaunch } from './artSorterLaunch
 import { SharedMediaPanel } from './sharedMediaPanel'
 import { TheatrePictures } from './theatrePictures.ts'
 import { GuestMedia } from './guestMedia'
+import { publicMediaAccount } from './roomAccessNotice'
+import type { RoomAccessCheck } from './roomAccessNotice'
 import { MatureMedia } from './matureMedia'
 import { MediaBrowser } from './mediaBrowser'
 import { PosterWall } from './posterWall'
@@ -894,7 +896,12 @@ export async function start(onFirstFrame: () => void) {
   const theatrePictures = new TheatrePictures(() => sharedMedia.catalogAccess())
   bandRoom.picture = name => theatrePictures.get(name)
   const guestMedia = new GuestMedia(() => {
-    element<HTMLInputElement>('kr-username').focus()
+    if (!immersive && !tabletOut()) pageLayout.showTablet(true)
+    askWho()
+    if (immersive) return
+    if (canRejoinRoom() && (roomAccessCheck === 'no-room' || accountState === 'trouble')) rejoinRoom.click()
+    else if (!roomChoice.hidden) roomChoice.focus()
+    else if (!username.hidden) username.focus()
   })
   // Private 3D playback opens inside the Media Room, right of its entrance.
   mediaBrowser.setModelViewer(new ModelViewer(scene, new Vector3(...MEDIA_MODEL_SPOT)))
@@ -1867,9 +1874,17 @@ export async function start(onFirstFrame: () => void) {
   toolkit.connectGuestbook(guestbookTablet, () => zone === 'superfamous')
   let accountState: AccountState = 'out'
   let savedSignIn = false, retryingRoom = false, signInAttempt = 0
+  let roomAccessCheck: RoomAccessCheck = 'out'
   const rejoinRoom = element<HTMLButtonElement>('kr-room-rejoin')
-  const canRejoinRoom = () => savedSignIn && !visiting && accountState === 'out' && !retryingRoom
-  const showRoomRetry = () => { rejoinRoom.hidden = !canRejoinRoom() }
+  const canRejoinRoom = () => savedSignIn && !visiting && (accountState === 'out' || accountState === 'trouble') &&
+    roomAccessCheck !== 'checking' && roomAccessCheck !== 'choose' && !retryingRoom
+  const roomRetryLabel = () => roomAccessCheck === 'no-room' || accountState === 'trouble' ? 'Check room access' : 'Rejoin room'
+  const showRoomRetry = () => {
+    rejoinRoom.hidden = !canRejoinRoom()
+    rejoinRoom.textContent = roomRetryLabel()
+    const access = publicMediaAccount(roomAccessCheck, canRejoinRoom(), visiting)
+    guestMedia.setAccount(access.action, access.line)
+  }
   mediaBrowser.roomNotice = () => savedSignIn && !visiting
     ? accountState === 'in' ? 'Waiting for your music library' :
       accountState === 'busy' || retryingRoom ? 'Connecting to your room…' :
@@ -2406,6 +2421,7 @@ export async function start(onFirstFrame: () => void) {
     connection.connect(service, entry.roomId, entry.key)
     wiz.link.signIn(serviceOrigin(service), entry.roomId, entry.key)
     hunt.link.signIn(serviceOrigin(service), entry.roomId, entry.key)
+    showRoomRetry()
     signInStatus.textContent = 'You are ' + entry.name + ', a guest of ' + entry.host + '.'
     if (entry.match) { wiz.seek(entry.match); downToWiz() }
     canvas.focus()
@@ -2426,16 +2442,21 @@ export async function start(onFirstFrame: () => void) {
   endpoint.value ||= defaultEndpoint(storage(), __HOLODECK_ROOM_SERVICE__, location, __HOLODECK_PUBLIC_HOSTS__)
   room.value ||= rememberedRoom(storage()) ?? ''
   let chooserBearer = '', roomName = ''
+  function clearRoomPicker() {
+    chooserBearer = ''
+    roomChoice.hidden = true
+    roomChoice.replaceChildren()
+  }
   /** Signing in is the tablet's first screen for anybody who is not in. One that is away stays away, and asks when it comes out. */
   function askWho() { toAsk = !tabletOut() || immersive; if (!toAsk) sidePanels.show('account-panel') }
   element<HTMLButtonElement>('look-round').addEventListener('click', () => { sidePanels.close(); canvas.focus({ preventScroll: true }) })
   const signOut = element<HTMLButtonElement>('kr-sign-out')
   toolkit.connectAccount({
     view: () => ({
-      state: accountState === 'out' && !signOut.hidden ? 'busy' : accountState,
+      state: accountState === 'out' && !signOut.hidden ? (roomAccessCheck === 'checking' ? 'busy' : 'ready') : accountState,
       line: (accountState === 'out' && !signOut.hidden ? signInStatus.textContent : status.textContent) ?? '',
       room: accountState === 'in' ? roomName : '', canLeave: sharedMode && !canRejoinRoom(),
-      canSignOut: !signOut.hidden, canRejoin: canRejoinRoom(),
+      canSignOut: !signOut.hidden, canRejoin: canRejoinRoom(), retryLabel: roomRetryLabel(),
     }),
     sheet: which => sidePanels.toggle(which === 'account' ? 'account-panel' : 'more-panel'),
     leave: () => leave.click(), rejoin: () => rejoinRoom.click(), signOut: () => signOut.click(),
@@ -2449,9 +2470,11 @@ export async function start(onFirstFrame: () => void) {
     const chosen = roomChoice.value
     if (!chosen || !chooserBearer) return
     room.value = chosen; roomName = roomChoice.selectedOptions[0]?.textContent?.split(' · ')[0] ?? ''
-    roomChoice.hidden = true
     const bearer = chooserBearer
-    chooserBearer = ''
+    clearRoomPicker()
+    roomAccessCheck = 'verified'
+    showRoomRetry()
+    signInStatus.textContent = 'Signed in. Joining ' + roomName + '.'
     joinRoom(endpoint.value.trim(), chosen, bearer)
   })
   const loginForm = element<HTMLFormElement>('kr-login')
@@ -2470,19 +2493,24 @@ export async function start(onFirstFrame: () => void) {
   // refuses is forgotten, so the box asks again instead of failing quietly.
   async function enterWith(bearer: string, remembered: boolean) {
     const attempt = ++signInAttempt
+    clearRoomPicker()
+    roomAccessCheck = 'checking'
+    showRoomRetry()
     const service = endpoint.value.trim()
     if (!service) {
       joinOther.open = true
       signInStatus.textContent = 'Enter the trusted room service address once under Other ways to join; it is remembered.'
-      chooserBearer = bearer
+      roomAccessCheck = 'unavailable'
+      showRoomRetry()
       return
     }
     try {
       const rooms = await roomsForSignIn(service, bearer)
       if (attempt !== signInAttempt) return
       rememberSession(storage(), bearer)
-      showSignedIn(true)
       const pick = pickRoom(rooms, room.value.trim() || rememberedRoom(storage()))
+      roomAccessCheck = pick ? 'verified' : rooms.length ? 'choose' : 'no-room'
+      showSignedIn(true)
       if (pick) {
         room.value = pick.roomId; roomName = pick.name
         signInStatus.textContent = 'Signed in. Joining ' + pick.name + '…'
@@ -2491,16 +2519,24 @@ export async function start(onFirstFrame: () => void) {
         chooserBearer = bearer
         offerRooms(rooms)
         signInStatus.textContent = 'Signed in. Choose a room.'
-      } else signInStatus.textContent = 'Signed in, but this account is not a member of any room here. An admin can sign in once to make one.'
+      } else {
+        signInStatus.textContent = publicMediaAccount('no-room', true, false).line
+        askWho()
+      }
     } catch (error) {
       if (attempt !== signInAttempt) return
       if (sessionRefused(error)) {
         forgetSession(storage())
+        roomAccessCheck = 'out'
         showSignedIn(false)
         askWho()
         signInStatus.textContent = remembered ? 'Your saved sign-in has ended. Sign in again.'
           : 'This Kind Robots account has no Holodeck access. Ask an admin to add it.'
-      } else signInStatus.textContent = 'Could not reach the room service. Check its address.'
+      } else {
+        roomAccessCheck = 'unavailable'
+        showRoomRetry()
+        signInStatus.textContent = 'Could not reach the room service. Check its address.'
+      }
     }
   }
   loginForm.addEventListener('submit', async event => {
@@ -2523,15 +2559,17 @@ export async function start(onFirstFrame: () => void) {
   rejoinRoom.addEventListener('click', async () => {
     if (!canRejoinRoom() || cubeArena.active) return
     const bearer = rememberedSession(storage())
-    if (!bearer) { showSignedIn(false); askWho(); return }
+    if (!bearer) { clearRoomPicker(); roomAccessCheck = 'out'; showSignedIn(false); askWho(); return }
     retryingRoom = true
     showRoomRetry()
-    signInStatus.textContent = 'Rejoining your room…'
+    signInStatus.textContent = 'Checking room access…'
     try { await enterWith(bearer, true) }
     finally { retryingRoom = false; showRoomRetry() }
   })
   signOut.addEventListener('click', () => {
     signInAttempt++
+    clearRoomPicker()
+    roomAccessCheck = 'out'
     forgetSession(storage())
     showSignedIn(false)
     if (sharedMode) leave.click()
@@ -2668,7 +2706,8 @@ export async function start(onFirstFrame: () => void) {
       if (handled) return
       if (immersive) toolkit.showLibrary()
       else guestMedia.open()
-      hubStatus.textContent = 'Media Room: browse public shelves or sign in for family playback'
+      hubStatus.textContent = mediaBrowserAvailable ? 'Media Room: your shared libraries' :
+        publicMediaAccount(roomAccessCheck, canRejoinRoom(), visiting).line || 'Media Room: browse public shelves or sign in for family playback'
       return
     }
     if (destination.mode === 'gallery') { goGallery(true); return }

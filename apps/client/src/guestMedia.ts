@@ -35,6 +35,7 @@ export class GuestMedia {
   private tried = false
   private message = ''
   private privateRoom = false
+  private accountLine = ''
 
   constructor(signIn: () => void) {
     this.launcher.onclick = () => this.open()
@@ -50,6 +51,14 @@ export class GuestMedia {
     this.film.onerror = this.art.onerror = () => {
       if (this.current) { this.stop(); this.message = 'That public edition is not available right now.'; this.render() }
     }
+  }
+
+  setAccount(action: string, line: string) {
+    this.accountLine = line
+    el('signin').textContent = action
+    const account = el('account')
+    account.hidden = !line
+    account.textContent = line
   }
 
   setPrivateRoom(joined: boolean) {
@@ -153,8 +162,8 @@ export class GuestMedia {
     const movie = this.current?.play === 'classic'
     const duration = movie && Number.isFinite(this.film.duration) ? this.film.duration : 0
     return {
-      available: true, library: this.tabletShelf ?? 'Guest catalog', path: this.message ? '' : 'Public shelves',
-      status: this.message || 'Browse only · public art and Classic Shuffle can play', notice: this.message,
+      available: true, library: this.tabletShelf ?? 'Public catalog', path: this.message ? '' : 'Public shelves',
+      status: this.message || 'Browse only · public art and Classic Shuffle can play', notice: this.accountLine || this.message,
       up: this.tabletShelf !== undefined, libraries: this.shelfNames.length, playing: this.current?.title ?? '',
       transport: movie ? { kind: 'video', running: !this.film.paused, previous: !!duration, next: !!duration, toggle: true,
         position: Math.floor(this.film.currentTime), duration } : undefined,

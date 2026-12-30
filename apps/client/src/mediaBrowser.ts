@@ -1101,7 +1101,7 @@ export class MediaBrowser {
         : state === 'ready' && !total ? (view.shelf === 'watchlist' ? 'Your Watchlist is empty. Tap the bookmark on a film or show to add it.' : 'Nothing here yet.') : undefined
     }
     if (view.at === 'music') return view.shelf === 'favorites' && (this.favoriteState === 'loading' || this.favoriteState === 'idle') ? 'Loading favorites…' : this.shelves.empty(view)
-    if (view.at !== 'library') return this.libraries.length ? undefined : 'No movie, television, music or photo libraries are shared with you yet.'
+    if (view.at !== 'library') return this.libraries.length ? undefined : 'No media libraries are shared with this account. Ask a Holodeck admin to share a general library.'
     const { state, total } = view.feed
     return state === 'indexing' ? 'This library is still being indexed. A big one takes a while the first time; try again in a few minutes.'
       : state === 'changed' ? 'The library changed while loading. Choose it again.'
