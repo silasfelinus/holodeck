@@ -24,7 +24,14 @@ try {
   await page.route('**/*', route => route.request().url().startsWith('http://127.0.0.1:5188/') ? route.continue() : route.abort())
   page.on('pageerror', error => console.error(error.message))
   await page.goto('http://127.0.0.1:5188/?start=sunset')
-  await page.waitForFunction(() => window.$tsunamonaTest?.sunset.actors.some(a => a.id === 'tsunamona') && document.querySelector('canvas')?.dataset.sunsetInside === 'true', null, { timeout: 90000 }).catch(async e=>{console.log(await page.evaluate(()=>({access:!!window.$tsunamonaTest, stage:document.querySelector('canvas')?.dataset.sunset, inside:document.querySelector('canvas')?.dataset.sunsetInside, actors:window.$tsunamonaTest?.sunset.actors.length})));throw e})
+  await page.waitForFunction(() => window.$tsunamonaTest &&
+    document.querySelector('canvas')?.dataset.sunsetInside === 'true', null, { timeout: 90000 })
+  // Warm up the real lazily built beach, without relying on software WebGL frame rate.
+  await page.evaluate(() => {
+    const { sunset } = window.$tsunamonaTest
+    for (let i = 0; i < 300 && !sunset.built; i++) sunset.prepare()
+    if (!sunset.built) throw new Error('Nuclear Sunset did not finish building')
+  })
   const result = await page.evaluate(async bytes => {
     const { sunset, scene, camera } = window.$tsunamonaTest
     const old = scene.getMeshByName('sunset-tsunamona')
