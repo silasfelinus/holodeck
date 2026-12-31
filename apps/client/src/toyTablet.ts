@@ -53,7 +53,7 @@ export function toySpots(view: ToyView, models: boolean): Spot[] {
   if (view.board) for (let i = 0; i < 3; i++) spots.push({ x: PANEL.x + PANEL.width - 114 + i * 40, y: 332, width: 34, height: 32, key: 'letter-' + i, action: { letter: i } })
   if (view.out) spots.push({ ...FOOT(0), key: 'away', action: 'away' })
   if (view.limit !== null) spots.push({ ...FOOT(1), key: 'limit', action: 'limit' })
-  if (models) spots.push({ ...FOOT(2), width: 340, key: 'models', action: 'models' })
+  if (models) spots.push({ ...FOOT(2), width: 174, key: 'models', action: 'models' })
   return spots
 }
 export function toyAt(view: ToyView, models: boolean, x: number, y: number): Spot['action'] | null {
@@ -88,7 +88,7 @@ export function drawToys(c: CanvasRenderingContext2D, view: ToyView, models: boo
     if (card.chosen) { c.strokeStyle = '#65e6cf'; c.lineWidth = 5; c.strokeRect(x + 2, y + 2, width - 4, height - 4) }
   }
   const labels: Record<string, [string, boolean]> = {
-    left: ['Left hand', view.side === 'left'], right: ['Right hand', view.side === 'right'], away: ['Put away', false], limit: ['Balls: ' + view.limit, false], models: ['3D models for the room ▸', false],
+    left: ['Left hand', view.side === 'left'], right: ['Right hand', view.side === 'right'], away: ['Put away', false], limit: ['Balls: ' + view.limit, false], models: ['3D models ▸', false],
     ...Object.fromEntries(view.shelves.map(({ id, name, open }) => ['shelf-' + id, [name, open]])),
     horde: [view.horde?.on ? 'Stop the horde · wave ' + view.horde.wave : 'Horde mode: start', !!view.horde?.on], 'letter-0': [view.who[0]!, false], 'letter-1': [view.who[1]!, false], 'letter-2': [view.who[2]!, false],
   }

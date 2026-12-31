@@ -53,7 +53,7 @@ export const MAKEOVER_ROW = [
   { action: 'avatar-hair-back', x: 32, width: 48 }, { action: 'avatar-head-hairstyle', x: 84, width: 196 }, { action: 'avatar-makeup', x: 286, width: 168 },
   { action: 'avatar-extra-freckles', x: 460, width: 92 }, { action: 'avatar-extra-tattoo', x: 556, width: 84 }, { action: 'avatar-extra-jewelry', x: 644, width: 92 },
 ] as const
-export type TabletPage = 'powers' | 'places' | 'account' | 'sheet' | 'items' | 'messages' | 'guestbook' | 'friends' | 'desktop' | 'desktop-keys' | 'steam' | 'steam-search' | 'comfort' | 'library' | 'looks' | 'media-3d' | 'artwork' | 'library-player' | 'avatar-wardrobe' | 'avatar-pieces' | 'avatar-head' | 'avatar-makeover' | 'sky' | EffectsPage | 'assets' | 'asset-transform' | 'fit' | 'vault' | 'vault-search' | 'gallery-tablet' | 'gallery-menu'
+export type TabletPage = 'powers' | 'places' | 'account' | 'sheet' | 'items' | 'decks' | 'messages' | 'guestbook' | 'friends' | 'desktop' | 'desktop-keys' | 'steam' | 'steam-search' | 'comfort' | 'library' | 'looks' | 'media-3d' | 'artwork' | 'library-player' | 'avatar-wardrobe' | 'avatar-pieces' | 'avatar-head' | 'avatar-makeover' | 'sky' | EffectsPage | 'assets' | 'asset-transform' | 'fit' | 'vault' | 'vault-search' | 'gallery-tablet' | 'gallery-menu'
 // The Holodeck Media library on the tablet: the same libraries as the desktop
 // browser, as pictures (libraryTablet.ts). These are the presses beside them.
 export type LibraryTabletAction = 'lib-up' | TransportAction | 'lib-mature' | 'lib-pin' | `lib-pin-key-${MaturePinKey}` |
@@ -143,7 +143,7 @@ export function tabletTabAt(x: number, y: number, admin = false): TabletTab | un
 /** The tab a page belongs under, or undefined for the desktop's pages. */
 export function tabOf(page: TabletPage | 'controls'): TabletTab | undefined {
   if (page === 'controls') return 'comfort'
-  if (page === 'assets' || page === 'asset-transform' || page === 'vault' || page === 'vault-search') return 'items'
+  if (page === 'assets' || page === 'decks' || page === 'asset-transform' || page === 'vault' || page === 'vault-search') return 'items'
   if (page === 'media-3d' || page === 'friends' || page === 'library') return 'library-player'
   if (page === 'fit') return 'comfort'
   if (page === 'avatar-pieces' || page === 'avatar-head' || page === 'avatar-makeover') return 'avatar-wardrobe'
