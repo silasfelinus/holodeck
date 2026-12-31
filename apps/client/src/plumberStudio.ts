@@ -4,17 +4,16 @@ import type { Mesh } from '@babylonjs/core'
 import { CLIPS, GALLERY, HERO_HEIGHT, STUNTS, orientOffset, sampleMotion } from '../../../packages/hidden-worlds/plumber-motion.ts'
 import type { GroundStunt, Joint, Motion, Pose, V3 } from '../../../packages/hidden-worlds/plumber-motion.ts'
 import { galleryAt } from '../../../packages/hidden-worlds/plumber-rig.ts'
-import { PlumberController, PRACTICE_WALL, ROPE_DEPTHS, ROPE_HEIGHT, ROPE_HALF_LENGTH, RopePracticeController } from '../../../packages/hidden-worlds/plumber-controller.ts'
+import { PlumberController, ROPE_DEPTHS, ROPE_HEIGHT, ROPE_HALF_LENGTH, RopePracticeController } from '../../../packages/hidden-worlds/plumber-controller.ts'
 import { TrapezePractice, PolePractice, PoolPractice, TRAPEZE_PIVOT, TRAPEZE_LENGTH, POLE_HEIGHT, POOL_SURFACE } from '../../../packages/hidden-worlds/plumber-equipment.ts'
 import { createRoomModel } from '../../../packages/hidden-worlds/room-model.ts'
-import type { RoomPlane } from '../../../packages/hidden-worlds/room-model.ts'
+import { stuntRoomWalls } from '../../../packages/hidden-worlds/stunt-presets.ts'
 import type { EquipmentActor, Grip } from '../../../packages/hidden-worlds/plumber-equipment.ts'
 import { DEFAULT_HEAD_FEATURES } from '../../../packages/scene-protocol/head-features.ts'
 import { buildRigBody } from './rigBody.ts'
 import type { RigBody } from './rigBody.ts'
 import { buildStuntEditor } from './stuntEditor.ts'
-import { courseSurface } from '../../../packages/hidden-worlds/stunt-layout.ts'
-import type { Piece } from '../../../packages/hidden-worlds/stunt-layout.ts'
+import { courseSurface, emptyLevel } from '../../../packages/hidden-worlds/stunt-layout.ts'
 import { DebbieAvatar } from './debbieAvatar.ts'
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T
@@ -126,19 +125,23 @@ function start() {
   poolBottomMat.diffuseColor=Color3.FromHexString('#267A86')
   const bottom=MeshBuilder.CreateBox('pool-bottom',{width:2.15,depth:1.85,height:.025},scene)
   bottom.position.y=.018;bottom.material=poolBottomMat;poolMeshes.push(bottom)
-  const wallPlanes: RoomPlane[] = [
-    {id:'back',label:'wall',center:[0,.5,PRACTICE_WALL],normal:[0,0,-1],width:3,height:1},
-    {id:'left',label:'wall',center:[-PRACTICE_WALL,.5,0],normal:[1,0,0],width:3,height:1},
-    {id:'right',label:'wall',center:[PRACTICE_WALL,.5,0],normal:[-1,0,0],width:3,height:1},
-  ]
+  const wallPlanes = stuntRoomWalls()
   const wallMat = new StandardMaterial('rebound-wall',scene)
   wallMat.diffuseColor = Color3.FromHexString('#56778C'); wallMat.alpha=.75
   const wallMeshes = wallPlanes.map(p=>{
     const m=MeshBuilder.CreateBox(p.id+'-wall',{width:p.normal[0]===0?3:.04,height:1,depth:p.normal[0]===0?.04:3},scene)
     m.position.set(p.center[0]-p.normal[0]*.02,p.center[1],p.center[2]-p.normal[2]*.02);m.material=wallMat;return m
   })
-  let authoredPieces: readonly Piece[] = []
-  const controller = new PlumberController(createRoomModel({planes:wallPlanes}), (x,z,y) => courseSurface(authoredPieces,x,z,y))
+  let authoredLevel = emptyLevel()
+  const support = (x: number,z: number,y: number) => courseSurface(authoredLevel.pieces,x,z,y)
+  const controller = new PlumberController(createRoomModel({planes:wallPlanes}), support)
+  let previousFloorHeight = 0
+  const resetFloor = () => {
+    controller.reset()
+    previousFloorHeight = 0
+    const [x,z] = authoredLevel.start ?? [0,0]
+    controller.position = [x,0,z]
+  }
   const trapeze = new TrapezePractice(), pole = new PolePractice(), pool = new PoolPractice()
   const rope = new RopePracticeController()
   const selected = $<HTMLSelectElement>('clip'), facing = $<HTMLSelectElement>('facing')
@@ -196,7 +199,7 @@ function start() {
     $('pause').textContent = 'Pause preview'
     $('mode').textContent = mode === 'free' ? 'Free play' : mode === 'rope' ? 'Rope practice' : mode === 'trapeze' ? 'Trapeze practice' : mode === 'pole' ? 'Pole practice' : mode === 'pool' ? 'Pool practice' : mode === 'gallery' ? 'Transition gallery' : 'Clip preview'
   }
-  $('free').onclick = () => { controller.reset(); updateMode('free'); canvas.focus({ preventScroll: true }) }
+  $('free').onclick = () => { resetFloor(); updateMode('free'); canvas.focus({ preventScroll: true }) }
   $('rope').onclick = () => { rope.reset(); updateMode('rope'); canvas.focus({ preventScroll: true }) }
   $('trapeze').onclick = () => { trapeze.reset(); updateMode('trapeze'); canvas.focus({preventScroll:true}) }
   $('pole').onclick = () => { pole.reset(); updateMode('pole'); canvas.focus({preventScroll:true}) }
@@ -209,7 +212,7 @@ function start() {
     $('pause').textContent = paused ? 'Resume preview' : 'Pause preview'
     $('pause').setAttribute('aria-pressed', String(paused))
   }
-  $('reset').onclick = () => { controller.reset(); rope.reset(); trapeze.reset(); pole.reset(); pool.reset(); updateMode(playing() ? mode : 'free'); canvas.focus({ preventScroll: true }) }
+  $('reset').onclick = () => { resetFloor(); rope.reset(); trapeze.reset(); pole.reset(); pool.reset(); updateMode(playing() ? mode : 'free'); canvas.focus({ preventScroll: true }) }
   const movementKeys = new Set(['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space','ShiftLeft','ShiftRight','KeyC','KeyR',...Object.values(stuntControls).map(([key])=>key)])
   window.addEventListener('keydown', e => {
     if (editingLayout || !playing() || !movementKeys.has(e.code) || e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement || (e.target instanceof HTMLButtonElement && e.code === 'Space')) return
@@ -224,7 +227,7 @@ function start() {
     button.addEventListener('pointerdown', e => {
       if (editingLayout) return
       e.preventDefault()
-      if (!playing()) { controller.reset(); updateMode('free') }
+      if (!playing()) { resetFloor(); updateMode('free') }
       button.setPointerCapture(e.pointerId); held.add(action)
       queuedStunt = stunt ?? queuedStunt
     })
@@ -234,7 +237,7 @@ function start() {
     button.addEventListener('lostpointercapture', release)
     button.addEventListener('keydown', e => {
       if (e.code === 'Space' || e.code === 'Enter') {
-        e.preventDefault(); if (!playing()) { controller.reset(); updateMode('free') }
+        e.preventDefault(); if (!playing()) { resetFloor(); updateMode('free') }
         held.add(action)
         if (!e.repeat) queuedStunt = stunt ?? queuedStunt
       }
@@ -283,7 +286,7 @@ function start() {
       debbie = next
       avatarStatus.textContent = 'Debbie is ready on Floor. Other stations use the stand-in.'
       if (file) {
-        controller.reset()
+        resetFloor()
         updateMode('free')
         canvas.focus({ preventScroll: true })
       }
@@ -303,10 +306,10 @@ function start() {
   }
   updateMode('free')
   void loadAvatar()
-  const designer = buildStuntEditor(scene, floor, pieces => { authoredPieces = pieces; controller.reset() }, next => {
+  const designer = buildStuntEditor(scene, floor, level => { authoredLevel = level; resetFloor() }, next => {
     editingLayout = next
     clearInput()
-    controller.reset()
+    resetFloor()
     updateMode('free')
     if (next) $('mode').textContent = 'Edit layout'
     else canvas.focus({ preventScroll:true })
@@ -338,6 +341,16 @@ function start() {
       const floorActor = mode === 'free' ? controller.step(input, dt) : undefined
       if (floorActor?.cues?.length && !document.hidden) stuntSound.play(floorActor.cues)
       const actor: EquipmentActor = floorActor ?? (mode === 'rope' ? rope : mode === 'trapeze' ? trapeze : mode === 'pole' ? pole : pool).step(input, dt)
+      if (mode === 'free') {
+        const [x,y,z] = actor.position
+        const contact = support(x,z,y+.002)
+        // Near the floor, a short frame can settle a descent without an
+        // intermediate Land pose. Use the actual start of pad contact.
+        if (previousFloorHeight > y + 1e-6 && contact.contact === 'crash' && Math.abs(contact.height-y) < 1e-6)
+          designer.landOnPad(x,z,y)
+        previousFloorHeight = y
+      }
+      designer.tick(dt)
       const displayedHeight = actor.position[1].toFixed(3)
       if (canvas.dataset.actorHeight !== displayedHeight) canvas.dataset.actorHeight = displayedHeight
       const clip = mode === 'free' ? debbie?.draw(actor.motion, actor.pose, actor.position, actor.yaw, dt) : undefined

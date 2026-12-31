@@ -8,7 +8,7 @@ export const PIECES = {
 } as const
 export type PieceKind = keyof typeof PIECES
 export type Piece = { id: string; kind: PieceKind; x: number; y: number; z: number; turn: number }
-export type Level = { version: 1; name: string; pieces: Piece[] }
+export type Level = { version: 1; name: string; pieces: Piece[]; start?: [number, number] }
 export type Landing = { height: number; contact: 'solid' | 'crash' | 'spring' | 'rope' }
 export const MAX_PIECES = 40
 export const MAX_LEVEL_BYTES = 32 * 1024
@@ -19,6 +19,12 @@ const readableName = (v: unknown) => typeof v === 'string' && v.trim().length > 
 export function parseLevel(value: unknown): Level {
   if (!record(value) || value.version !== 1 || !readableName(value.name) || !Array.isArray(value.pieces) || value.pieces.length > MAX_PIECES)
     throw new Error('Use a version 1 stunt-room layout with at most 40 pieces and a short name.')
+  let start: Level["start"]
+  if (value.start !== undefined) {
+    if (!Array.isArray(value.start) || value.start.length !== 2 || !num(value.start[0],-1.25,1.25) || !num(value.start[1],-1.25,1.25))
+      throw new Error("Keep the launch point on the floor inside the room.")
+    start = [value.start[0],value.start[1]]
+  }
   const ids = new Set<string>()
   const pieces: Piece[] = value.pieces.map(p => {
     if (!record(p) || typeof p.id !== 'string' || !/^[a-zA-Z0-9_-]{1,50}$/.test(p.id) || ids.has(p.id) ||
@@ -34,7 +40,7 @@ export function parseLevel(value: unknown): Level {
     ids.add(p.id)
     return {id:p.id,kind,x:p.x,y:p.y,z:p.z,turn}
   })
-  return {version:1,name:(value.name as string).trim(),pieces}
+  return {version:1,name:(value.name as string).trim(),pieces,...(start ? {start} : {})}
 }
 export function parseLevelJson(raw: string): Level {
   if (new TextEncoder().encode(raw).byteLength > MAX_LEVEL_BYTES) throw new Error('This layout file is too large.')

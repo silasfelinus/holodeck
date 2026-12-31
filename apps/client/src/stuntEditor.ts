@@ -2,6 +2,8 @@ import { Color3, Mesh, MeshBuilder, PointerEventTypes, StandardMaterial, VertexD
 import type { Scene } from '@babylonjs/core'
 import { emptyLevel, MAX_LEVEL_BYTES, parseLevel, parseLevelJson, PIECES, readSlots } from '../../../packages/hidden-worlds/stunt-layout.ts'
 import type { Level, Piece, PieceKind, SaveSlot } from '../../../packages/hidden-worlds/stunt-layout.ts'
+import { openStuntPreset, STUNT_PRESETS } from '../../../packages/hidden-worlds/stunt-presets.ts'
+import type { StuntPreset } from '../../../packages/hidden-worlds/stunt-presets.ts'
 
 const STORAGE = 'holodeck.break-a-leg.layouts.v1'
 const $ = <T extends HTMLElement>(id: string) => document.getElementById('maker-' + id) as T
@@ -42,8 +44,10 @@ function backdropMesh(scene: Scene, p: Piece) {
 }
 
 /** The designer never receives a real-room scan or account data. */
-export function buildStuntEditor(scene: Scene, floor: Mesh, changed: (pieces: readonly Piece[]) => void, toggle: (editing: boolean) => void) {
+export function buildStuntEditor(scene: Scene, floor: Mesh, changed: (level: Level) => void, toggle: (editing: boolean) => void) {
   let layout = emptyLevel(), editing = false, armed = false, selected: string | undefined, dirty = false, epoch = 0
+  let preset: StuntPreset | undefined
+  let padPulse: { mesh: Mesh; y: number; elapsed: number } | undefined
   let slots: SaveSlot[] = []
   try { slots = readSlots(localStorage.getItem(STORAGE)) } catch { /* file export still works */ }
   const meshes = new Map<string,Mesh>()
@@ -57,6 +61,17 @@ export function buildStuntEditor(scene: Scene, floor: Mesh, changed: (pieces: re
     materials.set(key,mat)
   }
   const message = (text: string) => { $('status').textContent = text }
+  const refreshCourse = () => {
+    for (const id of Object.keys(STUNT_PRESETS)) button(id).setAttribute('aria-pressed',String(preset === id))
+    button('retry').disabled = !layout.start
+    $('course-hint').textContent = preset ? STUNT_PRESETS[preset].hint : layout.start ? 'Your saved course has a launch point.' : 'Pick a course or keep exploring the floor.'
+  }
+  const resetPadPulse = () => {
+    if (!padPulse) return
+    padPulse.mesh.position.y = padPulse.y
+    padPulse.mesh.scaling.setAll(1)
+    padPulse = undefined
+  }
   const reportError = (error: unknown) => message(error instanceof Error ? error.message : 'This layout could not be opened.')
   const refreshSlots = (choice = menu('slots').value) => {
     menu('slots').replaceChildren(option('Choose a saved layout',''), ...slots.map(s => option(s.level.name,s.id)))
@@ -80,6 +95,7 @@ export function buildStuntEditor(scene: Scene, floor: Mesh, changed: (pieces: re
     }
   }
   const render = (next: Level, selection?: string, modified = true) => {
+    resetPadPulse()
     ++epoch; layout = next; dirty = modified
     for (const mesh of meshes.values()) mesh.dispose()
     meshes.clear()
@@ -94,7 +110,8 @@ export function buildStuntEditor(scene: Scene, floor: Mesh, changed: (pieces: re
     menu('pieces').replaceChildren(option('Select a piece',''), ...layout.pieces.map((p,i) => option((i+1) + ' · ' + PIECES[p.kind].label,p.id)))
     $('count').textContent = layout.pieces.length + (layout.pieces.length === 1 ? ' piece' : ' pieces')
     select(selection)
-    changed(layout.pieces)
+    refreshCourse()
+    changed(layout)
   }
   const candidate = (pieceId: string): Piece => ({
     id:pieceId,kind:menu('kind').value as PieceKind,
@@ -133,7 +150,16 @@ export function buildStuntEditor(scene: Scene, floor: Mesh, changed: (pieces: re
   menu('slots').onchange = () => refreshSlots()
   coord('name').oninput = () => { dirty = true }
   const mayReplace = () => !dirty || confirm('Replace the current unsaved layout?')
-  button('new').onclick = () => { if (mayReplace()) { ++epoch; render(emptyLevel(),undefined,false); message('New empty room.') } }
+  for (const id of Object.keys(STUNT_PRESETS) as StuntPreset[]) {
+    button(id).onclick = () => {
+      if (!mayReplace()) return
+      preset = id
+      render(openStuntPreset(id),undefined,false)
+      setEditing(false)
+    }
+  }
+  button('retry').onclick = () => { if (layout.start) { resetPadPulse(); refreshCourse(); setEditing(false) } }
+  button('new').onclick = () => { if (mayReplace()) { preset = undefined; ++epoch; render(emptyLevel(),undefined,false); message('New empty room.') } }
   button('save').onclick = () => {
     try {
       rename()
@@ -145,7 +171,7 @@ export function buildStuntEditor(scene: Scene, floor: Mesh, changed: (pieces: re
   }
   button('load').onclick = () => {
     const slot = slots.find(s => s.id === menu('slots').value)
-    if (slot && mayReplace()) { ++epoch; render(parseLevel(slot.level),undefined,false); message('Loaded ' + slot.level.name + '.') }
+    if (slot && mayReplace()) { preset = undefined; ++epoch; render(parseLevel(slot.level),undefined,false); message('Loaded ' + slot.level.name + '.') }
   }
   button('export').onclick = () => {
     try {
@@ -166,6 +192,7 @@ export function buildStuntEditor(scene: Scene, floor: Mesh, changed: (pieces: re
       if (file.size > MAX_LEVEL_BYTES) throw new Error('This layout file is too large.')
       const next = parseLevelJson(await file.text())
       if (attempt !== epoch || scene.isDisposed) return
+      preset = undefined
       render(next)
       message('Imported ' + next.name + '. Save a copy to keep it on this browser.')
     } catch(error) { if (attempt === epoch) reportError(error) }
@@ -186,5 +213,30 @@ export function buildStuntEditor(scene: Scene, floor: Mesh, changed: (pieces: re
   })
   refreshSlots()
   render(layout,undefined,false)
-  return { editing: () => editing, show: (on: boolean) => { for (const mesh of meshes.values()) mesh.setEnabled(on) } }
+  return {
+    editing: () => editing,
+    show: (on: boolean) => { for (const mesh of meshes.values()) mesh.setEnabled(on) },
+    landOnPad(x: number, z: number, top: number) {
+      const p = layout.pieces.find(p => {
+        if (p.kind !== 'crash' || Math.abs(p.y + PIECES.crash.size[1] - top) > .002) return false
+        const [w,,d] = PIECES.crash.size
+        return Math.abs(x-p.x) <= (p.turn%2 ? d : w)/2 && Math.abs(z-p.z) <= (p.turn%2 ? w : d)/2
+      })
+      const mesh = p && meshes.get(p.id)
+      if (!mesh) return
+      resetPadPulse()
+      if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches)
+        padPulse = {mesh,y:mesh.position.y,elapsed:0}
+      if (layout.start) $('course-hint').textContent = 'Crash pad landing! Retry or keep playing.'
+    },
+    tick(dt: number) {
+      if (!padPulse) return
+      padPulse.elapsed += dt
+      const down = padPulse.elapsed < .045 ? padPulse.elapsed/.045 : Math.max(0,1-(padPulse.elapsed-.045)/.13)
+      if (down === 0) { resetPadPulse(); return }
+      const depth = down*.34
+      padPulse.mesh.scaling.set(1+depth*.15,1-depth,1+depth*.15)
+      padPulse.mesh.position.y = padPulse.y - PIECES.crash.size[1]*depth/2
+    },
+  }
 }
