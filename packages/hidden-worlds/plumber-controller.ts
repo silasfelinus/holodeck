@@ -5,7 +5,8 @@ import type { World } from '../toys/world.ts'
 import { add, dot, reflect } from '../toys/world.ts'
 
 export type Input = { x: number; z: number; jump: boolean; slide: boolean; crouch?: boolean; stunt?: GroundStunt; wallRun?: boolean }
-export type Actor = { position: V3; yaw: number; motion: Motion; pose: Pose }
+export type StuntCue = 'jump' | 'reversal' | 'wallContact' | 'kickOff' | 'crashPad'
+export type Actor = { position: V3; yaw: number; motion: Motion; pose: Pose; cues?: readonly StuntCue[] }
 const clamp = (value: number, low: number, high: number) => Math.min(high, Math.max(low, value))
 const axis = (n: number) => Number.isFinite(n) ? clamp(n, -1, 1) : 0
 const approach = (from: number, to: number, max: number) => from + clamp(to - from, -max, max)
@@ -45,6 +46,7 @@ export class PlumberController {
   private chain = 0
   private sinceLanding = Infinity
   private wallLock = 0
+  private reversalCooldown = 0
   private lastWall: V3 | null = null
   private wallRun?: { normal: V3; left: number }
   private stuntPressed = false
@@ -73,12 +75,14 @@ export class PlumberController {
     this.yaw = Math.PI; this.motion = 'idle'; this.elapsed = 0
     this.jumps = 0; this.jumped = false; this.slid = false; this.blendFrom = null
     this.chain = 0; this.sinceLanding = Infinity; this.wallLock = 0; this.lastWall = null
-    this.stunt = undefined; this.stuntPressed = false; this.wallRun = undefined
+    this.stunt = undefined; this.stuntPressed = false; this.wallRun = undefined; this.reversalCooldown = 0
   }
   step(input: Input, seconds: number): Actor {
     const dt = Number.isFinite(seconds) ? clamp(seconds, 0, .05) : 0
     this.elapsed += dt
     this.wallLock = Math.max(0, this.wallLock - dt)
+    this.reversalCooldown = Math.max(0,this.reversalCooldown - dt)
+    const cues: StuntCue[] = []
     const x = axis(input.x), z = axis(input.z), length = Math.hypot(x, z)
     const moving = length > .15
     const jump = input.jump && !this.jumped, slide = input.slide && !this.slid
@@ -115,9 +119,10 @@ export class PlumberController {
       if (jump) {
         this.yaw = Math.atan2(this.speed[0],this.speed[2])
         this.wallLock = WALL_LOCK
+        cues.push('kickOff')
       }
       this.play(jump ? 'wallBounce' : 'fall',true)
-      return { position:[...this.position], yaw:this.yaw, motion:this.motion, pose:this.pose }
+      return { position:[...this.position], yaw:this.yaw, motion:this.motion, pose:this.pose, cues }
     }
     if (request && isGroundStunt(request) && !this.stunt && ground && prior.contact === 'solid' && !jump && !slide && this.wallLock === 0) {
       // Snap the move's start heading to the player's stick, not the camera.
@@ -157,7 +162,15 @@ export class PlumberController {
       this.yaw += clamp(delta, -10 * dt, 10 * dt)
     }
 
+    // A real skid/reversal cue needs opposing intent and appreciable ground speed.
+    const groundSpeed = Math.hypot(this.speed[0],this.speed[2])
+    if (dt > 0 && ground && !balancing && !crouching && !jump && !slide && moving &&
+        this.wallLock === 0 && this.reversalCooldown === 0 && groundSpeed > .37 &&
+        (this.speed[0]*x + this.speed[2]*z) / (groundSpeed*length) < -.67) {
+      cues.push('reversal'); this.reversalCooldown = .31
+    }
     if (jump && (ground || this.jumps < 2)) {
+      cues.push('jump')
       this.jumps = ground ? 1 : this.jumps + 1
       if (ground && crouching) {
         this.chain = 0; this.speed[1] = 2.65
@@ -200,7 +213,8 @@ export class PlumberController {
         this.speed = [tangent[0]/stride*WALL_RUN_SPEED,.09,tangent[2]/stride*WALL_RUN_SPEED]
         this.yaw = Math.atan2(this.speed[0],this.speed[2])
         this.play(wallPose(this.yaw,normal),true)
-        return { position:[...this.position], yaw:this.yaw, motion:this.motion, pose:this.pose }
+        cues.push('wallContact')
+        return { position:[...this.position], yaw:this.yaw, motion:this.motion, pose:this.pose, cues }
       }
       if (wasAir && into < -.01 && (into < -.16 || dot([x, 0, z], hit.normal) < -.25) &&
         (!this.lastWall || dot(this.lastWall, hit.normal) < .9)) {
@@ -211,6 +225,7 @@ export class PlumberController {
         this.wallLock = WALL_LOCK; this.lastWall = [...hit.normal]
         this.chain = 0; this.jumps = 1
         this.yaw = Math.atan2(rebound[0], rebound[2]); this.play('wallBounce', true)
+        cues.push('wallContact')
       } else if (into < 0) {
         this.speed[0] -= into * hit.normal[0]; this.speed[2] -= into * hit.normal[2]
       }
@@ -223,13 +238,18 @@ export class PlumberController {
     const oldY = this.position[1]
     const support = this.support(this.position[0], this.position[2], oldY + (wasAir ? .002 : .065))
     const nextY = Math.max(0, oldY + this.speed[1] * dt)
-    const landed = wasAir && this.speed[1] <= 0 && nextY <= support.height
+    // The ground tolerance can snap a descending actor the last 2 mm
+    // without a nominal air frame. Treat that snap onto a crash pad as the
+    // same physical touchdown, so high refresh rates cannot lose the cue.
+    const settlesOnCrash = !wasAir && this.speed[1] < 0 && support.contact === 'crash' &&
+      oldY > support.height && oldY <= support.height + .002
+    const landed = settlesOnCrash || (wasAir && this.speed[1] <= 0 && nextY <= support.height)
     const followed = !wasAir && Math.abs(support.height-oldY) <= .065
     this.position[1] = landed || followed ? support.height : nextY
     if (landed) {
       this.jumps = 0; this.sinceLanding = 0; this.lastWall = null; this.wallLock = 0
       this.speed[1] = support.contact === 'spring' && this.speed[1] < -.45 ? 2.6 : 0
-      if (support.contact === 'crash') this.speed[0] = this.speed[2] = this.chain = 0
+      if (support.contact === 'crash') { this.speed[0] = this.speed[2] = this.chain = 0; cues.push('crashPad') }
       if (this.speed[1] > 0) { this.chain = 0; this.jumps = 1; this.play('jump', true) }
       else if (support.contact === 'rope') this.play(moving ? 'ropeBalance' : 'ropeIdle')
       else this.play('land')
@@ -249,7 +269,7 @@ export class PlumberController {
     } else if (this.motion === 'land' && !locked) {
       this.play(moving ? 'run' : 'idle')
     }
-    return { position: [...this.position], yaw: this.yaw, motion: this.motion, pose: this.pose }
+    return { position: [...this.position], yaw: this.yaw, motion: this.motion, pose: this.pose, cues }
   }
 }
 
