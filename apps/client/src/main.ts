@@ -77,6 +77,7 @@ import type { RoomChoice } from './krSignIn'
 import { ManifestationPanel } from './manifestationPanel'
 import { AR_LAYER, arIntent, hasPassthrough, isActiveAR, type ArButtonState } from './arControl.ts'
 import { ArEffects } from './arEffects.ts'
+import { ArWallPreview } from './arWallPreview.ts'
 import { ArtCollectionPanel } from './artCollectionPanel'
 import { MusicPanel } from './musicPanel'
 import { MusicPlayer } from './musicPlayer'
@@ -3244,8 +3245,10 @@ export async function start(onFirstFrame: () => void) {
       for (const eye of xrCamera.rigCameras) eye.layerMask = AR_LAYER
     })
     const arEffects = new ArEffects(toys, matchMedia('(prefers-reduced-motion: reduce)').matches)
+    const arWall = new ArWallPreview(scene, canvas, () => toolkit.connectAr(arControl))
     function leaveArPresentation() {
       if (!immersiveAr) return
+      arWall.clear()
       arEffects.stop()
       offerArTablet = false
       immersiveAr = false
@@ -3261,8 +3264,10 @@ export async function start(onFirstFrame: () => void) {
       clearEffects: () => {
         if (!immersiveAr || !isActiveAR(arState)) return
         arEffects.clear()
+        arWall.clear()
         xrStatus.textContent = 'AR toy effects cleared. Held and placed toys stay in the room.'
       },
+      wall: () => arWall.control(),
       comfort: () => arEffects.settings(),
       setComfort: (value: Parameters<typeof arEffects.setSettings>[0]) => { arEffects.setSettings(value) },
     }
@@ -3339,8 +3344,8 @@ export async function start(onFirstFrame: () => void) {
         clearBeforeAr = scene.clearColor.clone()
         immersiveAr = true
         arEffects.start()
-        // Geometry, camera capture, depth and persistent anchors are not requested.
-        await helper.enterXRAsync('immersive-ar', 'local-floor', xr.renderTarget, { optionalFeatures: ['hand-tracking'] })
+        // Room planes are optional; camera images, depth and persistent anchors are not requested.
+        await helper.enterXRAsync('immersive-ar', 'local-floor', xr.renderTarget, { optionalFeatures: ['hand-tracking', 'plane-detection'] })
         if (!hasPassthrough(headset?.session?.environmentBlendMode)) {
           await helper.exitXRAsync()
           throw new Error('Passthrough unavailable')
@@ -3463,7 +3468,7 @@ export async function start(onFirstFrame: () => void) {
       // The hands, for the items in them: they lie where the controllers are, as the wasteland's guns do.
       const toyRay = new Ray(Vector3.Zero(), Vector3.Forward(), 20), toyPads = new Set<AbstractMesh>()
       const visibilityFx = () => {
-        if (immersiveAr && session.visibilityState !== 'visible') arEffects.track(.25, false)
+        if (immersiveAr && session.visibilityState !== 'visible') { arEffects.track(.25, false); arWall.invalidate() }
       }
       if (immersiveAr) session.addEventListener('visibilitychange', visibilityFx)
       const toyFrame = manager.onXRFrameObservable.add(frame => {
@@ -3472,6 +3477,7 @@ export async function start(onFirstFrame: () => void) {
           try { tracked = session.visibilityState === 'visible' && !!manager.referenceSpace && !!frame.getViewerPose(manager.referenceSpace) } catch { /* old frame or lost tracking */ }
           const head = xr.baseExperience.camera
           arEffects.track(engine.getDeltaTime() / 1000, tracked, [head.position.x, 0, head.position.z])
+          arWall.frame(frame, manager.referenceSpace, head, manager.worldScalingFactor, tracked)
         }
         const hands: ToyHand[] = []
         if (immersive && !cubeArena.active && session.visibilityState === 'visible') for (const controller of xr.input.controllers) {

@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises'
 import { chromium } from 'playwright'
 import { AR_BUTTON } from '../src/arControl.ts'
 import { DESKTOP_TABLET_ENTRY } from '../src/desktopLayout.ts'
-import { press, tablet, tabletAway } from './page-tools.mjs'
+import { openTab, press, tablet, tabletAway } from './page-tools.mjs'
 
 const origin = new URL(process.env.HOLODECK_AR_TEST_ORIGIN ?? 'http://127.0.0.1:5195')
 assert.ok(['127.0.0.1', 'localhost'].includes(origin.hostname))
@@ -29,6 +29,30 @@ try {
           if (scenario === 'denied' && mode === 'immersive-ar') throw new DOMException('Denied in fixture', 'NotAllowedError')
           const session = await request(mode, options)
           if (mode !== 'inline') window.lastImmersiveSession = session
+          if (mode === 'immersive-ar') {
+            const frameRequest = session.requestAnimationFrame.bind(session)
+            const wall = {planeSpace:{},semanticLabel:'wall',lastChangedTime:0,
+              polygon:[{x:-1.5,y:0,z:-1.4},{x:1.5,y:0,z:-1.4},{x:1.5,y:0,z:1.4},{x:-1.5,y:0,z:1.4}]}
+            const floor = {...wall,planeSpace:{},semanticLabel:'floor'}
+            let wallMatrix, floorMatrix
+            session.requestAnimationFrame = callback => frameRequest((time, frame) => {
+              const realPose = frame.getPose.bind(frame)
+              Object.defineProperty(frame,'detectedPlanes',{value:window.testPlanes ? [wall,floor] : undefined})
+              frame.getPose = (space, ref) => {
+                if (space !== wall.planeSpace && space !== floor.planeSpace) return realPose(space,ref)
+                const pose = frame.getViewerPose(ref)
+                if (!pose) return null
+                if (!wallMatrix) {
+                  const p=pose.transform.position, m=pose.transform.matrix, len=Math.hypot(m[8],m[10])
+                  const x=m[8]/len,z=m[10]/len
+                  wallMatrix=[z,0,-x,0,x,0,z,0,0,1,0,0,p.x-2*x,p.y-.6,p.z-2*z,1]
+                  floorMatrix=[1,0,0,0,0,1,0,0,0,0,1,0,p.x,p.y-1.6,p.z,1]
+                }
+                return {transform:{matrix:space===wall.planeSpace?wallMatrix:floorMatrix}}
+              }
+              callback(time,frame)
+            })
+          }
           return session
         }
       })()
@@ -71,7 +95,20 @@ try {
           for (const type of ['pointerdown', 'pointerup']) face.dispatchEvent(new PointerEvent(type, at))
         }, rect)
         assert.equal(await page.locator('#world').getAttribute('data-tablet-ar-clear'), 'true')
+        await pressXRTablet(await openTab(page,'comfort'))
+        await pressXRTablet({x:32,y:462,width:704,height:42})
+        const wallButton={x:32,y:455,width:704,height:47}
+        const seeWall = state => page.waitForFunction(s => document.querySelector('#world')?.dataset.arWall === s, state, {timeout:15000})
+        await pressXRTablet(wallButton)
+        await seeWall('No room data · use virtual practice')
+        await page.evaluate(() => window.testPlanes = true)
+        await seeWall('Confirm outlined wall')
+        await pressXRTablet(wallButton)
+        await seeWall('Wall confirmed · tap to clear')
+        await page.evaluate(() => window.testPlanes = false)
+        await seeWall('No room data · use virtual practice')
         await pressXRTablet(DESKTOP_TABLET_ENTRY)
+        await seeWall('off')
         await page.locator('#xr-status').filter({ hasText: 'AR toy effects cleared.' }).waitFor({ state: 'attached' })
         await see('active')
         await pressXRTablet()
@@ -100,7 +137,8 @@ try {
       const req = (await requests())[0]
       assert.equal(req.mode, 'immersive-ar')
       assert.ok(!JSON.stringify(req.options).includes('camera-access'))
-      assert.ok(!JSON.stringify(req.options).includes('plane-detection'))
+      assert.ok(req.options.optionalFeatures.includes('plane-detection'))
+      assert.ok(!req.options.requiredFeatures?.includes('plane-detection'))
     }
     assert.deepEqual(errors, [])
     console.log('PASS AR tablet entry:', scenario)

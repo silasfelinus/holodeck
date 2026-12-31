@@ -208,7 +208,7 @@ export type VaultTabletControls = {
   editSearch(key: MediaSearchKey): void
   searchDraft(): string
 }
-export type TabletAction = 'controls' | MeshTransformAction | DesktopTabletAction | SteamTabletAction | VaultTabletAction | AvatarAction | MediaSearchAction | TabletPage | 'snap' | 'tablet-size' | 'haptics' | 'tablet-hand' | 'grip-placement' | MediaTabletAction | LibraryTabletAction | 'art-sorter' | 'gallery' | 'equipment-style' | 'station-style' | SkyTabletAction | FitTabletAction | 'art-refresh' | 'art-previous' | 'art-next' | 'art-select' | 'art-clear' | 'asset-library' | 'asset-refresh' | 'asset-prev' | 'asset-next' | 'asset-card-0' | 'asset-card-1' | 'asset-place' | LookId | 'ar-reduced' | 'ar-density' | 'ar-horror' | 'ar-flashes'
+export type TabletAction = 'controls' | MeshTransformAction | DesktopTabletAction | SteamTabletAction | VaultTabletAction | AvatarAction | MediaSearchAction | TabletPage | 'snap' | 'tablet-size' | 'haptics' | 'tablet-hand' | 'grip-placement' | MediaTabletAction | LibraryTabletAction | 'art-sorter' | 'gallery' | 'equipment-style' | 'station-style' | SkyTabletAction | FitTabletAction | 'art-refresh' | 'art-previous' | 'art-next' | 'art-select' | 'art-clear' | 'asset-library' | 'asset-refresh' | 'asset-prev' | 'asset-next' | 'asset-card-0' | 'asset-card-1' | 'asset-place' | LookId | 'ar-reduced' | 'ar-density' | 'ar-horror' | 'ar-flashes' | 'ar-wall'
 
 // Coordinates match the 768 x 512 texture. No actions in blank margins.
 export function tabletActionAt(page: TabletPage | 'controls', x: number, y: number,
@@ -393,6 +393,7 @@ export function tabletActionAt(page: TabletPage | 'controls', x: number, y: numb
     if (inside(32, 274, 704, 50)) return 'ar-horror'
     if (inside(32, 332, 704, 50)) return 'ar-flashes'
     if (inside(32, 400, 704, 46)) return 'comfort'
+    if (inside(32, 455, 704, 47)) return 'ar-wall'
     return null
   }
   return null
