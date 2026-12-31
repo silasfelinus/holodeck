@@ -35,6 +35,12 @@ their own: there an item waits until its owner comes out.
 | Laser gun | Light that goes through whoever it meets and off up to three walls. What it catches is a heap of ash with two surprised eyes | Mirror ball: thrown up, it hangs there for five seconds and finds everybody it can see |
 | Cat bazooka | Nine cats, all volunteers. They land on their feet or on somebody, whom they ride and scratch, and then stroll back and climb in again. Nothing can happen to a cat: there is no rule for it. With all nine out it is empty until one is home | Nine lives: every cat that is in, at once, each hitting harder |
 | Trampoline | Thrown down by the trigger, it opens. Whoever comes down on it goes higher every time, up to about 27 metres, which is over many of the city's roofs. In a room it is a hop. The horde, cats and balls go up as well | To the moon: thrown down charged, its first bounce is 40 metres |
+| Boomerang | A local virtual toy that curves back toward your hand. Grip and release it in VR, use the trigger for a short-motion throw, or click on desktop. Press again to recall. | None |
+
+The boomerang has one active flight, no scoring or player hits, and a forgiving automatic catch.
+If the path back is obstructed, it returns to your hand after a short wait; do not chase it.
+Pick either hand in Assets; choosing the other hand transfers it instead of cloning it.
+Putting it away, switching rooms or losing controller tracking cancels the flight.
 
 ### The Party shelf
 
