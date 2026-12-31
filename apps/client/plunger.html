@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>Plunger Pop · Virtual Rehearsal</title>
+  <link rel="stylesheet" href="/src/plungerRehearsal.css">
+</head>
+<body>
+<main>
+  <header><p class="eyebrow">HIDDEN WORLDS / LOCAL VIRTUAL REHEARSAL</p><h1>Plunger Pop!</h1><p class="subtitle">Three targets. No reloads. One very forgiving wall.</p></header>
+  <section class="booth" aria-label="Virtual target booth">
+    <div class="scoreboard">
+      <span>Score <strong id="score">0</strong></span>
+      <span>Targets <strong id="targets">0</strong></span>
+      <span>Plungers <strong id="plungers">0 / 20</strong></span>
+    </div>
+    <canvas id="booth" tabindex="0" aria-label="Aim at the virtual practice panel" aria-describedby="aim-help"></canvas>
+    <div class="controls">
+      <button id="equip" type="button" aria-pressed="false">Equip pop gun</button>
+      <button id="clear" type="button" disabled>Clear all</button>
+      <p id="message" role="status">Pick up the toy to start.</p>
+    </div>
+  </section>
+  <p id="aim-help" class="help">Click or tap to pop. With the booth focused, use arrow keys to aim and Space to pop.
+    Targets score; misses stick to the virtual panel. Clear all removes all plungers.</p>
+  <p class="disclaimer">Synthetic room · Placeholder art · No camera or room permissions</p>
+</main>
+<script type="module" src="/src/plungerRehearsal.ts"></script>
+</body>
+</html>
