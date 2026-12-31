@@ -10,7 +10,7 @@
     "dev": "vite --host 127.0.0.1",
     "build": "vite build",
     "typecheck": "tsc --noEmit",
-    "test:browser": "node tests/browser-smoke.mjs"
+    "test:browser": "HOLODECK_SCREENSHOT_DIR=/tmp node tests/browser-smoke.mjs --alchemy-lab"
   },
   "dependencies": {
     "@babylonjs/core": "9.39.0",

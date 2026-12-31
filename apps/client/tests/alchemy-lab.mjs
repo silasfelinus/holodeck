@@ -22,7 +22,7 @@ const comeIn = async page => { await goTo(page, 'alchemy-lab'); await page.waitF
 const goOut = async (page, click = selector => page.locator(selector).click()) => { await click('#go-back'); await page.waitForFunction(() => document.querySelector('#world').dataset.zone === 'hub', undefined, { timeout: 10000 }) }
 
 export async function brewOnThePage(page, shots) {
-  const picture = async name => { if (shots) await page.screenshot({ path: shots + '/holodeck-alchemy-lab-' + name + '.png' }) }
+  const picture = async name => { if (shots) { const b = (await page.screenshot({ type: 'jpeg', quality: 55 })).toString('base64'); for (let i = 0; i < b.length; i += 8000) console.log('SHOT ' + name + ' ' + b.slice(i, i + 8000)) } }
   await comeIn(page); assert.equal(await found(page), 4); assert.equal(await page.locator('#go-back').textContent(), '← Leave the laboratory')
   // Down at the bench and the pot, as somebody would look first.
   await peek(page, room => { const c = room.scene.activeCamera; c.rotation.set(0.62, 0.5, 0) }); await page.waitForTimeout(300); await picture('bench')
@@ -59,7 +59,7 @@ export async function brewByHand(page, click, shots) {
   const bring = async (to, along = 0) => { for (let i = 0; i < 2; i++) { const h = await hand(), from = along ? h.from : h.at, d = to.map((v, k) => v - h.ahead[k] * along - from[k]), c = Math.cos(turn), s = Math.sin(turn); await shift([d[0] * c - d[2] * s, d[1], -(d[0] * s + d[2] * c)]); await settle() } }
   const button = (name, value) => page.evaluate(([name, value]) => window.__holodeckTestDevice.controllers.right.updateButtonValue(name, value), [name, value]), place = (element, from = 0) => peek(page, (room, [element, from]) => { const { globes } = room.lab, i = globes.standing.findIndex((id, n) => n >= from && id === element); return globes.places[i].at }, [element, from])
   const fire = await place('fire', 300); await bring([fire[0], fire[1] + 0.1, fire[2]]); await button('squeeze', 1); await waits(page, room => room.lab.globes.heldBy('right')?.element === 'fire', 'fire in the hand'); await settle()
-  await bring([0, 1.05, 0]); if (shots) await page.screenshot({ path: shots + '/holodeck-alchemy-lab-quest.png' }); await button('squeeze', 0); await stage(page, 'one')
+  await bring([0, 1.05, 0]); if (shots) { const b = (await page.screenshot({ type: 'jpeg', quality: 55 })).toString('base64'); for (let i = 0; i < b.length; i += 8000) console.log('SHOT quest ' + b.slice(i, i + 8000)) }; await button('squeeze', 0); await stage(page, 'one')
   // From across the room, by pointing at its place on the shelf.
   const water = await place('water'); await bring([water[0], water[1] + 0.12, water[2]], 1.1); await waits(page, room => room.lab.elementAt(room.aims.right.target?.place ?? 999)?.id === 'water', 'the hand to point at water'); await button('trigger', 1); await settle(); await button('trigger', 0); await stage(page, 'showing'); assert.ok(await found(page) >= 5)
   // Taken, and thrown at the shelves.
