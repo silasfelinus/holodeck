@@ -10,6 +10,7 @@ export type PlaceGroup = { title: string; places: readonly ListedPlace[] }
 
 /** Places the city's own list does not have. */
 const CITY: ListedPlace = { id: 'city', name: 'Slime City', line: 'The middle of the crossing', color: '#d5ff22', art: 'welcome-tour/slime-city' }
+const CAT_STARTER: ListedPlace = { id: 'cat-room-starter', name: 'Cat Room', line: 'Starter room · Debbie and a corner couch', color: '#a897c0' }
 const HALL: ListedPlace = { id: 'hall', name: 'The old hall', line: 'A doorway to every room', color: '#4fd8c8', art: 'welcome-tour/holodeck' }
 const HUNT: ListedPlace = { id: 'finders-keepers', name: 'Finders Keepers', line: 'Something is lost in the hay', color: '#f2bd2e' }
 const WARD: ListedPlace = { id: 'alien-midwife', name: 'Alien Midwife', line: 'Your first delivery', color: '#ff9c7a', art: 'alien-midwife/alien-midwife-highlight' }
@@ -46,10 +47,10 @@ const from = (id: string): ListedPlace => {
 const world = (id: string): ListedPlace => ({ ...from(id), art: worldArt(id) })
 /** The five of them, side by side on the first page. */
 export const MUSIC_WORLDS: readonly ListedPlace[] = [world('abyssal'), FAERIE, NEON, world('dream-theatre'), world('sunset')]
-export function placeGroups(admin = false): PlaceGroup[] {
+export function placeGroups(admin = false, catStarter = false): PlaceGroup[] {
   const rooms = new Set<string>(ROOMS)
   return [
-    { title: 'Main places', places: [CITY, HALL, ...MUSIC_WORLDS, ...FIRST.map(from), GARDEN, ...ROOMS.filter(id => !FIRST.includes(id) && !MUSIC_WORLDS.some(w => w.id === id)).map(from), HUNT, WARD, LAB] },
+    { title: 'Main places', places: [CITY, HALL, ...(catStarter ? [CAT_STARTER] : []), ...MUSIC_WORLDS, ...FIRST.map(from), GARDEN, ...ROOMS.filter(id => !FIRST.includes(id) && !MUSIC_WORLDS.some(w => w.id === id)).map(from), HUNT, WARD, LAB] },
     { title: 'Coming to Holodeck', places: [BOG, ...(admin ? [CRITICAL] : [])] },
     ...(Object.keys(AVENUES) as Avenue[]).map(avenue => ({ title: AVENUES[avenue].name, places: PLACES.filter(p => p.avenue === avenue && !rooms.has(p.id)).map(p => from(p.id)) })),
   ]
@@ -64,4 +65,4 @@ export function matches(place: ListedPlace, group: string, words: string): boole
   return words.toLowerCase().split(/\s+/).every(word => text.includes(word))
 }
 /** The entry to mark as where somebody is. */
-export const HERE: Readonly<Record<string, string>> = { hub: 'hall', superfamous: 'city', 'band-stage': 'band-stage', wasteland: 'zuzu-wasteland', abyssal: 'abyssal', faerie: 'faerie', neon: 'neon', 'dream-theatre': 'dream-theatre', sunset: 'sunset', wizbattle: 'cube-world' }
+export const HERE: Readonly<Record<string, string>> = { hub: 'hall', 'cat-room-starter': 'cat-room-starter', superfamous: 'city', 'band-stage': 'band-stage', wasteland: 'zuzu-wasteland', abyssal: 'abyssal', faerie: 'faerie', neon: 'neon', 'dream-theatre': 'dream-theatre', sunset: 'sunset', wizbattle: 'cube-world' }

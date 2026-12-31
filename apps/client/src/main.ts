@@ -151,6 +151,8 @@ import type { PresenceFrame, PlayerPose } from '../../../packages/scene-protocol
 import type { PlayerAppearance } from '../../../packages/scene-protocol/player-appearance'
 import { boundedCharacterStep } from './characterStepTarget'
 import { placeCatalogProp } from './catalogProp'
+import { CatRoomStarter } from './catRoomStarter.ts'
+import { CAT_ARRIVAL } from '../../../packages/hidden-worlds/cat-room-starter.ts'
 import { LaunchHub } from './launchHub'
 import { CubeRoom } from './cubeRoom'
 import { WizBattle } from './wizBattle'
@@ -322,6 +324,7 @@ export async function start(onFirstFrame: () => void) {
   // the Media Room wing.
   const hub = new LaunchHub(scene, destination => { void enterHubDestination(destination) })
   const floors = hub.floors
+  const catStarter = new CatRoomStarter(scene, canvas)
   // Cube World's studio, in the wing east of the hall.
   const cubeRoom = new CubeRoom(scene, canvas)
   // The Band Stage, in the wing south of the hall (owner direction 2026-12-21).
@@ -598,7 +601,8 @@ export async function start(onFirstFrame: () => void) {
     camera.movement.resetRotationVelocity()
     camera.movement.resetZoomVelocity()
     camera.rotationQuaternion = null
-    if (!pose && startAt === 'wasteland') goWasteland()
+    if (!pose && startAt === 'cat-room') goCatStarter()
+    else if (!pose && startAt === 'wasteland') goWasteland()
     else if (!pose && startAt === 'abyssal') goAbyss()
     else if (!pose && startAt === 'faerie') goFaerie()
     else if (!pose && startAt === 'neon') goNeon()
@@ -811,7 +815,7 @@ export async function start(onFirstFrame: () => void) {
       // visitor stays where they stand, in VR or not: the space is still here.
       delete canvas.dataset.roomRevision
       delete canvas.dataset.roomObjects
-      heading.textContent = sharedMode ? 'Private room' : 'Slime City'
+      heading.textContent = zone === 'cat-room-starter' ? 'Cat Room' : sharedMode ? 'Private room' : 'Slime City'
       legend.textContent = sharedMode ? 'NO AUTHORIZED SCENE' : 'LOCAL DEMO'
       applyEnvironment()
       return
@@ -819,7 +823,7 @@ export async function start(onFirstFrame: () => void) {
     chatInput.disabled = false
     chatSend.disabled = chatBusy
     const data = snapshot.scene
-    heading.textContent = snapshot.name
+    heading.textContent = zone === 'cat-room-starter' ? 'Cat Room' : snapshot.name
     legend.textContent = 'SHARED / REV ' + snapshot.revision
     applyEnvironment()
     for (const light of data.lights) {
@@ -878,7 +882,8 @@ export async function start(onFirstFrame: () => void) {
     // Media Room. In the headset nobody is moved: the room fills in around them.
     // Nor is anybody taken out of a hunt or a match, least of all when a line that dropped is back.
     if (first && !immersive) {
-      if (!flatReturn && !['finders-keepers', 'wizbattle'].includes(spaceZone([camera.position.x, camera.position.y, camera.position.z]))) spawn(data.spawn)
+      const at = spaceZone([camera.position.x, camera.position.y, camera.position.z])
+      if (!flatReturn && !['finders-keepers', 'wizbattle'].includes(at) && (at !== 'cat-room-starter' || visiting)) spawn(data.spawn)
       flatReturn = null
     }
     canvas.dataset.roomRevision = String(snapshot.revision)
@@ -1516,6 +1521,11 @@ export async function start(onFirstFrame: () => void) {
     standAt(position, target)
     if (immersive) faceTo(Math.atan2(target[0] - position[0], target[2] - position[2]))
   }
+  function goCatStarter() {
+    const floor = catStarter.prepare()
+    if (!floors.includes(floor)) { floors.push(floor); teleportSurfaces?.addFloorMesh(floor) }
+    land(CAT_ARRIVAL.position, CAT_ARRIVAL.target)
+  }
   function goPlace(id: string) {
     if (immersiveAr) { xrStatus.textContent = 'Exit AR to travel to another place.'; return }
     if (cubeArena.active || ladder.riding) return
@@ -1524,6 +1534,7 @@ export async function start(onFirstFrame: () => void) {
     if (!immersive) blink(canvas)
     if (id === 'city') goCity()
     else if (id === 'hall') { if (from === 'superfamous') leaveCity(); else if (from === 'infinite-gallery' && !galleryFromCity && !byStreet) leaveGallery(); else land(HUB_SPAWN.position, HUB_SPAWN.target) }
+    else if (id === 'cat-room-starter' && startAt === 'cat-room') goCatStarter()
     else if (id === 'finders-keepers') goHunt()
     else if (id === 'alien-midwife') goWard()
     else if (id === 'alchemy-lab') goLab()
@@ -1546,11 +1557,11 @@ export async function start(onFirstFrame: () => void) {
   }
   const placesPanel = createPlacesPanel(goPlace)
   // The same on the tablet, in the hand and on the page (owner direction 2026-12-23: "teleport to any main locale").
-  const visitorPlaces = placeGroups(), adminPlaces = placeGroups(true)
+  const visitorPlaces = placeGroups(false, startAt === 'cat-room'), adminPlaces = placeGroups(true, startAt === 'cat-room')
   toolkit.connectPlaces({ groups: () => !sorter.hidden && !sorter.disabled ? adminPlaces : visitorPlaces, here: () => HERE[zone] ?? zone, go: goPlace, way: what => ways.act(what),
     world: () => { const at = ways?.here(), ahead = scene.activeCamera?.getForwardRay(1).direction; return at && { ...at, you: at.you && { ...at.you, yaw: ahead ? Math.atan2(ahead.x, ahead.z) : 0 } } } })
   const goBack = element<HTMLButtonElement>('go-back')
-  goBack.addEventListener('click', () => { if (zone === 'finders-keepers') leaveHunt(); else if (zone === 'alien-midwife') leaveWard(); else if (zone === 'alchemy-lab') leaveLab(); else if (zone === 'infinite-gallery') leaveGallery(); else if (zone === 'neon') backToChimera(); else if (zone === 'sunset') backToCauseway(); else if (zone === 'dream-theatre') toStreet(DREAM_FRONT); if (!immersive) blink(canvas); canvas.focus() })
+  goBack.addEventListener('click', () => { if (zone === 'cat-room-starter') goCity(); else if (zone === 'finders-keepers') leaveHunt(); else if (zone === 'alien-midwife') leaveWard(); else if (zone === 'alchemy-lab') leaveLab(); else if (zone === 'infinite-gallery') leaveGallery(); else if (zone === 'neon') backToChimera(); else if (zone === 'sunset') backToCauseway(); else if (zone === 'dream-theatre') toStreet(DREAM_FRONT); if (!immersive) blink(canvas); canvas.focus() })
   const TAP_KEY = 'holodeck-tap-to-go', tapButton = element<HTMLButtonElement>('tap-to-go')
   let tapToGo = storage()?.getItem(TAP_KEY) !== 'off'
   const showTap = () => { tapButton.setAttribute('aria-pressed', String(tapToGo)); tapButton.textContent = 'Tap to go: ' + (tapToGo ? 'on' : 'off') }
@@ -2967,9 +2978,13 @@ export async function start(onFirstFrame: () => void) {
         if (leavingSky) { skyVisit = null; huntFrom = null; hunt.setFullDome(false) }
       }
       guestMedia.closeModel()
+      const wasCatStarter = zone === 'cat-room-starter'
       zone = nextZone; canvas.dataset.zone = zone
+      if (zone === 'cat-room-starter') heading.textContent = 'Cat Room'
+      else if (wasCatStarter) heading.textContent = current?.name ?? (sharedMode ? 'Private room' : 'Slime City')
       applyEnvironment(); toolkit.galleryEntered(zone === 'infinite-gallery'); toolkit.worldEntered(!effectsTablet.inRooms)
     }
+    catStarter.update(zone === 'cat-room-starter' && startAt === 'cat-room' && !document.hidden, engine.getDeltaTime())
     hub.update(here, true, engine.getDeltaTime())
     cubeRoom.update(zone === 'cube-world', engine.getDeltaTime())
     // The arena is built while somebody is still in the studio.
@@ -3086,7 +3101,7 @@ export async function start(onFirstFrame: () => void) {
     if (sidePanels.covered && !immersive && tabletOut() && toolkit.byKeys.page() !== 'sheet') sidePanels.close()
     const way = zone === 'finders-keepers' ? '← Leave the hunt' : zone === 'alien-midwife' ? '← Leave the ward' : zone === 'alchemy-lab' ? '← Leave the laboratory' : zone === 'infinite-gallery' ? '← Leave the gallery' : ''
     powerButtons.update()
-    const wayBack = zone === 'finders-keepers' && skyVisit ? 'Return to Holodeck' : zone === 'neon' ? 'Back to Chimera Heights' : zone === 'sunset' ? 'Back to Slag Causeway' : zone === 'dream-theatre' ? 'Back to Fuse Street' : way
+    const wayBack = zone === 'cat-room-starter' ? 'Back to Slime City' : zone === 'finders-keepers' && skyVisit ? 'Return to Holodeck' : zone === 'neon' ? 'Back to Chimera Heights' : zone === 'sunset' ? 'Back to Slag Causeway' : zone === 'dream-theatre' ? 'Back to Fuse Street' : way
     if (goBack.textContent !== wayBack) { goBack.textContent = wayBack; goBack.hidden = !wayBack }
     updateToys(here, engine.getDeltaTime() / 1000)
     resonance.update(engine.getDeltaTime())
