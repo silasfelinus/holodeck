@@ -1,3 +1,4 @@
+import { AR_BUTTON, arButtonHit, arButtonLabel, type ArControls } from './arControl.ts'
 import { createTabletShell, nearTablet, TABLET_SCREEN_Z } from './tabletShell'
 import type { GuestbookTablet } from './guestbookTablet'
 import { FRIENDS_BACK, drawFriends } from './friends'
@@ -89,6 +90,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
   const equipment = new EquipmentPaletteChoice()
   const equipmentSelect = document.querySelector<HTMLSelectElement>('#tool-equipment')!
   for (const choice of equipment.choices) equipmentSelect.add(new Option(choice.label, choice.id))
+  let ar: ArControls | undefined
   let guestbook: GuestbookTablet | undefined
   // Friends (docs/invites.md): the link they come by, and who is here.
   let friends: Friends | undefined
@@ -564,10 +566,18 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     context.fillText('KIND ROBOTS  /  FIELD GUIDE', 32, 25)
     context.fillStyle = FRONT.ink
     context.font = 'bold 33px system-ui'
-    context.fillText(tabs.find(([tab]) => tab === tabOf(state.page))?.[1] ?? 'Holodeck', 32, 59, 245)
+    context.fillText(tabs.find(([tab]) => tab === tabOf(state.page))?.[1] ?? 'Holodeck', 32, 59, 178)
     lastReturn = canReturn()
     // Beside the page's corner there is room for a shorter one.
     if (lastReturn) { if (corner()) button('← Back', TABLET_RETURN[0], TABLET_RETURN[1], 144, TABLET_RETURN[3], true); else button('← Back to Holodeck', ...TABLET_RETURN, true) }
+    const arState = ar?.state() ?? 'unavailable'
+    canvas.dataset.tabletAr = arState
+    const arDisabled = arState === 'checking' || arState === 'switching' || arState === 'unavailable'
+    button(arButtonLabel(arState), AR_BUTTON.x, AR_BUTTON.y, AR_BUTTON.width, AR_BUTTON.height, !arDisabled, arDisabled, 13)
+    if (arState === 'to-ar' || arState === 'to-vr') {
+      context.fillStyle = FRONT.rose; context.font = '12px system-ui'
+      context.fillText('Tap again', AR_BUTTON.x + 4, 81, AR_BUTTON.width)
+    }
     button('Desktop', DESKTOP_TABLET_ENTRY.x, DESKTOP_TABLET_ENTRY.y, DESKTOP_TABLET_ENTRY.width, DESKTOP_TABLET_ENTRY.height, state.page === 'desktop' || state.page === 'steam' || state.page === 'steam-search')
     drawMic(79)
     drawnAccount = accountNow()
@@ -1113,6 +1123,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       sync()
       return
     }
+    if (ar && arButtonHit(x, y)) { ar.press(); felt(); return }
     if (isTabletReturn(x, y) && canReturn() && !(corner() && x >= TABLET_RETURN[0] + 144)) {
       returnToHolodeck()
       state.page = 'library-player'
@@ -1988,6 +1999,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       /** Whether a key, a button or a stick is waited for by the page of the controls, and what it was. */
       asks: () => state.page === 'controls' && inUse() && document.activeElement === face ? controlsPages.asks(controlsNow()) : null, take: (device: Device, what: string | null) => { controlsPages.take(controlsNow(), device, what); sync() },
       reveal: (at: Spot) => wallNow()?.reveal(at), scroll: (tilt: number, seconds: number) => wallNow()?.stick(tilt, seconds) },
+    connectAr(controls: ArControls) { ar = controls; sync() },
     connectPowers(controls: PowersControls) { powers = controls; sync() },
     connectAccount(controls: AccountControls) { account = controls; sync() },
     /** A sheet of the page's lies on the face, under the tabs, or none does any more. A tab pressed meanwhile stays. */

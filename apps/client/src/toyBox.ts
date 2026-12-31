@@ -311,7 +311,7 @@ export class ToyBox implements Stage {
       else if (act === 'drop') this.drop(side)
     }
   }
-  leave() { this.resetBubbleToys(); this.resetBoomerang(); this.inHeadset = false; for (const side of SIDES) { delete this.seen[side]; this.grasps[side].forget(); this.pressed[side] = false; this.unhand(side) } }
+  leave(keepProps = false) { if (!keepProps) { this.resetBubbleToys(); this.resetBoomerang() } this.inHeadset = false; for (const side of SIDES) { delete this.seen[side]; this.grasps[side].forget(); this.pressed[side] = false; this.unhand(side) } }
   private take(side: Side, hand: ToyHand) {
     const one = this.nearest(hand)
     if (!one) return

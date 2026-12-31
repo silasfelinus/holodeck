@@ -1,0 +1,98 @@
+import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
+import { chromium } from 'playwright'
+import { AR_BUTTON } from '../src/arControl.ts'
+import { press, tablet, tabletAway } from './page-tools.mjs'
+
+const origin = new URL(process.env.HOLODECK_AR_TEST_ORIGIN ?? 'http://127.0.0.1:5195')
+assert.ok(['127.0.0.1', 'localhost'].includes(origin.hostname))
+const iwer = await readFile(process.env.HOLODECK_IWER_BUNDLE, 'utf8')
+const browser = await chromium.launch({
+  executablePath: process.env.HOLODECK_TEST_CHROMIUM,
+  args: ['--enable-unsafe-swiftshader', '--use-angle=swiftshader'],
+})
+try {
+  for (const scenario of ['unsupported', 'denied', 'available']) {
+    const context = await browser.newContext({ viewport: { width: 1280, height: 760 } })
+    await tabletAway(context)
+    await context.route('**/*', route => new URL(route.request().url()).origin === origin.origin ? route.continue() : route.abort())
+    await context.addInitScript({ content: iwer + `
+      ;(() => {
+        const scenario = ${JSON.stringify(scenario)}
+        const device = new IWER.XRDevice(scenario === 'unsupported' ? { ...IWER.metaQuest3, supportedSessionModes: ['inline', 'immersive-vr'] } : IWER.metaQuest3)
+        device.installRuntime({ forceInstall: true })
+        const request = navigator.xr.requestSession.bind(navigator.xr)
+        window.xrRequests = []
+        navigator.xr.requestSession = async (mode, options) => {
+          window.xrRequests.push({ mode, options })
+          if (scenario === 'denied' && mode === 'immersive-ar') throw new DOMException('Denied in fixture', 'NotAllowedError')
+          const session = await request(mode, options)
+          if (mode !== 'inline') window.lastImmersiveSession = session
+          return session
+        }
+      })()
+    ` })
+    const page = await context.newPage()
+    const errors = []
+    page.on('pageerror', e => errors.push(e.message))
+    await page.goto(new URL('/?start=hall', origin).href, { waitUntil: 'load', timeout: 100000 })
+    await page.waitForFunction(() => Number(document.querySelector('#world')?.dataset.renderedFrames) >= 10, null, { timeout: 95000 })
+    await tablet(page, true)
+    const see = state => page.waitForFunction(s => document.querySelector('#world')?.dataset.tabletAr === s, state, { timeout: 35000 })
+    const requests = () => page.evaluate(() => window.xrRequests.filter(r => r.mode !== 'inline'))
+    if (scenario === 'unsupported') {
+      await see('unavailable')
+      await press(page, AR_BUTTON)
+      assert.deepEqual(await requests(), [])
+      assert.equal(await page.locator('#enter').isVisible(), true)
+    } else {
+      await see('ready')
+      const at = await page.locator('#world').getAttribute('data-zone')
+      await press(page, AR_BUTTON)
+      if (scenario === 'denied') {
+        await see('failed')
+        assert.equal(await page.locator('#enter').isVisible(), true)
+      } else {
+        await see('active')
+        await page.waitForFunction(() => document.querySelector('#world')?.dataset.xrPresentation === 'ar')
+        assert.equal(await page.locator('#world').getAttribute('data-zone'), at)
+        // The same tablet face/input handler serves the handheld tablet. The
+        // emulated session has no physical controller pointed at a real panel.
+        const pressXRTablet = () => page.locator('#tablet-face').evaluate((face, { x, y, width, height }) => {
+          const box = face.getBoundingClientRect()
+          const at = { button: 0, isPrimary: true, pointerId: 1, pointerType: 'mouse',
+            clientX: box.left + (x + width / 2) / 768 * box.width,
+            clientY: box.top + (y + height / 2) / 512 * box.height }
+          for (const type of ['pointerdown', 'pointerup']) face.dispatchEvent(new PointerEvent(type, at))
+        }, AR_BUTTON)
+        await pressXRTablet()
+        await see('to-vr')
+        assert.deepEqual((await requests()).map(r => r.mode), ['immersive-ar'], 'no automatic VR request')
+        assert.equal(await page.locator('#world').getAttribute('data-zone'), at)
+        await tablet(page, true)
+        await press(page, AR_BUTTON)
+        await see('in-vr')
+        await page.waitForFunction(() => document.querySelector('#world')?.dataset.xrPresentation === 'vr')
+        assert.equal(await page.locator('#world').getAttribute('data-zone'), at)
+        await pressXRTablet()
+        await see('to-ar')
+        assert.deepEqual((await requests()).map(r => r.mode), ['immersive-ar', 'immersive-vr'], 'no automatic AR request')
+        await tablet(page, true)
+        await press(page, AR_BUTTON)
+        await see('active')
+        await page.evaluate(() => window.lastImmersiveSession.end())
+        await see('ready')
+        assert.equal(await page.locator('#world').getAttribute('data-xr-presentation'), null)
+        assert.equal(await page.locator('#world').getAttribute('data-zone'), at)
+        assert.deepEqual((await requests()).map(r => r.mode), ['immersive-ar', 'immersive-vr', 'immersive-ar'])
+      }
+      const req = (await requests())[0]
+      assert.equal(req.mode, 'immersive-ar')
+      assert.ok(!JSON.stringify(req.options).includes('camera-access'))
+      assert.ok(!JSON.stringify(req.options).includes('plane-detection'))
+    }
+    assert.deepEqual(errors, [])
+    console.log('PASS AR tablet entry:', scenario)
+    await context.close()
+  }
+} finally { await browser.close() }
