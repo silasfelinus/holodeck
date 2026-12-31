@@ -37,6 +37,7 @@ export class PlumberController {
   position: V3 = [0, 0, 0]
   yaw = Math.PI
   motion: Motion = 'idle'
+  private cannon?: { yaw: number; airborne: boolean }
   private speed: V3 = [0, 0, 0]
   private elapsed = 0
   private blendFrom: Pose | null = null
@@ -71,15 +72,45 @@ export class PlumberController {
     this.elapsed = 0
   }
   reset() {
+    this.cannon = undefined
     this.position = [0, 0, 0]; this.speed = [0, 0, 0]
     this.yaw = Math.PI; this.motion = 'idle'; this.elapsed = 0
     this.jumps = 0; this.jumped = false; this.slid = false; this.blendFrom = null
     this.chain = 0; this.sinceLanding = Infinity; this.wallLock = 0; this.lastWall = null
     this.stunt = undefined; this.stuntPressed = false; this.wallRun = undefined; this.reversalCooldown = 0
   }
+  enterCannon(position: V3, yaw: number): boolean {
+    if (this.cannon || this.position[1] > this.support(this.position[0], this.position[2], this.position[1]+.002).height+.015
+      || Math.hypot(this.position[0]-position[0],this.position[2]-position[2]) > .38
+      || Math.abs(this.position[1]-position[1]) > .4) return false
+    this.reset()
+    this.position = [...position]
+    this.cannon = {yaw,airborne:false}
+    this.aimCannon(0)
+    this.play('crouch',true)
+    return true
+  }
+  aimCannon(degrees: number) {
+    if (!this.cannon || this.cannon.airborne || !Number.isFinite(degrees)) return
+    this.yaw = this.cannon.yaw + clamp(degrees,-18,18)*Math.PI/180
+  }
+  launchCannon(): boolean {
+    if (!this.cannon || this.cannon.airborne) return false
+    this.cannon.airborne = true
+    this.speed = [Math.sin(this.yaw)*2.55,2.45,Math.cos(this.yaw)*2.55]
+    this.jumps = 2
+    this.play('jump',true)
+    return true
+  }
+  get cannonPhase(): 'ready' | 'flight' | undefined {
+    return this.cannon ? this.cannon.airborne ? 'flight' : 'ready' : undefined
+  }
   step(input: Input, seconds: number): Actor {
     const dt = Number.isFinite(seconds) ? clamp(seconds, 0, .05) : 0
     this.elapsed += dt
+    if (this.cannon && !this.cannon.airborne)
+      return {position:[...this.position],yaw:this.yaw,motion:this.motion,pose:this.pose}
+    if (this.cannon) input = {x:0,z:0,jump:false,slide:false}
     this.wallLock = Math.max(0, this.wallLock - dt)
     this.reversalCooldown = Math.max(0,this.reversalCooldown - dt)
     const cues: StuntCue[] = []
@@ -189,7 +220,7 @@ export class PlumberController {
     }
     const locked = (this.motion === 'slide' || this.motion === 'land') && this.elapsed < CLIPS[this.motion].seconds
     const speed = moving && !crouching ? (balancing ? .42 : .92) / Math.max(1, length) : 0
-    if (this.wallLock === 0) {
+    if (this.wallLock === 0 && !this.cannon) {
       this.speed[0] = approach(this.speed[0], locked ? 0 : x * speed, (locked ? 1.6 : 4.2) * dt)
       this.speed[2] = approach(this.speed[2], locked ? 0 : z * speed, (locked ? 1.6 : 4.2) * dt)
     }
@@ -201,6 +232,7 @@ export class PlumberController {
     if (hit && Math.abs(hit.normal[1]) < .2) {
       const at = add(hit.point, hit.normal, .002)
       this.position[0] = at[0]; this.position[2] = at[2]
+      this.cannon = undefined
       const into = dot(this.speed, hit.normal)
       const tangent = wallTangent([x,0,z],hit.normal)
       const stride = Math.hypot(tangent[0],tangent[2])
@@ -247,6 +279,7 @@ export class PlumberController {
     const followed = !wasAir && Math.abs(support.height-oldY) <= .065
     this.position[1] = landed || followed ? support.height : nextY
     if (landed) {
+      this.cannon = undefined
       this.jumps = 0; this.sinceLanding = 0; this.lastWall = null; this.wallLock = 0
       this.speed[1] = support.contact === 'spring' && this.speed[1] < -.45 ? 2.6 : 0
       if (support.contact === 'crash') { this.speed[0] = this.speed[2] = this.chain = 0; cues.push('crashPad') }

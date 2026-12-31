@@ -17,6 +17,20 @@ function option(label: string, value: string) {
 function id() { return globalThis.crypto.randomUUID() }
 function backdropMesh(scene: Scene, p: Piece) {
   const [w,h,d] = PIECES[p.kind].size
+  if (p.kind === 'cannon') {
+    // Bold stage-prop silhouette. Its local forward direction is +Z.
+    const base=MeshBuilder.CreateBox(p.id+'-base',{width:w,height:.13,depth:d*.78},scene)
+    base.position.y=-.08
+    const tube=MeshBuilder.CreateCylinder(p.id+'-tube',{height:d*.82,diameterTop:.25,diameterBottom:.17,tessellation:16},scene)
+    tube.rotation.x=1.27
+    tube.position.y=.045
+    const rim=MeshBuilder.CreateTorus(p.id+'-rim',{diameter:.25,thickness:.047,tessellation:16},scene)
+    rim.rotation.x=1.27
+    rim.position.set(0,.109,.206)
+    const cannon=Mesh.MergeMeshes([base,tube,rim],true)!
+    cannon.name=p.id
+    return cannon
+  }
   if (p.kind === 'rope') {
     const diameter = .042
     const cable = MeshBuilder.CreateCylinder(p.id + '-cable', {height:d,diameter,tessellation:12},scene)
