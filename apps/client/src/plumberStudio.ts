@@ -220,11 +220,15 @@ function start() {
   }
   let debbie: DebbieAvatar | undefined
   let avatarEpoch = 0
+  let assetRequest: AbortController | undefined
   const avatarFile = $<HTMLInputElement>('debbie-file')
+  const useBundled = $<HTMLButtonElement>('debbie-bundled')
   const removeAvatar = $<HTMLButtonElement>('debbie-remove')
   const avatarStatus = $('debbie-status')
   const standIn = (resetPicker = true) => {
     ++avatarEpoch
+    assetRequest?.abort()
+    assetRequest = undefined
     debbie?.dispose()
     debbie = undefined
     body.root.setEnabled(true)
@@ -232,32 +236,44 @@ function start() {
     delete canvas.dataset.avatarClip
     if (resetPicker) avatarFile.value = ''
     removeAvatar.disabled = true
+    useBundled.disabled = false
     avatarStatus.textContent = 'The stand-in is active.'
   }
   removeAvatar.onclick = () => standIn()
-  avatarFile.onchange = async () => {
-    const file = avatarFile.files?.[0]
-    if (!file) return
-    standIn(false)
+  const loadAvatar = async (file?: File) => {
+    standIn(!file)
     const epoch = avatarEpoch
-    avatarStatus.textContent = 'Loading Debbie on this device…'
+    const request = assetRequest = new AbortController()
+    const signal = AbortSignal.any([request.signal, AbortSignal.timeout(15_000)])
+    avatarStatus.textContent = file ? 'Loading Debbie on this device…' : 'Loading Debbie from this build…'
     removeAvatar.disabled = false
+    useBundled.disabled = true
     try {
-      const next = await DebbieAvatar.load(file, scene, () => epoch === avatarEpoch && !scene.isDisposed)
+      const next = await DebbieAvatar.load(file, scene, () => epoch === avatarEpoch && !scene.isDisposed && !request.signal.aborted, signal)
       if (!next) return
       debbie = next
-      controller.reset()
-      updateMode('free')
       avatarStatus.textContent = 'Debbie is ready on Floor. Other stations use the stand-in.'
-      canvas.focus({ preventScroll: true })
+      if (file) {
+        controller.reset()
+        updateMode('free')
+        canvas.focus({ preventScroll: true })
+      }
     } catch (error) {
       if (epoch !== avatarEpoch) return
       standIn()
       avatarStatus.textContent = error instanceof Error && error.message.startsWith('Use ')
-        ? error.message : 'Could not open Debbie here. The stand-in is still available.'
+        ? error.message : 'Debbie is unavailable in this build. Use the stand-in or choose the rig file.'
+    } finally {
+      if (assetRequest === request) assetRequest = undefined
     }
   }
+  useBundled.onclick = () => { void loadAvatar() }
+  avatarFile.onchange = () => {
+    const file = avatarFile.files?.[0]
+    if (file) void loadAvatar(file)
+  }
   updateMode('free')
+  void loadAvatar()
   engine.runRenderLoop(() => {
     const dt = Math.min(.05, engine.getDeltaTime() / 1000)
     if (playing()) {
@@ -302,7 +318,7 @@ function start() {
   })
   const resize = new ResizeObserver(() => { engine.resize(); fitCamera() })
   resize.observe(canvas)
-  window.addEventListener('pagehide', event => { if (!event.persisted) { resize.disconnect(); ++avatarEpoch; debbie?.dispose(); body.dispose(); scene.dispose(); engine.dispose() } })
+  window.addEventListener('pagehide', event => { if (!event.persisted) { resize.disconnect(); ++avatarEpoch; assetRequest?.abort(); debbie?.dispose(); body.dispose(); scene.dispose(); engine.dispose() } })
 }
 try { start() } catch (error) {
   const message = $('error')

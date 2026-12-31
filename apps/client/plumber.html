@@ -20,10 +20,10 @@
       <h2>Movement studio</h2>
       <details>
         <summary>Debbie character preview</summary>
-        <label for="debbie-file">Load Debbie for Floor</label>
+        <div class="actions"><button id="debbie-bundled" type="button">Use Debbie</button><button id="debbie-remove" type="button" disabled>Use stand-in</button></div>
+        <label for="debbie-file">Choose the rig file instead</label>
         <input id="debbie-file" type="file" accept=".glb" aria-describedby="debbie-status">
-        <button id="debbie-remove" type="button" disabled>Use stand-in</button>
-        <p class="note" id="debbie-status" role="status">Choose Debbie-Animated.glb from the rig pack. The file stays on this device.</p>
+        <p class="note" id="debbie-status" role="status">Debbie loads automatically if the game asset is available.</p>
       </details>
       <div class="actions"><button id="free" type="button" aria-pressed="true">Floor</button><button id="rope" type="button" aria-pressed="false">Balance ropes</button></div>
       <div class="actions"><button id="trapeze" type="button" aria-pressed="false">Trapeze</button><button id="pole" type="button" aria-pressed="false">Pole</button></div><button id="pool" type="button" aria-pressed="false">Pool</button>
