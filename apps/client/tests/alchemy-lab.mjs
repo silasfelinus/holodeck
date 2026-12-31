@@ -52,8 +52,11 @@ export async function brewOnThePage(page, shots) {
   await page.keyboard.press('Escape'); await page.locator('.lab-book').waitFor({ state: 'hidden' })
   await goOut(page); assert.equal(await page.locator('.lab-hud').isVisible(), false)
   assert.equal(await page.evaluate(() => Object.keys(JSON.parse(localStorage.getItem('holodeck.alchemy-lab.v1')).found).length), 6, 'kept on this device')
-  await comeIn(page); assert.equal(await found(page), 6); await costsLittle(page); await goOut(page)
-  console.log('PASS Alchemy Lab: brewed by mouse and by keyboard, a riddle and its hint, one broken and grown back, and all of it kept')
+  // Outside its gate, back turned to it: about face, and in again on foot.
+  await peek(page, room => { room.scene.activeCamera.rotation.y += Math.PI }); await page.waitForTimeout(400); await picture('gate'); await page.locator('#world').focus(); await page.keyboard.down('w')
+  try { await page.waitForFunction(() => document.querySelector('#world').dataset.zone === 'alchemy-lab', undefined, { timeout: 15000 }) } finally { await page.keyboard.up('w') }
+  await waits(page, room => room.isIn && room.wordsLeft === 0, 'the shelves to be drawn'); assert.equal(await found(page), 6); await costsLittle(page); await goOut(page)
+  console.log('PASS Alchemy Lab: brewed by mouse and by keyboard, a riddle and its hint, one broken and grown back, in by its gate on foot, and all of it kept')
 }
 
 /** `click` presses a button of the page without leaving the headset. */
