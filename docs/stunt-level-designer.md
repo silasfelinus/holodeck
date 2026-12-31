@@ -24,3 +24,9 @@ In **Floor** or **Play layout**, open **Floor acrobatics** for four playable gro
 The poses animate Debbie's loaded rig rather than replacing her with the stand-in. The six ordinary movement clips and the verified rig file are unchanged. Contact-calibrated hand planting is not yet available.
 
 Hold **R** (gamepad **Y** or **Hold wall run**) while jumping diagonally into a wall. Keep steering along it to run briefly; press jump to kick away, or release the hold to drop. Normal wall bouncing still works without the hold. This is the fixed practice-room wall, not room-mapped AR.
+
+## Seated wall-route foundation (not a live AR mode)
+
+Use Quest's configured room planes with permission, not the system safety-boundary polygon. Verify alignment from the seated viewpoint and explicitly confirm the usable surfaces during setup. A rectangular stage is useful as a framing envelope, not as a collider. The course picker prefers a visible pair of finite wall faces, falls back to one usable lane, and trims blocked portions. It does not turn a cabinet, doorway, unscanned gap, or safety-boundary edge into a wall. Room geometry and viewing pose stay transient: they are not saved in authored levels.
+
+Verification uses invented room fixtures. A later headset integration must supply current confirmed planes and revalidate after tracking/reference-space changes. If planes are missing or denied, use an explicitly virtual stage or offer room setup; do not imply real-wall collision. Keep the player viewpoint stationary: Debbie moves, not the couch player.
