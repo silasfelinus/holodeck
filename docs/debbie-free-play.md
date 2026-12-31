@@ -4,7 +4,7 @@ Open the Movement Studio at `/plumber.html`. The Floor view loads Debbie automat
 
 The generated binary lives in the public [Debbie v1 game-asset release](https://github.com/silasfelinus/holodeck/releases/tag/debbie-game-asset-v1), not in Git history. The client build downloads it from a fixed release, validates its size and SHA-256, and serves one same-origin file. No user asset or credentials go to GitHub at runtime. Meshy generated the original character and supplied its embedded preview rig and motions; those aren't independent assets offered for reuse.
 
-Floor's imported clips cover Idle, Run, Slide and starter jump/flip variants. Crouch, fall and land use temporary poses. Root position is entirely controlled by gameplay, not the baked clip. The procedural heroine still runs the original rope, pole, trapeze, pool and portal/clip previews until Debbie's contact pass.
+Floor blends Idle, Walk, Run, Slide and starter jump/flip variants. Actual floor speed selects the gait, turns retain stride phase, and the slide restores local pelvis compression without shifting Debbie's collision position. Crouch, fall and land still use temporary poses. World position is entirely controlled by gameplay, not the baked clip. The procedural heroine still runs the original rope, pole, trapeze, pool and portal/clip previews until Debbie's contact pass.
 
 This is a synthetic browser prototype, not an AR release or a physical Quest validation.
 
