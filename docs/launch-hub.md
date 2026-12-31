@@ -74,6 +74,9 @@ teleports you between rooms, and nothing closes the page or the VR session.
 - **The Superfamous gate** (owner direction 2026-12-22) is its twin on the other
   side of the Media Room's doorway, between it and the Arcade Hall. It leads to
   the city in `superfamous-city.md`; the arch at the city's cafe leads back.
+- **The Alchemy Lab's gate** stands in the hall beside those three; it leads into
+  the tower in `alchemy-lab.md`. The dressing mirror moved again, and is narrower,
+  so that it hides none of them.
 - **Opening a doorway:** walk into it, point a controller at it and pull the
   trigger, or click it on desktop from within 6 m (a click to focus the canvas
   from across the hall does nothing).

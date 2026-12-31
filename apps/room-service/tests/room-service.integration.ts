@@ -1,3 +1,6 @@
+import { Keeper } from '../../../packages/alchemy-lab/keep.ts'
+import { mergeProgress, readProgress } from '../../../packages/alchemy-lab/rules/progress.ts'
+import type { LabProgress } from '../../../packages/alchemy-lab/rules/progress.ts'
 import { spawnSync } from 'node:child_process'
 import { request as tlsRequest } from 'node:https'
 import { createHash } from 'node:crypto'
@@ -1312,6 +1315,54 @@ test('walkthrough route relays the owner\'s answers, step and results request, a
     assert.equal((await (await post(1, { action: 'stage', stage: { walkthrough: 'serendipity-unlocks', stepId: null } })).json()).stage, null)
     assert.equal((await (await post(1, { action: 'report', total: 26 })).json()).number, 9)
     assert.equal((await post(1, { action: 'report', total: 0 })).status, 400)
+  } finally { await service.close(); await rm(root, { recursive: true, force: true }) }
+})
+
+test('laboratory saves reach the caller\'s own account, and two devices, a busy moment and a lost connection lose nothing', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'holodeck-alchemy-'))
+  const accounts = new Map<number, LabProgress>()
+  let busy = 0, down = false
+  // Kind Robots, with its own rules: it puts the two records together, and says 409 while others are saving.
+  const identityAdapter = kindRobotsAdapter('https://kr.example.test', async (input, init) => {
+    if (new URL(String(input)).pathname !== '/api/alchemy-lab/progress') return mockFetch(input, init)
+    if (down) throw new TypeError('no route')
+    const actor = Number(new Headers(init?.headers).get('authorization')?.split('.').at(-1))
+    if (actor === 3) return Response.json({ success: false }, { status: 401 })
+    const held = accounts.get(actor)
+    if (init?.method === 'POST') {
+      if (busy > 0) { busy--; return Response.json({ success: false }, { status: 409 }) }
+      const { progress } = JSON.parse(String(init.body)); accounts.set(actor, held ? mergeProgress(held, readProgress(progress)) : readProgress(progress))
+    }
+    return Response.json({ success: true, data: { progress: accounts.get(actor) ?? null, revision: 1 } })
+  })
+  const service = createRoomService({ root, origins: [origin], identity: identityAdapter })
+  try {
+    const address = await service.listen(0)
+    assert.ok(address && typeof address === 'object')
+    const url = 'http://127.0.0.1:' + address.port + '/account/alchemy-lab'
+    const post = (actor: number, body: unknown, type = 'application/json') => fetch(url, { method: 'POST', headers: { Origin: origin, Authorization: 'Bearer ' + identity(actor), 'Content-Type': type }, body: JSON.stringify(body) })
+    const ask = (actor: number) => async (progress: LabProgress | null) => { const r = await post(actor, progress ? { action: 'save', progress } : { action: 'load' }); if (!r.ok) throw new Error(String(r.status)); return await r.json() as { actorId: number; progress: unknown } }
+    const waits: { run: () => void; on: boolean }[] = [], clock = { now: () => Date.now(), later: (run: () => void) => waits[waits.push({ run, on: true }) - 1], never: (t: unknown) => { (t as { on: boolean }).on = false } }
+    const settle = async (...keepers: Keeper[]) => { for (let i = 0; i < 6; i++) { for (const w of waits.splice(0)) if (w.on) w.run(); await Promise.all(keepers.map(k => k.save())) } }
+    const device = () => new Keeper(null, clock), headset = device(), page = device()
+    await Promise.all([headset.connect(ask(1)), page.connect(ask(1))])
+    assert.equal(headset.state, 'saved')
+    // Both at once, with Kind Robots busy for the first two tries.
+    busy = 2; headset.brew('fire', 'water'); page.brew('earth', 'water'); page.brew('fire', 'water'); headset.smash(); page.smash(); headset.favorite('fire')
+    await Promise.all([headset.save(), page.save()]); await settle(headset, page)
+    for (const id of ['steam', 'mud']) assert.ok(headset.found.has(id) && page.found.has(id) && id in accounts.get(1)!.found, id)
+    assert.ok(page.isFavorite('fire')); assert.equal(Object.values(accounts.get(1)!.counters).reduce((n, c) => n + c.smashes, 0), 2)
+    // Offline: play goes on, and what was found arrives afterwards.
+    down = true; headset.brew('earth', 'air'); await headset.save(); assert.equal(headset.state, 'away'); assert.ok(!('dust' in accounts.get(1)!.found))
+    down = false; await settle(headset, page); assert.equal(headset.state, 'saved'); assert.ok(page.found.has('dust'))
+    // Somebody else has shelves of their own; a guest has none; and nonsense is not a save.
+    const other = device(); await other.connect(ask(2)); assert.equal(other.found.size, 4)
+    assert.equal((await post(3, { action: 'load' })).status, 403)
+    assert.equal((await post(1, { action: 'save', progress: { version: 2 } })).status, 400); assert.equal((await post(1, { action: 'save', progress: null })).status, 400); assert.equal((await post(1, { action: 'load', actorId: 2 })).status, 400); assert.equal((await post(1, { action: 'load' }, 'text/plain')).status, 400)
+    assert.equal((await fetch(url, { headers: { Origin: origin, Authorization: 'Bearer ' + identity(1) } })).status, 405)
+    assert.equal((await fetch(url, { method: 'POST', headers: { Origin: origin, 'Content-Type': 'application/json' }, body: '{"action":"load"}' })).status, 403)
+    // Claims that the rules could never have made are not kept.
+    await post(2, { action: 'save', progress: { version: 1, era: 0, found: { 'made-up': { at: 1, by: 'fire+water' }, alchemy: { at: 1, by: 'fire+water' } } } }); assert.deepEqual(Object.keys(accounts.get(2)!.found).sort(), ['air', 'earth', 'fire', 'water'])
   } finally { await service.close(); await rm(root, { recursive: true, force: true }) }
 })
 

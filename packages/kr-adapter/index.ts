@@ -9,6 +9,8 @@ import type { AvatarAccount, AvatarUpdate, PlayerAppearance } from '../scene-pro
 import { parseCompanionAccount, parseCompanionList } from '../scene-protocol/companion-appearance.ts'
 import type { CompanionAccount, CompanionSlug } from '../scene-protocol/companion-appearance.ts'
 import { parseWalkAnswer, parseWalkAnswerInput, parseWalkReport, parseWalkStage, parseWalkStageInput, parseWalkState, parseWalkTotal, WALKTHROUGH_ID } from '../scene-protocol/walkthrough.ts'
+import { PROGRESS_LIMIT_BYTES, readProgress } from '../alchemy-lab/rules/progress.ts'
+import type { LabProgress } from '../alchemy-lab/rules/progress.ts'
 import type { WalkAnswer, WalkAnswerInput, WalkReport, WalkStage, WalkStageInput, WalkState } from '../scene-protocol/walkthrough.ts'
 import { companionTurnFromJob, parseCompanionAsk, parseCompanionChatStatus } from '../scene-protocol/companion-chat.ts'
 import type { CompanionAsk, CompanionChatStatus, CompanionTurn } from '../scene-protocol/companion-chat.ts'
@@ -80,6 +82,8 @@ export interface IdentityAdapter {
   companionReply?(bearer: string, jobId: number): Promise<CompanionTurn>
   /** One request of the tablet's Messages tab: this account's own conversations, voice notes and who answers them. */
   messages?(bearer: string, command: MessagesCommand): Promise<MessagesReplies[keyof MessagesReplies]>
+  /** This account's own Alchemy Lab shelves: what a device has found goes in, everything the account holds comes back. */
+  labProgress?(bearer: string, found: LabProgress | null): Promise<LabProgress>
   /** First active, non-mature Kind Robots location a new room may be anchored to. */
   defaultLocation?(bearer: string): Promise<number | null>
 }
@@ -337,6 +341,29 @@ export function kindRobotsAdapter(base: string, request: typeof fetch = fetch): 
       const bytes = Buffer.concat(chunks, total)
       if (createHash('sha256').update(bytes).digest('hex') !== mesh.sha256) throw Error('Mesh digest mismatch')
       return bytes
+    },
+    // One fixed route. Kind Robots puts the two records together; the same save twice changes nothing.
+    async labProgress(bearer, found) {
+      if (!bearer || bearer.length > 8192 || bearer.split('.').length !== 3) throw new AvatarAccountError('forbidden')
+      const body = found && JSON.stringify({ progress: found })
+      if (body && Buffer.byteLength(body) > PROGRESS_LIMIT_BYTES) throw new AvatarAccountError('invalid')
+      try {
+        const response = await request(new URL('/api/alchemy-lab/progress', origin), {
+          method: body ? 'POST' : 'GET',
+          headers: { Authorization: 'Bearer ' + bearer, Accept: 'application/json', ...(body ? { 'Content-Type': 'application/json' } : {}) },
+          ...(body ? { body } : {}), redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(12000),
+        })
+        if (response.status === 401 || response.status === 403) throw new AvatarAccountError('forbidden')
+        if (response.status === 400 || response.status === 413) throw new AvatarAccountError('invalid')
+        if (!response.ok) throw new AvatarAccountError('unavailable')
+        const receipt = await response.json()
+        // An account that has never played has no record, or an empty one; anything else unknown is not one.
+        if (receipt?.success !== true || !receipt.data || typeof receipt.data !== 'object' || (receipt.data.progress && receipt.data.progress.version !== 1)) throw new AvatarAccountError('unavailable')
+        return readProgress(receipt.data.progress)
+      } catch (error) {
+        if (error instanceof AvatarAccountError) throw error
+        throw new AvatarAccountError('unavailable')
+      }
     },
     walkthrough: bearer => walk(bearer, 'GET', '', undefined, parseWalkState),
     async saveWalkthroughAnswer(bearer, input) {

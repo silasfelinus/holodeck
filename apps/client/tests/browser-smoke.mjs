@@ -14,6 +14,7 @@ import { downThePlughole, until, visitTheHouseInXR, walkTheTown } from './city-t
 import { useBareHands } from './bare-hands.mjs'
 import { fightInXR, playWizBattle } from './wizbattle.mjs'
 import { wearTheGloves, workAShift } from './alien-midwife.mjs'
+import { alchemyLabAlone, brewByHand, brewOnThePage } from './alchemy-lab.mjs'
 import { huntTogether } from './finders-keepers.mjs'
 import { askAFriendOver, bringFriend, friendsInXR } from './friends.mjs'
 import { crossTheTearInXR, walkTheWasteland } from './wasteland.mjs'
@@ -388,6 +389,12 @@ async function runBrowserSmoke() {
     assert.ok(process.env.HOLODECK_IWER_BUNDLE, 'Missing test-only IWER bundle')
     const bundle = await readFile(process.env.HOLODECK_IWER_BUNDLE, 'utf8')
     await listenTogether(browser, { key, cert, origin, scratch, bundle, shots: process.env.HOLODECK_SCREENSHOT_DIR })
+    return
+  }
+  // The laboratory by itself, in a few minutes: on the page, and in an emulated Quest 2.
+  if (process.argv.includes('--alchemy-lab')) {
+    assert.ok(process.env.HOLODECK_IWER_BUNDLE, 'Missing test-only IWER bundle')
+    await alchemyLabAlone(browser, { origin, bundle: await readFile(process.env.HOLODECK_IWER_BUNDLE, 'utf8'), shots: process.env.HOLODECK_SCREENSHOT_DIR })
     return
   }
   if (portableTest) {
@@ -859,7 +866,7 @@ async function runBrowserSmoke() {
   // Babylon UniversalCamera default vertical field of view is 0.8 radians.
   const bounds = await canvas.boundingBox()
   const focal = bounds.height / (2 * Math.tan(.4))
-  await canvas.click({ position: { x: bounds.width / 2 - 2.4 / 4.2 * focal, y: bounds.height / 2 + .2 / 4.2 * focal } })
+  await canvas.click({ position: { x: bounds.width / 2 - 2.21 / 4.9 * focal, y: bounds.height / 2 + .2 / 4.9 * focal } })
   await page.locator('#wardrobe-dialog').waitFor({ state: 'visible' })
   await page.locator('#wardrobe-close').click()
   await show(page, '#flat-settings')
@@ -946,6 +953,7 @@ async function runBrowserSmoke() {
   await goTo(page, 'hall')
   await page.waitForFunction(() => document.querySelector('#world')?.dataset.zone === 'hub', undefined, { timeout: 10000 })
   await workAShift(page, shots)
+  await brewOnThePage(page, shots)
   await tap(page, '#reset')
   // The Infinite Gallery (t-032): its own destination, built on the first visit, with the
   // default 36-screen Wall of Wonders and a lectern board that a click works.
@@ -977,8 +985,8 @@ async function runBrowserSmoke() {
   await canvas.focus()
   await rideTheCouchFlat(page)
   // Past the dressing mirror on the left, across in front of the core, then straight in. The mirror's frame is solid
-  // up to 4.59 m from the spawn for someone 0.32 m round, and the core's pillar from 5.68, so aim between the two.
-  await walkTo('z', HUB_SPAWN.position[2] + 5.13, 'w', 's')
+  // up to 5.29 m from the spawn for someone 0.32 m round, and the core's pillar from 5.68, so aim between the two.
+  await walkTo('z', HUB_SPAWN.position[2] + 5.48, 'w', 's')
   await walkTo('x', HUB.center[0] - 2.7, 'd', 'a')
   await page.keyboard.down('w')
   try {
@@ -3155,6 +3163,7 @@ async function runBrowserSmoke() {
   await quest3Height(eyes)
   // The ward is left by its gate, turned to the core. The list of places turns them back to the front of the hall, which is how the walking starts.
   await wearTheGloves(quest3Page, quest3Click)
+  await brewByHand(quest3Page, quest3Click, shots)
   await goTo(quest3Page, 'hall')
   await quest3Height(eyes)
   // A headset that tells no boundary is asked for its floor before the first hunt, and set down in the middle of it.

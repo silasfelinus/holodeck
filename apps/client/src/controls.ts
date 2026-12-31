@@ -48,7 +48,7 @@ export type Row = {
   /** Nothing for the pad to send: the sticks are read as they are. */
   stick?: 'walk' | 'look'
 }
-export type PlaceId = 'walk' | 'tablet' | 'toys' | 'city' | 'abyss' | 'wizbattle' | 'couch' | 'guns' | 'hunt' | 'ward' | 'cube' | 'stage' | 'screen'
+export type PlaceId = 'walk' | 'tablet' | 'toys' | 'city' | 'abyss' | 'wizbattle' | 'couch' | 'guns' | 'hunt' | 'ward' | 'lab' | 'cube' | 'stage' | 'screen'
 export type Place = { id: PlaceId; name: string; rows: readonly Row[]
   /** One line under the picture, where a scheme has something of its own to know. */
   note?: Partial<Record<Scheme | 'bare', string>>
@@ -211,6 +211,13 @@ export const PLACES: readonly Place[] = [
     { act: 'hand-4', does: 'Hand: punch', keys: ['Digit4'], pad: ['left'] },
     { ...leave, pad: ['lb'] }, tablet, talk, controls,
   ], note: { motion: 'Everything is within reach of where you stand.', bare: 'Everything is within reach of where you stand.', keys: 'With the Resonator in hand, 1 to 8 are its notes.', mouse: 'With the Resonator in hand, 1 to 8 are its notes.' } },
+  { id: 'lab', name: 'Alchemy Lab', pulls: 'none', rows: [
+    walk, look,
+    { act: 'press', does: 'Brew it, read it', keys: ['KeyE', 'Enter'], mouse: 'left', pad: ['a', 'rt'], touch: 'tap', motion: ['left-trigger', 'right-trigger'], aims: 'left' },
+    { act: 'take', does: 'Take a globe, let go, throw', motion: ['left-grip', 'right-grip'] },
+    { act: 'teleport', does: 'Ahead: teleport · sideways: turn', motion: ['turn-stick'] },
+    leave, tablet, talk, controls,
+  ], note: { motion: 'Point at a far shelf: a grip brings its globe to your hand. A sign takes you there.', bare: 'Point at a far shelf and shut your hand to bring a globe. Pinch a sign to go there.', keys: 'The Grimoire button has every globe, riddle and setting.', mouse: 'Drag a globe to carry it. Let go over the cauldron, or throw it.', pad: 'The Grimoire button has every globe, riddle and setting.', touch: 'Drag a globe to carry it. Let go over the cauldron, or throw it.' } },
   { id: 'cube', name: 'Cube World practice', pulls: 'none', stickKeys: ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'], rows: [
     { act: 'aim', does: 'Move the aim', keys: ARROWS, pad: ['ls', 'up', 'down', 'left', 'right'] },
     { act: 'shoot', does: 'Shoot', keys: ['Space'], mouse: 'left', pad: ['a', 'rt'], touch: 'tap', motion: ['left-trigger', 'right-trigger'] },
