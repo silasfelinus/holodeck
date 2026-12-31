@@ -10,7 +10,7 @@ Pure TypeScript, no engine, no page, no clock of its own.
 
 | File | What it holds |
 | --- | --- |
-| `rules/` | The elements, recipes, riddles, hints, honors, looks and sounds: a copy of Kind Robots' `utils/alchemyLab`, which is where they are changed. `node tools/alchemy-lab-rules.mjs` copies them again and `--check` compares. |
+| `rules/` | The elements, recipes, riddles, hints, honors, looks and sounds: a copy of Kind Robots' `utils/alchemyLab`, which is where they are changed. `node tools/alchemy-lab-rules.mjs ../kind_robots` copies them again and `--check` compares. |
 | `plan.json`, `plan.ts` | Where everything is. The Blender room (`tools/alchemy-set/`) reads the same file. An element's place never changes: thirty to a collection, five rows of six. |
 | `keep.ts` | What was found, on this device and on the account. |
 | `brew.ts` | The cauldron: takes exactly two, brews, shows, is empty again. The discovery is written down the moment the second one is in, so leaving halfway loses nothing. |
