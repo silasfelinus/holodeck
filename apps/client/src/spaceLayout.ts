@@ -207,11 +207,17 @@ export const ABYSS_SPACE = { origin: [0, 0, 1500] as Vec3, south: 1200 }
  */
 export const MIDWIFE_SPACE = { origin: [0, 0, 1000] as Vec3, south: 940 }
 
+/**
+ * Alchemy Lab (docs/alchemy-lab.md): one round tower room, north of the ward and past `south`, through its
+ * own gate in the hall. The middle of its floor, under the cauldron, is the origin.
+ */
+export const LAB_SPACE = { origin: [0, 0, 1100] as Vec3, south: 1060 }
+
 /** Just inside a room's own doorway, looking in: where somebody arrives who came in from the city's street. */
 const entry = (wing: Wing) => ({ position: place(wing, OUTER + 1.1, 0, 1.65), yaw: round(wingYaw(wing)) })
 export const ROOM_ENTRY = { 'media-room': entry(MEDIA), 'cube-world': entry(CUBE), 'band-stage': entry(BAND) }
 
-export type SpaceZone = 'hub' | 'media-room' | 'cube-world' | 'band-stage' | 'slime-city' | 'infinite-gallery' | 'superfamous' | 'space-couch' | 'finders-keepers' | 'wasteland' | 'wizbattle' | 'alien-midwife' | 'abyssal' | 'faerie' | 'neon' | 'dream-theatre' | 'sunset' | 'constellation-garden'
+export type SpaceZone = 'hub' | 'media-room' | 'cube-world' | 'band-stage' | 'slime-city' | 'infinite-gallery' | 'superfamous' | 'space-couch' | 'finders-keepers' | 'wasteland' | 'wizbattle' | 'alien-midwife' | 'alchemy-lab' | 'abyssal' | 'faerie' | 'neon' | 'dream-theatre' | 'sunset' | 'constellation-garden'
 
 const within = (b: WingBounds, x: number, z: number) =>
   x > b.minX - b.wallThickness && x < b.maxX + b.wallThickness && z > b.minZ - b.wallThickness && z < b.maxZ + b.wallThickness
@@ -233,6 +239,7 @@ export function spaceZone(position: Vec3): SpaceZone {
   if (Math.abs(x - BEACH.origin[0]) <= BEACH.radius && Math.abs(z - BEACH.origin[2]) <= BEACH.radius) return 'sunset'
   if (studioWorldAt(position)) return 'constellation-garden'
   if (z > ABYSS_SPACE.south) return 'abyssal'
+  if (z > LAB_SPACE.south) return 'alchemy-lab'
   if (z > MIDWIFE_SPACE.south) return 'alien-midwife'
   if (z > WIZ_SPACE.south) return 'wizbattle'
   if (z > MEDIA_WING.minZ && within(MEDIA_WING, x, z)) return 'media-room'

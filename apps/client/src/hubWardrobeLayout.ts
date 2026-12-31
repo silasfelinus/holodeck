@@ -1,10 +1,10 @@
 import { HUB_SPAWN } from './launchHubLayout.ts'
 
 // Visible from arrival, off the central walking route and away from the sisters,
-// and left of the line to the Infinite Gallery's gate so it never hides it.
+// and left of the lines to the Infinite Gallery's gate and right of Alchemy Lab's so it hides neither.
 export const WARDROBE_MIRROR = {
-  position: [-2.4, 1.45, HUB_SPAWN.position[2] + 4.2] as [number, number, number],
-  width: 1.65,
+  position: [-2.21, 1.45, HUB_SPAWN.position[2] + 4.9] as [number, number, number],
+  width: 1.18,
   height: 2.45,
 }
 

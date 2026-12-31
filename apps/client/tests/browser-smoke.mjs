@@ -859,7 +859,7 @@ async function runBrowserSmoke() {
   // Babylon UniversalCamera default vertical field of view is 0.8 radians.
   const bounds = await canvas.boundingBox()
   const focal = bounds.height / (2 * Math.tan(.4))
-  await canvas.click({ position: { x: bounds.width / 2 - 2.4 / 4.2 * focal, y: bounds.height / 2 + .2 / 4.2 * focal } })
+  await canvas.click({ position: { x: bounds.width / 2 - 2.21 / 4.9 * focal, y: bounds.height / 2 + .2 / 4.9 * focal } })
   await page.locator('#wardrobe-dialog').waitFor({ state: 'visible' })
   await page.locator('#wardrobe-close').click()
   await show(page, '#flat-settings')
@@ -977,8 +977,8 @@ async function runBrowserSmoke() {
   await canvas.focus()
   await rideTheCouchFlat(page)
   // Past the dressing mirror on the left, across in front of the core, then straight in. The mirror's frame is solid
-  // up to 4.59 m from the spawn for someone 0.32 m round, and the core's pillar from 5.68, so aim between the two.
-  await walkTo('z', HUB_SPAWN.position[2] + 5.13, 'w', 's')
+  // up to 5.29 m from the spawn for someone 0.32 m round, and the core's pillar from 5.68, so aim between the two.
+  await walkTo('z', HUB_SPAWN.position[2] + 5.48, 'w', 's')
   await walkTo('x', HUB.center[0] - 2.7, 'd', 'a')
   await page.keyboard.down('w')
   try {

@@ -9,7 +9,7 @@ const layout = hubLayout()
 
 test('one doorway per room, each on its own side; only an open walk-in room behind the spawn', () => {
   assert.deepEqual(HUB_DESTINATIONS.map(d => d.id),
-    ['media-room', 'cube-world', 'band-stage', 'arcade', 'space-couch', 'tarot', 'slime-city', 'kind-robots-world', 'infinite-gallery', 'superfamous', 'alien-midwife'])
+    ['media-room', 'cube-world', 'band-stage', 'arcade', 'space-couch', 'tarot', 'slime-city', 'kind-robots-world', 'infinite-gallery', 'superfamous', 'alien-midwife', 'alchemy-lab'])
   assert.equal(HUB_SIDES['cube-world'], 2, 'Cube World is to the right of the spawn, on a straight side')
   const sides = Object.values(HUB_SIDES)
   assert.equal(new Set(sides).size, sides.length)
@@ -92,7 +92,7 @@ test('walking into any doorway is noticed, built or not', () => {
   assert.equal(portalAt(at(7, stop), layout.portals), 'kind-robots-world', 'an unbuilt room still answers, with a notice')
 })
 
-for (const [id, mode] of [['infinite-gallery', 'gallery'], ['superfamous', 'city'], ['alien-midwife', 'ward']] as const) test('the ' + id + ' is entered from inside the hall, through its own gate', () => {
+for (const [id, mode] of [['infinite-gallery', 'gallery'], ['superfamous', 'city'], ['alien-midwife', 'ward'], ['alchemy-lab', 'lab']] as const) test('the ' + id + ' is entered from inside the hall, through its own gate', () => {
   // Owner direction 2026-12-21: "Link should be inside the holodeck hub, not only reachable outside for testing."
   const gate = layout.portals.find(p => p.destination.id === id)!
   assert.equal(gate.destination.mode, mode)
@@ -103,7 +103,7 @@ for (const [id, mode] of [['infinite-gallery', 'gallery'], ['superfamous', 'city
   // Ahead of the spawn: inside a flat page's view without turning, and nothing solid stands in the straight walk there.
   const [sx, , sz] = HUB_SPAWN.position
   const bearing = Math.atan2(gate.membrane[0] - sx, gate.membrane[2] - sz)
-  assert.ok(Math.abs(bearing) < (id === 'alien-midwife' ? 0.65 : 0.35), 'bearing ' + bearing)
+  assert.ok(Math.abs(bearing) < (id === 'alien-midwife' || id === 'alchemy-lab' ? 0.65 : 0.35), 'bearing ' + bearing)
   const solid = layout.parts.filter(p => p.collision)
   const blockedAt = (x: number, z: number, parts = solid) => parts.find(part => {
     const yaw = part.rotation?.[1] ?? 0, dx = x - part.position[0], dz = z - part.position[2]
@@ -125,6 +125,12 @@ for (const [id, mode] of [['infinite-gallery', 'gallery'], ['superfamous', 'city
   }))
   assert.ok(Math.atan2(mirrorEdge - sx, mz - sz) < gateEdge, 'the mirror covers the gate')
   assert.ok(sx + (gate.membrane[0] - sx) * (mz - sz) / (gate.membrane[2] - sz) - 0.32 > mirrorEdge, 'the mirror stands in the way')
+  }
+  if (id === 'alchemy-lab') {
+    const [mx, , mz] = WARDROBE_MIRROR.position, edge = mx - WARDROBE_MIRROR.width / 2 - 0.09
+    const gateEdge = Math.max(...[-1, 1].map(s => { const t = s * (HUB_GATE.width / 2 + HUB_GATE.post); return Math.atan2(gate.membrane[0] + Math.cos(gate.yaw) * t - sx, gate.membrane[2] - Math.sin(gate.yaw) * t - sz) }))
+    assert.ok(Math.atan2(edge - sx, mz - sz) > gateEdge, 'the mirror covers the gate')
+    assert.ok(sx + (gate.membrane[0] - sx) * (mz - sz) / (gate.membrane[2] - sz) + 0.32 < edge, 'the mirror stands in the way')
   }
   // Coming back out stands clear of the gate, so it does not open again at once, and clear of everything solid.
   const back = hubGateReturn(id)
@@ -173,7 +179,7 @@ test('orbit markers circle the halo ring', () => {
 
 test('atrium planter footprints preserve every radial doorway approach', () => {
   const planters = layout.parts.filter(part => part.material === 'soil')
-  assert.equal(planters.length, 5, 'the three gates stand in place of the others')
+  assert.equal(planters.length, 4, 'the four gates stand in place of the others')
   for (const portal of layout.portals) {
     for (const part of planters) {
       const dx = part.position[0] - HUB.center[0], dz = part.position[2] - HUB.center[2]

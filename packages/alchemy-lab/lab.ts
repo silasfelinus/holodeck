@@ -5,7 +5,7 @@ import { Cauldron } from './brew.ts'
 import { Globes, MOST, REACH, far } from './globes.ts'
 import type { Hand, Loose, Side } from './globes.ts'
 import type { Keeper } from './keep.ts'
-import { BENCH, BOOK, CAULDRON, DOOR, LAB, PLAN, SHELVES, along, alcoveSide, sideYaw } from './plan.ts'
+import { BENCH, BOOK, CAULDRON, DOOR, LAB, PLAN, SHELVES, along, alcoveSide, boardTop, sideYaw } from './plan.ts'
 import type { Vec3 } from './plan.ts'
 import { ELEMENTS } from './rules/catalog/index.ts'
 import { elementOf } from './rules/engine.ts'
@@ -77,7 +77,10 @@ export class Laboratory {
     let best: { target: Target; far: number } | null = null
     const see = (at: number | null, target: () => Target) => { if (at !== null && at < (best?.far ?? reach)) best = { target: target(), far: at } }
     for (const globe of this.globes.loose) if (globe.going !== 'fly') see(ballAt(from, way, [globe.at[0], globe.at[1] + MIDDLE, globe.at[2]], 0.1), () => ({ kind: 'loose', globe }))
-    this.globes.places.forEach(({ at }, place) => { if (place >= AT && !this.globes.standing[place]) return; see(ballAt(from, way, [at[0], at[1] + 0.1, at[2]], 0.112), () => ({ kind: 'place', place })) })
+    for (let place = AT; place < this.globes.places.length; place++) { const { at } = this.globes.places[place]!; if (this.globes.standing[place]) see(ballAt(from, way, [at[0], at[1] + 0.1, at[2]], 0.1), () => ({ kind: 'place', place })) }
+    // A shelf has no gaps between its places: whoever points at a board means the nearest of them.
+    const { shelf } = PLAN, half = 3 * shelf.across, low = boardTop(4) - shelf.thick, high = boardTop(0) + shelf.pitch - shelf.thick
+    for (let alcove = 0; alcove < 10; alcove++) { const yaw = sideYaw(alcoveSide(alcove)), wall = boardAt(from, way, along(alcoveSide(alcove), LAB.apothem - shelf.back, 0, 0), [Math.cos(yaw), 0, -Math.sin(yaw)], [0, 1, 0]); if (!wall || Math.abs(wall.x) >= half || wall.y < low || wall.y >= high || way[0] * Math.sin(yaw) + way[2] * Math.cos(yaw) < 0) continue; const row = 4 - Math.floor((wall.y - low) / shelf.pitch), column = Math.floor(wall.x / shelf.across + 3); see(wall.far, () => ({ kind: 'place', place: alcove * 30 + Math.max(0, Math.min(4, row)) * 6 + column })) }
     see(ballAt(from, way, [0, 0.62, 0], 0.5), () => ({ kind: 'pot' }))
     const page = boardAt(from, way, PAGE.at, PAGE.right, PAGE.up)
     if (page && Math.abs(page.x) < BOOK.width / 2 && Math.abs(page.y) < BOOK.height / 2) see(page.far - 0.05, () => ({ kind: 'book', u: page.x / BOOK.width + 0.5, v: 0.5 - page.y / BOOK.height }))

@@ -13,6 +13,7 @@ const CITY: ListedPlace = { id: 'city', name: 'Slime City', line: 'The middle of
 const HALL: ListedPlace = { id: 'hall', name: 'The old hall', line: 'A doorway to every room', color: '#4fd8c8', art: 'welcome-tour/holodeck' }
 const HUNT: ListedPlace = { id: 'finders-keepers', name: 'Finders Keepers', line: 'Something is lost in the hay', color: '#f2bd2e' }
 const WARD: ListedPlace = { id: 'alien-midwife', name: 'Alien Midwife', line: 'Your first delivery', color: '#ff9c7a', art: 'alien-midwife/alien-midwife-highlight' }
+const LAB: ListedPlace = { id: 'alchemy-lab', name: 'Alchemy Lab', line: 'Three hundred little globes to find', color: '#8fdc6a', art: 'alchemy-lab/holodeck-room' }
 /** The music worlds, with pictures of the worlds themselves (Conductor resonance-worlds t-029). */
 const worldArt = (id: string) => `holodeck-worlds/${id}`
 const NEON: ListedPlace = { id: 'neon', name: 'Neon Neko Underground', line: 'Follow the pink light in Chimera Heights', color: '#ed7abc', art: worldArt('neon') }
@@ -48,7 +49,7 @@ export const MUSIC_WORLDS: readonly ListedPlace[] = [world('abyssal'), FAERIE, N
 export function placeGroups(admin = false): PlaceGroup[] {
   const rooms = new Set<string>(ROOMS)
   return [
-    { title: 'Main places', places: [CITY, HALL, ...MUSIC_WORLDS, ...FIRST.map(from), GARDEN, ...ROOMS.filter(id => !FIRST.includes(id) && !MUSIC_WORLDS.some(w => w.id === id)).map(from), HUNT, WARD] },
+    { title: 'Main places', places: [CITY, HALL, ...MUSIC_WORLDS, ...FIRST.map(from), GARDEN, ...ROOMS.filter(id => !FIRST.includes(id) && !MUSIC_WORLDS.some(w => w.id === id)).map(from), HUNT, WARD, LAB] },
     { title: 'Coming to Holodeck', places: [BOG, ...(admin ? [CRITICAL] : [])] },
     ...(Object.keys(AVENUES) as Avenue[]).map(avenue => ({ title: AVENUES[avenue].name, places: PLACES.filter(p => p.avenue === avenue && !rooms.has(p.id)).map(p => from(p.id)) })),
   ]

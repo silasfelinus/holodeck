@@ -28,6 +28,7 @@ import type { Snapshot } from '../../packages/scene-protocol/index.ts'
 import type { IdentityAdapter, Principal } from '../../packages/kr-adapter/index.ts'
 import { AvatarAccountError, noAnswer } from '../../packages/kr-adapter/index.ts'
 import { parseCompanionAccount, parseCompanionList, parseCompanionSave } from '../../packages/scene-protocol/companion-appearance.ts'
+import { readProgress } from '../../packages/alchemy-lab/rules/progress.ts'
 import { parseWalkAnswer, parseWalkAnswerInput, parseWalkReport, parseWalkStage, parseWalkStageInput, parseWalkState, parseWalkTotal } from '../../packages/scene-protocol/walkthrough.ts'
 import { parseMessagesCommand, parseMessagesReply } from '../../packages/scene-protocol/messages.ts'
 import { parseCompanionChatCommand, parseCompanionChatStatus, parseCompanionTurn } from '../../packages/scene-protocol/companion-chat.ts'
@@ -1172,6 +1173,28 @@ export function createRoomService(options: Options) {
     // Talking with the sisters: one turn at a time to Kind Robots' own
     // Serendipity chat, which decides who may talk and who may talk with
     // Sabrina. Words only; the headset turned speech into text itself.
+    // Alchemy Lab (docs/alchemy-lab.md): { action: 'load' } or { action: 'save', progress }. The caller's own shelves
+    // and nobody else's; Kind Robots merges, so a page never has to ask which copy is newer.
+    if (url === '/account/alchemy-lab' && !closing) {
+      if (req.method !== 'POST') { respond(res, 405, { error: 'invalid' }); return }
+      if (avatarAccountRequests >= 4) { respond(res, 503, { error: 'busy' }); return }
+      avatarAccountRequests++
+      try {
+        const bearer = bearerOf(req), actor = await authenticate(bearer)
+        if (req.headers['content-type']?.split(';')[0]?.trim().toLowerCase() !== 'application/json') fail('invalid', 'Expected JSON')
+        const body = await readBody(req)
+        if (!options.identity.labProgress) throw new AvatarAccountError('unavailable')
+        if (body?.action === 'load') exact(body, ['action'])
+        else { exact(body, ['action', 'progress']); if (body.action !== 'save' || body.progress?.version !== 1) fail('invalid', 'Invalid laboratory save') }
+        respond(res, 200, { actorId: actor.id, progress: await options.identity.labProgress!(bearer, body.action === 'save' ? readProgress(body.progress) : null) })
+      } catch (error) {
+        if (!res.destroyed && !res.headersSent) {
+          if (error instanceof AvatarAccountError) respond(res, error.code === 'forbidden' ? 403 : error.code === 'invalid' ? 400 : 503, { error: error.code })
+          else respond(res, httpStatus(error), { error: publicCode(error) })
+        } else if (!res.destroyed) res.destroy()
+      } finally { avatarAccountRequests-- }
+      return
+    }
     if (url === '/account/companion-chat' && !closing) {
       if (req.method !== 'POST') { respond(res, 405, { error: 'invalid' }); return }
       if (avatarAccountRequests >= 4) { respond(res, 503, { error: 'busy' }); return }
