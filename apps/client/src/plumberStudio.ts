@@ -4,6 +4,8 @@ import { CLIPS, GALLERY, HERO_HEIGHT, orientOffset, sampleMotion } from '../../.
 import type { Joint, Motion, Pose, V3 } from '../../../packages/hidden-worlds/plumber-motion.ts'
 import { galleryAt } from '../../../packages/hidden-worlds/plumber-rig.ts'
 import { PlumberController, ROPE_DEPTHS, ROPE_HEIGHT, ROPE_HALF_LENGTH, RopePracticeController } from '../../../packages/hidden-worlds/plumber-controller.ts'
+import { TrapezePractice, PolePractice, PoolPractice, TRAPEZE_PIVOT, TRAPEZE_LENGTH, POLE_HEIGHT, POOL_SURFACE } from '../../../packages/hidden-worlds/plumber-equipment.ts'
+import type { EquipmentActor, Grip } from '../../../packages/hidden-worlds/plumber-equipment.ts'
 import { DEFAULT_HEAD_FEATURES } from '../../../packages/scene-protocol/head-features.ts'
 import { buildRigBody } from './rigBody.ts'
 import type { RigBody } from './rigBody.ts'
@@ -25,6 +27,16 @@ function applyPose(body: RigBody, pose: Pose, origin: V3, yaw: number) {
     const [x, y, z] = pose.angles[id]
     body.bones[map[id]]!.setRotation(new Vector3(x * Math.PI / 180, y * Math.PI / 180, z * Math.PI / 180))
   }
+}
+// Hand contact is a visual root correction against the actual rendered bones;
+// the controller's position and pendulum/collision state never change.
+function applyGrip(body: RigBody, grip: Grip) {
+  body.root.computeWorldMatrix(true)
+  body.skeleton.computeAbsoluteMatrices(true)
+  const left = body.bones[7]!.getAbsolutePosition(body.root)
+  const target = grip.hand === 'both'
+    ? left.add(body.bones[13]!.getAbsolutePosition(body.root)).scale(.5) : left
+  body.root.position.addInPlace(Vector3.FromArray(grip.point).subtract(target).scale(grip.weight))
 }
 function start() {
   const canvas = $<HTMLCanvasElement>('stage')
@@ -72,35 +84,77 @@ function start() {
       ropeMeshes.push(post)
     }
   }
+  const trapezeMeshes: Mesh[] = [], poleMeshes: Mesh[] = [], poolMeshes: Mesh[] = []
+  const equipmentMaterial = new StandardMaterial('equipment', scene)
+  equipmentMaterial.diffuseColor = Color3.FromHexString('#E7AA64')
+  const tube = (name: string, height: number, diameter: number, x: number, y: number, z: number, meshes: Mesh[]) => {
+    const m = MeshBuilder.CreateCylinder(name,{height,diameter,tessellation:12},scene)
+    m.position.set(x,y,z);m.material=equipmentMaterial;meshes.push(m);return m
+  }
+  for(const x of [-.62,.62]) tube('trapeze-support',TRAPEZE_PIVOT[1],.06,x,TRAPEZE_PIVOT[1]/2,0,trapezeMeshes)
+  const beam=tube('trapeze-beam',1.24,.06,0,TRAPEZE_PIVOT[1],0,trapezeMeshes)
+  beam.rotation.z=Math.PI/2
+  const bar=tube('trapeze-bar',.30,.034,0,TRAPEZE_PIVOT[1]-TRAPEZE_LENGTH,0,trapezeMeshes)
+  bar.rotation.z=Math.PI/2
+  const lines=[-.13,.13].map(x=>tube('trapeze-line',TRAPEZE_LENGTH,.013,x,TRAPEZE_PIVOT[1]-TRAPEZE_LENGTH/2,0,trapezeMeshes))
+  const updateBar=(at:V3)=>{
+    bar.position.set(...at)
+    for(const [i,line] of lines.entries()){
+      line.position.set(i===0?-.13:.13,(TRAPEZE_PIVOT[1]+at[1])/2,at[2]/2)
+      line.rotation.x=Math.atan2(-at[2],TRAPEZE_PIVOT[1]-at[1])
+    }
+  }
+  tube('climbing-pole',POLE_HEIGHT,.07,0,POLE_HEIGHT/2,0,poleMeshes)
+  const base=MeshBuilder.CreateCylinder('pole-base',{height:.05,diameter:.42,tessellation:24},scene)
+  base.position.y=.025;base.material=equipmentMaterial;poleMeshes.push(base)
+  const waterMat=new StandardMaterial('pool-water',scene)
+  waterMat.diffuseColor=Color3.FromHexString('#318FB2');waterMat.alpha=.32;waterMat.backFaceCulling=false
+  const water=MeshBuilder.CreateBox('pool-volume',{width:2.08,depth:1.78,height:POOL_SURFACE},scene)
+  water.position.y=POOL_SURFACE/2;water.material=waterMat;poolMeshes.push(water)
+  const poolBottomMat=new StandardMaterial('pool-bottom',scene)
+  poolBottomMat.diffuseColor=Color3.FromHexString('#267A86')
+  const bottom=MeshBuilder.CreateBox('pool-bottom',{width:2.15,depth:1.85,height:.025},scene)
+  bottom.position.y=.018;bottom.material=poolBottomMat;poolMeshes.push(bottom)
   const controller = new PlumberController()
+  const trapeze = new TrapezePractice(), pole = new PolePractice(), pool = new PoolPractice()
   const rope = new RopePracticeController()
   const selected = $<HTMLSelectElement>('clip'), facing = $<HTMLSelectElement>('facing')
   for (const id of GALLERY) selected.add(new Option(labels(id), id))
-  let mode: 'free' | 'rope' | 'clip' | 'gallery' = 'free', time = 0, paused = false
+  let mode: 'free' | 'rope' | 'trapeze' | 'pole' | 'pool' | 'clip' | 'gallery' = 'free', time = 0, paused = false
   const keys = new Set<string>(), held = new Set<string>()
   const clearInput = () => { keys.clear(); held.clear() }
-  const playing = () => mode === 'free' || mode === 'rope'
+  const playing = () => mode !== 'clip' && mode !== 'gallery'
   const updateMode = (next: typeof mode) => {
     mode = next; time = 0; paused = false; clearInput()
     camera.radius = playing() ? 3.65 : 1.65
+    camera.alpha = mode === 'pole' ? -.65 : -Math.PI / 2
     camera.target.set(0, playing() ? .32 : .65, 0)
     for (const mesh of ropeMeshes) mesh.setEnabled(mode === 'rope')
-    $('rope').setAttribute('aria-pressed', String(mode === 'rope'))
-    for (const action of ['up', 'down', 'slide', 'crouch']) {
-      const button = document.querySelector<HTMLButtonElement>('[data-move="' + action + '"]')!
-      button.disabled = mode === 'rope'
+    for(const [id,meshes] of [['trapeze',trapezeMeshes],['pole',poleMeshes],['pool',poolMeshes]] as const){
+      for(const mesh of meshes)mesh.setEnabled(mode===id)
+      $(id).setAttribute('aria-pressed',String(mode===id))
     }
+    $('rope').setAttribute('aria-pressed', String(mode === 'rope'))
+    const disabled = mode === 'rope' ? ['up','down','slide','crouch']
+      : mode === 'trapeze' ? ['left','right','slide','crouch']
+      : mode === 'pole' ? ['left','right','crouch']
+      : mode === 'pool' ? ['slide','crouch'] : []
+    for (const button of document.querySelectorAll<HTMLButtonElement>('[data-move]'))
+      button.disabled = disabled.includes(button.dataset.move!)
     document.querySelector<HTMLButtonElement>('[data-move="jump"]')!.textContent =
-      mode === 'rope' ? 'Flip to other rope' : 'Jump / double jump'
-    $('controls-hint').textContent = mode === 'rope' ? 'Left/right or stick to balance along the rope. Jump to flip to the opposite rope. All movement is the heroine, not the player.' : 'WASD/arrows · Space jump · Shift slide · C crouch. Gamepad: stick, A, B, X. Chain three running jumps after landing; crouch + jump for backflip.'
+      mode === 'rope' ? 'Flip to other rope' : mode === 'trapeze' || mode === 'pole' ? 'Grab / release' : mode === 'pool' ? 'Dive / surface' : 'Jump / double jump'
+    $('controls-hint').textContent = mode === 'rope' ? 'Left/right or stick to balance along the rope. Jump to flip to the opposite rope.' : mode === 'trapeze' ? 'Jump to grab the bar, up/down to pump the swing, jump again to release.' : mode === 'pole' ? 'Jump to grab the pole, up to climb, down or slide to descend, jump again to dismount.' : mode === 'pool' ? 'Move to swim. Jump toggles diving below the surface and returning to it.' : 'WASD/arrows · Space jump · Shift slide · C crouch. Gamepad: stick, A, B, X. Chain three running jumps after landing; crouch + jump for backflip.'
     $('free').setAttribute('aria-pressed', String(mode === 'free'))
     $('pause').setAttribute('aria-pressed', 'false')
     $<HTMLButtonElement>('pause').disabled = playing()
     $('pause').textContent = 'Pause preview'
-    $('mode').textContent = mode === 'free' ? 'Free play' : mode === 'rope' ? 'Rope practice' : mode === 'gallery' ? 'Transition gallery' : 'Clip preview'
+    $('mode').textContent = mode === 'free' ? 'Free play' : mode === 'rope' ? 'Rope practice' : mode === 'trapeze' ? 'Trapeze practice' : mode === 'pole' ? 'Pole practice' : mode === 'pool' ? 'Pool practice' : mode === 'gallery' ? 'Transition gallery' : 'Clip preview'
   }
   $('free').onclick = () => { controller.reset(); updateMode('free'); canvas.focus({ preventScroll: true }) }
   $('rope').onclick = () => { rope.reset(); updateMode('rope'); canvas.focus({ preventScroll: true }) }
+  $('trapeze').onclick = () => { trapeze.reset(); updateMode('trapeze'); canvas.focus({preventScroll:true}) }
+  $('pole').onclick = () => { pole.reset(); updateMode('pole'); canvas.focus({preventScroll:true}) }
+  $('pool').onclick = () => { pool.reset(); updateMode('pool'); canvas.focus({preventScroll:true}) }
   $('play').onclick = () => updateMode('clip')
   $('gallery').onclick = () => updateMode('gallery')
   selected.onchange = () => updateMode('clip')
@@ -109,7 +163,7 @@ function start() {
     $('pause').textContent = paused ? 'Resume preview' : 'Pause preview'
     $('pause').setAttribute('aria-pressed', String(paused))
   }
-  $('reset').onclick = () => { controller.reset(); rope.reset(); updateMode(mode === 'rope' ? 'rope' : 'free'); canvas.focus({ preventScroll: true }) }
+  $('reset').onclick = () => { controller.reset(); rope.reset(); trapeze.reset(); pole.reset(); pool.reset(); updateMode(playing() ? mode : 'free'); canvas.focus({ preventScroll: true }) }
   const movementKeys = new Set(['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space','ShiftLeft','ShiftRight','KeyC'])
   window.addEventListener('keydown', e => {
     if (!playing() || !movementKeys.has(e.code) || e.target instanceof HTMLSelectElement || (e.target instanceof HTMLButtonElement && e.code === 'Space')) return
@@ -152,8 +206,10 @@ function start() {
       const x = Number(pressed('right','KeyD','ArrowRight')) - Number(pressed('left','KeyA','ArrowLeft')) + dead(pad?.axes[0])
       const z = Number(pressed('up','KeyW','ArrowUp')) - Number(pressed('down','KeyS','ArrowDown')) - dead(pad?.axes[1])
       const input = { x, z, jump: pressed('jump','Space') || !!pad?.buttons[0]?.pressed, slide: pressed('slide','ShiftLeft','ShiftRight') || !!pad?.buttons[1]?.pressed, crouch: pressed('crouch','KeyC') || !!pad?.buttons[2]?.pressed }
-      const actor = (mode === 'rope' ? rope : controller).step(input, dt)
+      const actor: EquipmentActor = (mode === 'rope' ? rope : mode === 'trapeze' ? trapeze : mode === 'pole' ? pole : mode === 'pool' ? pool : controller).step(input, dt)
       applyPose(body, actor.pose, actor.position, actor.yaw)
+      if(actor.grip)applyGrip(body,actor.grip)
+      if(actor.bar)updateBar(actor.bar)
       report(actor.motion)
     } else {
       if (!paused) time += dt
