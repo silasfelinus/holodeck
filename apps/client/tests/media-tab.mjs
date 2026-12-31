@@ -63,7 +63,9 @@ export async function mediaInXR(page, shots) {
   // Pictures: the hand that has it finds the first with its stick and opens it with its trigger. They go by themselves, and the music has keys of its own beside them.
   await pull(page, 'right', 'shelf-photos'); await opens(page, 'library')
   await until(page, 'the photos', () => JSON.parse(document.querySelector('#world').dataset.tabletLibrary).total > 1)
-  await holding(page, 'left', 'stick'); assert.match(await world('xrTabletFocus'), /^tile-/)
+  // The shelves stand over the pictures since they share a tab (#491): the stick goes down past them.
+  for (let step = 0; step < 6 && !/^tile-/.test(await world('xrTabletFocus')); step++) await holding(page, 'left', 'stick')
+  assert.match(await world('xrTabletFocus'), /^tile-/)
   await holding(page, 'left', 'trigger'); await until(page, 'a photo', () => { const image = document.querySelector('#shared-media-image'); return image.complete && image.naturalWidth > 0 })
   // With the tablet in the right hand, all of it by the left.
   assert.equal(await stickTwice(page, 'right'), 'right')
