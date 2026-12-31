@@ -5,20 +5,44 @@ import '@babylonjs/loaders/glTF/2.0'
 import { CLIPS, HERO_HEIGHT } from '../../../packages/hidden-worlds/plumber-motion.ts'
 import type { Motion, V3 } from '../../../packages/hidden-worlds/plumber-motion.ts'
 
-// This local preview accepts only the exact reviewed, self-contained asset.
-// No GLB or user bytes enter Git, the media catalog, network, or room state.
+// Accept only the exact reviewed, self-contained game asset, bundled or local.
+// User-selected bytes are read locally; nothing is uploaded or added to room state.
 export const DEBBIE_BYTES = 7_220_084
 const DEBBIE_SHA256 = '78411ad363e9d8078f3b9f705947834d6e06748891ffc9134965c854b3f111c8'
 const DEBBIE_HEIGHT = 1.903
 const requiredClips = ['Idle', 'Run', 'Slide', 'RunningJump', 'Backflip'] as const
 
-export async function debbieBytes(file: File): Promise<Uint8Array<ArrayBuffer>> {
+export async function debbieBytes(file: Blob): Promise<Uint8Array<ArrayBuffer>> {
   if (file.size !== DEBBIE_BYTES) throw new Error('Use Debbie-Animated.glb from the Debbie rig pack.')
   const bytes = await file.arrayBuffer()
   const hash = await crypto.subtle.digest('SHA-256', bytes)
   const sha = [...new Uint8Array(hash)].map(n => n.toString(16).padStart(2, '0')).join('')
   if (sha !== DEBBIE_SHA256) throw new Error('Use the original Debbie-Animated.glb from the Debbie rig pack.')
   return new Uint8Array(bytes)
+}
+
+const DEBBIE_BUNDLE = new URL('./assets/debbie-78411ad3.glb', document.baseURI)
+
+async function bundledDebbie(signal: AbortSignal): Promise<Blob> {
+  const response = await fetch(DEBBIE_BUNDLE, { credentials: 'omit', signal, redirect: 'error' })
+  if (!response.ok || !response.body) throw new Error('The bundled Debbie game asset is unavailable.')
+  const reader = response.body.getReader()
+  const bytes = new Uint8Array(DEBBIE_BYTES)
+  let offset = 0
+  try {
+    for (;;) {
+      const { value, done } = await reader.read()
+      if (done) break
+      if (offset + value.length > bytes.length) throw new Error('The bundled asset exceeded its pinned size.')
+      bytes.set(value, offset)
+      offset += value.length
+    }
+  } finally {
+    if (offset !== bytes.length) await reader.cancel().catch(() => {})
+    reader.releaseLock()
+  }
+  if (offset !== DEBBIE_BYTES) throw new Error('The bundled Debbie game asset is incomplete.')
+  return new Blob([bytes])
 }
 
 type Clip = typeof requiredClips[number]
@@ -48,8 +72,8 @@ export class DebbieAvatar {
   private motion?: Motion
   private elapsed = 0
   private constructor(private bank: AssetContainer, private anchor: TransformNode) {}
-  static async load(file: File, scene: Scene, isCurrent: () => boolean) {
-    const bytes = await debbieBytes(file)
+  static async load(file: File | undefined, scene: Scene, isCurrent: () => boolean, signal: AbortSignal) {
+    const bytes = await debbieBytes(file ?? await bundledDebbie(signal))
     if (!isCurrent()) return
     const bank = await LoadAssetContainerAsync(bytes, scene, {
       pluginExtension: '.glb',
