@@ -8,7 +8,7 @@
 // No rights inference, catalog approval or source changes.
 import { createHash, randomUUID } from 'node:crypto'
 import { spawnSync } from 'node:child_process'
-import { copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, linkSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join, resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
@@ -18,6 +18,7 @@ import { runPackWindows } from './unreal-pack-windows.mjs'
 import { clipsBySkeleton, prepareBatch } from './unreal-export-batch.mjs'
 import { publishLibrary } from './unreal-library.mjs'
 import { withRunLock } from './run-lock.mjs'
+import { parseVaultBatchQueueRequest } from '../packages/scene-protocol/vault.ts'
 
 const hash = bytes => createHash('sha256').update(bytes).digest('hex')
 function check(ok, message) { if (!ok) throw Error(message) }
@@ -145,6 +146,30 @@ export function queueVaultPack(inventory, workspace, id, now = Date.now) {
     writeFileSync(join(folder, id + '.json'), JSON.stringify({ schemaVersion: 1, id, requestedAt: new Date(now()).toISOString() }) + '\n', { flag: 'wx' })
   } catch (error) { if (error.code !== 'EEXIST') throw error }
   return { ...pack, queued: true }
+}
+
+// Snapshot eligibility before any new receipts. Already queued or finished packs
+// are no-ops, including after a prior response was lost or a write failed partway.
+export function queueVaultPacks(inventory, workspace, requested, now = Date.now) {
+  const { packIds } = parseVaultBatchQueueRequest({ packIds: requested })
+  const rows = new Map(listVaultPacks(inventory, workspace).map(pack => [pack.id, pack]))
+  const packs = packIds.map(id => rows.get(id))
+  if (packs.some(pack => !pack || pack.root !== 'fab' || pack.accountingState !== 'needs-unreal' ||
+    (!pack.queued && pack.status !== 'done' && !canQueuePack(pack)))) return { accepted: false }
+
+  const folder = queueFolder(realpathSync(resolve(workspace)))
+  for (const pack of packs) {
+    if (pack.queued || pack.status === 'done') continue
+    // Never expose a partial JSON receipt or overwrite a racing request.
+    // Temporary names are invisible to the converter even across a crash.
+    const draft = join(folder, '.' + randomUUID() + '.tmp')
+    try {
+      writeFileSync(draft, JSON.stringify({ schemaVersion: 1, id: pack.id, requestedAt: new Date(now()).toISOString() }) + '\n', { flag: 'wx', flush: true })
+      try { linkSync(draft, join(folder, pack.id + '.json')) }
+      catch (error) { if (error.code !== 'EEXIST') throw error }
+    } finally { rmSync(draft, { force: true }) }
+  }
+  return { accepted: true }
 }
 
 // The packs a typed name means: every word must be in the pack's name.
@@ -520,6 +545,10 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     }
     if (args[0] === 'queue' && args.length === 4) {
       console.log(JSON.stringify(queueVaultPack(args[1], args[2], args[3]), null, 2))
+      process.exit(0)
+    }
+    if (args[0] === 'queue-batch' && args.length >= 4) {
+      console.log(JSON.stringify(queueVaultPacks(args[1], args[2], args.slice(3))))
       process.exit(0)
     }
     if (args[0] === 'watch' && (args.length === 6 || args.length === 8)) {

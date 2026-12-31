@@ -6,7 +6,7 @@
 import { execFile } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import type { VaultList, VaultPack } from '../../packages/scene-protocol/vault.ts'
-import { parseVaultList, vaultPackId, vaultText } from '../../packages/scene-protocol/vault.ts'
+import { parseVaultBatchQueueRequest, parseVaultList, vaultPackId, vaultText } from '../../packages/scene-protocol/vault.ts'
 // @ts-ignore plain JavaScript operator tool, run by Node directly
 import { canQueuePack, packLabel } from '../../tools/unreal-vault.mjs'
 
@@ -53,6 +53,18 @@ export class VaultShelf {
     const list = parseVaultList({ packs, imported: packs.filter(p => p.imported).length, queued: packs.filter(p => p.queued && !p.imported).length, total: packs.length })
     this.cached = { at: Date.now(), list }
     return list
+  }
+
+  async queueBatch(requested: string[]): Promise<VaultList> {
+    const { packIds } = parseVaultBatchQueueRequest({ packIds: requested })
+    // One authoritative CLI call, not N cross-process single-pack grants.
+    const result = JSON.parse(await this.run(['queue-batch', 'latest', this.workspace, ...packIds])) as { accepted?: boolean }
+    if (result.accepted === false) throw Object.assign(new Error('Selection cannot be queued'), { code: 'not-eligible' })
+    if (result.accepted !== true) throw new Error('Unexpected vault batch receipt')
+    // Do not reuse a list operation that began before the durable enqueue.
+    this.cached = undefined
+    await this.pending
+    return this.list(true)
   }
 
   /** Ask the converter for one pack. The vault tool re-checks eligibility. */

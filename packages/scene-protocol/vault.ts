@@ -5,6 +5,7 @@
 // argument crosses this file. Private admin host metadata, never a public catalog.
 
 export const MAX_VAULT_PACKS = 2000
+export const MAX_VAULT_BATCH = 10
 export const MAX_VAULT_TEXT = 160
 
 export type VaultPack = {
@@ -55,6 +56,14 @@ export function parseVaultList(value: unknown): VaultList {
 }
 export function parseVaultQueueRequest(value: unknown): { packId: string } {
   return { packId: vaultPackId(fields(value, ['packId']).packId) }
+}
+
+export function parseVaultBatchQueueRequest(value: unknown): { packIds: string[] } {
+  const { packIds } = fields(value, ['packIds'])
+  if (!Array.isArray(packIds) || packIds.length < 1 || packIds.length > MAX_VAULT_BATCH) return invalid()
+  const ids = Array.from(packIds, vaultPackId)
+  if (new Set(ids).size !== ids.length) return invalid()
+  return { packIds: ids }
 }
 
 export type VaultFilter = 'unimported' | 'queued' | 'all'

@@ -212,7 +212,7 @@ export type TabletAction = 'controls' | MeshTransformAction | DesktopTabletActio
 
 // Coordinates match the 768 x 512 texture. No actions in blank margins.
 export function tabletActionAt(page: TabletPage | 'controls', x: number, y: number,
-  { sorter: sorterAvailable = false, artwork: artworkAvailable = false, mesh: selectedMesh = false, admin = false }: { sorter?: boolean; artwork?: boolean; mesh?: boolean; admin?: boolean } = {}): TabletAction | null {
+  { sorter: sorterAvailable = false, artwork: artworkAvailable = false, mesh: selectedMesh = false, admin = false, vaultReview = false }: { sorter?: boolean; artwork?: boolean; mesh?: boolean; admin?: boolean; vaultReview?: boolean } = {}): TabletAction | null {
   const inside = (left: number, top: number, width: number, height: number) =>
     x >= left && x < left + width && y >= top && y < top + height
   // The gallery's pages and the library have the whole face and do their own hit testing.
@@ -229,7 +229,7 @@ export function tabletActionAt(page: TabletPage | 'controls', x: number, y: numb
   }
   if (page === 'desktop') return inside(STEAM_TABLET_ENTRY.x, STEAM_TABLET_ENTRY.y, STEAM_TABLET_ENTRY.width, STEAM_TABLET_ENTRY.height) ? 'steam' : desktopTabletActionAt(x, y)
   if (page === 'steam') return steamTabletActionAt(x, y)
-  if (page === 'vault') return vaultTabletActionAt(x, y)
+  if (page === 'vault') return vaultTabletActionAt(x, y, vaultReview)
   // The powers, the places, the items, the messages, the media and the music effects find their own presses (powersTablet.ts, placesTablet.ts, toyTablet.ts, messagesTablet.ts, mediaTablet.ts, effectsTablet.ts), and
   // so does the account (tabletCorner.ts); a sheet of the page's lies over what would be there (sidePanels.ts).
   if (isEffectsPage(page)) return null

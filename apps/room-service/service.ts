@@ -97,7 +97,7 @@ import { parseGameCommand, parseGameRequest } from '../../packages/scene-protoco
 import type { GameEvent, GameRequest } from '../../packages/scene-protocol/games.ts'
 import type { SteamShelf } from './steam.ts'
 import type { VaultShelf } from './vault.ts'
-import { parseVaultQueueRequest } from '../../packages/scene-protocol/vault.ts'
+import { parseVaultBatchQueueRequest, parseVaultQueueRequest } from '../../packages/scene-protocol/vault.ts'
 import { parseSteamCoverRequest, parseSteamLaunchRequest, parseSteamQuitRequest } from '../../packages/scene-protocol/steam.ts'
 
 import { CabinetUnavailable, parseCabinetPart } from './arcade-cabinet.ts'
@@ -1717,7 +1717,7 @@ export function createRoomService(options: Options) {
       } finally { guestRequests-- }
       return
     }
-    const match = /^\/rooms\/([0-9a-f-]+)\/(ticket|art-sorter|cube-world|sprint-start|sprint-submit|sprint-best|sprint-cancel|sprint-leaderboard|sprint-withdraw|manifestation-read|manifestation-publish|manifestation-list|manifestation-preview|manifestation-ticket|art-collections|mesh-catalog|mesh-place|mesh-transform|mesh-model|character-identity|desktop-ticket|steam-library|steam-status|steam-cover|steam-launch|steam-quit|vault-list|vault-queue|guestbook|toy-scores)$/.exec(url)
+    const match = /^\/rooms\/([0-9a-f-]+)\/(ticket|art-sorter|cube-world|sprint-start|sprint-submit|sprint-best|sprint-cancel|sprint-leaderboard|sprint-withdraw|manifestation-read|manifestation-publish|manifestation-list|manifestation-preview|manifestation-ticket|art-collections|mesh-catalog|mesh-place|mesh-transform|mesh-model|character-identity|desktop-ticket|steam-library|steam-status|steam-cover|steam-launch|steam-quit|vault-list|vault-queue|vault-queue-batch|guestbook|toy-scores)$/.exec(url)
     if (url !== '/rooms' && !match) { respond(res, 404, { error: 'not-found' }); return }
     if (requests >= 32) { respond(res, 503, { error: 'busy' }); return }
     requests++
@@ -1843,7 +1843,7 @@ export function createRoomService(options: Options) {
         } finally { steamRequests-- }
         return
       }
-      if (match![2] === 'vault-list' || match![2] === 'vault-queue') {
+      if (match![2] === 'vault-list' || match![2] === 'vault-queue' || match![2] === 'vault-queue-batch') {
         // Unreal vault: licensed private material, so only a freshly confirmed
         // Kind Robots admin who is a member of this room sees or queues it.
         if (!options.vault) fail('not-found', 'The Unreal vault is not switched on at this PC')
@@ -1857,6 +1857,10 @@ export function createRoomService(options: Options) {
             const { fresh: again } = exact(body, ['fresh'])
             if (typeof again !== 'boolean') fail('invalid', 'Invalid vault request')
             respond(res, 200, await options.vault!.list(again))
+          } else if (match![2] === 'vault-queue-batch') {
+            const { packIds } = (() => { try { return parseVaultBatchQueueRequest(body) } catch { return fail('invalid', 'Invalid pack selection') } })()
+            try { respond(res, 200, await options.vault!.queueBatch(packIds)) }
+            catch (error) { if ((error as { code?: string }).code === 'not-eligible') fail('conflict', 'Selection cannot be queued'); throw error }
           } else {
             const { packId } = (() => { try { return parseVaultQueueRequest(body) } catch { return fail('invalid', 'Invalid pack') } })()
             try { respond(res, 200, await options.vault!.queue(packId)) }

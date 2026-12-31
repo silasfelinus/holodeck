@@ -1,9 +1,9 @@
 # Selected pack import queue (t-089)
 
-The existing vault scheduler now supports four operations, intended for the
+The existing vault scheduler now supports these operations, intended for the
 future authenticated Admin asset catalog's host bridge. The host owns its
 configured inventory, workspace, editor, ledger and delivery root. A tablet
-must submit only a canonical pack ID, never a path or executable argument.
+must submit only canonical pack IDs, never a path or executable argument.
 
 - `list VAULT_INVENTORY WORKSPACE`: machine-readable inventory rows with stable
   ID, source name, root, accounting state, queued flag, conversion status,
@@ -11,6 +11,10 @@ must submit only a canonical pack ID, never a path or executable argument.
 - `queue VAULT_INVENTORY WORKSPACE PACK_ID`: idempotent durable request. It
   accepts only known canonical Fab packs requiring Unreal. No entitlement or
   approval is inferred.
+- `queue-batch VAULT_INVENTORY WORKSPACE PACK_ID [PACK_ID ...]`: validates a
+  selection of up to ten unique IDs before writing any new request. Each
+  receipt uses the same private queue; retry the same selection after an
+  uncertain response without restarting selected packs already admitted.
 - `queued VAULT_INVENTORY WORKSPACE EDITOR LEDGER PRIVATE_ROOT [MAX_PACKS MAX_HOURS]`:
   run the same vault scheduler against requested IDs only. Existing resume,
   entitlement gates, GPU checks, retry ceilings and archival rules still apply.
@@ -65,9 +69,14 @@ runs `unreal-vault.mjs list latest WORKSPACE` in its own process, so it reads
 the newest `vault-inventory-*.json` and the converter's state, and lists every
 pack with one line: imported, queued, held and why, or not imported yet.
 Filters: Not imported, Queued, All packs; search matches every word of a pack
-name. **Import** sends only the chosen canonical pack id through
-`queue latest WORKSPACE ID`; the PM2 `holodeck-import` watcher above does the
-conversion when the PC is free. Held and gave-up packs cannot be queued.
+name. Tap eligible rows to select up to ten packs across pages and searches.
+**Review selected** shows all selected pack names. **Queue selected** sends
+one request for those exact IDs; **Back to selection** sends nothing. Opening,
+searching, refreshing or checking rows does not request conversion. The same
+watcher and its existing license and resource gates still control the actual
+conversion. Held and gave-up packs cannot be selected. If the response is
+uncertain, retry the same reviewed selection; already accepted packs are not
+started again or given a fresh attempt.
 
 The same list without the headset:
 

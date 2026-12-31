@@ -1731,8 +1731,15 @@ test('Unreal vault: admin room members list packs not imported yet and queue one
     { id: 'bbbbbbbbbbbbbbbb', name: 'Abandoned Hospital-0f0f0f0f', root: 'fab', accountingState: 'needs-unreal', queued: true, status: 'done', delivered: 43, reason: null },
     { id: 'cccccccccccccccc', name: 'POLYGON - Town', root: 'fab', accountingState: 'needs-unreal', queued: false, status: 'held', delivered: 0, reason: 'pack-own-licence-unreviewed' },
   ]
+  rows.push({ id: 'eeeeeeeeeeeeeeee', name: 'Street Lights', root: 'fab', accountingState: 'needs-unreal', queued: false, status: 'pending', delivered: 0, reason: null })
   const vault = new VaultShelf('D:\\holodeck-work', async args => {
     calls.push(args)
+    if (args[0] === 'queue-batch') {
+      const picked = args.slice(3).map(id => rows.find(row => row.id === id))
+      if (picked.some(row => !row || row.status === 'held')) return JSON.stringify({ accepted: false })
+      for (const row of picked) row!.queued = true
+      return JSON.stringify({ accepted: true })
+    }
     if (args[0] === 'queue') { rows[0]!.queued = true; return '{}' }
     return JSON.stringify(rows)
   })
@@ -1749,7 +1756,7 @@ test('Unreal vault: admin room members list packs not imported yet and queue one
     assert.equal((await post('vault-list', 1, { path: 'C:\\' })).status, 400)
     const listed = await (await post('vault-list', 1, { fresh: false })).json()
     assert.deepEqual(calls[0], ['list', 'latest', 'D:\\holodeck-work'])
-    assert.equal(listed.total, 3); assert.equal(listed.imported, 1)
+    assert.equal(listed.total, 4); assert.equal(listed.imported, 1)
     assert.equal(JSON.stringify(listed).includes('holodeck-work'), false, 'no host paths reach the client')
     const music = listed.packs.find((p: any) => p.id === 'aaaaaaaaaaaaaaaa')
     assert.equal(music.canQueue, true); assert.equal(music.label, 'Not imported yet')
@@ -1763,6 +1770,17 @@ test('Unreal vault: admin room members list packs not imported yet and queue one
     assert.deepEqual(calls.find(c => c[0] === 'queue'), ['queue', 'latest', 'D:\\holodeck-work', 'aaaaaaaaaaaaaaaa'])
     assert.equal(queued.packs.find((p: any) => p.id === 'aaaaaaaaaaaaaaaa').label, 'Queued: imports when the PC is free')
     assert.equal(queued.queued, 1)
+    const packIds = ['aaaaaaaaaaaaaaaa', 'eeeeeeeeeeeeeeee']
+    assert.equal((await post('vault-queue-batch', 2, { packIds })).status, 403)
+    assert.equal((await post('vault-queue-batch', 4, { packIds })).status, 403)
+    assert.equal((await post('vault-queue-batch', 1, { packIds: [packIds[0], packIds[0]] })).status, 400)
+    assert.equal(calls.filter(c => c[0] === 'queue-batch').length, 0)
+    assert.equal((await post('vault-queue-batch', 1, { packIds: [packIds[1], 'cccccccccccccccc'] })).status, 409)
+    assert.equal(rows[3]!.queued, false)
+    const response = await post('vault-queue-batch', 1, { packIds })
+    assert.equal(response.status, 200)
+    assert.equal((await response.json()).queued, 2)
+    assert.deepEqual(calls.filter(c => c[0] === 'queue-batch').at(-1)?.slice(3), packIds)
   } finally { await service.close(); await rm(root, { recursive: true, force: true }) }
 })
 
