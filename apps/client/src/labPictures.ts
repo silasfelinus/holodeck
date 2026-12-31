@@ -10,7 +10,17 @@ import { lookOf } from '../../../packages/alchemy-lab/rules/looks.ts'
 import { rgb, shrunk, standIn } from './labPaint'
 import { LARGE, SMALL, WORDS } from './labShaders'
 
-export const paintingAt = (id: string) => `/kr-play/alchemy-lab/art/globe/${id}.webp`
+const AT = 'alchemy-lab/art/globe/', FROM = ['/kr-play/' + AT, 'https://raw.githubusercontent.com/silasfelinus/kind_robots/main/public/' + AT]
+/** A globe's painting, from Kind Robots by way of this site or, where that has no way through or has not got it yet, from where Kind Robots is written. */
+async function painting(id: string): Promise<Blob> {
+  let why: unknown
+  for (const from of FROM) try {
+    const answer = await fetch(from + id + '.webp', { credentials: 'omit' })
+    if (answer.ok && /^image\//.test(answer.headers.get('content-type') ?? '')) return await answer.blob()
+    why = answer.status
+  } catch (error) { why = error }
+  throw new Error(String(why))
+}
 const AT_ONCE = 4
 /** How many sizes of each tile there are. Graphics chips read rows of whole fours of bytes, so words stop where a row would not be. */
 const LEVELS = { 1: 4, 4: 5 } as const
@@ -61,9 +71,7 @@ export class LabPictures {
   private async load(id: string) {
     this.busy++
     try {
-      const answer = await fetch(paintingAt(id), { credentials: 'omit' })
-      if (!answer.ok || !/^image\//.test(answer.headers.get('content-type') ?? '')) throw new Error(String(answer.status))
-      const blob = await answer.blob(), picture = await createImageBitmap(blob); if (this.gone) { picture.close(); return }
+      const blob = await painting(id), picture = await createImageBitmap(blob); if (this.gone) { picture.close(); return }
       // The backdrop's corners never show, so it fills the glass a little better drawn a little larger.
       this.small.write(elementOf(id)!.slot, this.pixels(picture, SMALL.size)); this.blobs.set(id, blob); picture.close(); this.version++
     } catch { this.without.add(id); this.slow.push(id) } finally { this.busy-- }
@@ -93,10 +101,12 @@ export class LabPictures {
     const blob = this.blobs.get(id); if (blob && !this.forBook.has(id)) { this.forBook.add(id); void createImageBitmap(blob, { resizeWidth: 256, resizeHeight: 256, resizeQuality: 'high' }).then(p => { if (this.gone) p.close(); else { this.keep(id, p); this.version++ } }).catch(() => { /* its colors do */ }).finally(() => this.forBook.delete(id)) }
     return null
   }
-  hasPainting(id: string) { return this.blobs.has(id) }
+  private readonly links = new Map<string, string>()
+  /** The painting as the page can show it, or nothing until it has come. */
+  link(id: string): string | null { const blob = this.blobs.get(id); if (!blob) return null; let link = this.links.get(id); if (!link) this.links.set(id, link = URL.createObjectURL(blob)); return link }
   /** Once a frame while somebody is in the room. */
   update() { this.frame++; while (this.busy < AT_ONCE && this.queue.length) void this.load(this.queue.shift()!); const id = this.slow.shift(); if (id) { this.small.write(elementOf(id)!.slot, standIn(id, SMALL.size)); this.version++ } }
   get waiting() { return this.queue.length + this.busy + this.slow.length }
-  dispose() { this.gone = true; for (const p of this.kept.values()) p.close(); for (const s of [this.small, this.large, this.words]) s.texture.dispose() }
+  dispose() { this.gone = true; for (const link of this.links.values()) URL.revokeObjectURL(link); for (const p of this.kept.values()) p.close(); for (const s of [this.small, this.large, this.words]) s.texture.dispose() }
 }
 export const ALL = ELEMENTS.length

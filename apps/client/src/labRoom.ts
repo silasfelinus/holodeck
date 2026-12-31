@@ -115,7 +115,7 @@ export class LabRoom {
       const shelf = i < ELEMENTS.length, turn = yawTurn(yaw), face = yawTurn(yaw + Math.PI), lies = turnBy(face, [Math.sin(0.42), 0, 0, Math.cos(0.42)]), out = (d: number, y: number): Vec3 => [at[0] + Math.sin(yaw) * d, at[1] + y, at[2] + Math.cos(yaw) * d]
       this.base.push({ feet: placed(at, turn, 1, new Float32Array(16)), plate: placed(shelf ? out(PLAN.shelf.depth - PLAN.shelf.back + 0.017, -PLAN.shelf.thick / 2 - 0.0169) : out(0.088, 0.003), shelf ? face : lies, shelf ? 1 : 0.66, new Float32Array(16)), slab: placed(out(0.02, 0.001), face, 1, new Float32Array(16)) })
     })
-    this.page = new LabPage(this.canvas, this.book, { wish: w => { this.grant(w) }, sound: s => this.sounds.play(s), go: a => this.goTo(a), painting: id => this.pictures.hasPainting(id) })
+    this.page = new LabPage(this.canvas, this.book, { wish: w => { this.grant(w) }, sound: s => this.sounds.play(s), go: a => this.goTo(a), painting: id => this.pictures.link(id) })
     this.stage(this.set ?? plainRoom(scene))
   }
   /** Puts the room itself up, or a better one in its place. */

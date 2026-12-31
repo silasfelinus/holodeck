@@ -7,9 +7,8 @@ import type { Grimoire, Key, Line, Wish } from '../../../packages/alchemy-lab/pa
 import { elementOf } from '../../../packages/alchemy-lab/rules/engine.ts'
 import { lookOf } from '../../../packages/alchemy-lab/rules/looks.ts'
 import type { LabSound } from '../../../packages/alchemy-lab/rules/sound.ts'
-import { paintingAt } from './labPictures'
 
-type Acts = { wish(wish: Wish): void; sound(sound: LabSound): void; go(alcove: number): void; painting(id: string): boolean }
+type Acts = { wish(wish: Wish): void; sound(sound: LabSound): void; go(alcove: number): void; painting(id: string): string | null }
 const make = <K extends keyof HTMLElementTagNameMap>(tag: K, name = '', text = ''): HTMLElementTagNameMap[K] => { const e = document.createElement(tag); if (name) e.className = name; if (text) e.textContent = text; return e }
 
 export class LabPage {
@@ -46,7 +45,7 @@ export class LabPage {
   }
 
   private button(key: Key): HTMLButtonElement { const b = make('button', 'lab-key', key.label); b.type = 'button'; b.dataset.key = key.id; if (key.say) b.setAttribute('aria-label', key.say); if (key.on !== undefined) b.setAttribute('aria-pressed', String(key.on)); b.disabled = !!key.off; return b }
-  private orb(id: string, found: boolean): HTMLSpanElement { const s = make('span', 'lab-orb'), own = lookOf(id); s.setAttribute('aria-hidden', 'true'); s.style.background = !found ? '#1c1420' : (this.acts.painting(id) ? `center/cover url("${paintingAt(id)}"), ` : '') + `radial-gradient(circle at 38% 32%, ${own.bright}, ${own.deep})`; if (!found) s.textContent = '?'; return s }
+  private orb(id: string, found: boolean): HTMLSpanElement { const s = make('span', 'lab-orb'), own = lookOf(id), painting = found ? this.acts.painting(id) : null; s.setAttribute('aria-hidden', 'true'); s.style.background = !found ? '#1c1420' : (painting ? `center/cover url("${painting}"), ` : '') + `radial-gradient(circle at 38% 32%, ${own.bright}, ${own.deep})`; if (!found) s.textContent = '?'; return s }
   private line(line: Line): HTMLElement | null {
     if (line.t === 'head') return make('h2', '', line.text)
     if (line.t === 'say') return make('p', 'lab-' + line.look, line.text)
@@ -62,7 +61,7 @@ export class LabPage {
     if (!this.shown) return
     const { book } = this, { lab } = book, { now } = lab.pot, say = now.stage === 'showing' ? answerWords(now.result) : now.stage !== 'brewing' && this.badgeFor-- > 0 ? { line: this.badge, more: '' } : roomWords(lab)
     if (this.words.textContent !== say.line) this.words.textContent = say.line; if (this.more.textContent !== say.more) this.more.textContent = say.more
-    const at = lab.keeper.atHand(BENCH.length + 6).filter(id => lab.known(id)), bench = at.map(id => id + this.acts.painting(id)).join() + lab.pot.open
+    const at = lab.keeper.atHand(BENCH.length + 6).filter(id => lab.known(id)), bench = at.map(id => id + !!this.acts.painting(id)).join() + lab.pot.open
     if (bench !== this.benchTold) { this.benchTold = bench; const focused = (document.activeElement as HTMLElement | null)?.dataset.use; this.bench.replaceChildren(...at.map(id => { const b = make('button', 'lab-hand'), name = elementOf(id)!.name; b.type = 'button'; b.dataset.use = id; b.disabled = !lab.pot.open; b.setAttribute('aria-label', 'Put ' + name + ' in the cauldron'); b.append(this.orb(id, true), make('span', '', name)); b.addEventListener('click', () => { this.acts.wish({ kind: 'pot', element: id }) }); return b })); if (focused) this.bench.querySelector<HTMLElement>(`[data-use="${focused}"]`)?.focus() }
     if (this.mode === 'shut') return
     const told = [book.turned, lab.keeper.version, lab.keeper.state, lab.pot.open, lab.secret, this.mode].join(); if (told === this.told) return; this.told = told

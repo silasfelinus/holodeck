@@ -44,7 +44,7 @@ On this device under `holodeck.alchemy-lab.v1`, and for somebody signed in on th
 
 ## What it costs to draw
 
-The room's own files come from Kind Robots' `public/holodeck/sets/alchemy-lab/`, all or nothing. Until they are there a plain tower of the same plan, built in code, is the room. Paintings come one by one from `public/alchemy-lab/art/globe/`; an element without one has a felt figure in its own colors, and a painting that is merged later appears by itself.
+The room's own files come from Kind Robots' `public/holodeck/sets/alchemy-lab/`, all or nothing. Until they are there a plain tower of the same plan, built in code, is the room. Paintings come one by one from `public/alchemy-lab/art/globe/`; from Kind Robots' main where the site has no way through; an element without one has a felt figure in its own colors, and a painting that is merged later appears by itself.
 
 Floor for all of this is a Quest 2 at 72 frames a second. Budget: **24 draws and 190,000 triangles** for each eye, whatever has been found.
 
