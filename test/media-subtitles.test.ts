@@ -4,6 +4,7 @@ import { mkdtemp, mkdir, writeFile, rm, symlink, link } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createServer } from 'node:http'
+import { execFileSync } from 'node:child_process'
 import { PrivateMediaCatalog } from '../packages/media-catalog/index.ts'
 import { parseSubtitles, sidecarLabel, MAX_SUBTITLE_BYTES } from '../packages/media-catalog/subtitles.ts'
 import { handleMediaRequest } from '../apps/room-service/media.ts'
@@ -131,6 +132,51 @@ test('subtitle routes list and read only authorized sidecars of the video', asyn
     await rm(join(films, 'Movie.en.srt'))
     await symlink(join(outside, 'secret.srt'), join(films, 'Movie.en.srt'))
     assert.equal((await get(movie + '/subtitles/' + english)).status, 403)
+  } finally {
+    await new Promise<void>(resolve => server ? server.close(() => resolve()) : resolve())
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+test('embedded text subtitles list and read without exposing paths', async () => {
+  let ffmpeg: string | undefined
+  try { ffmpeg = execFileSync(process.platform === 'win32' ? 'where' : 'which', ['ffmpeg']).toString().trim().split(/\r?\n/)[0] } catch { return }
+  const root = await mkdtemp(join(tmpdir(), 'holodeck-embedded-subs-'))
+  let server: ReturnType<typeof createServer> | undefined
+  try {
+    const films = join(root, 'films')
+    await mkdir(films)
+    const srtPath = join(root, 'in.srt')
+    await writeFile(srtPath, '1\n00:00:00,500 --> 00:00:02,000\nHello embedded\n')
+    execFileSync(ffmpeg!, ['-nostdin', '-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i',
+      'color=c=blue:s=64x48:d=2', '-i', srtPath, '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:s', 'srt',
+      '-metadata:s:s:0', 'language=eng', join(films, 'Clip.mkv')])
+    const catalog = await PrivateMediaCatalog.create({
+      idKey: Buffer.alloc(32, 41),
+      identity: {
+        async identify(bearer) { return bearer === 'allowed' ? { id: 1, admin: false } : null },
+        async authorize() { return false },
+      },
+      roots: [{ id: 'films', root: films, label: 'Films', enabled: true, allowedUserIds: [1],
+        classification: 'reviewed-general', kinds: ['video'] }],
+    })
+    const movie = (await catalog.browse('allowed', 'films')).items.find(x => x.name === 'Clip.mkv')!.id
+    server = createServer((req, res) => { void handleMediaRequest(catalog, req, res, req.headers.authorization ?? '') })
+    await new Promise<void>(resolve => server!.listen(0, '127.0.0.1', resolve))
+    const address = server.address()
+    assert.ok(address && typeof address === 'object')
+    const base = 'http://127.0.0.1:' + address.port + '/media/libraries/films/items/' + movie + '/subtitles'
+    const listed = await fetch(base, { headers: { Authorization: 'allowed' } })
+    assert.equal(listed.status, 200)
+    const body = await listed.json() as { tracks: { id: string; label: string; language: string }[] }
+    assert.equal(body.tracks.length, 1)
+    assert.equal(body.tracks[0]!.label, 'English')
+    assert.equal(body.tracks[0]!.language, 'eng')
+    assert.ok(!JSON.stringify(body).includes('Clip'), 'no file names leave the service')
+    const read = await fetch(base + '/' + body.tracks[0]!.id, { headers: { Authorization: 'allowed' } })
+    assert.equal(read.status, 200)
+    const cues = await read.json() as { cues: { text: string }[] }
+    assert.equal(cues.cues[0]!.text, 'Hello embedded')
   } finally {
     await new Promise<void>(resolve => server ? server.close(() => resolve()) : resolve())
     await rm(root, { recursive: true, force: true })

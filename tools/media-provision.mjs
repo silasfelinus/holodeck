@@ -232,7 +232,7 @@ export async function diagnose(folder, { maxDepth = 24, maxEntries = 250000, max
   const problems = []
   const limits = { video: 32 * 1024 ** 3, image: 64 * 1024 ** 2, audio: 4 * 1024 ** 3 }
   const formats = { '.mp4': 'video', '.webm': 'video', '.mkv': 'video', '.mov': 'video', '.jpg': 'image', '.jpeg': 'image', '.png': 'image',
-    '.webp': 'image', '.avif': 'image', '.gif': 'image', '.mp3': 'audio', '.m4a': 'audio', '.m4b': 'audio', '.aac': 'audio', '.flac': 'audio', '.ogg': 'audio', '.opus': 'audio', '.wav': 'audio' }
+    '.webp': 'image', '.avif': 'image', '.gif': 'image', '.heic': 'image', '.heif': 'image', '.mp3': 'audio', '.m4a': 'audio', '.m4b': 'audio', '.aac': 'audio', '.flac': 'audio', '.ogg': 'audio', '.opus': 'audio', '.wav': 'audio' }
   const { lstat, opendir } = await import('node:fs/promises')
   const { extname } = await import('node:path')
   const root = await realpath(folder)
