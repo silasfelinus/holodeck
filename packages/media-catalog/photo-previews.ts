@@ -2,9 +2,10 @@
 // verifies the original through the same live catalog ACL and fingerprint.
 import { spawn } from 'node:child_process'
 import { createHash, randomBytes } from 'node:crypto'
-import { lstat, mkdir, open, readdir, realpath, rename, unlink } from 'node:fs/promises'
+import { lstat, mkdir, mkdtemp, open, readdir, realpath, rename, rm, unlink, writeFile } from 'node:fs/promises'
 import { constants } from 'node:fs'
 import { isAbsolute, join, resolve } from 'node:path'
+import { tmpdir } from 'node:os'
 import { MAX_MEDIA_CHUNK, MediaAccessError } from './delivery.ts'
 import type { PrivateMediaCatalog } from './index.ts'
 
@@ -29,17 +30,13 @@ const SHEET_LANES = 3
 const filePattern = /^[0-9a-f]{64}\.jpg$/
 const formats: Record<string, string> = {
   'image/jpeg': 'jpeg_pipe', 'image/png': 'png_pipe', 'image/gif': 'gif',
-  'image/webp': 'webp_pipe', 'image/avif': 'mov',
+  'image/webp': 'webp_pipe', 'image/avif': 'mov', 'image/heic': 'mov',
 }
 const jpeg = (b: Buffer) => b.length >= 4 && b[0] === 255 && b[1] === 216 &&
   b[b.length - 2] === 255 && b[b.length - 1] === 217
 
-export function localPhotoConverter(binary: string): Converter {
-  if (binary !== 'ffmpeg' && !isAbsolute(binary)) throw Error('Configure an absolute local FFmpeg executable')
-  return (source, mime, variant, signal) => new Promise<Buffer>((resolveOutput, reject) => {
-    if (!source.length || source.length > MAX_SOURCE || signal.aborted || !Object.hasOwn(formats, mime)) {
-      reject(Error('Photo conversion unavailable')); return
-    }
+function ffmpegJpeg(binary: string, source: Buffer, mime: string, variant: PhotoVariant, signal: AbortSignal) {
+  return new Promise<Buffer>((resolveOutput, reject) => {
     const size = SIZES[variant]
     const child = spawn(binary, ['-nostdin', '-hide_banner', '-loglevel', 'error',
       '-protocol_whitelist', 'pipe', '-threads', '1', '-max_pixels', '40000000', '-f', formats[mime]!, '-i', 'pipe:0',
@@ -64,6 +61,40 @@ export function localPhotoConverter(binary: string): Converter {
     })
     child.stdin.end(source)
   })
+}
+
+async function heifJpeg(binary: string, source: Buffer, variant: PhotoVariant, signal: AbortSignal) {
+  const directory = await mkdtemp(join(tmpdir(), 'holodeck-heif-'))
+  const input = join(directory, 'source.heic'), output = join(directory, 'out.jpg')
+  try {
+    await writeFile(input, source, { mode: 0o600 })
+    await new Promise<void>((resolveOutput, reject) => {
+      const child = spawn('heif-convert', [input, output], { stdio: 'ignore', shell: false, windowsHide: true, signal, killSignal: 'SIGKILL' })
+      child.on('error', () => reject(Error('Photo conversion unavailable')))
+      child.on('close', code => code === 0 ? resolveOutput() : reject(Error('Photo conversion unavailable')))
+    })
+    const jpegBytes = await open(output, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0)).then(async file => {
+      try { return await file.readFile() } finally { await file.close() }
+    })
+    if (!jpeg(jpegBytes) || jpegBytes.length > MAX_SOURCE) throw Error('Photo conversion unavailable')
+    return ffmpegJpeg(binary, jpegBytes, 'image/jpeg', variant, signal)
+  } finally {
+    await rm(directory, { recursive: true, force: true }).catch(() => {})
+  }
+}
+
+export function localPhotoConverter(binary: string): Converter {
+  if (binary !== 'ffmpeg' && !isAbsolute(binary)) throw Error('Configure an absolute local FFmpeg executable')
+  return async (source, mime, variant, signal) => {
+    if (!source.length || source.length > MAX_SOURCE || signal.aborted || !Object.hasOwn(formats, mime)) {
+      throw Error('Photo conversion unavailable')
+    }
+    try { return await ffmpegJpeg(binary, source, mime, variant, signal) }
+    catch (error) {
+      if (mime !== 'image/heic' || signal.aborted) throw error
+      return heifJpeg(binary, source, variant, signal)
+    }
+  }
 }
 
 export class PhotoPreviewCache {

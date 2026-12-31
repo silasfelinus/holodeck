@@ -34,6 +34,7 @@ import type { YacLink } from './yacreader.ts'
 import type { FileHandle } from 'node:fs/promises'
 import { MAX_SUBTITLE_BYTES, MAX_SUBTITLE_TRACKS, parseSubtitles, sidecarLabel } from './subtitles.ts'
 import type { SubtitleCue, SubtitleTrack } from './subtitles.ts'
+import { extractEmbeddedSubtitles, listEmbeddedSubtitles } from './embedded-subtitles.ts'
 import type { ArrService, ArrSource, VideoMetadata } from './arr.ts'
 import { JellyfinIndex, jellyfinPicture, jellyfinUrl, matchJellyfin, validJellyfinKey } from './jellyfin.ts'
 import type { JellyfinEntry, JellyfinSource } from './jellyfin.ts'
@@ -137,7 +138,7 @@ const formats: Record<string, Kind> = {
   '.ogg': 'audio', '.opus': 'audio', '.wav': 'audio',
   '.mp4': 'video', '.webm': 'video', '.mkv': 'video', '.mov': 'video',
   '.jpg': 'image', '.jpeg': 'image', '.png': 'image', '.webp': 'image',
-  '.avif': 'image', '.gif': 'image',
+  '.avif': 'image', '.gif': 'image', '.heic': 'image', '.heif': 'image',
   // 3D models the client's Babylon loaders read from bytes alone. A .gltf
   // with external .bin or texture files is listed but may not load.
   '.glb': 'model', '.gltf': 'model', '.obj': 'model', '.stl': 'model', '.fbx': 'model',
@@ -1529,13 +1530,22 @@ export class PrivateMediaCatalog {
     return found
   }
 
+  async #videoFile(root: Root, itemId: string) {
+    if (!opaqueId(itemId)) forbidden()
+    const row = (await this.#scan(root)).byId.get(itemId)
+    if (!row || row.item.kind !== 'video') forbidden()
+    const target = join(root.canonical, ...row.relativePath.split('/'))
+    await this.#verifyPath(root, target)
+    const info = await lstat(target)
+    if (!info.isFile() || info.nlink !== 1) forbidden()
+    return { row, target }
+  }
+
   // Sidecar subtitles beside an authorized video (Movie.srt, Movie.en.srt,
   // Movie.eng.forced.vtt). Found at request time in the video's own folder,
   // under the same containment, link and hidden-name rules as media files.
   async #sidecars(root: Root, itemId: string) {
-    if (!opaqueId(itemId)) forbidden()
-    const row = (await this.#scan(root)).byId.get(itemId)
-    if (!row || row.item.kind !== 'video') forbidden()
+    const { row } = await this.#videoFile(root, itemId)
     const parts = row.relativePath.split('/')
     const videoName = parts.pop()!
     const directory = join(root.canonical, ...parts)
@@ -1560,10 +1570,20 @@ export class PrivateMediaCatalog {
     return found.sort((a, b) => Number(a.track.forced) - Number(b.track.forced) || a.track.label.localeCompare(b.track.label))
   }
 
+  async #embedded(root: Root, itemId: string) {
+    const { row, target } = await this.#videoFile(root, itemId)
+    return listEmbeddedSubtitles(target, stream => this.#id(root, 'subtitle', row.relativePath + '\0embedded\0' + stream))
+  }
+
   async subtitleTracks(bearer: string, libraryId: string, itemId: string): Promise<{ tracks: SubtitleTrack[] }> {
     const root = await this.#root(bearer, libraryId)
     let tracks: SubtitleTrack[]
-    try { tracks = (await this.#sidecars(root, itemId)).map(row => row.track) }
+    try {
+      const sidecars = (await this.#sidecars(root, itemId)).map(row => row.track)
+      const embedded = sidecars.length >= MAX_SUBTITLE_TRACKS ? [] : await this.#embedded(root, itemId)
+      tracks = [...sidecars, ...embedded].slice(0, MAX_SUBTITLE_TRACKS)
+        .sort((a, b) => Number(a.forced) - Number(b.forced) || a.label.localeCompare(b.label))
+    }
     catch (error) { fileDenied(error) }
     await this.#root(bearer, libraryId)
     return { tracks }
@@ -1575,23 +1595,30 @@ export class PrivateMediaCatalog {
     let data: Buffer
     try {
       const row = (await this.#sidecars(root, itemId)).find(candidate => candidate.track.id === trackId)
-      if (!row) forbidden()
-      await this.#verifyPath(root, row.target)
-      const before = await lstat(row.target)
-      if (!before.isFile() || before.nlink !== 1 || before.size <= 0 || before.size > MAX_SUBTITLE_BYTES) forbidden()
-      const handle = await open(row.target, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0))
-      try {
-        const opened = await handle.stat()
-        if (!opened.isFile() || opened.dev !== before.dev || opened.ino !== before.ino || opened.size !== before.size) forbidden()
-        data = Buffer.alloc(opened.size)
-        let read = 0
-        while (read < data.length) {
-          const result = await handle.read(data, read, data.length - read, read)
-          if (!result.bytesRead) forbidden()
-          read += result.bytesRead
-        }
-      } finally { await handle.close() }
-      await this.#verifyPath(root, row.target)
+      if (row) {
+        await this.#verifyPath(root, row.target)
+        const before = await lstat(row.target)
+        if (!before.isFile() || before.nlink !== 1 || before.size <= 0 || before.size > MAX_SUBTITLE_BYTES) forbidden()
+        const handle = await open(row.target, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0))
+        try {
+          const opened = await handle.stat()
+          if (!opened.isFile() || opened.dev !== before.dev || opened.ino !== before.ino || opened.size !== before.size) forbidden()
+          data = Buffer.alloc(opened.size)
+          let read = 0
+          while (read < data.length) {
+            const result = await handle.read(data, read, data.length - read, read)
+            if (!result.bytesRead) forbidden()
+            read += result.bytesRead
+          }
+        } finally { await handle.close() }
+        await this.#verifyPath(root, row.target)
+      } else {
+        const embedded = (await this.#embedded(root, itemId)).find(candidate => candidate.id === trackId)
+        if (!embedded) forbidden()
+        const video = await this.#videoFile(root, itemId)
+        data = await extractEmbeddedSubtitles(video.target, embedded.stream)
+        await this.#videoFile(root, itemId)
+      }
     } catch (error) { fileDenied(error) }
     // Reauthorize before any cue text is released.
     await this.#root(bearer, libraryId)

@@ -56,6 +56,7 @@ export function mediaMime(ext: string, b: Buffer): string | undefined {
     case '.gif': return ['GIF87a', 'GIF89a'].includes(ascii(0, 6)) ? 'image/gif' : undefined
     case '.webp': return riff && ascii(8, 12) === 'WEBP' ? 'image/webp' : undefined
     case '.avif': return iso && ['avif', 'avis'].includes(brand) ? 'image/avif' : undefined
+    case '.heic': case '.heif': return iso && ['heic', 'heix', 'heif', 'mif1', 'msf1', 'miaf', 'MiHE', 'MiHB'].includes(brand) ? 'image/heic' : undefined
     case '.wav': return riff && ascii(8, 12) === 'WAVE' ? 'audio/wav' : undefined
     case '.flac': return ascii(0, 4) === 'fLaC' ? 'audio/flac' : undefined
     case '.ogg': case '.opus': return ascii(0, 4) === 'OggS' ? 'audio/ogg' : undefined
