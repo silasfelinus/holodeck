@@ -1,0 +1,72 @@
+# Alchemy Lab
+
+A witch's laboratory with three hundred places on its shelves, four of them filled. Two globes go into the cauldron; whatever they make stays on its shelf for good. The design and roadmap are in Conductor's `projects/alchemy-lab/`; this says how the room is built.
+
+**Coming and going.** Through its own gate in the hall; from **Places** on the page and the tablet; or by `?visit=alchemy-lab`. **Leave the laboratory** in the dock leads out again.
+
+## The game (`packages/alchemy-lab/`)
+
+Pure TypeScript, no engine, no page, no clock of its own.
+
+| File | What it holds |
+| --- | --- |
+| `rules/` | The elements, recipes, riddles, hints, honors, looks and sounds: a copy of Kind Robots' `utils/alchemyLab`, which is where they are changed. `node tools/alchemy-lab-rules.mjs` copies them again and `--check` compares. |
+| `plan.json`, `plan.ts` | Where everything is. The Blender room (`tools/alchemy-set/`) reads the same file. An element's place never changes: thirty to a collection, five rows of six. |
+| `keep.ts` | What was found, on this device and on the account. |
+| `brew.ts` | The cauldron: takes exactly two, brews, shows, is empty again. The discovery is written down the moment the second one is in, so leaving halfway loses nothing. |
+| `globes.ts` | Where every globe is: on its shelf, in a hand, in the air, on the floor, going home, growing back. |
+| `lab.ts` | Those together, for hands or a pointer. |
+| `pages.ts` | The Grimoire: globes, riddles, shelves, honors, settings. |
+
+The room is `apps/client/src/lab*.ts`: `labRoom.ts` runs it, `labPage.ts` is the row of globes and the book on a page, `labShapes.ts` and `labShaders.ts` draw it, `labPictures.ts` holds the paintings and `labPaint.ts` draws everything with words.
+
+`globes.ts`, `brew.ts` and the globe shapes know nothing of the tower: places, ground and walls are handed to them, so they can stand on somebody's own table later.
+
+## Playing
+
+| | Headset | Page |
+| --- | --- | --- |
+| Take a globe | Grip, near it or pointing at it from anywhere | Hold the mouse on it |
+| Into the cauldron | Let go over it, throw it in, or point and press the trigger | Click it, drag it there, or press it in the row below |
+| Take the first one back | Point at the cauldron and press the trigger | Click the cauldron |
+| Read a riddle, then a hint | Point at its slab; trigger for a hint | Click its slab |
+| Go to a collection | Walk, teleport, or trigger on its sign | Its sign, or ‹ › |
+| Find one | The book: collections, kept close, newest, letters | The same book, with a search field |
+| Break one | Throw it | **Smash it** in the book |
+
+The book does everything without reaching, walking, throwing or a mouse, the keyboard alone included. A globe can be summoned from any shelf, so no place is out of reach for somebody seated. Settings has text size, contrast and less movement; less movement calms flames, steam, sparks and swirls. Nothing that matters is told by color or sound alone.
+
+**Nothing can be lost or used up.** A globe is a picture of a discovery. Taking one leaves its place growing the same one again; a broken, dropped or brewed one is back on its shelf in under two seconds. At most eight are out of their places at once, and the oldest goes home first.
+
+## Saves
+
+On this device under `holodeck.alchemy-lab.v1`, and for somebody signed in on the Kind Robots account through the room service (`POST /account/alchemy-lab`), in the same record that the browser game uses. Records are merged, never replaced: what either had found stays found. Offline, busy or refused, the device keeps its own and tries again.
+
+## What it costs to draw
+
+The room's own files come from Kind Robots' `public/holodeck/sets/alchemy-lab/`, all or nothing. Until they are there a plain tower of the same plan, built in code, is the room. Paintings come one by one from `public/alchemy-lab/art/globe/`; an element without one has a felt figure in its own colors, and a painting that is merged later appears by itself.
+
+Floor for all of this is a Quest 2 at 72 frames a second. Budget: **24 draws and 190,000 triangles** for each eye, whatever has been found.
+
+- One wedge is drawn twelve times, one collection's shelves once for each in sight, everything single is one mesh. All light is baked; the brew's glow is a second bake, tinted.
+- All globes are one draw for the glass and one for the feet. The painting inside is not geometry: a half ball finds, for each eye, where the picture behind the glass would be. That gives it depth and the outline of a true ball at a tenth of the triangles.
+- **Culling:** collections that cannot be in view (`inView` in `plan.ts`: 82° to either side of straight ahead) have no shelves, globes, slabs or plates drawn. At the cauldron that leaves three to seven of the ten.
+- **Levels of detail:** a globe on a shelf has 128-pixel paintings and few sides; one that is held, pointed at or on the workbench has the 512-pixel painting and a finer ball. Sixteen large paintings are kept; the one unused for longest makes room.
+- Words are drawn once into one sheet, ten places a frame, those in view first.
+- Loose things are bounded: eight globes, a fixed number of shards and sparks, none of it older than three seconds. No physics engine.
+
+Measured with every shelf full, without a headset:
+
+| From | Collections drawn | Draws | Triangles |
+| --- | --- | --- | --- |
+| The cauldron, facing the window | 6 | 12 | 128,000 |
+| The cauldron, facing the workbench | 5 | 12 | 115,000 |
+| Behind the book, everything in view | 10 | 12 | 177,000 |
+
+A held globe, shards, a card or words in the air add up to one draw each. **Not measured:** the frame rate on a real Quest 2.
+
+## Tests
+
+- `test/alchemy-lab.test.ts`: places, the cauldron, globes under random play for minutes at a time, throws and breaks, double use, interruptions, two devices, the book's every page, what is culled, and that the rules are still Kind Robots' own.
+- `apps/room-service/tests/room-service.integration.ts`: account saves, a conflict, an outage.
+- `apps/client/tests/alchemy-lab.mjs`, part of the browser regression: brewed by mouse, by keyboard and in an emulated Quest 2, and the budget above with every shelf full. By itself: `npm --prefix apps/client run test:browser -- --alchemy-lab`.

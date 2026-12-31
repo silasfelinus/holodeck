@@ -46,6 +46,8 @@ export const BENCH: readonly Place[] = [0, 1].flatMap(row => Array.from({ length
 /** Where they arrive, and where a seat is best. `yaw` is the way they look. */
 export type Stand = { at: Vec3; yaw: number }
 export const STATION: Stand = { at: plan.station as Vec3, yaw: 0 }
+/** Somebody at a screen reaches as far as they can point, so they stand back where the book, the pot and the workbench are all in sight. */
+export const SEAT: Stand & { down: number } = { at: plan.seat as Vec3, yaw: 0.25, down: 0.42 }
 export const DOOR: Vec3 = along(plan.door, LAB.apothem, 0, 0)
 /** In front of a collection's shelves, near enough to read them. */
 export function alcoveStand(alcove: number): Stand {
@@ -71,4 +73,18 @@ export function nearestSide(x: number, z: number): { side: number; left: number 
 export function walkable(x: number, z: number, body = 0.22): boolean {
   const { side, left } = nearestSide(x, z)
   return left > body + (alcoveAt(side) === null ? 0.05 : plan.shelf.depth) && SOLID.every(s => Math.hypot(x - s.x, z - s.z) > s.radius + body)
+}
+
+/** How far to each side of straight ahead a collection still counts as in sight. A headset sees about 50 degrees; the rest is for a quick turn of the head. */
+export const SEEN = 82 * Math.PI / 180
+/** Which collections somebody at `at` who looks `ahead` could have in view, one bit for each. The others are not drawn at all. */
+export function inView(at: Vec3, ahead: Vec3): number {
+  const flat = Math.hypot(ahead[0], ahead[2])
+  if (flat < 0.5) return 1023
+  let mask = 0
+  for (let a = 0; a < 10; a++) for (const right of [-0.8, 0, 0.8]) {
+    const p = along(alcoveSide(a), LAB.apothem - 0.15, right, 0), x = p[0] - at[0], z = p[2] - at[2], l = Math.hypot(x, z)
+    if (l < 0.9 || (x * ahead[0] + z * ahead[2]) / l / flat > Math.cos(SEEN)) mask |= 1 << a
+  }
+  return mask
 }

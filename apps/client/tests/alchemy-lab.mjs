@@ -21,11 +21,21 @@ const spot = async (page, element) => {
 const comeIn = async page => { await goTo(page, 'alchemy-lab'); await page.waitForFunction(() => document.querySelector('#world').dataset.zone === 'alchemy-lab' && document.querySelector('#world').dataset.labStage === 'empty', undefined, { timeout: 60000 }); await waits(page, room => room.wordsLeft === 0 && room.drawn.feet > 0, 'the shelves to be drawn') }
 const goOut = async (page, click = selector => page.locator(selector).click()) => { await click('#go-back'); await page.waitForFunction(() => document.querySelector('#world').dataset.zone === 'hub', undefined, { timeout: 10000 }) }
 
+/** What the room costs to draw as it stands, for one eye. */
+const cost = page => peek(page, room => { const { scene } = room, own = mesh => mesh.name.startsWith('alchemy-lab-'); return new Promise(done => scene.onAfterRenderObservable.addOnce(() => { const drawn = scene.getActiveMeshes().data.slice(0, scene.getActiveMeshes().length).filter(m => own(m) && m.isEnabled() && m.visibility > 0 && (!m.hasThinInstances || m.thinInstanceCount > 0)); done({ ...room.drawn, draws: drawn.length, triangles: Math.round(drawn.reduce((n, m) => n + m.getTotalIndices() / 3 * (m.hasThinInstances ? m.thinInstanceCount : 1), 0)), others: scene.getActiveMeshes().length - drawn.length }) })) })
+/** docs/alchemy-lab.md: with every shelf full, wherever somebody looks. */
+async function costsLittle(page) {
+  await peek(page, room => { const all = structuredClone(room.keeper.progress); for (let i = 0; i < 300; i++) all.found[room.lab.elementAt(i).id] ??= { at: 1, by: '' }; room.keeper.take(all) })
+  await waits(page, room => room.lab.count() === 300 && room.wordsLeft === 0 && room.drawn.feet > 100, 'every shelf to be full'); let most = { draws: 0, triangles: 0 }
+  for (let turn = 0; turn < 6; turn++) { await peek(page, (room, turn) => { room.scene.activeCamera.rotation.set(0.1, turn * Math.PI / 3, 0) }, turn); await page.waitForTimeout(400); const now = await cost(page); assert.ok(now.draws <= 24 && now.triangles <= 190000, 'over the budget: ' + JSON.stringify(now)); most = { draws: Math.max(most.draws, now.draws), triangles: Math.max(most.triangles, now.triangles) } }
+  console.log('PASS Alchemy Lab with all three hundred: at most ' + JSON.stringify(most))
+}
+
 export async function brewOnThePage(page, shots) {
   const picture = async name => { if (shots) await page.screenshot({ path: shots + '/holodeck-alchemy-lab-' + name + '.png' }) }
   await comeIn(page); assert.equal(await found(page), 4); assert.equal(await page.locator('#go-back').textContent(), '← Leave the laboratory')
-  // Down at the bench and the pot, as somebody would look first.
-  await peek(page, room => { const c = room.scene.activeCamera; c.rotation.set(0.62, 0.5, 0) }); await page.waitForTimeout(300); await picture('bench')
+  // The book, the pot and the four of them are in sight from where somebody comes in.
+  await picture('bench')
   const fire = await spot(page, 'fire'); await page.mouse.move(fire.x, fire.y); await page.mouse.down(); await page.mouse.up(); await stage(page, 'one')
   // The second one is carried there.
   const water = await spot(page, 'water'), pot = await spot(page, null); await page.mouse.move(water.x, water.y, { steps: 3 }); await page.mouse.down(); await page.mouse.move((water.x + pot.x) / 2, (water.y + pot.y) / 2, { steps: 8 })
@@ -42,7 +52,7 @@ export async function brewOnThePage(page, shots) {
   await page.keyboard.press('Escape'); await page.locator('.lab-book').waitFor({ state: 'hidden' })
   await goOut(page); assert.equal(await page.locator('.lab-hud').isVisible(), false)
   assert.equal(await page.evaluate(() => Object.keys(JSON.parse(localStorage.getItem('holodeck.alchemy-lab.v1')).found).length), 6, 'kept on this device')
-  await comeIn(page); assert.equal(await found(page), 6); await goOut(page)
+  await comeIn(page); assert.equal(await found(page), 6); await costsLittle(page); await goOut(page)
   console.log('PASS Alchemy Lab: brewed by mouse and by keyboard, a riddle and its hint, one broken and grown back, and all of it kept')
 }
 
@@ -80,9 +90,8 @@ export async function alchemyLabAlone(browser, { origin, bundle, shots }) {
     const page = await context.newPage(); page.on('pageerror', error => failed.push(error.message)); await page.goto(origin + '/?start=hall', { waitUntil: 'load' })
     await page.waitForFunction(() => document.querySelector('#world')?.dataset.infiniteGallery === 'ready', undefined, { timeout: 90000 }); return page
   }
-  const cost = page => peek(page, room => { const { scene } = room, engine = scene.getEngine(); return new Promise(done => scene.onAfterRenderObservable.addOnce(() => done(JSON.stringify({ ...room.drawn, meshes: scene.getActiveMeshes().length, triangles: Math.round(scene.getActiveIndices() / 3), textures: engine.getLoadedTexturesCache().length })))) })
-  const page = await open(false); await brewOnThePage(page, shots); await comeIn(page); await waits(page, room => room.state !== 'fetching' && room.drawn.waiting === 0, 'the pictures to come or not'); console.log('Alchemy Lab on the page: ' + await cost(page)); await page.context().close()
+  const page = await open(false); await brewOnThePage(page, shots); await comeIn(page); await waits(page, room => room.state !== 'fetching' && room.drawn.waiting === 0, 'the pictures to come or not'); console.log('Alchemy Lab on the page: ' + JSON.stringify(await cost(page))); await page.context().close()
   const xr = await open(true); await xr.waitForFunction(() => !document.querySelector('#enter')?.disabled); await xr.locator('#enter').click(); await xr.waitForFunction(() => document.querySelector('#world')?.dataset.xrHands === '2', undefined, { timeout: 60000 })
-  await brewByHand(xr, id => xr.locator(id).evaluate(button => button.click()), shots); await comeIn(xr); console.log('Alchemy Lab in a Quest 2: ' + await cost(xr)); await xr.context().close()
+  await brewByHand(xr, id => xr.locator(id).evaluate(button => button.click()), shots); await comeIn(xr); console.log('Alchemy Lab in a Quest 2: ' + JSON.stringify(await cost(xr))); await xr.context().close()
   assert.deepEqual(failed, [])
 }

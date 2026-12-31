@@ -13,7 +13,7 @@ import { Laboratory, PAGE } from '../../../packages/alchemy-lab/lab.ts'
 import type { Target } from '../../../packages/alchemy-lab/lab.ts'
 import { Grimoire, keyAt, roomWords, setOut } from '../../../packages/alchemy-lab/pages.ts'
 import type { Spot, Wish } from '../../../packages/alchemy-lab/pages.ts'
-import { BOOK, CANDLES, CAULDRON, LAB, PLAN, STATION, along, alcoveSide, alcoveStand, sideYaw } from '../../../packages/alchemy-lab/plan.ts'
+import { BOOK, CANDLES, CAULDRON, LAB, PLAN, SEAT, STATION, along, alcoveSide, alcoveStand, inView, sideYaw } from '../../../packages/alchemy-lab/plan.ts'
 import type { Stand, Vec3 } from '../../../packages/alchemy-lab/plan.ts'
 import { COLLECTIONS, ELEMENTS } from '../../../packages/alchemy-lab/rules/catalog/index.ts'
 import { elementOf } from '../../../packages/alchemy-lab/rules/engine.ts'
@@ -32,12 +32,10 @@ const EMPTY: Turn = [0, 0, 0, 1]
 /** The wood of each collection's globes, as the browser has it. */
 const TINTS = ['#8a4b1f', '#24508a', '#3f7a35', '#8a6a24', '#7a5a45', '#3f7382', '#7a3f6d', '#5a3a92', '#94402f', '#33336f'].map(rgb)
 const SIGN = { wide: 0.86, high: 0.085, px: 1024, py: 101 } as const
-/** How far to each side of where somebody looks a collection is still drawn: what an eye takes in, and a quick turn of the head. */
-export const SEEN = 82 * Math.PI / 180
 export const SHARDS = 96, SPARKS = 72
 /** `at` is the palm; `from` and `ahead` are the line it points along. */
 export type LabHand = { side: Side; at: Vector3; from: Vector3; ahead: Vector3; up: Vector3; grip: boolean; trigger: boolean; busy: boolean }
-type Actions = { leave(): void; haptic(side: Side, strength: number): void; stand(at: Vec3, yaw: number): void; store: Storage | null; calm(): boolean }
+type Actions = { leave(): void; haptic(side: Side, strength: number): void; stand(at: Vec3, yaw: number, down?: number): void; worn(): boolean; store: Storage | null; calm(): boolean }
 
 /** Many of one mesh, written anew whenever something about them has changed. */
 class Crowd {
@@ -86,7 +84,6 @@ export class LabRoom {
   }
   private ghost(name: string, shape: Shape) { const mesh = new Mesh('alchemy-lab-' + name, this.scene), data = new VertexData(); data.positions = shape.positions; data.indices = shape.indices; data.applyToMesh(mesh); mesh.parent = this.root; mesh.visibility = 0; mesh.checkCollisions = true; mesh.isPickable = false; return mesh }
   get inside() { return this.isIn }
-  get station(): Stand { return STATION }
   /** The account's shelves, while somebody is signed in. */
   connect(ask: Ask | null) { if (ask) void this.keeper.connect(ask); else this.keeper.disconnect() }
   /** Has the room made while they are still on their way. */
@@ -134,11 +131,13 @@ export class LabRoom {
   // ---- Coming and going
   enter() { void this.prepare(); this.page?.open(false); if (!this.isIn) this.life = this.liveliness() }
   private away() { for (const side of ['left', 'right'] as const) { const a = this.aims[side]; a.target = null; a.grip = a.trigger = true } this.hands = []; this.mouse = null; this.bits.length = 0; this.sparks.length = 0; this.toast = null; this.riddle = null; this.lab.leave(); void this.keeper.save(); this.page?.show(false); this.sounds.hush() }
+  /** To where somebody starts, headset or screen. */
+  toPot() { if (this.acts.worn()) this.acts.stand(STATION.at, STATION.yaw); else this.acts.stand(SEAT.at, SEAT.yaw, SEAT.down) }
   goTo(alcove: number) { const { at, yaw } = alcoveStand(alcove); this.acts.stand(at, yaw); this.sounds.play('page') }
   private liveliness() { return Math.min(1, Math.max(0, this.keeper.found.size - 4) / 296) }
   private grant(wish: Wish, side: Side = 'right') {
     if (!wish) return
-    if (wish.kind === 'go') { if (wish.alcove < 0) this.acts.stand(STATION.at, STATION.yaw); else this.goTo(wish.alcove) }
+    if (wish.kind === 'go') { if (wish.alcove < 0) this.toPot(); else this.goTo(wish.alcove) }
     else if (wish.kind === 'leave') this.acts.leave()
     else if (wish.kind === 'pot') { if (!this.lab.brewByName(wish.element)) this.acts.haptic(side, 0.2) }
     else if (wish.kind === 'smash') this.lab.smashByName(wish.element)
@@ -178,7 +177,7 @@ export class LabRoom {
     if (target.kind === 'door') this.acts.leave()
     else if (target.kind === 'sign') this.goTo(target.alcove)
     else if (target.kind === 'book') this.turnPage(keyAt(this.spots, target.u, target.v)?.id ?? null, side)
-    else if (target.kind === 'pot') { if (far > 1.75) { this.acts.stand(STATION.at, STATION.yaw); return } const back = this.lab.takeBack(); if (back) { this.sounds.play('set'); this.ring = { x: 0, z: 0, t: 0 }; const e = elementOf(back)!; this.lab.globes.send(this.lab.globes.rise(back, this.lab.globes.isOut(e.slot) ? null : e.slot), 'home') } }
+    else if (target.kind === 'pot') { if (far > (this.acts.worn() ? 1.75 : 3.2)) { this.toPot(); return } const back = this.lab.takeBack(); if (back) { this.sounds.play('set'); this.ring = { x: 0, z: 0, t: 0 }; const e = elementOf(back)!; this.lab.globes.send(this.lab.globes.rise(back, this.lab.globes.isOut(e.slot) ? null : e.slot), 'home') } }
     else if (target.kind === 'loose') this.lab.toPot(target)
     else if (this.lab.globes.has(target.place)) { if (this.lab.toPot(target)) this.sounds.play('lift') }
     else if (target.place < ELEMENTS.length) {
@@ -262,13 +261,8 @@ export class LabRoom {
     this.looks.tell(this.time, [this.bright[0] / m, this.bright[1] / m, this.bright[2] / m, this.glow], this.life, f)
     const b = this.brew.material; b.setVector3('bright', new Vector3(...this.bright)); b.setVector3('deep', new Vector3(...this.deep)); b.setFloat('heat', calm ? this.lab.pot.heat * 0.3 : this.lab.pot.heat); b.setVector4('ring', { x: this.ring.x, y: this.ring.z, z: this.ring.t, w: 0 } as never)
   }
-  /** Which collections somebody at `at` who looks `ahead` could have in view, one bit for each. */
-  static inView(at: Vec3, ahead: Vec3): number {
-    const flat = Math.hypot(ahead[0], ahead[2]); if (flat < 0.5) return 1023
-    let mask = 0; for (let a = 0; a < 10; a++) for (const right of [-0.8, 0, 0.8]) { const p = along(alcoveSide(a), LAB.apothem - 0.15, right, 0), x = p[0] - at[0], z = p[2] - at[2], l = Math.hypot(x, z); if (l < 0.9 || (x * ahead[0] + z * ahead[2]) / l / flat > Math.cos(SEEN)) mask |= 1 << a } return mask
-  }
   private write(at: Vec3, ahead: Vec3) {
-    const { lab } = this, { globes } = lab, seen = LabRoom.inView(at, ahead), { settings } = this.keeper
+    const { lab } = this, { globes } = lab, seen = inView(at, ahead), { settings } = this.keeper
     const lit = new Map<number, number>(), litLoose = new Set<Loose>(); for (const t of this.worn ? [this.aims.left.target, this.aims.right.target] : [this.mouse?.target ?? null]) { if (t?.kind === 'place') lit.set(t.place, 1); else if (t?.kind === 'loose') litLoose.add(t.globe) }
     let growing = false; for (let i = 0; i < globes.places.length; i++) if (globes.standing[i] && globes.grown[i]! > 0 && globes.grown[i]! < 1) { growing = true; break }
     // Which are close enough for their large pictures: the ones pointed at, then the workbench's.
