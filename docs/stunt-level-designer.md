@@ -10,3 +10,17 @@ Open `/plumber.html`, then **Level designer → Edit layout**. Pick a platform, 
 ## Next pieces: The Rat-a-tat Tightrope
 
 The rival troupe are anthropomorphic rat clowns. For their first act, pair the designer's balance rope with a configurable cross-lane toy cannon that sends a big striped circus ball across Debbie's path. A flag wave and visible lane cue make each gag readable before it starts, even with sound off. Give the player a safe waiting point and at least one other route through the room. Use the toy cannon and rat troupe as stage fiction, not room-mapping or physical interaction. This is a design brief only; neither the hazard nor the rats are implemented here.
+
+## Tabletop placement foundation (not a live AR mode)
+
+The Hidden Worlds tabletop adapter fits the existing three-metre practice layout onto a confirmed horizontal room surface, keeping a three-centimetre rim. Points, piece sizes and rotations use one shared transform; the existing movement controller and save format stay in local stage coordinates. Tagged hits on the confirmed surface can place pieces; wrong surfaces, missing surfaces and placements that overhang are rejected. Nothing about the room goes into a layout export.
+
+The synthetic tabletop test plays a run and jump with the existing controller, lands on the projected crash pad, and checks the actor's path against the room geometry. This does not select or track a Quest surface, render in passthrough, or support a floor-to-table transfer. Those need the room-mapped play milestone and a physical Quest 3 pass.
+
+## Floor acrobatics
+
+In **Floor** or **Play layout**, open **Floor acrobatics** for four playable ground moves. On a keyboard use **Z** (somersault), **X** (cartwheel), **V** (front handspring), and **B** (back handspring). The gamepad D-pad maps **up / right / left / down** in the same order. The current move direction sets Debbie's facing; cartwheel travels to her right and back handspring travels backward. A move plays once per press and stops at walls or a change in support.
+
+The poses animate Debbie's loaded rig rather than replacing her with the stand-in. The six ordinary movement clips and the verified rig file are unchanged. Contact-calibrated hand planting is not yet available.
+
+Hold **R** (gamepad **Y** or **Hold wall run**) while jumping diagonally into a wall. Keep steering along it to run briefly; press jump to kick away, or release the hold to drop. Normal wall bouncing still works without the hold. This is the fixed practice-room wall, not room-mapped AR.
