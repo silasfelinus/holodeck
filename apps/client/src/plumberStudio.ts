@@ -134,10 +134,10 @@ function start() {
   let authoredLevel = emptyLevel()
   const support = (x: number,z: number,y: number) => courseSurface(authoredLevel.pieces,x,z,y)
   const controller = new PlumberController(createRoomModel({planes:wallPlanes}), support)
-  let previousFloorMotion: Motion = 'idle'
+  let previousFloorHeight = 0
   const resetFloor = () => {
     controller.reset()
-    previousFloorMotion = 'idle'
+    previousFloorHeight = 0
     const [x,z] = authoredLevel.start ?? [0,0]
     controller.position = [x,0,z]
   }
@@ -326,9 +326,12 @@ function start() {
       const actor: EquipmentActor = (mode === 'rope' ? rope : mode === 'trapeze' ? trapeze : mode === 'pole' ? pole : mode === 'pool' ? pool : controller).step(input, dt)
       if (mode === 'free') {
         const [x,y,z] = actor.position
-        if (actor.motion === 'land' && previousFloorMotion !== 'land' && support(x,z,y+.002).contact === 'crash')
+        const contact = support(x,z,y+.002)
+        // Near the floor, a short frame can settle a descent without an
+        // intermediate Land pose. Use the actual start of pad contact.
+        if (previousFloorHeight > y + 1e-6 && contact.contact === 'crash' && Math.abs(contact.height-y) < 1e-6)
           designer.landOnPad(x,z,y)
-        previousFloorMotion = actor.motion
+        previousFloorHeight = y
       }
       designer.tick(dt)
       const displayedHeight = actor.position[1].toFixed(3)

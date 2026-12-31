@@ -6,7 +6,7 @@ import type { Level } from './stunt-layout.ts'
 export const STUNT_PRESETS = {
   warmup: {
     name: 'Wall-to-Pad Warm-up',
-    hint: 'Jump toward the right wall, then steer left onto the red pad.',
+    hint: 'Jump toward the right wall. Let go as she rebounds and drift onto the red pad.',
     start: [1.18,0],
     pad: [.77,0],
   },

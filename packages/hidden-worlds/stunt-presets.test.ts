@@ -32,6 +32,24 @@ test('each preset can reach its pad using real collision and the appropriate wal
   assert.deepEqual(exercise('corner'),['right','back'])
 })
 
+test('the warm-up landing tolerates releasing movement at several frame rates',()=>{
+  const room=createRoomModel({planes:stuntRoomWalls()})
+  for(const fps of [20,30,45,60,90,144]){
+    const layout=openStuntPreset('warmup')
+    const controller=new PlumberController(room,(x,z,y)=>courseSurface(layout.pieces,x,z,y))
+    const [sx,sz]=layout.start!
+    controller.position=[sx,0,sz]
+    let bounced=false, land=0
+    for(let i=0;i<fps*2;i++){
+      const actor=controller.step({x:bounced?0:1,z:0,jump:i===0,slide:false},1/fps)
+      bounced ||= actor.motion==='wallBounce'
+      if(bounced&&actor.position[1]===.1){land=actor.position[1];break}
+    }
+    assert.ok(bounced,String(fps))
+    assert.equal(land,.1,String(fps))
+  }
+})
+
 test('preset starts and pads survive save/load and stay independent of earlier runs',()=>{
   const preset=openStuntPreset('warmup')
   assert.deepEqual(parseLevel(JSON.parse(JSON.stringify(preset))),preset)
