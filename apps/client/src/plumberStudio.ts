@@ -47,7 +47,7 @@ function start() {
   scene.clearColor = new Color4(.09, .16, .24, 1)
   const camera = new ArcRotateCamera('seated-view', -Math.PI / 2, 1.11, 3.65, new Vector3(0, .32, 0), scene)
   camera.lowerRadiusLimit = 2.2
-  camera.upperRadiusLimit = 5
+  camera.upperRadiusLimit = 9
   // No automatic camera tracking; the player is the spectator.
   const light = new HemisphericLight('softbox', new Vector3(.3, 1, -.3), scene)
   light.intensity = 1.3
@@ -137,9 +137,15 @@ function start() {
   const keys = new Set<string>(), held = new Set<string>()
   const clearInput = () => { keys.clear(); held.clear() }
   const playing = () => mode !== 'clip' && mode !== 'gallery'
+  // Fit the full wall-practice area, including the near corners, without
+  // following the heroine or requiring the seated spectator to move.
+  const fitCamera = () => {
+    const aspect = canvas.clientWidth / Math.max(1, canvas.clientHeight)
+    camera.radius = mode === 'free' ? Math.min(9, 5.3 * Math.max(1, 1.1 / Math.max(.4, aspect))) : playing() ? 3.65 : 1.65
+  }
   const updateMode = (next: typeof mode) => {
     mode = next; time = 0; paused = false; clearInput()
-    camera.radius = playing() ? 3.65 : 1.65
+    fitCamera()
     camera.alpha = mode === 'pole' ? -.65 : -Math.PI / 2
     camera.target.set(0, playing() ? .32 : .65, 0)
     for (const mesh of wallMeshes) mesh.setEnabled(mode === 'free')
@@ -235,7 +241,7 @@ function start() {
     }
     scene.render()
   })
-  const resize = new ResizeObserver(() => engine.resize())
+  const resize = new ResizeObserver(() => { engine.resize(); fitCamera() })
   resize.observe(canvas)
   window.addEventListener('pagehide', event => { if (!event.persisted) { resize.disconnect(); body.dispose(); scene.dispose(); engine.dispose() } })
 }
