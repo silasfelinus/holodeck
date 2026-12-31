@@ -69,3 +69,29 @@ test('crash pad takes momentum on touchdown while a platform does not', () => {
   assert.equal(run('crash'),0)
   assert.ok(run('platform')>.005)
 })
+
+test('rotated balance rope survives the save format and only supports its narrow lane', () => {
+  const rope = piece('rope',{turn:1,y:.12,x:.22,z:-.13})
+  const layout = { ...emptyLevel(),pieces:[rope] }
+  assert.deepEqual(parseLevelJson(JSON.stringify(layout)),layout)
+  assert.deepEqual(readSlots(JSON.stringify([{id:'rope-room',level:layout}])),[{id:'rope-room',level:layout}])
+  assert.deepEqual(courseSurface([rope],.70,-.13,.6),{height:.36,contact:'rope'})
+  assert.equal(courseSurface([rope],.70,.02,.6).height,0)
+  assert.equal(courseSurface([rope],.70,-.13,.3).height,0)
+})
+
+test('jumping onto a rotated rope balances along it and walks off without sticking', () => {
+  const rope = piece('rope',{turn:1})
+  const actor = new PlumberController(undefined,(x,z,h)=>courseSurface([rope],x,z,h))
+  actor.step({...still,jump:true},1/60)
+  for(let i=0;i<45;i++)actor.step(still,1/60)
+  assert.equal(actor.position[1],.24)
+  assert.equal(actor.motion,'ropeIdle')
+  for(let i=0;i<40;i++)actor.step({...still,x:1,slide:true},1/60)
+  assert.equal(actor.motion,'ropeBalance')
+  assert.ok(actor.position[0]>.18 && actor.position[0]<.34)
+  assert.equal(actor.position[1],.24)
+  for(let i=0;i<100;i++)actor.step({...still,x:1},1/60)
+  assert.equal(actor.position[1],0)
+  assert.notEqual(actor.motion,'ropeBalance')
+})
