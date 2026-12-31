@@ -78,6 +78,8 @@ export function paintSign(c: Ctx, y: number, wide: number, high: number, name: s
 export function paintSaying(c: Ctx, wide: number, high: number, line: string, more: string, grow = 1, boxed = false, strong = false) {
   c.clearRect(0, 0, wide, high); if (!line) return 0
   const pad = boxed ? 40 : 24, first = fitted(c, line, wide - pad * 2, (high - pad * 1.6) * (more ? 0.56 : 1), Math.round(72 * grow), 26, s => `bold ${s}px ${SERIF}`), second = more ? fitted(c, more, wide - pad * 2, high - pad * 1.4 - first.rows.length * first.lead - 14, Math.round(46 * grow), 26, s => `${s}px ${SERIF}`) : null
+  // A last word alone on a line of its own reads worse than slightly smaller letters.
+  if (!boxed && first.rows.length === 2) { let size = first.size; const { lead } = first, fits = () => { c.font = `bold ${size}px ${SERIF}`; return c.measureText(line).width <= wide - pad * 2 }; while (size > first.size * 0.72 && !fits()) size -= 2; if (fits()) { first.lead = lead * size / first.size; first.size = size; first.rows = [line] } }
   const tall = first.rows.length * first.lead + (second ? 14 + second.rows.length * second.lead : 0) + pad * 1.4, top = boxed ? high - tall : (high - tall) / 2
   if (boxed || strong) { c.fillStyle = strong ? '#000000' : 'rgba(26,13,10,0.93)'; c.strokeStyle = GOLD; c.lineWidth = 5; c.beginPath(); c.roundRect(4, top + 3, wide - 8, tall - 7, 26); c.fill(); c.stroke() }
   c.textAlign = 'center'; c.textBaseline = 'middle'; c.lineJoin = 'round'; let y = top + pad * 0.7
