@@ -10,7 +10,9 @@ export type RoomSurface = {
   center: Vec3; normal: Vec3; width: number; height: number
   vertices: Vec3[]
 }
+export type RoomContact = Struck & { surfaceId: string | null }
 export type RoomModel = World & {
+  traceContact(from: Vec3, to: Vec3, radius: number): RoomContact | null
   seed: number; floor: number; surfaces: readonly RoomSurface[]
   boxes: readonly RoomBox[]; scanTruncated: boolean
 }
@@ -176,25 +178,29 @@ export function createRoomModel(input: unknown = {}): RoomModel {
     for(const ch of JSON.stringify([s.id,s.label,s.center,s.normal,s.width,s.height,s.tags]))h=Math.imul(h^ch.charCodeAt(0),16777619)
     return h>>>0
   },2166136261)
+  const traceContact = (from:Vec3,to:Vec3,radius:number):RoomContact|null => {
+    if(!valid(from)||!valid(to)||!finite(radius)||radius<0||radius>100)return null
+    const way=sub(to,from)
+    if(norm(way)<EPS)return null
+    let best:RoomContact|null=null
+    if(way[1]<-EPS&&to[1]<=floor+radius){
+      const at=Math.max(0,(floor+radius-from[1])/way[1])
+      if(at<=1)best={at,point:add(from,way,at),normal:[0,1,0],surfaceId:null}
+    }
+    const low=[0,1,2].map(i=>Math.min(from[i]!,to[i]!)-radius)
+    const high=[0,1,2].map(i=>Math.max(from[i]!,to[i]!)+radius)
+    for(const s of near(low[0]!,low[2]!,high[0]!,high[2]!)){
+      if(s.low.some((v,i)=>v>high[i]!)||s.high.some((v,i)=>v<low[i]!))continue
+      const hit=surfaceHit(s.surface,from,way,radius)
+      if(hit&&(!best||hit.at<best.at))best={...hit,surfaceId:s.surface.id}
+    }
+    return best
+  }
   return {
-    seed,floor,surfaces,boxes,scanTruncated,
+    seed,floor,surfaces,boxes,scanTruncated,traceContact,
     trace(from,to,radius){
-      if(!valid(from)||!valid(to)||!finite(radius)||radius<0||radius>100)return null
-      const way=sub(to,from)
-      if(norm(way)<EPS)return null
-      let best:Struck|null=null
-      if(way[1]<-EPS&&to[1]<=floor+radius){
-        const at=Math.max(0,(floor+radius-from[1])/way[1])
-        if(at<=1)best={at,point:add(from,way,at),normal:[0,1,0]}
-      }
-      const low=[0,1,2].map(i=>Math.min(from[i]!,to[i]!)-radius)
-      const high=[0,1,2].map(i=>Math.max(from[i]!,to[i]!)+radius)
-      for(const s of near(low[0]!,low[2]!,high[0]!,high[2]!)){
-        if(s.low.some((v,i)=>v>high[i]!)||s.high.some((v,i)=>v<low[i]!))continue
-        const hit=surfaceHit(s.surface,from,way,radius)
-        if(hit&&(!best||hit.at<best.at))best=hit
-      }
-      return best
+      const hit=traceContact(from,to,radius)
+      return hit&&{at:hit.at,point:hit.point,normal:hit.normal}
     },
     under(x,z,y){
       if(![x,z,y].every(v=>finite(v)&&Math.abs(v)<=1000))return floor
