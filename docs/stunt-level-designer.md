@@ -39,6 +39,9 @@ Call reset on a reference-space reset, tracking suspension or session end. Track
 
 The Movement Studio opens with two optional **Try a stunt course** presets. **Wall-to-Pad** starts by the right wall; jump into it, then let go and drift toward the red pad. In **Two-Wall Rebound**, jump diagonally into the right/back corner, then steer backward and left toward its pad. **Retry course** restores the launch point immediately. Misses leave Debbie on the ordinary floor; neither route moves the spectator camera. Pad squash is visual only and respects reduced-motion settings. Layout copies retain the compact floor launch coordinates as part of version 1; existing layouts without them still launch from center. These are synthetic rooms, not Quest passthrough.
 
+## Stunt scoring inputs
+The move journal separates an authoritative accepted input or gameplay contact from a visual pose. A move has a stable ID and attempt number, and can start, complete, or be invalidated once. Landings have their own contact receipt. A retry changes the run generation so late callbacks cannot score a new run. The animation gallery never proposes scoring events. This is the shared event contract, not a score or HUD implementation.
+
 ## Performer cannon
 
 Open **Across the Big Top** to rehearse without editing. With Debbie beside the cannon, choose **Enter cannon**, use the aim slider, and choose **Launch Debbie**. Straight ahead reaches the red crash pad. The camera stays seated and floor controls resume after the stunt. **Reset cannon stunt** or **Retry course** returns Debbie to the start. In Edit, place and rotate **Performer cannon** like any other piece. Its position and direction are included in save and JSON export. The prop itself is not a standing surface. This is virtual Movement Studio play, not physical-room passthrough placement.
