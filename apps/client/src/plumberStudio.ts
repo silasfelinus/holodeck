@@ -11,6 +11,7 @@ import type { EquipmentActor, Grip } from '../../../packages/hidden-worlds/plumb
 import { DEFAULT_HEAD_FEATURES } from '../../../packages/scene-protocol/head-features.ts'
 import { buildRigBody } from './rigBody.ts'
 import type { RigBody } from './rigBody.ts'
+import { DebbieAvatar } from './debbieAvatar.ts'
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T
 const labels = (id: string) => id.replace(/([A-Z])/g, ' $1').replace(/^./, s => s.toUpperCase())
@@ -217,6 +218,45 @@ function start() {
     const text = labels(motion)
     if ($('motion').textContent !== text) $('motion').textContent = text
   }
+  let debbie: DebbieAvatar | undefined
+  let avatarEpoch = 0
+  const avatarFile = $<HTMLInputElement>('debbie-file')
+  const removeAvatar = $<HTMLButtonElement>('debbie-remove')
+  const avatarStatus = $('debbie-status')
+  const standIn = (resetPicker = true) => {
+    ++avatarEpoch
+    debbie?.dispose()
+    debbie = undefined
+    body.root.setEnabled(true)
+    canvas.dataset.avatar = 'stand-in'
+    delete canvas.dataset.avatarClip
+    if (resetPicker) avatarFile.value = ''
+    removeAvatar.disabled = true
+    avatarStatus.textContent = 'The stand-in is active.'
+  }
+  removeAvatar.onclick = () => standIn()
+  avatarFile.onchange = async () => {
+    const file = avatarFile.files?.[0]
+    if (!file) return
+    standIn(false)
+    const epoch = avatarEpoch
+    avatarStatus.textContent = 'Loading Debbie on this device…'
+    removeAvatar.disabled = false
+    try {
+      const next = await DebbieAvatar.load(file, scene, () => epoch === avatarEpoch && !scene.isDisposed)
+      if (!next) return
+      debbie = next
+      controller.reset()
+      updateMode('free')
+      avatarStatus.textContent = 'Debbie is ready on Floor. Other stations use the stand-in.'
+      canvas.focus({ preventScroll: true })
+    } catch (error) {
+      if (epoch !== avatarEpoch) return
+      standIn()
+      avatarStatus.textContent = error instanceof Error && error.message.startsWith('Use ')
+        ? error.message : 'Could not open Debbie here. The stand-in is still available.'
+    }
+  }
   updateMode('free')
   engine.runRenderLoop(() => {
     const dt = Math.min(.05, engine.getDeltaTime() / 1000)
@@ -227,11 +267,30 @@ function start() {
       const z = Number(pressed('up','KeyW','ArrowUp')) - Number(pressed('down','KeyS','ArrowDown')) - dead(pad?.axes[1])
       const input = { x, z, jump: pressed('jump','Space') || !!pad?.buttons[0]?.pressed, slide: pressed('slide','ShiftLeft','ShiftRight') || !!pad?.buttons[1]?.pressed, crouch: pressed('crouch','KeyC') || !!pad?.buttons[2]?.pressed }
       const actor: EquipmentActor = (mode === 'rope' ? rope : mode === 'trapeze' ? trapeze : mode === 'pole' ? pole : mode === 'pool' ? pool : controller).step(input, dt)
-      applyPose(body, actor.pose, actor.position, actor.yaw)
-      if(actor.grip)applyGrip(body,actor.grip)
+      const clip = mode === 'free' ? debbie?.draw(actor.motion, actor.position, actor.yaw, dt) : undefined
+      if (!clip) {
+        if (canvas.dataset.avatar === 'debbie') debbie?.hide()
+        applyPose(body, actor.pose, actor.position, actor.yaw)
+        if(actor.grip)applyGrip(body,actor.grip)
+      }
+      const avatar = clip ? 'debbie' : 'stand-in'
+      if (canvas.dataset.avatar !== avatar) {
+        canvas.dataset.avatar = avatar
+        body.root.setEnabled(!clip)
+      }
+      if (canvas.dataset.avatarClip !== clip) {
+        if (clip) canvas.dataset.avatarClip = clip
+        else delete canvas.dataset.avatarClip
+      }
       if(actor.bar)updateBar(actor.bar)
       report(actor.motion)
     } else {
+      if (canvas.dataset.avatar === 'debbie') {
+        debbie?.hide()
+        body.root.setEnabled(true)
+        canvas.dataset.avatar = 'stand-in'
+        delete canvas.dataset.avatarClip
+      }
       if (!paused) time += dt
       const id = selected.value as Motion
       const frame = mode === 'gallery' ? galleryAt(time) : { motion: id, pose: sampleMotion(id, CLIPS[id].loop ? time : time % (CLIPS[id].seconds + .55)) }
@@ -243,7 +302,7 @@ function start() {
   })
   const resize = new ResizeObserver(() => { engine.resize(); fitCamera() })
   resize.observe(canvas)
-  window.addEventListener('pagehide', event => { if (!event.persisted) { resize.disconnect(); body.dispose(); scene.dispose(); engine.dispose() } })
+  window.addEventListener('pagehide', event => { if (!event.persisted) { resize.disconnect(); ++avatarEpoch; debbie?.dispose(); body.dispose(); scene.dispose(); engine.dispose() } })
 }
 try { start() } catch (error) {
   const message = $('error')
