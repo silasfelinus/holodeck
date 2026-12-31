@@ -12,12 +12,19 @@
   <header><div><p class="eyebrow">HIDDEN WORLDS / DEVELOPMENT DEMO</p><h1>Save the Plumber</h1></div><a href="./">Back to Holodeck</a></header>
   <div class="workspace">
     <section class="stage" aria-label="3D movement stage">
-      <canvas id="stage" tabindex="0" aria-label="3D heroine on a simulated floor"></canvas>
+      <canvas id="stage" data-avatar="stand-in" tabindex="0" aria-label="3D heroine on a simulated floor"></canvas>
       <div class="readout"><span id="mode">Free play</span><strong id="motion" role="status">Idle</strong></div>
       <p id="error" hidden role="alert"></p>
     </section>
     <section class="controls" aria-label="Movement controls">
       <h2>Movement studio</h2>
+      <details>
+        <summary>Debbie character preview</summary>
+        <label for="debbie-file">Load Debbie for Floor</label>
+        <input id="debbie-file" type="file" accept=".glb" aria-describedby="debbie-status">
+        <button id="debbie-remove" type="button" disabled>Use stand-in</button>
+        <p class="note" id="debbie-status" role="status">Choose Debbie-Animated.glb from the rig pack. The file stays on this device.</p>
+      </details>
       <div class="actions"><button id="free" type="button" aria-pressed="true">Floor</button><button id="rope" type="button" aria-pressed="false">Balance ropes</button></div>
       <div class="actions"><button id="trapeze" type="button" aria-pressed="false">Trapeze</button><button id="pole" type="button" aria-pressed="false">Pole</button></div><button id="pool" type="button" aria-pressed="false">Pool</button>
       <div class="dpad" aria-label="Hold to move">

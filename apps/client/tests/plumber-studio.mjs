@@ -74,6 +74,44 @@ try {
   assert.equal(await page.locator('#mode').textContent(), 'Transition gallery')
   await page.locator('#reset').click()
   assert.equal(await page.locator('#mode').textContent(), 'Free play')
+  if (process.env.PLUMBER_DEBBIE_TEST_GLB) {
+    await page.locator('summary', { hasText: 'Debbie character preview' }).click()
+    const picker = page.locator('#debbie-file')
+    const stage = page.locator('#stage')
+    const status = page.locator('#debbie-status')
+    await picker.setInputFiles({ name: 'not-debbie.glb', mimeType: 'model/gltf-binary', buffer: Buffer.alloc(7_220_084) })
+    await page.waitForFunction(() => document.querySelector('#debbie-status').textContent.includes('Use the original'))
+    assert.equal(await stage.getAttribute('data-avatar'), 'stand-in')
+    const requests = []
+    const log = request => requests.push({ url: request.url(), method: request.method() })
+    page.on('request', log)
+    await picker.setInputFiles(process.env.PLUMBER_DEBBIE_TEST_GLB)
+    await page.waitForFunction(() => document.querySelector('#stage').dataset.avatarClip === 'Idle')
+    assert.match(await status.textContent(), /Other stations use the stand-in/)
+    // Cold Babylon material helpers may load same-origin JS chunks and decode
+    // embedded textures through a page-local blob; neither sends GLB bytes.
+    assert.deepEqual(requests.filter(({ url, method }) =>
+      method !== 'GET' || !(url.startsWith('blob:' + origin.origin + '/')
+        || (new URL(url).origin === origin.origin && new URL(url).pathname.startsWith('/assets/')
+          && new URL(url).pathname.endsWith('.js')))), [])
+    page.off('request', log)
+    if (process.env.PLUMBER_DEBBIE_TEST_SCREENSHOT) {
+      await page.screenshot({ path: process.env.PLUMBER_DEBBIE_TEST_SCREENSHOT })
+    }
+    await page.keyboard.down('KeyW')
+    await page.waitForFunction(() => document.querySelector('#stage').dataset.avatarClip === 'Run')
+    await page.keyboard.down('Space')
+    await page.waitForFunction(() => document.querySelector('#stage').dataset.avatarClip === 'RunningJump')
+    await page.keyboard.up('Space')
+    await page.keyboard.up('KeyW')
+    await page.locator('#rope').click()
+    await page.waitForFunction(() => document.querySelector('#stage').dataset.avatar === 'stand-in')
+    await page.locator('#free').click()
+    await page.waitForFunction(() => document.querySelector('#stage').dataset.avatarClip === 'Idle')
+    await page.locator('#debbie-remove').click()
+    assert.equal(await stage.getAttribute('data-avatar'), 'stand-in')
+    assert.equal(await stage.getAttribute('data-avatar-clip'), null)
+  }
   await page.setViewportSize({ width: 390, height: 844 })
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)
   assert.deepEqual(errors, [])
