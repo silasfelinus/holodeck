@@ -16,3 +16,9 @@ The rival troupe are anthropomorphic rat clowns. For their first act, pair the d
 The Hidden Worlds tabletop adapter fits the existing three-metre practice layout onto a confirmed horizontal room surface, keeping a three-centimetre rim. Points, piece sizes and rotations use one shared transform; the existing movement controller and save format stay in local stage coordinates. Tagged hits on the confirmed surface can place pieces; wrong surfaces, missing surfaces and placements that overhang are rejected. Nothing about the room goes into a layout export.
 
 The synthetic tabletop test plays a run and jump with the existing controller, lands on the projected crash pad, and checks the actor's path against the room geometry. This does not select or track a Quest surface, render in passthrough, or support a floor-to-table transfer. Those need the room-mapped play milestone and a physical Quest 3 pass.
+
+## Floor acrobatics
+
+In **Floor** or **Play layout**, open **Floor acrobatics** for four playable ground moves. On a keyboard use **Z** (somersault), **X** (cartwheel), **V** (front handspring), and **B** (back handspring). The gamepad D-pad maps **up / right / left / down** in the same order. The current move direction sets Debbie's facing; cartwheel travels to her right and back handspring travels backward. A move plays once per press and stops at walls or a change in support.
+
+The poses animate Debbie's loaded rig rather than replacing her with the stand-in. The six ordinary movement clips and the verified rig file are unchanged. Wall running and contact-calibrated hand planting are not yet available.

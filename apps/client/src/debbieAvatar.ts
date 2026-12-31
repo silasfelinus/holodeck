@@ -2,8 +2,8 @@ import { Quaternion, TransformNode, Vector3 } from '@babylonjs/core'
 import type { AnimationGroup, AssetContainer, Scene } from '@babylonjs/core'
 import { LoadAssetContainerAsync } from '@babylonjs/core/Loading/sceneLoader'
 import '@babylonjs/loaders/glTF/2.0'
-import { HERO_HEIGHT } from '../../../packages/hidden-worlds/plumber-motion.ts'
-import type { Motion, V3 } from '../../../packages/hidden-worlds/plumber-motion.ts'
+import { HERO_HEIGHT, isGroundStunt } from '../../../packages/hidden-worlds/plumber-motion.ts'
+import type { Joint, Motion, Pose, V3 } from '../../../packages/hidden-worlds/plumber-motion.ts'
 import { DEBBIE_FLOOR_CLIPS, DebbieMotion, debbiePelvisOffset } from '../../../packages/hidden-worlds/debbie-motion.ts'
 
 // Accept only the exact reviewed, self-contained game asset, bundled or local.
@@ -12,6 +12,14 @@ export const DEBBIE_BYTES = 7_220_084
 const DEBBIE_SHA256 = '78411ad363e9d8078f3b9f705947834d6e06748891ffc9134965c854b3f111c8'
 const DEBBIE_HEIGHT = 1.903
 const requiredClips = DEBBIE_FLOOR_CLIPS
+const stuntBones: Partial<Record<Joint,string>> = {
+  chest:'Spine2', head:'Head',
+  leftArm:'LeftArm', leftForearm:'LeftForeArm', rightArm:'RightArm', rightForearm:'RightForeArm',
+  leftLeg:'LeftUpLeg', leftShin:'LeftLeg', rightLeg:'RightUpLeg', rightShin:'RightLeg',
+}
+const degrees = Math.PI / 180
+type StuntBone = { joint: Joint; node: TransformNode; rest: Quaternion; axes: [Vector3,Vector3,Vector3] }
+
 
 export async function debbieBytes(file: Blob): Promise<Uint8Array<ArrayBuffer>> {
   if (file.size !== DEBBIE_BYTES) throw new Error('Use Debbie-Animated.glb from the Debbie rig pack.')
@@ -54,9 +62,20 @@ export class DebbieAvatar {
   private from?: Map<TransformNode,{ rotation: Quaternion | null; height: number }>
   private lastPosition?: Vector3
   private speed = 0
-  private constructor(private bank: AssetContainer, private anchor: TransformNode) {
+  private readonly stuntBones: StuntBone[]
+  private inStunt = false
+  private readonly neutral: Map<TransformNode, { rotation: Quaternion | null; position: Vector3 }>
+  private constructor(private bank: AssetContainer, private anchor: TransformNode, private stuntPivot: TransformNode) {
     this.bones = [...new Set(bank.animationGroups.flatMap(group =>
       group.targetedAnimations.map(({target}) => target).filter((target): target is TransformNode => target instanceof TransformNode)))]
+    this.neutral = new Map(this.bones.map(node=>[node,{rotation:node.rotationQuaternion?.clone() ?? null,position:node.position.clone()}]))
+    this.stuntBones = Object.entries(stuntBones).flatMap(([joint, name]): StuntBone[] => {
+      const node = this.bones.find(bone => bone.name.toLowerCase().endsWith(':'+name.toLowerCase()))
+      if (!node?.rotationQuaternion) return []
+      const inverse = node.computeWorldMatrix(true).clone().invert()
+      const axes = [Vector3.Right(),Vector3.Up(),Vector3.Forward()].map(axis => Vector3.TransformNormal(axis,inverse).normalize()) as StuntBone['axes']
+      return [{joint:joint as Joint,node,rest:node.rotationQuaternion.clone(),axes}]
+    })
   }
   static async load(file: File | undefined, scene: Scene, isCurrent: () => boolean, signal: AbortSignal) {
     const bytes = await debbieBytes(file ?? await bundledDebbie(signal))
@@ -87,12 +106,53 @@ export class DebbieAvatar {
     }
     bank.addAllToScene()
     const anchor = new TransformNode('Debbie free-play avatar', scene)
-    for (const node of bank.rootNodes) node.parent = anchor
+    const stuntPivot = new TransformNode('Debbie acrobatics pivot', scene)
+    stuntPivot.parent = anchor
+    // Invert around the rig's hip height, not her feet. Clip offsets remain
+    // a visual component; the controller remains at the support height.
+    stuntPivot.setPivotPoint(new Vector3(0,1.048,0))
+    for (const node of bank.rootNodes) node.parent = stuntPivot
     anchor.scaling.setAll(HERO_HEIGHT / DEBBIE_HEIGHT)
+    const avatar = new DebbieAvatar(bank, anchor, stuntPivot)
     anchor.setEnabled(false)
-    return new DebbieAvatar(bank, anchor)
+    return avatar
   }
-  draw(motion: Motion, position: V3, yaw: number, dt: number) {
+  private resetStunt() {
+    if (!this.inStunt) return
+    this.inStunt = false
+    this.stuntPivot.rotation.setAll(0)
+    this.stuntPivot.position.setAll(0)
+  }
+  private drawStunt(motion: Motion, pose: Pose, position: V3, yaw: number) {
+    if (!this.inStunt) {
+      this.current?.reset()
+      this.current?.stop()
+      this.current = undefined
+      this.from = undefined
+      this.timing.reset()
+      for (const [node,rest] of this.neutral) {
+        if (rest.rotation) node.rotationQuaternion?.copyFrom(rest.rotation)
+        node.position.copyFrom(rest.position)
+      }
+      this.inStunt = true
+    }
+    this.anchor.setEnabled(true)
+    this.anchor.position.copyFromFloats(...position)
+    this.anchor.rotation.y = yaw
+    this.stuntPivot.rotation.copyFromFloats(...pose.angles.hips.map(value=>value*degrees) as V3)
+    this.stuntPivot.position.copyFromFloats(...pose.offset.map(value=>value*DEBBIE_HEIGHT) as V3)
+    for (const {joint,node,rest,axes} of this.stuntBones) {
+      const [x,y,z] = pose.angles[joint]
+      const delta = Quaternion.RotationAxis(axes[1],y*degrees)
+        .multiply(Quaternion.RotationAxis(axes[0],x*degrees))
+        .multiply(Quaternion.RotationAxis(axes[2],z*degrees))
+      rest.multiplyToRef(delta,node.rotationQuaternion!)
+    }
+    return motion
+  }
+  draw(motion: Motion, pose: Pose, position: V3, yaw: number, dt: number) {
+    if (isGroundStunt(motion)) return this.drawStunt(motion,pose,position,yaw)
+    this.resetStunt()
     const previous = this.lastPosition
     if (previous && dt > 0) {
       const horizontal = Math.hypot(previous.x-position[0],previous.z-position[2])
@@ -127,6 +187,7 @@ export class DebbieAvatar {
     return playback.clip
   }
   hide() {
+    this.resetStunt()
     this.anchor.setEnabled(false)
     this.current?.stop()
     this.current = undefined
