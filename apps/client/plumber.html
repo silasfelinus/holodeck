@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>Save the Plumber · Movement Studio</title>
+  <link rel="stylesheet" href="/src/plumberStudio.css">
+</head>
+<body>
+<main>
+  <header><div><p class="eyebrow">HIDDEN WORLDS / DEVELOPMENT DEMO</p><h1>Save the Plumber</h1></div><a href="./">Back to Holodeck</a></header>
+  <div class="workspace">
+    <section class="stage" aria-label="3D movement stage">
+      <canvas id="stage" tabindex="0" aria-label="3D heroine on a simulated floor"></canvas>
+      <div class="readout"><span id="mode">Free play</span><strong id="motion" role="status">Idle</strong></div>
+      <p id="error" hidden role="alert"></p>
+    </section>
+    <section class="controls" aria-label="Movement controls">
+      <h2>Movement studio</h2>
+      <button id="free" type="button" aria-pressed="true">Free play</button>
+      <div class="dpad" aria-label="Hold to move">
+        <button data-move="up" aria-label="Move forward">↑</button>
+        <button data-move="left" aria-label="Move left">←</button>
+        <button data-move="down" aria-label="Move backward">↓</button>
+        <button data-move="right" aria-label="Move right">→</button>
+      </div>
+      <div class="actions"><button data-move="jump">Jump / double jump</button><button data-move="slide">Slide</button></div>
+      <p>WASD or arrows · Space to jump · Shift to slide. Gamepad: left stick, A, B.</p>
+      <hr>
+      <label for="clip">Inspect an animation</label>
+      <select id="clip"></select>
+      <div class="actions"><button id="play">Play clip</button><button id="gallery">Play all 27</button></div>
+      <button id="pause" aria-pressed="false">Pause preview</button>
+      <label for="facing">Portal / facing direction</label>
+      <select id="facing"><option value="0">Forward</option><option value="1">Right wall</option><option value="2">Back wall</option><option value="3">Left wall</option></select>
+      <button id="reset">Reset heroine</button>
+      <p class="note">Editable stand-in. Floor controls are live; trapeze, pole, pool and portals are animation previews until the room course is built.</p>
+    </section>
+  </div>
+</main>
+<script type="module" src="/src/plumberStudio.ts"></script>
+</body>
+</html>
