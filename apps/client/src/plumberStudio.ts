@@ -11,6 +11,9 @@ import type { EquipmentActor, Grip } from '../../../packages/hidden-worlds/plumb
 import { DEFAULT_HEAD_FEATURES } from '../../../packages/scene-protocol/head-features.ts'
 import { buildRigBody } from './rigBody.ts'
 import type { RigBody } from './rigBody.ts'
+import { buildStuntEditor } from './stuntEditor.ts'
+import { courseSurface } from '../../../packages/hidden-worlds/stunt-layout.ts'
+import type { Piece } from '../../../packages/hidden-worlds/stunt-layout.ts'
 import { DebbieAvatar } from './debbieAvatar.ts'
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T
@@ -129,7 +132,8 @@ function start() {
     const m=MeshBuilder.CreateBox(p.id+'-wall',{width:p.normal[0]===0?3:.04,height:1,depth:p.normal[0]===0?.04:3},scene)
     m.position.set(p.center[0]-p.normal[0]*.02,p.center[1],p.center[2]-p.normal[2]*.02);m.material=wallMat;return m
   })
-  const controller = new PlumberController(createRoomModel({planes:wallPlanes}))
+  let authoredPieces: readonly Piece[] = []
+  const controller = new PlumberController(createRoomModel({planes:wallPlanes}), (x,z,y) => courseSurface(authoredPieces,x,z,y))
   const trapeze = new TrapezePractice(), pole = new PolePractice(), pool = new PoolPractice()
   const rope = new RopePracticeController()
   const selected = $<HTMLSelectElement>('clip'), facing = $<HTMLSelectElement>('facing')
@@ -137,6 +141,7 @@ function start() {
   let mode: 'free' | 'rope' | 'trapeze' | 'pole' | 'pool' | 'clip' | 'gallery' = 'free', time = 0, paused = false
   const keys = new Set<string>(), held = new Set<string>()
   const clearInput = () => { keys.clear(); held.clear() }
+  let editingLayout = false
   const playing = () => mode !== 'clip' && mode !== 'gallery'
   // Fit the full wall-practice area, including the near corners, without
   // following the heroine or requiring the seated spectator to move.
@@ -187,7 +192,7 @@ function start() {
   $('reset').onclick = () => { controller.reset(); rope.reset(); trapeze.reset(); pole.reset(); pool.reset(); updateMode(playing() ? mode : 'free'); canvas.focus({ preventScroll: true }) }
   const movementKeys = new Set(['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space','ShiftLeft','ShiftRight','KeyC'])
   window.addEventListener('keydown', e => {
-    if (!playing() || !movementKeys.has(e.code) || e.target instanceof HTMLSelectElement || (e.target instanceof HTMLButtonElement && e.code === 'Space')) return
+    if (editingLayout || !playing() || !movementKeys.has(e.code) || e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement || (e.target instanceof HTMLButtonElement && e.code === 'Space')) return
     e.preventDefault(); keys.add(e.code)
   })
   window.addEventListener('keyup', e => keys.delete(e.code))
@@ -196,6 +201,7 @@ function start() {
   for (const button of document.querySelectorAll<HTMLButtonElement>('[data-move]')) {
     const action = button.dataset.move!
     button.addEventListener('pointerdown', e => {
+      if (editingLayout) return
       e.preventDefault()
       if (!playing()) { controller.reset(); updateMode('free') }
       button.setPointerCapture(e.pointerId); held.add(action)
@@ -274,7 +280,25 @@ function start() {
   }
   updateMode('free')
   void loadAvatar()
+  const designer = buildStuntEditor(scene, floor, pieces => { authoredPieces = pieces; controller.reset() }, next => {
+    editingLayout = next
+    clearInput()
+    controller.reset()
+    updateMode('free')
+    if (next) $('mode').textContent = 'Edit layout'
+    else canvas.focus({ preventScroll:true })
+  })
   engine.runRenderLoop(() => {
+    if (designer.editing()) {
+      if (canvas.dataset.avatar === 'debbie') debbie?.hide()
+      body.root.setEnabled(false)
+      canvas.dataset.avatar = 'layout'
+      delete canvas.dataset.avatarClip
+      designer.show(true)
+      scene.render()
+      return
+    }
+    designer.show(mode === 'free')
     const dt = Math.min(.05, engine.getDeltaTime() / 1000)
     if (playing()) {
       const pad = navigator.getGamepads?.().find(p => p?.connected)
@@ -283,6 +307,8 @@ function start() {
       const z = Number(pressed('up','KeyW','ArrowUp')) - Number(pressed('down','KeyS','ArrowDown')) - dead(pad?.axes[1])
       const input = { x, z, jump: pressed('jump','Space') || !!pad?.buttons[0]?.pressed, slide: pressed('slide','ShiftLeft','ShiftRight') || !!pad?.buttons[1]?.pressed, crouch: pressed('crouch','KeyC') || !!pad?.buttons[2]?.pressed }
       const actor: EquipmentActor = (mode === 'rope' ? rope : mode === 'trapeze' ? trapeze : mode === 'pole' ? pole : mode === 'pool' ? pool : controller).step(input, dt)
+      const displayedHeight = actor.position[1].toFixed(3)
+      if (canvas.dataset.actorHeight !== displayedHeight) canvas.dataset.actorHeight = displayedHeight
       const clip = mode === 'free' ? debbie?.draw(actor.motion, actor.position, actor.yaw, dt) : undefined
       if (!clip) {
         if (canvas.dataset.avatar === 'debbie') debbie?.hide()
