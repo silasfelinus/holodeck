@@ -7,6 +7,7 @@ export type ArControls = {
   state(): ArButtonState
   press(): void
   clearEffects?(): void
+  wall?(): { label: string; press(): void }
   comfort?(): ArComfort
   setComfort?(value: Partial<ArComfort>): void
 }
