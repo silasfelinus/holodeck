@@ -15,3 +15,4 @@ local-assets/
 *.gguf
 *.safetensors
 __pycache__/
+/apps/client/.cache/plunger-rehearsal/
