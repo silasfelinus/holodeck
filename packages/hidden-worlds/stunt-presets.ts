@@ -10,6 +10,12 @@ export const STUNT_PRESETS = {
     start: [1.18,0],
     pad: [.77,0],
   },
+  cannon: {
+    name: 'Across the Big Top',
+    hint: 'Enter the cannon, aim, then launch across the room. Straight ahead lines up with the red pad.',
+    start: [-1.19,0],
+    pad: [.90,0],
+  },
   corner: {
     name: 'Two-Wall Rebound',
     hint: 'Jump diagonally forward and right into the corner. After both rebounds, steer back and left toward the red pad.',
@@ -22,7 +28,8 @@ export type StuntPreset = keyof typeof STUNT_PRESETS
 export function openStuntPreset(id: StuntPreset): Level {
   const spec=STUNT_PRESETS[id]
   return parseLevel({version:1,name:spec.name,start:[...spec.start],
-    pieces:[{id:'finish-pad',kind:'crash',x:spec.pad[0],y:0,z:spec.pad[1],turn:0}]})
+    pieces:[{id:'finish-pad',kind:'crash',x:spec.pad[0],y:0,z:spec.pad[1],turn:0},
+      ...(id === 'cannon' ? [{id:'stunt-cannon',kind:'cannon',x:-1.01,y:0,z:0,turn:1}] : [])]})
 }
 
 export function stuntRoomWalls(): RoomPlane[] {
