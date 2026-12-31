@@ -1,7 +1,6 @@
 // The tablet's Media tab in a music world of the emulated headset (Conductor resonance-worlds t-028):
 // music, pictures and the effects of the place, worked by the trigger of either hand while it goes on.
 import assert from 'node:assert/strict'
-import { libraryBar } from '../src/libraryTabletLayout.ts'
 import { until } from './city-town.mjs'
 import { goTo, mediaKey, openTab } from './page-tools.mjs'
 import { stickTwice } from './stick-twice.mjs'
@@ -14,7 +13,7 @@ const opens = (page, id) => until(page, 'the ' + id + ' page', id => document.qu
 export async function pull(page, hand, id) {
   if (id !== 'tab') await has(page, id)
   const library = id === 'tab' && await page.evaluate(() => document.querySelector('#world').dataset.xrTabletPage === 'library')
-  const { x, y, width, height } = library ? libraryBar(false, false).find(row => row.action === 'menu').rect : id === 'tab' ? await openTab(page, 'library-player') : await mediaKey(page, id)
+  const { x, y, width, height } = id === 'tab' ? await openTab(page, 'library-player') : await mediaKey(page, id)
   const pointed = await page.evaluate(async ([hand, px, py]) => {
     const device = window.__holodeckTestDevice, session = window.__holodeckTestSession, free = device.controllers[hand]
     const frames = async count => { while (count--) await new Promise(resolve => session.requestAnimationFrame(resolve)) }
