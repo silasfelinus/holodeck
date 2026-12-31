@@ -1,0 +1,182 @@
+// A local-space, editable traversal rig. Metres, y up, +z forward.
+// The collision/controller owns world position; the pose never moves it.
+export type V3 = [number, number, number]
+export const HERO_HEIGHT = 0.4572
+export const JOINTS = [
+  'hips', 'chest', 'head',
+  'leftArm', 'leftForearm', 'rightArm', 'rightForearm',
+  'leftLeg', 'leftShin', 'rightLeg', 'rightShin',
+] as const
+export type Joint = typeof JOINTS[number]
+type Angles = Partial<Record<Joint, V3>>
+export type Pose = { offset: V3; angles: Record<Joint, V3> }
+type Key = { t: number; offset?: V3; angles: Angles }
+type Clip = { seconds: number; loop: boolean; keys: Key[] }
+const a = (x = 0, y = 0, z = 0): V3 => [x, y, z]
+const k = (t: number, angles: Angles, offset?: V3): Key => ({ t, angles, offset })
+// Angles in degrees, offsets in fractions of heroine height. Explicitly authored
+// poses, including held contacts and anticipation; missing channels rest at zero.
+const gait = (s: number): Angles => ({
+  leftLeg: a(48 * s), rightLeg: a(-48 * s),
+  leftShin: a(Math.max(0, -s) * 65), rightShin: a(Math.max(0, s) * 65),
+  leftArm: a(-34 * s), rightArm: a(34 * s),
+  leftForearm: a(-65), rightForearm: a(-65), chest: a(10),
+})
+const crouch: Angles = {
+  hips: a(-18), chest: a(25), leftLeg: a(-55), rightLeg: a(-55),
+  leftShin: a(90), rightShin: a(90), leftArm: a(35), rightArm: a(35),
+}
+const reach: Angles = {
+  leftArm: a(180, 0, -8), rightArm: a(180, 0, 8),
+  leftForearm: a(-12), rightForearm: a(-12),
+}
+const tuck: Angles = {
+  leftLeg: a(-95), rightLeg: a(-95), leftShin: a(105), rightShin: a(105),
+  leftArm: a(-68), rightArm: a(-68), leftForearm: a(-75), rightForearm: a(-75),
+}
+const swim = (s: number): Angles => ({
+  hips: a(85), leftArm: a(100 + 70 * s), rightArm: a(100 - 70 * s),
+  leftForearm: a(-35), rightForearm: a(-35),
+  leftLeg: a(15 * s), rightLeg: a(-15 * s),
+  leftShin: a(15), rightShin: a(15), head: a(-25),
+})
+const climb = (s: number): Angles => ({
+  leftArm: a(140 + 35 * s), rightArm: a(140 - 35 * s),
+  leftForearm: a(-45), rightForearm: a(-45),
+  leftLeg: a(-40 - 25 * s), rightLeg: a(-40 + 25 * s),
+  leftShin: a(70), rightShin: a(70),
+})
+export const CLIPS = {
+  idle: { seconds: 2.8, loop: true, keys: [
+    k(0, { head: a(0, -8) }), k(.5, { chest: a(2), head: a(0, 8) }, a(0, .012)),
+    k(1, { head: a(0, -8) }),
+  ] },
+  idleStretch: { seconds: 2.2, loop: false, keys: [
+    k(0, {}), k(.35, { ...reach, chest: a(-12), head: a(-10) }),
+    k(.7, { ...reach, chest: a(0, 0, 12) }), k(1, {}),
+  ] },
+  run: { seconds: .52, loop: true, keys: [
+    k(0, gait(1)), k(.25, gait(0), a(0, .035)), k(.5, gait(-1)),
+    k(.75, gait(0), a(0, .035)), k(1, gait(1)),
+  ] },
+  turn: { seconds: .36, loop: false, keys: [
+    k(0, gait(.5)), k(.45, { ...crouch, chest: a(14, 48), head: a(0, 45) }, a(0, -.09)),
+    k(1, { chest: a(0, -10) }),
+  ] },
+  slide: { seconds: .64, loop: false, keys: [
+    k(0, gait(1)), k(.24, crouch, a(0, -.16)), k(.7, {
+      hips: a(-25), chest: a(-15), leftLeg: a(-75), rightLeg: a(-55),
+      leftShin: a(10), rightShin: a(30), leftArm: a(-25), rightArm: a(-25),
+    }, a(0, -.30)), k(1, crouch, a(0, -.14)),
+  ] },
+  skid: { seconds: .55, loop: false, keys: [
+    k(0, gait(-1)), k(.35, {
+      chest: a(-24), hips: a(-12), leftLeg: a(-36), rightLeg: a(18),
+      leftShin: a(20), rightShin: a(48), leftArm: a(0, 0, -65), rightArm: a(0, 0, 65),
+    }, a(0, -.08)), k(1, {}),
+  ] },
+  jump: { seconds: .45, loop: false, keys: [
+    k(0, crouch, a(0, -.13)), k(.32, reach), k(1, { ...reach, leftLeg: a(-35), rightLeg: a(15) }),
+  ] },
+  doubleJump: { seconds: .42, loop: false, keys: [
+    k(0, tuck), k(.38, { ...reach, leftLeg: a(22), rightLeg: a(22) }), k(1, tuck),
+  ] },
+  flip: { seconds: .63, loop: false, keys: [
+    k(0, tuck), k(.25, { ...tuck, hips: a(90) }), k(.5, { ...tuck, hips: a(180) }),
+    k(.75, { ...tuck, hips: a(270) }), k(1, { hips: a(360), ...reach }),
+  ] },
+  wallBounce: { seconds: .44, loop: false, keys: [
+    k(0, { ...crouch, chest: a(30, 0, -20), leftArm: a(-90), rightArm: a(-40) }),
+    k(.3, { ...tuck, hips: a(0, 0, 30) }), k(1, { ...reach, hips: a(0, 0, -12) }),
+  ] },
+  fall: { seconds: .72, loop: true, keys: [
+    k(0, { ...reach, leftLeg: a(-20), rightLeg: a(15) }),
+    k(.5, { leftArm: a(0, 0, -65), rightArm: a(0, 0, 65), leftLeg: a(15), rightLeg: a(-20) }),
+    k(1, { ...reach, leftLeg: a(-20), rightLeg: a(15) }),
+  ] },
+  land: { seconds: .38, loop: false, keys: [
+    k(0, reach), k(.26, crouch, a(0, -.14)), k(.65, crouch, a(0, -.06)), k(1, {}),
+  ] },
+  swim: { seconds: 1.12, loop: true, keys: [
+    k(0, swim(1)), k(.25, swim(0)), k(.5, swim(-1)), k(.75, swim(0)), k(1, swim(1)),
+  ] },
+  dive: { seconds: .66, loop: false, keys: [
+    k(0, crouch, a(0, -.11)), k(.36, { ...reach, hips: a(105) }),
+    k(.68, { ...reach, hips: a(150) }), k(1, swim(1)),
+  ] },
+  trapezeGrab: { seconds: .38, loop: false, keys: [k(0, tuck), k(.55, reach), k(1, reach)] },
+  trapezeSwing: { seconds: 1.3, loop: true, keys: [
+    k(0, { ...reach, hips: a(-28), leftLeg: a(-25), rightLeg: a(-25) }),
+    k(.5, { ...reach, hips: a(28), leftLeg: a(25), rightLeg: a(25) }),
+    k(1, { ...reach, hips: a(-28), leftLeg: a(-25), rightLeg: a(-25) }),
+  ] },
+  trapezeRelease: { seconds: .36, loop: false, keys: [
+    k(0, reach), k(.45, { ...tuck, chest: a(-15) }), k(1, { leftArm: a(0, 0, -60), rightArm: a(0, 0, 60) }),
+  ] },
+  poleGrab: { seconds: .36, loop: false, keys: [k(0, reach), k(.6, climb(1)), k(1, climb(1))] },
+  poleClimb: { seconds: .82, loop: true, keys: [k(0, climb(1)), k(.5, climb(-1)), k(1, climb(1))] },
+  poleSlide: { seconds: .76, loop: true, keys: [
+    k(0, climb(.2)), k(.5, { ...climb(.2), chest: a(-10), leftLeg: a(-65), rightLeg: a(-65) }),
+    k(1, climb(.2)),
+  ] },
+  poleDismount: { seconds: .48, loop: false, keys: [k(0, climb(1)), k(.45, tuck), k(1, reach)] },
+  wallEnter: { seconds: 1, loop: false, keys: [
+    k(0, gait(1), a(0, 0, -.4)), k(.45, gait(-1), a(0, 0, -.16)), k(1, {}),
+  ] },
+  wallExit: { seconds: 1, loop: false, keys: [
+    k(0, {}), k(.5, gait(1), a(0, 0, -.16)), k(1, gait(-1), a(0, 0, -.4)),
+  ] },
+  floorEnter: { seconds: 1.25, loop: false, keys: [
+    k(0, reach, a(0, -.75)), k(.4, climb(1), a(0, -.35)),
+    k(.7, crouch, a(0, -.08)), k(1, {}),
+  ] },
+  floorExit: { seconds: .88, loop: false, keys: [
+    k(0, {}), k(.3, crouch, a(0, -.12)), k(.65, reach, a(0, -.45)), k(1, reach, a(0, -.75)),
+  ] },
+  ceilingEnter: { seconds: 1.2, loop: false, keys: [
+    k(0, reach, a(0, .72)), k(.28, reach, a(0, .27)),
+    k(.54, reach, a(0, .27)), k(.78, tuck, a(0, .12)), k(1, reach),
+  ] },
+  ceilingExit: { seconds: 1.4, loop: false, keys: [
+    k(0, reach), k(.3, climb(1), a(0, .22)), k(.67, climb(-1), a(0, .5)),
+    k(1, reach, a(0, .72)),
+  ] },
+} satisfies Record<string, Clip>
+export type Motion = keyof typeof CLIPS
+const lerp = (a: V3, b: V3, t: number): V3 =>
+  [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]
+function mix(a: Key, b: Key, t: number): Pose {
+  return {
+    offset: lerp(a.offset ?? [0, 0, 0], b.offset ?? [0, 0, 0], t),
+    angles: Object.fromEntries(JOINTS.map(j => [j, lerp(a.angles[j] ?? [0, 0, 0], b.angles[j] ?? [0, 0, 0], t)])) as Pose['angles'],
+  }
+}
+export function sampleMotion(motion: Motion, elapsed: number): Pose {
+  const { seconds, loop, keys } = CLIPS[motion]
+  const t = Math.max(0, Number.isFinite(elapsed) ? elapsed : 0) / seconds
+  const phase = loop ? t % 1 : Math.min(1, t)
+  const i = keys.findIndex(key => key.t >= phase)
+  if (i <= 0) return mix(keys[0], keys[0], 0)
+  const a = keys[i - 1], b = keys[i]
+  return mix(a, b, (phase - a.t) / (b.t - a.t))
+}
+// Crossfading uses shortest angle paths, unlike the authored full flip itself.
+export function blendMotion(from: Pose, to: Pose, weight: number): Pose {
+  const w = Math.min(1, Math.max(0, Number.isFinite(weight) ? weight : 0))
+  const angles = Object.fromEntries(JOINTS.map(j => [
+    j, from.angles[j].map((v, i) => v + ((((to.angles[j][i] - v) % 360) + 540) % 360 - 180) * w),
+  ])) as Pose['angles']
+  return { angles, offset: lerp(from.offset, to.offset, w) }
+}
+export function orientOffset(offset: V3, yawRadians: number, height = HERO_HEIGHT): V3 {
+  const [x, y, z] = offset, cos = Math.cos(yawRadians), sin = Math.sin(yawRadians)
+  return [(x * cos + z * sin) * height, y * height, (z * cos - x * sin) * height]
+}
+// A gallery sequence for the rig preview, not a scripted gameplay route.
+export const GALLERY: readonly Motion[] = [
+  'wallEnter', 'idle', 'idleStretch', 'run', 'turn', 'skid', 'slide', 'jump',
+  'wallBounce', 'doubleJump', 'flip', 'fall', 'land', 'trapezeGrab',
+  'trapezeSwing', 'trapezeRelease', 'poleGrab', 'poleClimb', 'poleSlide',
+  'poleDismount', 'dive', 'swim', 'floorExit', 'floorEnter', 'ceilingExit',
+  'ceilingEnter', 'wallExit',
+]
