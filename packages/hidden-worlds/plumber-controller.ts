@@ -1,5 +1,6 @@
 import { CLIPS, blendMotion, sampleMotion } from './plumber-motion.ts'
 import type { Motion, Pose, V3 } from './plumber-motion.ts'
+import type { Landing } from './stunt-layout.ts'
 import type { World } from '../toys/world.ts'
 import { add, dot, reflect } from '../toys/world.ts'
 
@@ -35,7 +36,10 @@ export class PlumberController {
   private lastWall: V3 | null = null
 
   private readonly walls?: Pick<World, 'trace'>
-  constructor(walls?: Pick<World, 'trace'>) { this.walls = walls }
+  private readonly support: (x: number, z: number, maxHeight: number) => Landing
+  constructor(walls?: Pick<World, 'trace'>, support = (_x: number, _z: number, _maxHeight: number): Landing => ({height:0,contact:'solid'})) {
+    this.walls = walls; this.support = support
+  }
 
   get pose(): Pose {
     const pose = sampleMotion(this.motion, this.elapsed)
@@ -63,7 +67,8 @@ export class PlumberController {
     const moving = length > .15
     const jump = input.jump && !this.jumped, slide = input.slide && !this.slid
     this.jumped = input.jump; this.slid = input.slide
-    const ground = this.position[1] <= 0 && this.speed[1] <= 0
+    const prior = this.support(this.position[0], this.position[2], this.position[1] + .002)
+    const ground = this.position[1] <= prior.height + .002 && this.speed[1] <= 0
     const crouching = ground && !!input.crouch
     if (ground) this.sinceLanding += dt
     let turning = false
@@ -124,10 +129,19 @@ export class PlumberController {
         if (Math.abs(this.position[index]) === FLOOR_LIMIT) this.speed[index] = 0
       }
     }
-    this.position[1] = Math.max(0, this.position[1] + this.speed[1] * dt)
-    if (wasAir && this.position[1] === 0 && this.speed[1] <= 0) {
-      this.speed[1] = 0; this.jumps = 0; this.sinceLanding = 0; this.lastWall = null; this.wallLock = 0; this.play('land')
-    } else if (this.position[1] > 0) {
+    const oldY = this.position[1]
+    const support = this.support(this.position[0], this.position[2], oldY + (wasAir ? .002 : .065))
+    const nextY = Math.max(0, oldY + this.speed[1] * dt)
+    const landed = wasAir && this.speed[1] <= 0 && nextY <= support.height
+    const followed = !wasAir && Math.abs(support.height-oldY) <= .065
+    this.position[1] = landed || followed ? support.height : nextY
+    if (landed) {
+      this.jumps = 0; this.sinceLanding = 0; this.lastWall = null; this.wallLock = 0
+      this.speed[1] = support.contact === 'spring' && this.speed[1] < -.45 ? 2.6 : 0
+      if (support.contact === 'crash') this.speed[0] = this.speed[2] = this.chain = 0
+      if (this.speed[1] > 0) { this.chain = 0; this.jumps = 1; this.play('jump', true) }
+      else this.play('land')
+    } else if ((wasAir && !landed) || (!followed && this.position[1] > support.height)) {
       if (this.motion === 'doubleJump' && this.elapsed >= .14) this.play('flip')
       else if (this.speed[1] < 0 && !flips.has(this.motion) && !(this.motion === 'wallBounce' && this.elapsed < CLIPS.wallBounce.seconds)) this.play('fall')
     } else if (crouching && this.motion !== 'slide') {
