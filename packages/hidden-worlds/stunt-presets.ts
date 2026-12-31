@@ -1,0 +1,34 @@
+import { PRACTICE_WALL } from './plumber-controller.ts'
+import type { RoomPlane } from './room-model.ts'
+import { parseLevel } from './stunt-layout.ts'
+import type { Level } from './stunt-layout.ts'
+
+export const STUNT_PRESETS = {
+  warmup: {
+    name: 'Wall-to-Pad Warm-up',
+    hint: 'Jump toward the right wall, then steer left onto the red pad.',
+    start: [1.18,0],
+    pad: [.77,0],
+  },
+  corner: {
+    name: 'Two-Wall Rebound',
+    hint: 'Jump diagonally forward and right into the corner. After both rebounds, steer back and left toward the red pad.',
+    start: [1.03,.85],
+    pad: [.64,.74],
+  },
+} as const
+export type StuntPreset = keyof typeof STUNT_PRESETS
+
+export function openStuntPreset(id: StuntPreset): Level {
+  const spec=STUNT_PRESETS[id]
+  return parseLevel({version:1,name:spec.name,start:[...spec.start],
+    pieces:[{id:'finish-pad',kind:'crash',x:spec.pad[0],y:0,z:spec.pad[1],turn:0}]})
+}
+
+export function stuntRoomWalls(): RoomPlane[] {
+  return [
+    { id:'back',label:'wall',center:[0,.5,PRACTICE_WALL],normal:[0,0,-1],width:3,height:1 },
+    { id:'left',label:'wall',center:[-PRACTICE_WALL,.5,0],normal:[1,0,0],width:3,height:1 },
+    { id:'right',label:'wall',center:[PRACTICE_WALL,.5,0],normal:[-1,0,0],width:3,height:1 },
+  ]
+}

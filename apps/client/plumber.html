@@ -4,12 +4,12 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="referrer" content="no-referrer">
-  <title>Save the Plumber · Movement Studio</title>
+  <title>Break a Leg! · Movement Studio</title>
   <link rel="stylesheet" href="/src/plumberStudio.css">
 </head>
 <body>
 <main>
-  <header><div><p class="eyebrow">HIDDEN WORLDS / DEVELOPMENT DEMO</p><h1>Save the Plumber</h1></div><a href="./">Back to Holodeck</a></header>
+  <header><div><p class="eyebrow">HIDDEN WORLDS / DEVELOPMENT DEMO</p><h1>Break a Leg!</h1></div><a href="./">Back to Holodeck</a></header>
   <div class="workspace">
     <section class="stage" aria-label="3D movement stage">
       <canvas id="stage" data-avatar="stand-in" tabindex="0" aria-label="3D heroine on a simulated floor"></canvas>
@@ -18,6 +18,12 @@
     </section>
     <section class="controls" aria-label="Movement controls">
       <h2>Movement studio</h2>
+      <section class="courses" aria-label="Practice courses">
+        <h3>Try a stunt course</h3>
+        <div class="actions"><button id="maker-warmup" type="button" aria-pressed="false">Wall-to-Pad</button><button id="maker-corner" type="button" aria-pressed="false">Two-Wall Rebound</button></div>
+        <p id="maker-course-hint" role="status">Pick a course or keep exploring the floor.</p>
+        <button id="maker-retry" type="button" disabled>Retry course</button>
+      </section>
       <details>
         <summary>Debbie character preview</summary>
         <div class="actions"><button id="debbie-bundled" type="button">Use Debbie</button><button id="debbie-remove" type="button" disabled>Use stand-in</button></div>
