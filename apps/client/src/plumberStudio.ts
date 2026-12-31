@@ -86,6 +86,12 @@ function start() {
     camera.target.set(0, playing() ? .32 : .65, 0)
     for (const mesh of ropeMeshes) mesh.setEnabled(mode === 'rope')
     $('rope').setAttribute('aria-pressed', String(mode === 'rope'))
+    for (const action of ['up', 'down', 'slide', 'crouch']) {
+      const button = document.querySelector<HTMLButtonElement>('[data-move="' + action + '"]')!
+      button.disabled = mode === 'rope'
+    }
+    document.querySelector<HTMLButtonElement>('[data-move="jump"]')!.textContent =
+      mode === 'rope' ? 'Flip to other rope' : 'Jump / double jump'
     $('controls-hint').textContent = mode === 'rope' ? 'Left/right or stick to balance along the rope. Jump to flip to the opposite rope. All movement is the heroine, not the player.' : 'WASD/arrows · Space jump · Shift slide · C crouch. Gamepad: stick, A, B, X. Chain three running jumps after landing; crouch + jump for backflip.'
     $('free').setAttribute('aria-pressed', String(mode === 'free'))
     $('pause').setAttribute('aria-pressed', 'false')
@@ -93,8 +99,8 @@ function start() {
     $('pause').textContent = 'Pause preview'
     $('mode').textContent = mode === 'free' ? 'Free play' : mode === 'rope' ? 'Rope practice' : mode === 'gallery' ? 'Transition gallery' : 'Clip preview'
   }
-  $('free').onclick = () => { controller.reset(); updateMode('free'); canvas.focus() }
-  $('rope').onclick = () => { rope.reset(); updateMode('rope'); canvas.focus() }
+  $('free').onclick = () => { controller.reset(); updateMode('free'); canvas.focus({ preventScroll: true }) }
+  $('rope').onclick = () => { rope.reset(); updateMode('rope'); canvas.focus({ preventScroll: true }) }
   $('play').onclick = () => updateMode('clip')
   $('gallery').onclick = () => updateMode('gallery')
   selected.onchange = () => updateMode('clip')
@@ -103,7 +109,7 @@ function start() {
     $('pause').textContent = paused ? 'Resume preview' : 'Pause preview'
     $('pause').setAttribute('aria-pressed', String(paused))
   }
-  $('reset').onclick = () => { controller.reset(); rope.reset(); updateMode(mode === 'rope' ? 'rope' : 'free'); canvas.focus() }
+  $('reset').onclick = () => { controller.reset(); rope.reset(); updateMode(mode === 'rope' ? 'rope' : 'free'); canvas.focus({ preventScroll: true }) }
   const movementKeys = new Set(['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space','ShiftLeft','ShiftRight','KeyC'])
   window.addEventListener('keydown', e => {
     if (!playing() || !movementKeys.has(e.code) || e.target instanceof HTMLSelectElement || (e.target instanceof HTMLButtonElement && e.code === 'Space')) return
