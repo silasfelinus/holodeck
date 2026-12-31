@@ -159,6 +159,7 @@ export class ToyBox implements Stage {
   private open(): Kit {
     if (this.kit) return this.kit
     const { scene } = this, root = new TransformNode('toys', scene), fx = new ToyFx(scene, this.still), party = new PartyFx(scene), balls = new ToyBalls(this)
+    fx.arPolicy(...this.arPresentation)
     balls.balls.setLimit(this.limit)
     const bubbles = new BubbleMachine(this, this.still)
     return this.kit = { root, paint: new ToyPaint(scene), fx, party, plate: new ToyPlate(scene), horde: new ToyHorde(this), balls, plays: { superball: balls, laser: new ToyLaser(this), cat: new ToyCats(this), trampoline: new ToySprings(this),
@@ -218,6 +219,9 @@ export class ToyBox implements Stage {
     if (held.shown) { this.fx.poof(vec(held.at), rgb(ITEMS[held.id].color)); this.sound.away(vec(held.at)) }
     this.hands[side] = null; this.kit?.plays[held.id].rest?.(side)
   }
+  private arPresentation: [number, number] = [1, 1]
+  arEffectPolicy(opacity: number, motion: number) { this.arPresentation = [opacity, motion]; this.kit?.fx.arPolicy(opacity, motion) }
+  clearArEffects() { this.kit?.fx.clearTransient() }
   private clearAll() {
     for (const side of SIDES) this.vanish(side)
     for (const one of this.loose) this.fx.poof(one.at, rgb(ITEMS[one.id].color))

@@ -198,11 +198,11 @@ export const SPRITE_FRAGMENT = /* glsl */ `
 #extension GL_OES_standard_derivatives : enable
 precision highp float;
 varying vec2 vOn; varying vec4 vTint; varying vec4 vWhat;
-uniform sampler2D words; uniform float now;
+uniform sampler2D words; uniform float now; uniform float effectOpacity;
 ${INK_GLSL}
 void main() {
   float kind = floor(vWhat.x + 0.5), age = vWhat.z, seed = vWhat.w, r = length(vOn), turn = atan(vOn.y, vOn.x), px = fwidth(r) + 1e-4, a = 0.0, solid = 1.0; vec3 c = vTint.rgb;
-  if (kind < 0.5) { float k = clamp(1.0 - r, 0.0, 1.0); gl_FragColor = vec4(c * vTint.a * k * k * (1.0 + 2.0 * k * k), 0.0); return; }
+  if (kind < 0.5) { float k = clamp(1.0 - r, 0.0, 1.0); gl_FragColor = vec4(c * vTint.a * k * k * (1.0 + 2.0 * k * k), 0.0) * effectOpacity; return; }
   if (kind < 1.5) { a = 1.0 - smoothstep(0.97 - px, 0.97, r); float lit = dot(vOn, vec2(-0.45, 0.65)); c = mix(c * 0.62, c * 1.12, step(-0.12, lit)); c = mix(c, vec3(1.0), step(length(vOn - vec2(-0.32, 0.38)), 0.20)); c = mix(c, INK, smoothstep(0.76 - px, 0.78, r)); }
   else if (kind < 2.5) { float n = lump(vOn * 2.4 + vec2(seed * 9.0, seed * 5.0 - now * 6.0)), body = 1.0 - r - 0.55 * n * (0.4 + age); a = smoothstep(0.0, 0.10, body); c = mix(vec3(0.92, 0.16, 0.03), vec3(1.0, 0.52, 0.06), step(0.16, body)); c = mix(c, vec3(1.0, 0.90, 0.38), step(0.34, body)); c = mix(c, vec3(1.0, 1.0, 0.9), step(0.52, body)); solid = 0.55; }
   else if (kind < 3.5) { float w = 0.26 * (1.0 - age) + 0.02; a = (1.0 - smoothstep(w - px, w, abs(r - (1.0 - w)))) * step(r, 1.0); a *= step(age * 0.9, 0.35 + 0.65 * lump(vec2(turn * 3.0, seed * 7.0))); solid = 0.35; }
@@ -210,12 +210,12 @@ void main() {
   else if (kind < 5.5) { float spikes = abs(fract(turn * 6.5 / 6.2831853 * 2.0 + seed) - 0.5) * 2.0, edge = mix(0.55, 0.98, spikes); a = 1.0 - smoothstep(edge - px, edge, r); c = mix(vec3(1.0), c, step(edge * 0.55, r)); c = mix(c, INK, smoothstep(edge - 0.11, edge - 0.09, r)); }
   else if (kind < 6.5) { vec2 cell = vec2(mod(seed, 2.0), floor(seed / 2.0)); vec4 t = texture2D(words, vec2((cell.x + vOn.x * 0.5 + 0.5) / 2.0, 1.0 - (cell.y + 0.5 - vOn.y * 0.5) / 8.0)); a = t.a; c = t.rgb; }
   else if (kind < 7.5) { float puff = 0.80 + 0.13 * abs(sin(turn * 2.5 + seed * 9.0)), hole = lump(vOn * 2.6 + seed * 11.0); a = (1.0 - smoothstep(puff - px, puff, r)) * step(age * 1.05, hole + 0.28); c = mix(c * 0.7, c, step(-0.1, dot(vOn, vec2(-0.4, 0.7)))); c = mix(c, INK, max(smoothstep(puff - 0.13, puff - 0.11, r), (1.0 - smoothstep(0.02, 0.07, abs(age * 1.05 - hole - 0.28))) * 0.9)); }
-  else if (kind < 8.5) { float mid = (lump(vec2(vOn.x * 5.0 + seed * 31.0, floor(now * 30.0))) - 0.5) * 1.3 * (1.0 - vOn.x * vOn.x), d = abs(vOn.y - mid), k = clamp(1.0 - d * 2.2, 0.0, 1.0); gl_FragColor = vec4((c * k * k * 1.6 + vec3(1.0) * step(d, 0.10)) * (1.0 - age), step(d, 0.10) * 0.8 * (1.0 - age)); return; }
-  else if (kind < 9.5) { float t = vOn.x * 0.5 + 0.5, w = mix(0.05, 1.0, t), k = clamp(1.0 - abs(vOn.y) / w, 0.0, 1.0); gl_FragColor = vec4(c * vTint.a * t * (k * 1.4 + step(0.55, k)), 0.35 * vTint.a * t * step(0.55, k)); return; }
+  else if (kind < 8.5) { float mid = (lump(vec2(vOn.x * 5.0 + seed * 31.0, floor(now * 30.0))) - 0.5) * 1.3 * (1.0 - vOn.x * vOn.x), d = abs(vOn.y - mid), k = clamp(1.0 - d * 2.2, 0.0, 1.0); gl_FragColor = vec4((c * k * k * 1.6 + vec3(1.0) * step(d, 0.10)) * (1.0 - age), step(d, 0.10) * 0.8 * (1.0 - age)) * effectOpacity; return; }
+  else if (kind < 9.5) { float t = vOn.x * 0.5 + 0.5, w = mix(0.05, 1.0, t), k = clamp(1.0 - abs(vOn.y) / w, 0.0, 1.0); gl_FragColor = vec4(c * vTint.a * t * (k * 1.4 + step(0.55, k)), 0.35 * vTint.a * t * step(0.55, k)) * effectOpacity; return; }
   else if (kind < 10.5) { float edge = 0.44 + 0.30 * lump(vec2(cos(turn), sin(turn)) * 2.4 + seed * 17.0) + 0.24 * pow(lump(vec2(cos(turn), sin(turn)) * 5.0 + seed * 29.0), 3.0); a = 1.0 - smoothstep(edge - px, edge, r); c = mix(c, c * 0.68, smoothstep(edge - 0.16, edge - 0.14, r)); c = mix(c, vec3(1.0), step(lump(vOn * 4.0 + seed * 5.0), 0.16) * step(r, edge * 0.6)); c = mix(c, INK, smoothstep(edge - 0.07, edge - 0.06, r)); a *= step(age, 0.2 + 0.8 * lump(vOn * 5.0 + seed)); }
   else { float ring = 1.0 - smoothstep(0.05, 0.05 + px, abs(r - 0.86)), dash = step(0.35, fract(turn * 8.0 / 6.2831853 + now * 0.5)); a = ring * dash + (1.0 - smoothstep(0.12, 0.12 + px, r)); solid = 0.4; }
   a *= vTint.a; if (a < 0.01) discard;
-  gl_FragColor = vec4(c * a, a * solid);
+  gl_FragColor = vec4(c * a, a * solid) * effectOpacity;
 }`
 
 const PAPER_VERTEX = /* glsl */ `
@@ -274,8 +274,8 @@ export function bodyMaterial(scene: Scene, outline: number) {
   return m
 }
 export function spriteMaterial(scene: Scene, name: string) {
-  const m = made(scene, 'sprites-' + name, SPRITE_VERTEX, SPRITE_FRAGMENT, ['position', 'place', 'along', 'tint', 'what'], ['view', 'eye', 'now', 'rim'], ['words'], true)
-  m.setFloat('now', 0); m.setVector3('rim', Vector3.Zero())
+  const m = made(scene, 'sprites-' + name, SPRITE_VERTEX, SPRITE_FRAGMENT, ['position', 'place', 'along', 'tint', 'what'], ['view', 'eye', 'now', 'rim', 'effectOpacity'], ['words'], true)
+  m.setFloat('now', 0); m.setFloat('effectOpacity', 1); m.setVector3('rim', Vector3.Zero())
   return m
 }
 export function paperMaterial(scene: Scene, name: string, cut = false) { const m = made(scene, 'paper-' + name, PAPER_VERTEX, cut ? cutting(PAPER_FRAGMENT).replace('giveWay(vAt);', 'giveWay(vAt); if (dFdx(vUV.x) * dFdy(vUV.y) < dFdx(vUV.y) * dFdy(vUV.x)) discard; // The back of it, through a wall that gave way.\n') : PAPER_FRAGMENT, ['position', 'uv'], ['bright', ...cut ? CUTS : []], ['picture'], true); m.setFloat('bright', 1); return m }

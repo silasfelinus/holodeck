@@ -45,7 +45,7 @@ export class ToyFx {
     this.air.spray('star', p, 4, tone, 1.7, size * 0.16, 0.45, null, { falls: 2, spin: 5 })
   }
   begin(seconds: number) {
-    this.air.begin(seconds)
+    this.air.begin(seconds * this.motion)
     for (let i = this.said.length - 1; i >= 0; i--) {
       const s = this.said[i]!, age = (this.air.now - s.born) / 0.8
       if (age >= 1) { this.said.splice(i, 1); continue }
@@ -55,5 +55,16 @@ export class ToyFx {
     }
   }
   end(eye: Vector3, way: Vec3) { this.air.look(this.local([eye.x, eye.y, eye.z]), way); this.air.end(eye) }
+  /** AR owns only transient particles/decals/captions, never held or placed toys. */
+  arPolicy(opacity: number, motion: number) {
+    this.motion = motion
+    for (const sheet of [this.air.air, this.air.walls]) sheet.material.setFloat('effectOpacity', opacity)
+  }
+  clearTransient() {
+    this.air.clear()
+    this.air.air.send(); this.air.walls.send()
+    this.said.length = 0
+  }
+  private motion = 1
   dispose() { this.air.dispose(); this.words.dispose(); this.root.dispose() }
 }
