@@ -25,6 +25,7 @@ export type QuestRoomRead = {
 const MAX_PLANES = 64
 const movementTolerance = .025
 const rectangleTolerance = .004
+const openingClearance = .10
 const allowedLabels = new Set(['wall','floor','ceiling','table','couch','chair','seat','door','window','cabinet','shelf','screen','desk'])
 const angleOk = (a: Vec3, b: Vec3) => dot(a,b)>.9995
 
@@ -64,6 +65,17 @@ const same = (a:RoomPlane,b:RoomPlane) => a.label===b.label && long(sub(a.center
 const wall = (p:RoomPlane) => Math.abs(p.normal[1])<=.01 && p.width>=.65 && p.height>=.45 &&
   (p.label==='wall'||p.label==='unclassified')
 
+const opening = (p: RoomPlane) => p.label === 'door' || p.label === 'window'
+const cross = ([a,b,c]:Vec3,[d,e,f]:Vec3):Vec3 => [b*f-c*e,c*d-a*f,a*e-b*d]
+function obscuredByOpening(face:RoomPlane, gap:RoomPlane) {
+  if (!face.u || !gap.u || Math.abs(dot(face.normal,gap.normal))<.98) return false
+  const delta=sub(gap.center,face.center), v=unit(cross(face.normal,face.u)), gapV=unit(cross(gap.normal,gap.u))
+  const extent=(axis:Vec3)=>Math.abs(dot(axis,gap.u!))*gap.width/2+Math.abs(dot(axis,gapV))*gap.height/2
+  return Math.abs(dot(delta,face.normal))<=extent(face.normal)+openingClearance &&
+    Math.abs(dot(delta,face.u))<=face.width/2+extent(face.u)+openingClearance &&
+    Math.abs(dot(delta,v))<=face.height/2+extent(v)+openingClearance
+}
+
 // Instance is tied to one XR session. Call reset on a reference-space reset,
 // session end, or tracking suspension. Nothing is written outside the session.
 export class QuestRoomPlaneReader<S,R> {
@@ -102,12 +114,19 @@ export class QuestRoomPlaneReader<S,R> {
         const plane=project(surface,pose.transform.matrix,id)
         if (plane) next.set(id,{plane,updated:surface.lastChangedTime})
       }
+      if (!next.size) return empty('no-planes')
+      // The pilot does not cut holes into detected polygons. Exclude the
+      // whole ambiguous face, not just its candidate badge, so the course
+      // and wall-stick physics cannot treat a doorway as a solid wall.
+      const openings=[...next.values()].map(x=>x.plane).filter(opening)
+      for (const [id,{plane}] of next) {
+        if (opening(plane) || (wall(plane) && openings.some(gap=>obscuredByOpening(plane,gap)))) next.delete(id)
+      }
       this.current=next
       for (const [id,old] of this.approved) {
         const fresh=next.get(id)
         if (!fresh || fresh.updated!==old.updated || !same(old.plane,fresh.plane)) this.approved.delete(id)
       }
-      if (!next.size) return empty('no-planes')
       const planes=[...next.values()].map(x=>x.plane)
       const candidates=planes.filter(wall).map(({id,label})=>({id,label}))
       const confirmedWalls=[...this.approved.keys()]
