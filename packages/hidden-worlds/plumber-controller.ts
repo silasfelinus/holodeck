@@ -69,7 +69,8 @@ export class PlumberController {
     this.jumped = input.jump; this.slid = input.slide
     const prior = this.support(this.position[0], this.position[2], this.position[1] + .002)
     const ground = this.position[1] <= prior.height + .002 && this.speed[1] <= 0
-    const crouching = ground && !!input.crouch
+    const balancing = ground && prior.contact === 'rope'
+    const crouching = ground && !balancing && !!input.crouch
     if (ground) this.sinceLanding += dt
     let turning = false
     if (moving && !crouching && this.wallLock === 0) {
@@ -93,11 +94,11 @@ export class PlumberController {
         this.chain = 0; this.speed[1] = 1.65
         this.play('doubleJump', true)
       }
-    } else if (slide && ground && Math.hypot(this.speed[0], this.speed[2]) > .25) {
+    } else if (slide && ground && !balancing && Math.hypot(this.speed[0], this.speed[2]) > .25) {
       this.chain = 0; this.play('slide')
     }
     const locked = (this.motion === 'slide' || this.motion === 'land') && this.elapsed < CLIPS[this.motion].seconds
-    const speed = moving && !crouching ? .92 / Math.max(1, length) : 0
+    const speed = moving && !crouching ? (balancing ? .42 : .92) / Math.max(1, length) : 0
     if (this.wallLock === 0) {
       this.speed[0] = approach(this.speed[0], locked ? 0 : x * speed, (locked ? 1.6 : 4.2) * dt)
       this.speed[2] = approach(this.speed[2], locked ? 0 : z * speed, (locked ? 1.6 : 4.2) * dt)
@@ -140,10 +141,13 @@ export class PlumberController {
       this.speed[1] = support.contact === 'spring' && this.speed[1] < -.45 ? 2.6 : 0
       if (support.contact === 'crash') this.speed[0] = this.speed[2] = this.chain = 0
       if (this.speed[1] > 0) { this.chain = 0; this.jumps = 1; this.play('jump', true) }
+      else if (support.contact === 'rope') this.play(moving ? 'ropeBalance' : 'ropeIdle')
       else this.play('land')
     } else if ((wasAir && !landed) || (!followed && this.position[1] > support.height)) {
       if (this.motion === 'doubleJump' && this.elapsed >= .14) this.play('flip')
       else if (this.speed[1] < 0 && !flips.has(this.motion) && !(this.motion === 'wallBounce' && this.elapsed < CLIPS.wallBounce.seconds)) this.play('fall')
+    } else if (followed && support.contact === 'rope') {
+      this.chain = 0; this.play(moving ? 'ropeBalance' : 'ropeIdle')
     } else if (crouching && this.motion !== 'slide') {
       this.chain = 0; this.play('crouch')
     } else if (!locked && this.motion !== 'land') {

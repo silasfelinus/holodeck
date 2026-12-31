@@ -4,11 +4,12 @@ export const PIECES = {
   ramp: { label: 'Ramp', size: [.58, .26, .88], color: '#f0b84e', contact: 'solid' },
   crash: { label: 'Crash pad', size: [.68, .10, .64], color: '#e16b74', contact: 'crash' },
   spring: { label: 'Spring mat', size: [.53, .10, .53], color: '#9876de', contact: 'spring' },
+  rope: { label: 'Balance rope', size: [.18, .24, 1.24], color: '#e3bc6c', contact: 'rope' },
 } as const
 export type PieceKind = keyof typeof PIECES
 export type Piece = { id: string; kind: PieceKind; x: number; y: number; z: number; turn: number }
 export type Level = { version: 1; name: string; pieces: Piece[] }
-export type Landing = { height: number; contact: 'solid' | 'crash' | 'spring' }
+export type Landing = { height: number; contact: 'solid' | 'crash' | 'spring' | 'rope' }
 export const MAX_PIECES = 40
 export const MAX_LEVEL_BYTES = 32 * 1024
 export const emptyLevel = (): Level => ({ version: 1, name: 'My stunt room', pieces: [] })

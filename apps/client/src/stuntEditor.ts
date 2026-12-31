@@ -15,6 +15,20 @@ function option(label: string, value: string) {
 function id() { return globalThis.crypto.randomUUID() }
 function backdropMesh(scene: Scene, p: Piece) {
   const [w,h,d] = PIECES[p.kind].size
+  if (p.kind === 'rope') {
+    const diameter = .042
+    const cable = MeshBuilder.CreateCylinder(p.id + '-cable', {height:d,diameter,tessellation:12},scene)
+    cable.rotation.x = Math.PI / 2
+    cable.position.y = h - diameter / 2
+    const posts = [-1,1].map(side => {
+      const post = MeshBuilder.CreateCylinder(p.id + '-post', {height:h,diameterTop:.066,diameterBottom:.11,tessellation:10},scene)
+      post.position.set(0,h/2,side*(d/2-.055))
+      return post
+    })
+    const rope = Mesh.MergeMeshes([cable,...posts],true)!
+    rope.name = p.id
+    return rope
+  }
   if (p.kind !== 'ramp') return MeshBuilder.CreateBox(p.id, { width:w, height:h, depth:d }, scene)
   // Bottom corners and two high corners; top rises toward local +z.
   const positions = [-w/2,0,-d/2, w/2,0,-d/2, w/2,0,d/2, -w/2,0,d/2, w/2,h,d/2, -w/2,h,d/2]
@@ -71,7 +85,7 @@ export function buildStuntEditor(scene: Scene, floor: Mesh, changed: (pieces: re
     meshes.clear()
     for (const p of layout.pieces) {
       const mesh = backdropMesh(scene,p)
-      mesh.position.set(p.x,p.y + (p.kind === 'ramp' ? 0 : PIECES[p.kind].size[1]/2),p.z)
+      mesh.position.set(p.x,p.y + (p.kind === 'ramp' || p.kind === 'rope' ? 0 : PIECES[p.kind].size[1]/2),p.z)
       mesh.rotation.y = p.turn*Math.PI/2
       mesh.material = materials.get(p.kind)!
       meshes.set(p.id,mesh)
