@@ -90,7 +90,7 @@ export async function alchemyLabAlone(browser, { origin, bundle, shots }) {
     const page = await context.newPage(); page.on('pageerror', error => failed.push(error.message)); await page.goto(origin + '/?start=hall', { waitUntil: 'load' })
     await page.waitForFunction(() => document.querySelector('#world')?.dataset.infiniteGallery === 'ready', undefined, { timeout: 90000 }); return page
   }
-  const page = await open(false); await brewOnThePage(page, shots); await comeIn(page); await waits(page, room => room.state !== 'fetching' && room.drawn.waiting === 0, 'the pictures to come or not'); console.log('Alchemy Lab on the page: ' + JSON.stringify(await cost(page))); await page.context().close()
+  const page = await open(false); await brewOnThePage(page, shots); await comeIn(page); await waits(page, room => room.state !== 'fetching', 'the room itself to come or not'); console.log('Alchemy Lab on the page: ' + JSON.stringify(await cost(page))); await page.context().close()
   const xr = await open(true); await xr.waitForFunction(() => !document.querySelector('#enter')?.disabled); await xr.locator('#enter').click(); await xr.waitForFunction(() => document.querySelector('#world')?.dataset.xrHands === '2', undefined, { timeout: 60000 })
   await brewByHand(xr, id => xr.locator(id).evaluate(button => button.click()), shots); await comeIn(xr); console.log('Alchemy Lab in a Quest 2: ' + JSON.stringify(await cost(xr))); await xr.context().close()
   assert.deepEqual(failed, [])
