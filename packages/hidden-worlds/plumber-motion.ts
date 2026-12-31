@@ -22,6 +22,14 @@ const gait = (s: number): Angles => ({
   leftArm: a(-34 * s), rightArm: a(34 * s),
   leftForearm: a(-65), rightForearm: a(-65), chest: a(10),
 })
+const wallGait = (stride: number, side: number): Angles => ({
+  ...gait(stride), hips:a(0,0,74*side), chest:a(14,0,-8*side), head:a(-8,0,-24*side),
+  leftArm:a(-27*stride,0,-16), rightArm:a(27*stride,0,16),
+})
+const wallKeys = (side:number) => [
+  k(0,wallGait(1,side)), k(.25,wallGait(0,side),a(0,.025)), k(.5,wallGait(-1,side)),
+  k(.75,wallGait(0,side),a(0,.025)), k(1,wallGait(1,side)),
+]
 const crouch: Angles = {
   hips: a(-18), chest: a(25), leftLeg: a(-55), rightLeg: a(-55),
   leftShin: a(90), rightShin: a(90), leftArm: a(35), rightArm: a(35),
@@ -154,6 +162,8 @@ export const CLIPS = {
     k(.45, { ...tuck, hips: a(170) }), k(.72, { ...tuck, hips: a(300) }),
     k(1, { ...balance(0), hips: a(360) }),
   ] },
+  wallRunLeft: { seconds:.44, loop:true, keys:wallKeys(-1) },
+  wallRunRight: { seconds:.44, loop:true, keys:wallKeys(1) },
   wallBounce: { seconds: .44, loop: false, keys: [
     k(0, { ...crouch, chest: a(30, 0, -20), leftArm: a(-90), rightArm: a(-40) }),
     k(.3, { ...tuck, hips: a(0, 0, 30) }), k(1, { ...reach, hips: a(0, 0, -12) }),
@@ -249,7 +259,7 @@ export function orientOffset(offset: V3, yawRadians: number, height = HERO_HEIGH
 // A gallery sequence for the rig preview, not a scripted gameplay route.
 export const GALLERY: readonly Motion[] = [
   'wallEnter', 'idle', 'idleStretch', 'run', 'turn', 'skid', 'slide', 'jump',
-  'wallBounce', 'doubleJump', 'flip', 'chainJump', 'tripleJump', 'crouch', 'backflip', ...STUNTS, 'fall', 'land', 'trapezeGrab',
+  'wallBounce', 'wallRunLeft', 'wallRunRight', 'doubleJump', 'flip', 'chainJump', 'tripleJump', 'crouch', 'backflip', ...STUNTS, 'fall', 'land', 'trapezeGrab',
   'trapezeSwing', 'trapezeRelease', 'ropeIdle', 'ropeBalance', 'ropeTransferFlip', 'poleGrab', 'poleClimb', 'poleSlide',
   'poleDismount', 'dive', 'swim', 'floorExit', 'floorEnter', 'ceilingExit',
   'ceilingEnter', 'wallExit',

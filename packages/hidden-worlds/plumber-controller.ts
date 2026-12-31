@@ -4,7 +4,7 @@ import type { Landing } from './stunt-layout.ts'
 import type { World } from '../toys/world.ts'
 import { add, dot, reflect } from '../toys/world.ts'
 
-export type Input = { x: number; z: number; jump: boolean; slide: boolean; crouch?: boolean; stunt?: GroundStunt }
+export type Input = { x: number; z: number; jump: boolean; slide: boolean; crouch?: boolean; stunt?: GroundStunt; wallRun?: boolean }
 export type Actor = { position: V3; yaw: number; motion: Motion; pose: Pose }
 const clamp = (value: number, low: number, high: number) => Math.min(high, Math.max(low, value))
 const axis = (n: number) => Number.isFinite(n) ? clamp(n, -1, 1) : 0
@@ -14,6 +14,15 @@ const FLOOR_LIMIT = 1.35
 export const PRACTICE_WALL = 1.5
 export const WALL_RADIUS = .15
 const WALL_LOCK = .23
+const WALL_RUN_TIME = .72
+const WALL_RUN_SPEED = 1.12
+const WALL_PROBE = .055
+const wallTangent = (wish: V3, normal: V3): V3 => {
+  const side = wish[0]*normal[0]+wish[2]*normal[2]
+  return [wish[0]-side*normal[0],0,wish[2]-side*normal[2]]
+}
+const wallPose = (yaw: number, normal: V3) =>
+  normal[0]*Math.cos(yaw)-normal[2]*Math.sin(yaw) > 0 ? 'wallRunLeft' : 'wallRunRight'
 const STUNT_DISTANCE: Record<GroundStunt, number> = {
   somersault:.46, cartwheel:.65, frontHandspring:.64, backHandspring:.60,
 }
@@ -37,6 +46,7 @@ export class PlumberController {
   private sinceLanding = Infinity
   private wallLock = 0
   private lastWall: V3 | null = null
+  private wallRun?: { normal: V3; left: number }
   private stuntPressed = false
   private stunt?: { motion: GroundStunt; start: V3; delta: V3 }
 
@@ -63,7 +73,7 @@ export class PlumberController {
     this.yaw = Math.PI; this.motion = 'idle'; this.elapsed = 0
     this.jumps = 0; this.jumped = false; this.slid = false; this.blendFrom = null
     this.chain = 0; this.sinceLanding = Infinity; this.wallLock = 0; this.lastWall = null
-    this.stunt = undefined; this.stuntPressed = false
+    this.stunt = undefined; this.stuntPressed = false; this.wallRun = undefined
   }
   step(input: Input, seconds: number): Actor {
     const dt = Number.isFinite(seconds) ? clamp(seconds, 0, .05) : 0
@@ -79,6 +89,36 @@ export class PlumberController {
     const crouching = ground && !balancing && !!input.crouch
     const request = input.stunt && !this.stuntPressed ? input.stunt : undefined
     this.stuntPressed = !!input.stunt
+    if (this.wallRun) {
+      const {normal} = this.wallRun
+      const tangent = wallTangent([x,0,z],normal)
+      const stride = Math.hypot(tangent[0],tangent[2])
+      this.wallRun.left -= dt
+      if (!jump && input.wallRun && stride >= .25 && this.wallRun.left > 0) {
+        const drift: V3 = [tangent[0]/stride*WALL_RUN_SPEED,.09,tangent[2]/stride*WALL_RUN_SPEED]
+        const next = add(this.position,drift,dt)
+        const center = add(this.position,[0,.24,0]), at = add(next,[0,.24,0])
+        const beside = this.walls?.trace(at,add(at,normal,-WALL_PROBE),WALL_RADIUS)
+        const closed = Math.abs(next[0])>FLOOR_LIMIT || Math.abs(next[2])>FLOOR_LIMIT ||
+          !!this.walls?.trace(center,at,WALL_RADIUS)
+        if (!closed && beside && dot(beside.normal,normal) > .95) {
+          this.position = next
+          this.speed = drift
+          this.yaw = Math.atan2(drift[0],drift[2])
+          this.play(wallPose(this.yaw,normal))
+          return { position:[...this.position], yaw:this.yaw, motion:this.motion, pose:this.pose }
+        }
+      }
+      this.wallRun = undefined
+      this.speed = jump ? add([this.speed[0]*.58,1.65,this.speed[2]*.58],normal,.95)
+        : [this.speed[0],-.15,this.speed[2]]
+      if (jump) {
+        this.yaw = Math.atan2(this.speed[0],this.speed[2])
+        this.wallLock = WALL_LOCK
+      }
+      this.play(jump ? 'wallBounce' : 'fall',true)
+      return { position:[...this.position], yaw:this.yaw, motion:this.motion, pose:this.pose }
+    }
     if (request && isGroundStunt(request) && !this.stunt && ground && prior.contact === 'solid' && !jump && !slide && this.wallLock === 0) {
       // Snap the move's start heading to the player's stick, not the camera.
       if (moving) this.yaw = Math.atan2(x,z)
@@ -149,6 +189,19 @@ export class PlumberController {
       const at = add(hit.point, hit.normal, .002)
       this.position[0] = at[0]; this.position[2] = at[2]
       const into = dot(this.speed, hit.normal)
+      const tangent = wallTangent([x,0,z],hit.normal)
+      const stride = Math.hypot(tangent[0],tangent[2])
+      if (input.wallRun && wasAir && into < -.01 && (this.position[1] > .045 || (jump && this.speed[1] > .5)) && stride >= .25 &&
+          (!this.lastWall || dot(this.lastWall,hit.normal) < .9)) {
+        const normal: V3 = [...hit.normal]
+        this.wallRun = {normal,left:WALL_RUN_TIME}
+        this.lastWall = normal
+        this.jumps = 1; this.chain = 0
+        this.speed = [tangent[0]/stride*WALL_RUN_SPEED,.09,tangent[2]/stride*WALL_RUN_SPEED]
+        this.yaw = Math.atan2(this.speed[0],this.speed[2])
+        this.play(wallPose(this.yaw,normal),true)
+        return { position:[...this.position], yaw:this.yaw, motion:this.motion, pose:this.pose }
+      }
       if (wasAir && into < -.01 && (into < -.16 || dot([x, 0, z], hit.normal) < -.25) &&
         (!this.lastWall || dot(this.lastWall, hit.normal) < .9)) {
         const reflected = reflect(this.speed, hit.normal, 1.25)
