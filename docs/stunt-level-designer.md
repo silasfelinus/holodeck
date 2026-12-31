@@ -45,3 +45,5 @@ The move journal separates an authoritative accepted input or gameplay contact f
 ## Performer cannon
 
 Open **Across the Big Top** to rehearse without editing. With Debbie beside the cannon, choose **Enter cannon**, use the aim slider, and choose **Launch Debbie**. Straight ahead reaches the red crash pad. The camera stays seated and floor controls resume after the stunt. **Reset cannon stunt** or **Retry course** returns Debbie to the start. In Edit, place and rotate **Performer cannon** like any other piece. Its position and direction are included in save and JSON export. The prop itself is not a standing surface. This is virtual Movement Studio play, not physical-room passthrough placement.
+
+The score reducer uses 60 Hz integer simulation ticks. Record accepted completions before their landing receipt on the same tick. A new move family adds variety, repeating one move reduces its value, and airborne chains need a landing to bank. A wipeout or a timed-out chain discards unbanked points, not earned score. The reducer is not wired to the game HUD yet.
