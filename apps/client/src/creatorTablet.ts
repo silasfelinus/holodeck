@@ -572,10 +572,11 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     if (lastReturn) { if (corner()) button('← Back', TABLET_RETURN[0], TABLET_RETURN[1], 144, TABLET_RETURN[3], true); else button('← Back to Holodeck', ...TABLET_RETURN, true) }
     const arState = ar?.state() ?? 'unavailable'
     canvas.dataset.tabletAr = arState
-    button(arButtonLabel(arState), AR_BUTTON.x, AR_BUTTON.y, AR_BUTTON.width, AR_BUTTON.height, arState === 'ready' || arState === 'active' || arState === 'failed', arState === 'checking' || arState === 'switching' || arState === 'unavailable', 17)
-    if (arState === 'failed') {
+    const arDisabled = arState === 'checking' || arState === 'switching' || arState === 'unavailable'
+    button(arButtonLabel(arState), AR_BUTTON.x, AR_BUTTON.y, AR_BUTTON.width, AR_BUTTON.height, !arDisabled, arDisabled, 13)
+    if (arState === 'to-ar' || arState === 'to-vr') {
       context.fillStyle = FRONT.rose; context.font = '12px system-ui'
-      context.fillText('Tap to retry', AR_BUTTON.x + 4, 81, AR_BUTTON.width)
+      context.fillText('Tap again', AR_BUTTON.x + 4, 81, AR_BUTTON.width)
     }
     button('Desktop', DESKTOP_TABLET_ENTRY.x, DESKTOP_TABLET_ENTRY.y, DESKTOP_TABLET_ENTRY.width, DESKTOP_TABLET_ENTRY.height, state.page === 'desktop' || state.page === 'steam' || state.page === 'steam-search')
     drawMic(79)

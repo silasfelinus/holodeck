@@ -3201,7 +3201,6 @@ export async function start(onFirstFrame: () => void) {
     canvas.dataset.xrTeleportHand = teleportSide ?? 'both'
     teleportSurfaces = xr.teleportation
     headset = xr.baseExperience.sessionManager
-    let arSwitch = false
     let clearBeforeAr: Color4 | undefined
     const nativeMask = xr.baseExperience.camera.layerMask
     xr.baseExperience.onInitialXRPoseSetObservable.add(xrCamera => {
@@ -3228,20 +3227,41 @@ export async function start(onFirstFrame: () => void) {
       if (message) xrStatus.textContent = message
       toolkit.connectAr(arControl)
     }
+    const activeAr = () => supported ? 'active' : 'active-ar-only'
+    const arHelp = () => supported
+      ? 'AR passthrough. Use To VR on the tablet to switch back.'
+      : 'AR passthrough. Use Exit AR on the tablet to leave.'
+    async function enterVr() {
+      player.prepare()
+      await xr.baseExperience.enterXRAsync(
+        'immersive-vr', 'local-floor', xr.renderTarget,
+        { optionalFeatures: ['hand-tracking', 'bounded-floor'] },
+      )
+    }
     async function pressAr() {
       if (!arSupported) { noAr(); return }
-      if (cubeArena.active || ladder.riding) { xrStatus.textContent = 'Leave the current activity before entering AR.'; return }
       const helper = xr.baseExperience
       const active = helper.state === WebXRState.IN_XR
-      const operation = arIntent(arSupported, arState === 'switching' || (!active && helper.state !== WebXRState.NOT_IN_XR), active ? immersiveAr ? 'ar' : 'vr' : 'none')
+      const operation = arIntent(arSupported, arState === 'switching' || (!active && helper.state !== WebXRState.NOT_IN_XR),
+        active ? immersiveAr ? 'ar' : 'vr' : 'none', arState === 'to-vr' ? 'vr' : undefined)
       if (operation === 'wait') return
+      if (operation !== 'end-ar' && (cubeArena.active || ladder.riding)) {
+        xrStatus.textContent = 'Leave the current activity before switching modes.'
+        return
+      }
       showAr('switching')
       try {
         if (operation === 'end-vr' || operation === 'end-ar') {
-          arSwitch = operation === 'end-vr'
           await helper.exitXRAsync()
           if (!tabletOut()) pageLayout.showTablet(true)
-          showAr('ready', operation === 'end-vr' ? 'VR ended. Press AR again to open passthrough.' : 'AR ended. You are back in Holodeck.')
+          if (operation === 'end-vr') showAr('to-ar', 'VR ended. Tap Enter AR on the tablet to start passthrough.')
+          else if (supported) showAr('to-vr', 'AR ended. Tap Enter VR on the tablet to return to VR.')
+          else showAr('ready', 'AR ended. You are back in Holodeck.')
+          return
+        }
+        if (operation === 'enter-vr') {
+          await enterVr()
+          showAr('in-vr')
           return
         }
         player.prepare()
@@ -3254,11 +3274,14 @@ export async function start(onFirstFrame: () => void) {
           await helper.exitXRAsync()
           throw new Error('Passthrough unavailable')
         }
-        showAr('active', 'AR passthrough · physical movement only · use Exit AR on the tablet.')
+        showAr(activeAr(), arHelp())
       } catch {
-        if (helper.state === WebXRState.IN_XR && !immersiveAr) arSwitch = false
-        else if (Number(helper.state) === WebXRState.NOT_IN_XR) leaveArPresentation()
-        showAr(active && immersiveAr ? 'active' : 'failed', 'AR could not switch modes. Try again or use normal VR.')
+        const stillImmersive = Number(helper.state) === WebXRState.IN_XR
+        if (!stillImmersive && Number(helper.state) === WebXRState.NOT_IN_XR) leaveArPresentation()
+        const retry = operation === 'enter-vr' ? 'to-vr' : 'failed'
+        showAr(stillImmersive ? immersiveAr ? activeAr() : 'in-vr' : retry,
+          operation === 'enter-vr' ? 'VR could not start. Tap Enter VR to retry; desktop remains available.'
+            : 'AR could not switch modes. Try again or use normal VR.')
       }
     }
     toolkit.connectAr(arControl)
@@ -4039,7 +4062,7 @@ export async function start(onFirstFrame: () => void) {
         comicStand.drop()
         libraryStick = undefined
         manager.onXRFrameObservable.remove(movesFrame)
-        manager.onXRFrameObservable.remove(toyFrame); toys.leave(immersiveAr || arSwitch)
+        manager.onXRFrameObservable.remove(toyFrame); toys.leave(immersiveAr || arState === 'switching')
         tablet.connectFingers(() => [])
         teleportNow = () => movement(walking.walk, null).teleport
         setTeleport(teleportNow(), false)
@@ -4125,15 +4148,16 @@ export async function start(onFirstFrame: () => void) {
       }
       immersive = state === WebXRState.IN_XR
       if (state === WebXRState.NOT_IN_XR) {
-        const wasAr = immersiveAr
         // The session's end listeners still need the previous mode for toy cleanup.
         queueMicrotask(() => {
           leaveArPresentation()
-          if (arSwitch || wasAr) showAr(arSupported ? 'ready' : 'unavailable')
-          arSwitch = false
+          if (arState !== 'switching') showAr(arSupported ? 'ready' : 'unavailable')
         })
       }
-      if (immersive) canvas.dataset.xrPresentation = immersiveAr ? 'ar' : 'vr'
+      if (immersive) {
+        canvas.dataset.xrPresentation = immersiveAr ? 'ar' : 'vr'
+        if (arState !== 'switching' && arSupported) showAr(immersiveAr ? activeAr() : 'in-vr')
+      }
       else if (!immersiveAr) delete canvas.dataset.xrPresentation
       coverTablet()
       if (!immersive && toAsk) askWho()
@@ -4154,7 +4178,7 @@ export async function start(onFirstFrame: () => void) {
       enter.textContent = state === WebXRState.IN_XR ? (immersiveAr ? 'Exit AR' : 'Exit VR') : 'Enter VR'
       enter.hidden = !supported && state === WebXRState.NOT_IN_XR
       if (state === WebXRState.IN_XR && immersiveAr) {
-        xrStatus.textContent = 'AR passthrough · physical movement only · use Exit AR on the tablet.'
+        xrStatus.textContent = arHelp()
       } else if (state === WebXRState.IN_XR) {
         xrStatus.textContent = 'Tablet: double tap L3 or R3, for that hand · grip: take the tablet across, turn or move a comic · trigger: select · X: play/pause, twice for next · hold B or Y to talk after joining voice · ' +
           (walking.walk === 'off' ? 'thumbstick: teleport / turn' : walking.walk + ' stick: walk · other stick: teleport / turn')
@@ -4171,14 +4195,7 @@ export async function start(onFirstFrame: () => void) {
         if (xr.baseExperience.state === WebXRState.IN_XR) {
           await xr.baseExperience.exitXRAsync()
         } else {
-          player.prepare()
-          await xr.baseExperience.enterXRAsync(
-            'immersive-vr',
-            'local-floor',
-            xr.renderTarget,
-            // The player's own hands take over once the controllers are put down (playerHands.ts); without them nothing changes.
-            { optionalFeatures: ['hand-tracking', 'bounded-floor'] },
-          )
+          await enterVr()
         }
       } catch {
         xrStatus.textContent = 'VR session failed; desktop remains available.'

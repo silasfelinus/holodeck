@@ -26,7 +26,9 @@ try {
         navigator.xr.requestSession = async (mode, options) => {
           window.xrRequests.push({ mode, options })
           if (scenario === 'denied' && mode === 'immersive-ar') throw new DOMException('Denied in fixture', 'NotAllowedError')
-          return request(mode, options)
+          const session = await request(mode, options)
+          if (mode !== 'inline') window.lastImmersiveSession = session
+          return session
         }
       })()
     ` })
@@ -54,13 +56,35 @@ try {
         await see('active')
         await page.waitForFunction(() => document.querySelector('#world')?.dataset.xrPresentation === 'ar')
         assert.equal(await page.locator('#world').getAttribute('data-zone'), at)
-        // The standard XR exit uses the same AR exit action as the tablet.
-        await page.locator('#enter').evaluate(button => button.click())
-        await see('ready')
+        // The same tablet face/input handler serves the handheld tablet. The
+        // emulated session has no physical controller pointed at a real panel.
+        const pressXRTablet = () => page.locator('#tablet-face').evaluate((face, { x, y, width, height }) => {
+          const box = face.getBoundingClientRect()
+          const at = { button: 0, isPrimary: true, pointerId: 1, pointerType: 'mouse',
+            clientX: box.left + (x + width / 2) / 768 * box.width,
+            clientY: box.top + (y + height / 2) / 512 * box.height }
+          for (const type of ['pointerdown', 'pointerup']) face.dispatchEvent(new PointerEvent(type, at))
+        }, AR_BUTTON)
+        await pressXRTablet()
+        await see('to-vr')
+        assert.deepEqual((await requests()).map(r => r.mode), ['immersive-ar'], 'no automatic VR request')
         assert.equal(await page.locator('#world').getAttribute('data-zone'), at)
-        await page.locator('#enter').evaluate(button => button.click())
+        await tablet(page, true)
+        await press(page, AR_BUTTON)
+        await see('in-vr')
         await page.waitForFunction(() => document.querySelector('#world')?.dataset.xrPresentation === 'vr')
-        await page.locator('#enter').evaluate(button => button.click())
+        assert.equal(await page.locator('#world').getAttribute('data-zone'), at)
+        await pressXRTablet()
+        await see('to-ar')
+        assert.deepEqual((await requests()).map(r => r.mode), ['immersive-ar', 'immersive-vr'], 'no automatic AR request')
+        await tablet(page, true)
+        await press(page, AR_BUTTON)
+        await see('active')
+        await page.evaluate(() => window.lastImmersiveSession.end())
+        await see('ready')
+        assert.equal(await page.locator('#world').getAttribute('data-xr-presentation'), null)
+        assert.equal(await page.locator('#world').getAttribute('data-zone'), at)
+        assert.deepEqual((await requests()).map(r => r.mode), ['immersive-ar', 'immersive-vr', 'immersive-ar'])
       }
       const req = (await requests())[0]
       assert.equal(req.mode, 'immersive-ar')
