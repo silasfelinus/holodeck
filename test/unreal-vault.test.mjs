@@ -1,10 +1,12 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
+import { fileURLToPath } from 'node:url'
 import { existsSync, mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, realpathSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { scanVault } from '../tools/asset-intake.mjs'
-import { runVault, MAX_ATTEMPTS, defaultGpuBusy, listVaultPacks, queueVaultPack, watchVault, withVaultRunLock } from '../tools/unreal-vault.mjs'
+import { runVault, MAX_ATTEMPTS, defaultGpuBusy, listVaultPacks, queueVaultPack, queueVaultPacks, watchVault, withVaultRunLock } from '../tools/unreal-vault.mjs'
 
 function put(path, body = 'fixture') { mkdirSync(join(path, '..'), { recursive: true }); writeFileSync(path, body) }
 function fixture(t) {
@@ -178,6 +180,31 @@ test('selected pack requests are durable and idempotent; queued runner ignores u
   assert.equal(calls.inventory.length, 1)
 })
 
+
+test('batch receipts reject the entire invalid selection and resume a partial write without changing existing receipts', t => {
+  const { work, inventory } = fixture(t)
+  const by = name => listVaultPacks(inventory, work).find(pack => pack.name === name)
+  const good = by('Good-a1'), bad = by('Bad-b2'), engine = by('Engine-e5'), walls = by('Walls-d4')
+  assert.throws(() => queueVaultPacks(inventory, work, [good.id, good.id]), /Invalid vault message/)
+  assert.deepEqual(queueVaultPacks(inventory, work, [good.id, walls.id]), { accepted: false })
+  assert.deepEqual(queueVaultPacks(inventory, work, [good.id, '0000000000000000']), { accepted: false })
+  assert.equal(by('Good-a1').queued, false)
+  // Models a lost response or interruption after writing the first receipt only.
+  queueVaultPack(inventory, work, good.id, () => 0)
+  const receipt = id => join(work, 'unreal-vault-queue', id + '.json')
+  const before = readFileSync(receipt(good.id), 'utf8')
+  assert.deepEqual(queueVaultPacks('latest', work, [good.id, bad.id], () => 5000), { accepted: true })
+  const tool = fileURLToPath(new URL('../tools/unreal-vault.mjs', import.meta.url))
+  const run = spawnSync(process.execPath, [tool, 'queue-batch', 'latest', work, bad.id, good.id], { encoding: 'utf8' })
+  assert.equal(run.status, 0, run.stderr)
+  assert.deepEqual(JSON.parse(run.stdout), { accepted: true })
+  assert.equal(readFileSync(receipt(good.id), 'utf8'), before)
+  const after = readFileSync(receipt(bad.id), 'utf8')
+  assert.deepEqual(JSON.parse(after), { schemaVersion: 1, id: bad.id, requestedAt: '1970-01-01T00:00:05.000Z' })
+  assert.deepEqual(queueVaultPacks('latest', work, [bad.id, good.id], () => 6000), { accepted: true })
+  assert.equal(readFileSync(receipt(bad.id), 'utf8'), after)
+  assert.equal(existsSync(receipt(engine.id)), false)
+})
 
 test('a stopped window group persists completed cursor and does not double count on retry', t => {
   const { work, priv, inventory, ledger } = fixture(t)

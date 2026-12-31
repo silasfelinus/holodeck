@@ -384,6 +384,19 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     context.fillStyle = '#a6c5d8'
     context.font = '21px sans-serif'
     context.fillText(view?.status ?? 'Join a private room', 32, 182, 704)
+    if (view?.review) {
+      context.fillStyle = '#ffffff'
+      context.font = 'bold 24px sans-serif'
+      context.fillText('Confirm these ' + view.review.length + ' packs', 32, 222, 704)
+      context.font = '18px sans-serif'
+      view.review.forEach((name, index) => {
+        context.fillText((index + 1) + '. ' + name, 32 + Math.floor(index / 5) * 352, 260 + index % 5 * 33, 340)
+      })
+      const cancel = VAULT_TABLET_BUTTONS['vault-import']
+      button('Back to selection', cancel.x, cancel.y, cancel.width, cancel.height, false, view.busy)
+      button('Queue selected', VAULT_BACK.x, VAULT_BACK.y, VAULT_BACK.width, VAULT_BACK.height, true, view.busy)
+      return
+    }
     if (view?.available) {
       if (!view.rows.length) {
         context.fillStyle = '#ffffff'; context.font = '24px sans-serif'
@@ -395,7 +408,12 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         context.fillStyle = row.selected ? '#2f6f8f' : '#1d2c38'
         context.fillRect(rect.x, rect.y, rect.width, rect.height)
         context.fillStyle = '#ffffff'; context.font = 'bold 20px sans-serif'
-        context.fillText(row.name, rect.x + 10, rect.y + 27, 400)
+        if (row.selectable) {
+          context.strokeStyle = '#bdd3df'
+          context.strokeRect(rect.x + 11, rect.y + 12, 17, 17)
+          if (row.selected) context.fillRect(rect.x + 15, rect.y + 16, 9, 9)
+        }
+        context.fillText(row.name, rect.x + 40, rect.y + 27, 367)
         context.fillStyle = row.selected ? '#e6f4ff' : '#a6c5d8'; context.font = '16px sans-serif'
         context.fillText(row.label, rect.x + 420, rect.y + 27, rect.width - 430)
       })
@@ -1178,7 +1196,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         return
       }
     }
-    const action = tabletActionAt(state.page, x, y, { sorter: drawnSorter, artwork: artwork.available, mesh: hasSelectedMesh(), admin: messages?.admin })
+    const action = tabletActionAt(state.page, x, y, { sorter: drawnSorter, artwork: artwork.available, mesh: hasSelectedMesh(), admin: messages?.admin, vaultReview: state.page === 'vault' && !!vault?.snapshot().review })
     if (action === 'gallery-tablet') { if (gallery) { gallery.controls.open('home'); state.page = 'gallery-tablet' } }
     else if (action === 'asset-transform') {
       if (meshAuthorized && hasSelectedMesh()) state.page = action
