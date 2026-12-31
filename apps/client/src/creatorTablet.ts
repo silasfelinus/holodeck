@@ -65,6 +65,7 @@ import type { ControlsNow } from './controlsMap'
 import type { Device } from './rebind'
 import { drawToys, toyAt, toySpots } from './toyTablet'
 import type { ToyControls } from './toyTablet'
+import { DeckTablet, DECK_ENTRY } from './deckTablet'
 import type { ItemId } from '../../../packages/toys/items.ts'
 import { EquipmentPaletteChoice } from './equipmentPalette'
 import type { EquipmentPalette } from './equipmentPalette'
@@ -84,6 +85,7 @@ const COVERED: ReadonlySet<string> = new Set<TabletPage>(['guestbook', 'gallery-
 export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: string) => void,
     applyLook: (id: LookId) => void) {
   const state = new Toolkit()
+  const decks = new DeckTablet()
   const equipment = new EquipmentPaletteChoice()
   const equipmentSelect = document.querySelector<HTMLSelectElement>('#tool-equipment')!
   for (const choice of equipment.choices) equipmentSelect.add(new Option(choice.label, choice.id))
@@ -625,7 +627,13 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       drawnToys = toysNow()
       drawToys(context as unknown as CanvasRenderingContext2D, view, meshAuthorized, itemPictures.get)
       spots.push(...toySpots(view, meshAuthorized))
+      const { x, y, w, h } = DECK_ENTRY
+      button('Card decks', x, y, w, h, false, false, 20)
     }
+    if (state.page === 'decks') {
+      decks.draw(surface, button)
+      canvas.dataset.cardsDeck = JSON.stringify([decks.table.deck.id, decks.table.left, decks.table.hand.length, decks.table.table.length])
+    } else delete canvas.dataset.cardsDeck
     if (state.page === 'friends' && friends) drawFriends(context as unknown as CanvasRenderingContext2D, friends.view(), button)
     if (state.page === 'desktop') {
       const controls = desktop?.snapshot()
@@ -1188,6 +1196,10 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       }
     }
     if (state.page === 'items' && toys) {
+      const entry = DECK_ENTRY
+      if (x >= entry.x && x < entry.x + entry.w && y >= entry.y && y < entry.y + entry.h) {
+        state.page = 'decks'; sync(); felt(); return
+      }
       const pressed = toyAt(toys.view(), meshAuthorized, x, y)
       if (pressed) {
         if (pressed === 'models') { state.page = 'assets'; void refreshMeshes() } else toys.press(pressed)
@@ -1196,6 +1208,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         return
       }
     }
+    if (state.page === 'decks' && decks.press(x, y, () => { state.page = 'items' })) { sync(); felt(); return }
     const action = tabletActionAt(state.page, x, y, { sorter: drawnSorter, artwork: artwork.available, mesh: hasSelectedMesh(), admin: messages?.admin, vaultReview: state.page === 'vault' && !!vault?.snapshot().review })
     if (action === 'gallery-tablet') { if (gallery) { gallery.controls.open('home'); state.page = 'gallery-tablet' } }
     else if (action === 'asset-transform') {
@@ -1288,7 +1301,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     else if (action === 'tablet-hand') state.setHand(state.hand === 'left' ? 'right' : 'left')
     else if (action === 'art-sorter') { if (sorter?.available()) sorter.launch() }
     else if (action === 'gallery') gallery?.go()
-    else if (action && action !== 'friends') media?.activate(action)
+    else if (action && action !== 'friends' && action !== 'decks') media?.activate(action)
     sync()
     if (action === 'snap' || action === 'tablet-size' || action === 'haptics' || action === 'tablet-hand' || action === 'grip-placement' || isFitTabletAction(action)) {
       felt()
