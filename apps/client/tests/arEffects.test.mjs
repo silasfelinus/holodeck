@@ -1,0 +1,60 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { ArEffects } from '../src/arEffects.ts'
+import { isActiveAR } from '../src/arControl.ts'
+
+function fixture(reducedMotion = false) {
+  let value = { opacity: 1, motion: 1 }, wipes = 0
+  const effect = new ArEffects({
+    arEffectPolicy: (opacity, motion) => { value = { opacity, motion } },
+    clearArEffects: () => { wipes++ },
+  }, reducedMotion)
+  return { effect, policy: () => value, wipes: () => wipes }
+}
+
+test('AR effects start invisible, fade out on lost tracking and recover gradually', () => {
+  const { effect, policy } = fixture()
+  effect.start()
+  assert.deepEqual(policy(), { opacity: 0, motion: 0 })
+  effect.track(.125, true)
+  assert.deepEqual(policy(), { opacity: .5, motion: 1 })
+  effect.track(.0625, false)
+  assert.deepEqual(policy(), { opacity: .25, motion: 0 })
+  effect.track(.25, false)
+  assert.deepEqual(policy(), { opacity: 0, motion: 0 })
+  effect.track(.125, true)
+  assert.deepEqual(policy(), { opacity: .5, motion: 1 })
+})
+
+test('Clear removes only registered transient visuals, preserves tracking/comfort and can be reused', () => {
+  const { effect, policy, wipes } = fixture(true)
+  effect.start()
+  effect.track(.25, true)
+  assert.deepEqual(policy(), { opacity: 1, motion: .2 })
+  effect.clear()
+  assert.equal(wipes(), 2)
+  assert.deepEqual(policy(), { opacity: 1, motion: .2 })
+  effect.track(.25, false)
+  effect.clear()
+  assert.equal(wipes(), 3)
+  assert.deepEqual(policy(), { opacity: 0, motion: 0 })
+})
+
+test('ending AR removes registered visuals once, restores VR presentation and ignores old callbacks', () => {
+  const { effect, policy, wipes } = fixture()
+  effect.start()
+  effect.start()
+  effect.track(.125, true)
+  effect.stop()
+  effect.stop()
+  effect.track(.25, false)
+  effect.clear()
+  assert.equal(wipes(), 2)
+  assert.deepEqual(policy(), { opacity: 1, motion: 1 })
+  effect.start()
+  assert.deepEqual(policy(), { opacity: 0, motion: 0 })
+  assert.equal(wipes(), 3)
+  assert.equal(isActiveAR('in-vr'), false)
+  assert.equal(isActiveAR('switching'), false)
+  assert.equal(isActiveAR('active-ar-only'), true)
+})

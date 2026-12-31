@@ -75,7 +75,8 @@ import { RoomConnection, serviceOrigin } from './roomConnection'
 import { defaultEndpoint, forgetSession, googleSignInUrl, readReturnedSession, LoginError, loginWithPassword, pickRoom, rememberSession, rememberedSession, roomsForSignIn, sessionRefused, rememberJoin, rememberedRoom, requestKindRobotsSession, SignInError } from './krSignIn'
 import type { RoomChoice } from './krSignIn'
 import { ManifestationPanel } from './manifestationPanel'
-import { AR_LAYER, arIntent, hasPassthrough, type ArButtonState } from './arControl.ts'
+import { AR_LAYER, arIntent, hasPassthrough, isActiveAR, type ArButtonState } from './arControl.ts'
+import { ArEffects } from './arEffects.ts'
 import { ArtCollectionPanel } from './artCollectionPanel'
 import { MusicPanel } from './musicPanel'
 import { MusicPlayer } from './musicPlayer'
@@ -3242,8 +3243,10 @@ export async function start(onFirstFrame: () => void) {
       xrCamera.layerMask = AR_LAYER
       for (const eye of xrCamera.rigCameras) eye.layerMask = AR_LAYER
     })
+    const arEffects = new ArEffects(toys, matchMedia('(prefers-reduced-motion: reduce)').matches)
     function leaveArPresentation() {
       if (!immersiveAr) return
+      arEffects.stop()
       immersiveAr = false
       if (clearBeforeAr) scene.clearColor.copyFrom(clearBeforeAr)
       clearBeforeAr = undefined
@@ -3252,7 +3255,14 @@ export async function start(onFirstFrame: () => void) {
       for (const eye of xrCamera.rigCameras) eye.layerMask = nativeMask
       delete canvas.dataset.xrPresentation
     }
-    const arControl = { state: () => arState, press: () => { void pressAr() } }
+    const arControl = {
+      state: () => arState, press: () => { void pressAr() },
+      clearEffects: () => {
+        if (!immersiveAr || !isActiveAR(arState)) return
+        arEffects.clear()
+        xrStatus.textContent = 'AR toy effects cleared. Held and placed toys stay in the room.'
+      },
+    }
     const showAr = (next: ArButtonState, message?: string) => {
       arState = next
       if (message) xrStatus.textContent = message
@@ -3299,6 +3309,7 @@ export async function start(onFirstFrame: () => void) {
         stopWalking()
         clearBeforeAr = scene.clearColor.clone()
         immersiveAr = true
+        arEffects.start()
         // Geometry, camera capture, depth and persistent anchors are not requested.
         await helper.enterXRAsync('immersive-ar', 'local-floor', xr.renderTarget, { optionalFeatures: ['hand-tracking'] })
         if (!hasPassthrough(headset?.session?.environmentBlendMode)) {
@@ -3417,7 +3428,16 @@ export async function start(onFirstFrame: () => void) {
       const movesFrame = manager.onXRFrameObservable.add(() => { moves = movement(walking.walk, tablet.hand()) })
       // The hands, for the items in them: they lie where the controllers are, as the wasteland's guns do.
       const toyRay = new Ray(Vector3.Zero(), Vector3.Forward(), 20), toyPads = new Set<AbstractMesh>()
-      const toyFrame = manager.onXRFrameObservable.add(() => {
+      const visibilityFx = () => {
+        if (immersiveAr && session.visibilityState !== 'visible') arEffects.track(.25, false)
+      }
+      if (immersiveAr) session.addEventListener('visibilitychange', visibilityFx)
+      const toyFrame = manager.onXRFrameObservable.add(frame => {
+        if (immersiveAr) {
+          let tracked = false
+          try { tracked = session.visibilityState === 'visible' && !!manager.referenceSpace && !!frame.getViewerPose(manager.referenceSpace) } catch { /* old frame or lost tracking */ }
+          arEffects.track(engine.getDeltaTime() / 1000, tracked)
+        }
         const hands: ToyHand[] = []
         if (immersive && !cubeArena.active && session.visibilityState === 'visible') for (const controller of xr.input.controllers) {
           const side = controller.inputSource.handedness, pad = padOf(controller.inputSource), shown = controller.motionController?.rootMesh
@@ -4084,6 +4104,7 @@ export async function start(onFirstFrame: () => void) {
         bandPutDownHeld = a
       })
       session.addEventListener('end', () => {
+        session.removeEventListener('visibilitychange', visibilityFx)
         manager.onXRFrameObservable.remove(voiceFrame); headsetHands = null
         clicked = { left: false, right: false }; helpAsked = cityBigTap = false
         manager.onXRFrameObservable.remove(floorFrame)

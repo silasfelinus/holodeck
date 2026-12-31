@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { chromium } from 'playwright'
 import { AR_BUTTON } from '../src/arControl.ts'
+import { DESKTOP_TABLET_ENTRY } from '../src/desktopLayout.ts'
 import { press, tablet, tabletAway } from './page-tools.mjs'
 
 const origin = new URL(process.env.HOLODECK_AR_TEST_ORIGIN ?? 'http://127.0.0.1:5195')
@@ -58,13 +59,17 @@ try {
         assert.equal(await page.locator('#world').getAttribute('data-zone'), at)
         // The same tablet face/input handler serves the handheld tablet. The
         // emulated session has no physical controller pointed at a real panel.
-        const pressXRTablet = () => page.locator('#tablet-face').evaluate((face, { x, y, width, height }) => {
+        const pressXRTablet = (rect = AR_BUTTON) => page.locator('#tablet-face').evaluate((face, { x, y, width, height }) => {
           const box = face.getBoundingClientRect()
           const at = { button: 0, isPrimary: true, pointerId: 1, pointerType: 'mouse',
             clientX: box.left + (x + width / 2) / 768 * box.width,
             clientY: box.top + (y + height / 2) / 512 * box.height }
           for (const type of ['pointerdown', 'pointerup']) face.dispatchEvent(new PointerEvent(type, at))
-        }, AR_BUTTON)
+        }, rect)
+        assert.equal(await page.locator('#world').getAttribute('data-tablet-ar-clear'), 'true')
+        await pressXRTablet(DESKTOP_TABLET_ENTRY)
+        await page.locator('#xr-status').filter({ hasText: 'AR toy effects cleared.' }).waitFor({ state: 'attached' })
+        await see('active')
         await pressXRTablet()
         await see('to-vr')
         assert.deepEqual((await requests()).map(r => r.mode), ['immersive-ar'], 'no automatic VR request')
@@ -72,6 +77,7 @@ try {
         await tablet(page, true)
         await press(page, AR_BUTTON)
         await see('in-vr')
+        assert.equal(await page.locator('#world').getAttribute('data-tablet-ar-clear'), 'false')
         await page.waitForFunction(() => document.querySelector('#world')?.dataset.xrPresentation === 'vr')
         assert.equal(await page.locator('#world').getAttribute('data-zone'), at)
         await pressXRTablet()

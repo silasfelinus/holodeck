@@ -1,7 +1,8 @@
 /** Primary tablet mode control. Starting an immersive session always needs its own gesture. */
 export const AR_BUTTON = { x: 220, y: 18, width: 68, height: 54 } as const
 export type ArButtonState = 'checking' | 'unavailable' | 'ready' | 'switching' | 'active' | 'active-ar-only' | 'in-vr' | 'to-ar' | 'to-vr' | 'failed'
-export type ArControls = { state(): ArButtonState; press(): void }
+export type ArControls = { state(): ArButtonState; press(): void; clearEffects?(): void }
+export const isActiveAR = (state: ArButtonState) => state === 'active' || state === 'active-ar-only'
 export const arButtonLabel = (state: ArButtonState) => ({
   checking: 'AR…', unavailable: 'AR', ready: 'Enter AR', switching: 'Wait…', active: 'To VR',
   'active-ar-only': 'Exit AR', 'in-vr': 'To AR', 'to-ar': 'Enter AR', 'to-vr': 'Enter VR', failed: 'Retry AR',

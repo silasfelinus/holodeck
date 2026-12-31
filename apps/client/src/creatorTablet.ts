@@ -1,4 +1,4 @@
-import { AR_BUTTON, arButtonHit, arButtonLabel, type ArControls } from './arControl.ts'
+import { AR_BUTTON, arButtonHit, arButtonLabel, isActiveAR, type ArControls } from './arControl.ts'
 import { createTabletShell, nearTablet, TABLET_SCREEN_Z } from './tabletShell'
 import type { GuestbookTablet } from './guestbookTablet'
 import { FRIENDS_BACK, drawFriends } from './friends'
@@ -578,7 +578,9 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       context.fillStyle = FRONT.rose; context.font = '12px system-ui'
       context.fillText('Tap again', AR_BUTTON.x + 4, 81, AR_BUTTON.width)
     }
-    button('Desktop', DESKTOP_TABLET_ENTRY.x, DESKTOP_TABLET_ENTRY.y, DESKTOP_TABLET_ENTRY.width, DESKTOP_TABLET_ENTRY.height, state.page === 'desktop' || state.page === 'steam' || state.page === 'steam-search')
+    const canClearEffects = isActiveAR(arState) && !!ar?.clearEffects
+    canvas.dataset.tabletArClear = String(canClearEffects)
+    button(canClearEffects ? 'Clear all FX' : 'Desktop', DESKTOP_TABLET_ENTRY.x, DESKTOP_TABLET_ENTRY.y, DESKTOP_TABLET_ENTRY.width, DESKTOP_TABLET_ENTRY.height, !canClearEffects && (state.page === 'desktop' || state.page === 'steam' || state.page === 'steam-search'))
     drawMic(79)
     drawnAccount = accountNow()
     if (account && (!lastReturn || corner())) {
@@ -1124,6 +1126,12 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       return
     }
     if (ar && arButtonHit(x, y)) { ar.press(); felt(); return }
+    if (ar?.clearEffects && isActiveAR(ar.state())) {
+      const entry = DESKTOP_TABLET_ENTRY
+      if (x >= entry.x && x < entry.x + entry.width && y >= entry.y && y < entry.y + entry.height) {
+        ar.clearEffects(); felt(); return
+      }
+    }
     if (isTabletReturn(x, y) && canReturn() && !(corner() && x >= TABLET_RETURN[0] + 144)) {
       returnToHolodeck()
       state.page = 'library-player'
