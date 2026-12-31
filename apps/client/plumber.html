@@ -20,9 +20,19 @@
       <h2>Movement studio</h2>
       <section class="courses" aria-label="Practice courses">
         <h3>Try a stunt course</h3>
-        <div class="actions"><button id="maker-warmup" type="button" aria-pressed="false">Wall-to-Pad</button><button id="maker-corner" type="button" aria-pressed="false">Two-Wall Rebound</button></div>
+        <div class="actions"><button id="maker-warmup" type="button" aria-pressed="false">Wall-to-Pad</button><button id="maker-corner" type="button" aria-pressed="false">Two-Wall Rebound</button><button id="maker-cannon" type="button" aria-pressed="false">Across the Big Top</button></div>
         <p id="maker-course-hint" role="status">Pick a course or keep exploring the floor.</p>
         <button id="maker-retry" type="button" disabled>Retry course</button>
+      </section>
+      <section id="cannon-controls" class="courses" aria-label="Performer cannon" hidden>
+        <h3>Performer cannon</h3>
+        <p id="cannon-status" role="status">Walk Debbie up to the cannon.</p>
+        <div class="actions">
+          <button id="cannon-enter" type="button">Enter cannon</button>
+          <label for="cannon-aim">Aim left or right</label><input id="cannon-aim" type="range" min="-18" max="18" value="0" step="3" disabled>
+          <button id="cannon-launch" type="button" disabled>Launch Debbie</button>
+          <button id="cannon-exit" type="button" disabled>Reset cannon stunt</button>
+        </div>
       </section>
       <details>
         <summary>Sound effects</summary>

@@ -135,9 +135,10 @@ function start() {
   let authoredLevel = emptyLevel()
   const support = (x: number,z: number,y: number) => courseSurface(authoredLevel.pieces,x,z,y)
   const controller = new PlumberController(createRoomModel({planes:wallPlanes}), support)
-  let previousFloorHeight = 0
+  let previousFloorHeight = 0, launched = false
   const resetFloor = () => {
     controller.reset()
+    launched = false
     previousFloorHeight = 0
     const [x,z] = authoredLevel.start ?? [0,0]
     controller.position = [x,0,z]
@@ -306,6 +307,55 @@ function start() {
   }
   updateMode('free')
   void loadAvatar()
+  const cannonControls = $('cannon-controls'), cannonStatus = $('cannon-status')
+  const cannonEnter = $<HTMLButtonElement>('cannon-enter'), cannonAim = $<HTMLInputElement>('cannon-aim')
+  const cannonLaunch = $<HTMLButtonElement>('cannon-launch'), cannonExit = $<HTMLButtonElement>('cannon-exit')
+  const nearbyCannon = () => authoredLevel.pieces.filter(p=>p.kind==='cannon')
+    .map(p=>({p,distance:Math.hypot(controller.position[0]-p.x,controller.position[2]-p.z)}))
+    .filter(({p,distance})=>distance<=.38 && Math.abs(controller.position[1]-(p.y+.14))<=.4)
+    .sort((a,b)=>a.distance-b.distance)[0]?.p
+  const refreshCannon = () => {
+    cannonControls.hidden = mode !== 'free' || editingLayout || !authoredLevel.pieces.some(p=>p.kind==='cannon')
+    if (cannonControls.hidden) return
+    const phase = controller.cannonPhase
+    const near = !!nearbyCannon()
+    cannonEnter.disabled = !!phase || !near || paused
+    cannonAim.disabled = cannonLaunch.disabled = phase !== 'ready' || paused
+    cannonExit.disabled = !phase && !launched
+    const message = phase === 'ready' ? 'Debbie is in. Aim, then launch.' : phase === 'flight'
+      ? 'Debbie is airborne!' : launched ? 'Back to floor controls. Reset to rehearse again.'
+      : near ? 'Debbie is beside the cannon. Enter when ready.' : 'Walk Debbie up to the cannon.'
+    if(cannonStatus.textContent!==message) cannonStatus.textContent=message
+  }
+  cannonEnter.onclick = () => {
+    const p=nearbyCannon()
+    if(p && controller.enterCannon([p.x,p.y+.14,p.z],p.turn*Math.PI/2)) {
+      clearInput()
+      cannonAim.value='0'
+      cannonAim.setAttribute('aria-valuetext','Straight ahead')
+      refreshCannon()
+      cannonAim.focus({preventScroll:true})
+    }
+  }
+  cannonAim.oninput=()=>{
+    const offset=cannonAim.valueAsNumber
+    controller.aimCannon(offset)
+    cannonAim.setAttribute('aria-valuetext',offset===0 ? 'Straight ahead' : Math.abs(offset)+' degrees '+(offset<0?'left':'right'))
+  }
+  cannonLaunch.onclick=()=>{
+    if(controller.launchCannon()) {
+      launched=true
+      clearInput()
+      if(!document.hidden)stuntSound.play(['jump'])
+      refreshCannon()
+      canvas.focus({preventScroll:true})
+    }
+  }
+  cannonExit.onclick=()=>{
+    clearInput();resetFloor();refreshCannon()
+    if(!cannonEnter.disabled)cannonEnter.focus({preventScroll:true})
+    else canvas.focus({preventScroll:true})
+  }
   const designer = buildStuntEditor(scene, floor, level => { authoredLevel = level; resetFloor() }, next => {
     editingLayout = next
     clearInput()
@@ -325,6 +375,7 @@ function start() {
       return
     }
     designer.show(mode === 'free')
+    refreshCannon()
     const dt = Math.min(.05, engine.getDeltaTime() / 1000)
     if (playing()) {
       const pad = navigator.getGamepads?.().find(p => p?.connected)
