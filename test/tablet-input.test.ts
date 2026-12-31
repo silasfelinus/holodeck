@@ -93,7 +93,7 @@ test('the stick reaches every button of a page and every tab, and gets back', ()
 })
 
 test('every page knows its tab', () => {
-  assert.equal(tabOf('vault-search'), 'items'); assert.equal(tabOf('fit'), 'comfort'); assert.equal(tabOf('effects-saved'), 'comfort'); assert.equal(tabOf('sky'), 'comfort'); assert.equal(tabOf('friends'), 'library-player')
+  assert.equal(tabOf('vault-search'), 'items'); assert.equal(tabOf('fit'), 'comfort'); assert.equal(tabOf('ar-comfort'), 'comfort'); assert.equal(tabOf('effects-saved'), 'comfort'); assert.equal(tabOf('sky'), 'comfort'); assert.equal(tabOf('friends'), 'library-player')
   assert.equal(tabOf('powers'), 'powers'); assert.equal(tabOf('desktop'), undefined)
 })
 
@@ -142,7 +142,13 @@ test('Media shelves share the main tabs and Settings no longer repeats Gallery d
   assert.equal(tabletActionAt('library', TAB_X(0) + 2, 90), 'powers')
   assert.equal(tabletActionAt('comfort', 40, 414), 'effects')
   assert.equal(tabletActionAt('comfort', 400, 414), 'looks')
-  assert.equal(tabletActionAt('comfort', 40, 470, { sorter: true, artwork: true }), null)
+  assert.equal(tabletActionAt('comfort', 40, 470), 'ar-comfort')
+  assert.equal(tabletActionAt('ar-comfort', 40, 170), 'ar-reduced')
+  assert.equal(tabletActionAt('ar-comfort', 40, 230), 'ar-density')
+  assert.equal(tabletActionAt('ar-comfort', 40, 290), 'ar-horror')
+  assert.equal(tabletActionAt('ar-comfort', 40, 350), 'ar-flashes')
+  assert.equal(tabletActionAt('ar-comfort', 40, 420), 'comfort')
+  assert.equal(tabletActionAt('comfort', 40, 508, { sorter: true, artwork: true }), null)
   assert.equal(tabletActionAt('gallery-menu', 40, 271, { artwork: true }), 'artwork')
   assert.equal(tabletActionAt('gallery-menu', 40, 361, { sorter: true }), 'art-sorter')
 })
