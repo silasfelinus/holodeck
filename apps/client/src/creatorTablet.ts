@@ -1798,6 +1798,20 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     // Consume tablet hits before room-object placement. The holding
     // controller cannot activate its own tablet by pointing through it.
     return {
+      offerInAr(frame: XRFrame, free: (side: Side) => boolean) {
+        if (state.equipped) return true
+        for (const side of [state.hand, ...SIDES.filter(other => other !== state.hand)]) {
+          if (!free(side)) continue
+          const controller = handOf(side), source = controller?.inputSource
+          if (!controller?.grip || !source?.gripSpace) continue
+          try { if (!frame.getPose(source.gripSpace, manager.referenceSpace)) continue } catch { continue }
+          heldHand = side
+          state.equip('tablet')
+          sync()
+          return true
+        }
+        return false
+      },
       openWardrobe() {
         if (!wardrobe) return
         state.equip('tablet')

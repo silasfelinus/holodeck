@@ -3247,6 +3247,7 @@ export async function start(onFirstFrame: () => void) {
     function leaveArPresentation() {
       if (!immersiveAr) return
       arEffects.stop()
+      offerArTablet = false
       immersiveAr = false
       if (clearBeforeAr) scene.clearColor.copyFrom(clearBeforeAr)
       clearBeforeAr = undefined
@@ -3265,11 +3266,37 @@ export async function start(onFirstFrame: () => void) {
       comfort: () => arEffects.settings(),
       setComfort: (value: Parameters<typeof arEffects.setSettings>[0]) => { arEffects.setSettings(value) },
     }
+    const handoff = element('xr-handoff')
+    const handoffDetail = element('xr-handoff-detail')
+    const handoffPrimary = element<HTMLButtonElement>('xr-handoff-primary')
+    const handoffCancel = element<HTMLButtonElement>('xr-handoff-cancel')
     const showAr = (next: ArButtonState, message?: string) => {
       arState = next
       if (message) xrStatus.textContent = message
       toolkit.connectAr(arControl)
+      if (next === 'switching') {
+        handoffPrimary.disabled = handoffCancel.disabled = true
+        return
+      }
+      handoffPrimary.disabled = handoffCancel.disabled = false
+      handoff.hidden = next !== 'to-ar' && next !== 'to-vr' && next !== 'failed'
+      if (!handoff.hidden) {
+        handoffPrimary.textContent = next === 'to-vr' ? 'Enter VR' : next === 'failed' ? 'Retry AR' : 'Enter AR'
+        handoffDetail.textContent = next === 'to-vr'
+          ? 'AR has ended. Press Enter VR to return to your Holodeck room.'
+          : next === 'failed'
+            ? 'Passthrough did not start. You are still in the browser. Retry or stay here.'
+            : 'VR has ended. Press Enter AR here to open immersive passthrough and get your tablet back.'
+        handoffPrimary.focus({ preventScroll: true })
+      }
     }
+    handoffPrimary.addEventListener('click', () => { void pressAr() })
+    handoffCancel.addEventListener('click', () => {
+      showAr('ready', 'Staying in the browser. You can enter AR from the tablet.')
+      if (supported) enter.focus({ preventScroll: true })
+      else element('flat-tablet-toggle').focus({ preventScroll: true })
+    })
+    let offerArTablet = false
     const activeAr = () => supported ? 'active' : 'active-ar-only'
     const arHelp = () => supported
       ? 'AR passthrough. Use To VR on the tablet to switch back.'
@@ -3297,7 +3324,7 @@ export async function start(onFirstFrame: () => void) {
         if (operation === 'end-vr' || operation === 'end-ar') {
           await helper.exitXRAsync()
           if (!tabletOut()) pageLayout.showTablet(true)
-          if (operation === 'end-vr') showAr('to-ar', 'VR ended. Tap Enter AR on the tablet to start passthrough.')
+          if (operation === 'end-vr') showAr('to-ar', 'VR ended. Press Enter AR in the browser to start passthrough.')
           else if (supported) showAr('to-vr', 'AR ended. Tap Enter VR on the tablet to return to VR.')
           else showAr('ready', 'AR ended. You are back in Holodeck.')
           return
@@ -3318,6 +3345,7 @@ export async function start(onFirstFrame: () => void) {
           await helper.exitXRAsync()
           throw new Error('Passthrough unavailable')
         }
+        offerArTablet = true
         showAr(activeAr(), arHelp())
       } catch {
         const stillImmersive = Number(helper.state) === WebXRState.IN_XR
@@ -3388,6 +3416,10 @@ export async function start(onFirstFrame: () => void) {
       for (const kind of ['selectstart', 'select', 'selectend', 'squeezestart'] as const) session.addEventListener(kind, toyPress)
     })
     const toolTablet = toolkit.attach(scene, xr)
+    xr.baseExperience.sessionManager.onXRFrameObservable.add(frame => {
+      if (!offerArTablet || !immersiveAr || !immersive || headset?.session?.visibilityState !== 'visible') return
+      if (toolTablet.hand() || toolTablet.offerInAr(frame, side => !toys.holds(side))) offerArTablet = false
+    })
     // For everybody else a hand with an item in it is as full as the one with the tablet.
     const tablet: typeof toolTablet = { ...toolTablet,
       holding: controller => toys.holds(controller.inputSource.handedness) || toolTablet.holding(controller),

@@ -513,3 +513,10 @@ button.media-browser__crumb { cursor: pointer; text-decoration: underline dotted
 .lab-hud[data-contrast="true"] .lab-book { background: #fffdf6; color: #000; }
 .lab-hud[data-contrast="true"] .lab-say, .lab-hud[data-contrast="true"] .lab-hand { background: #000; }
 @media (max-width: 720px) { .lab-book:not(.lab-card) { display: flex; flex-direction: column; overflow-y: auto; } .lab-leaf { overflow: visible; flex: none; } .lab-turn .lab-key { padding-inline: .5rem; } .lab-hand { flex-basis: 4.4rem; } }
+
+/* A fresh, visible browser gesture is required between immersive sessions. */
+.xr-handoff:not([hidden]) { position: fixed; z-index: 100; inset: 50% auto auto 50%; transform: translate(-50%, -50%); width: min(28rem, calc(100% - 2rem)); padding: 1.4rem; border: 2px solid #e6c471; border-radius: 1rem; background: #181923; color: #fff; box-shadow: 0 0 0 100vmax #0009; }
+.xr-handoff h2 { margin-top: 0; }
+.xr-handoff button { margin: .25rem .4rem .25rem 0; min-height: 44px; }
+.xr-handoff button:focus-visible { outline: 3px solid #ffe296; outline-offset: 3px; }
+#xr-handoff-primary { background: #ffe296; color: #1c1b23; font-weight: 700; }
