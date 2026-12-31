@@ -13,7 +13,7 @@ const browser = await chromium.launch({
   args: ['--enable-unsafe-swiftshader', '--use-angle=swiftshader'],
 })
 try {
-  for (const scenario of ['unsupported', 'denied', 'available']) {
+  for (const scenario of (process.env.HOLODECK_AR_SCENARIO ? [process.env.HOLODECK_AR_SCENARIO] : ['unsupported', 'denied', 'available'])) {
     const context = await browser.newContext({ viewport: { width: 1280, height: 760 } })
     await tabletAway(context)
     await context.route('**/*', route => new URL(route.request().url()).origin === origin.origin ? route.continue() : route.abort())
@@ -37,6 +37,7 @@ try {
             let wallMatrix, floorMatrix
             session.requestAnimationFrame = callback => frameRequest((time, frame) => {
               const realPose = frame.getPose.bind(frame)
+              Object.defineProperty(frame,'detectedMeshes',{value:undefined})
               Object.defineProperty(frame,'detectedPlanes',{value:window.testPlanes ? [wall,floor] : undefined})
               frame.getPose = (space, ref) => {
                 if (space !== wall.planeSpace && space !== floor.planeSpace) return realPose(space,ref)
@@ -97,7 +98,10 @@ try {
         assert.equal(await page.locator('#world').getAttribute('data-tablet-ar-clear'), 'true')
         await pressXRTablet(await openTab(page,'comfort'))
         await pressXRTablet({x:32,y:462,width:704,height:42})
-        const wallButton={x:32,y:455,width:704,height:47}
+        const wallButton={x:32,y:455,width:210,height:47}
+        const scanButton={x:250,y:455,width:264,height:47}
+        const saveButton={x:522,y:455,width:214,height:47}
+        const seeScan = state => page.waitForFunction(s => document.querySelector('#world')?.dataset.arRoomScan === s, state, {timeout:25000}).catch(async error => { console.error('Scan:', state, await page.locator('#world').getAttribute('data-ar-room-scan'), errors); throw error })
         const seeWall = state => page.waitForFunction(s => document.querySelector('#world')?.dataset.arWall === s, state, {timeout:15000})
         await pressXRTablet(wallButton)
         await seeWall('No room data · use virtual practice')
@@ -111,8 +115,28 @@ try {
         await seeWall('off')
         await page.locator('#xr-status').filter({ hasText: 'AR toy effects cleared.' }).waitFor({ state: 'attached' })
         await see('active')
+        await pressXRTablet(scanButton)
+        await seeScan('No plane access '+String.fromCharCode(183)+' no mesh access')
+        await pressXRTablet(saveButton)
+        assert.equal(await page.locator('#room-capture-export').isVisible(), false)
+        await page.evaluate(() => window.testPlanes = true)
+        await seeScan('2 planes '+String.fromCharCode(183)+' no mesh access')
+        await pressXRTablet(saveButton)
+        await seeScan('Exit AR to download')
         await pressXRTablet()
         await see('to-vr')
+        const panel = page.locator('#room-capture-export')
+        await panel.getByText('2 outlines ready.',{exact:false}).waitFor()
+        const got = page.waitForEvent('download')
+        await panel.getByRole('button',{name:'Download room JSON'}).click()
+        const download = await got
+        const capture = JSON.parse(await readFile(await download.path(),'utf8'))
+        assert.equal(download.suggestedFilename(),'holodeck-room-capture.json')
+        assert.equal(capture.units,'meters')
+        assert.equal(capture.registered,false)
+        assert.equal(capture.coverage.planesSaved,2)
+        assert.deepEqual(capture.planes.map(p=>p.label),['wall','floor'])
+        assert.equal(await panel.isVisible(), false)
         assert.deepEqual((await requests()).map(r => r.mode), ['immersive-ar'], 'no automatic VR request')
         assert.equal(await page.locator('#world').getAttribute('data-zone'), at)
         await page.getByRole('button', { name: 'Enter VR', exact: true }).and(page.locator('#xr-handoff-primary')).click()
@@ -139,6 +163,8 @@ try {
       assert.ok(!JSON.stringify(req.options).includes('camera-access'))
       assert.ok(req.options.optionalFeatures.includes('plane-detection'))
       assert.ok(!req.options.requiredFeatures?.includes('plane-detection'))
+      assert.ok(req.options.optionalFeatures.includes('mesh-detection'))
+      assert.ok(!req.options.requiredFeatures?.includes('mesh-detection'))
     }
     assert.deepEqual(errors, [])
     console.log('PASS AR tablet entry:', scenario)

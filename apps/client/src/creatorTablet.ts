@@ -757,7 +757,14 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       button('Horror: ' + (room?.horror ?? 'off'), 32, 274, 704, 50, room?.horror !== 'off', !room)
       button('Flashes: ' + (room?.flashes === false ? 'off' : 'on'), 32, 332, 704, 50, room?.flashes !== false, !room)
       button('← Settings', 32, 400, 704, 46)
-      if (ar?.wall && isActiveAR(ar.state())) button(ar.wall().label, 32, 455, 704, 47, true)
+      if (ar && isActiveAR(ar.state())) {
+        if (ar.wall) button(ar.wall().label, 32, 455, 210, 47, true, false, 17)
+        const scan = ar.scan?.()
+        if (scan) {
+          button(scan.label, 250, 455, 264, 47, true, false, 17)
+          button('Save Room', 522, 455, 214, 47, scan.canSave, !scan.canSave, 18)
+        }
+      }
     } else if (state.page === 'asset-transform') {
       context.fillStyle = '#a6c5d8'; context.font = '24px sans-serif'
       context.fillText(state.selectedObject || 'Select a room asset', 32, 185, 704)
@@ -1240,6 +1247,15 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     const action = tabletActionAt(state.page, x, y, { sorter: drawnSorter, artwork: artwork.available, mesh: hasSelectedMesh(), admin: messages?.admin, vaultReview: state.page === 'vault' && !!vault?.snapshot().review })
     if (action === 'ar-comfort') {
       if (ar?.comfort && isActiveAR(ar.state())) { state.page = 'ar-comfort'; felt() }
+      sync(); return
+    }
+    if (action === 'ar-scan') {
+      if (ar?.scan && isActiveAR(ar.state())) { ar.scan().press(); felt() }
+      sync(); return
+    }
+    if (action === 'ar-save-room') {
+      const scan = ar?.scan?.()
+      if (ar && isActiveAR(ar.state()) && scan?.canSave) { scan.save(); felt() }
       sync(); return
     }
     if (action === 'ar-wall') {
