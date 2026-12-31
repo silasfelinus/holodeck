@@ -5,6 +5,8 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { PrivateMediaCatalog, intakeDisplayName } from '../packages/media-catalog/index.ts'
 import { mediaMime } from '../packages/media-catalog/delivery.ts'
+import { createServer } from 'node:http'
+import { handleMediaRequest } from '../apps/room-service/media.ts'
 import { clipLabel, startingClip, modelMoveChoices, modelExtension, modelScale, readModelBytes } from '../apps/client/src/modelFormat.ts'
 
 const glb = () => {
@@ -152,4 +154,71 @@ test('private family dance is opt-in and never an ordinary model move', () => {
   assert.deepEqual(modelMoveChoices(['FamilyDance'], true), { regular: [], dance: 0, initial: undefined })
   assert.deepEqual(modelMoveChoices(['FamilyDance', 'Walk', 'FamilyDance'], true), { regular: [1], dance: undefined, initial: 1 })
   assert.equal(modelMoveChoices(['familydance', 'Dance'], true).dance, undefined)
+})
+
+test('Vault Studio handoff is only for the exact authorized runtime copy', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'vault-studio-'))
+  let server: ReturnType<typeof createServer> | undefined
+  try {
+    const dir = join(root, 'Pack')
+    const sourceSha256 = hex('a'), data = glb()
+    await mkdir(dir)
+    await writeFile(join(dir, 'Model.glb'), data)
+    const { createHash } = await import('node:crypto')
+    const row = { pack: 'Pack', file: 'Model.glb', from: 'runtime-v1', bytes: data.length,
+      sha256: createHash('sha256').update(data).digest('hex') }
+    const manifest = (entries: Record<string, unknown>) => writeFile(join(root, '.library.json'),
+      JSON.stringify({ schemaVersion: 1, kind: 'unreal-library', entries }))
+    await manifest({ [sourceSha256]: row })
+    let enabled = true
+    const identity = {
+      async identify(bearer: string) {
+        return bearer === 'owner' ? { id: 1, admin: enabled } : bearer === 'other' ? { id: 2, admin: true } : null
+      },
+      async authorize() { return false },
+    }
+    const catalog = await PrivateMediaCatalog.create({ identity, idKey: Buffer.alloc(32, 9), roots: [
+      { id: 'unreal-vault', label: 'Vault', root, enabled: true, allowedUserIds: [1],
+        adminOnly: true, classification: 'reviewed-general', kinds: ['model'] },
+    ] })
+    const { items: [model] } = await catalog.browse('owner', 'unreal-vault', { kind: 'model', limit: 10 })
+    assert.ok(model)
+    assert.deepEqual(await catalog.unrealStudioHandoff('owner', 'unreal-vault', model.id), { sourceSha256 })
+    server = createServer((req, res) => { void handleMediaRequest(catalog, req, res, req.headers.authorization ?? '') })
+    await new Promise<void>(resolve => server!.listen(0, '127.0.0.1', resolve))
+    const address = server.address()
+    assert.ok(address && typeof address === 'object')
+    const url = 'http://127.0.0.1:' + address.port + '/media/libraries/unreal-vault/items/' + model.id + '/studio-source'
+    const response = await fetch(url, { headers: { Authorization: 'owner' } })
+    assert.equal(response.status, 200)
+    assert.equal(response.headers.get('Cache-Control'), 'no-store')
+    assert.deepEqual(await response.json(), { sourceSha256 })
+    for (const who of ['other', 'unsigned']) {
+      const denied = await fetch(url, { headers: { Authorization: who } })
+      assert.equal(denied.status, 403)
+      assert.deepEqual(await denied.json(), { error: 'forbidden' })
+    }
+    const extra = await fetch(url + '?source=' + sourceSha256, { headers: { Authorization: 'owner' } })
+    assert.equal(extra.status, 404)
+    await extra.text()
+
+    for (const who of ['other', 'unsigned']) await assert.rejects(catalog.unrealStudioHandoff(who, 'unreal-vault', model.id), /Media unavailable/)
+    await assert.rejects(catalog.unrealStudioHandoff('owner', 'models', model.id), /Media unavailable/)
+    await assert.rejects(catalog.unrealStudioHandoff('owner', 'unreal-vault', sourceSha256), /Media unavailable/)
+    for (const entries of [
+      { [sourceSha256]: { ...row, from: 'original' } },
+      { [sourceSha256]: { ...row, sha256: hex('1') } },
+      { [sourceSha256]: row, [hex('b')]: row },
+      { [sourceSha256]: { ...row, pack: '../Pack' } },
+    ]) {
+      await manifest(entries)
+      await assert.rejects(catalog.unrealStudioHandoff('owner', 'unreal-vault', model.id), /Media unavailable/)
+    }
+    await manifest({ [sourceSha256]: row })
+    enabled = false
+    await assert.rejects(catalog.unrealStudioHandoff('owner', 'unreal-vault', model.id), /Media unavailable/)
+  } finally {
+    if (server) await new Promise<void>(resolve => server!.close(() => resolve()))
+    await rm(root, { recursive: true, force: true })
+  }
 })

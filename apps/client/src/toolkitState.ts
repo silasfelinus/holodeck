@@ -57,12 +57,12 @@ export type TabletPage = 'powers' | 'places' | 'account' | 'sheet' | 'items' | '
 // The Holodeck Media library on the tablet: the same libraries as the desktop
 // browser, as pictures (libraryTablet.ts). These are the presses beside them.
 export type LibraryTabletAction = 'lib-up' | TransportAction | 'lib-mature' | 'lib-pin' | `lib-pin-key-${MaturePinKey}` |
-  'lib-stop' | 'lib-live-depth' | LibraryMusicAction | 'lib-beside-toggle' | 'lib-beside-next' | 'lib-model-place' | 'lib-model-remove' | 'lib-model-clip' | 'lib-model-dance' | 'lib-model-back' | LibraryBookAction
+  'lib-stop' | 'lib-live-depth' | LibraryMusicAction | 'lib-beside-toggle' | 'lib-beside-next' | 'lib-model-studio' | 'lib-model-place' | 'lib-model-remove' | 'lib-model-clip' | 'lib-model-dance' | 'lib-model-back' | LibraryBookAction
 export type LibraryMusicAction = 'lib-shuffle' | 'lib-repeat' | 'lib-favorite' | 'lib-queue' | 'lib-quieter' | 'lib-louder'
 export type LibraryBookAction = 'lib-book-back' | 'lib-book-chapters' | 'lib-book-chapter-previous' | 'lib-book-chapter-next' | 'lib-book-speed'
 export type LibraryRow = { label: string; detail: string; kind: 'folder' | 'image' | 'video' | 'audio' | 'model' | 'comic' | 'book'; picture?: string }
 /** A 3D model chosen on the tablet: its picture, facts, and whether it stands in front of you now. */
-export type LibraryModelDetail = { label: string; lines: string[]; tile?: SurfaceRow; drawing: boolean; shown: boolean; status: string; localPreview?: boolean
+export type LibraryModelDetail = { label: string; lines: string[]; tile?: SurfaceRow; drawing: boolean; shown: boolean; status: string; localPreview?: boolean; studio?: { ready: boolean; pending: boolean }
   /** The animation playing now, when there is another to switch to. */
   clip?: string; dance?: { active: boolean } }
 /** The audiobook that is open: its cover, where it is, and what to press. */
@@ -86,7 +86,7 @@ export type LibraryTabletControls = { tabletSnapshot(): LibraryTabletState; tabl
   /** The tiles of the view that is open, and their pictures. */
   tiles(): TileSource; readonly pictures: TileArt }
 export function isLibraryTabletAction(action: unknown): action is LibraryTabletAction {
-  return typeof action === 'string' && /^lib-(up|stop|live-depth|convert-3d|shuffle|repeat|favorite|queue|quieter|louder|beside-toggle|beside-next|previous|toggle|next|mature|pin|pin-key-(cancel|submit|clear|[0-9])|model-(?:place|remove|clip|back)|book-(?:back|chapters|chapter-previous|chapter-next|speed))$/.test(action)
+  return typeof action === 'string' && /^lib-(up|stop|live-depth|convert-3d|shuffle|repeat|favorite|queue|quieter|louder|beside-toggle|beside-next|previous|toggle|next|mature|pin|pin-key-(cancel|submit|clear|[0-9])|model-(?:studio|place|remove|clip|back)|book-(?:back|chapters|chapter-previous|chapter-next|speed))$/.test(action)
 }
 // The tablet's Sky page (t-105): this person's own sky choices, plus the owner's room default.
 // How strongly it follows music is on the Music effects pages (effectsTablet.ts).
