@@ -233,7 +233,8 @@ export class LabRoom {
       else if (hap.kind === 'take') { this.sounds.play('lift'); if (hap.side) this.acts.haptic(hap.side, 0.3) }
       else if (hap.kind === 'home' || hap.kind === 'rest') this.sounds.play('set')
     }
-    const badge = this.keeper.earned.shift(), a = badge ? LAB_ACHIEVEMENTS.find(x => x.id === badge) : null
+    // An honor waits until what was made has been read.
+    const { stage } = this.lab.pot.now, badge = stage === 'brewing' || stage === 'showing' ? undefined : this.keeper.earned.shift(), a = badge ? LAB_ACHIEVEMENTS.find(x => x.id === badge) : null
     if (a) { if (this.toast) this.keeper.earned.unshift(badge!); else { this.toast = { line: a.name, more: a.requirement + '.', left: 5 }; this.sounds.play('badge'); this.page.tell(a.name) } }
   }
   private both(strength: number) { if (this.worn) for (const h of this.hands) this.acts.haptic(h.side, strength) }

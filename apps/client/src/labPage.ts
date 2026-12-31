@@ -60,7 +60,7 @@ export class LabPage {
   /** Every frame; writes only what has changed. */
   update() {
     if (!this.shown) return
-    const { book } = this, { lab } = book, { now } = lab.pot, say = this.badgeFor-- > 0 ? { line: this.badge, more: '' } : now.stage === 'showing' ? answerWords(now.result) : roomWords(lab)
+    const { book } = this, { lab } = book, { now } = lab.pot, say = now.stage === 'showing' ? answerWords(now.result) : now.stage !== 'brewing' && this.badgeFor-- > 0 ? { line: this.badge, more: '' } : roomWords(lab)
     if (this.words.textContent !== say.line) this.words.textContent = say.line; if (this.more.textContent !== say.more) this.more.textContent = say.more
     const at = lab.keeper.atHand(BENCH.length + 6).filter(id => lab.known(id)), bench = at.map(id => id + this.acts.painting(id)).join() + lab.pot.open
     if (bench !== this.benchTold) { this.benchTold = bench; const focused = (document.activeElement as HTMLElement | null)?.dataset.use; this.bench.replaceChildren(...at.map(id => { const b = make('button', 'lab-hand'), name = elementOf(id)!.name; b.type = 'button'; b.dataset.use = id; b.disabled = !lab.pot.open; b.setAttribute('aria-label', 'Put ' + name + ' in the cauldron'); b.append(this.orb(id, true), make('span', '', name)); b.addEventListener('click', () => { this.acts.wish({ kind: 'pot', element: id }) }); return b })); if (focused) this.bench.querySelector<HTMLElement>(`[data-use="${focused}"]`)?.focus() }
