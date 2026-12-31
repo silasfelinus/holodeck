@@ -3262,6 +3262,8 @@ export async function start(onFirstFrame: () => void) {
         arEffects.clear()
         xrStatus.textContent = 'AR toy effects cleared. Held and placed toys stay in the room.'
       },
+      comfort: () => arEffects.settings(),
+      setComfort: (value: Parameters<typeof arEffects.setSettings>[0]) => { arEffects.setSettings(value) },
     }
     const showAr = (next: ArButtonState, message?: string) => {
       arState = next
@@ -3436,7 +3438,8 @@ export async function start(onFirstFrame: () => void) {
         if (immersiveAr) {
           let tracked = false
           try { tracked = session.visibilityState === 'visible' && !!manager.referenceSpace && !!frame.getViewerPose(manager.referenceSpace) } catch { /* old frame or lost tracking */ }
-          arEffects.track(engine.getDeltaTime() / 1000, tracked)
+          const head = xr.baseExperience.camera
+          arEffects.track(engine.getDeltaTime() / 1000, tracked, [head.position.x, 0, head.position.z])
         }
         const hands: ToyHand[] = []
         if (immersive && !cubeArena.active && session.visibilityState === 'visible') for (const controller of xr.input.controllers) {

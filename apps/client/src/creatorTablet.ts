@@ -749,6 +749,14 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       button('Grip: ' + state.gripPlacement, 392, 330, 344, 50)
       button('Music effects', 32, 400, 344, 58, false, !effects)
       button('Looks', 392, 400, 344, 58)
+      if (ar?.comfort && isActiveAR(ar.state())) button('Room comfort ▸', 32, 462, 704, 42, true)
+    } else if (state.page === 'ar-comfort') {
+      const room = ar?.comfort?.()
+      button('Reduced motion: ' + (room?.reducedMotion ? 'on' : 'off'), 32, 158, 704, 50, !!room?.reducedMotion, !room)
+      button('Creatures: ' + Math.round((room?.creatureDensity ?? 1) * 100) + '%', 32, 216, 704, 50, false, !room)
+      button('Horror: ' + (room?.horror ?? 'off'), 32, 274, 704, 50, room?.horror !== 'off', !room)
+      button('Flashes: ' + (room?.flashes === false ? 'off' : 'on'), 32, 332, 704, 50, room?.flashes !== false, !room)
+      button('← Settings', 32, 400, 704, 46)
     } else if (state.page === 'asset-transform') {
       context.fillStyle = '#a6c5d8'; context.font = '24px sans-serif'
       context.fillText(state.selectedObject || 'Select a room asset', 32, 185, 704)
@@ -1229,6 +1237,25 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     }
     if (state.page === 'decks' && decks.press(x, y, () => { state.page = 'items' })) { sync(); felt(); return }
     const action = tabletActionAt(state.page, x, y, { sorter: drawnSorter, artwork: artwork.available, mesh: hasSelectedMesh(), admin: messages?.admin, vaultReview: state.page === 'vault' && !!vault?.snapshot().review })
+    if (action === 'ar-comfort') {
+      if (ar?.comfort && isActiveAR(ar.state())) { state.page = 'ar-comfort'; felt() }
+      sync(); return
+    }
+    if (action === 'ar-reduced' || action === 'ar-density' || action === 'ar-horror' || action === 'ar-flashes') {
+      const room = ar?.comfort?.()
+      if (room && ar?.setComfort) {
+        if (action === 'ar-reduced') ar.setComfort({ reducedMotion: !room.reducedMotion })
+        else if (action === 'ar-density') {
+          const steps = [0.25, 0.5, 0.75, 1]
+          ar.setComfort({ creatureDensity: steps.find(step => step > room.creatureDensity + 1e-6) ?? steps[0] })
+        } else if (action === 'ar-horror') {
+          const steps = ['off', 'eerie', 'frightening'] as const
+          ar.setComfort({ horror: steps[(steps.indexOf(room.horror) + 1) % steps.length] })
+        } else ar.setComfort({ flashes: !room.flashes })
+        felt()
+      }
+      sync(); return
+    }
     if (action === 'gallery-tablet') { if (gallery) { gallery.controls.open('home'); state.page = 'gallery-tablet' } }
     else if (action === 'asset-transform') {
       if (meshAuthorized && hasSelectedMesh()) state.page = action

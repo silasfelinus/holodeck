@@ -40,6 +40,30 @@ test('Clear removes only registered transient visuals, preserves tracking/comfor
   assert.deepEqual(policy(), { opacity: 0, motion: 0 })
 })
 
+test('comfort settings reach the live register and survive Clear', () => {
+  const { effect, policy } = fixture()
+  effect.start()
+  effect.track(.25, true)
+  effect.setSettings({ reducedMotion: true, horror: 'eerie', flashes: false, creatureDensity: .5 })
+  assert.deepEqual(effect.settings(), { reducedMotion: true, creatureDensity: .5, horror: 'eerie', flashes: false })
+  assert.deepEqual(policy(), { opacity: 1, motion: .2 })
+  effect.clear()
+  assert.deepEqual(policy(), { opacity: 1, motion: .2 })
+  effect.cycleHorror()
+  assert.equal(effect.settings().horror, 'frightening')
+  effect.cycleDensity()
+  assert.equal(effect.settings().creatureDensity, .75)
+})
+
+test('tracking can carry the player feet for later room effects', () => {
+  const { effect, policy } = fixture()
+  effect.start()
+  effect.track(.25, true, [0, 0, 0])
+  assert.deepEqual(policy(), { opacity: 1, motion: 1 })
+  effect.track(.016, true, [2, 0, 0])
+  assert.deepEqual(policy(), { opacity: 1, motion: 1 })
+})
+
 test('ending AR removes registered visuals once, restores VR presentation and ignores old callbacks', () => {
   const { effect, policy, wipes } = fixture()
   effect.start()
