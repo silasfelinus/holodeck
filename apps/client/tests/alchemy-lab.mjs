@@ -48,7 +48,7 @@ export async function brewOnThePage(page, shots) {
   await stage(page, 'showing'); assert.equal(await found(page), 6); assert.match(await page.locator('.lab-words').textContent(), /^Mud!/)
   await page.locator('.lab-find').fill('eart'); assert.equal(await page.locator('.lab-entry').first().textContent(), 'Earth'); await page.locator('.lab-find').fill('')
   await press('.lab-book [data-key="open:earth"]'); await press('.lab-book [data-key="smash:earth"]'); await waits(page, room => Object.values(room.keeper.progress.counters).some(c => c.smashes === 1), 'one to break'); await waits(page, room => room.lab.globes.has(0), 'it to grow back')
-  await press('.lab-book [data-key="tab:riddles"]'); await press('.lab-entry'); await press('.lab-book [data-key^="hint:"]'); assert.match(await page.locator('.lab-recipe').first().textContent(), /^One /); await picture('riddle')
+  const first = await page.locator('.lab-entry').first().textContent(); await press('.lab-book [data-key="tab:riddles"]'); await page.waitForFunction(first => { const now = document.querySelector('.lab-entry')?.textContent; return now && now !== first }, first); await press('.lab-entry'); await press('.lab-book [data-key^="hint:"]'); assert.match(await page.locator('.lab-recipe').first().textContent(), /^One /); await picture('riddle')
   await page.keyboard.press('Escape'); await page.locator('.lab-book').waitFor({ state: 'hidden' })
   await goOut(page); assert.equal(await page.locator('.lab-hud').isVisible(), false)
   assert.equal(await page.evaluate(() => Object.keys(JSON.parse(localStorage.getItem('holodeck.alchemy-lab.v1')).found).length), 6, 'kept on this device')
