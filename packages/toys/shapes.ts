@@ -279,9 +279,21 @@ function pocketDisco() {
   return { chest: chest.lump, square: square.lump }
 }
 
+/** A bright enamel V with rounded tips, made of layered clay like the rest of the ToyBox. */
+function boomerang() {
+  const clay = new Clay()
+  const points: Vec3[] = [[-0.179, 0.018, 0.105], [-0.105, 0.018, 0.028], [-0.032, 0.018, -0.02], [0.028, 0.018, -0.02], [0.103, 0.018, 0.025], [0.174, 0.018, 0.107]]
+  clay.add(rod(points, 0.024, 9), '#432e59', { look: 'shine' })
+  clay.add(rod(points.map(([x, y, z]) => [x, y + 0.016, z]), 0.016, 8), '#ffaf38', { look: 'shine' })
+  for (const side of [-1, 1]) {
+    clay.add(rod([[side * 0.12, 0.042, 0.046], [side * 0.146, 0.042, 0.074]], 0.014, 7), side > 0 ? '#ec5485' : '#32d5c0', { look: 'shine' })
+    clay.add(ball(8, 5), '#fff7d2', { at: [side * 0.168, 0.04, 0.097], size: [0.009, 0.005, 0.012], look: 'shine' })
+  }
+  return clay.lump
+}
 export type Shape = 'superball' | 'superball-barrel' | 'superball-crank' | 'upper' | 'lower' | 'brow' | 'crate' | 'spring' | 'head' | 'gasbag' | 'rubber' |
   'laser' | 'laser-rings' | 'cat' | 'cat-coat' | 'cat-face' | 'cat-left' | 'cat-right' | 'cat-tail' | 'trampoline' | 'trampoline-mat' | 'disco' | 'ash' | 'ash-eyes' |
-  'butterfly-body' | 'butterfly-dock' | 'butterfly-left' | 'butterfly-right' |
+  'boomerang' | 'butterfly-body' | 'butterfly-dock' | 'butterfly-left' | 'butterfly-right' |
   'sparkler' | 'rainbow' | 'poi' | 'poi-head' | 'poi-cord' | 'confetti' | 'bubble-fish' | 'dancefloor' | 'square' | 'bubble-machine' | 'bubble-gun'
 const made = new Map<string, Lump>()
 function all(): Map<string, Lump> {
@@ -290,7 +302,7 @@ function all(): Map<string, Lump> {
   const butterfly = butterflyShapes()
   for (const [name, lump] of Object.entries({ superball: gun.body, 'superball-barrel': gun.barrel, 'superball-crank': gun.crank, upper: jaw(true), lower: jaw(false), brow: brow(), crate: box.crate, spring: box.spring, head: box.head, gasbag: gasbag(), rubber: rubber(),
     laser: ray.body, 'laser-rings': ray.rings, cat: bazooka(), 'cat-coat': puss.coat, 'cat-face': puss.face, 'cat-left': puss.left, 'cat-right': puss.right, 'cat-tail': puss.tail, trampoline: bouncer.frame, 'trampoline-mat': bouncer.mat, disco: disco(), ash: dust.heap, 'ash-eyes': dust.eyes,
-    'butterfly-body': butterfly.body, 'butterfly-dock': butterfly.dock, 'butterfly-left': butterfly.left, 'butterfly-right': butterfly.right,
+    boomerang: boomerang(), 'butterfly-body': butterfly.body, 'butterfly-dock': butterfly.dock, 'butterfly-left': butterfly.left, 'butterfly-right': butterfly.right,
     sparkler: sparkler(), rainbow: rainbow(), poi: fire.grip, 'poi-head': fire.head, 'poi-cord': fire.cord, confetti: confetti(), 'bubble-fish': bubbleFish(), dancefloor: night.chest, square: night.square, 'bubble-machine': bubbleMachineShape(), 'bubble-gun': bubbleGunShape() } satisfies Record<Shape, Lump>)) made.set(name, lump)
   return made
 }
@@ -315,6 +327,7 @@ export const FISH = { muzzle: [0, 0.085, 0.19] as Vec3 }
 export const LOOP = { ring: [0, -0.02, 0.018] as Vec3 }
 /** What each item looks like put down, for its picture: these shapes, each at a place and this big. */
 export const PICTURED: Readonly<Record<string, readonly { shape: Shape; at?: Vec3; size?: number }[]>> = {
+  boomerang: [{ shape: 'boomerang' }],
   butterfly: [{ shape: 'butterfly-body' }, { shape: 'butterfly-left' }, { shape: 'butterfly-right' }],
   sparkler: [{ shape: 'sparkler' }], rainbow: [{ shape: 'rainbow' }], confetti: [{ shape: 'confetti' }], bubbles: [{ shape: 'bubble-fish' }], dancefloor: [{ shape: 'dancefloor' }],
   'bubble-machine': [{ shape: 'bubble-machine' }], 'bubble-gun': [{ shape: 'bubble-gun' }],
