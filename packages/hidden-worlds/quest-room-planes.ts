@@ -52,7 +52,7 @@ function project<S>(plane: XRDetectedPlane<S>, m: ArrayLike<number>, id: string)
   const center=add(add(pos,x,rect.x),z,rect.z)
   if (center.some(a=>Math.abs(a)>100)) return null
   const label=plane.semanticLabel?.toLowerCase()??''
-  const tagged=allowedLabels.has(label)?label:'unclassified'
+  const tagged=label === '' ? 'unclassified' : allowedLabels.has(label) ? label : 'other'
   let normal=unit(y)
   if (['floor','table','seat','desk','couch','chair'].includes(tagged) && normal[1]<0) normal=add([0,0,0],normal,-1)
   return {id,label:tagged,center,normal,width:rect.width,height:rect.height,u:unit(x)}

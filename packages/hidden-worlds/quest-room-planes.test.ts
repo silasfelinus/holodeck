@@ -52,6 +52,10 @@ test('does not promote doors or convert irregular geometry to a rectangle; handl
   const reader=new QuestRoomPlaneReader<number,object>()
   const door={...plane,semanticLabel:'door'}
   assert.deepEqual(reader.read(frame({detectedPlanes:[door]}),ref).candidates,[])
+  const bed={...plane,semanticLabel:'bed'}
+  assert.deepEqual(reader.read(frame({detectedPlanes:[bed]}),ref).candidates,[])
+  const unlabeled={...plane,semanticLabel:null}
+  assert.equal(reader.read(frame({detectedPlanes:[unlabeled]}),ref).candidates.length,1)
   const triangle={...plane,polygon:polygon.slice(0,3)}
   const irregular={...plane,polygon:polygon.map((p,i)=>i===1?{...p,z:-.6}:p)}
   assert.equal(reader.read(frame({detectedPlanes:[triangle,irregular]}),ref).status,'no-planes')
