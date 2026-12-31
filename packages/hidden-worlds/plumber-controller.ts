@@ -1,5 +1,7 @@
 import { CLIPS, blendMotion, sampleMotion } from './plumber-motion.ts'
 import type { Motion, Pose, V3 } from './plumber-motion.ts'
+import type { World } from '../toys/world.ts'
+import { add, dot, reflect } from '../toys/world.ts'
 
 export type Input = { x: number; z: number; jump: boolean; slide: boolean; crouch?: boolean }
 export type Actor = { position: V3; yaw: number; motion: Motion; pose: Pose }
@@ -8,12 +10,15 @@ const axis = (n: number) => Number.isFinite(n) ? clamp(n, -1, 1) : 0
 const approach = (from: number, to: number, max: number) => from + clamp(to - from, -max, max)
 const angleDelta = (from: number, to: number) => Math.atan2(Math.sin(to - from), Math.cos(to - from))
 const FLOOR_LIMIT = 1.35
+export const PRACTICE_WALL = 1.5
+export const WALL_RADIUS = .15
+const WALL_LOCK = .23
 const CHAIN_WINDOW = .48
 const JUMP_SPEEDS = [1.9, 2.25, 2.95]
 const flips = new Set<Motion>(['flip', 'doubleJump', 'tripleJump', 'backflip'])
 
-// Local-only floor controller for the rig studio. The later room course owns
-// collision against furniture, walls, traversal tools and scanned surfaces.
+// Studio floor controller with optional room-model wall contacts. Furniture
+// landing, equipment transfer and portals remain separate integration work.
 export class PlumberController {
   position: V3 = [0, 0, 0]
   yaw = Math.PI
@@ -26,6 +31,11 @@ export class PlumberController {
   private jumps = 0
   private chain = 0
   private sinceLanding = Infinity
+  private wallLock = 0
+  private lastWall: V3 | null = null
+
+  private readonly walls?: Pick<World, 'trace'>
+  constructor(walls?: Pick<World, 'trace'>) { this.walls = walls }
 
   get pose(): Pose {
     const pose = sampleMotion(this.motion, this.elapsed)
@@ -43,11 +53,12 @@ export class PlumberController {
     this.position = [0, 0, 0]; this.speed = [0, 0, 0]
     this.yaw = Math.PI; this.motion = 'idle'; this.elapsed = 0
     this.jumps = 0; this.jumped = false; this.slid = false; this.blendFrom = null
-    this.chain = 0; this.sinceLanding = Infinity
+    this.chain = 0; this.sinceLanding = Infinity; this.wallLock = 0; this.lastWall = null
   }
   step(input: Input, seconds: number): Actor {
     const dt = Number.isFinite(seconds) ? clamp(seconds, 0, .05) : 0
     this.elapsed += dt
+    this.wallLock = Math.max(0, this.wallLock - dt)
     const x = axis(input.x), z = axis(input.z), length = Math.hypot(x, z)
     const moving = length > .15
     const jump = input.jump && !this.jumped, slide = input.slide && !this.slid
@@ -56,7 +67,7 @@ export class PlumberController {
     const crouching = ground && !!input.crouch
     if (ground) this.sinceLanding += dt
     let turning = false
-    if (moving && !crouching) {
+    if (moving && !crouching && this.wallLock === 0) {
       const target = Math.atan2(x, z)
       const delta = angleDelta(this.yaw, target)
       turning = Math.abs(delta) > .6
@@ -82,20 +93,43 @@ export class PlumberController {
     }
     const locked = (this.motion === 'slide' || this.motion === 'land') && this.elapsed < CLIPS[this.motion].seconds
     const speed = moving && !crouching ? .92 / Math.max(1, length) : 0
-    this.speed[0] = approach(this.speed[0], locked ? 0 : x * speed, (locked ? 1.6 : 4.2) * dt)
-    this.speed[2] = approach(this.speed[2], locked ? 0 : z * speed, (locked ? 1.6 : 4.2) * dt)
+    if (this.wallLock === 0) {
+      this.speed[0] = approach(this.speed[0], locked ? 0 : x * speed, (locked ? 1.6 : 4.2) * dt)
+      this.speed[2] = approach(this.speed[2], locked ? 0 : z * speed, (locked ? 1.6 : 4.2) * dt)
+    }
     const wasAir = !ground || this.speed[1] > 0
     if (wasAir) this.speed[1] -= 6 * dt
-    for (const index of [0, 2] as const) {
-      this.position[index] = clamp(this.position[index] + this.speed[index] * dt, -FLOOR_LIMIT, FLOOR_LIMIT)
-      if (Math.abs(this.position[index]) === FLOOR_LIMIT) this.speed[index] = 0
+    const center: V3 = [this.position[0], this.position[1] + .24, this.position[2]]
+    const next = add(center, [this.speed[0], 0, this.speed[2]], dt)
+    const hit = this.walls?.trace(center, next, WALL_RADIUS)
+    if (hit && Math.abs(hit.normal[1]) < .2) {
+      const at = add(hit.point, hit.normal, .002)
+      this.position[0] = at[0]; this.position[2] = at[2]
+      const into = dot(this.speed, hit.normal)
+      if (wasAir && into < -.01 && (into < -.16 || dot([x, 0, z], hit.normal) < -.25) &&
+        (!this.lastWall || dot(this.lastWall, hit.normal) < .9)) {
+        const reflected = reflect(this.speed, hit.normal, 1.25)
+        const rebound = add(reflected, hit.normal, Math.max(0, .85 - dot(reflected, hit.normal)))
+        this.speed[0] = rebound[0]; this.speed[2] = rebound[2]
+        this.speed[1] = Math.max(this.speed[1], 1.65)
+        this.wallLock = WALL_LOCK; this.lastWall = [...hit.normal]
+        this.chain = 0; this.jumps = 1
+        this.yaw = Math.atan2(rebound[0], rebound[2]); this.play('wallBounce', true)
+      } else if (into < 0) {
+        this.speed[0] -= into * hit.normal[0]; this.speed[2] -= into * hit.normal[2]
+      }
+    } else {
+      for (const index of [0, 2] as const) {
+        this.position[index] = clamp(next[index], -FLOOR_LIMIT, FLOOR_LIMIT)
+        if (Math.abs(this.position[index]) === FLOOR_LIMIT) this.speed[index] = 0
+      }
     }
     this.position[1] = Math.max(0, this.position[1] + this.speed[1] * dt)
     if (wasAir && this.position[1] === 0 && this.speed[1] <= 0) {
-      this.speed[1] = 0; this.jumps = 0; this.sinceLanding = 0; this.play('land')
+      this.speed[1] = 0; this.jumps = 0; this.sinceLanding = 0; this.lastWall = null; this.wallLock = 0; this.play('land')
     } else if (this.position[1] > 0) {
       if (this.motion === 'doubleJump' && this.elapsed >= .14) this.play('flip')
-      else if (this.speed[1] < 0 && !flips.has(this.motion)) this.play('fall')
+      else if (this.speed[1] < 0 && !flips.has(this.motion) && !(this.motion === 'wallBounce' && this.elapsed < CLIPS.wallBounce.seconds)) this.play('fall')
     } else if (crouching && this.motion !== 'slide') {
       this.chain = 0; this.play('crouch')
     } else if (!locked && this.motion !== 'land') {
