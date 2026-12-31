@@ -70,3 +70,19 @@ export async function brewByHand(page, click, shots) {
   await goOut(page, click)
   console.log('PASS an emulated headset takes a globe off the bench, drops it in, calls another from its shelf, throws a third and leaves')
 }
+
+/** Both of these and nothing else, with the room's own files and paintings where they can be had. */
+export async function alchemyLabAlone(browser, { origin, bundle, shots }) {
+  const failed = [], open = async headset => {
+    const context = await browser.newContext({ viewport: { width: 1280, height: 720 } })
+    await context.addInitScript(() => { try { localStorage.setItem('holodeck-tablet', 'away') } catch { /* a blank page has none */ } })
+    if (headset) await context.addInitScript({ content: bundle + `;(() => { const device = new IWER.XRDevice(IWER.metaQuest2); device.stereoEnabled = true; device.installRuntime({ forceInstall: true }); window.__holodeckTestDevice = device })()` })
+    const page = await context.newPage(); page.on('pageerror', error => failed.push(error.message)); await page.goto(origin + '/?start=hall', { waitUntil: 'load' })
+    await page.waitForFunction(() => document.querySelector('#world')?.dataset.infiniteGallery === 'ready', undefined, { timeout: 90000 }); return page
+  }
+  const cost = page => peek(page, room => { const { scene } = room, engine = scene.getEngine(); return new Promise(done => scene.onAfterRenderObservable.addOnce(() => done(JSON.stringify({ ...room.drawn, meshes: scene.getActiveMeshes().length, triangles: Math.round(scene.getActiveIndices() / 3), textures: engine.getLoadedTexturesCache().length })))) })
+  const page = await open(false); await brewOnThePage(page, shots); await comeIn(page); await waits(page, room => room.state !== 'fetching' && room.drawn.waiting === 0, 'the pictures to come or not'); console.log('Alchemy Lab on the page: ' + await cost(page)); await page.context().close()
+  const xr = await open(true); await xr.waitForFunction(() => !document.querySelector('#enter')?.disabled); await xr.locator('#enter').click(); await xr.waitForFunction(() => document.querySelector('#world')?.dataset.xrHands === '2', undefined, { timeout: 60000 })
+  await brewByHand(xr, id => xr.locator(id).evaluate(button => button.click()), shots); await comeIn(xr); console.log('Alchemy Lab in a Quest 2: ' + await cost(xr)); await xr.context().close()
+  assert.deepEqual(failed, [])
+}

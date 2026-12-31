@@ -14,7 +14,7 @@ import { downThePlughole, until, visitTheHouseInXR, walkTheTown } from './city-t
 import { useBareHands } from './bare-hands.mjs'
 import { fightInXR, playWizBattle } from './wizbattle.mjs'
 import { wearTheGloves, workAShift } from './alien-midwife.mjs'
-import { brewByHand, brewOnThePage } from './alchemy-lab.mjs'
+import { alchemyLabAlone, brewByHand, brewOnThePage } from './alchemy-lab.mjs'
 import { huntTogether } from './finders-keepers.mjs'
 import { askAFriendOver, bringFriend, friendsInXR } from './friends.mjs'
 import { crossTheTearInXR, walkTheWasteland } from './wasteland.mjs'
@@ -389,6 +389,12 @@ async function runBrowserSmoke() {
     assert.ok(process.env.HOLODECK_IWER_BUNDLE, 'Missing test-only IWER bundle')
     const bundle = await readFile(process.env.HOLODECK_IWER_BUNDLE, 'utf8')
     await listenTogether(browser, { key, cert, origin, scratch, bundle, shots: process.env.HOLODECK_SCREENSHOT_DIR })
+    return
+  }
+  // The laboratory by itself, in a few minutes: on the page, and in an emulated Quest 2.
+  if (process.argv.includes('--alchemy-lab')) {
+    assert.ok(process.env.HOLODECK_IWER_BUNDLE, 'Missing test-only IWER bundle')
+    await alchemyLabAlone(browser, { origin, bundle: await readFile(process.env.HOLODECK_IWER_BUNDLE, 'utf8'), shots: process.env.HOLODECK_SCREENSHOT_DIR })
     return
   }
   if (portableTest) {
