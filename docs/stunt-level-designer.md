@@ -21,4 +21,6 @@ The synthetic tabletop test plays a run and jump with the existing controller, l
 
 In **Floor** or **Play layout**, open **Floor acrobatics** for four playable ground moves. On a keyboard use **Z** (somersault), **X** (cartwheel), **V** (front handspring), and **B** (back handspring). The gamepad D-pad maps **up / right / left / down** in the same order. The current move direction sets Debbie's facing; cartwheel travels to her right and back handspring travels backward. A move plays once per press and stops at walls or a change in support.
 
-The poses animate Debbie's loaded rig rather than replacing her with the stand-in. The six ordinary movement clips and the verified rig file are unchanged. Wall running and contact-calibrated hand planting are not yet available.
+The poses animate Debbie's loaded rig rather than replacing her with the stand-in. The six ordinary movement clips and the verified rig file are unchanged. Contact-calibrated hand planting is not yet available.
+
+Hold **R** (gamepad **Y** or **Hold wall run**) while jumping diagonally into a wall. Keep steering along it to run briefly; press jump to kick away, or release the hold to drop. Normal wall bouncing still works without the hold. This is the fixed practice-room wall, not room-mapped AR.

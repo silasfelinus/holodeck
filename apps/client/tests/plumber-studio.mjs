@@ -114,6 +114,25 @@ try {
     await page.locator('summary').filter({hasText:'Floor acrobatics'}).click()
     await page.locator('[data-move=cartwheel]').click()
     await page.waitForFunction(() => document.querySelector('#stage').dataset.avatarClip === 'cartwheel')
+    await page.locator('#reset').click()
+    await page.keyboard.down('KeyD')
+    // Floor walls are inside 1.5 m; let Debbie reach the right rail before
+    // applying the diagonal and jump. No model/collision state is scripted.
+    await page.waitForTimeout(2400)
+    await page.keyboard.down('KeyR')
+    await page.keyboard.down('KeyS')
+    await page.keyboard.down('Space')
+    await page.waitForFunction(() => {
+      const stage = document.querySelector('#stage')
+      return stage.dataset.avatar === 'debbie' && stage.dataset.avatarClip?.startsWith('wallRun') &&
+        document.querySelector('#motion').textContent === 'Wall run'
+    })
+    await page.keyboard.up('Space')
+    await page.keyboard.up('KeyD')
+    await page.keyboard.up('KeyS')
+    await page.keyboard.up('KeyR')
+    await page.waitForFunction(() => !document.querySelector('#stage').dataset.avatarClip?.startsWith('wallRun'))
+
 
     await page.keyboard.up('Space')
     await page.keyboard.up('KeyC')

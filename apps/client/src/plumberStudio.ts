@@ -17,7 +17,7 @@ import type { Piece } from '../../../packages/hidden-worlds/stunt-layout.ts'
 import { DebbieAvatar } from './debbieAvatar.ts'
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T
-const labels = (id: string) => id.replace(/([A-Z])/g, ' $1').replace(/^./, s => s.toUpperCase())
+const labels = (id: string) => id.startsWith('wallRun') ? 'Wall run' : id.replace(/([A-Z])/g, ' $1').replace(/^./, s => s.toUpperCase())
 const scale = HERO_HEIGHT / 1.84
 const stuntControls: Record<GroundStunt, [string, number]> = {
   somersault:['KeyZ',12], cartwheel:['KeyX',15],
@@ -171,10 +171,10 @@ function start() {
       : mode === 'pole' ? ['left','right','crouch']
       : mode === 'pool' ? ['slide','crouch'] : []
     for (const button of document.querySelectorAll<HTMLButtonElement>('[data-move]'))
-      button.disabled = disabled.includes(button.dataset.move!) || (mode !== 'free' && STUNTS.some(s=>s===button.dataset.move))
+      button.disabled = disabled.includes(button.dataset.move!) || (mode !== 'free' && (button.dataset.move === 'wallRun' || STUNTS.some(s=>s===button.dataset.move)))
     document.querySelector<HTMLButtonElement>('[data-move="jump"]')!.textContent =
       mode === 'rope' ? 'Flip to other rope' : mode === 'trapeze' || mode === 'pole' ? 'Grab / release' : mode === 'pool' ? 'Dive / surface' : 'Jump / double jump'
-    $('controls-hint').textContent = mode === 'rope' ? 'Left/right or stick to balance along the rope. Jump to flip to the opposite rope.' : mode === 'trapeze' ? 'Jump to grab the bar, up/down to pump the swing, jump again to release.' : mode === 'pole' ? 'Jump to grab the pole, up to climb, down or slide to descend, jump again to dismount.' : mode === 'pool' ? 'Move to swim. Jump toggles diving below the surface and returning to it.' : 'WASD/arrows · Space jump · Shift slide · C crouch. Gamepad: stick, A, B, X. Jump into a wall to rebound, then jump again to flip. Chain three running jumps after landing; crouch + jump for backflip. Z/X/V/B: roll, cartwheel, front/back handspring. Gamepad: D-pad up/right/left/down.'
+    $('controls-hint').textContent = mode === 'rope' ? 'Left/right or stick to balance along the rope. Jump to flip to the opposite rope.' : mode === 'trapeze' ? 'Jump to grab the bar, up/down to pump the swing, jump again to release.' : mode === 'pole' ? 'Jump to grab the pole, up to climb, down or slide to descend, jump again to dismount.' : mode === 'pool' ? 'Move to swim. Jump toggles diving below the surface and returning to it.' : 'WASD/arrows · Space jump · Shift slide · C crouch. Gamepad: stick, A, B, X. Jump into a wall to rebound, then jump again to flip. Chain three running jumps after landing; crouch + jump for backflip. Z/X/V/B: roll, cartwheel, front/back handspring. Gamepad: D-pad up/right/left/down. Hold R (Y on gamepad) with along-wall movement, and jump into the wall to run.'
     $('free').setAttribute('aria-pressed', String(mode === 'free'))
     $('pause').setAttribute('aria-pressed', 'false')
     $<HTMLButtonElement>('pause').disabled = playing()
@@ -195,7 +195,7 @@ function start() {
     $('pause').setAttribute('aria-pressed', String(paused))
   }
   $('reset').onclick = () => { controller.reset(); rope.reset(); trapeze.reset(); pole.reset(); pool.reset(); updateMode(playing() ? mode : 'free'); canvas.focus({ preventScroll: true }) }
-  const movementKeys = new Set(['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space','ShiftLeft','ShiftRight','KeyC',...Object.values(stuntControls).map(([key])=>key)])
+  const movementKeys = new Set(['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space','ShiftLeft','ShiftRight','KeyC','KeyR',...Object.values(stuntControls).map(([key])=>key)])
   window.addEventListener('keydown', e => {
     if (editingLayout || !playing() || !movementKeys.has(e.code) || e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement || (e.target instanceof HTMLButtonElement && e.code === 'Space')) return
     e.preventDefault(); keys.add(e.code)
@@ -318,7 +318,8 @@ function start() {
         return pressed(name,key) || !!pad?.buttons[button]?.pressed
       }) : undefined
       queuedStunt = undefined
-      const input = { x, z, stunt, jump: pressed('jump','Space') || !!pad?.buttons[0]?.pressed, slide: pressed('slide','ShiftLeft','ShiftRight') || !!pad?.buttons[1]?.pressed, crouch: pressed('crouch','KeyC') || !!pad?.buttons[2]?.pressed }
+      const wallRun = mode === 'free' && (pressed('wallRun','KeyR') || !!pad?.buttons[3]?.pressed)
+      const input = { x, z, stunt, wallRun, jump: pressed('jump','Space') || !!pad?.buttons[0]?.pressed, slide: pressed('slide','ShiftLeft','ShiftRight') || !!pad?.buttons[1]?.pressed, crouch: pressed('crouch','KeyC') || !!pad?.buttons[2]?.pressed }
       const actor: EquipmentActor = (mode === 'rope' ? rope : mode === 'trapeze' ? trapeze : mode === 'pole' ? pole : mode === 'pool' ? pool : controller).step(input, dt)
       const displayedHeight = actor.position[1].toFixed(3)
       if (canvas.dataset.actorHeight !== displayedHeight) canvas.dataset.actorHeight = displayedHeight
