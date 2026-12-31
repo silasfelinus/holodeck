@@ -3,8 +3,10 @@ import type { Mesh } from '@babylonjs/core'
 import { CLIPS, GALLERY, HERO_HEIGHT, orientOffset, sampleMotion } from '../../../packages/hidden-worlds/plumber-motion.ts'
 import type { Joint, Motion, Pose, V3 } from '../../../packages/hidden-worlds/plumber-motion.ts'
 import { galleryAt } from '../../../packages/hidden-worlds/plumber-rig.ts'
-import { PlumberController, ROPE_DEPTHS, ROPE_HEIGHT, ROPE_HALF_LENGTH, RopePracticeController } from '../../../packages/hidden-worlds/plumber-controller.ts'
+import { PlumberController, PRACTICE_WALL, ROPE_DEPTHS, ROPE_HEIGHT, ROPE_HALF_LENGTH, RopePracticeController } from '../../../packages/hidden-worlds/plumber-controller.ts'
 import { TrapezePractice, PolePractice, PoolPractice, TRAPEZE_PIVOT, TRAPEZE_LENGTH, POLE_HEIGHT, POOL_SURFACE } from '../../../packages/hidden-worlds/plumber-equipment.ts'
+import { createRoomModel } from '../../../packages/hidden-worlds/room-model.ts'
+import type { RoomPlane } from '../../../packages/hidden-worlds/room-model.ts'
 import type { EquipmentActor, Grip } from '../../../packages/hidden-worlds/plumber-equipment.ts'
 import { DEFAULT_HEAD_FEATURES } from '../../../packages/scene-protocol/head-features.ts'
 import { buildRigBody } from './rigBody.ts'
@@ -115,7 +117,18 @@ function start() {
   poolBottomMat.diffuseColor=Color3.FromHexString('#267A86')
   const bottom=MeshBuilder.CreateBox('pool-bottom',{width:2.15,depth:1.85,height:.025},scene)
   bottom.position.y=.018;bottom.material=poolBottomMat;poolMeshes.push(bottom)
-  const controller = new PlumberController()
+  const wallPlanes: RoomPlane[] = [
+    {id:'back',label:'wall',center:[0,.5,PRACTICE_WALL],normal:[0,0,-1],width:3,height:1},
+    {id:'left',label:'wall',center:[-PRACTICE_WALL,.5,0],normal:[1,0,0],width:3,height:1},
+    {id:'right',label:'wall',center:[PRACTICE_WALL,.5,0],normal:[-1,0,0],width:3,height:1},
+  ]
+  const wallMat = new StandardMaterial('rebound-wall',scene)
+  wallMat.diffuseColor = Color3.FromHexString('#56778C'); wallMat.alpha=.75
+  const wallMeshes = wallPlanes.map(p=>{
+    const m=MeshBuilder.CreateBox(p.id+'-wall',{width:p.normal[0]===0?3:.04,height:1,depth:p.normal[0]===0?.04:3},scene)
+    m.position.set(p.center[0]-p.normal[0]*.02,p.center[1],p.center[2]-p.normal[2]*.02);m.material=wallMat;return m
+  })
+  const controller = new PlumberController(createRoomModel({planes:wallPlanes}))
   const trapeze = new TrapezePractice(), pole = new PolePractice(), pool = new PoolPractice()
   const rope = new RopePracticeController()
   const selected = $<HTMLSelectElement>('clip'), facing = $<HTMLSelectElement>('facing')
@@ -129,6 +142,7 @@ function start() {
     camera.radius = playing() ? 3.65 : 1.65
     camera.alpha = mode === 'pole' ? -.65 : -Math.PI / 2
     camera.target.set(0, playing() ? .32 : .65, 0)
+    for (const mesh of wallMeshes) mesh.setEnabled(mode === 'free')
     for (const mesh of ropeMeshes) mesh.setEnabled(mode === 'rope')
     for(const [id,meshes] of [['trapeze',trapezeMeshes],['pole',poleMeshes],['pool',poolMeshes]] as const){
       for(const mesh of meshes)mesh.setEnabled(mode===id)
@@ -143,7 +157,7 @@ function start() {
       button.disabled = disabled.includes(button.dataset.move!)
     document.querySelector<HTMLButtonElement>('[data-move="jump"]')!.textContent =
       mode === 'rope' ? 'Flip to other rope' : mode === 'trapeze' || mode === 'pole' ? 'Grab / release' : mode === 'pool' ? 'Dive / surface' : 'Jump / double jump'
-    $('controls-hint').textContent = mode === 'rope' ? 'Left/right or stick to balance along the rope. Jump to flip to the opposite rope.' : mode === 'trapeze' ? 'Jump to grab the bar, up/down to pump the swing, jump again to release.' : mode === 'pole' ? 'Jump to grab the pole, up to climb, down or slide to descend, jump again to dismount.' : mode === 'pool' ? 'Move to swim. Jump toggles diving below the surface and returning to it.' : 'WASD/arrows · Space jump · Shift slide · C crouch. Gamepad: stick, A, B, X. Chain three running jumps after landing; crouch + jump for backflip.'
+    $('controls-hint').textContent = mode === 'rope' ? 'Left/right or stick to balance along the rope. Jump to flip to the opposite rope.' : mode === 'trapeze' ? 'Jump to grab the bar, up/down to pump the swing, jump again to release.' : mode === 'pole' ? 'Jump to grab the pole, up to climb, down or slide to descend, jump again to dismount.' : mode === 'pool' ? 'Move to swim. Jump toggles diving below the surface and returning to it.' : 'WASD/arrows · Space jump · Shift slide · C crouch. Gamepad: stick, A, B, X. Jump into a wall to rebound, then jump again to flip. Chain three running jumps after landing; crouch + jump for backflip.'
     $('free').setAttribute('aria-pressed', String(mode === 'free'))
     $('pause').setAttribute('aria-pressed', 'false')
     $<HTMLButtonElement>('pause').disabled = playing()

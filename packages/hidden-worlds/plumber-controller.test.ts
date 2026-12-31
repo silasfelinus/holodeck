@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { createRoomModel } from './room-model.ts'
 import { PlumberController } from './plumber-controller.ts'
 const still = { x: 0, z: 0, jump: false, slide: false }
 const step = (c: PlumberController, count: number, input = still) => {
@@ -76,4 +77,34 @@ test('crouch plus jump performs a backflip without consuming the timed chain', (
   step(c, 100)
   assert.equal(c.position[1], 0)
   assert.equal(c.step({ ...still, z: 1, jump: true }, 1 / 60).motion, 'jump')
+})
+
+test('airborne room-wall contact rebounds, retains momentum and permits a flip', () => {
+  const wall = createRoomModel({planes:[{id:'east',label:'wall',center:[1.5,.5,0],normal:[-1,0,0],width:3,height:1}]})
+  const c = new PlumberController(wall), right = {...still,x:1}
+  step(c,72,right)
+  const before=c.position[0]
+  assert.ok(before>.9 && before<1.35)
+  c.step({...right,jump:true},1/60)
+  let bounced = false
+  for(let i=0;i<45;i++) {
+    const actor=c.step(right,1/60)
+    assert.ok(actor.position[0]<=1.35)
+    if(actor.motion==='wallBounce'){bounced=true;break}
+  }
+  assert.ok(bounced)
+  const contact=c.position[0]
+  step(c,6,right)
+  assert.ok(c.position[0]<contact-.04)
+  assert.equal(c.step({...right,jump:true},1/60).motion,'doubleJump')
+  const motions=step(c,120)
+  assert.ok(motions.has('flip'));assert.ok(motions.has('land'))
+  assert.equal(c.position[1],0)
+})
+test('walking into a wall stops without an automatic jump', () => {
+  const c=new PlumberController(createRoomModel({planes:[{id:'east',label:'wall',center:[1.5,.5,0],normal:[-1,0,0],width:3,height:1}]}))
+  const m=step(c,150,{...still,x:1})
+  assert.ok(!m.has('wallBounce'));assert.equal(c.position[1],0);assert.ok(c.position[0]<=1.35)
+  c.step({...still,x:1,jump:true},1/60)
+  assert.ok(step(c,8,{...still,x:1}).has('wallBounce'))
 })
