@@ -1,0 +1,12 @@
+# Break a Leg! level designer
+
+Open `/plumber.html`, then **Level designer → Edit layout**. Pick a platform, ramp, crash pad, spring mat or balance rope, then **Place with tap** and click the floor. On a keyboard or for precise placement, enter left/right, near/far, height and a quarter-turn and use **Add at coordinates**. Select a placed item in the room or the list to move, rotate or remove it. Height is the bottom of the piece in metres. **Play layout** returns to the existing Floor controller, with Debbie when the verified model is available.
+
+- Platforms have stepped top landing surfaces, ramps have a walkable slope, crash pads stop lateral momentum on landing, and spring mats rebound after a fall. Land on an authored balance rope and walk along it at a slower pace; step off or jump to dismount. The existing articulated stand-in supplies the balancing poses until Debbie has her own.
+- These are top contacts, not solid-side collisions. Room walls and the existing standalone rope, trapeze, pole and pool stations are unchanged.
+- **Save a copy** makes one named browser-local slot, up to 12. The current edits are not autosaved. **Load selected** restores a slot; **Export layout** saves a versioned JSON file for backup or a different device, and **Import layout JSON** copies it back into the draft. No account, room service, real-world coordinates, or upload is involved.
+- This first pass is a synthetic room and does not require an AR headset. Nothing compels a player to move physically.
+
+## Next pieces: The Rat-a-tat Tightrope
+
+The rival troupe are anthropomorphic rat clowns. For their first act, pair the designer's balance rope with a configurable cross-lane toy cannon that sends a big striped circus ball across Debbie's path. A flag wave and visible lane cue make each gag readable before it starts, even with sound off. Give the player a safe waiting point and at least one other route through the room. Use the toy cannon and rat troupe as stage fiction, not room-mapping or physical interaction. This is a design brief only; neither the hazard nor the rats are implemented here.

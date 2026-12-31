@@ -1,0 +1,220 @@
+import { CLIPS, blendMotion, sampleMotion } from './plumber-motion.ts'
+import type { Motion, Pose, V3 } from './plumber-motion.ts'
+import type { Landing } from './stunt-layout.ts'
+import type { World } from '../toys/world.ts'
+import { add, dot, reflect } from '../toys/world.ts'
+
+export type Input = { x: number; z: number; jump: boolean; slide: boolean; crouch?: boolean }
+export type Actor = { position: V3; yaw: number; motion: Motion; pose: Pose }
+const clamp = (value: number, low: number, high: number) => Math.min(high, Math.max(low, value))
+const axis = (n: number) => Number.isFinite(n) ? clamp(n, -1, 1) : 0
+const approach = (from: number, to: number, max: number) => from + clamp(to - from, -max, max)
+const angleDelta = (from: number, to: number) => Math.atan2(Math.sin(to - from), Math.cos(to - from))
+const FLOOR_LIMIT = 1.35
+export const PRACTICE_WALL = 1.5
+export const WALL_RADIUS = .15
+const WALL_LOCK = .23
+const CHAIN_WINDOW = .48
+const JUMP_SPEEDS = [1.9, 2.25, 2.95]
+const flips = new Set<Motion>(['flip', 'doubleJump', 'tripleJump', 'backflip'])
+
+// Studio floor controller with optional room-model wall contacts. Furniture
+// landing, equipment transfer and portals remain separate integration work.
+export class PlumberController {
+  position: V3 = [0, 0, 0]
+  yaw = Math.PI
+  motion: Motion = 'idle'
+  private speed: V3 = [0, 0, 0]
+  private elapsed = 0
+  private blendFrom: Pose | null = null
+  private jumped = false
+  private slid = false
+  private jumps = 0
+  private chain = 0
+  private sinceLanding = Infinity
+  private wallLock = 0
+  private lastWall: V3 | null = null
+
+  private readonly walls?: Pick<World, 'trace'>
+  private readonly support: (x: number, z: number, maxHeight: number) => Landing
+  constructor(walls?: Pick<World, 'trace'>, support = (_x: number, _z: number, _maxHeight: number): Landing => ({height:0,contact:'solid'})) {
+    this.walls = walls; this.support = support
+  }
+
+  get pose(): Pose {
+    const pose = sampleMotion(this.motion, this.elapsed)
+    return this.blendFrom && this.elapsed < .12
+      ? blendMotion(this.blendFrom, pose, this.elapsed / .12)
+      : pose
+  }
+  private play(motion: Motion, restart = false) {
+    if (motion === this.motion && !restart) return
+    this.blendFrom = this.pose
+    this.motion = motion
+    this.elapsed = 0
+  }
+  reset() {
+    this.position = [0, 0, 0]; this.speed = [0, 0, 0]
+    this.yaw = Math.PI; this.motion = 'idle'; this.elapsed = 0
+    this.jumps = 0; this.jumped = false; this.slid = false; this.blendFrom = null
+    this.chain = 0; this.sinceLanding = Infinity; this.wallLock = 0; this.lastWall = null
+  }
+  step(input: Input, seconds: number): Actor {
+    const dt = Number.isFinite(seconds) ? clamp(seconds, 0, .05) : 0
+    this.elapsed += dt
+    this.wallLock = Math.max(0, this.wallLock - dt)
+    const x = axis(input.x), z = axis(input.z), length = Math.hypot(x, z)
+    const moving = length > .15
+    const jump = input.jump && !this.jumped, slide = input.slide && !this.slid
+    this.jumped = input.jump; this.slid = input.slide
+    const prior = this.support(this.position[0], this.position[2], this.position[1] + .002)
+    const ground = this.position[1] <= prior.height + .002 && this.speed[1] <= 0
+    const balancing = ground && prior.contact === 'rope'
+    const crouching = ground && !balancing && !!input.crouch
+    if (ground) this.sinceLanding += dt
+    let turning = false
+    if (moving && !crouching && this.wallLock === 0) {
+      const target = Math.atan2(x, z)
+      const delta = angleDelta(this.yaw, target)
+      turning = Math.abs(delta) > .6
+      this.yaw += clamp(delta, -10 * dt, 10 * dt)
+    }
+
+    if (jump && (ground || this.jumps < 2)) {
+      this.jumps = ground ? 1 : this.jumps + 1
+      if (ground && crouching) {
+        this.chain = 0; this.speed[1] = 2.65
+        this.play('backflip', true)
+      } else if (ground) {
+        this.chain = moving && this.sinceLanding <= CHAIN_WINDOW && this.chain < 3 ? this.chain + 1 : 1
+        this.speed[1] = JUMP_SPEEDS[this.chain - 1]!
+        this.play(this.chain === 3 ? 'tripleJump' : this.chain === 2 ? 'chainJump' : 'jump', true)
+      } else {
+        // Aerial double jump remains available but breaks the ground-hop combo.
+        this.chain = 0; this.speed[1] = 1.65
+        this.play('doubleJump', true)
+      }
+    } else if (slide && ground && !balancing && Math.hypot(this.speed[0], this.speed[2]) > .25) {
+      this.chain = 0; this.play('slide')
+    }
+    const locked = (this.motion === 'slide' || this.motion === 'land') && this.elapsed < CLIPS[this.motion].seconds
+    const speed = moving && !crouching ? (balancing ? .42 : .92) / Math.max(1, length) : 0
+    if (this.wallLock === 0) {
+      this.speed[0] = approach(this.speed[0], locked ? 0 : x * speed, (locked ? 1.6 : 4.2) * dt)
+      this.speed[2] = approach(this.speed[2], locked ? 0 : z * speed, (locked ? 1.6 : 4.2) * dt)
+    }
+    const wasAir = !ground || this.speed[1] > 0
+    if (wasAir) this.speed[1] -= 6 * dt
+    const center: V3 = [this.position[0], this.position[1] + .24, this.position[2]]
+    const next = add(center, [this.speed[0], 0, this.speed[2]], dt)
+    const hit = this.walls?.trace(center, next, WALL_RADIUS)
+    if (hit && Math.abs(hit.normal[1]) < .2) {
+      const at = add(hit.point, hit.normal, .002)
+      this.position[0] = at[0]; this.position[2] = at[2]
+      const into = dot(this.speed, hit.normal)
+      if (wasAir && into < -.01 && (into < -.16 || dot([x, 0, z], hit.normal) < -.25) &&
+        (!this.lastWall || dot(this.lastWall, hit.normal) < .9)) {
+        const reflected = reflect(this.speed, hit.normal, 1.25)
+        const rebound = add(reflected, hit.normal, Math.max(0, .85 - dot(reflected, hit.normal)))
+        this.speed[0] = rebound[0]; this.speed[2] = rebound[2]
+        this.speed[1] = Math.max(this.speed[1], 1.65)
+        this.wallLock = WALL_LOCK; this.lastWall = [...hit.normal]
+        this.chain = 0; this.jumps = 1
+        this.yaw = Math.atan2(rebound[0], rebound[2]); this.play('wallBounce', true)
+      } else if (into < 0) {
+        this.speed[0] -= into * hit.normal[0]; this.speed[2] -= into * hit.normal[2]
+      }
+    } else {
+      for (const index of [0, 2] as const) {
+        this.position[index] = clamp(next[index], -FLOOR_LIMIT, FLOOR_LIMIT)
+        if (Math.abs(this.position[index]) === FLOOR_LIMIT) this.speed[index] = 0
+      }
+    }
+    const oldY = this.position[1]
+    const support = this.support(this.position[0], this.position[2], oldY + (wasAir ? .002 : .065))
+    const nextY = Math.max(0, oldY + this.speed[1] * dt)
+    const landed = wasAir && this.speed[1] <= 0 && nextY <= support.height
+    const followed = !wasAir && Math.abs(support.height-oldY) <= .065
+    this.position[1] = landed || followed ? support.height : nextY
+    if (landed) {
+      this.jumps = 0; this.sinceLanding = 0; this.lastWall = null; this.wallLock = 0
+      this.speed[1] = support.contact === 'spring' && this.speed[1] < -.45 ? 2.6 : 0
+      if (support.contact === 'crash') this.speed[0] = this.speed[2] = this.chain = 0
+      if (this.speed[1] > 0) { this.chain = 0; this.jumps = 1; this.play('jump', true) }
+      else if (support.contact === 'rope') this.play(moving ? 'ropeBalance' : 'ropeIdle')
+      else this.play('land')
+    } else if ((wasAir && !landed) || (!followed && this.position[1] > support.height)) {
+      if (this.motion === 'doubleJump' && this.elapsed >= .14) this.play('flip')
+      else if (this.speed[1] < 0 && !flips.has(this.motion) && !(this.motion === 'wallBounce' && this.elapsed < CLIPS.wallBounce.seconds)) this.play('fall')
+    } else if (followed && support.contact === 'rope') {
+      this.chain = 0; this.play(moving ? 'ropeBalance' : 'ropeIdle')
+    } else if (crouching && this.motion !== 'slide') {
+      this.chain = 0; this.play('crouch')
+    } else if (!locked && this.motion !== 'land') {
+      if (moving) {
+        if (turning) this.play('turn')
+        else if (this.motion !== 'turn' || this.elapsed >= CLIPS.turn.seconds) this.play('run')
+      } else if (Math.hypot(this.speed[0], this.speed[2]) > .12) this.play('skid')
+      else if (this.motion !== 'skid' || this.elapsed >= CLIPS.skid.seconds) this.play('idle')
+    } else if (this.motion === 'land' && !locked) {
+      this.play(moving ? 'run' : 'idle')
+    }
+    return { position: [...this.position], yaw: this.yaw, motion: this.motion, pose: this.pose }
+  }
+}
+
+export const ROPE_HEIGHT = .46
+export const ROPE_HALF_LENGTH = 1.08
+export const ROPE_DEPTHS = [-.52, .52] as const
+const ROPE_DURATION = CLIPS.ropeTransferFlip.seconds
+// Two fixed practice ropes. World-space transfer endpoints are exact and the
+// authored flip is visual only; the later jungle gym can supply other anchors.
+export class RopePracticeController {
+  position: V3 = [0, ROPE_HEIGHT, ROPE_DEPTHS[0]]
+  yaw = Math.PI / 2
+  motion: Motion = 'ropeIdle'
+  private rope = 0
+  private elapsed = 0
+  private jumped = false
+  private transfer: { from: number; to: number; time: number } | null = null
+  reset() {
+    this.position = [0, ROPE_HEIGHT, ROPE_DEPTHS[0]]
+    this.yaw = Math.PI / 2; this.motion = 'ropeIdle'
+    this.rope = 0; this.elapsed = 0; this.jumped = false; this.transfer = null
+  }
+  step(input: Input, seconds: number): Actor {
+    const dt = Number.isFinite(seconds) ? clamp(seconds, 0, .05) : 0
+    const x = axis(input.x)
+    const jump = input.jump && !this.jumped
+    this.jumped = input.jump
+    if (jump && !this.transfer) {
+      const to = 1 - this.rope
+      this.transfer = { from: this.rope, to, time: 0 }
+      this.yaw = to === 1 ? 0 : Math.PI
+      this.motion = 'ropeTransferFlip'; this.elapsed = 0
+    }
+    if (this.transfer) {
+      const t = this.transfer
+      t.time = Math.min(ROPE_DURATION, t.time + dt)
+      const u = t.time / ROPE_DURATION
+      this.position[1] = ROPE_HEIGHT + .43 * Math.sin(Math.PI * u)
+      this.position[2] = ROPE_DEPTHS[t.from]! + (ROPE_DEPTHS[t.to]! - ROPE_DEPTHS[t.from]!) * u
+      this.elapsed = t.time
+      if (u === 1) {
+        this.rope = t.to; this.transfer = null
+        this.position[1] = ROPE_HEIGHT; this.position[2] = ROPE_DEPTHS[this.rope]!
+        this.yaw = Math.PI / 2; this.motion = 'ropeIdle'; this.elapsed = 0
+      }
+    } else {
+      const moving = Math.abs(x) > .15
+      const motion = moving ? 'ropeBalance' : 'ropeIdle'
+      if (motion !== this.motion) { this.motion = motion; this.elapsed = 0 }
+      this.elapsed += dt
+      if (moving) {
+        this.yaw = x > 0 ? Math.PI / 2 : -Math.PI / 2
+        this.position[0] = clamp(this.position[0] + x * .45 * dt, -ROPE_HALF_LENGTH, ROPE_HALF_LENGTH)
+      }
+    }
+    return { position: [...this.position], yaw: this.yaw, motion: this.motion, pose: sampleMotion(this.motion, this.elapsed) }
+  }
+}

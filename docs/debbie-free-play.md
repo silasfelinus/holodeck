@@ -1,0 +1,19 @@
+# Debbie free-play preview
+
+Open the Movement Studio at `/plumber.html`. The Floor view loads Debbie automatically from the current build and runs the existing controller at the 18-inch scale. Use **Use stand-in** or return to **Use Debbie** under **Debbie character preview**. If GitHub or the verified bundle was unavailable at build time, the stand-in stays playable; the same panel accepts the exact reviewed GLB as a local fallback.
+
+The generated binary lives in the public [Debbie v1 game-asset release](https://github.com/silasfelinus/holodeck/releases/tag/debbie-game-asset-v1), not in Git history. The client build downloads it from a fixed release, validates its size and SHA-256, and serves one same-origin file. No user asset or credentials go to GitHub at runtime. Meshy generated the original character and supplied its embedded preview rig and motions; those aren't independent assets offered for reuse.
+
+Floor blends Idle, Walk, Run, Slide and starter jump/flip variants. Actual floor speed selects the gait, turns retain stride phase, and the slide restores local pelvis compression without shifting Debbie's collision position. Crouch, fall and land still use temporary poses. World position is entirely controlled by gameplay, not the baked clip. The procedural heroine still runs the original rope, pole, trapeze, pool and portal/clip previews until Debbie's contact pass.
+
+This is a synthetic browser prototype, not an AR release or a physical Quest validation.
+
+## Arena concept: The Cage Big Top
+
+- **Audience wall:** open sightlines through a wire-mesh section to layered big-top stands. Keep the mesh a visual boundary, not an invisible platform. Curtain it off for Rehearsal.
+- **Crash wall:** checkerboard crash pads, with a readable subset that return Debbie into the course. Recover to the floor without losing the session.
+- **Ramp wall:** a shallow practice ramp, a steeper launch ramp and progressively spaced ledges. Keep an open floor route around them.
+- **Rig wall:** a ladder reaches successively offset pull-up bars, then a wall-mounted trapeze. Space each transfer for the existing movement envelope. Give every grip a readable target.
+- **Ceiling:** a striped big-top ring visually anchors the high rope course. A rope-to-rope transfer leads to a mat or a safe way back to the floor.
+
+Prototype the closed loop ramp → rebound pad → ladder → three bars → wall trapeze → rope crossing → crash mat. Give it a low route, a middle route and a high route, with at least two ways down, before adding more props. Rehearsal and Showtime share geometry and controls; Showtime reveals the cheering audience. Grade speed separately from performance. In AR the environment changes around a stable player view; no interaction requires approaching real walls or furniture. This is a design note, not a claim the arena is built.

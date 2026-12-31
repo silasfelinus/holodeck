@@ -1,0 +1,354 @@
+import { ArcRotateCamera, Color3, Color4, Engine, HemisphericLight, MeshBuilder, Scene, StandardMaterial, Vector3 } from '@babylonjs/core'
+import type { Mesh } from '@babylonjs/core'
+import { CLIPS, GALLERY, HERO_HEIGHT, orientOffset, sampleMotion } from '../../../packages/hidden-worlds/plumber-motion.ts'
+import type { Joint, Motion, Pose, V3 } from '../../../packages/hidden-worlds/plumber-motion.ts'
+import { galleryAt } from '../../../packages/hidden-worlds/plumber-rig.ts'
+import { PlumberController, PRACTICE_WALL, ROPE_DEPTHS, ROPE_HEIGHT, ROPE_HALF_LENGTH, RopePracticeController } from '../../../packages/hidden-worlds/plumber-controller.ts'
+import { TrapezePractice, PolePractice, PoolPractice, TRAPEZE_PIVOT, TRAPEZE_LENGTH, POLE_HEIGHT, POOL_SURFACE } from '../../../packages/hidden-worlds/plumber-equipment.ts'
+import { createRoomModel } from '../../../packages/hidden-worlds/room-model.ts'
+import type { RoomPlane } from '../../../packages/hidden-worlds/room-model.ts'
+import type { EquipmentActor, Grip } from '../../../packages/hidden-worlds/plumber-equipment.ts'
+import { DEFAULT_HEAD_FEATURES } from '../../../packages/scene-protocol/head-features.ts'
+import { buildRigBody } from './rigBody.ts'
+import type { RigBody } from './rigBody.ts'
+import { buildStuntEditor } from './stuntEditor.ts'
+import { courseSurface } from '../../../packages/hidden-worlds/stunt-layout.ts'
+import type { Piece } from '../../../packages/hidden-worlds/stunt-layout.ts'
+import { DebbieAvatar } from './debbieAvatar.ts'
+
+const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T
+const labels = (id: string) => id.replace(/([A-Z])/g, ' $1').replace(/^./, s => s.toUpperCase())
+const scale = HERO_HEIGHT / 1.84
+const map: Record<Joint, number> = {
+  hips: 0, chest: 2, head: 4, leftArm: 5, leftForearm: 6,
+  rightArm: 11, rightForearm: 12, leftLeg: 8, leftShin: 9, rightLeg: 14, rightShin: 15,
+}
+// Retarget the authored joint channels to the existing 17-bone skinned body.
+// Pose offsets remain cosmetic; controller coordinates stay separate.
+function applyPose(body: RigBody, pose: Pose, origin: V3, yaw: number) {
+  const offset = orientOffset(pose.offset, yaw)
+  body.root.position.set(origin[0] + offset[0], origin[1] + offset[1], origin[2] + offset[2])
+  body.root.rotation.y = yaw
+  for (const id of Object.keys(map) as Joint[]) {
+    const [x, y, z] = pose.angles[id]
+    body.bones[map[id]]!.setRotation(new Vector3(x * Math.PI / 180, y * Math.PI / 180, z * Math.PI / 180))
+  }
+}
+// Hand contact is a visual root correction against the actual rendered bones;
+// the controller's position and pendulum/collision state never change.
+function applyGrip(body: RigBody, grip: Grip) {
+  body.root.computeWorldMatrix(true)
+  body.skeleton.computeAbsoluteMatrices(true)
+  const left = body.bones[7]!.getAbsolutePosition(body.root)
+  const target = grip.hand === 'both'
+    ? left.add(body.bones[13]!.getAbsolutePosition(body.root)).scale(.5) : left
+  body.root.position.addInPlace(Vector3.FromArray(grip.point).subtract(target).scale(grip.weight))
+}
+function start() {
+  const canvas = $<HTMLCanvasElement>('stage')
+  const engine = new Engine(canvas, true)
+  const scene = new Scene(engine)
+  scene.clearColor = new Color4(.09, .16, .24, 1)
+  const camera = new ArcRotateCamera('seated-view', -Math.PI / 2, 1.11, 3.65, new Vector3(0, .32, 0), scene)
+  camera.lowerRadiusLimit = 2.2
+  camera.upperRadiusLimit = 9
+  // No automatic camera tracking; the player is the spectator.
+  const light = new HemisphericLight('softbox', new Vector3(.3, 1, -.3), scene)
+  light.intensity = 1.3
+  light.groundColor = Color3.FromHexString('#7E8E9F')
+  const floor = MeshBuilder.CreateGround('practice-floor', { width: 3.1, height: 3.1 }, scene)
+  const floorMat = new StandardMaterial('floor', scene)
+  floorMat.diffuseColor = Color3.FromHexString('#38576B')
+  floor.material = floorMat
+  const markMat = new StandardMaterial('floor-markers', scene)
+  markMat.diffuseColor = Color3.FromHexString('#68869A')
+  markMat.specularColor = Color3.Black()
+  for (let i = -3; i <= 3; i++) {
+    for (const cross of [false, true]) {
+      const line = MeshBuilder.CreateBox('floor-line', { width: cross ? 3.05 : .008, height: .003, depth: cross ? .008 : 3.05 }, scene)
+      line.position.set(cross ? 0 : i * .5, .003, cross ? i * .5 : 0)
+      line.material = markMat
+    }
+  }
+  const body = buildRigBody(scene, 'plumber-stand-in', 'player', {
+    body: 'default', skin: '#B87959', hair: '#35223B', outfit: '#D95B59', gloves: '#F2CA76', head: { ...DEFAULT_HEAD_FEATURES, hairstyle: 'pigtails' },
+  })
+  body.root.scaling.setAll(scale)
+  const ropeMaterial = new StandardMaterial('rope-material', scene)
+  ropeMaterial.diffuseColor = Color3.FromHexString('#D9B46C')
+  const ropeMeshes: Mesh[] = []
+  for (const z of ROPE_DEPTHS) {
+    const cord = MeshBuilder.CreateCylinder('balance-rope', { height: 2 * ROPE_HALF_LENGTH, diameter: .024, tessellation: 12 }, scene)
+    cord.rotation.z = Math.PI / 2
+    cord.position.set(0, ROPE_HEIGHT - .012, z)
+    cord.material = ropeMaterial
+    ropeMeshes.push(cord)
+    for (const x of [-ROPE_HALF_LENGTH, ROPE_HALF_LENGTH]) {
+      const post = MeshBuilder.CreateCylinder('rope-post', { height: ROPE_HEIGHT, diameter: .075, tessellation: 12 }, scene)
+      post.position.set(x, ROPE_HEIGHT / 2, z)
+      post.material = ropeMaterial
+      ropeMeshes.push(post)
+    }
+  }
+  const trapezeMeshes: Mesh[] = [], poleMeshes: Mesh[] = [], poolMeshes: Mesh[] = []
+  const equipmentMaterial = new StandardMaterial('equipment', scene)
+  equipmentMaterial.diffuseColor = Color3.FromHexString('#E7AA64')
+  const tube = (name: string, height: number, diameter: number, x: number, y: number, z: number, meshes: Mesh[]) => {
+    const m = MeshBuilder.CreateCylinder(name,{height,diameter,tessellation:12},scene)
+    m.position.set(x,y,z);m.material=equipmentMaterial;meshes.push(m);return m
+  }
+  for(const x of [-.62,.62]) tube('trapeze-support',TRAPEZE_PIVOT[1],.06,x,TRAPEZE_PIVOT[1]/2,0,trapezeMeshes)
+  const beam=tube('trapeze-beam',1.24,.06,0,TRAPEZE_PIVOT[1],0,trapezeMeshes)
+  beam.rotation.z=Math.PI/2
+  const bar=tube('trapeze-bar',.30,.034,0,TRAPEZE_PIVOT[1]-TRAPEZE_LENGTH,0,trapezeMeshes)
+  bar.rotation.z=Math.PI/2
+  const lines=[-.13,.13].map(x=>tube('trapeze-line',TRAPEZE_LENGTH,.013,x,TRAPEZE_PIVOT[1]-TRAPEZE_LENGTH/2,0,trapezeMeshes))
+  const updateBar=(at:V3)=>{
+    bar.position.set(...at)
+    for(const [i,line] of lines.entries()){
+      line.position.set(i===0?-.13:.13,(TRAPEZE_PIVOT[1]+at[1])/2,at[2]/2)
+      line.rotation.x=Math.atan2(-at[2],TRAPEZE_PIVOT[1]-at[1])
+    }
+  }
+  tube('climbing-pole',POLE_HEIGHT,.07,0,POLE_HEIGHT/2,0,poleMeshes)
+  const base=MeshBuilder.CreateCylinder('pole-base',{height:.05,diameter:.42,tessellation:24},scene)
+  base.position.y=.025;base.material=equipmentMaterial;poleMeshes.push(base)
+  const waterMat=new StandardMaterial('pool-water',scene)
+  waterMat.diffuseColor=Color3.FromHexString('#318FB2');waterMat.alpha=.32;waterMat.backFaceCulling=false
+  const water=MeshBuilder.CreateBox('pool-volume',{width:2.08,depth:1.78,height:POOL_SURFACE},scene)
+  water.position.y=POOL_SURFACE/2;water.material=waterMat;poolMeshes.push(water)
+  const poolBottomMat=new StandardMaterial('pool-bottom',scene)
+  poolBottomMat.diffuseColor=Color3.FromHexString('#267A86')
+  const bottom=MeshBuilder.CreateBox('pool-bottom',{width:2.15,depth:1.85,height:.025},scene)
+  bottom.position.y=.018;bottom.material=poolBottomMat;poolMeshes.push(bottom)
+  const wallPlanes: RoomPlane[] = [
+    {id:'back',label:'wall',center:[0,.5,PRACTICE_WALL],normal:[0,0,-1],width:3,height:1},
+    {id:'left',label:'wall',center:[-PRACTICE_WALL,.5,0],normal:[1,0,0],width:3,height:1},
+    {id:'right',label:'wall',center:[PRACTICE_WALL,.5,0],normal:[-1,0,0],width:3,height:1},
+  ]
+  const wallMat = new StandardMaterial('rebound-wall',scene)
+  wallMat.diffuseColor = Color3.FromHexString('#56778C'); wallMat.alpha=.75
+  const wallMeshes = wallPlanes.map(p=>{
+    const m=MeshBuilder.CreateBox(p.id+'-wall',{width:p.normal[0]===0?3:.04,height:1,depth:p.normal[0]===0?.04:3},scene)
+    m.position.set(p.center[0]-p.normal[0]*.02,p.center[1],p.center[2]-p.normal[2]*.02);m.material=wallMat;return m
+  })
+  let authoredPieces: readonly Piece[] = []
+  const controller = new PlumberController(createRoomModel({planes:wallPlanes}), (x,z,y) => courseSurface(authoredPieces,x,z,y))
+  const trapeze = new TrapezePractice(), pole = new PolePractice(), pool = new PoolPractice()
+  const rope = new RopePracticeController()
+  const selected = $<HTMLSelectElement>('clip'), facing = $<HTMLSelectElement>('facing')
+  for (const id of GALLERY) selected.add(new Option(labels(id), id))
+  let mode: 'free' | 'rope' | 'trapeze' | 'pole' | 'pool' | 'clip' | 'gallery' = 'free', time = 0, paused = false
+  const keys = new Set<string>(), held = new Set<string>()
+  const clearInput = () => { keys.clear(); held.clear() }
+  let editingLayout = false
+  const playing = () => mode !== 'clip' && mode !== 'gallery'
+  // Fit the full wall-practice area, including the near corners, without
+  // following the heroine or requiring the seated spectator to move.
+  const fitCamera = () => {
+    const aspect = canvas.clientWidth / Math.max(1, canvas.clientHeight)
+    camera.radius = mode === 'free' ? Math.min(9, 5.3 * Math.max(1, 1.1 / Math.max(.4, aspect))) : playing() ? 3.65 : 1.65
+  }
+  const updateMode = (next: typeof mode) => {
+    mode = next; time = 0; paused = false; clearInput()
+    fitCamera()
+    camera.alpha = mode === 'pole' ? -.65 : -Math.PI / 2
+    camera.target.set(0, playing() ? .32 : .65, 0)
+    for (const mesh of wallMeshes) mesh.setEnabled(mode === 'free')
+    for (const mesh of ropeMeshes) mesh.setEnabled(mode === 'rope')
+    for(const [id,meshes] of [['trapeze',trapezeMeshes],['pole',poleMeshes],['pool',poolMeshes]] as const){
+      for(const mesh of meshes)mesh.setEnabled(mode===id)
+      $(id).setAttribute('aria-pressed',String(mode===id))
+    }
+    $('rope').setAttribute('aria-pressed', String(mode === 'rope'))
+    const disabled = mode === 'rope' ? ['up','down','slide','crouch']
+      : mode === 'trapeze' ? ['left','right','slide','crouch']
+      : mode === 'pole' ? ['left','right','crouch']
+      : mode === 'pool' ? ['slide','crouch'] : []
+    for (const button of document.querySelectorAll<HTMLButtonElement>('[data-move]'))
+      button.disabled = disabled.includes(button.dataset.move!)
+    document.querySelector<HTMLButtonElement>('[data-move="jump"]')!.textContent =
+      mode === 'rope' ? 'Flip to other rope' : mode === 'trapeze' || mode === 'pole' ? 'Grab / release' : mode === 'pool' ? 'Dive / surface' : 'Jump / double jump'
+    $('controls-hint').textContent = mode === 'rope' ? 'Left/right or stick to balance along the rope. Jump to flip to the opposite rope.' : mode === 'trapeze' ? 'Jump to grab the bar, up/down to pump the swing, jump again to release.' : mode === 'pole' ? 'Jump to grab the pole, up to climb, down or slide to descend, jump again to dismount.' : mode === 'pool' ? 'Move to swim. Jump toggles diving below the surface and returning to it.' : 'WASD/arrows · Space jump · Shift slide · C crouch. Gamepad: stick, A, B, X. Jump into a wall to rebound, then jump again to flip. Chain three running jumps after landing; crouch + jump for backflip.'
+    $('free').setAttribute('aria-pressed', String(mode === 'free'))
+    $('pause').setAttribute('aria-pressed', 'false')
+    $<HTMLButtonElement>('pause').disabled = playing()
+    $('pause').textContent = 'Pause preview'
+    $('mode').textContent = mode === 'free' ? 'Free play' : mode === 'rope' ? 'Rope practice' : mode === 'trapeze' ? 'Trapeze practice' : mode === 'pole' ? 'Pole practice' : mode === 'pool' ? 'Pool practice' : mode === 'gallery' ? 'Transition gallery' : 'Clip preview'
+  }
+  $('free').onclick = () => { controller.reset(); updateMode('free'); canvas.focus({ preventScroll: true }) }
+  $('rope').onclick = () => { rope.reset(); updateMode('rope'); canvas.focus({ preventScroll: true }) }
+  $('trapeze').onclick = () => { trapeze.reset(); updateMode('trapeze'); canvas.focus({preventScroll:true}) }
+  $('pole').onclick = () => { pole.reset(); updateMode('pole'); canvas.focus({preventScroll:true}) }
+  $('pool').onclick = () => { pool.reset(); updateMode('pool'); canvas.focus({preventScroll:true}) }
+  $('play').onclick = () => updateMode('clip')
+  $('gallery').onclick = () => updateMode('gallery')
+  selected.onchange = () => updateMode('clip')
+  $('pause').onclick = () => {
+    paused = !paused
+    $('pause').textContent = paused ? 'Resume preview' : 'Pause preview'
+    $('pause').setAttribute('aria-pressed', String(paused))
+  }
+  $('reset').onclick = () => { controller.reset(); rope.reset(); trapeze.reset(); pole.reset(); pool.reset(); updateMode(playing() ? mode : 'free'); canvas.focus({ preventScroll: true }) }
+  const movementKeys = new Set(['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space','ShiftLeft','ShiftRight','KeyC'])
+  window.addEventListener('keydown', e => {
+    if (editingLayout || !playing() || !movementKeys.has(e.code) || e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement || (e.target instanceof HTMLButtonElement && e.code === 'Space')) return
+    e.preventDefault(); keys.add(e.code)
+  })
+  window.addEventListener('keyup', e => keys.delete(e.code))
+  window.addEventListener('blur', clearInput)
+  document.addEventListener('visibilitychange', clearInput)
+  for (const button of document.querySelectorAll<HTMLButtonElement>('[data-move]')) {
+    const action = button.dataset.move!
+    button.addEventListener('pointerdown', e => {
+      if (editingLayout) return
+      e.preventDefault()
+      if (!playing()) { controller.reset(); updateMode('free') }
+      button.setPointerCapture(e.pointerId); held.add(action)
+    })
+    const release = () => held.delete(action)
+    button.addEventListener('pointerup', release)
+    button.addEventListener('pointercancel', release)
+    button.addEventListener('lostpointercapture', release)
+    button.addEventListener('keydown', e => {
+      if (e.code === 'Space' || e.code === 'Enter') {
+        e.preventDefault(); if (!playing()) { controller.reset(); updateMode('free') }
+        held.add(action)
+      }
+    })
+    button.addEventListener('keyup', e => { if (e.code === 'Space' || e.code === 'Enter') release() })
+    button.addEventListener('blur', release)
+  }
+  const pressed = (action: string, ...codes: string[]) => held.has(action) || codes.some(code => keys.has(code))
+  const report = (motion: Motion) => {
+    const text = labels(motion)
+    if ($('motion').textContent !== text) $('motion').textContent = text
+  }
+  let debbie: DebbieAvatar | undefined
+  let avatarEpoch = 0
+  let assetRequest: AbortController | undefined
+  const avatarFile = $<HTMLInputElement>('debbie-file')
+  const useBundled = $<HTMLButtonElement>('debbie-bundled')
+  const removeAvatar = $<HTMLButtonElement>('debbie-remove')
+  const avatarStatus = $('debbie-status')
+  const standIn = (resetPicker = true) => {
+    ++avatarEpoch
+    assetRequest?.abort()
+    assetRequest = undefined
+    debbie?.dispose()
+    debbie = undefined
+    body.root.setEnabled(true)
+    canvas.dataset.avatar = 'stand-in'
+    delete canvas.dataset.avatarClip
+    if (resetPicker) avatarFile.value = ''
+    removeAvatar.disabled = true
+    useBundled.disabled = false
+    avatarStatus.textContent = 'The stand-in is active.'
+  }
+  removeAvatar.onclick = () => standIn()
+  const loadAvatar = async (file?: File) => {
+    standIn(!file)
+    const epoch = avatarEpoch
+    const request = assetRequest = new AbortController()
+    const signal = AbortSignal.any([request.signal, AbortSignal.timeout(15_000)])
+    avatarStatus.textContent = file ? 'Loading Debbie on this device…' : 'Loading Debbie from this build…'
+    removeAvatar.disabled = false
+    useBundled.disabled = true
+    try {
+      const next = await DebbieAvatar.load(file, scene, () => epoch === avatarEpoch && !scene.isDisposed && !request.signal.aborted, signal)
+      if (!next) return
+      debbie = next
+      avatarStatus.textContent = 'Debbie is ready on Floor. Other stations use the stand-in.'
+      if (file) {
+        controller.reset()
+        updateMode('free')
+        canvas.focus({ preventScroll: true })
+      }
+    } catch (error) {
+      if (epoch !== avatarEpoch) return
+      standIn()
+      avatarStatus.textContent = error instanceof Error && error.message.startsWith('Use ')
+        ? error.message : 'Debbie is unavailable in this build. Use the stand-in or choose the rig file.'
+    } finally {
+      if (assetRequest === request) assetRequest = undefined
+    }
+  }
+  useBundled.onclick = () => { void loadAvatar() }
+  avatarFile.onchange = () => {
+    const file = avatarFile.files?.[0]
+    if (file) void loadAvatar(file)
+  }
+  updateMode('free')
+  void loadAvatar()
+  const designer = buildStuntEditor(scene, floor, pieces => { authoredPieces = pieces; controller.reset() }, next => {
+    editingLayout = next
+    clearInput()
+    controller.reset()
+    updateMode('free')
+    if (next) $('mode').textContent = 'Edit layout'
+    else canvas.focus({ preventScroll:true })
+  })
+  engine.runRenderLoop(() => {
+    if (designer.editing()) {
+      if (canvas.dataset.avatar === 'debbie') debbie?.hide()
+      body.root.setEnabled(false)
+      canvas.dataset.avatar = 'layout'
+      delete canvas.dataset.avatarClip
+      designer.show(true)
+      scene.render()
+      return
+    }
+    designer.show(mode === 'free')
+    const dt = Math.min(.05, engine.getDeltaTime() / 1000)
+    if (playing()) {
+      const pad = navigator.getGamepads?.().find(p => p?.connected)
+      const dead = (v = 0) => Math.abs(v) > .15 ? v : 0
+      const x = Number(pressed('right','KeyD','ArrowRight')) - Number(pressed('left','KeyA','ArrowLeft')) + dead(pad?.axes[0])
+      const z = Number(pressed('up','KeyW','ArrowUp')) - Number(pressed('down','KeyS','ArrowDown')) - dead(pad?.axes[1])
+      const input = { x, z, jump: pressed('jump','Space') || !!pad?.buttons[0]?.pressed, slide: pressed('slide','ShiftLeft','ShiftRight') || !!pad?.buttons[1]?.pressed, crouch: pressed('crouch','KeyC') || !!pad?.buttons[2]?.pressed }
+      const actor: EquipmentActor = (mode === 'rope' ? rope : mode === 'trapeze' ? trapeze : mode === 'pole' ? pole : mode === 'pool' ? pool : controller).step(input, dt)
+      const displayedHeight = actor.position[1].toFixed(3)
+      if (canvas.dataset.actorHeight !== displayedHeight) canvas.dataset.actorHeight = displayedHeight
+      const clip = mode === 'free' ? debbie?.draw(actor.motion, actor.position, actor.yaw, dt) : undefined
+      if (!clip) {
+        if (canvas.dataset.avatar === 'debbie') debbie?.hide()
+        applyPose(body, actor.pose, actor.position, actor.yaw)
+        if(actor.grip)applyGrip(body,actor.grip)
+      }
+      const avatar = clip ? 'debbie' : 'stand-in'
+      if (canvas.dataset.avatar !== avatar) {
+        canvas.dataset.avatar = avatar
+        body.root.setEnabled(!clip)
+      }
+      if (canvas.dataset.avatarClip !== clip) {
+        if (clip) canvas.dataset.avatarClip = clip
+        else delete canvas.dataset.avatarClip
+      }
+      if(actor.bar)updateBar(actor.bar)
+      report(actor.motion)
+    } else {
+      if (canvas.dataset.avatar === 'debbie') {
+        debbie?.hide()
+        body.root.setEnabled(true)
+        canvas.dataset.avatar = 'stand-in'
+        delete canvas.dataset.avatarClip
+      }
+      if (!paused) time += dt
+      const id = selected.value as Motion
+      const frame = mode === 'gallery' ? galleryAt(time) : { motion: id, pose: sampleMotion(id, CLIPS[id].loop ? time : time % (CLIPS[id].seconds + .55)) }
+      // Raised only for preview so both sides of portal animations are visible.
+      applyPose(body, frame.pose, [0, .42, 0], Math.PI + Number(facing.value) * Math.PI / 2)
+      report(frame.motion)
+    }
+    scene.render()
+  })
+  const resize = new ResizeObserver(() => { engine.resize(); fitCamera() })
+  resize.observe(canvas)
+  window.addEventListener('pagehide', event => { if (!event.persisted) { resize.disconnect(); ++avatarEpoch; assetRequest?.abort(); debbie?.dispose(); body.dispose(); scene.dispose(); engine.dispose() } })
+}
+try { start() } catch (error) {
+  const message = $('error')
+  message.hidden = false
+  message.textContent = '3D renderer unavailable on this device. Try a browser with WebGL enabled.'
+  console.error(error)
+}

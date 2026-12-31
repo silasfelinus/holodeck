@@ -1,3 +1,4 @@
+import { debbieGameAsset } from './debbie-game-asset.mjs'
 import { guestMediaHost } from './guest-media-host.mjs'
 import { speedPageHost } from './speed-page.mjs'
 import { execFileSync } from 'node:child_process'
@@ -86,8 +87,8 @@ export default defineConfig({
     __HOLODECK_PUBLIC_HOSTS__: JSON.stringify(HOLODECK_ROOM_PROXY ? publicHosts : []),
   },
   // The Holodeck itself, and the small page for the computer real instruments are plugged into.
-  build: { rollupOptions: { input: { index: fileURLToPath(new URL('./index.html', import.meta.url)), gear: fileURLToPath(new URL('./gear.html', import.meta.url)) } } },
-  plugins: [buildStamp(), {
+  build: { rollupOptions: { input: { index: fileURLToPath(new URL('./index.html', import.meta.url)), gear: fileURLToPath(new URL('./gear.html', import.meta.url)), plumber: fileURLToPath(new URL('./plumber.html', import.meta.url)) } } },
+  plugins: [buildStamp(), debbieGameAsset(), {
     name: 'holodeck-guest-media',
     configureServer(server) { server.middlewares.use(guestMediaHost(process.env.HOLODECK_GUEST_MEDIA_DIR)) },
     configurePreviewServer(server) { server.middlewares.use(guestMediaHost(process.env.HOLODECK_GUEST_MEDIA_DIR)) },
