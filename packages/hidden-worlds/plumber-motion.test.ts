@@ -3,8 +3,8 @@ import assert from 'node:assert/strict'
 import { CLIPS, GALLERY, HERO_HEIGHT, JOINTS, blendMotion, orientOffset, sampleMotion } from './plumber-motion.ts'
 import { BONES, GALLERY_SECONDS, galleryAt, rigSegments } from './plumber-rig.ts'
 const close = (a: number, b: number) => assert.ok(Math.abs(a - b) < 1e-8, a + ' != ' + b)
-test('all 27 clips are authored, finite, moving, and included exactly once in the gallery', () => {
-  assert.equal(GALLERY.length, 27)
+test('all 34 clips are authored, finite, moving, and included exactly once in the gallery', () => {
+  assert.equal(GALLERY.length, 34)
   assert.deepEqual(new Set(GALLERY), new Set(Object.keys(CLIPS)))
   for (const id of GALLERY) {
     const clip = CLIPS[id]

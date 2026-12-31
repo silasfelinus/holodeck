@@ -18,24 +18,24 @@
     </section>
     <section class="controls" aria-label="Movement controls">
       <h2>Movement studio</h2>
-      <button id="free" type="button" aria-pressed="true">Free play</button>
+      <div class="actions"><button id="free" type="button" aria-pressed="true">Floor</button><button id="rope" type="button" aria-pressed="false">Balance ropes</button></div>
       <div class="dpad" aria-label="Hold to move">
         <button data-move="up" aria-label="Move forward">↑</button>
         <button data-move="left" aria-label="Move left">←</button>
         <button data-move="down" aria-label="Move backward">↓</button>
         <button data-move="right" aria-label="Move right">→</button>
       </div>
-      <div class="actions"><button data-move="jump">Jump / double jump</button><button data-move="slide">Slide</button></div>
-      <p>WASD or arrows · Space to jump · Shift to slide. Gamepad: left stick, A, B.</p>
+      <div class="actions"><button data-move="jump">Jump / double jump</button><button data-move="slide">Slide</button></div><button data-move="crouch">Hold crouch</button>
+      <p id="controls-hint">WASD/arrows · Space jump · Shift slide · C crouch. Gamepad: stick, A, B, X. Chain three running jumps after landing; crouch + jump for backflip.</p>
       <hr>
       <label for="clip">Inspect an animation</label>
       <select id="clip"></select>
-      <div class="actions"><button id="play">Play clip</button><button id="gallery">Play all 27</button></div>
+      <div class="actions"><button id="play">Play clip</button><button id="gallery">Play all clips</button></div>
       <button id="pause" aria-pressed="false">Pause preview</button>
       <label for="facing">Portal / facing direction</label>
       <select id="facing"><option value="0">Forward</option><option value="1">Right wall</option><option value="2">Back wall</option><option value="3">Left wall</option></select>
       <button id="reset">Reset heroine</button>
-      <p class="note">Editable stand-in. Floor controls are live; trapeze, pole, pool and portals are animation previews until the room course is built.</p>
+      <p class="note">Editable stand-in. Floor and rope controls are live; trapeze, pole, pool and portals are animation previews until the room course is built.</p>
     </section>
   </div>
 </main>

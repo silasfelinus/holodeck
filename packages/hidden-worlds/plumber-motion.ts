@@ -46,6 +46,13 @@ const climb = (s: number): Angles => ({
   leftLeg: a(-40 - 25 * s), rightLeg: a(-40 + 25 * s),
   leftShin: a(70), rightShin: a(70),
 })
+const balance = (s: number): Angles => ({
+  chest: a(0, 0, 9 * s), head: a(0, 0, -6 * s),
+  leftArm: a(0, 0, -82), rightArm: a(0, 0, 82),
+  leftForearm: a(-18), rightForearm: a(-18),
+  leftLeg: a(20 * s), rightLeg: a(-20 * s),
+  leftShin: a(Math.max(0, -s) * 25), rightShin: a(Math.max(0, s) * 25),
+})
 export const CLIPS = {
   idle: { seconds: 2.8, loop: true, keys: [
     k(0, { head: a(0, -8) }), k(.5, { chest: a(2), head: a(0, 8) }, a(0, .012)),
@@ -84,6 +91,37 @@ export const CLIPS = {
   flip: { seconds: .63, loop: false, keys: [
     k(0, tuck), k(.25, { ...tuck, hips: a(90) }), k(.5, { ...tuck, hips: a(180) }),
     k(.75, { ...tuck, hips: a(270) }), k(1, { hips: a(360), ...reach }),
+  ] },
+  chainJump: { seconds: .62, loop: false, keys: [
+    k(0, crouch, a(0, -.13)), k(.30, { ...reach, rightLeg: a(-60) }),
+    k(.70, { leftArm: a(0, 0, -55), rightArm: a(0, 0, 55), leftLeg: a(-35), rightLeg: a(20) }),
+    k(1, reach),
+  ] },
+  tripleJump: { seconds: .88, loop: false, keys: [
+    k(0, crouch, a(0, -.12)), k(.18, { ...reach, hips: a(15) }),
+    k(.45, { ...tuck, hips: a(150) }), k(.70, { ...tuck, hips: a(290) }),
+    k(1, { ...reach, hips: a(360) }),
+  ] },
+  crouch: { seconds: 1, loop: true, keys: [
+    k(0, crouch, a(0, -.13)), k(.5, { ...crouch, head: a(-5) }, a(0, -.15)),
+    k(1, crouch, a(0, -.13)),
+  ] },
+  backflip: { seconds: .80, loop: false, keys: [
+    k(0, crouch, a(0, -.13)), k(.18, { ...reach, hips: a(-20) }),
+    k(.45, { ...tuck, hips: a(-150) }), k(.72, { ...tuck, hips: a(-290) }),
+    k(1, { ...reach, hips: a(-360) }),
+  ] },
+  ropeIdle: { seconds: 1.6, loop: true, keys: [
+    k(0, balance(-.2)), k(.5, balance(.2)), k(1, balance(-.2)),
+  ] },
+  ropeBalance: { seconds: .88, loop: true, keys: [
+    k(0, balance(-1)), k(.25, balance(0)), k(.5, balance(1)),
+    k(.75, balance(0)), k(1, balance(-1)),
+  ] },
+  ropeTransferFlip: { seconds: .84, loop: false, keys: [
+    k(0, balance(0)), k(.18, { ...tuck, hips: a(45) }),
+    k(.45, { ...tuck, hips: a(170) }), k(.72, { ...tuck, hips: a(300) }),
+    k(1, { ...balance(0), hips: a(360) }),
   ] },
   wallBounce: { seconds: .44, loop: false, keys: [
     k(0, { ...crouch, chest: a(30, 0, -20), leftArm: a(-90), rightArm: a(-40) }),
@@ -175,8 +213,8 @@ export function orientOffset(offset: V3, yawRadians: number, height = HERO_HEIGH
 // A gallery sequence for the rig preview, not a scripted gameplay route.
 export const GALLERY: readonly Motion[] = [
   'wallEnter', 'idle', 'idleStretch', 'run', 'turn', 'skid', 'slide', 'jump',
-  'wallBounce', 'doubleJump', 'flip', 'fall', 'land', 'trapezeGrab',
-  'trapezeSwing', 'trapezeRelease', 'poleGrab', 'poleClimb', 'poleSlide',
+  'wallBounce', 'doubleJump', 'flip', 'chainJump', 'tripleJump', 'crouch', 'backflip', 'fall', 'land', 'trapezeGrab',
+  'trapezeSwing', 'trapezeRelease', 'ropeIdle', 'ropeBalance', 'ropeTransferFlip', 'poleGrab', 'poleClimb', 'poleSlide',
   'poleDismount', 'dive', 'swim', 'floorExit', 'floorEnter', 'ceilingExit',
   'ceilingEnter', 'wallExit',
 ]
