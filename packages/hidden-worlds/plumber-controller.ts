@@ -238,7 +238,12 @@ export class PlumberController {
     const oldY = this.position[1]
     const support = this.support(this.position[0], this.position[2], oldY + (wasAir ? .002 : .065))
     const nextY = Math.max(0, oldY + this.speed[1] * dt)
-    const landed = wasAir && this.speed[1] <= 0 && nextY <= support.height
+    // The ground tolerance can snap a descending actor the last 2 mm
+    // without a nominal air frame. Treat that snap onto a crash pad as the
+    // same physical touchdown, so high refresh rates cannot lose the cue.
+    const settlesOnCrash = !wasAir && this.speed[1] < 0 && support.contact === 'crash' &&
+      oldY > support.height && oldY <= support.height + .002
+    const landed = settlesOnCrash || (wasAir && this.speed[1] <= 0 && nextY <= support.height)
     const followed = !wasAir && Math.abs(support.height-oldY) <= .065
     this.position[1] = landed || followed ? support.height : nextY
     if (landed) {

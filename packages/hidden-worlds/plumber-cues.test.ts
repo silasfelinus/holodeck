@@ -61,3 +61,19 @@ test('all original cue waveforms have distinct bounded audible transients and si
   })
   assert.equal(new Set(durations).size,cues.length)
 })
+
+test('a near-contact crash pad snap after wall bounce still cues at 90 Hz',()=>{
+  const piece:Piece={id:'pad',kind:'crash',x:.77,y:0,z:0,turn:0}
+  const c=new PlumberController(room(),(x,z,h)=>courseSurface([piece],x,z,h))
+  c.position=[1.18,0,0]
+  const cues:StuntCue[]=[]
+  let bounced=false
+  for(let frame=0;frame<160;frame++){
+    const actor=c.step({...still,x:bounced?0:1,jump:frame===0},1/90)
+    if(actor.motion==='wallBounce')bounced=true
+    cues.push(...actor.cues??[])
+  }
+  assert.ok(bounced)
+  assert.deepEqual(cues,['jump','wallContact','crashPad'])
+  assert.equal(c.position[1],.10)
+})
