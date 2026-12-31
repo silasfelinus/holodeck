@@ -240,7 +240,9 @@ triangles; `packages/gallery-core/models.ts` stands each piece up, tells its pot
 and figure apart by shape, finds the whale's nose, and the kits merge it in with their own colours. The scenery has no
 lamp, so each point also keeps how open it stands (`open`), which darkens folds, faces and undersides. Two pieces lose the
 ragged sheet their picture's shadow became (`SHADOW`; a newer robot without one keeps its foot), and the potted tree, which came back as bare twigs, gets cushions
-of leaves at its branch ends (`pads`). Statues look towards the middle of their hall, and every hall takes the next
+of leaves at its branch ends (`pads`). The second
+reading robot (2026-12-30, made without a shadow) is turned square to its block, which takes the stand's colour, and gets
+pale lenses over its own eyes (`eyes`); a robot without those eyes is left as it was made. Statues look towards the middle of their hall, and every hall takes the next
 sculptures in turn, so all three and the hoops come round. In the museum
 they are one more draw call for each place in sight. Until a piece is approved, or if it cannot be read, the shape
 made in code stands there. `data-gallery-models` on the canvas names the ones in use.

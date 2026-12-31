@@ -85,6 +85,28 @@ test('the ends of a bare potted tree get cushions of leaves', () => {
   assert.equal(prepareModel('gallery-hall-tree', raw)!.pads.length, 0)
 })
 
+/** A robot on a square block with antennas and bulging eyes, as points with their normals, turned any way. */
+function readingRobot(yaw: number, eyes = true): RawModel {
+  const all: [Vec3, Vec3][] = []
+  for (const y of [0, 0.3]) for (const x of [-0.2, 0.2]) for (const z of [-0.15, 0.15]) all.push([[x, y, z], [0, 0, -1]])
+  for (const x of [-0.17, 0.17]) for (const y of [0.97, 0.99, 1]) all.push([[x, y, 0], [0, 1, 0]])
+  if (eyes) for (const x of [-0.07, 0.063]) for (let i = 0; i < 12; i++) all.push([[x + 0.03 * Math.cos(i), 0.81 + 0.03 * Math.sin(i), 0.17], [0, 0, 1]])
+  while (all.length % 3 !== 2) all.push([[0, 0.5, 0], [0, 0, 1]])
+  const c = Math.cos(yaw), s = Math.sin(yaw), turn = ([x, y, z]: Vec3) => [x * c + z * s, y, z * c - x * s]
+  return { positions: all.flatMap(p => turn(p[0])), normals: all.flatMap(p => turn(p[1])), indices: [0, 1, 4, 1, 5, 4, 2, 3, 6, 3, 7, 6, ...all.slice(8).map((_, i) => i + 8)] }
+}
+
+test('the reading robot is turned to the front, on a block of its own colour, with eyes that look at its book', () => {
+  for (const yaw of [0, 0.57, -0.6]) {
+    const m = prepareModel('gallery-sculpture-reading-robot', readingRobot(yaw))!, all = points(m)
+    assert.equal(m.eyes.length, 2); assert.deepEqual(Array.from(m.part.slice(0, 8)), new Array(8).fill(BASE)); assert.ok(m.part.slice(8).every(p => p === BODY))
+    for (const p of all.slice(0, 8)) { near(Math.abs(p[0]), 0.2, 0.004, 'square to the room'); near(Math.abs(p[2]), 0.15, 0.004, 'square to the room') }
+    assert.ok(all.slice(14, 38).every(p => p[2] > 0.16), 'its face is its +z')
+  }
+  const plain = prepareModel('gallery-sculpture-reading-robot', readingRobot(0.57, false))!
+  assert.equal(plain.eyes.length, 0); assert.ok(plain.part.every(p => p === BODY)); near(points(plain)[7]![0], 0.2 * Math.cos(0.57) + 0.15 * Math.sin(0.57), 1e-5, 'another robot stays as it was made')
+})
+
 test('folds are darker than what stands in the open', () => {
   // A deep ring round a post: its inside sees less than its top.
   const m = prepareModel('gallery-sculpture-embrace', both(turned(Array.from({ length: 11 }, (_, i) => [i / 10, 0.12] as const)), turned([[0, 0.2], [0.5, 0.2]])))!

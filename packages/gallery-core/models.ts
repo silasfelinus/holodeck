@@ -21,6 +21,8 @@ export type Model = {
   open: Float32Array
   /** Round cushions of leaves for the ends of the branches: where and how big. */
   pads: readonly (readonly [number, number, number, number])[]
+  /** Lenses over a face's own eyes, facing +z. */
+  eyes: readonly (readonly [number, number, number, number])[]
 }
 /** What a point belongs to: 0 what it stands on or in, 1 its body or trunk, 2 its leaves. */
 export const BASE = 0, BODY = 1, LEAF = 2
@@ -33,6 +35,8 @@ const BALL = [0.12, 0.32] as const
 /** Pieces whose picture left its shadow under them as a ragged sheet: how thick that is, and how much wider than what stands on it (a new model without one keeps its foot). They are cut off level above it. */
 const SHADOW: Partial<Record<Piece, readonly [number, number]>> = { 'gallery-potted-tree': [0.06, 0], 'gallery-sculpture-reading-robot': [0.05, 1.2] }
 const SLICES = 40
+/** The reading robot of 2026-12-30, once its block is square to the room: where its eyes bulge and how big they are, and how high its block is. */
+const EYES = [[-0.07, 0.813, 0.162, 0.045], [0.063, 0.81, 0.162, 0.045]] as const, BLOCK = 0.338
 
 const known = new Map<Piece, Model>()
 let version = 0
@@ -174,6 +178,21 @@ function leafPads(positions: Float32Array, from: number): [number, number, numbe
   return pads
 }
 
+/** Turned until its block stands square, the way it nearly faces already, and over the middle of that block; null for a robot without this one's eyes. */
+function squareRobot(positions: Float32Array, normals: Float32Array) {
+  const turned = (list: Float32Array, a: number) => { const c = Math.cos(a), s = Math.sin(a), out = Float32Array.from(list); for (let i = 0; i < list.length; i += 3) { out[i] = list[i]! * c + list[i + 2]! * s; out[i + 2] = list[i + 2]! * c - list[i]! * s } return out }
+  const foot = Float32Array.from(Array.from(positions).filter((_, i) => positions[Math.floor(i / 3) * 3 + 1]! < 0.08))
+  const box = (list: Float32Array) => { let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity; for (let i = 0; i < list.length; i += 3) { x0 = Math.min(x0, list[i]!); x1 = Math.max(x1, list[i]!); z0 = Math.min(z0, list[i + 2]!); z1 = Math.max(z1, list[i + 2]!) } return [x0, x1, z0, z1] as const }
+  let turn = 0, least = Infinity
+  for (let d = -44; d <= 44; d++) { const [x0, x1, z0, z1] = box(turned(foot, d * Math.PI / 180)), area = (x1 - x0) * (z1 - z0); if (area < least - 1e-6) { least = area; turn = d * Math.PI / 180 } }
+  const out = turned(positions, turn), ways = turned(normals, turn), [x0, x1, z0, z1] = box(turned(foot, turn)), cx = (x0 + x1) / 2, cz = (z0 + z1) / 2
+  for (let i = 0; i < out.length; i += 3) { out[i] = out[i]! - cx; out[i + 2] = out[i + 2]! - cz }
+  // It is this robot when it has an antenna on either side of its head and bulging eyes where it has them.
+  const some = (least: number, is: (x: number, y: number, z: number, front: number) => boolean) => { let n = 0; for (let i = 0; i < out.length; i += 3) if (is(out[i]!, out[i + 1]!, out[i + 2]!, ways[i + 2]!)) n++; return n >= least }
+  if (![-1, 1].every(side => some(3, (x, y) => y > 0.96 && x * side > 0.12)) || !EYES.every(([ex, ey, ez, r]) => some(10, (x, y, z, front) => front > 0.2 && Math.hypot(x - ex, y - ey) < r && Math.abs(z - ez) < r))) return null
+  return { positions: out, normals: ways, block: [(x1 - x0) / 2 + 0.006, (z1 - z0) / 2 + 0.006] as const }
+}
+
 /** Ready for its place, or null when it is not a shape the gallery can use. */
 export function prepareModel(piece: Piece, given: RawModel): Model | null {
   let raw = given
@@ -181,7 +200,7 @@ export function prepareModel(piece: Piece, given: RawModel): Model | null {
   if (!Number.isInteger(count) || !Number.isInteger(triangles) || !triangles || triangles > MODEL_TRIANGLES || raw.normals.length !== raw.positions.length) return null
   for (let i = 0; i < raw.indices.length; i++) if (!(raw.indices[i]! >= 0 && raw.indices[i]! < count)) return null
   if (SHADOW[piece] && Array.prototype.every.call(raw.positions, Number.isFinite)) raw = cutLevel(raw, ...SHADOW[piece])
-  const positions = Float32Array.from(raw.positions), normals = Float32Array.from(raw.normals)
+  let positions = Float32Array.from(raw.positions), normals = Float32Array.from(raw.normals)
   if (!positions.every(Number.isFinite) || !normals.every(Number.isFinite)) return null
   const whale = piece === 'gallery-whale'
   if (whale) {
@@ -202,7 +221,8 @@ export function prepareModel(piece: Piece, given: RawModel): Model | null {
   const cy = whale ? (low[1]! + high[1]!) / 2 : low[1]!
   for (let i = 0; i < positions.length; i += 3) { positions[i] = (positions[i]! - cx) / size; positions[i + 1] = (positions[i + 1]! - cy) / size; positions[i + 2] = (positions[i + 2]! - cz) / size }
 
-  const points = positions.length / 3
+  const points = positions.length / 3, robot = piece === 'gallery-sculpture-reading-robot' ? squareRobot(positions, normals) : null
+  if (robot) ({ positions, normals } = robot)
   let pads: Model['pads'] = []
   const part = new Uint8Array(points).fill(BODY), out = whale ? [] : outline(positions), reach = Math.max(0, ...out), foot = Math.max(0, ...out.slice(0, 3))
   if ((TREES as readonly string[]).includes(piece)) {
@@ -220,6 +240,7 @@ export function prepareModel(piece: Piece, given: RawModel): Model | null {
   } else if (!whale) {
     const stand = STAND[piece] ?? 0, ball = piece === 'gallery-sculpture-bear' ? ballOf(positions, ...BALL) : null
     for (let v = 0; v < points; v++) part[v] = positions[v * 3 + 1]! < stand || (ball && Math.hypot(positions[v * 3]! - ball[0], positions[v * 3 + 1]! - ball[1], positions[v * 3 + 2]! - ball[2]) < ball[3] * 1.04) ? BASE : BODY
+    if (robot) for (let v = 0; v < points; v++) if (positions[v * 3 + 1]! < BLOCK && Math.abs(positions[v * 3]!) < robot.block[0] && Math.abs(positions[v * 3 + 2]!) < robot.block[1]) part[v] = BASE
   }
 
   // Front faces wind the way the kits' do: the cross product of a triangle's sides points away from its normal.
@@ -229,7 +250,7 @@ export function prepareModel(piece: Piece, given: RawModel): Model | null {
     const n = [d(a, b, 1) * d(a, c, 2) - d(a, b, 2) * d(a, c, 1), d(a, b, 2) * d(a, c, 0) - d(a, b, 0) * d(a, c, 2), d(a, b, 0) * d(a, c, 1) - d(a, b, 1) * d(a, c, 0)]
     if ([0, 1, 2].reduce((sum, k) => sum + n[k]! * (normals[a + k]! + normals[b + k]! + normals[c + k]!), 0) > 0) { indices[i + 1] = c / 3; indices[i + 2] = b / 3 }
   }
-  return { positions, normals, indices, part, reach, foot, open: openness(positions, normals, indices), pads }
+  return { positions, normals, indices, part, reach, foot, open: openness(positions, normals, indices), pads, eyes: robot ? EYES : [] }
 }
 
 /** Stands a piece where the shape is, `height` tall unless that makes it wider than `reach`, and its foot no wider than `foot`. */
@@ -242,6 +263,12 @@ export function standModel(s: Shape, m: Model, height: number, colors: readonly 
   // A little darker low down, in the leaves' undersides and wherever little light gets in.
   s.soup(m, at, v => { const y = m.positions[v * 3 + 1]!, lit = 0.52 + 0.52 * m.open[v]!; return m.part[v] === LEAF ? tint(colors[LEAF], (0.8 + 0.34 * y) * lit) : tint(colors[m.part[v] as 0 | 1], (0.84 + 0.18 * Math.min(1, y * 2)) * lit) })
   m.pads.forEach(([x, y, z, r], i) => { const k = scale * r; s.ball([x * scale, y * scale, z * scale], [k, k * 0.72, k], tint(colors[LEAF], 0.86 + 0.07 * (i % 3) + 0.14 * y)) })
+  // Pale lenses, with pupils that look down at the book.
+  for (const [x, y, z, r] of m.eyes) {
+    const k = scale * r
+    s.ball([x * scale, y * scale, z * scale], [k, k, k * 0.62], mix(colors[BASE], [1, 0.98, 0.94], 0.62))
+    s.ball([x * scale, (y - r * 0.26) * scale, (z + r * 0.5) * scale], [k * 0.42, k * 0.42, k * 0.24], tint(colors[BODY], 0.3), 10, 6)
+  }
 }
 
 /** The whale's own colours: a dark back, a pale throat and belly under its front half. */
