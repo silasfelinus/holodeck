@@ -2,6 +2,7 @@
 // node apps/client/tests/plumber-studio.mjs http://localhost:5173
 import assert from 'node:assert/strict'
 import { chromium } from 'playwright'
+import { GALLERY } from '../../../packages/hidden-worlds/plumber-motion.ts'
 const origin = new URL(process.argv[2] ?? 'http://localhost:5173')
 const browser = await chromium.launch({
   executablePath: process.env.PLUMBER_CHROMIUM_PATH || undefined,
@@ -12,7 +13,7 @@ try {
   const errors = []
   page.on('pageerror', error => errors.push(error.message))
   await page.goto(new URL('/plumber.html', origin).href)
-  await page.waitForFunction(() => document.querySelector('#clip').options.length === 34)
+  await page.waitForFunction(count => document.querySelector('#clip').options.length === count,GALLERY.length)
   assert.equal(await page.locator('#error').isVisible(), false)
   await page.keyboard.down('KeyW')
   await page.waitForFunction(() => document.querySelector('#motion').textContent === 'Run')
@@ -96,6 +97,24 @@ try {
     await page.waitForFunction(() => document.querySelector('#stage').dataset.avatarClip === 'Slide')
     await page.keyboard.down('Space')
     await page.waitForFunction(() => document.querySelector('#stage').dataset.avatarClip === 'Backflip')
+    for (const [key,clip,label] of [
+      ['KeyZ','somersault','Somersault'], ['KeyX','cartwheel','Cartwheel'],
+      ['KeyV','frontHandspring','Front Handspring'], ['KeyB','backHandspring','Back Handspring'],
+    ]) {
+      await page.locator('#reset').click()
+      await page.keyboard.down(key)
+      await page.waitForFunction(({clip,label}) => {
+        const stage = document.querySelector('#stage')
+        return stage.dataset.avatar === 'debbie' && stage.dataset.avatarClip === clip &&
+          document.querySelector('#motion').textContent === label
+      },{clip,label})
+      await page.keyboard.up(key)
+      await page.waitForFunction(() => document.querySelector('#stage').dataset.avatarClip === 'Idle')
+    }
+    await page.locator('summary').filter({hasText:'Floor acrobatics'}).click()
+    await page.locator('[data-move=cartwheel]').click()
+    await page.waitForFunction(() => document.querySelector('#stage').dataset.avatarClip === 'cartwheel')
+
     await page.keyboard.up('Space')
     await page.keyboard.up('KeyC')
     await page.locator('summary', { hasText: 'Debbie character preview' }).click()

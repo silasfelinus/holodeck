@@ -34,6 +34,12 @@ const tuck: Angles = {
   leftLeg: a(-95), rightLeg: a(-95), leftShin: a(105), rightShin: a(105),
   leftArm: a(-68), rightArm: a(-68), leftForearm: a(-75), rightForearm: a(-75),
 }
+// Ground stunts are deliberate, metre-bounded actions. These authored poses
+// distinguish the rolling tuck, split-leg cartwheel and two hand-supported springs.
+const handPlant: Angles = { leftArm: a(168,0,-8), rightArm: a(168,0,8),
+  leftForearm: a(-8), rightForearm: a(-8), chest:a(12), head:a(-12) }
+const split: Angles = { leftLeg:a(-16,0,-42), rightLeg:a(22,0,42),
+  leftArm:a(0,0,-82), rightArm:a(155,0,12), head:a(-8,0,12) }
 const swim = (s: number): Angles => ({
   hips: a(85), leftArm: a(100 + 70 * s), rightArm: a(100 - 70 * s),
   leftForearm: a(-35), rightForearm: a(-35),
@@ -111,6 +117,31 @@ export const CLIPS = {
     k(.45, { ...tuck, hips: a(-150) }), k(.72, { ...tuck, hips: a(-290) }),
     k(1, { ...reach, hips: a(-360) }),
   ] },
+  somersault: { seconds: .66, loop: false, keys: [
+    k(0,{}), k(.18,crouch,a(0,-.12)), k(.4,{ ...tuck, hips:a(125) },a(0,-.27)),
+    k(.61,{ ...tuck, hips:a(240) },a(0,-.28)), k(.83,{ ...crouch, hips:a(350) },a(0,-.12)),
+    k(1,{ hips:a(360) }),
+  ] },
+  cartwheel: { seconds: .87, loop: false, keys: [
+    k(0,{}), k(.19,{ ...split, hips:a(0,0,28) },a(0,-.06)),
+    k(.38,{ ...split, ...handPlant, leftArm:a(120,0,-25), hips:a(0,0,125) },a(0,-.08)),
+    k(.52,{ ...split, ...handPlant, hips:a(0,0,180) },a(0,-.04)),
+    k(.70,{ ...split, ...handPlant, rightArm:a(120,0,25), hips:a(0,0,255) },a(0,-.08)),
+    k(.89,{ ...split, hips:a(0,0,340) },a(0,-.06)), k(1,{ hips:a(0,0,360) }),
+  ] },
+  frontHandspring: { seconds: .79, loop: false, keys: [
+    k(0,{}), k(.17,{ ...reach, chest:a(20), leftLeg:a(-28), hips:a(15) }),
+    k(.41,{ ...handPlant, leftLeg:a(-18), rightLeg:a(22), hips:a(162) },a(0,-.05)),
+    k(.55,{ ...handPlant, hips:a(201) }), k(.72,{ ...reach, hips:a(304), leftLeg:a(-25) }),
+    k(.89,{ ...crouch, hips:a(350) },a(0,-.09)), k(1,{ hips:a(360) }),
+  ] },
+  backHandspring: { seconds: .84, loop: false, keys: [
+    k(0,{}), k(.2,{ ...crouch, hips:a(-24) },a(0,-.14)),
+    k(.37,{ ...reach, chest:a(-20), hips:a(-94) }),
+    k(.53,{ ...handPlant, chest:a(-10), hips:a(-184) },a(0,-.04)),
+    k(.68,{ ...handPlant, hips:a(-251), leftShin:a(30), rightShin:a(30) }),
+    k(.88,{ ...crouch, hips:a(-347) },a(0,-.1)), k(1,{ hips:a(-360) }),
+  ] },
   ropeIdle: { seconds: 1.6, loop: true, keys: [
     k(0, balance(-.2)), k(.5, balance(.2)), k(1, balance(-.2)),
   ] },
@@ -181,6 +212,11 @@ export const CLIPS = {
   ] },
 } satisfies Record<string, Clip>
 export type Motion = keyof typeof CLIPS
+export const STUNTS = ['somersault','cartwheel','frontHandspring','backHandspring'] as const
+export type GroundStunt = typeof STUNTS[number]
+export function isGroundStunt(motion: Motion): motion is GroundStunt {
+  return STUNTS.some(stunt => stunt === motion)
+}
 const lerp = (a: V3, b: V3, t: number): V3 =>
   [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]
 function mix(a: Key, b: Key, t: number): Pose {
@@ -213,7 +249,7 @@ export function orientOffset(offset: V3, yawRadians: number, height = HERO_HEIGH
 // A gallery sequence for the rig preview, not a scripted gameplay route.
 export const GALLERY: readonly Motion[] = [
   'wallEnter', 'idle', 'idleStretch', 'run', 'turn', 'skid', 'slide', 'jump',
-  'wallBounce', 'doubleJump', 'flip', 'chainJump', 'tripleJump', 'crouch', 'backflip', 'fall', 'land', 'trapezeGrab',
+  'wallBounce', 'doubleJump', 'flip', 'chainJump', 'tripleJump', 'crouch', 'backflip', ...STUNTS, 'fall', 'land', 'trapezeGrab',
   'trapezeSwing', 'trapezeRelease', 'ropeIdle', 'ropeBalance', 'ropeTransferFlip', 'poleGrab', 'poleClimb', 'poleSlide',
   'poleDismount', 'dive', 'swim', 'floorExit', 'floorEnter', 'ceilingExit',
   'ceilingEnter', 'wallExit',

@@ -1,10 +1,10 @@
-import { CLIPS, blendMotion, sampleMotion } from './plumber-motion.ts'
-import type { Motion, Pose, V3 } from './plumber-motion.ts'
+import { CLIPS, blendMotion, isGroundStunt, sampleMotion } from './plumber-motion.ts'
+import type { GroundStunt, Motion, Pose, V3 } from './plumber-motion.ts'
 import type { Landing } from './stunt-layout.ts'
 import type { World } from '../toys/world.ts'
 import { add, dot, reflect } from '../toys/world.ts'
 
-export type Input = { x: number; z: number; jump: boolean; slide: boolean; crouch?: boolean }
+export type Input = { x: number; z: number; jump: boolean; slide: boolean; crouch?: boolean; stunt?: GroundStunt }
 export type Actor = { position: V3; yaw: number; motion: Motion; pose: Pose }
 const clamp = (value: number, low: number, high: number) => Math.min(high, Math.max(low, value))
 const axis = (n: number) => Number.isFinite(n) ? clamp(n, -1, 1) : 0
@@ -14,6 +14,9 @@ const FLOOR_LIMIT = 1.35
 export const PRACTICE_WALL = 1.5
 export const WALL_RADIUS = .15
 const WALL_LOCK = .23
+const STUNT_DISTANCE: Record<GroundStunt, number> = {
+  somersault:.46, cartwheel:.65, frontHandspring:.64, backHandspring:.60,
+}
 const CHAIN_WINDOW = .48
 const JUMP_SPEEDS = [1.9, 2.25, 2.95]
 const flips = new Set<Motion>(['flip', 'doubleJump', 'tripleJump', 'backflip'])
@@ -34,6 +37,8 @@ export class PlumberController {
   private sinceLanding = Infinity
   private wallLock = 0
   private lastWall: V3 | null = null
+  private stuntPressed = false
+  private stunt?: { motion: GroundStunt; start: V3; delta: V3 }
 
   private readonly walls?: Pick<World, 'trace'>
   private readonly support: (x: number, z: number, maxHeight: number) => Landing
@@ -58,6 +63,7 @@ export class PlumberController {
     this.yaw = Math.PI; this.motion = 'idle'; this.elapsed = 0
     this.jumps = 0; this.jumped = false; this.slid = false; this.blendFrom = null
     this.chain = 0; this.sinceLanding = Infinity; this.wallLock = 0; this.lastWall = null
+    this.stunt = undefined; this.stuntPressed = false
   }
   step(input: Input, seconds: number): Actor {
     const dt = Number.isFinite(seconds) ? clamp(seconds, 0, .05) : 0
@@ -71,6 +77,37 @@ export class PlumberController {
     const ground = this.position[1] <= prior.height + .002 && this.speed[1] <= 0
     const balancing = ground && prior.contact === 'rope'
     const crouching = ground && !balancing && !!input.crouch
+    const request = input.stunt && !this.stuntPressed ? input.stunt : undefined
+    this.stuntPressed = !!input.stunt
+    if (request && isGroundStunt(request) && !this.stunt && ground && prior.contact === 'solid' && !jump && !slide && this.wallLock === 0) {
+      // Snap the move's start heading to the player's stick, not the camera.
+      if (moving) this.yaw = Math.atan2(x,z)
+      const offset = request === 'cartwheel' ? Math.PI/2 : request === 'backHandspring' ? Math.PI : 0
+      const distance = STUNT_DISTANCE[request]
+      this.stunt = {motion:request,start:[...this.position],delta:[Math.sin(this.yaw+offset)*distance,0,Math.cos(this.yaw+offset)*distance]}
+      this.speed = [0,0,0]; this.chain = 0
+      this.play(request,true)
+    }
+    if (this.stunt) {
+      const {motion,start,delta} = this.stunt
+      const phase = Math.min(1,this.elapsed/CLIPS[motion].seconds)
+      const target = add(start,delta,phase*phase*(3-2*phase))
+      const center = add(this.position,[0,.24,0])
+      const blocked = Math.abs(target[0]) > FLOOR_LIMIT || Math.abs(target[2]) > FLOOR_LIMIT ||
+        !!this.walls?.trace(center,add(target,[0,.24,0]),WALL_RADIUS)
+      const support = this.support(target[0],target[2],target[1]+.065)
+      if (!blocked && support.contact === 'solid' && Math.abs(support.height-start[1]) <= .025) {
+        this.position = [target[0],support.height,target[2]]
+        const actor: Actor = { position:[...this.position], yaw:this.yaw, motion, pose:this.pose }
+        if (phase === 1) { this.stunt = undefined; this.play('idle') }
+        return actor
+      }
+      // Do not turn an interrupted tumble into a fall through a ledge, a
+      // collision bypass, or an automatic bounce on a requested move.
+      this.stunt = undefined
+      this.play('idle')
+      return { position:[...this.position], yaw:this.yaw, motion:this.motion, pose:this.pose }
+    }
     if (ground) this.sinceLanding += dt
     let turning = false
     if (moving && !crouching && this.wallLock === 0) {
