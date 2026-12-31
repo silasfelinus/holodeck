@@ -1,7 +1,6 @@
 // The tablet's Media tab in a music world of the emulated headset (Conductor resonance-worlds t-028):
 // music, pictures and the effects of the place, worked by the trigger of either hand while it goes on.
 import assert from 'node:assert/strict'
-import { libraryBar } from '../src/libraryTabletLayout.ts'
 import { until } from './city-town.mjs'
 import { goTo, mediaKey, openTab } from './page-tools.mjs'
 import { stickTwice } from './stick-twice.mjs'
@@ -14,7 +13,7 @@ const opens = (page, id) => until(page, 'the ' + id + ' page', id => document.qu
 export async function pull(page, hand, id) {
   if (id !== 'tab') await has(page, id)
   const library = id === 'tab' && await page.evaluate(() => document.querySelector('#world').dataset.xrTabletPage === 'library')
-  const { x, y, width, height } = library ? libraryBar(false, false).find(row => row.action === 'menu').rect : id === 'tab' ? await openTab(page, 'library-player') : await mediaKey(page, id)
+  const { x, y, width, height } = id === 'tab' ? await openTab(page, 'library-player') : await mediaKey(page, id)
   const pointed = await page.evaluate(async ([hand, px, py]) => {
     const device = window.__holodeckTestDevice, session = window.__holodeckTestSession, free = device.controllers[hand]
     const frames = async count => { while (count--) await new Promise(resolve => session.requestAnimationFrame(resolve)) }
@@ -63,7 +62,9 @@ export async function mediaInXR(page, shots) {
   // Pictures: the hand that has it finds the first with its stick and opens it with its trigger. They go by themselves, and the music has keys of its own beside them.
   await pull(page, 'right', 'shelf-photos'); await opens(page, 'library')
   await until(page, 'the photos', () => JSON.parse(document.querySelector('#world').dataset.tabletLibrary).total > 1)
-  await holding(page, 'left', 'stick'); assert.match(await world('xrTabletFocus'), /^tile-/)
+  // The shelves stand over the pictures since they share a tab (#491): the stick goes down past them.
+  for (let step = 0; step < 6 && !/^tile-/.test(await world('xrTabletFocus')); step++) await holding(page, 'left', 'stick')
+  assert.match(await world('xrTabletFocus'), /^tile-/)
   await holding(page, 'left', 'trigger'); await until(page, 'a photo', () => { const image = document.querySelector('#shared-media-image'); return image.complete && image.naturalWidth > 0 })
   // With the tablet in the right hand, all of it by the left.
   assert.equal(await stickTwice(page, 'right'), 'right')
