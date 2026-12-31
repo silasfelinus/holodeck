@@ -52,9 +52,13 @@ export const LIBRARY_MODEL = { picture: { x: 14, y: 276, width: 226, height: 226
   place: { x: 258, y: 422, width: 238, height: 68 }, remove: { x: 506, y: 422, width: 248, height: 68 },
   /** Over the foot of the picture, only for an animal or character with more than one animation. */
   clip: { x: 14, y: 432, width: 226, height: 68 },
+  studio: { x: 561, y: 422, width: 193, height: 68 }, studioPlace: { x: 258, y: 422, width: 184, height: 68 },
+  studioRemove: { x: 450, y: 422, width: 103, height: 68 },
   dance: { x: 506, y: 356, width: 248, height: 58 } } as const
-export function libraryModelAt(x: number, y: number, clips = false, dance = false) {
+export function libraryModelAt(x: number, y: number, clips = false, dance = false, studio = false) {
   if (dance && inside(LIBRARY_MODEL.dance, x, y)) return 'lib-model-dance' as const
   if (clips && inside(LIBRARY_MODEL.clip, x, y)) return 'lib-model-clip' as const
-  return inside(LIBRARY_MODEL.place, x, y) ? 'lib-model-place' as const : inside(LIBRARY_MODEL.remove, x, y) ? 'lib-model-remove' as const : null
+  if (studio && inside(LIBRARY_MODEL.studio, x, y)) return 'lib-model-studio' as const
+  return inside(studio ? LIBRARY_MODEL.studioPlace : LIBRARY_MODEL.place, x, y) ? 'lib-model-place' as const
+    : inside(studio ? LIBRARY_MODEL.studioRemove : LIBRARY_MODEL.remove, x, y) ? 'lib-model-remove' as const : null
 }

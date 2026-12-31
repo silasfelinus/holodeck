@@ -41,6 +41,7 @@ import { CATEGORY_PICTURES } from './category-pictures.ts'
 import { NAM_PICTURES, isNamPicture } from './hero-pictures.ts'
 import type { NamPicture } from './hero-pictures.ts'
 import { HostPictures } from './host-pictures.ts'
+import { unrealStudioSource, UNREAL_STUDIO_LIBRARY, UNREAL_STUDIO_MAX_MODEL } from './unreal-studio.ts'
 
 export const defaultMediaLibraries = [
   { id: 'music', label: 'Music', alexandriaRoot: '/mnt/user/pc/music' },
@@ -1284,6 +1285,50 @@ export class PrivateMediaCatalog {
   }
   /** A picture from inside a folder whose videos have none of their own. */
   #anyArt(root: Root, catalog: Catalog, folderId: string) { return root.kinds.includes('image') ? this.#gallery(root, catalog, ['image']).folderArt(folderId) : undefined }
+
+  /** A private handoff for one exact, previously converted Unreal model. */
+  async unrealStudioHandoff(bearer: string, libraryId: string, itemId: string) {
+    if (libraryId !== UNREAL_STUDIO_LIBRARY || !opaqueId(itemId)) forbidden()
+    const root = await this.#root(bearer, libraryId)
+    if (!root.adminOnly || matureLibrary(root)) forbidden()
+    const row = (await this.#scan(root)).byId.get(itemId)
+    if (!row || row.item.kind !== 'model' || extname(row.relativePath).toLowerCase() !== '.glb' ||
+        row.item.bytes > UNREAL_STUDIO_MAX_MODEL) forbidden()
+    const path = join(root.canonical, '.library.json')
+    const manifest = await (async () => {
+      await this.#verifyPath(root, path)
+      const max = 24 * 1024 ** 2
+      const info = await lstat(path)
+      if (!info.isFile() || info.nlink !== 1 || info.size < 2 || info.size > max) return undefined
+      const file = await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0))
+      try {
+        const current = await file.stat()
+        if (!current.isFile() || current.nlink !== 1 || current.size !== info.size ||
+            current.ino !== info.ino || current.dev !== info.dev) return undefined
+        const buf = Buffer.alloc(current.size)
+        for (let n = 0; n < buf.length;) {
+          const { bytesRead } = await file.read(buf, n, buf.length - n, n)
+          if (!bytesRead) return undefined
+          n += bytesRead
+        }
+        await this.#verifyPath(root, path)
+        return JSON.parse(buf.toString('utf8')) as unknown
+      } finally { await file.close() }
+    })().catch(() => undefined)
+    const source = unrealStudioSource(manifest, row.relativePath, row.item.bytes)
+    if (!source) forbidden()
+    return this.#reading(bearer, root, row, undefined, async file => {
+      const hash = createHash('sha256'), chunk = Buffer.alloc(256 * 1024)
+      for (let n = 0; n < row.item.bytes;) {
+        const result = await file.read(chunk, 0, Math.min(chunk.length, row.item.bytes - n), n)
+        if (!result.bytesRead) forbidden()
+        hash.update(chunk.subarray(0, result.bytesRead))
+        n += result.bytesRead
+      }
+      if (hash.digest('hex') !== source.runtimeSha256) forbidden()
+      return { sourceSha256: source.sourceSha256 }
+    })
+  }
 
   // Bounded single-range reads, not whole-file buffering. The same opened
   // descriptor supplies the signature and returned bytes. Trusted read-only

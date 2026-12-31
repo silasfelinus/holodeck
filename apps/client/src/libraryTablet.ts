@@ -82,7 +82,7 @@ export class LibraryTablet {
     const bar = libraryBarAt(x, y, returning, state.up || !!state.model || !!state.book)
     if (bar === 'back') { controls.tabletActivate(state.model ? 'lib-model-back' : state.book ? 'lib-book-back' : 'lib-up'); return 'pressed' }
     if (bar) return bar
-    const model = state.model && libraryModelAt(x, y, !!state.model.clip, !!state.model.dance)
+    const model = state.model && libraryModelAt(x, y, !!state.model.clip, !!state.model.dance, !!state.model.studio)
     if (model) { controls.tabletActivate(model); return 'pressed' }
     const book = state.book && !state.model ? libraryBookAt(x, y) : null
     if (typeof book === 'number') { controls.seekFraction(book); return 'pressed' }
@@ -96,8 +96,9 @@ export class LibraryTablet {
     const state = this.#controls?.tabletSnapshot(), out: Spot[] = []
     for (const { action, rect } of libraryBar(returning, !!state?.up || !!state?.model || !!state?.book)) if (action !== 'screen' || screen !== 'none') out.push({ ...rect, key: 'bar-' + action })
     if (state?.model) {
-      out.push({ ...LIBRARY_MODEL.place, key: 'place' })
-      if (state.model.shown) out.push({ ...LIBRARY_MODEL.remove, key: 'remove' })
+      out.push({ ...(state.model.studio ? LIBRARY_MODEL.studioPlace : LIBRARY_MODEL.place), key: 'place' })
+      if (state.model.shown) out.push({ ...(state.model.studio ? LIBRARY_MODEL.studioRemove : LIBRARY_MODEL.remove), key: 'remove' })
+      if (state.model.studio && !state.model.studio.pending) out.push({ ...LIBRARY_MODEL.studio, key: 'studio' })
       if (state.model.clip) out.push({ ...LIBRARY_MODEL.clip, key: 'clip' })
       if (state.model.dance) out.push({ ...LIBRARY_MODEL.dance, key: 'dance' })
     } else if (state?.book) {
@@ -196,8 +197,9 @@ export class LibraryTablet {
     for (const line of model.lines.slice(0, 2).map(line => fitText(ctx, line, model.dance ? dance.x - text.x - 10 : text.width))) { ctx.fillText(line, text.x, y); y += 27 }
     ctx.fillStyle = '#ffd287'
     for (const line of wrapText(ctx, model.status || (model.shown ? 'In front of you. Only you can see it.' : 'Only you will see it.'), model.dance ? dance.x - text.x - 10 : text.width, 1)) { ctx.fillText(line, text.x, y + 6); y += 26 }
-    this.#button(ctx, model.localPreview ? model.shown ? 'Rotate preview' : 'Preview locally' : model.shown ? 'Move in front of me' : 'Place in front of me', place, true, model.drawing)
-    this.#button(ctx, model.localPreview ? 'Close preview' : 'Remove', remove, false, !model.shown)
+    this.#button(ctx, model.studio ? model.shown ? 'Move here' : 'Place here' : model.localPreview ? model.shown ? 'Rotate preview' : 'Preview locally' : model.shown ? 'Move in front of me' : 'Place in front of me', model.studio ? LIBRARY_MODEL.studioPlace : place, true, model.drawing)
+    this.#button(ctx, model.localPreview ? 'Close preview' : 'Remove', model.studio ? LIBRARY_MODEL.studioRemove : remove, false, !model.shown)
+    if (model.studio) this.#button(ctx, model.studio.pending ? 'Checking…' : model.studio.ready ? 'Open Studio' : 'Add to Studio', LIBRARY_MODEL.studio, true, model.studio.pending)
     if (model.clip) this.#button(ctx, fitText(ctx, 'Next move · ' + model.clip, clip.width - 30), clip, false)
     if (model.dance) this.#button(ctx, model.dance.active ? 'Stop dancing' : 'Dance', dance, true)
   }
