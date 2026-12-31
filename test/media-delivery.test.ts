@@ -19,6 +19,10 @@ test('bounded single ranges, suffix and invalid offsets', () => {
   assert.throws(() => parseMediaRange(undefined, MAX_MEDIA_CHUNK + 1))
   assert.equal(mediaMime('.png', Buffer.from('<svg onload="bad"/>')), undefined)
   assert.equal(mediaMime('.mp4', Buffer.from('000000006674797061766966', 'hex')), undefined)
+  const heic = Buffer.concat([Buffer.from('0000001866747970', 'hex'), Buffer.from('heic'), Buffer.alloc(8)])
+  assert.equal(mediaMime('.heic', heic), 'image/heic')
+  assert.equal(mediaMime('.heif', Buffer.concat([Buffer.from('0000001866747970', 'hex'), Buffer.from('mif1'), Buffer.alloc(8)])), 'image/heic')
+  assert.equal(mediaMime('.heic', Buffer.from('<svg onload="bad"/>')), undefined)
 })
 test('authenticated range delivery checks opaque IDs, signatures, replacement and revocation', async () => {
   const root = await mkdtemp(join(tmpdir(), 'holodeck-range-'))

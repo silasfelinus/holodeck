@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtemp, rm, readdir } from 'node:fs/promises'
+import { mkdtemp, rm, readdir, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { execFileSync } from 'node:child_process'
@@ -131,5 +131,21 @@ test('warming is private, bounded, reusable and preemptible by a clicked photo',
     await new Promise(resolve => setTimeout(resolve, 510))
     await assert.rejects(cache.warm(reader, 'owner', 'photos', 'large', signal), MediaAccessError)
     assert.equal(reads, 3)
+  } finally { await rm(directory, { recursive: true, force: true }) }
+})
+
+test('HEIC photos convert to JPEG thumbnails when a local decoder is present', async () => {
+  let ffmpeg: string | undefined, heifEnc: string | undefined
+  try { ffmpeg = execFileSync(process.platform === 'win32' ? 'where' : 'which', ['ffmpeg']).toString().trim().split(/\r?\n/)[0] } catch { return }
+  try { heifEnc = execFileSync(process.platform === 'win32' ? 'where' : 'which', ['heif-enc']).toString().trim().split(/\r?\n/)[0] } catch { return }
+  const directory = await mkdtemp(join(tmpdir(), 'holodeck-heic-'))
+  try {
+    const png = join(directory, 'still.png'), heic = join(directory, 'still.heic')
+    execFileSync(ffmpeg!, ['-nostdin', '-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', 'color=c=red:s=64x48', '-frames:v', '1', png])
+    execFileSync(heifEnc!, ['--uncompressed', png, '-o', heic])
+    const source = await readFile(heic)
+    const convert = localPhotoConverter(ffmpeg!)
+    const thumb = await convert(source, 'image/heic', 'thumbnail', AbortSignal.timeout(15_000))
+    assert.equal(thumb[0], 255); assert.equal(thumb[1], 216)
   } finally { await rm(directory, { recursive: true, force: true }) }
 })

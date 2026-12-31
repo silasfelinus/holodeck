@@ -332,3 +332,26 @@ test('an admin-only library lists and serves only to allowed Kind Robots admins'
         classification: 'reviewed-general' as const, kinds: ['model' as const], adminOnly: 'yes' as unknown as boolean }] }), /Invalid private media library/)
   } finally { await rm(f.root, { recursive: true, force: true }) }
 })
+test('HEIC photos are listed as images after a matching ISO brand header', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'holodeck-heic-catalog-'))
+  try {
+    const photos = join(root, 'photos')
+    await mkdir(photos)
+    const heic = Buffer.concat([Buffer.from('0000001866747970', 'hex'), Buffer.from('heic'), Buffer.alloc(16)])
+    await writeFile(join(photos, 'phone.heic'), heic)
+    await writeFile(join(photos, 'note.heic'), '<svg/>')
+    const catalog = await PrivateMediaCatalog.create({
+      identity: { async identify(bearer) { return bearer === '1' ? { id: 1, admin: false } : null }, async authorize() { return false } },
+      idKey: Buffer.alloc(32, 9),
+      roots: [{ id: 'photos', label: 'Photos', root: photos, enabled: true, allowedUserIds: [1],
+        classification: 'reviewed-general', kinds: ['image'] }],
+    })
+    const page = await catalog.browse('1', 'photos')
+    assert.deepEqual(page.items.map(item => item.name).sort(), ['note.heic', 'phone.heic'])
+    const phone = page.items.find(item => item.name === 'phone.heic')!
+    const fake = page.items.find(item => item.name === 'note.heic')!
+    const read = await catalog.readRange('1', 'photos', phone.id)
+    assert.equal(read.mime, 'image/heic')
+    await assert.rejects(catalog.readRange('1', 'photos', fake.id), /Media unavailable/)
+  } finally { await rm(root, { recursive: true, force: true }) }
+})

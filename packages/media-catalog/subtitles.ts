@@ -25,6 +25,16 @@ const names: Record<string, string> = {
 const fullNames: Record<string, string> = Object.fromEntries(
   Object.entries(names).filter(([code]) => code.length === 2).map(([code, name]) => [name.toLowerCase(), code]))
 
+/** Readable label for an embedded subtitle stream from its language and title tags. */
+export function embeddedTrackLabel(language = '', title = '', forced = false) {
+  const primary = language.trim().toLowerCase().split(/[-_]/)[0]!.slice(0, 8)
+  const languageName = names[primary] ?? (primary && primary !== 'und' ? primary[0]!.toUpperCase() + primary.slice(1) : '')
+  const extra = title.trim().replace(/[^\p{L}\p{N} ._-]/gu, '').slice(0, 24)
+  const label = [languageName || extra || 'Embedded', languageName && extra && extra.toLowerCase() !== languageName.toLowerCase() ? extra : '', forced ? 'Forced' : '']
+    .filter(Boolean).join(' · ').slice(0, 60)
+  return { label, language: primary === 'und' ? '' : primary, forced }
+}
+
 /**
  * Whether `fileName` is a sidecar of the video `videoName`, and its label.
  * `Movie.srt`, `Movie.en.srt`, `Movie.eng.forced.srt` and `Movie.English.SDH.vtt`

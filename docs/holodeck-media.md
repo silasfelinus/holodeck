@@ -588,8 +588,10 @@ every library. The tool refuses otherwise.
   conversion below when it is turned on, and shows "needs conversion" when it
   is not.
 - Without Radarr/Sonarr, video tiles are designed posters, not frames from the film.
-- Subtitles are sidecar files only (see below). Subtitles embedded inside an
-  MKV are not read yet.
+- Sidecar SRT/WebVTT files and text subtitles embedded in MKV or MP4 both
+  appear as CC tracks (see below). Bitmap tracks such as PGS stay unread.
+- HEIC/HEIF photos are indexed and shown as JPEG previews when the host can
+  decode them.
 - Every joined room has a **poster wall**: the same library on a 3.8 m
   panel where the picture goes, as large pictures in one long gallery. In VR,
   point and pull the trigger to open something; hold the trigger and pull to
@@ -663,6 +665,9 @@ in the same visit.
 - Files sit beside the video with the same name: `Movie.srt`, `Movie.en.srt`,
   `Movie.eng.forced.srt`, `Movie.English.SDH.vtt`. SRT and WebVTT, up to 2 MiB,
   UTF-8, UTF-16 or Windows-1252.
+- Text tracks stored inside the video itself (SubRip, WebVTT, ASS, MOV text)
+  are listed after the sidecars. The room service extracts one track at a
+  time through the host FFmpeg, then applies the same plain-text cue rules.
 - The room service finds them at request time in the video's own folder,
   under the same rules as media files: no links, hidden files, hard links or
   paths outside the library, and the viewer's library access is checked
@@ -702,7 +707,8 @@ it, privately, for that viewer only. The now-playing strip says "converted".
 - Browsers without H.264 (open-source Chromium, as in CI) get WebM instead:
   VP8/VP9 video copied, anything else re-encoded to VP8 in real-time mode, Opus
   audio.
-- Embedded subtitles are dropped; sidecar subtitles still show.
+- Converted playback still drops embedded subtitle packets from the video
+  stream; the CC list reads those tracks from the original file.
 - Seeking (±15 s, the seek box, resume points) starts a new stream at the film
   position; the previous one stops. Starting takes a few seconds.
 - One converted film per viewer and at most two conversions at once on the
