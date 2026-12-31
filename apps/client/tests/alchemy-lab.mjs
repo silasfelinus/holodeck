@@ -1,0 +1,72 @@
+// Alchemy Lab, in the page and in an emulated headset: in by the list of places, two globes into the cauldron by a real mouse,
+// two more by the keyboard alone, a riddle and its hint, one broken and grown back, and all of it there again on the next visit;
+// then a headset takes one off the bench, drops it in, calls another from across the room and throws a third at the wall.
+import assert from 'node:assert/strict'
+import { goTo } from './page-tools.mjs'
+
+/** Runs in the page with the room itself. */
+const peek = (page, run, given) => page.evaluate(([run, given]) => { const told = []; document.querySelector('#world').dispatchEvent(new CustomEvent('holodeck:lab-peek', { detail: told })); return new Function('room', 'given', 'return (' + run + ')(room, given)')(told[0], given) }, [String(run), given])
+const waits = async (page, run, what, given, timeout = 60000) => {
+  try { await page.waitForFunction(([run, given]) => { const told = []; document.querySelector('#world').dispatchEvent(new CustomEvent('holodeck:lab-peek', { detail: told })); return new Function('room', 'given', 'return (' + run + ')(room, given)')(told[0], given) }, [String(run), given], { timeout }) } catch {
+    assert.fail('Alchemy Lab, waiting for ' + what + ': ' + await peek(page, room => JSON.stringify({ pot: room.lab.pot.now, loose: room.lab.globes.loose, found: [...room.keeper.found], drawn: room.isIn && room.built ? room.drawn : null, hands: room.hands.map(h => [h.side, h.at.asArray(), h.ahead.asArray(), h.grip, h.trigger, h.busy]) })))
+  }
+}
+const stage = (page, want) => waits(page, (room, want) => room.lab.pot.now.stage === want, 'the cauldron to be ' + want, want)
+const found = page => peek(page, room => room.lab.count())
+/** Where the workbench's globe of an element is on the screen, or the middle of the brew. */
+const spot = async (page, element) => {
+  const at = await peek(page, (room, element) => { const { globes } = room.lab, i = element ? globes.standing.findIndex((id, n) => n >= 300 && id === element) : -1; return room.onScreen(element ? globes.places[i].at.map((v, k) => k === 1 ? v + 0.13 : v) : [0, 0.74, 0]) }, element), box = await page.locator('#world').boundingBox()
+  assert.ok(at && at.x > 0.02 && at.x < 0.98 && at.y > 0.02 && at.y < 0.98, (element ?? 'the brew') + ' is in the picture: ' + JSON.stringify(at)); return { x: box.x + at.x * box.width, y: box.y + at.y * box.height }
+}
+const comeIn = async page => { await goTo(page, 'alchemy-lab'); await page.waitForFunction(() => document.querySelector('#world').dataset.zone === 'alchemy-lab' && document.querySelector('#world').dataset.labStage === 'empty', undefined, { timeout: 60000 }); await waits(page, room => room.wordsLeft === 0 && room.drawn.feet > 0, 'the shelves to be drawn') }
+const goOut = async (page, click = selector => page.locator(selector).click()) => { await click('#go-back'); await page.waitForFunction(() => document.querySelector('#world').dataset.zone === 'hub', undefined, { timeout: 10000 }) }
+
+export async function brewOnThePage(page, shots) {
+  const picture = async name => { if (shots) await page.screenshot({ path: shots + '/holodeck-alchemy-lab-' + name + '.png' }) }
+  await comeIn(page); assert.equal(await found(page), 4); assert.equal(await page.locator('#go-back').textContent(), '← Leave the laboratory')
+  // Down at the bench and the pot, as somebody would look first.
+  await peek(page, room => { const c = room.scene.activeCamera; c.rotation.set(0.62, 0.5, 0) }); await page.waitForTimeout(300); await picture('bench')
+  const fire = await spot(page, 'fire'); await page.mouse.move(fire.x, fire.y); await page.mouse.down(); await page.mouse.up(); await stage(page, 'one')
+  // The second one is carried there.
+  const water = await spot(page, 'water'), pot = await spot(page, null); await page.mouse.move(water.x, water.y, { steps: 3 }); await page.mouse.down(); await page.mouse.move((water.x + pot.x) / 2, (water.y + pot.y) / 2, { steps: 8 })
+  await waits(page, room => room.lab.globes.heldBy('right')?.element === 'water', 'a globe held by the mouse'); await page.mouse.move(pot.x, pot.y, { steps: 8 }); await page.waitForTimeout(200); await page.mouse.up()
+  await stage(page, 'showing'); assert.equal(await found(page), 5); assert.match(await page.locator('.lab-words').textContent(), /^Steam!/); await picture('steam')
+  // From here on without a mouse.
+  const press = async selector => { await page.locator(selector).first().focus(); await page.keyboard.press('Enter') }
+  await stage(page, 'empty'); await press('.lab-turn .lab-key[aria-expanded]'); await page.locator('.lab-book').waitFor({ state: 'visible' })
+  for (const id of ['earth', 'water']) { await press(`.lab-book [data-key="open:${id}"]`); await press(`.lab-book [data-key="pot:${id}"]`); await stage(page, id === 'earth' ? 'one' : 'brewing') }
+  await stage(page, 'showing'); assert.equal(await found(page), 6); assert.match(await page.locator('.lab-words').textContent(), /^Mud!/)
+  await page.locator('.lab-find').fill('eart'); assert.equal(await page.locator('.lab-entry').first().textContent(), 'Earth'); await page.locator('.lab-find').fill('')
+  await press('.lab-book [data-key="open:earth"]'); await press('.lab-book [data-key="smash:earth"]'); await waits(page, room => Object.values(room.keeper.progress.counters).some(c => c.smashes === 1), 'one to break'); await waits(page, room => room.lab.globes.has(0), 'it to grow back')
+  await press('.lab-book [data-key="tab:riddles"]'); await press('.lab-entry'); await press('.lab-book [data-key^="hint:"]'); assert.match(await page.locator('.lab-recipe').first().textContent(), /^One /); await picture('riddle')
+  await page.keyboard.press('Escape'); await page.locator('.lab-book').waitFor({ state: 'hidden' })
+  await goOut(page); assert.equal(await page.locator('.lab-hud').isVisible(), false)
+  assert.equal(await page.evaluate(() => Object.keys(JSON.parse(localStorage.getItem('holodeck.alchemy-lab.v1')).found).length), 6, 'kept on this device')
+  await comeIn(page); assert.equal(await found(page), 6); await goOut(page)
+  console.log('PASS Alchemy Lab: brewed by mouse and by keyboard, a riddle and its hint, one broken and grown back, and all of it kept')
+}
+
+/** `click` presses a button of the page without leaving the headset. */
+export async function brewByHand(page, click, shots) {
+  await comeIn(page)
+  const settle = () => peek(page, room => new Promise(done => { let n = 5; const last = [room.time]; const look = () => { if (room.time !== last[0]) { last[0] = room.time; n-- } if (n > 0) requestAnimationFrame(look); else done() }; look() }))
+  await page.evaluate(() => { const d = window.__holodeckTestDevice; d.controllers.left.position.set(d.position.x - 0.3, d.position.y - 0.5, d.position.z - 0.1); d.controllers.right.quaternion.set(0, 0, 0, 1); d.controllers.right.position.set(d.position.x + 0.2, d.position.y - 0.4, d.position.z - 0.3) })
+  await waits(page, room => room.hands.length === 2, 'two hands'); await settle()
+  const hand = () => peek(page, room => { const h = room.hands.find(h => h.side === 'right'); return { at: h.at.asArray(), from: h.from.asArray(), ahead: h.ahead.asArray() } }), shift = by => page.evaluate(([x, y, z]) => { const { right } = window.__holodeckTestDevice.controllers; right.position.set(right.position.x + x, right.position.y + y, right.position.z + z) }, by)
+  // Which way the headset's own x lies in this room, by moving a little.
+  const a = await hand(); await shift([0.1, 0, 0]); await settle(); const b = await hand(), turn = Math.atan2(-(b.at[2] - a.at[2]), b.at[0] - a.at[0]); assert.ok(Math.hypot(b.at[0] - a.at[0], b.at[2] - a.at[2]) > 0.08, 'the hand follows its controller')
+  /** Moves the hand so that its palm, or the line it points along, is where it should be. */
+  const bring = async (to, along = 0) => { for (let i = 0; i < 2; i++) { const h = await hand(), from = along ? h.from : h.at, d = to.map((v, k) => v - h.ahead[k] * along - from[k]), c = Math.cos(turn), s = Math.sin(turn); await shift([d[0] * c - d[2] * s, d[1], -(d[0] * s + d[2] * c)]); await settle() } }
+  const button = (name, value) => page.evaluate(([name, value]) => window.__holodeckTestDevice.controllers.right.updateButtonValue(name, value), [name, value]), place = (element, from = 0) => peek(page, (room, [element, from]) => { const { globes } = room.lab, i = globes.standing.findIndex((id, n) => n >= from && id === element); return globes.places[i].at }, [element, from])
+  const fire = await place('fire', 300); await bring([fire[0], fire[1] + 0.1, fire[2]]); await button('squeeze', 1); await waits(page, room => room.lab.globes.heldBy('right')?.element === 'fire', 'fire in the hand'); await settle()
+  await bring([0, 1.05, 0]); if (shots) await page.screenshot({ path: shots + '/holodeck-alchemy-lab-quest.png' }); await button('squeeze', 0); await stage(page, 'one')
+  // From across the room, by pointing at its place on the shelf.
+  const water = await place('water'); await bring([water[0], water[1] + 0.12, water[2]], 1.1); await waits(page, room => room.lab.elementAt(room.aims.right.target?.place ?? 999)?.id === 'water', 'the hand to point at water'); await button('trigger', 1); await settle(); await button('trigger', 0); await stage(page, 'showing'); assert.ok(await found(page) >= 5)
+  // Taken, and thrown at the shelves.
+  await stage(page, 'empty'); await button('squeeze', 1); await waits(page, room => room.lab.globes.heldBy('right')?.going === 'hand', 'water in the hand')
+  const broken = () => peek(page, room => Object.values(room.keeper.progress.counters).reduce((n, c) => n + c.smashes, 0)), before = await broken(), h = await hand()
+  await peek(page, (room, ahead) => { const g = room.lab.globes, let_ = g.letGo.bind(g); g.letGo = side => { const globe = g.heldBy(side); let_(side); if (globe) { globe.going = 'fall'; globe.v = ahead.map(v => v * 5) } g.letGo = let_ } }, h.ahead)
+  await button('squeeze', 0); await page.waitForFunction(before => { const told = []; document.querySelector('#world').dispatchEvent(new CustomEvent('holodeck:lab-peek', { detail: told })); return Object.values(told[0].keeper.progress.counters).reduce((n, c) => n + c.smashes, 0) > before }, before, { timeout: 30000 }); await waits(page, room => room.lab.globes.has(3), 'it to grow back on its shelf')
+  await goOut(page, click)
+  console.log('PASS an emulated headset takes a globe off the bench, drops it in, calls another from its shelf, throws a third and leaves')
+}

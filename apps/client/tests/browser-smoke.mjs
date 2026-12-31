@@ -14,6 +14,7 @@ import { downThePlughole, until, visitTheHouseInXR, walkTheTown } from './city-t
 import { useBareHands } from './bare-hands.mjs'
 import { fightInXR, playWizBattle } from './wizbattle.mjs'
 import { wearTheGloves, workAShift } from './alien-midwife.mjs'
+import { brewByHand, brewOnThePage } from './alchemy-lab.mjs'
 import { huntTogether } from './finders-keepers.mjs'
 import { askAFriendOver, bringFriend, friendsInXR } from './friends.mjs'
 import { crossTheTearInXR, walkTheWasteland } from './wasteland.mjs'
@@ -946,6 +947,7 @@ async function runBrowserSmoke() {
   await goTo(page, 'hall')
   await page.waitForFunction(() => document.querySelector('#world')?.dataset.zone === 'hub', undefined, { timeout: 10000 })
   await workAShift(page, shots)
+  await brewOnThePage(page, shots)
   await tap(page, '#reset')
   // The Infinite Gallery (t-032): its own destination, built on the first visit, with the
   // default 36-screen Wall of Wonders and a lectern board that a click works.
@@ -3155,6 +3157,7 @@ async function runBrowserSmoke() {
   await quest3Height(eyes)
   // The ward is left by its gate, turned to the core. The list of places turns them back to the front of the hall, which is how the walking starts.
   await wearTheGloves(quest3Page, quest3Click)
+  await brewByHand(quest3Page, quest3Click, shots)
   await goTo(quest3Page, 'hall')
   await quest3Height(eyes)
   // A headset that tells no boundary is asked for its floor before the first hunt, and set down in the middle of it.

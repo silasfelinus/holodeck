@@ -72,7 +72,7 @@ export class LabRoom {
   private isIn = false; private worn = false; private time = 0; private seen = 0; private stamp = ''; private wordsDone = new Int8Array(ELEMENTS.length).fill(-1); private signsDone: number[] = []; private spots: Spot[] = []; private bookStamp = ''
   private readonly bits: Bit[] = []; private readonly sparks: Spark[] = []; private ring = { x: 0, z: 0, t: 9 }; private bright: Vec3 = [0.35, 0.85, 0.42]; private deep: Vec3 = [0.05, 0.22, 0.12]; private glow = 0.34; private life = 0; private toast: { line: string; more: string; left: number } | null = null
   private readonly aims: Record<Side, { target: Target | null; key: string | null; grip: boolean; trigger: boolean; poke: number; hold: number }> = { left: { target: null, key: null, grip: false, trigger: false, poke: 1, hold: 0 }, right: { target: null, key: null, grip: false, trigger: false, poke: 1, hold: 0 } }
-  private hands: LabHand[] = []; private readonly base: { feet: Float32Array; plate: Float32Array; slab: Float32Array }[] = []; private riddle: number | null = null; private lastBeat = 0
+  hands: LabHand[] = []; private readonly base: { feet: Float32Array; plate: Float32Array; slab: Float32Array }[] = []; private riddle: number | null = null; private lastBeat = 0
   /** What a pointer on the page is doing. */
   private mouse: { from: Vec3; way: Vec3; target: Target | null; down: { place: Target; x: number; y: number; held: boolean } | null } | null = null
 
@@ -349,6 +349,8 @@ export class LabRoom {
     if (t.kind === 'pot' && this.lab.pot.now.stage === 'one') return { line: 'Take ' + (elementOf(this.lab.pot.now.first)?.name ?? 'it') + ' back', more: '' }
     return null
   }
+  /** Where a place of the room is on the canvas, from 0 to 1, for its tests: null when it is behind whoever looks. */
+  onScreen([x, y, z]: Vec3): { x: number; y: number } | null { const camera = this.scene.activeCamera; if (!camera) return null; const p = Vector3.TransformCoordinates(new Vector3(x + this.origin[0], y + this.origin[1], z + this.origin[2]), camera.getViewMatrix()); if (p.z < 0.05) return null; const q = Vector3.TransformCoordinates(p, camera.getProjectionMatrix()); return { x: 0.5 + q.x / 2, y: 0.5 - q.y / 2 } }
   /** How the room was drawn just now, for its tests and its budget. */
   get drawn() { return { feet: this.feet?.count ?? 0, glass: this.glass?.count ?? 0, plates: this.plates?.count ?? 0, slabs: this.slabs?.count ?? 0, seen: this.seen, bits: this.bits.length, sparks: this.sparks.length, waiting: (this.pictures?.waiting ?? 0) + this.wordsLeft, state: this.state } }
   dispose() { this.away(); this.sounds.close(); if (this.built) { this.page.dispose(); this.pictures.dispose(); this.looks.dispose(); this.signPage.dispose(); this.window.page.dispose(); for (const c of [this.leaves, this.saying, this.cards.left, this.cards.right]) c.page.dispose() } this.root.dispose(false, false) }
