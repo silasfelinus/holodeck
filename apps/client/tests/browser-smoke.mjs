@@ -1337,7 +1337,7 @@ async function runBrowserSmoke() {
   await page.waitForFunction(() => document.querySelector('#music-playlist-status')?.textContent === 'Saved Quiet mix')
   await page.locator('#music-clear').click()
   await page.locator('#music-playlist-load').click()
-  await page.waitForFunction(() => document.querySelector('#music-queue li button')?.textContent === 'silence')
+  await page.waitForFunction(() => document.querySelector('#music-queue li button')?.textContent === 'Music: silence')
   assert.equal(await page.locator('#music-audio').getAttribute('src'), null)
   await page.locator('#music-play').click()
   await page.waitForFunction(() => document.querySelector('#music-audio')?.readyState >= 1)
