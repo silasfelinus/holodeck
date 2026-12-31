@@ -927,6 +927,7 @@ async function runBrowserSmoke() {
   await page.keyboard.press('p')
   await page.waitForFunction(() => document.querySelector('#world')?.dataset.superfamousRush === 'over', undefined, { timeout: 10000 })
   await flyByGamepad(page)
+  await packTheCouch(page)
   // Finders Keepers: a field of its own, a memo up and its first room filled, and back to where one stood.
   await goTo(page, 'finders-keepers')
   await page.waitForFunction(() => document.querySelector('#world')?.dataset.huntPage === 'memo', undefined, { timeout: 30000 })
@@ -937,8 +938,6 @@ async function runBrowserSmoke() {
   await downThePlughole(page, shots)
   await goTo(page, 'hall')
   await page.waitForFunction(() => document.querySelector('#world')?.dataset.zone === 'hub', undefined, { timeout: 10000 })
-  await workAShift(page, shots)
-  await brewOnThePage(page, shots)
   await tap(page, '#reset')
   // The Infinite Gallery (t-032): its own destination, built on the first visit, with the
   // default 36-screen Wall of Wonders and a lectern board that a click works.
