@@ -165,6 +165,8 @@ export async function handleMediaRequest(catalog: PrivateMediaCatalog, req: Inco
         : await catalog.subtitleTracks(bearer, subtitles[1]!, subtitles[2]!))
       return
     }
+    const studio = /^\/media\/libraries\/(unreal-vault)\/items\/([0-9a-f]{64})\/studio-source$/.exec(url.pathname)
+    if (studio && !url.search) { json(res, 200, await catalog.unrealStudioHandoff(bearer, studio[1]!, studio[2]!)); return }
     const content = /^\/media\/libraries\/([a-z][a-z0-9-]{0,63})\/items\/([0-9a-f]{64})\/content$/.exec(url.pathname)
     if (!content || url.search) { json(res, 404, { error: 'not-found' }); return }
     const result = await catalog.readRange(bearer, content[1]!, content[2]!, req.headers.range)

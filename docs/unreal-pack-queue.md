@@ -141,3 +141,15 @@ catalogue.
   `unreal-candidates` are never changed.
 - `media-provision.mjs` keeps the library on a rerun while its folder is
   reachable.
+
+### Bring a converted model into Animator Studio
+
+Open **Assets → 3D models → Model library → 3D assets · Unreal vault** in
+the Holodeck tablet and select the model. **Add to Studio** checks its
+prepared copy. **Open Studio** then opens the Kind Robots review in a new
+tab. Sign in to Kind Robots as usual and confirm if you want to add it to
+**My models → Unreal imports**. Opening Studio is not an import, publication,
+or rigging request. An original-only model may still be previewable in
+Holodeck even if it is not ready for Studio. Studio rechecks the candidate
+and its current license at confirmation; no library path or credential
+is carried to the new tab.

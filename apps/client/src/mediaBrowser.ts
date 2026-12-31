@@ -225,7 +225,7 @@ export class MediaBrowser {
   private plex = new PlexLibrary((path, options = {}) => this.get(path, undefined, options.patience, options.json), () => this.plexChanged())
   // The 3D model chosen on the tablet.
   pocketSelection?: { choosing(): boolean; pick(library: string, item: string, title: string): void }
-  private chosen?: { library: string; item: Item; label: string; folder: string; status: string; art?: ArtRef; tile: SurfaceRow }
+  private chosen?: { library: string; item: Item; label: string; folder: string; status: string; art?: ArtRef; tile: SurfaceRow; studio?: { hash: string; bearer: string; until: number }; studioPending?: boolean }
   private modelSpot?: () => Vector3 | undefined
 
   constructor(panel: SharedMediaPanel, private maturity: MatureMedia, private player: MusicPlayer) {
@@ -1189,8 +1189,43 @@ export class MediaBrowser {
     if (shown) lines.push(shown.triangles.toLocaleString('en-US') + ' triangles · ' + shown.size.map(n => n.toFixed(n < 10 ? 2 : 1)).join(' × ') + ' m' +
       (shown.scale !== 1 ? ' (shown at ' + Math.round(shown.scale * 100) + '%)' : ''))
     else if (item.bytes > MAX_MODEL_BYTES) lines.push('Too large to open here')
-    return { label: chosen.label, lines, tile, drawing: !!art && !this.art.missing(art), shown: !!shown, status: chosen.status,
+    const studio = chosen.library === 'unreal-vault' && ext === '.glb'
+      ? { ready: this.studioReady(chosen), pending: !!chosen.studioPending } : undefined
+    return { label: chosen.label, lines, tile, studio, drawing: !!art && !this.art.missing(art), shown: !!shown, status: chosen.status,
       clip: shown?.clip && shown.clip.count > 1 ? shown.clip.name : undefined, dance: shown?.dance }
+  }
+
+  private studioReady(chosen: NonNullable<MediaBrowser['chosen']>) {
+    const access = this.panel.catalogAccess()
+    return !!chosen.studio && chosen.studio.until > Date.now() && chosen.studio.bearer === access?.bearer
+  }
+
+  private async openChosenStudio() {
+    const chosen = this.chosen, access = this.panel.catalogAccess()
+    if (!chosen || chosen.library !== 'unreal-vault' || modelExtension(chosen.item.name) !== '.glb' ||
+        !access || !this.maturity.allows(chosen.library) || chosen.studioPending || !opaque.test(chosen.item.id)) return
+    if (this.studioReady(chosen) && chosen.studio) {
+      window.open('https://kindrobots.org/admin/animator-studio#unreal-import=' + chosen.studio.hash, '_blank', 'noopener,noreferrer')
+      chosen.status = 'Confirm the private add in Animator Studio.'
+      this.renderNow()
+      return
+    }
+    chosen.studio = undefined
+    chosen.studioPending = true
+    chosen.status = 'Checking this Vault model…'
+    this.renderNow()
+    try {
+      const data = await this.get('/media/libraries/unreal-vault/items/' + chosen.item.id + '/studio-source')
+      if (this.chosen !== chosen || this.panel.catalogAccess()?.bearer !== access.bearer) return
+      if (typeof data.sourceSha256 !== 'string' || !opaque.test(data.sourceSha256)) throw new Error('Unavailable')
+      chosen.studio = { hash: data.sourceSha256, bearer: access.bearer, until: Date.now() + 60_000 }
+      chosen.status = 'Ready to review privately in Studio.'
+    } catch {
+      if (this.chosen === chosen) chosen.status = 'No verified Studio-ready copy is available.'
+    } finally {
+      chosen.studioPending = false
+      if (this.chosen === chosen) this.renderNow()
+    }
   }
 
   /** Put the chosen model on the floor in front of the viewer (or move it there again). */
@@ -1213,6 +1248,7 @@ export class MediaBrowser {
     if (action === 'lib-book-chapters') { this.openChapters(); return }
     if (action === 'lib-book-speed') { this.book.nextSpeed(); this.renderNow(); return }
     if (action === 'lib-book-chapter-previous' || action === 'lib-book-chapter-next') { void this.book.stepChapter(action === 'lib-book-chapter-next' ? 1 : -1).then(() => this.renderNow()); return }
+    if (action === 'lib-model-studio') { void this.openChosenStudio(); return }
     if (action === 'lib-model-back') { this.chosen = undefined; return }
     if (action === 'lib-model-dance') {
       const chosen = this.chosen, open = this.models?.shown?.source
