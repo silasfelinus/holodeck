@@ -1,8 +1,9 @@
 import { ArcRotateCamera, Color3, Color4, Engine, HemisphericLight, MeshBuilder, Scene, StandardMaterial, Vector3 } from '@babylonjs/core'
+import type { Mesh } from '@babylonjs/core'
 import { CLIPS, GALLERY, HERO_HEIGHT, orientOffset, sampleMotion } from '../../../packages/hidden-worlds/plumber-motion.ts'
 import type { Joint, Motion, Pose, V3 } from '../../../packages/hidden-worlds/plumber-motion.ts'
 import { galleryAt } from '../../../packages/hidden-worlds/plumber-rig.ts'
-import { PlumberController } from '../../../packages/hidden-worlds/plumber-controller.ts'
+import { PlumberController, ROPE_DEPTHS, ROPE_HEIGHT, ROPE_HALF_LENGTH, RopePracticeController } from '../../../packages/hidden-worlds/plumber-controller.ts'
 import { DEFAULT_HEAD_FEATURES } from '../../../packages/scene-protocol/head-features.ts'
 import { buildRigBody } from './rigBody.ts'
 import type { RigBody } from './rigBody.ts'
@@ -55,23 +56,51 @@ function start() {
     body: 'default', skin: '#B87959', hair: '#35223B', outfit: '#D95B59', gloves: '#F2CA76', head: { ...DEFAULT_HEAD_FEATURES, hairstyle: 'pigtails' },
   })
   body.root.scaling.setAll(scale)
+  const ropeMaterial = new StandardMaterial('rope-material', scene)
+  ropeMaterial.diffuseColor = Color3.FromHexString('#D9B46C')
+  const ropeMeshes: Mesh[] = []
+  for (const z of ROPE_DEPTHS) {
+    const cord = MeshBuilder.CreateCylinder('balance-rope', { height: 2 * ROPE_HALF_LENGTH, diameter: .024, tessellation: 12 }, scene)
+    cord.rotation.z = Math.PI / 2
+    cord.position.set(0, ROPE_HEIGHT - .012, z)
+    cord.material = ropeMaterial
+    ropeMeshes.push(cord)
+    for (const x of [-ROPE_HALF_LENGTH, ROPE_HALF_LENGTH]) {
+      const post = MeshBuilder.CreateCylinder('rope-post', { height: ROPE_HEIGHT, diameter: .075, tessellation: 12 }, scene)
+      post.position.set(x, ROPE_HEIGHT / 2, z)
+      post.material = ropeMaterial
+      ropeMeshes.push(post)
+    }
+  }
   const controller = new PlumberController()
+  const rope = new RopePracticeController()
   const selected = $<HTMLSelectElement>('clip'), facing = $<HTMLSelectElement>('facing')
   for (const id of GALLERY) selected.add(new Option(labels(id), id))
-  let mode: 'free' | 'clip' | 'gallery' = 'free', time = 0, paused = false
+  let mode: 'free' | 'rope' | 'clip' | 'gallery' = 'free', time = 0, paused = false
   const keys = new Set<string>(), held = new Set<string>()
   const clearInput = () => { keys.clear(); held.clear() }
+  const playing = () => mode === 'free' || mode === 'rope'
   const updateMode = (next: typeof mode) => {
     mode = next; time = 0; paused = false; clearInput()
-    camera.radius = mode === 'free' ? 3.65 : 1.65
-    camera.target.set(0, mode === 'free' ? .32 : .65, 0)
+    camera.radius = playing() ? 3.65 : 1.65
+    camera.target.set(0, playing() ? .32 : .65, 0)
+    for (const mesh of ropeMeshes) mesh.setEnabled(mode === 'rope')
+    $('rope').setAttribute('aria-pressed', String(mode === 'rope'))
+    for (const action of ['up', 'down', 'slide', 'crouch']) {
+      const button = document.querySelector<HTMLButtonElement>('[data-move="' + action + '"]')!
+      button.disabled = mode === 'rope'
+    }
+    document.querySelector<HTMLButtonElement>('[data-move="jump"]')!.textContent =
+      mode === 'rope' ? 'Flip to other rope' : 'Jump / double jump'
+    $('controls-hint').textContent = mode === 'rope' ? 'Left/right or stick to balance along the rope. Jump to flip to the opposite rope. All movement is the heroine, not the player.' : 'WASD/arrows · Space jump · Shift slide · C crouch. Gamepad: stick, A, B, X. Chain three running jumps after landing; crouch + jump for backflip.'
     $('free').setAttribute('aria-pressed', String(mode === 'free'))
     $('pause').setAttribute('aria-pressed', 'false')
-    $<HTMLButtonElement>('pause').disabled = mode === 'free'
+    $<HTMLButtonElement>('pause').disabled = playing()
     $('pause').textContent = 'Pause preview'
-    $('mode').textContent = mode === 'free' ? 'Free play' : mode === 'gallery' ? 'Transition gallery' : 'Clip preview'
+    $('mode').textContent = mode === 'free' ? 'Free play' : mode === 'rope' ? 'Rope practice' : mode === 'gallery' ? 'Transition gallery' : 'Clip preview'
   }
-  $('free').onclick = () => { controller.reset(); updateMode('free'); canvas.focus() }
+  $('free').onclick = () => { controller.reset(); updateMode('free'); canvas.focus({ preventScroll: true }) }
+  $('rope').onclick = () => { rope.reset(); updateMode('rope'); canvas.focus({ preventScroll: true }) }
   $('play').onclick = () => updateMode('clip')
   $('gallery').onclick = () => updateMode('gallery')
   selected.onchange = () => updateMode('clip')
@@ -80,10 +109,10 @@ function start() {
     $('pause').textContent = paused ? 'Resume preview' : 'Pause preview'
     $('pause').setAttribute('aria-pressed', String(paused))
   }
-  $('reset').onclick = () => { controller.reset(); updateMode('free'); canvas.focus() }
-  const movementKeys = new Set(['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space','ShiftLeft','ShiftRight'])
+  $('reset').onclick = () => { controller.reset(); rope.reset(); updateMode(mode === 'rope' ? 'rope' : 'free'); canvas.focus({ preventScroll: true }) }
+  const movementKeys = new Set(['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space','ShiftLeft','ShiftRight','KeyC'])
   window.addEventListener('keydown', e => {
-    if (mode !== 'free' || !movementKeys.has(e.code) || e.target instanceof HTMLSelectElement || (e.target instanceof HTMLButtonElement && e.code === 'Space')) return
+    if (!playing() || !movementKeys.has(e.code) || e.target instanceof HTMLSelectElement || (e.target instanceof HTMLButtonElement && e.code === 'Space')) return
     e.preventDefault(); keys.add(e.code)
   })
   window.addEventListener('keyup', e => keys.delete(e.code))
@@ -93,7 +122,7 @@ function start() {
     const action = button.dataset.move!
     button.addEventListener('pointerdown', e => {
       e.preventDefault()
-      if (mode !== 'free') { controller.reset(); updateMode('free') }
+      if (!playing()) { controller.reset(); updateMode('free') }
       button.setPointerCapture(e.pointerId); held.add(action)
     })
     const release = () => held.delete(action)
@@ -102,7 +131,7 @@ function start() {
     button.addEventListener('lostpointercapture', release)
     button.addEventListener('keydown', e => {
       if (e.code === 'Space' || e.code === 'Enter') {
-        e.preventDefault(); if (mode !== 'free') { controller.reset(); updateMode('free') }
+        e.preventDefault(); if (!playing()) { controller.reset(); updateMode('free') }
         held.add(action)
       }
     })
@@ -117,12 +146,13 @@ function start() {
   updateMode('free')
   engine.runRenderLoop(() => {
     const dt = Math.min(.05, engine.getDeltaTime() / 1000)
-    if (mode === 'free') {
+    if (playing()) {
       const pad = navigator.getGamepads?.().find(p => p?.connected)
       const dead = (v = 0) => Math.abs(v) > .15 ? v : 0
       const x = Number(pressed('right','KeyD','ArrowRight')) - Number(pressed('left','KeyA','ArrowLeft')) + dead(pad?.axes[0])
       const z = Number(pressed('up','KeyW','ArrowUp')) - Number(pressed('down','KeyS','ArrowDown')) - dead(pad?.axes[1])
-      const actor = controller.step({ x, z, jump: pressed('jump','Space') || !!pad?.buttons[0]?.pressed, slide: pressed('slide','ShiftLeft','ShiftRight') || !!pad?.buttons[1]?.pressed }, dt)
+      const input = { x, z, jump: pressed('jump','Space') || !!pad?.buttons[0]?.pressed, slide: pressed('slide','ShiftLeft','ShiftRight') || !!pad?.buttons[1]?.pressed, crouch: pressed('crouch','KeyC') || !!pad?.buttons[2]?.pressed }
+      const actor = (mode === 'rope' ? rope : controller).step(input, dt)
       applyPose(body, actor.pose, actor.position, actor.yaw)
       report(actor.motion)
     } else {

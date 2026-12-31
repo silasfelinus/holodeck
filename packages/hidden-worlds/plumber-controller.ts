@@ -1,13 +1,16 @@
 import { CLIPS, blendMotion, sampleMotion } from './plumber-motion.ts'
 import type { Motion, Pose, V3 } from './plumber-motion.ts'
 
-export type Input = { x: number; z: number; jump: boolean; slide: boolean }
+export type Input = { x: number; z: number; jump: boolean; slide: boolean; crouch?: boolean }
 export type Actor = { position: V3; yaw: number; motion: Motion; pose: Pose }
 const clamp = (value: number, low: number, high: number) => Math.min(high, Math.max(low, value))
 const axis = (n: number) => Number.isFinite(n) ? clamp(n, -1, 1) : 0
 const approach = (from: number, to: number, max: number) => from + clamp(to - from, -max, max)
 const angleDelta = (from: number, to: number) => Math.atan2(Math.sin(to - from), Math.cos(to - from))
 const FLOOR_LIMIT = 1.35
+const CHAIN_WINDOW = .48
+const JUMP_SPEEDS = [1.9, 2.25, 2.95]
+const flips = new Set<Motion>(['flip', 'doubleJump', 'tripleJump', 'backflip'])
 
 // Local-only floor controller for the rig studio. The later room course owns
 // collision against furniture, walls, traversal tools and scanned surfaces.
@@ -21,6 +24,8 @@ export class PlumberController {
   private jumped = false
   private slid = false
   private jumps = 0
+  private chain = 0
+  private sinceLanding = Infinity
 
   get pose(): Pose {
     const pose = sampleMotion(this.motion, this.elapsed)
@@ -28,8 +33,8 @@ export class PlumberController {
       ? blendMotion(this.blendFrom, pose, this.elapsed / .12)
       : pose
   }
-  private play(motion: Motion) {
-    if (motion === this.motion) return
+  private play(motion: Motion, restart = false) {
+    if (motion === this.motion && !restart) return
     this.blendFrom = this.pose
     this.motion = motion
     this.elapsed = 0
@@ -38,6 +43,7 @@ export class PlumberController {
     this.position = [0, 0, 0]; this.speed = [0, 0, 0]
     this.yaw = Math.PI; this.motion = 'idle'; this.elapsed = 0
     this.jumps = 0; this.jumped = false; this.slid = false; this.blendFrom = null
+    this.chain = 0; this.sinceLanding = Infinity
   }
   step(input: Input, seconds: number): Actor {
     const dt = Number.isFinite(seconds) ? clamp(seconds, 0, .05) : 0
@@ -47,8 +53,10 @@ export class PlumberController {
     const jump = input.jump && !this.jumped, slide = input.slide && !this.slid
     this.jumped = input.jump; this.slid = input.slide
     const ground = this.position[1] <= 0 && this.speed[1] <= 0
+    const crouching = ground && !!input.crouch
+    if (ground) this.sinceLanding += dt
     let turning = false
-    if (moving) {
+    if (moving && !crouching) {
       const target = Math.atan2(x, z)
       const delta = angleDelta(this.yaw, target)
       turning = Math.abs(delta) > .6
@@ -57,13 +65,23 @@ export class PlumberController {
 
     if (jump && (ground || this.jumps < 2)) {
       this.jumps = ground ? 1 : this.jumps + 1
-      this.speed[1] = ground ? 1.9 : 1.65
-      this.play(ground ? 'jump' : 'doubleJump')
+      if (ground && crouching) {
+        this.chain = 0; this.speed[1] = 2.65
+        this.play('backflip', true)
+      } else if (ground) {
+        this.chain = moving && this.sinceLanding <= CHAIN_WINDOW && this.chain < 3 ? this.chain + 1 : 1
+        this.speed[1] = JUMP_SPEEDS[this.chain - 1]!
+        this.play(this.chain === 3 ? 'tripleJump' : this.chain === 2 ? 'chainJump' : 'jump', true)
+      } else {
+        // Aerial double jump remains available but breaks the ground-hop combo.
+        this.chain = 0; this.speed[1] = 1.65
+        this.play('doubleJump', true)
+      }
     } else if (slide && ground && Math.hypot(this.speed[0], this.speed[2]) > .25) {
-      this.play('slide')
+      this.chain = 0; this.play('slide')
     }
     const locked = (this.motion === 'slide' || this.motion === 'land') && this.elapsed < CLIPS[this.motion].seconds
-    const speed = moving ? .92 / Math.max(1, length) : 0
+    const speed = moving && !crouching ? .92 / Math.max(1, length) : 0
     this.speed[0] = approach(this.speed[0], locked ? 0 : x * speed, (locked ? 1.6 : 4.2) * dt)
     this.speed[2] = approach(this.speed[2], locked ? 0 : z * speed, (locked ? 1.6 : 4.2) * dt)
     const wasAir = !ground || this.speed[1] > 0
@@ -74,10 +92,12 @@ export class PlumberController {
     }
     this.position[1] = Math.max(0, this.position[1] + this.speed[1] * dt)
     if (wasAir && this.position[1] === 0 && this.speed[1] <= 0) {
-      this.speed[1] = 0; this.jumps = 0; this.play('land')
+      this.speed[1] = 0; this.jumps = 0; this.sinceLanding = 0; this.play('land')
     } else if (this.position[1] > 0) {
       if (this.motion === 'doubleJump' && this.elapsed >= .14) this.play('flip')
-      else if (this.speed[1] < 0 && this.motion !== 'flip' && this.motion !== 'doubleJump') this.play('fall')
+      else if (this.speed[1] < 0 && !flips.has(this.motion)) this.play('fall')
+    } else if (crouching && this.motion !== 'slide') {
+      this.chain = 0; this.play('crouch')
     } else if (!locked && this.motion !== 'land') {
       if (moving) {
         if (turning) this.play('turn')
@@ -88,5 +108,61 @@ export class PlumberController {
       this.play(moving ? 'run' : 'idle')
     }
     return { position: [...this.position], yaw: this.yaw, motion: this.motion, pose: this.pose }
+  }
+}
+
+export const ROPE_HEIGHT = .46
+export const ROPE_HALF_LENGTH = 1.08
+export const ROPE_DEPTHS = [-.52, .52] as const
+const ROPE_DURATION = CLIPS.ropeTransferFlip.seconds
+// Two fixed practice ropes. World-space transfer endpoints are exact and the
+// authored flip is visual only; the later jungle gym can supply other anchors.
+export class RopePracticeController {
+  position: V3 = [0, ROPE_HEIGHT, ROPE_DEPTHS[0]]
+  yaw = Math.PI / 2
+  motion: Motion = 'ropeIdle'
+  private rope = 0
+  private elapsed = 0
+  private jumped = false
+  private transfer: { from: number; to: number; time: number } | null = null
+  reset() {
+    this.position = [0, ROPE_HEIGHT, ROPE_DEPTHS[0]]
+    this.yaw = Math.PI / 2; this.motion = 'ropeIdle'
+    this.rope = 0; this.elapsed = 0; this.jumped = false; this.transfer = null
+  }
+  step(input: Input, seconds: number): Actor {
+    const dt = Number.isFinite(seconds) ? clamp(seconds, 0, .05) : 0
+    const x = axis(input.x)
+    const jump = input.jump && !this.jumped
+    this.jumped = input.jump
+    if (jump && !this.transfer) {
+      const to = 1 - this.rope
+      this.transfer = { from: this.rope, to, time: 0 }
+      this.yaw = to === 1 ? 0 : Math.PI
+      this.motion = 'ropeTransferFlip'; this.elapsed = 0
+    }
+    if (this.transfer) {
+      const t = this.transfer
+      t.time = Math.min(ROPE_DURATION, t.time + dt)
+      const u = t.time / ROPE_DURATION
+      this.position[1] = ROPE_HEIGHT + .43 * Math.sin(Math.PI * u)
+      this.position[2] = ROPE_DEPTHS[t.from]! + (ROPE_DEPTHS[t.to]! - ROPE_DEPTHS[t.from]!) * u
+      this.elapsed = t.time
+      if (u === 1) {
+        this.rope = t.to; this.transfer = null
+        this.position[1] = ROPE_HEIGHT; this.position[2] = ROPE_DEPTHS[this.rope]!
+        this.yaw = Math.PI / 2; this.motion = 'ropeIdle'; this.elapsed = 0
+      }
+    } else {
+      const moving = Math.abs(x) > .15
+      const motion = moving ? 'ropeBalance' : 'ropeIdle'
+      if (motion !== this.motion) { this.motion = motion; this.elapsed = 0 }
+      this.elapsed += dt
+      if (moving) {
+        this.yaw = x > 0 ? Math.PI / 2 : -Math.PI / 2
+        this.position[0] = clamp(this.position[0] + x * .45 * dt, -ROPE_HALF_LENGTH, ROPE_HALF_LENGTH)
+      }
+    }
+    return { position: [...this.position], yaw: this.yaw, motion: this.motion, pose: sampleMotion(this.motion, this.elapsed) }
   }
 }

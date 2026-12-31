@@ -41,3 +41,39 @@ test('bad or long frames keep positions finite and bounded', () => {
   }
   assert.deepEqual(c.position, [0, 0, 0])
 })
+
+test('three timed running ground jumps rise progressively and the third flips', () => {
+  const c = new PlumberController()
+  const run = { ...still, z: 1 }
+  step(c, 25, run)
+  const hop = (direction: number) => {
+    const input = { ...run, z: direction }
+    const launched = c.step({ ...input, jump: true }, 1 / 60)
+    let peak = launched.position[1]
+    for (let i = 0; i < 200 && c.position[1] > 0; i++) {
+      const frame = c.step(input, 1 / 60)
+      peak = Math.max(peak, frame.position[1])
+    }
+    assert.equal(c.position[1], 0)
+    return { motion: launched.motion, peak }
+  }
+  const first = hop(1), second = hop(-1), third = hop(1)
+  assert.equal(first.motion, 'jump')
+  assert.equal(second.motion, 'chainJump')
+  assert.equal(third.motion, 'tripleJump')
+  assert.ok(first.peak < second.peak && second.peak < third.peak)
+  step(c, 40, run)
+  assert.equal(hop(1).motion, 'jump')
+})
+test('crouch plus jump performs a backflip without consuming the timed chain', () => {
+  const c = new PlumberController()
+  assert.equal(c.step({ ...still, crouch: true }, 1 / 60).motion, 'crouch')
+  const launch = c.step({ ...still, crouch: true, jump: true }, 1 / 60)
+  assert.equal(launch.motion, 'backflip')
+  step(c, 24)
+  assert.equal(c.motion, 'backflip')
+  assert.ok(c.pose.angles.hips[0] < -100)
+  step(c, 100)
+  assert.equal(c.position[1], 0)
+  assert.equal(c.step({ ...still, z: 1, jump: true }, 1 / 60).motion, 'jump')
+})
