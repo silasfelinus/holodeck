@@ -244,3 +244,41 @@ test('only the shelves somebody could see are drawn, and never fewer', () => {
   for (let turn = 0; turn < 72; turn++) assert.ok(count(inView(STATION.at, [Math.sin(turn * Math.PI / 36), 0, Math.cos(turn * Math.PI / 36)])) <= 7, 'at the pot, a third of them or more are behind')
   assert.equal(inView([0, 1.6, 0], [0, -1, 0]), 1023, 'straight down, no way to tell')
 })
+
+test('a globe that hits two things at once breaks once, and two of a kind are two', () => {
+  const lab = new Laboratory(new Keeper(null, clock())), slot = elementOf('earth')!.slot, corner = LAB.apothem - 0.12
+  // Down into the edge between the wall and the floor, very fast, in one long frame.
+  lab.globes.take(slot, 'right'); run(lab, 1, [hand([1, 1.4, -1], true)]); const globe = lab.globes.loose[0]!, [x, , z] = along(6, corner, 0.4, 0), far = Math.hypot(x, z)
+  globe.going = 'fall'; globe.side = null; globe.at = [x, 0.1, z]; globe.v = [x / far * 8, -8, z / far * 8]; lab.update(0.1, []); lab.update(0.1, []); run(lab, 3)
+  assert.equal(lab.haps.filter(h => h.kind === 'break').length, 1); assert.equal(Object.values(lab.keeper.progress.counters)[0]?.smashes, 1); assert.ok(lab.globes.has(slot)); assert.equal(lab.globes.loose.length, 0)
+  // The one from the shelf and the one from the workbench, landing in the pot in the same frame.
+  const bench = lab.globes.standing.findIndex((id, i) => i >= 300 && id === 'earth'); for (const [i, side] of [[slot, 'left'], [bench, 'right']] as const) assert.ok(lab.globes.take(i, side)); run(lab, 1, [hand([0, 1.5, -1], true, 'left'), hand([0.3, 1.5, -1], true)])
+  for (const g of lab.globes.loose) { g.going = 'fall'; g.side = null; g.at = [0, 1.2, 0]; g.v = [0, -3, 0] } run(lab, 0.5)
+  assert.equal(lab.haps.filter(h => h.kind === 'splash').length, 2); assert.ok(lab.pot.now.stage === 'brewing' && lab.pot.now.first === 'earth' && lab.pot.now.second === 'earth'); run(lab, 12); assert.equal(lab.haps.filter(h => h.kind === 'answer').length, 1)
+  assert.ok(lab.globes.standing.every((id, i) => !id || lab.globes.has(i)))
+})
+
+test('stopped at any moment, the room is whole the next time', () => {
+  for (let tenths = 0; tenths < 90; tenths += 3) {
+    const kept = paper(), lab = new Laboratory(new Keeper(kept, clock())), fire = elementOf('fire')!.slot
+    lab.toPot({ kind: 'place', place: fire }); lab.toPot({ kind: 'place', place: elementOf('water')!.slot }); lab.smashByName('air'); lab.grab({ kind: 'place', place: elementOf('earth')!.slot }, 'right')
+    const inPot = () => lab.pot.now.stage !== 'empty' && lab.pot.now.stage !== 'one'
+    let both = false; for (let i = 0; i < tenths * 6; i++) { lab.update(1 / 60, [hand([0.2, 1.2, -1], true)]); both ||= inPot() }
+    // Half the time by walking out, half by the page being closed.
+    if (tenths % 2) { lab.leave(); assert.equal(lab.globes.loose.length, 0); assert.equal(lab.pot.now.stage, 'empty'); assert.ok(lab.globes.standing.every((id, i) => !id || lab.globes.grown[i] === 1)) }
+    const again = new Laboratory(new Keeper(kept, clock())); assert.equal(again.known('steam'), both, `after ${tenths / 10} s`); assert.equal(again.count(), both ? 5 : 4); assert.ok(again.globes.standing.every((id, i) => !id || again.globes.has(i)))
+  }
+})
+
+test('eight in the air at once, with every shelf full, take next to no time', () => {
+  const kept = paper(); kept.setItem(KEPT, JSON.stringify(everything())); const lab = new Laboratory(new Keeper(kept, clock()))
+  const spent: number[] = []
+  for (let round = 0; round < 40; round++) {
+    for (let i = 0; i < MOST + 4; i++) { const g = lab.globes.summon(ELEMENTS[(round * 12 + i) % 300]!.id, 'right', [0, 1.5, -1.3]); if (g) { g.going = 'fall'; g.side = null; g.v = [Math.sin(i) * 6, 2, Math.cos(i) * 6] } }
+    assert.ok(lab.globes.loose.length === MOST)
+    for (let i = 0; i < 30; i++) { const from = performance.now(); lab.update(1 / 72, [hand([0, 1.4, -1], true)]); spent.push(performance.now() - from) }
+    lab.haps.length = 0
+  }
+  // A Quest 2 has 13.9 ms for a frame. The middle one of these is about 0.01 ms here; a slow machine may take ten times that.
+  const middle = spent.sort((a, b) => a - b)[spent.length >> 1]!; assert.ok(middle < 0.7, middle.toFixed(3) + ' ms')
+})

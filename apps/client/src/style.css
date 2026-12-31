@@ -491,7 +491,7 @@ button.media-browser__crumb { cursor: pointer; text-decoration: underline dotted
 .lab-key[aria-pressed="true"], .lab-key[aria-expanded="true"] { background: #7a2434; }
 .lab-key:disabled { opacity: .5; cursor: default; }
 .lab-hud button:focus-visible, .lab-hud input:focus-visible { outline: 3px solid #8fdc6a; outline-offset: 2px; }
-.lab-book { position: absolute; inset: 4.2rem .7rem .7rem; display: grid; grid-template: auto minmax(0, 1fr) / 1fr 1fr; gap: .6rem 1.4rem; max-width: 62rem; margin-inline: auto; padding: 1rem 1.2rem; border: 2px solid #b98a3a; border-radius: 1rem; background: #ecdcb6; color: #2b160d; pointer-events: auto; box-shadow: 0 1rem 3rem #000c; }
+.lab-book { position: absolute; inset: 4.2rem .7rem 3.6rem; display: grid; grid-template: auto minmax(0, 1fr) / 1fr 1fr; gap: .6rem 1.4rem; max-width: 62rem; margin-inline: auto; padding: 1rem 1.2rem; border: 2px solid #b98a3a; border-radius: 1rem; background: #ecdcb6; color: #2b160d; pointer-events: auto; box-shadow: 0 1rem 3rem #000c; }
 .lab-top { grid-column: 1 / -1; display: flex; gap: .6rem; }
 .lab-find { flex: 1; min-width: 0; min-height: 2.75rem; padding: 0 .9rem; border: 1px solid #8a5f2a; border-radius: .7rem; background: #fffaf0; color: #2b160d; font: inherit; }
 .lab-close { margin-left: auto; }
