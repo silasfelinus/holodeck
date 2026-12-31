@@ -1,0 +1,232 @@
+import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
+import { test } from 'node:test'
+import { Cauldron, BREWING, SHOWING } from '../packages/alchemy-lab/brew.ts'
+import { BREAKS, Globes, MOST } from '../packages/alchemy-lab/globes.ts'
+import type { Hand, News } from '../packages/alchemy-lab/globes.ts'
+import { DEVICE, KEPT, Keeper } from '../packages/alchemy-lab/keep.ts'
+import type { Account } from '../packages/alchemy-lab/keep.ts'
+import { Laboratory, PAGE } from '../packages/alchemy-lab/lab.ts'
+import { Grimoire, PER_LEAF, answerWords, keyAt, roomWords, setOut } from '../packages/alchemy-lab/pages.ts'
+import { BENCH, BOOK, CAULDRON, LAB, PLAN, SHELVES, STATION, alcoveAt, alcoveSide, alcoveStand, nearestSide, walkable } from '../packages/alchemy-lab/plan.ts'
+import type { Vec3 } from '../packages/alchemy-lab/plan.ts'
+import { ELEMENTS } from '../packages/alchemy-lab/rules/catalog/index.ts'
+import { elementOf, mix } from '../packages/alchemy-lab/rules/engine.ts'
+import { freshProgress, mergeProgress, recordMix } from '../packages/alchemy-lab/rules/progress.ts'
+import type { LabProgress } from '../packages/alchemy-lab/rules/progress.ts'
+import { RULES, digestOf } from '../tools/alchemy-lab-rules.mjs'
+
+const paper = () => { const rows = new Map<string, string>(); return { rows, getItem: (k: string) => rows.get(k) ?? null, setItem: (k: string, v: string) => { rows.set(k, v) } } }
+/** A clock that only moves when told to. */
+const clock = () => { let now = 1_800_000_000_000, next = 1; const timers = new Map<number, { at: number; run: () => void }>(); return { now: () => ++now, later: (run: () => void, ms: number) => { timers.set(next, { at: now + ms, run }); return next++ }, never: (id: unknown) => { timers.delete(id as number) }, timers, async pass(ms: number) { now += ms; for (const [id, t] of [...timers]) if (t.at <= now) { timers.delete(id); t.run() } for (let i = 0; i < 20; i++) await null } } }
+const apart = (a: Vec3, b: Vec3) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2])
+const FLAT: [number, number, number, number] = [0, 0, 0, 1]
+const hand = (at: Vec3, grip = false, side: 'left' | 'right' = 'right'): Hand => ({ side, at, turn: FLAT, grip, busy: false })
+const run = (lab: Laboratory, seconds: number, hands: Hand[] = []) => { for (let t = 0; t < seconds; t += 1 / 60) lab.update(1 / 60, hands) }
+const everything = (): LabProgress => { const p = freshProgress(); for (const e of ELEMENTS) p.found[e.id] ??= { at: 5, by: e.recipes[0] ? [...e.recipes[0]].sort().join('+') : null }; return p }
+
+test('the rules are Kind Robots\' own, unedited', async () => {
+  const { sha256 } = JSON.parse(await readFile(new URL('../packages/alchemy-lab/rules/digest.json', import.meta.url), 'utf8'))
+  assert.equal(await digestOf(), sha256); assert.ok(RULES.length > 5)
+  assert.equal(ELEMENTS.length, 300)
+})
+
+test('three hundred permanent places, thirty to a side, none in another\'s way or out of reach', () => {
+  assert.equal(SHELVES.length, 300)
+  for (const e of ELEMENTS) {
+    const { at } = SHELVES[e.slot]!, { side } = nearestSide(at[0], at[2]), stand = alcoveStand(e.alcove)
+    assert.equal(alcoveAt(side), e.alcove); assert.equal(side, alcoveSide(e.alcove))
+    // From a chair in front of its shelves every plaque is between the knees and just over the eyes, and near.
+    assert.ok(at[1] >= 0.3 && at[1] <= 1.7 && apart([stand.at[0], 1.15, stand.at[2]], at) < 1.35, e.id)
+  }
+  for (let a = 0; a < 300; a++) for (let b = a + 1; b < 300; b++) assert.ok(apart(SHELVES[a]!.at, SHELVES[b]!.at) > 2 * PLAN.globe.base + 0.02)
+  // Left to right the way the browser has them, seen by whoever faces the shelf.
+  const face = alcoveStand(3), first = ELEMENTS.find(e => e.alcove === 3 && e.row === 0 && e.column === 0)!, last = ELEMENTS.find(e => e.alcove === 3 && e.row === 0 && e.column === 5)!, right = [Math.cos(face.yaw), -Math.sin(face.yaw)]
+  const x = (slot: number) => SHELVES[slot]!.at[0] * right[0]! + SHELVES[slot]!.at[2] * right[1]!
+  assert.ok(x(first.slot) < x(last.slot)); assert.ok(SHELVES[first.slot]!.at[1] > 1.5)
+})
+
+test('one can stand at the cauldron and at every collection, and sit within reach of all the work', () => {
+  assert.ok(walkable(STATION.at[0], STATION.at[2]))
+  for (let a = 0; a < 10; a++) { const { at } = alcoveStand(a); assert.ok(walkable(at[0], at[2]), 'collection ' + a) }
+  const shoulder: Vec3 = [STATION.at[0], 1.0, STATION.at[2]]
+  for (const { at } of BENCH) assert.ok(apart(shoulder, at) < 0.95)
+  assert.ok(apart(shoulder, BOOK.at) < 0.85); assert.ok(Math.hypot(STATION.at[0], STATION.at[2]) - CAULDRON.rim < 0.95)
+  assert.ok(!walkable(0, 0)); assert.ok(!walkable(0, LAB.apothem))
+  for (let a = 0; a < BENCH.length; a++) for (let b = a + 1; b < BENCH.length; b++) assert.ok(apart(BENCH[a]!.at, BENCH[b]!.at) > 2 * PLAN.globe.base)
+})
+
+test('the cauldron takes exactly two, and answers once', () => {
+  const pot = new Cauldron(), asked: string[] = [], ask = (a: string, b: string) => { asked.push(a + b); return mix(a, b, new Set(['earth', 'air', 'fire', 'water'])) }
+  assert.ok(pot.add('fire', ask)); assert.equal(asked.length, 0); assert.equal(pot.takeBack(), 'fire'); assert.equal(pot.takeBack(), null)
+  assert.ok(pot.add('fire', ask) && pot.add('water', ask)); assert.deepEqual(asked, ['firewater'])
+  assert.ok(!pot.open && !pot.add('earth', ask)); assert.equal(asked.length, 1)
+  assert.equal(pot.update(BREWING - 0.1), null); assert.equal(pot.update(0.2), 'answer'); assert.equal(pot.update(0.1), null)
+  assert.ok(pot.now.stage === 'showing' && pot.now.result.kind === 'discovery'); assert.equal(pot.update(SHOWING), 'done'); assert.equal(pot.now.stage, 'empty')
+})
+
+test('two globes make a third, which shows itself before it is on its shelf', () => {
+  const keeper = new Keeper(paper(), clock()), lab = new Laboratory(keeper), steam = elementOf('steam')!
+  assert.equal(lab.globes.standing.filter(Boolean).length, 8, 'four on the shelves and four on the bench')
+  assert.ok(lab.toPot({ kind: 'place', place: elementOf('fire')!.slot }) && lab.brewByName('water'))
+  run(lab, 1.7); assert.ok(keeper.found.has('steam'), 'written down as soon as the second is in'); assert.ok(!lab.known('steam')); assert.equal(lab.globes.standing[steam.slot], null); assert.equal(lab.count(), 4)
+  run(lab, 1.6); assert.ok(lab.known('steam')); assert.ok(lab.globes.loose.some(g => g.element === 'steam' && g.going === 'rise')); assert.ok(!lab.globes.has(steam.slot), 'it is over the cauldron, so not on its shelf')
+  const answer = lab.haps.find(h => h.kind === 'answer'); assert.ok(answer?.kind === 'answer' && answer.fresh)
+  run(lab, SHOWING + 2); assert.ok(lab.globes.has(steam.slot)); assert.equal(lab.globes.loose.length, 0)
+  assert.ok(lab.globes.has(elementOf('fire')!.slot), 'the ingredients are back as well'); assert.ok(lab.globes.standing.slice(300).includes('steam'), 'and the new one is at hand')
+  // Known pairs and pairs that make nothing leave everything as it was.
+  for (const [a, b, kind] of [['fire', 'water', 'repeat'], ['fire', 'fire', null], ['air', 'steam', null]] as const) { assert.ok(lab.brewByName(a)); run(lab, 1.5); assert.ok(lab.brewByName(b)); run(lab, 12); const last = lab.haps.filter(h => h.kind === 'answer').at(-1)!; if (kind) assert.ok(last.kind === 'answer' && last.result.kind === kind); assert.ok(lab.globes.standing.every((id, i) => !id || lab.globes.has(i))) }
+})
+
+test('a third globe while two are boiling comes back out', () => {
+  const lab = new Laboratory(new Keeper(null, clock())), slot = (id: string) => elementOf(id)!.slot
+  // Three thrown in at the same moment.
+  for (const id of ['fire', 'water', 'earth']) assert.ok(lab.toPot({ kind: 'place', place: slot(id) }))
+  run(lab, 2); assert.equal(lab.haps.filter(h => h.kind === 'splash').length, 2); assert.equal(lab.haps.filter(h => h.kind === 'full').length, 1)
+  run(lab, 14); assert.equal(lab.haps.filter(h => h.kind === 'answer').length, 1); for (const id of ['fire', 'water', 'earth']) assert.ok(lab.globes.has(slot(id)), id)
+  assert.equal(lab.globes.loose.length, 0)
+})
+
+test('a globe taken in the hand is carried, let go of and home again', () => {
+  const lab = new Laboratory(new Keeper(null, clock())), slot = elementOf('earth')!.slot, at: Vec3 = [SHELVES[slot]!.at[0], SHELVES[slot]!.at[1] + 0.1, SHELVES[slot]!.at[2]]
+  const target = lab.near(at); assert.ok(target?.kind === 'place' && target.place === slot); assert.ok(lab.grab(target, 'right')); assert.ok(!lab.globes.has(slot)); assert.ok(!lab.grab({ kind: 'place', place: slot }, 'left'), 'there is one, not two')
+  run(lab, 0.5, [hand(at, true)]); assert.equal(lab.globes.heldBy('right')?.going, 'hand')
+  // The other hand takes it over.
+  const globe = lab.globes.heldBy('right')!; assert.ok(lab.grab({ kind: 'loose', globe }, 'left')); assert.equal(lab.globes.heldBy('right'), null); run(lab, 0.5, [hand(at, true, 'left')])
+  lab.letGo('left'); assert.equal(globe.going, 'home'); run(lab, 1.5); assert.ok(lab.globes.has(slot))
+  // A hand that is out of sight for good does not keep it.
+  assert.ok(lab.grab({ kind: 'place', place: slot }, 'right')); run(lab, 0.5, [hand(at, true)]); run(lab, 3); assert.ok(lab.globes.has(slot)); assert.equal(lab.globes.loose.length, 0)
+})
+
+test('a dropped globe rolls, a thrown one breaks, and both grow back', () => {
+  const lab = new Laboratory(new Keeper(null, clock())), slot = elementOf('earth')!.slot, start: Vec3 = [1.2, 0.35, 1.2]
+  lab.globes.take(slot, 'right'); run(lab, 1, [hand(start, true)]); lab.letGo('right'); run(lab, 2)
+  assert.equal(lab.globes.loose[0]?.going, 'rest'); assert.equal(lab.keeper.earned.length, 0); assert.equal(lab.haps.filter(h => h.kind === 'break').length, 0); run(lab, 9); assert.ok(lab.globes.has(slot))
+  // A swing of the arm at the far wall.
+  lab.globes.take(slot, 'right'); run(lab, 1, [hand([1, 1.4, -1], true)])
+  for (let i = 0; i < 12; i++) lab.update(1 / 60, [hand([1, 1.4, -1 - i * 0.09], true)])
+  lab.letGo('right'); const flying = lab.globes.loose[0]!; assert.ok(Math.hypot(...flying.v) > BREAKS); run(lab, 2)
+  const broken = lab.haps.find(h => h.kind === 'break'); assert.ok(broken?.kind === 'break' && nearestSide(broken.at[0], broken.at[2]).left < 0.5)
+  assert.equal(Object.values(lab.keeper.progress.counters)[0]?.smashes, 1); run(lab, 2); assert.ok(lab.globes.has(slot), 'the next one has grown')
+  assert.ok(lab.keeper.found.has('earth'))
+})
+
+test('a throw into the cauldron counts, however hard', () => {
+  for (const [from, v] of [[[0, 1.5, -1.3], [0, 1.6, 2.1]], [[0, 1.9, 0], [0, -6, 0]]] as [Vec3, Vec3][]) {
+    const lab = new Laboratory(new Keeper(null, clock())); lab.globes.take(elementOf('fire')!.slot, 'right'); run(lab, 1, [hand(from, true)])
+    const globe = lab.globes.loose[0]!; globe.going = 'fall'; globe.side = null; globe.at = [...from]; globe.v = [...v]; run(lab, 1.5)
+    assert.equal(lab.pot.now.stage, 'one', JSON.stringify(from)); assert.equal(lab.globes.loose.length, 0)
+  }
+})
+
+test('whatever hands do, each found globe is in exactly one place and nothing is ever lost', () => {
+  let seed = 7; const chance = () => (seed = (seed * 16807) % 2147483647) / 2147483647
+  const kept = paper(); kept.setItem(KEPT, JSON.stringify(everything())); const keeper = new Keeper(kept, clock()), lab = new Laboratory(keeper)
+  assert.equal(keeper.found.size, 300)
+  const at = { left: [0, 1.2, -1] as Vec3, right: [0.3, 1.2, -1] as Vec3 }
+  for (let step = 0; step < 6000; step++) {
+    const side = chance() < 0.5 ? 'left' : 'right', roll = chance()
+    if (roll < 0.05) lab.grab(chance() < 0.7 ? { kind: 'place', place: Math.floor(chance() * lab.globes.places.length) } : lab.near(at[side], 9), side)
+    else if (roll < 0.08) lab.letGo(side)
+    else if (roll < 0.1) lab.toPot({ kind: 'place', place: Math.floor(chance() * 300) })
+    else if (roll < 0.11) lab.smashByName(ELEMENTS[Math.floor(chance() * 300)]!.id)
+    else if (roll < 0.115) lab.summon(ELEMENTS[Math.floor(chance() * 300)]!.id, side)
+    else if (roll < 0.1155) lab.leave()
+    for (const s of ['left', 'right'] as const) at[s] = at[s].map((v, i) => Math.max(i === 1 ? 0.2 : -2.6, Math.min(i === 1 ? 2.2 : 2.6, v + (chance() - 0.5) * 0.2))) as Vec3
+    lab.update(1 / 60, chance() < 0.97 ? [hand(at.left, true, 'left'), hand(at.right, true)] : [])
+    assert.ok(lab.globes.loose.length <= MOST)
+    for (let i = 0; i < 300; i++) if (lab.globes.has(i)) assert.ok(!lab.globes.isOut(i), 'on the shelf and off it')
+    const from = lab.globes.loose.map(g => g.from).filter(f => f !== null); assert.equal(new Set(from).size, from.length)
+    for (const g of lab.globes.loose) assert.ok(g.at.every(Number.isFinite) && Math.abs(Math.hypot(...g.turn) - 1) < 0.01)
+  }
+  run(lab, 25); assert.equal(lab.globes.loose.length, 0); for (let i = 0; i < 300; i++) assert.ok(lab.globes.has(i)); assert.equal(keeper.found.size, 300)
+  assert.ok(lab.haps.filter(h => h.kind === 'break').length > 5 && lab.haps.filter(h => h.kind === 'answer').length > 5)
+})
+
+test('leaving in the middle loses nothing', () => {
+  const kept = paper(), lab = new Laboratory(new Keeper(kept, clock())); lab.brewByName('fire'); lab.brewByName('water'); run(lab, 1.7); lab.leave()
+  const again = new Laboratory(new Keeper(kept, clock())); assert.ok(again.known('steam') && again.globes.has(elementOf('steam')!.slot)); assert.ok(lab.globes.standing.every((id, i) => !id || lab.globes.grown[i] === 1))
+})
+
+test('a guest\'s globes stay on the device, and an account\'s go to the account alone', async () => {
+  const kept = paper(), time = clock(), keeper = new Keeper(kept, time); keeper.brew('fire', 'water'); assert.equal(keeper.state, 'guest'); assert.equal(time.timers.size, 0)
+  let account: LabProgress = recordMix(freshProgress(), mix('earth', 'water', new Set(['earth', 'water'])), 'phone', 9); const asked: (LabProgress | null)[] = []
+  const ask = (who = 4) => async (progress: LabProgress | null): Promise<Account> => { asked.push(progress); if (progress) account = mergeProgress(account, progress); return { actorId: who, progress: account } }
+  await keeper.connect(ask()); assert.deepEqual(asked, [null], 'it asks who it is before it sends anything'); assert.equal(keeper.state, 'saved')
+  assert.ok(keeper.found.has('mud') && !keeper.found.has('steam'), 'the account\'s shelves, not the guest\'s'); assert.equal(keeper.guestFinds, 1)
+  keeper.brew('earth', 'air'); assert.equal(asked.length, 1); await time.pass(2000); assert.equal(asked.length, 2); assert.ok('dust' in account.found); assert.ok(!('steam' in account.found))
+  keeper.bringGuest(); await time.pass(2000); assert.ok('steam' in account.found); assert.equal(keeper.guestFinds, 0)
+  keeper.disconnect(); assert.deepEqual([...keeper.found].sort(), ['air', 'earth', 'fire', 'steam', 'water']); assert.equal(keeper.state, 'guest')
+  assert.ok(kept.rows.has(KEPT + '.4') && kept.rows.has(DEVICE))
+})
+
+test('two devices at once and a lost connection end with every globe on both', async () => {
+  let account = freshProgress(), away = false
+  const ask = async (progress: LabProgress | null): Promise<Account> => { if (away) throw new Error('offline'); if (progress) account = mergeProgress(account, progress); return { actorId: 4, progress: structuredClone(account) } }
+  const time = clock(), a = new Keeper(paper(), time), b = new Keeper(paper(), time); await a.connect(ask); await b.connect(ask)
+  a.brew('fire', 'water'); b.brew('earth', 'water'); a.smash(); b.smash(); await time.pass(2000)
+  away = true; a.brew('earth', 'air'); await time.pass(2000); assert.equal(a.state, 'away'); assert.ok(a.found.has('dust'), 'play goes on'); assert.ok(!('dust' in account.found))
+  await time.pass(21_000); assert.equal(a.state, 'away'); away = false; await time.pass(21_000); assert.equal(a.state, 'saved'); assert.ok('dust' in account.found && 'mud' in account.found && 'steam' in account.found)
+  await a.save(); await b.save(); assert.deepEqual([...a.found].sort(), [...b.found].sort()); assert.equal(Object.values(account.counters).reduce((n, c) => n + c.smashes, 0), 2)
+  // An answer about somebody else changes nothing here.
+  const before = a.progress; await a.save(); a.disconnect(); await a.connect(async () => ({ actorId: 9, progress: freshProgress() })); assert.equal(a.found.size, 4); assert.ok(before.found['dust'])
+  // Starting over reaches the account.
+  b.startOver(); await time.pass(2000); assert.equal(Object.keys(account.found).length, 4); assert.equal(account.era, 1)
+})
+
+test('two tabs of one browser keep each other\'s globes', () => {
+  const kept = paper(), time = clock(), a = new Keeper(kept, time), b = new Keeper(kept, time); a.brew('fire', 'water'); b.brew('earth', 'water')
+  assert.ok(b.found.has('steam') && b.found.has('mud')); assert.ok(new Keeper(kept, time).found.has('steam'))
+  kept.setItem(KEPT, '{broken'); assert.equal(new Keeper(kept, time).found.size, 4)
+})
+
+test('every element can be read about, brought and brewed from the book alone, by keys', () => {
+  const kept = paper(); kept.setItem(KEPT, JSON.stringify(everything())); const lab = new Laboratory(new Keeper(kept, clock())), book = new Grimoire(lab), seen = new Set<string>()
+  for (let a = 0; a < 10; a++) { book.press('alcove:1'); for (let leaf = 0; leaf < 6; leaf++) { const { left } = book.leaves(); for (const line of left) if (line.t === 'entry') seen.add(line.element); book.press('leaf:1') } }
+  assert.equal(seen.size, 300)
+  book.press('open:cat'); const keys = book.leaves().right.flatMap(l => l.t === 'keys' ? l.keys : []); assert.deepEqual(book.press(keys[0]!.id), { kind: 'pot', element: 'cat' }); assert.deepEqual(book.press('go:4'), { kind: 'go', alcove: 4 })
+  book.press('near:cat'); assert.ok(lab.keeper.isFavorite('cat')); book.press('alcove:0'); book.press('show:near'); assert.deepEqual(book.entries().map(e => e.id), ['cat'])
+  book.press('show:near'); book.press('spell'); for (const l of 'phil') book.press('letter:' + l); assert.deepEqual(book.entries().map(e => e.name).sort(), ["Philosopher's Stone", 'Philosophy']); book.press('letter:clear'); assert.equal(book.entries().length, 300)
+})
+
+test('riddles give their answer away one step at a time, and only when asked', () => {
+  const lab = new Laboratory(new Keeper(paper(), clock())), book = new Grimoire(lab); book.at('steam'); assert.equal(book.tab, 'riddles')
+  const said = () => JSON.stringify(book.leaves().right); assert.ok(said().includes(elementOf('steam')!.riddle.slice(0, 10))); assert.ok(!/"Steam"/.test(said()))
+  for (const label of ['Give me a hint', 'Name one ingredient', 'Tell me the recipe']) { const key = book.leaves().right.flatMap(l => l.t === 'keys' ? l.keys : []).find(k => k.id.startsWith('hint:'))!; assert.equal(key.label, label); book.press(key.id) }
+  assert.ok(!said().includes('hint:')); assert.equal(book.press('pot:steam'), null, 'what has not been found cannot be used')
+  book.press('tab:settings'); book.press('over:ask'); book.press('tab:honors'); book.press('tab:settings'); assert.ok(!JSON.stringify(book.leaves()).includes('over:yes'), 'the question is asked again each time')
+})
+
+test('nothing on the open book lies over anything else, and every key is big enough to hit', () => {
+  for (const full of [false, true]) {
+    const kept = paper(); if (full) kept.setItem(KEPT, JSON.stringify(everything())); const lab = new Laboratory(new Keeper(kept, clock())), book = new Grimoire(lab)
+    const states = [...(['globes', 'riddles', 'shelves', 'honors', 'settings'] as const).map(tab => () => { book.press('tab:' + tab) }), ...ELEMENTS.map(e => () => book.at(e.id)), () => { book.press('tab:globes'); book.press('spell') }]
+    for (const set of states) {
+      set(); const spots = setOut(book.leaves()), keys = spots.filter(s => s.key)
+      for (const s of spots) assert.ok(s.x >= 0.03 && s.x + s.w <= 0.97 && s.y >= 0.05 && s.y + s.h <= 0.945, JSON.stringify(s))
+      for (const s of keys) { assert.ok(s.h * BOOK.height > 0.02 && s.w * BOOK.width > 0.02, s.key!.label + ' ' + s.h); if (!s.key!.off) assert.equal(keyAt(spots, s.x + s.w / 2, s.y + s.h / 2)?.id, s.key!.id) }
+      assert.ok(book.leaves().left.filter(l => l.t === 'entry').length <= PER_LEAF)
+    }
+  }
+})
+
+test('pointing finds what is in front, from the stool and from every collection', () => {
+  const kept = paper(); kept.setItem(KEPT, JSON.stringify(everything())); const lab = new Laboratory(new Keeper(kept, clock()))
+  const aim = (from: Vec3, to: Vec3) => { const d = to.map((v, i) => v - from[i]!) as Vec3, l = Math.hypot(...d); return lab.aim(from, d.map(v => v / l) as Vec3)?.target }
+  for (const e of ELEMENTS) { const { at } = alcoveStand(e.alcove), to = SHELVES[e.slot]!.at, hit = aim([at[0], 1.15, at[2]], [to[0], to[1] + PLAN.globe.middle, to[2]]); assert.ok(hit?.kind === 'place' && hit.place === e.slot, e.id) }
+  const eye: Vec3 = [STATION.at[0], 1.35, STATION.at[2]]; assert.equal(aim(eye, [0, 0.8, 0])?.kind, 'pot'); const page = aim(eye, PAGE.at); assert.ok(page?.kind === 'book' && Math.abs(page.u - 0.5) < 0.02 && Math.abs(page.v - 0.5) < 0.02)
+  const right = aim(eye, PAGE.at.map((v, i) => v + PAGE.right[i]! * 0.2 + PAGE.up[i]! * 0.1) as Vec3); assert.ok(right?.kind === 'book' && right.u > 0.7 && right.v < 0.4)
+  for (let a = 0; a < 10; a++) { const { at } = alcoveStand(a), wall = SHELVES[a * 30 + 2]!.at, sign = aim([at[0], 1.5, at[2]], [(wall[0] + SHELVES[a * 30 + 3]!.at[0]) / 2 * 0.96, 1.925, (wall[2] + SHELVES[a * 30 + 3]!.at[2]) / 2 * 0.96]); assert.ok(sign?.kind === 'sign' && sign.alcove === a, 'sign ' + a) }
+})
+
+test('the room has something to say at every step', () => {
+  const lab = new Laboratory(new Keeper(null, clock())); assert.match(roomWords(lab).line, /Four globes/); lab.brewByName('fire'); run(lab, 1.7); assert.match(roomWords(lab).line, /^Fire, and/)
+  assert.match(answerWords(mix('cat', 'cat', new Set(['cat']))).more, /cats/); assert.equal(answerWords({ kind: 'refused', reason: 'locked', ingredient: 'cat' }).more, '')
+})
+
+test('globes stand in any room that has places for them', () => {
+  const table = new Globes([{ at: [10, 0.7, 10], yaw: 0 }], { floor: at => Math.abs(at[0] - 10) < 0.5 ? 0.7 : 0, wall: () => null }); table.stand(0, 'cat', true); assert.ok(table.take(0, 'left')); const seen: News[] = []
+  for (let i = 0; i < 60; i++) { table.update(1 / 60, [hand([10.2, 0.75, 10], true, 'left')]); seen.push(...table.news.splice(0)) }
+  table.letGo('left'); for (let i = 0; i < 900; i++) { table.update(1 / 60, []); seen.push(...table.news.splice(0)) }
+  assert.ok(table.has(0)); assert.ok(!seen.some(n => n.kind === 'break'))
+})
