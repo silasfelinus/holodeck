@@ -476,11 +476,11 @@ button.media-browser__crumb { cursor: pointer; text-decoration: underline dotted
 .lab-hud[hidden], .lab-hud [hidden] { display: none; }
 .lab-hud[data-size="large"] { font-size: 1.2rem; }
 .lab-hud[data-size="huge"] { font-size: 1.4rem; }
-.lab-say { position: absolute; left: 50%; bottom: 7.4rem; translate: -50% 0; width: max-content; max-width: min(38rem, 92%); padding: .35rem 1rem; border-radius: .9rem; background: #1a0d0acc; text-align: center; }
+.lab-say { position: absolute; left: 50%; bottom: 10.7rem; translate: -50% 0; width: max-content; max-width: min(38rem, 92%); padding: .35rem 1rem; border-radius: .9rem; background: #1a0d0acc; text-align: center; }
 .lab-say p { margin: 0; }
 .lab-words { font-weight: 700; font-size: 1.2em; color: #ffe2a0; }
 .lab-more:empty { display: none; }
-.lab-bench { position: absolute; left: 0; right: 0; bottom: .6rem; display: flex; gap: .4rem; justify-content: safe center; padding: 0 .6rem; overflow-x: auto; scrollbar-width: none; pointer-events: auto; }
+.lab-bench { position: absolute; left: 0; right: 0; bottom: 3.6rem; display: flex; gap: .4rem; justify-content: safe center; padding: 0 .6rem; overflow-x: auto; scrollbar-width: none; pointer-events: auto; }
 .lab-hand { flex: 0 0 5.2rem; display: grid; justify-items: center; gap: .15rem; padding: .3rem .2rem; border: 1px solid #8a5f2a; border-radius: .8rem; background: #24140fe0; color: inherit; font: inherit; font-size: .78em; cursor: pointer; }
 .lab-hand:disabled { opacity: .55; cursor: default; }
 .lab-hand span:last-child { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -508,7 +508,7 @@ button.media-browser__crumb { cursor: pointer; text-decoration: underline dotted
 .lab-bar { display: grid; grid-template-columns: 1fr auto; gap: 0 .8rem; }
 .lab-bar small, .lab-bar progress { grid-column: 1 / -1; width: 100%; }
 .lab-bar progress { height: .55rem; accent-color: #8a5a1c; }
-.lab-book.lab-card { inset: auto 0 8rem; width: min(30rem, 94%); max-height: 60%; grid-template: auto minmax(0, 1fr) / 1fr; }
+.lab-book.lab-card { inset: auto 0 11.2rem; width: min(30rem, 94%); max-height: 60%; grid-template: auto minmax(0, 1fr) / 1fr; }
 .lab-card .lab-big { width: 5rem; height: 5rem; font-size: 1.8rem; }
 .lab-hud[data-contrast="true"] .lab-book { background: #fffdf6; color: #000; }
 .lab-hud[data-contrast="true"] .lab-say, .lab-hud[data-contrast="true"] .lab-hand { background: #000; }

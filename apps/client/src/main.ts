@@ -1406,11 +1406,11 @@ export async function start(onFirstFrame: () => void) {
   camera.onAfterCheckInputsObservable.add(() => { if (!immersive && scene.activeCamera === camera && !cubeArena.active && zone === 'alien-midwife' && camera.position.z > MIDWIFE_SPACE.south) { stopWalking(); ward.holdEyes(camera) } })
   // Alchemy Lab: a round tower with the cauldron in the middle, through its own gate or from the list of places. It is walked in like any room.
   let labHaptic: (side: 'left' | 'right', strength: number) => void = () => {}, labTook = false
-  const labStand = ([x, y, z]: Vec3, yaw: number) => { const [ox, oy, oz] = LAB_SPACE.origin, at: Vec3 = [ox + x, oy + y + 1.6, oz + z]; standAt(at, [at[0] + Math.sin(yaw), at[1] - 0.22, at[2] + Math.cos(yaw)]); if (immersive) faceTo(yaw) }
-  const alchemy = new LabRoom(scene, canvas, LAB_SPACE.origin, { leave: () => leaveLab(), haptic: (side, strength) => labHaptic(side, strength), stand: labStand, store: storage() ?? null, calm: () => matchMedia('(prefers-reduced-motion: reduce)').matches })
+  const labStand = ([x, y, z]: Vec3, yaw: number, down = 0.22) => { const [ox, oy, oz] = LAB_SPACE.origin, at: Vec3 = [ox + x, oy + y + 1.6, oz + z]; standAt(at, [at[0] + Math.sin(yaw), at[1] - down, at[2] + Math.cos(yaw)]); if (immersive) faceTo(yaw) }
+  const alchemy = new LabRoom(scene, canvas, LAB_SPACE.origin, { leave: () => leaveLab(), haptic: (side, strength) => labHaptic(side, strength), stand: labStand, worn: () => immersive, store: storage() ?? null, calm: () => matchMedia('(prefers-reduced-motion: reduce)').matches })
   floors.push(alchemy.floor)
   const LAB_GATE = hubGateReturn('alchemy-lab')
-  function goLab() { if (zone === 'alchemy-lab') return; alchemy.enter(); labStand(alchemy.station.at, alchemy.station.yaw) }
+  function goLab() { if (zone === 'alchemy-lab') return; alchemy.enter(); alchemy.toPot() }
   function leaveLab() { standAt(LAB_GATE.position, LAB_GATE.target); if (immersive) faceTo(Math.atan2(LAB_GATE.target[0] - LAB_GATE.position[0], LAB_GATE.target[2] - LAB_GATE.position[2])) }
   // On the page a press on a globe, the book or a sign is the room's; anywhere else it looks round or walks, as everywhere.
   scene.onPrePointerObservable.add(info => {
@@ -4065,7 +4065,11 @@ export async function start(onFirstFrame: () => void) {
     let xrFrames = 0
     scene.onAfterRenderObservable.add(() => {
       if (xr.baseExperience.state !== WebXRState.IN_XR) return
-      if (xrFrames < 10) canvas.dataset.xrFrames = String(++xrFrames)
+      if (xrFrames < 10) {
+        canvas.dataset.xrFrames = String(++xrFrames)
+        // A headset put on in the laboratory: within reach of the pot, not back where a screen looks from.
+        if (xrFrames === 3 && zone === 'alchemy-lab') alchemy.toPot()
+      }
       canvas.dataset.xrPoseX = xr.baseExperience.camera.position.x.toFixed(3)
       canvas.dataset.xrPoseY = xr.baseExperience.camera.position.y.toFixed(3)
       canvas.dataset.xrPoseZ = xr.baseExperience.camera.position.z.toFixed(3)

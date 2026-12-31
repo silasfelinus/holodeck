@@ -8,7 +8,7 @@ import { DEVICE, KEPT, Keeper } from '../packages/alchemy-lab/keep.ts'
 import type { Account } from '../packages/alchemy-lab/keep.ts'
 import { Laboratory, PAGE } from '../packages/alchemy-lab/lab.ts'
 import { Grimoire, PER_LEAF, answerWords, keyAt, roomWords, setOut } from '../packages/alchemy-lab/pages.ts'
-import { BENCH, BOOK, CAULDRON, LAB, PLAN, SHELVES, STATION, alcoveAt, alcoveSide, alcoveStand, nearestSide, walkable } from '../packages/alchemy-lab/plan.ts'
+import { BENCH, BOOK, CAULDRON, LAB, PLAN, SHELVES, STATION, alcoveAt, alcoveSide, alcoveStand, along, inView, nearestSide, walkable } from '../packages/alchemy-lab/plan.ts'
 import type { Vec3 } from '../packages/alchemy-lab/plan.ts'
 import { ELEMENTS } from '../packages/alchemy-lab/rules/catalog/index.ts'
 import { elementOf, mix } from '../packages/alchemy-lab/rules/engine.ts'
@@ -229,4 +229,18 @@ test('globes stand in any room that has places for them', () => {
   for (let i = 0; i < 60; i++) { table.update(1 / 60, [hand([10.2, 0.75, 10], true, 'left')]); seen.push(...table.news.splice(0)) }
   table.letGo('left'); for (let i = 0; i < 900; i++) { table.update(1 / 60, []); seen.push(...table.news.splice(0)) }
   assert.ok(table.has(0)); assert.ok(!seen.some(n => n.kind === 'break'))
+})
+
+test('only the shelves somebody could see are drawn, and never fewer', () => {
+  const count = (mask: number) => mask.toString(2).replaceAll('0', '').length
+  for (const [x, z] of [[0, -1.3], [-0.3, -2.4], [1.6, 1.2], [-2.2, 0.4], [0, 2.2]] as const) for (let turn = 0; turn < 72; turn++) for (const down of [0, 0.35, 0.8]) {
+    const yaw = turn * Math.PI / 36, at: Vec3 = [x, 1.6, z], ahead: Vec3 = [Math.sin(yaw) * Math.cos(down), -Math.sin(down), Math.cos(yaw) * Math.cos(down)], mask = inView(at, ahead)
+    // Every place within 55 degrees of straight ahead, which is all that either eye of a Quest 2 shows, is drawn.
+    for (let alcove = 0; alcove < 10; alcove++) for (const right of [-0.75, -0.4, 0, 0.4, 0.75]) {
+      const p = along(alcoveSide(alcove), LAB.apothem - 0.2, right, 0), dx = p[0] - x, dz = p[2] - z
+      if (Math.abs(Math.atan2(Math.sin(Math.atan2(dx, dz) - yaw), Math.cos(Math.atan2(dx, dz) - yaw))) < 55 * Math.PI / 180) assert.ok(mask >> alcove & 1, `${alcove} from ${x}, ${z} at ${turn * 5}`)
+    }
+  }
+  for (let turn = 0; turn < 72; turn++) assert.ok(count(inView(STATION.at, [Math.sin(turn * Math.PI / 36), 0, Math.cos(turn * Math.PI / 36)])) <= 7, 'at the pot, a third of them or more are behind')
+  assert.equal(inView([0, 1.6, 0], [0, -1, 0]), 1023, 'straight down, no way to tell')
 })
