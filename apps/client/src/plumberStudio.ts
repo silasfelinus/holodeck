@@ -1,3 +1,4 @@
+import { StuntSound } from './stuntSound.ts'
 import { ArcRotateCamera, Color3, Color4, Engine, HemisphericLight, MeshBuilder, Scene, StandardMaterial, Vector3 } from '@babylonjs/core'
 import type { Mesh } from '@babylonjs/core'
 import { CLIPS, GALLERY, HERO_HEIGHT, STUNTS, orientOffset, sampleMotion } from '../../../packages/hidden-worlds/plumber-motion.ts'
@@ -142,6 +143,20 @@ function start() {
   const rope = new RopePracticeController()
   const selected = $<HTMLSelectElement>('clip'), facing = $<HTMLSelectElement>('facing')
   for (const id of GALLERY) selected.add(new Option(labels(id), id))
+  const stuntSound = new StuntSound(), soundInputs = new AbortController()
+  const mute = $<HTMLButtonElement>('stunt-mute'), volume = $<HTMLInputElement>('stunt-volume')
+  let muted = false
+  const mix = () => stuntSound.mix(volume.valueAsNumber / 100, muted)
+  volume.addEventListener('input', mix)
+  mute.addEventListener('click', () => {
+    muted = !muted; mute.setAttribute('aria-pressed',String(muted)); mix()
+    if (!muted) stuntSound.unlock()
+  })
+  const unlockAudio = (e:Event) => { if (e.isTrusted) stuntSound.unlock() }
+  const gesture = { capture:true, signal:soundInputs.signal }
+  window.addEventListener('keydown', unlockAudio, gesture)
+  window.addEventListener('pointerdown', e => { if (e.pointerType === 'mouse') unlockAudio(e) },gesture)
+  window.addEventListener('pointerup', unlockAudio, gesture)
   let mode: 'free' | 'rope' | 'trapeze' | 'pole' | 'pool' | 'clip' | 'gallery' = 'free', time = 0, paused = false
   const keys = new Set<string>(), held = new Set<string>()
   let queuedStunt: GroundStunt | undefined
@@ -155,7 +170,7 @@ function start() {
     camera.radius = mode === 'free' ? Math.min(9, 5.3 * Math.max(1, 1.1 / Math.max(.4, aspect))) : playing() ? 3.65 : 1.65
   }
   const updateMode = (next: typeof mode) => {
-    mode = next; time = 0; paused = false; clearInput()
+    mode = next; time = 0; paused = false; clearInput(); stuntSound.silence()
     fitCamera()
     camera.alpha = mode === 'pole' ? -.65 : -Math.PI / 2
     camera.target.set(0, playing() ? .32 : .65, 0)
@@ -202,7 +217,7 @@ function start() {
   })
   window.addEventListener('keyup', e => keys.delete(e.code))
   window.addEventListener('blur', clearInput)
-  document.addEventListener('visibilitychange', clearInput)
+  document.addEventListener('visibilitychange', () => { clearInput(); if (document.hidden) stuntSound.silence() })
   for (const button of document.querySelectorAll<HTMLButtonElement>('[data-move]')) {
     const action = button.dataset.move!
     const stunt = STUNTS.find(name=>name===action)
@@ -320,7 +335,9 @@ function start() {
       queuedStunt = undefined
       const wallRun = mode === 'free' && (pressed('wallRun','KeyR') || !!pad?.buttons[3]?.pressed)
       const input = { x, z, stunt, wallRun, jump: pressed('jump','Space') || !!pad?.buttons[0]?.pressed, slide: pressed('slide','ShiftLeft','ShiftRight') || !!pad?.buttons[1]?.pressed, crouch: pressed('crouch','KeyC') || !!pad?.buttons[2]?.pressed }
-      const actor: EquipmentActor = (mode === 'rope' ? rope : mode === 'trapeze' ? trapeze : mode === 'pole' ? pole : mode === 'pool' ? pool : controller).step(input, dt)
+      const floorActor = mode === 'free' ? controller.step(input, dt) : undefined
+      if (floorActor?.cues?.length && !document.hidden) stuntSound.play(floorActor.cues)
+      const actor: EquipmentActor = floorActor ?? (mode === 'rope' ? rope : mode === 'trapeze' ? trapeze : mode === 'pole' ? pole : pool).step(input, dt)
       const displayedHeight = actor.position[1].toFixed(3)
       if (canvas.dataset.actorHeight !== displayedHeight) canvas.dataset.actorHeight = displayedHeight
       const clip = mode === 'free' ? debbie?.draw(actor.motion, actor.pose, actor.position, actor.yaw, dt) : undefined
@@ -358,7 +375,7 @@ function start() {
   })
   const resize = new ResizeObserver(() => { engine.resize(); fitCamera() })
   resize.observe(canvas)
-  window.addEventListener('pagehide', event => { if (!event.persisted) { resize.disconnect(); ++avatarEpoch; assetRequest?.abort(); debbie?.dispose(); body.dispose(); scene.dispose(); engine.dispose() } })
+  window.addEventListener('pagehide', event => { if (!event.persisted) { soundInputs.abort(); stuntSound.dispose(); resize.disconnect(); ++avatarEpoch; assetRequest?.abort(); debbie?.dispose(); body.dispose(); scene.dispose(); engine.dispose() } })
 }
 try { start() } catch (error) {
   const message = $('error')
