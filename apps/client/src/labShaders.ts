@@ -256,7 +256,7 @@ ${NOISE}${LIGHT}
 void main() {
   vec3 wood = vec3(0.15, 0.085, 0.05) * (0.7 + 0.6 * noise(vec2(vP.x * 12.0, vP.y * 80.0))), c = wood, n = normalize(vN); vec2 to = (0.5 - abs(vUV - 0.5)) * size.xy; float d = min(to.x, to.y);
   if (vUV.x + vUV.y > 0.0081 && d > 0.022) {
-    vec3 look = normalize(vP + home - eye); float far = 0.55 / max(0.08, -dot(look, n)); vec3 hit = vP + look * far - vMid; vec2 p = vec2(dot(hit, vRight), hit.y), q = vec2(p.x / 1.72 + 0.5, 0.5 - (p.y + 0.02) / 0.983);
+    vec3 look = normalize(vP + home - eye); float far = 0.55 / max(0.08, -dot(look, n)); vec3 hit = vP + look * far - vMid; vec2 p = vec2(dot(hit, vRight), hit.y), q = vec2(p.x / 1.72 + 0.5, 0.5 - (p.y - 0.13) / 0.983);
     vec2 in_ = clamp(q, 0.004, 0.996); c = texture2D(page, in_).rgb * (1.06 + 0.06 * sin(beat * 5.0) * sin(beat * 3.1)) * exp(-14.0 * length(q - in_)) * (0.45 + 0.55 * smoothstep(0.022, 0.07, d));
   } else c *= 0.6;
   gl_FragColor = vec4(charm(c, vP), 1.0);

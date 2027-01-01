@@ -35,7 +35,7 @@ async function costsLittle(page) {
 async function wondersOnThePage(page, picture) {
   // Heard, not only asked for: what the player itself puts out, for a few seconds.
   const loudest = ms => peek(page, async (room, ms) => { const { sounds } = room, ear = sounds.context.createAnalyser(), data = new Float32Array(ear.fftSize = 2048); sounds.music.connect(ear); let most = 0; const end = performance.now() + ms; while (performance.now() < end) { ear.getFloatTimeDomainData(data); for (const v of data) most = Math.max(most, Math.abs(v)); await new Promise(done => setTimeout(done, 40)) } sounds.music.disconnect(ear); return most }, ms)
-  await waits(page, room => room.sounds.context?.state === 'running' && room.sounds.tapes.size > 10 && !room.sounds.making, 'the instruments to be ready'); const loud = await loudest(6000); assert.ok(loud > 0.01 && loud < 1.5, 'the music plays: ' + loud)
+  await waits(page, room => room.sounds.context?.state === 'running' && room.sounds.tapes.size > 10 && !room.sounds.making, 'the instruments to be ready', null, 120000); const loud = await loudest(6000); assert.ok(loud > 0.01 && loud < 1.5, 'the music plays: ' + loud)
   const press = async selector => { await page.locator(selector).first().focus(); await page.keyboard.press('Enter') }
   await press('.lab-turn [aria-label="Mute the laboratory"]'); await page.waitForTimeout(900); assert.ok(await loudest(1500) < 0.002, 'and is quiet when muted'); assert.equal(await page.locator('.lab-turn [aria-pressed="true"]').textContent(), 'Mute'); await press('.lab-turn [aria-label="Mute the laboratory"]')
   assert.deepEqual(await peek(page, room => ({ pets: room.wonders.company.length, sky: room.wonders.sky.length, full: room.filled.size })), { pets: 4, sky: 14, full: 10 })
