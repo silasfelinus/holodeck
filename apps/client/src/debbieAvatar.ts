@@ -1,3 +1,4 @@
+import type { AnimateClip } from './animateTablet.ts'
 import { Color4, FreeCamera, Plane, Quaternion, RenderTargetTexture, TransformNode, Vector3 } from '@babylonjs/core'
 import type { AnimationGroup, AssetContainer, Scene } from '@babylonjs/core'
 import { LoadAssetContainerAsync } from '@babylonjs/core/Loading/sceneLoader'
@@ -64,6 +65,7 @@ async function bundledDebbie(signal: AbortSignal): Promise<Blob> {
 /** Match the controller's authoritative time, position and stage scale. */
 export class DebbieAvatar {
   private current?: AnimationGroup
+  private rehearsal?: AnimationGroup
   private readonly timing = new DebbieMotion()
   private readonly bones: TransformNode[]
   private from?: Map<TransformNode,{ rotation: Quaternion | null; height: number }>
@@ -236,6 +238,35 @@ export class DebbieAvatar {
     return this.familiarBones.length
   }
 
+  private approvedGroup(clip: AnimateClip) {
+    const groups = this.bank.animationGroups.filter(g=>g.name===clip&&g.to>g.from&&g.targetedAnimations.length)
+    return groups.length===1?groups[0]:undefined
+  }
+  approvedClipSeconds(clip: AnimateClip) {
+    const group=this.approvedGroup(clip), fps=group?.targetedAnimations[0]?.animation.framePerSecond
+    return group&&fps&&fps>0?(group.to-group.from)/fps:0
+  }
+  drawApprovedClip(clip: AnimateClip, phase: number, position: V3, yaw: number) {
+    const group=this.approvedGroup(clip)
+    if(!group)return
+    if(this.rehearsal!==group){
+      this.hide()
+      this.rehearsal=group
+      group.start(true)
+      group.pause()
+    }
+    this.anchor.setEnabled(true)
+    this.anchor.position.copyFromFloats(...position)
+    this.anchor.rotation.y=yaw
+    const frame=group.from+(group.to-group.from)*phase
+    group.goToFrame(frame)
+    return frame
+  }
+  stopApprovedClip() {
+    this.rehearsal?.stop()
+    this.rehearsal=undefined
+  }
+
   drawApparatus(motion:Motion, pose:Pose, position:V3, yaw:number, grip?:Grip) {
     this.setCannonCrop(undefined)
     this.drawStunt(motion,pose,position,yaw)
@@ -315,6 +346,7 @@ export class DebbieAvatar {
     return playback.clip
   }
   hide() {
+    this.stopApprovedClip()
     this.setCannonCrop(undefined)
     this.stuntExit = undefined
     this.resetStunt()

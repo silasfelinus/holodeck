@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { Toolkit, TABLET_TABS, TAB_X, TOOLS, tabletActionAt, editMediaSearch, isMediaSearchAction, TABLET_SCALE, GRIP_PLACEMENTS, pulseToolkitFeedback, isToolId, isTabletReturn, isLibraryTabletAction } from '../apps/client/src/toolkitState.ts'
+import { Toolkit, TABLET_TABS, TAB_WIDTH, TAB_X, TOOLS, tabletActionAt, editMediaSearch, isMediaSearchAction, TABLET_SCALE, GRIP_PLACEMENTS, pulseToolkitFeedback, isToolId, isTabletReturn, isLibraryTabletAction } from '../apps/client/src/toolkitState.ts'
 import { LOOKS, isLookId } from '../apps/client/src/visualLooks.ts'
 import { EquipmentPaletteChoice } from '../apps/client/src/equipmentPalette.ts'
 import { nexusStyleKits } from '../packages/scene-protocol/style-kit.ts'
@@ -47,8 +47,8 @@ test('the tablet keeps only the current room objects and drops the selection wit
 })
 
 test('tablet hit areas route tabs and actions without treating whitespace as a control', () => {
-  assert.deepEqual(TABLET_TABS.map(([page]) => page), ['powers', 'places', 'items', 'library-player', 'gallery-menu', 'avatar-wardrobe', 'familiar', 'comfort'])
-  for (const [index, [page]] of TABLET_TABS.entries()) assert.equal(tabletActionAt('comfort', TAB_X(index) + 70, 100), page)
+  assert.deepEqual(TABLET_TABS.map(([page]) => page), ['powers', 'places', 'items', 'library-player', 'gallery-menu', 'avatar-wardrobe', 'familiar', 'animate', 'comfort'])
+  for (const [index, [page]] of TABLET_TABS.entries()) assert.equal(tabletActionAt('comfort', TAB_X(index) + TAB_WIDTH / 2, 100), page)
   assert.equal(tabletActionAt('comfort', TAB_X(1) - 3, 100), null, 'the gap between tabs')
   assert.equal(tabletActionAt('comfort', 755, 100), null, 'the right margin stays blank')
   assert.equal(tabletActionAt('familiar', 100, 240), 'familiar-enable')

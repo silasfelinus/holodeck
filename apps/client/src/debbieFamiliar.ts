@@ -1,3 +1,4 @@
+import { TabletAnimation, type AnimateAction } from './animateTablet.ts'
 import { Ray, Vector3, type AbstractMesh, type Scene } from '@babylonjs/core'
 import { FamiliarMotion, type FamiliarDirection, type FamiliarPlayer } from '../../../packages/hidden-worlds/familiar-motion.ts'
 import { sampleMotion, type V3 } from '../../../packages/hidden-worlds/plumber-motion.ts'
@@ -14,6 +15,7 @@ export class DebbieFamiliar {
   private request?: AbortController
   private portraitImage?: ImageData
   private portraitState: 'idle'|'requested'|'rendering'|'complete'='idle'
+  readonly animate = new TabletAnimation()
   readonly poseStudio = new PoseStudio((()=>{try{return localStorage}catch{return undefined}})())
   private position?: {position:V3;yaw:number}
   private status='Off'
@@ -42,6 +44,7 @@ export class DebbieFamiliar {
     smaller:this.size>0,larger:this.size<FAMILIAR_HEIGHTS.length-1}}
   setAr(active:boolean){
     if(active===this.ar)return
+    this.stopAnimate(true)
     this.ar=active
     this.update(undefined,false,0)
     this.changed()
@@ -74,7 +77,7 @@ export class DebbieFamiliar {
     this.enabled=!this.enabled
     if(this.enabled)this.failed=false
     this.movement.setMode(this.enabled?'follow':'off')
-    if(!this.enabled){this.arPose=undefined;this.poseStudio.close();this.avatar?.hide();this.present('Off')}
+    if(!this.enabled){this.stopAnimate(true);this.arPose=undefined;this.poseStudio.close();this.avatar?.hide();this.present('Off')}
     else this.present(!this.surfaceFrame&&this.ar?'Waiting for tracked floor':this.avatar?'Following':'Loading Debbie')
     this.changed()
   }
@@ -87,6 +90,7 @@ export class DebbieFamiliar {
     if(this.surfaceFrame&&!this.ar)this.movement.command(direction,this.surfaceFrame,this.surface)
   }
   clear(){
+    this.stopAnimate(true)
     this.poseStudio.close();this.position=undefined;this.arPose=undefined
     delete this.canvas.dataset.familiarPose
     this.enabled=false;this.opted=true
@@ -130,6 +134,26 @@ export class DebbieFamiliar {
     return this.arPose={position:[x+1.25*sin+.4*cos,y,z+1.25*cos-.4*sin],yaw:frame.yaw+Math.PI,motion:'idle'}
   }
 
+  animatePress(action: AnimateAction) {
+    if(action==='stop'){this.stopAnimate();return}
+    if(!this.canPose())return
+    if(action==='actor'||action==='Idle'||action==='Walk'){
+      this.stopAnimate()
+      this.animate.select(action)
+    } else if(action==='preview'||action==='play'){
+      this.poseStudio.close()
+      this.animate.start(action==='preview'?'preview':'loop',this.avatar?.approvedClipSeconds(this.animate.clip)??0)
+    }
+    this.changed()
+  }
+  stopAnimate(reset = false) {
+    const active = reset?this.animate.reset():this.animate.stop()
+    this.avatar?.stopApprovedClip()
+    delete this.canvas.dataset.familiarAnimateClip
+    delete this.canvas.dataset.familiarAnimateFrame
+    if(active)this.changed()
+  }
+
   portrait() { return this.portraitImage }
   preparePortrait() {
     if (this.portraitState!=='idle') return
@@ -157,6 +181,7 @@ export class DebbieFamiliar {
   update(frame:FamiliarPlayer|undefined, showCat:boolean, delta:number){
     const old=this.surfaceFrame
     this.surfaceFrame=frame
+    if(old?.place!==frame?.place||!frame&&this.animate.mode)this.stopAnimate(true)
     if(old?.place!==frame?.place&&this.poseStudio.active){
       this.poseStudio.close();this.position=undefined;this.changed()
     }
@@ -179,6 +204,21 @@ export class DebbieFamiliar {
       return
     }
     const dt=Math.min(.05,Math.max(0,delta/1000))
+    const active=this.animate.mode
+    if(active&&this.canPose()&&this.position){
+      const sample=this.animate.sample(dt)
+      if(sample){
+        const frame=this.avatar.drawApprovedClip(sample.clip,sample.phase,this.position.position,this.position.yaw)
+        if(frame!==undefined){
+          this.canvas.dataset.familiarAnimateClip=sample.clip
+          this.canvas.dataset.familiarAnimateFrame=frame.toFixed(2)
+          this.canvas.dataset.familiarMotion='animate'
+          return
+        }
+      }
+      this.stopAnimate()
+      this.changed()
+    } else if(active) this.stopAnimate(true)
     const wasPlaying=this.poseStudio.isPlaying
     const pose=this.canPose()&&this.poseStudio.sample(dt)
     if(wasPlaying&&!this.poseStudio.isPlaying)this.changed()

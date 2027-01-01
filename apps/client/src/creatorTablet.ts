@@ -100,7 +100,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
   let alchemyStation: { available(): boolean; active(): boolean; toggle(): void } | undefined
   let catEditor: { controller: CatRoomEditor; available(): boolean } | undefined
   const catEditBack=()=>{state.page='places';catEditor?.controller.show(false)}
-  let familiar: Pick<import('./debbieFamiliar.ts').DebbieFamiliar,'view'|'toggle'|'control'|'step'|'changeHeight'|'poseStudio'|'canPose'|'portrait'|'preparePortrait'> | undefined
+  let familiar: Pick<import('./debbieFamiliar.ts').DebbieFamiliar,'view'|'toggle'|'control'|'step'|'changeHeight'|'poseStudio'|'canPose'|'portrait'|'preparePortrait'|'animate'|'animatePress'|'stopAnimate'> | undefined
   let guestbook: GuestbookTablet | undefined
   // Friends (docs/invites.md): the link they come by, and who is here.
   let friends: Friends | undefined
@@ -794,6 +794,13 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         const p=POSE_STUDIO_ENTRY
         button('Pose Studio',p.x,p.y,p.w,p.h,false,!familiar?.canPose(),23)
       }
+    } else if (state.page === 'animate') {
+      const view = familiar?.view(), available=!!familiar?.canPose()
+      context.fillStyle=FRONT.ink;context.font='23px sans-serif'
+      context.fillText(!view?.enabled?'Enable Debbie in Familiar to animate her.':!available?'Debbie needs a loaded model and a clear, tracked floor.':'Approved clips · Debbie stays in place.',32,184,704)
+      for(const b of familiar?.animate.buttons(available)??[])button(b.label,b.x,b.y,b.w,b.h,b.on,b.disabled,23)
+      context.font='20px sans-serif'
+      context.fillText('Other actors need an approved compatible rig and clip.',32,432,704)
     } else if (state.page === 'pose-studio') {
       const view=familiar?.poseStudio.view(familiar.canPose())
       for(const {text,x,y} of view?.labels??[]){context.fillStyle=FRONT.ink;context.font='21px sans-serif';context.fillText(text,x,y,732-x)}
@@ -1092,6 +1099,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
   const spotsNow = () => state.page === 'library' ? [...spots, ...shelf.spots(canReturn(), wall?.state() ?? 'none')] : [...spots, ...(state.page === 'gallery-tablet' && gallery?.controls.shelf?.spots() || [])]
 
   function openTab(tab: TabletTab) {
+    if(state.page==='animate'&&tab!=='animate')familiar?.stopAnimate(true)
     if(state.page==='pose-studio')familiar?.poseStudio.close()
     if(state.page==='cat-edit')catEditBack()
     if (portable?.pocket() === 'choose') portable.choose()
@@ -1158,6 +1166,13 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
   }
   /** A press at this point of the face; `felt` is the click in the hand. */
   function pressAt(x: number, y: number, felt: () => void) {
+    if(state.page==='animate'&&familiar){
+      const action=familiar.animate.hit(x,y,familiar.canPose())
+      if(action==='pose'){
+        familiar.stopAnimate(true);familiar.poseStudio.open();state.page='pose-studio';sync();felt();return
+      }
+      if(action){familiar.animatePress(action);sync();felt();return}
+    }
     if(state.page==='pose-studio'){
       const out=familiar?.poseStudio.press(x,y,familiar.canPose())
       if(out==='exit')state.page='familiar'
@@ -1346,6 +1361,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     }
     if (state.page === 'decks' && decks.press(x, y, () => { state.page = 'items' })) { sync(); felt(); return }
     const action = tabletActionAt(state.page, x, y, { sorter: drawnSorter, artwork: artwork.available, mesh: hasSelectedMesh(), admin: messages?.admin, vaultReview: state.page === 'vault' && !!vault?.snapshot().review })
+    if (action === 'animate') { openTab('animate'); sync(); felt(); return }
     if (action === 'cat-edit' || action === 'pose-studio' || action === 'ar-targets') return
     if (action === 'familiar' || action === 'familiar-enable' || action === 'familiar-control' ||
         action === 'familiar-left' || action === 'familiar-forward' || action === 'familiar-back' || action === 'familiar-right' || action === 'familiar-smaller' || action === 'familiar-larger') {
@@ -1493,6 +1509,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
   }
 
   function sync() {
+    if ((state.page!=='animate'||!inUse()) && (familiar?.animate.actor||familiar?.animate.mode)) familiar.stopAnimate(true)
     if (state.page !== 'artwork' || !inUse()) {
       if (state.page === 'artwork') closeArtwork()
       else artwork.clear()
@@ -1746,6 +1763,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       holdingTurn = false
     }
     function stow() {
+      familiar?.stopAnimate(true)
       state.stow()
       heldHand = undefined
       closeArtwork()
@@ -2117,7 +2135,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     /** Whether the page has the tablet out, beside the picture. */
     showOnPage(shown: boolean) {
       onPage = shown
-      if (!shown) letGo()
+      if (!shown) { familiar?.stopAnimate(true); letGo() }
       sync()
       if (shown && !watching) watching = requestAnimationFrame(watchPage)
     },
@@ -2129,7 +2147,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     fit: () => fit,
     /** The saved media station style now, and every later change. */
     connectStation(apply: (style: StationStyle) => void) { applyStation = apply; sync(); return station },
-    reset() { familiar?.poseStudio.close();if(state.page==='cat-edit')catEditBack(); state.stow(); state.page = 'powers'; sync() },
+    reset() { familiar?.stopAnimate(true);familiar?.poseStudio.close();if(state.page==='cat-edit')catEditBack(); state.stow(); state.page = 'powers'; sync() },
     connectReturn(available: () => boolean, exit: () => void) { canReturn = available; returnToHolodeck = exit; sync() },
     connectGuestbook(controls: GuestbookTablet, city: () => boolean) {
       guestbook = controls; inCity = city
@@ -2186,7 +2204,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       /** Whether a key, a button or a stick is waited for by the page of the controls, and what it was. */
       asks: () => state.page === 'controls' && inUse() && document.activeElement === face ? controlsPages.asks(controlsNow()) : null, take: (device: Device, what: string | null) => { controlsPages.take(controlsNow(), device, what); sync() },
       reveal: (at: Spot) => wallNow()?.reveal(at), scroll: (tilt: number, seconds: number) => wallNow()?.stick(tilt, seconds) },
-    refreshFamiliar() { if(state.page==='pose-studio'&&!familiar?.poseStudio.active)state.page='familiar'; if(state.page==='familiar'||state.page==='pose-studio')sync() },
+    refreshFamiliar() { if(state.page==='pose-studio'&&!familiar?.poseStudio.active)state.page='familiar'; if(state.page==='familiar'||state.page==='pose-studio'||state.page==='animate')sync() },
     connectCatEditor(controller:CatRoomEditor,available:()=>boolean) {catEditor={controller,available};sync()},
     refreshCatEditor(){if(!catEditor?.available()&&state.page==='cat-edit')catEditBack();if(state.page==='places'||state.page==='cat-edit')sync()},
     connectFamiliar(controls: NonNullable<typeof familiar>) { familiar=controls; sync() },
