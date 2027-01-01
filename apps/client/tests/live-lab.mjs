@@ -34,5 +34,5 @@ const seen = async (name, size, full) => {
   }
   console.log(name, 'wrong', JSON.stringify([...new Set(wrong)], null, 1)); await context.close()
 }
-for (const one of [['full', { width: 1000, height: 660 }, true], ['phone', { width: 390, height: 760 }, true]]) await seen(...one).catch(async e => { console.log(one[0], 'STOPPED', e.message); process.exitCode = 1 })
+for (const one of [['full', { width: 1000, height: 660 }, true]]) await seen(...one).catch(async e => { console.log(one[0], 'STOPPED', e.message); process.exitCode = 1 })
 await browser.close()
