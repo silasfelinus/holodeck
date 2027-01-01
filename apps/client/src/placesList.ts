@@ -20,7 +20,7 @@ const worldArt = (id: string) => `holodeck-worlds/${id}`
 const NEON: ListedPlace = { id: 'neon', name: 'Neon Neko Underground', line: 'Follow the pink light in Chimera Heights', color: '#ed7abc', art: worldArt('neon') }
 const FAERIE: ListedPlace = { id: 'faerie', name: 'The Faerie Frequency', line: 'Where music wakes Overflow Wood', color: '#97db93', art: worldArt('faerie') }
 /** Rooms that have an address in the city too: from this list somebody lands inside. */
-export const ROOMS = ['media-room', 'infinite-gallery', 'cube-world', 'band-stage', 'space-couch', 'slime-city', 'zuzu-wasteland', 'superfamous', 'abyssal', 'dream-theatre', 'sunset'] as const
+export const ROOMS = ['break-a-leg', 'media-room', 'infinite-gallery', 'cube-world', 'band-stage', 'space-couch', 'slime-city', 'zuzu-wasteland', 'superfamous', 'abyssal', 'dream-theatre', 'sunset'] as const
 /** What the first page of the tab has room for beside the city, the hall and the music worlds. */
 const GARDEN: ListedPlace = { id: CONSTELLATION_GARDEN.id, name: CONSTELLATION_GARDEN.name, line: CONSTELLATION_GARDEN.line, color: CONSTELLATION_GARDEN.rim, localArt: 'constellation-garden' }
 const BOG: ListedPlace = { id: 'bog-witch', name: 'Bog Witch', line: 'Preview · the table opens when the game is ready', color: '#71a853', localArt: 'bog-witch', preview: true }
@@ -37,7 +37,7 @@ const REPAIRED_ART: Readonly<Record<string,string>> = {
   'memory-dungeon': 'memory-dungeon/link-preview', deepheart: 'deepheart/title/deepheart-title',
 }
 const LOCAL_PLACES = new Set(['observatory','pond','curio'])
-const FIRST: readonly string[] = ['media-room', 'infinite-gallery', 'cube-world', 'band-stage', 'zuzu-wasteland']
+const FIRST: readonly string[] = ['break-a-leg', 'media-room', 'infinite-gallery', 'cube-world', 'band-stage', 'zuzu-wasteland']
 
 const from = (id: string): ListedPlace => {
   const place = PLACES.find(p => p.id === id)!, { name, line, color, art } = place

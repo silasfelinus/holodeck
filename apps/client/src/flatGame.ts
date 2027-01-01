@@ -14,6 +14,20 @@ export function flatGameTarget(game: unknown, immersive = false): URL | null {
   return url
 }
 
+/** The local studio uses this Holodeck install, including self-hosted subpaths. */
+export function breakALegTarget(hub: string) {
+  const source = new URL(hub), demo = new URL('./plumber.html', source)
+  if (source.searchParams.get('start') === 'cat-room') demo.searchParams.set('start', 'cat-room')
+  return demo
+}
+
+export function breakALegReturn(studio: string) {
+  const source = new URL(studio), hub = new URL('./', source)
+  hub.searchParams.set('resume', 'game')
+  if (source.searchParams.get('start') === 'cat-room') hub.searchParams.set('start', 'cat-room')
+  return hub
+}
+
 type Pointer = Pick<PointerEvent, 'pointerId' | 'clientX' | 'clientY'>
 export const flatGameTap = (start: Pointer, end: Pointer) =>
   start.pointerId === end.pointerId && Math.hypot(start.clientX - end.clientX, start.clientY - end.clientY) < 10

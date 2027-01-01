@@ -20,7 +20,7 @@ import { PlacePictures } from './placePictures'
 import { Wayfinder } from './guideBoard'
 import { createSidePanels } from './sidePanels'
 import { PageLayout } from './pageLayout'
-import { rememberFlatGameReturn, takeFlatGameReturn } from './flatGame'
+import { breakALegTarget, rememberFlatGameReturn, takeFlatGameReturn } from './flatGame'
 import type { AccountState } from './tabletCorner'
 import { ARRIVED, Friends, paintArrived } from './friends'
 import { GuestDoor } from './guestDoor'
@@ -1305,6 +1305,7 @@ export async function start(onFirstFrame: () => void) {
   /** The room somebody walked into from the city's street: its own doorway leads them back out there. */
   let cityDoor: TownPlace | null = null
   function enterRoom(place: TownPlace) {
+    if (place.door.kind === 'studio') { void launchBreakALeg(place); return }
     if (place.door.kind !== 'room') return
     cityDoor = place
     if (place.door.room === 'infinite-gallery') { goGallery(); return }
@@ -1527,7 +1528,47 @@ export async function start(onFirstFrame: () => void) {
     if (!floors.includes(floor)) { floors.push(floor); teleportSurfaces?.addFloorMesh(floor) }
     land(CAT_ARRIVAL.position, CAT_ARRIVAL.target)
   }
+  const slimeStudio = element('slime-studio')
+  slimeStudio.addEventListener('click', () => { void launchBreakALeg() })
+  const studioLaunch = element('studio-launch')
+  const studioLaunchButton = element<HTMLButtonElement>('studio-launch-open')
+  let studioReturn: Parameters<typeof rememberFlatGameReturn>[0] | undefined
+  let studioHandoff = false
+  function openBreakALeg() {
+    if (!studioReturn || immersive || immersiveAr) return
+    rememberFlatGameReturn(studioReturn)
+    window.location.assign(breakALegTarget(window.location.href).href)
+  }
+  studioLaunchButton.addEventListener('click', openBreakALeg)
+  element('studio-launch-cancel').addEventListener('click', () => {
+    studioReturn = undefined
+    studioLaunch.hidden = true
+    canvas.focus({ preventScroll: true })
+  })
+  async function launchBreakALeg(door?: TownPlace) {
+    if (cubeArena.active || ladder.riding || studioHandoff || !studioLaunch.hidden) return
+    if (door) {
+      const spot = city.outside(door)
+      studioReturn = { at: spot.position, look: spot.target }
+    } else {
+      const viewer = immersiveAr ? camera : scene.activeCamera ?? camera
+      const at = viewer.position, to = at.add(viewer.getForwardRay(2).direction.scale(2))
+      studioReturn = { at: [at.x, at.y, at.z], look: [to.x, to.y, to.z] }
+    }
+    if (!immersive && !immersiveAr) { openBreakALeg(); return }
+    studioHandoff = true
+    try {
+      if (!await finishXRForSorter?.()) {
+        studioReturn = undefined
+        xrStatus.textContent = 'Break a Leg opens in the browser. Leave immersion and try again.'
+        return
+      }
+      studioLaunch.hidden = false
+      studioLaunchButton.focus()
+    } finally { studioHandoff = false }
+  }
   function goPlace(id: string) {
+    if (id === 'break-a-leg') { void launchBreakALeg(); return }
     if (immersiveAr) { xrStatus.textContent = 'Exit AR to travel to another place.'; return }
     if (cubeArena.active || ladder.riding) return
     const place = placeOf(id), from = zone, byStreet = !!cityDoor
@@ -2825,7 +2866,12 @@ export async function start(onFirstFrame: () => void) {
     showDoorNotice(destination)
   }
   // A private room that connects moves nobody; without one, the start is the middle of the city.
-  if (flatReturn) standAt(flatReturn.at, flatReturn.look)
+  if (flatReturn) {
+    const returning = spaceZone(flatReturn.at)
+    if (returning === 'cat-room-starter' && startAt === 'cat-room') goCatStarter()
+    else if (returning === 'slime-city') slimeRoom.prepare()
+    standAt(flatReturn.at, flatReturn.look)
+  }
   else if (startInCity && !sharedMode) spawn()
   // A link straight to a hunt, as from a card on Kind Robots; leaving it comes out at its door in the city.
   const visit = ({ 'finders-keepers': 'haystack', 'what-the-duck': 'ducks', 'curio-shop': 'curios', 'constellation-prize': 'stars' } as Record<string, HuntId | undefined>)[new URLSearchParams(location.search).get('visit') ?? '']
@@ -2985,6 +3031,7 @@ export async function start(onFirstFrame: () => void) {
       else if (wasCatStarter) heading.textContent = current?.name ?? (sharedMode ? 'Private room' : 'Slime City')
       applyEnvironment(); toolkit.galleryEntered(zone === 'infinite-gallery'); toolkit.worldEntered(!effectsTablet.inRooms)
     }
+    slimeStudio.hidden = zone !== 'slime-city' || immersive || immersiveAr
     catStarter.update(zone === 'cat-room-starter' && startAt === 'cat-room' && !document.hidden, engine.getDeltaTime())
     hub.update(here, true, engine.getDeltaTime())
     cubeRoom.update(zone === 'cube-world', engine.getDeltaTime())
