@@ -6,11 +6,13 @@ export const PIECES = {
   spring: { label: 'Spring mat', size: [.53, .10, .53], color: '#9876de', contact: 'spring' },
   cannon: { label: 'Performer cannon', size: [.40, .32, .52], color: '#e34968', contact: 'solid' },
   highBoard: { label: 'High diving board', size: [.34, .57, .74], color: '#60b7d2', contact: 'solid' },
+  ceilingBoard: { label: 'Ceiling high dive', size: [.34, 2.05, .74], color: '#60b7d2', contact: 'solid' },
   rope: { label: 'Balance rope', size: [.18, .24, 1.24], color: '#e3bc6c', contact: 'rope' },
 } as const
 export type PieceKind = keyof typeof PIECES
 export type Piece = { id: string; kind: PieceKind; x: number; y: number; z: number; turn: number }
 export type Level = { version: 1; name: string; pieces: Piece[]; start?: [number, number]; theme?: 'cat-playground' }
+export function isHighBoard(kind:PieceKind):kind is 'highBoard'|'ceilingBoard' { return kind==='highBoard'||kind==='ceilingBoard' }
 export type Landing = { height: number; contact: 'solid' | 'crash' | 'spring' | 'rope' }
 export const MAX_PIECES = 40
 export const MAX_LEVEL_BYTES = 32 * 1024
@@ -36,6 +38,7 @@ export function parseLevel(value: unknown): Level {
       throw new Error('A piece has an invalid type, placement, rotation, or duplicate identity.')
     const kind = p.kind as PieceKind
     const [w,,d] = PIECES[kind].size
+    if (kind==='ceilingBoard' && p.y!==0) throw new Error('Keep the ceiling high dive on the floor.')
     const turn = p.turn
     const halfX = (turn % 2 ? d : w) / 2, halfZ = (turn % 2 ? w : d) / 2
     if (Math.abs(p.x)+halfX > 1.5 || Math.abs(p.z)+halfZ > 1.5)
@@ -69,7 +72,7 @@ export function readSlots(raw: string | null): SaveSlot[] {
 export function courseSurface(pieces: readonly Piece[], x: number, z: number, maxHeight: number): Landing {
   let best: Landing = { height:0, contact:'solid' }
   for (const p of pieces) {
-    if (p.kind === 'cannon' || p.kind === 'highBoard') continue
+    if (p.kind === 'cannon' || isHighBoard(p.kind)) continue
     const dims = PIECES[p.kind]
     const [w,h,d] = dims.size
     const a = p.turn*Math.PI/2, cos = Math.cos(a), sin = Math.sin(a)

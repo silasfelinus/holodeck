@@ -1,6 +1,6 @@
 import { Color3, MeshBuilder, StandardMaterial, TransformNode } from '@babylonjs/core'
 import type { Scene } from '@babylonjs/core'
-import { CAT_APPARATUS } from '../../../packages/hidden-worlds/cat-playground.ts'
+import { CAT_APPARATUS, CAT_STAGE_CEILING } from '../../../packages/hidden-worlds/cat-playground.ts'
 
 /** Scenic dressing for the fictional rehearsal set. It never enters room or edit state. */
 export function catPlaygroundScenery(scene:Scene) {
@@ -38,6 +38,21 @@ export function catPlaygroundScenery(scene:Scene) {
     const ring=MeshBuilder.CreateTorus('gold equipment arrival ring',{diameter:.26,thickness:.018,tessellation:32},scene)
     ring.parent=root; ring.position.set(entry[0],.015,entry[2]); ring.material=gold; ring.isPickable=false
   }
+  // Upper proscenium is scenic only and omitted from old short-board layouts.
+  const loft=new TransformNode('ceiling high dive scenery',scene)
+  loft.parent=root
+  const upper=(...args:Parameters<typeof box>)=>{box(...args).parent=loft}
+  const top=CAT_STAGE_CEILING, oldWall=1.40, middle=(oldWall+top)/2
+  upper('upper rear wall',0,middle,1.535,3.07,top-oldWall,.06,plaster)
+  upper('upper left wall',-1.535,middle,.46,.06,top-oldWall,2.15,plaster)
+  upper('upper right wall',1.535,middle,.46,.06,top-oldWall,2.15,plaster)
+  upper('ceiling beam',0,top,1.47,3.08,.10,.20,ink)
+  upper('ceiling gold lip',0,top-.06,1.35,3.04,.045,.06,gold)
+  for(const x of [-1.44,1.44]) {
+    upper('ceiling return',x,top,.55,.12,.10,1.87,ink)
+    upper('ceiling support',x,(oldWall+top)/2,1.44,.08,top-oldWall,.11,stripe)
+  }
+  loft.setEnabled(false)
   root.setEnabled(false)
-  return root
+  return {setEnabled:(visible:boolean)=>root.setEnabled(visible),setLoft:(visible:boolean)=>loft.setEnabled(visible)}
 }

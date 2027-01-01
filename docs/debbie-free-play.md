@@ -44,7 +44,11 @@ The screen re-renders the game scene locally at up to 18 frames per second. It e
 
 ### High-dive rehearsal
 
-In **Cat Room Playground**, walk Debbie to the blue ladder and choose **Climb ladder**.
+In **Cat Room Playground**, walk Debbie to the long blue ladder and choose **Climb ladder**.
+The new board stands 2.05 m above the synthetic stage floor, just below the scenic
+ceiling. The whole drop stays in the steady spectator frame. Existing saved layouts
+retain their short boards, also available in the editor as **High diving board**. The
+new **Ceiling high dive** is a separate floor-based piece.
 Use **Small bounce** or **Big bounce** to test the spring. Choose no rotation, a forward
 flip, or a backward flip, then select **Straight dive**, **Tuck dive**, or **Pike dive**.
 **Flip and land on board** rehearses a returning flip (forward by default), while
