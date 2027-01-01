@@ -29,3 +29,9 @@ Prototype the closed loop ramp → rebound pad → ladder → three bars → wal
 ## Cat Room Playground
 
 In the browser Cat Room hub, open **Cat Room Playground** from the room or **Places**. This loads a playable fictional rehearsal set, not a scan or an edit to your hub. Walk or jump between ramps, loft platforms, crash pads, the spring mat, the balance rope and the cannon. At gold rings, press **F**, click the left stick, or use the equipment button to grab the pole or trapeze, or enter the splash pool. Release or climb out to resume the same floor route. **Retry course** starts over. In **Level designer**, save a copy to keep edits to the existing placeable pieces; the themed shell and three gold-ring apparatus are fixed for now. **Back to Holodeck** restores the original Cat Room. No physical Quest room alignment, and this does not replace the existing Cat Room editor or private saved layout.
+
+### Stage Cam
+
+Open **Cat Room Playground** from Holodeck’s Cat Room (or load the course in Movement Studio). **Stage Cam: on** shows a live close-up of Debbie on the virtual rear wall. The feed follows with a small bounded lag; the player’s view does not move. Turn Stage Cam off in the movement controls. It starts off with the system’s Reduce Motion setting and pauses when the editor or another tab is showing.
+
+The screen re-renders the game scene locally at up to 18 frames per second. It excludes its own geometry, does not access the headset or device camera and never records or uploads. The camera operator and scripted shots of the cat are separate work.
