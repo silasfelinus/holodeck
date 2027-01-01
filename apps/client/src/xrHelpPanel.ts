@@ -14,7 +14,7 @@ const W = 1024, H = 640
 export function attachXRHelp(scene: Scene, xr: WebXRDefaultExperience, canvas: HTMLCanvasElement,
     /** The left stick was clicked by itself in the frame just gone. */ clicked: () => boolean,
     status: () => Omit<HelpStatus, 'controllers' | 'teleport' | 'bare'>, place: PlaceCard,
-    quietHelp: () => boolean = () => false) {
+    quietHelp: () => boolean = () => false, tabletOpen: () => boolean = () => false) {
   const plane = MeshBuilder.CreatePlane('xr-help', { width: 1.1, height: 1.1 * H / W }, scene)
   plane.isPickable = false
   plane.setEnabled(false)
@@ -103,6 +103,7 @@ export function attachXRHelp(scene: Scene, xr: WebXRDefaultExperience, canvas: H
     canvas.dataset.xrHints = String(Number(canvas.dataset.xrHints ?? 0) + 1)
   }
   function follow() {
+    note.isVisible = !tabletOpen()
     if (!note.isEnabled()) return
     if (performance.now() > noteUntil) { note.setEnabled(false); return }
     const camera = xr.baseExperience.camera, down = camera.getDirection(Vector3.Down())
@@ -127,6 +128,7 @@ export function attachXRHelp(scene: Scene, xr: WebXRDefaultExperience, canvas: H
     }
     if (left?.mapping !== 'xr-standard' || !left.buttons[3]) place.stay()
     follow()
+    plane.isVisible = !tabletOpen()
     if (!metHands && bare()) { metHands = true; show(CARD_SECONDS.arriving, true) }
     if (automatic && card.shown && quietHelp()) hide()
     if (card.expire()) hide()

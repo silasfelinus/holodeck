@@ -1505,7 +1505,11 @@ export class SuperfamousCity {
   /** The desert, for whoever looks in. */
   seeDesert(view: ImageBitmap | null) { this.rift?.look(view) }
   prepare() { this.set.start(this.plan); if (!this.built) { this.work ??= this.build(); if (this.work.next().done) this.work = undefined } }
-  update(inside: boolean, eyes: Vector3 | undefined, look: Vector3 | undefined, camera: Node | null, deltaMs: number, immersive: boolean, covered = false) {
+  update(inside: boolean, eyes: Vector3 | undefined, look: Vector3 | undefined, camera: Node | null, deltaMs: number, immersive: boolean, covered = false, tabletOpen = false) {
+    // These camera-facing tips draw over the world, never over the player's active controls.
+    this.toast.isVisible = !tabletOpen
+    const popupLayer = tabletOpen ? 'behind-tablet' : 'over-world'
+    if (this.canvas.dataset.cityPopupLayer !== popupLayer) this.canvas.dataset.cityPopupLayer = popupLayer
     if (inside !== this.inside) {
       this.inside = inside
       this.root.setEnabled(inside)

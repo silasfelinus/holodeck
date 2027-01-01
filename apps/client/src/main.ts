@@ -3077,7 +3077,7 @@ export async function start(onFirstFrame: () => void) {
     if (toCity < 7) citySet.start(city.plan)
     if (toCity < 2.2) city.prepare()
     city.artRests(comicStand.readFrom(here))
-    city.update(zone === 'superfamous', here, scene.activeCamera?.getForwardRay(1).direction, scene.activeCamera, engine.getDeltaTime(), immersive, !opened)
+    city.update(zone === 'superfamous', here, scene.activeCamera?.getForwardRay(1).direction, scene.activeCamera, engine.getDeltaTime(), immersive, !opened, toolkit.isOpen())
     // The far side is made while somebody is on their way to the tear, so that it stands when they step through.
     const lab = zone === 'superfamous' && here ? city.within(here) : null, toTear = lab ? farFrom(LAB_RIFT, lab) : Infinity
     if (toTear < 45) wasteland.approach(engine.getDeltaTime())
@@ -3552,7 +3552,7 @@ export async function start(onFirstFrame: () => void) {
       stale: build.stale, room: current ? current.name ?? 'Private room' : null, walk: walking.walk, sea: zone === 'abyssal' }), {
       here: () => zone === 'infinite-gallery', near: head => galleryRoom.boardNear(head), call: (head, ahead) => galleryRoom.callBoard(head, ahead),
       hide: () => galleryRoom.putBoardAway(), stay: () => galleryRoom.keepBoard(CARD_SECONDS.arriving),
-    }, () => sharedMedia.presentingDepthPhoto)
+    }, () => sharedMedia.presentingDepthPhoto, toolkit.isOpen)
     const AHEAD = Vector3.Forward()
     const heading = Vector3.Zero()
     const walkRay = new Ray(Vector3.Zero(), Vector3.Forward(), 1)

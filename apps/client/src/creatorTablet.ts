@@ -2033,6 +2033,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
 
   return {
     attach,
+    isOpen: inUse,
     /** Whether the page has the tablet out, beside the picture. */
     showOnPage(shown: boolean) {
       onPage = shown
