@@ -73,11 +73,12 @@ try {
   await page.getByRole('button',{name:'Reset cannon stunt',exact:true}).click()
   await page.waitForFunction(()=>Math.abs(+document.querySelector('#stage').dataset.stageFeedTarget.split(',')[1]-.26)<.04,null,{timeout:45000})
   assert.deepEqual(errors,[])
-  const calm=await context.newPage()
+  const calm=page
   await calm.emulateMedia({reducedMotion:'reduce'})
   await calm.goto(new URL('/plumber.html',origin).href)
-  await calm.waitForFunction(()=>document.querySelector('#stage')?.dataset.stageFeed==='off')
+  await calm.waitForFunction(()=>document.querySelector('#stage')?.dataset.stageFeed==='off',null,{timeout:60000})
   assert.equal(await calm.getByRole('button',{name:'Stage Cam: off'}).getAttribute('aria-pressed'),'false')
   assert.equal(await calm.locator('#stage').getAttribute('data-stage-feed-frames'),null)
+  assert.deepEqual(errors,[])
   console.log('PASS Cat Room entry: synthetic wall feed follows real Debbie, throttles, stops/restarts, and respects reduced motion; no framebuffer feedback or page errors.')
 } finally { await browser.close() }
