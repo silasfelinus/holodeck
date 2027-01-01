@@ -1,3 +1,4 @@
+import type { DiveRotation } from '../../../packages/hidden-worlds/high-dive.ts'
 import { HighDive, nearHighBoard } from '../../../packages/hidden-worlds/high-dive.ts'
 import { CAT_APPARATUS } from '../../../packages/hidden-worlds/cat-playground.ts'
 import { CAT_APPARATUS_LABELS, CatPlaygroundEquipment, nearCatApparatus } from '../../../packages/hidden-worlds/cat-playground-equipment.ts'
@@ -192,6 +193,7 @@ function start() {
   const support = (x: number,z: number,y: number) => courseSurface(authoredLevel.pieces,x,z,y)
   const catEquipment = new CatPlaygroundEquipment()
   const highDive=new HighDive()
+  const diveDemo=new URLSearchParams(location.search).get('rehearsal')==='high-dive'
   let absorbCatJump = false
   const controller = new PlumberController(createRoomModel({planes:wallPlanes}), support)
   let previousFloorHeight = 0, launched = false, lastDive:string|undefined
@@ -208,6 +210,9 @@ function start() {
     glideReady=absorbGlideJump=false
     const [x,z] = authoredLevel.start ?? [0,0]
     controller.position = [x,0,z]
+    if(diveDemo && !editingLayout && authoredLevel.theme==='cat-playground') {
+      for(const piece of authoredLevel.pieces)if(highDive.rehearseMount(piece))break
+    }
   }
   const trapeze = new TrapezePractice(), pole = new PolePractice(), pool = new PoolPractice()
   const rope = new RopePracticeController()
@@ -512,6 +517,12 @@ function start() {
   const diveClimb=$<HTMLButtonElement>('high-dive-climb')
   const diveSmall=$<HTMLButtonElement>('high-dive-small'), diveLarge=$<HTMLButtonElement>('high-dive-large')
   const diveClean=$<HTMLButtonElement>('high-dive-clean'), diveFlop=$<HTMLButtonElement>('high-dive-flop')
+  const diveTuck=$<HTMLButtonElement>('high-dive-tuck'), divePike=$<HTMLButtonElement>('high-dive-pike')
+  const diveBoardFlip=$<HTMLButtonElement>('high-dive-board-flip'), diveRotation=$<HTMLSelectElement>('high-dive-rotation')
+  const selectedDiveRotation=():DiveRotation=>{
+    const value=diveRotation.value
+    return value==='forward'||value==='backward'?value:'none'
+  }
   const resetDiveDisplay=()=>{lastDive=undefined;delete canvas.dataset.diveOutcome}
   const climbDive=()=>{
     if(diveControls.hidden||diveClimb.disabled)return false
@@ -524,7 +535,10 @@ function start() {
   diveClimb.onclick=climbDive
   diveSmall.onclick=()=>highDive.bounce(false)
   diveLarge.onclick=()=>highDive.bounce(true)
-  diveClean.onclick=()=>highDive.launch('straight')
+  diveClean.onclick=()=>highDive.launch('straight',selectedDiveRotation())
+  diveTuck.onclick=()=>highDive.launch('tuck',selectedDiveRotation())
+  divePike.onclick=()=>highDive.launch('pike',selectedDiveRotation())
+  diveBoardFlip.onclick=()=>highDive.bounce(true,selectedDiveRotation()==='backward'?'backward':'forward')
   diveFlop.onclick=()=>highDive.launch('flop')
   const splashMaterial=new StandardMaterial('diving-splash-light',scene)
   splashMaterial.diffuseColor=Color3.FromHexString('#a8eaff')
@@ -543,8 +557,8 @@ function start() {
     else delete canvas.dataset.divePhase
     const near=!phase && !catEquipment.active && !controller.cannonPhase && !!nearHighBoard(authoredLevel.pieces,controller.position)
     diveClimb.disabled=paused || !near
-    for(const b of [diveSmall,diveLarge,diveClean,diveFlop]) b.disabled=paused || phase!=='board'
-    const label=phase==='board'?'On the board. Try a bounce, a straight dive, or a belly flop.'
+    for(const b of [diveSmall,diveLarge,diveClean,diveTuck,divePike,diveFlop,diveBoardFlip,diveRotation]) b.disabled=paused || phase!=='board'
+    const label=phase==='board'?'On the board. Choose a dive shape and optional flip, or rehearse a flip back onto the board.'
       : phase==='climb' || phase==='mount' ? 'Climbing onto the board.'
       : phase==='bounce' ? 'Bouncing back onto the board.'
       : phase==='flight' ? 'Debbie is airborne.'

@@ -31,7 +31,7 @@ try {
     await page.evaluate(()=>window.stopDive())
   }
   const phase=name=>page.waitForFunction(name=>document.querySelector('#stage').dataset.divePhase===name,name)
-  for(const style of ['clean','flop']){
+  for(const style of ['clean','tuck','pike','flop']){
     await move(.79,.11)
     await move(.81,.27)
     await page.locator('#high-dive-climb').click()
@@ -42,15 +42,34 @@ try {
       await phase('bounce')
       await page.waitForFunction(()=>Number(document.querySelector('#stage').dataset.actorHeight)>.70)
       await phase('board')
+      await page.locator('#high-dive-board-flip').click()
+      await phase('bounce')
+      await phase('board')
+      assert.equal(await page.locator('#stage').getAttribute('data-dive-outcome'),null)
+    }
+    if(style==='tuck'||style==='pike'){
+      await page.locator('#high-dive-rotation').selectOption(style==='tuck'?'forward':'backward')
     }
     await page.locator('#high-dive-'+style).click()
-    await page.waitForFunction(style=>document.querySelector('#stage').dataset.diveOutcome===style,style)
+    await phase('flight')
+    await page.waitForFunction(outcome=>document.querySelector('#stage').dataset.diveOutcome===outcome,style==='flop'?'flop':'clean')
     await page.getByRole('button',{name:'Climb out',exact:true}).click()
     await page.waitForFunction(()=>document.querySelector('#stage').dataset.apparatus===undefined)
     assert.equal(await page.locator('#stage').getAttribute('data-avatar'),'debbie')
     await page.locator('#maker-retry').click()
     await page.waitForFunction(()=>document.querySelector('#stage').dataset.diveOutcome===undefined)
   }
+  await page.goto(new URL('/plumber.html?start=cat-room&course=cat-room-playground&rehearsal=high-dive',origin).href)
+  await phase('board')
+  await page.waitForFunction(()=>document.querySelector('#stage').dataset.avatar==='debbie')
+  await page.waitForTimeout(1200)
+  assert.equal(await page.locator('#stage').getAttribute('data-dive-phase'),'board')
+  assert.equal(await page.locator('#stage').getAttribute('data-dive-outcome'),null)
+  await page.getByRole('button',{name:'Pike dive',exact:true}).click()
+  await page.waitForFunction(()=>document.querySelector('#stage').dataset.diveOutcome==='clean')
+  await page.locator('#maker-retry').click()
+  await phase('board')
+  assert.equal(await page.locator('#stage').getAttribute('data-dive-outcome'),null)
   assert.deepEqual(errors,[])
-  console.log('Built Chromium: skinned Debbie approaches the ladder, mounts, does a large rebound, dives or flops, climbs out and retries.')
+  console.log('Built Chromium: skinned Debbie approaches the ladder, mounts, does a large rebound and board flip, dives straight or with forward tuck/backward pike, or flops, climbs out and retries.')
 }finally{await browser.close()}

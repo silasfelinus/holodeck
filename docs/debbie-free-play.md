@@ -41,3 +41,18 @@ In the browser Cat Room hub, open **Cat Room Playground** from the room or **Pla
 Open **Cat Room Playground** from Holodeck’s Cat Room (or load the course in Movement Studio). **Stage Cam: on** shows a live close-up of Debbie on the virtual rear wall. The feed follows with a small bounded lag; the player’s view does not move. Turn Stage Cam off in the movement controls. It starts off with the system’s Reduce Motion setting and pauses when the editor or another tab is showing.
 
 The screen re-renders the game scene locally at up to 18 frames per second. It excludes its own geometry, does not access the headset or device camera and never records or uploads. The camera operator and scripted shots of the cat are separate work.
+
+### High-dive rehearsal
+
+In **Cat Room Playground**, walk Debbie to the blue ladder and choose **Climb ladder**.
+Use **Small bounce** or **Big bounce** to test the spring. Choose no rotation, a forward
+flip, or a backward flip, then select **Straight dive**, **Tuck dive**, or **Pike dive**.
+**Flip and land on board** rehearses a returning flip (forward by default), while
+**Belly flop** deliberately keeps the splash and recovery broad. Every entry returns to
+steerable swimming; **Climb out** returns to floor play.
+
+For quick repeat takes open
+`/plumber.html?start=cat-room&course=cat-room-playground&rehearsal=high-dive`.
+Debbie finishes mounting the board and waits for your input. Nothing dives automatically.
+**Retry course** returns you to the board in this opt-in route. Ordinary Playground entry
+still starts on the floor. This rehearsal does not enter the goldfish-bowl scene.
