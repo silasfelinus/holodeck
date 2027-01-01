@@ -8,7 +8,7 @@ import { goTo } from './page-tools.mjs'
 const peek = (page, run, given) => page.evaluate(([run, given]) => { const told = []; document.querySelector('#world').dispatchEvent(new CustomEvent('holodeck:lab-peek', { detail: told })); return new Function('room', 'given', 'return (' + run + ')(room, given)')(told[0], given) }, [String(run), given])
 const waits = async (page, run, what, given, timeout = 60000) => {
   try { await page.waitForFunction(([run, given]) => { const told = []; document.querySelector('#world').dispatchEvent(new CustomEvent('holodeck:lab-peek', { detail: told })); return new Function('room', 'given', 'return (' + run + ')(room, given)')(told[0], given) }, [String(run), given], { timeout }) } catch {
-    assert.fail('Alchemy Lab, waiting for ' + what + ': ' + await peek(page, room => JSON.stringify({ pot: room.lab.pot.now, loose: room.lab.globes.loose, found: [...room.keeper.found], drawn: room.isIn && room.built ? room.drawn : null, hands: room.hands.map(h => [h.side, h.at.asArray(), h.ahead.asArray(), h.grip, h.trigger, h.busy]) })))
+    assert.fail('Alchemy Lab, waiting for ' + what + ': ' + await peek(page, room => JSON.stringify({ sound: { state: room.sounds.context?.state, tapes: room.sounds.tapes.size, making: !!room.sounds.making, levels: room.sounds.levels, touched: navigator.userActivation?.hasBeenActive }, pot: room.lab.pot.now, loose: room.lab.globes.loose, found: [...room.keeper.found], drawn: room.isIn && room.built ? room.drawn : null, hands: room.hands.map(h => [h.side, h.at.asArray(), h.ahead.asArray(), h.grip, h.trigger, h.busy]) })))
   }
 }
 const stage = (page, want) => waits(page, (room, want) => room.lab.pot.now.stage === want, 'the cauldron to be ' + want, want)
