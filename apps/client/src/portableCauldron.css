@@ -1,0 +1,7 @@
+.portable-alchemy { position:absolute; z-index:3; right:1rem; bottom:1rem; width:min(24rem, calc(100% - 2rem)); box-sizing:border-box; border:2px solid #c89872; border-radius:.6rem; padding:.65rem; background:#221b17; color:#fff3da; box-shadow:0 .4rem 1.5rem #000b; }
+.portable-alchemy[hidden] { display:none; }
+.portable-alchemy h2 { font: 600 1.12rem Georgia, serif; margin:.1rem 0 .4rem; }
+.portable-alchemy p { margin:.35rem 0; min-height:1.25em; }
+.portable-alchemy button { min-height:2.65rem; margin:.1rem; border:1px solid #dab18d; border-radius:.3rem; padding:.3rem .5rem; font:inherit; background:#463122; color:#fff3da; }
+.portable-alchemy button:focus-visible { outline:2px solid #ffd285; outline-offset:1px; }
+.portable-alchemy button:disabled { opacity:.58; }

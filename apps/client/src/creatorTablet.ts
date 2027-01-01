@@ -69,6 +69,7 @@ import type { Device } from './rebind'
 import { drawToys, toyAt, toySpots } from './toyTablet'
 import type { ToyControls } from './toyTablet'
 import { DeckTablet, DECK_ENTRY } from './deckTablet'
+import { PORTABLE_LAB_ENTRY, portableLabEntryAt } from './portableCauldron.ts'
 import type { ItemId } from '../../../packages/toys/items.ts'
 import { EquipmentPaletteChoice } from './equipmentPalette'
 import type { EquipmentPalette } from './equipmentPalette'
@@ -95,6 +96,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
   const equipmentSelect = document.querySelector<HTMLSelectElement>('#tool-equipment')!
   for (const choice of equipment.choices) equipmentSelect.add(new Option(choice.label, choice.id))
   let ar: ArControls | undefined
+  let alchemyStation: { available(): boolean; active(): boolean; toggle(): void } | undefined
   let catEditor: { controller: CatRoomEditor; available(): boolean } | undefined
   const catEditBack=()=>{state.page='places';catEditor?.controller.show(false)}
   let familiar: Pick<import('./debbieFamiliar.ts').DebbieFamiliar,'view'|'toggle'|'control'|'step'|'changeHeight'|'poseStudio'|'canPose'> | undefined
@@ -254,7 +256,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
   let toys: ToyControls | undefined
   const itemPictures = new PowerPictures<ItemId>('/kr-item/')
   let drawnToys = '', toysCheck = 0
-  const toysNow = () => JSON.stringify([toys?.view(), meshAuthorized, itemPictures.revision])
+  const toysNow = () => JSON.stringify([toys?.view(), meshAuthorized, itemPictures.revision, alchemyStation?.active()])
   let sorter: { available(): boolean; launch(): void } | undefined
   // The Infinite Gallery (t-032): there and back, and its own pages of controls.
   let gallery: { inside(): boolean; go(): void; controls: GalleryTablet } | undefined
@@ -650,6 +652,11 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       spots.push(...toySpots(view, meshAuthorized))
       const { x, y, w, h } = DECK_ENTRY
       button('Card decks', x, y, w, h, false, false, 20)
+      if (alchemyStation?.available() && view.shelves.some(shelf => shelf.id === 'party' && shelf.open)) {
+        const r = PORTABLE_LAB_ENTRY
+        button(alchemyStation.active() ? 'Stow cauldron' : 'Alchemy cauldron', r.x, r.y, r.width, r.height, alchemyStation.active(), false, 19)
+        spots.push({ ...r, key: 'portable-alchemy' })
+      }
     }
     if (state.page === 'decks') {
       decks.draw(surface, button)
@@ -1284,6 +1291,9 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       }
     }
     if (state.page === 'items' && toys) {
+      if (alchemyStation?.available() && portableLabEntryAt(x, y) && toys.view().shelves.some(shelf => shelf.id === 'party' && shelf.open)) {
+        alchemyStation.toggle(); sync(); felt(); return
+      }
       const entry = DECK_ENTRY
       if (x >= entry.x && x < entry.x + entry.w && y >= entry.y && y < entry.y + entry.h) {
         state.page = 'decks'; sync(); felt(); return
@@ -2122,6 +2132,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     /** Whether the Steam shelf is open on the tablet now. */
     steamOpen() { return inUse() && (state.page === 'steam' || state.page === 'steam-search') },
     connectToys(controls: ToyControls) { toys = controls; sync() },
+    connectAlchemyStation(controls: NonNullable<typeof alchemyStation>) { alchemyStation = controls; sync() },
     connectPlaces(controls: PlacesControls) { places = controls; placesPage(); sync() },
     connectMessages(value: Messages, pictures: MessageFaces) { messages = value; faces = pictures; sync() },
     /** What somebody can see now: the tablet at all, and its Messages. */

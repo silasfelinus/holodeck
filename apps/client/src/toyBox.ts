@@ -58,7 +58,7 @@ export type ToyScene = {
   floor: number
   /** How fast they go up, whether they stand on something, and what sends them up. */
   rising: number; grounded: boolean; /** `x` and `z`: aside, in metres a second. */ jump(up: number, x: number, z: number): void
-  camera: Camera | null; immersive: boolean
+  camera: Camera | null; immersive: boolean; ar?: boolean
   /** They are in one of the music worlds: the tab opens on what is for a party. */
   dancing?: boolean
   placeKey?: string
@@ -128,7 +128,7 @@ export class ToyBox implements Stage {
   pointer: ToyPointer = null
   firing = false
 
-  constructor(private readonly scene: Scene, private readonly canvas: HTMLCanvasElement, private readonly store: Store | undefined, private readonly still: boolean) {
+  constructor(private readonly scene: Scene, private readonly canvas: HTMLCanvasElement, private readonly store: Store | undefined, private readonly still: boolean, private readonly stowTablet = () => {}) {
     this.scores = new ToyScores(store)
     try { this.savedDrawing = readPortableDrawing(store?.getItem(DRAWING_KEY) ?? null) } catch { /* unavailable local storage */ }
     const kept = ((): { side?: unknown; limit?: unknown } | null => { try { return JSON.parse(store?.getItem(KEY) ?? 'null') } catch { return null } })()
@@ -165,6 +165,9 @@ export class ToyBox implements Stage {
   private resetBubbleToys() {
     this.bubblePlacementBlocked = false
     this.bubbleMachine?.clear()
+    this.putAwayBubbleGun()
+  }
+  private putAwayBubbleGun() {
     for (const side of SIDES) if (this.hands[side]?.id === 'bubble-gun') this.vanish(side)
     for (let i = this.loose.length - 1; i >= 0; i--) if (this.loose[i]!.id === 'bubble-gun') this.lift(this.loose[i]!)
   }
@@ -269,14 +272,18 @@ export class ToyBox implements Stage {
   }
   /** The shelf that is open, and the item on it that the tab tells about. */
   private get opened(): Shelf { return this.shelf ?? (this.scenery?.dancing ? 'party' : 'toys') }
-  private get shown(): ItemId { const { opened, chosen } = this; return ITEMS[chosen].shelf === opened ? chosen : shelfOf(opened)[0]! }
+  private get shown(): ItemId {
+    const { opened, chosen } = this, cards = shelfOf(opened, this.scenery?.ar)
+    return cards.includes(chosen) ? chosen : cards[0]!
+  }
   view(): ToyView {
     // Somebody else may have been better since.
     if (this.room?.boards && performance.now() - this.askedAt > 20_000) void this.ask({ action: 'read' })
     const rules = this.kit?.horde.rules, { shown, opened } = this, item = ITEMS[shown]
     return {
       shelves: SHELVES.map(({ id, name }) => ({ id, name, open: id === opened })),
-      cards: shelfOf(opened).map(id => ({ id, name: ITEMS[id].name, color: ITEMS[id].color, chosen: id === shown, hands: SIDES.filter(side => this.hands[side]?.id === id) })),
+      cards: shelfOf(opened, this.scenery?.ar).map(id => ({ id, name: ITEMS[id].name, color: ITEMS[id].color, chosen: id === shown, hands: SIDES.filter(side => this.hands[side]?.id === id) })),
+      pairOnSelect: this.scenery?.ar && shown === 'poi',
       brush: shown === 'rainbow' && !this.away ? { color: (this.kit?.plays.rainbow as PartyBrush | undefined)?.color ?? 'Rainbow', erasing: !!(this.kit?.plays.rainbow as PartyBrush | undefined)?.erasing, saved: !!this.savedDrawing, note: this.drawingNote } : undefined,
       name: item.name, line: item.line, special: item.special, side: this.side, headset: this.inHeadset, away: this.away,
       plain: !!item.plain, machine: shown === 'bubble-machine' ? this.bubbleMachine?.toys.placed ? this.bubbleMachine.toys.placed.on ? 'Running' : 'Off' : this.bubblePlacementBlocked ? 'Blocked' : 'Not placed' : null,
@@ -308,7 +315,14 @@ export class ToyBox implements Stage {
     else if (action === 'horde') { if (this.kit?.horde.rules.on) this.stopHorde(); else this.startHorde() }
     else if (action === 'limit') { const list = SUPERBALL_LIMIT_CHOICES as readonly number[]; this.limit = list[(list.indexOf(this.limit) + 1) % list.length]!; this.kit?.balls.balls.setLimit(this.limit); this.keep() }
     else if (typeof action === 'object') { this.scores.letter(action.letter, this.last?.place ? { id: this.last.id, place: this.last.place } : undefined); this.share() }
-    else if (isItem(action)) this.call(action)
+    else if (isItem(action)) {
+      if (this.scenery?.ar && action === 'bubble-gun') return
+      if (this.scenery?.ar && action === 'poi') {
+        for (const side of SIDES) if (this.hands[side]?.id !== 'poi') this.call('poi', side)
+        this.chosen = 'poi'
+        this.stowTablet()
+      } else this.call(action)
+    }
   }
 
   private saveSketch() {
@@ -425,6 +439,7 @@ export class ToyBox implements Stage {
   update(seconds: number, scenery: ToyScene) {
     const dt = Math.min(0.1, Math.max(0, seconds))
     if (this.scenery?.placeKey !== scenery.placeKey) { this.resetBubbleToys(); this.resetBoomerang() }
+    if (scenery.ar && !this.scenery?.ar) this.putAwayBubbleGun()
     this.now += dt; this.scenery = scenery
     const { kit } = this, away = !scenery.world
     if (away !== this.away) { this.away = away; if (away) this.leavePlace() }
