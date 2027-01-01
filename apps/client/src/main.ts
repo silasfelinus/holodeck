@@ -78,6 +78,7 @@ import { ManifestationPanel } from './manifestationPanel'
 import { AR_LAYER, arIntent, hasPassthrough, isActiveAR, type ArButtonState } from './arControl.ts'
 import { ArEffects } from './arEffects.ts'
 import { ArWallPreview } from './arWallPreview.ts'
+import { ArRoomScan } from './arRoomScan.ts'
 import { ArtCollectionPanel } from './artCollectionPanel'
 import { MusicPanel } from './musicPanel'
 import { MusicPlayer } from './musicPlayer'
@@ -3261,9 +3262,41 @@ export async function start(onFirstFrame: () => void) {
     })
     const arEffects = new ArEffects(toys, matchMedia('(prefers-reduced-motion: reduce)').matches)
     const arWall = new ArWallPreview(scene, canvas, () => toolkit.connectAr(arControl))
+    const capturePanel = element('room-capture-export')
+    const captureStatus = element('room-capture-status')
+    let roomCapture: string | undefined
+    function discardCapture() {
+      roomCapture = undefined
+      capturePanel.hidden = true
+      captureStatus.textContent = ''
+    }
+    element('room-capture-discard').addEventListener('click', discardCapture)
+    element('kr-sign-out').addEventListener('click', discardCapture)
+    window.addEventListener('pagehide', discardCapture)
+    element('room-capture-download').addEventListener('click', () => {
+      if (!roomCapture || immersiveAr) return
+      const url = URL.createObjectURL(new Blob([roomCapture], { type: 'application/json' }))
+      const download = document.createElement('a')
+      download.href = url
+      download.download = 'holodeck-room-capture.json'
+      download.hidden = true
+      document.body.append(download)
+      download.click()
+      download.remove()
+      window.setTimeout(() => URL.revokeObjectURL(url), 10_000)
+      discardCapture()
+    })
+    const arRoomScan = new ArRoomScan(scene, canvas, () => toolkit.connectAr(arControl), (json, count) => {
+      roomCapture = json
+      captureStatus.textContent = count + (count === 1 ? ' outline' : ' outlines') +
+        ' ready. Download to this device or discard. Nothing has been uploaded.'
+      xrStatus.textContent = 'Room captured. Exit AR to download your outline file.'
+    })
     function leaveArPresentation() {
       if (!immersiveAr) return
       arWall.clear()
+      arRoomScan.clear()
+      if (roomCapture) capturePanel.hidden = false
       arEffects.stop()
       offerArTablet = false
       immersiveAr = false
@@ -3280,9 +3313,11 @@ export async function start(onFirstFrame: () => void) {
         if (!immersiveAr || !isActiveAR(arState)) return
         arEffects.clear()
         arWall.clear()
+        arRoomScan.clear()
         xrStatus.textContent = 'AR toy effects cleared. Held and placed toys stay in the room.'
       },
       wall: () => arWall.control(),
+      scan: () => arRoomScan.control(),
       comfort: () => arEffects.settings(),
       setComfort: (value: Parameters<typeof arEffects.setSettings>[0]) => { arEffects.setSettings(value) },
     }
@@ -3359,8 +3394,8 @@ export async function start(onFirstFrame: () => void) {
         clearBeforeAr = scene.clearColor.clone()
         immersiveAr = true
         arEffects.start()
-        // Room planes are optional; camera images, depth and persistent anchors are not requested.
-        await helper.enterXRAsync('immersive-ar', 'local-floor', xr.renderTarget, { optionalFeatures: ['hand-tracking', 'plane-detection'] })
+        // Geometry is optional; camera images, depth and persistent anchors are not requested.
+        await helper.enterXRAsync('immersive-ar', 'local-floor', xr.renderTarget, { optionalFeatures: ['hand-tracking', 'plane-detection', 'mesh-detection'] })
         if (!hasPassthrough(headset?.session?.environmentBlendMode)) {
           await helper.exitXRAsync()
           throw new Error('Passthrough unavailable')
@@ -3483,7 +3518,7 @@ export async function start(onFirstFrame: () => void) {
       // The hands, for the items in them: they lie where the controllers are, as the wasteland's guns do.
       const toyRay = new Ray(Vector3.Zero(), Vector3.Forward(), 20), toyPads = new Set<AbstractMesh>()
       const visibilityFx = () => {
-        if (immersiveAr && session.visibilityState !== 'visible') { arEffects.track(.25, false); arWall.invalidate() }
+        if (immersiveAr && session.visibilityState !== 'visible') { arEffects.track(.25, false); arWall.invalidate(); arRoomScan.invalidate() }
       }
       if (immersiveAr) session.addEventListener('visibilitychange', visibilityFx)
       const toyFrame = manager.onXRFrameObservable.add(frame => {
@@ -3493,6 +3528,7 @@ export async function start(onFirstFrame: () => void) {
           const head = xr.baseExperience.camera
           arEffects.track(engine.getDeltaTime() / 1000, tracked, [head.position.x, 0, head.position.z])
           arWall.frame(frame, manager.referenceSpace, head, manager.worldScalingFactor, tracked)
+          arRoomScan.frame(frame, manager.referenceSpace, manager.worldScalingFactor, tracked)
         }
         const hands: ToyHand[] = []
         if (immersive && !cubeArena.active && session.visibilityState === 'visible') for (const controller of xr.input.controllers) {

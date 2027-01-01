@@ -26,6 +26,12 @@
         <button id="xr-handoff-primary" type="button">Enter AR</button>
         <button id="xr-handoff-cancel" type="button">Stay in browser</button>
       </section>
+      <section id="room-capture-export" class="xr-handoff" aria-labelledby="room-capture-title" hidden>
+        <h2 id="room-capture-title">Room capture ready</h2>
+        <p id="room-capture-status" role="status"></p>
+        <button id="room-capture-download" type="button">Download room JSON</button>
+        <button id="room-capture-discard" type="button">Discard</button>
+      </section>
       <div class="work">
       <button id="fill-end" class="fill-end" type="button" hidden aria-label="Leave full screen" title="Leave full screen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5"/></svg></button>
       <section id="stage" class="stage" aria-label="Local prototype room">

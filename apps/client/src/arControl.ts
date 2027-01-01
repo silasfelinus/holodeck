@@ -8,6 +8,7 @@ export type ArControls = {
   press(): void
   clearEffects?(): void
   wall?(): { label: string; press(): void }
+  scan?(): { label: string; press(): void; canSave: boolean; save(): void }
   comfort?(): ArComfort
   setComfort?(value: Partial<ArComfort>): void
 }
