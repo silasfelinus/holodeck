@@ -40,6 +40,8 @@ import {
 } from '@babylonjs/core'
 import { Ray } from '@babylonjs/core'
 import type { Scene, WebXRDefaultExperience, WebXRInputSource } from '@babylonjs/core'
+import { CAT_EDIT_ENTRY, catEditEntryAt, drawCatRoomEditor, pressCatRoomEditor } from './catRoomEditorTablet.ts'
+import type { CatRoomEditor } from './catRoomEditor.ts'
 import { MAKEOVER_ROW, Toolkit, shapeSpot, tabletActionAt, TABLET_SCALE, GRIP_PLACEMENTS, tabOf, pulseToolkitFeedback, TABLET_RETURN, isTabletReturn, MEDIA_SEARCH_ROWS, isMediaSearchAction, isLibraryTabletAction, tabletTabAt, tabletTabs, tabWidth, TAB_X } from './toolkitState'
 import { LibraryTablet } from './libraryTablet'
 import type { TabletTab, Hand, DesktopTabletControls, MediaTabletControls, MediaSearchKey, LibraryTabletControls, SkyTabletControls } from './toolkitState'
@@ -91,6 +93,8 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
   const equipmentSelect = document.querySelector<HTMLSelectElement>('#tool-equipment')!
   for (const choice of equipment.choices) equipmentSelect.add(new Option(choice.label, choice.id))
   let ar: ArControls | undefined
+  let catEditor: { controller: CatRoomEditor; available(): boolean } | undefined
+  const catEditBack=()=>{state.page='places';catEditor?.controller.show(false)}
   let familiar: Pick<import('./debbieFamiliar.ts').DebbieFamiliar,'view'|'toggle'|'control'|'step'|'changeHeight'> | undefined
   let guestbook: GuestbookTablet | undefined
   // Friends (docs/invites.md): the link they come by, and who is here.
@@ -619,7 +623,9 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       drawnPlaces = placesNow()
       drawPlaces(context as unknown as CanvasRenderingContext2D, page, placesOpen, pages.length, places.here(), placePictures.get)
       spots.push(...placesSpots(page))
+      if(catEditor?.available())button('Edit Cat Room',CAT_EDIT_ENTRY.x,CAT_EDIT_ENTRY.y,CAT_EDIT_ENTRY.width,CAT_EDIT_ENTRY.height,false,false,22)
     }
+    if(state.page==='cat-edit'&&catEditor?.available())drawCatRoomEditor(context as unknown as CanvasRenderingContext2D,button,catEditor.controller,catEditBack)
     if (state.page === 'account' && account) drawAccount(context as unknown as CanvasRenderingContext2D, account.view(), button)
     if (state.page === 'messages' && messages && faces) {
       if (inUse()) faces.want(messages.view === 'list' ? messages.onPage.map(row => row.partner) : messages.view === 'people' ? messages.peopleOnPage : messages.open ? [messages.open.partner] : [])
@@ -1046,6 +1052,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
   const spotsNow = () => state.page === 'library' ? [...spots, ...shelf.spots(canReturn(), wall?.state() ?? 'none')] : [...spots, ...(state.page === 'gallery-tablet' && gallery?.controls.shelf?.spots() || [])]
 
   function openTab(tab: TabletTab) {
+    if(state.page==='cat-edit')catEditBack()
     if (portable?.pocket() === 'choose') portable.choose()
     if (tab === 'avatar-wardrobe') {
       if (!wardrobe) return
@@ -1215,6 +1222,10 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         return
       }
     }
+    if(state.page==='cat-edit'&&catEditor?.available()&&pressCatRoomEditor(catEditor.controller,catEditBack,x,y)){sync();felt();return}
+    if(state.page==='places'&&catEditor?.available()&&catEditEntryAt(x,y)){
+      state.page='cat-edit';catEditor.controller.show(true);sync();felt();return
+    }
     if (state.page === 'places' && places) {
       const pages = placesPage(), pressed = placesAt(pages[placesOpen]!, x, y)
       if (pressed) {
@@ -1267,6 +1278,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     }
     if (state.page === 'decks' && decks.press(x, y, () => { state.page = 'items' })) { sync(); felt(); return }
     const action = tabletActionAt(state.page, x, y, { sorter: drawnSorter, artwork: artwork.available, mesh: hasSelectedMesh(), admin: messages?.admin, vaultReview: state.page === 'vault' && !!vault?.snapshot().review })
+    if (action === 'cat-edit') return
     if (action === 'familiar' || action === 'familiar-enable' || action === 'familiar-control' ||
         action === 'familiar-left' || action === 'familiar-forward' || action === 'familiar-back' || action === 'familiar-right' || action === 'familiar-smaller' || action === 'familiar-larger') {
       if(action==='familiar') openTab('familiar')
@@ -2048,7 +2060,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     fit: () => fit,
     /** The saved media station style now, and every later change. */
     connectStation(apply: (style: StationStyle) => void) { applyStation = apply; sync(); return station },
-    reset() { state.stow(); state.page = 'powers'; sync() },
+    reset() { if(state.page==='cat-edit')catEditBack(); state.stow(); state.page = 'powers'; sync() },
     connectReturn(available: () => boolean, exit: () => void) { canReturn = available; returnToHolodeck = exit; sync() },
     connectGuestbook(controls: GuestbookTablet, city: () => boolean) {
       guestbook = controls; inCity = city
@@ -2105,6 +2117,8 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       asks: () => state.page === 'controls' && inUse() && document.activeElement === face ? controlsPages.asks(controlsNow()) : null, take: (device: Device, what: string | null) => { controlsPages.take(controlsNow(), device, what); sync() },
       reveal: (at: Spot) => wallNow()?.reveal(at), scroll: (tilt: number, seconds: number) => wallNow()?.stick(tilt, seconds) },
     refreshFamiliar() { if (state.page === 'familiar') sync() },
+    connectCatEditor(controller:CatRoomEditor,available:()=>boolean) {catEditor={controller,available};sync()},
+    refreshCatEditor(){if(!catEditor?.available()&&state.page==='cat-edit')catEditBack();if(state.page==='places'||state.page==='cat-edit')sync()},
     connectFamiliar(controls: NonNullable<typeof familiar>) { familiar=controls; sync() },
     connectAr(controls: ArControls) { ar = controls; sync() },
     connectPowers(controls: PowersControls) { powers = controls; sync() },
