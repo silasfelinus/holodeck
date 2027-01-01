@@ -50,35 +50,3 @@ jobs:
         run: |
           sudo apt-get install -y -qq imagemagick > /dev/null 2>&1 || true
           for f in shots/*.png; do n=$(basename "$f" .png); convert "$f" -resize '1100x1100>' -quality 74 /tmp/one.jpg; base64 -w 3000 /tmp/one.jpg | sed "s/^/IMG $n /"; done
-  page:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 40
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/checkout@v4
-        with:
-          repository: silasfelinus/kind_robots
-          ref: worker/alchemy-lab-t013-music
-          path: kr
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '24'
-      - run: npm --prefix apps/client ci --no-audit --no-fund
-      - run: cd apps/client && npx playwright install --with-deps chromium
-      - run: cd kr && npx -y npm@11 ci --no-audit --no-fund --ignore-scripts && npx nuxi prepare
-        env:
-          CYPRESS_INSTALL_BINARY: '0'
-      - name: Look at the page
-        env:
-          DATABASE_URL: mysql://x:x@127.0.0.1:3306/x
-        run: |
-          (cd kr && NODE_OPTIONS=--max-old-space-size=10240 nohup npx nuxi dev --port 3111 --no-fork > "$RUNNER_TEMP/dev.log" 2>&1 &)
-          for i in $(seq 1 60); do sleep 6; [ "$(curl -s -o /dev/null -w '%{http_code}' --max-time 120 http://localhost:3111/play/alchemy-lab)" = 200 ] && break; done
-          cd apps/client && timeout 1500 node tests/live-lab.mjs http://localhost:3111/play/alchemy-lab "$GITHUB_WORKSPACE/shots"
-      - if: always()
-        run: grep -v WARN "$RUNNER_TEMP/dev.log" | tail -60 || true
-      - name: Pictures into the log
-        if: always()
-        run: |
-          sudo apt-get install -y -qq imagemagick > /dev/null 2>&1 || true
-          for f in shots/*.png; do n=$(basename "$f" .png); convert "$f" -resize '1100x1100>' -quality 74 /tmp/one.jpg; base64 -w 3000 /tmp/one.jpg | sed "s/^/IMG $n /"; done
