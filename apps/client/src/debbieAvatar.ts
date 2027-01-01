@@ -6,6 +6,7 @@ import { HERO_HEIGHT, isGroundStunt, sampleMotion } from '../../../packages/hidd
 import type { Joint, Motion, Pose, V3 } from '../../../packages/hidden-worlds/plumber-motion.ts'
 import { DEBBIE_FLOOR_CLIPS, DebbieMotion, debbiePelvisOffset } from '../../../packages/hidden-worlds/debbie-motion.ts'
 
+import type { Grip } from '../../../packages/hidden-worlds/plumber-equipment.ts'
 import type { CannonPresentation } from '../../../packages/hidden-worlds/stunt-cannon-presentation.ts'
 
 import { POSE_IDS, boundPose, type FamiliarPose, type PoseJoint } from '../../../packages/hidden-worlds/familiar-poses.ts'
@@ -71,6 +72,7 @@ export class DebbieAvatar {
   private readonly stuntBones: StuntBone[]
   private readonly familiarBones: StuntBone<PoseJoint>[]
   private inStunt = false
+  private stuntExit?: { rotation: Vector3; position: Vector3; elapsed:number }
   private readonly neutral: Map<TransformNode, { rotation: Quaternion | null; position: Vector3 }>
   private constructor(private bank: AssetContainer, private anchor: TransformNode, private stuntPivot: TransformNode) {
     this.bones = [...new Set(bank.animationGroups.flatMap(group =>
@@ -134,6 +136,7 @@ export class DebbieAvatar {
     this.stuntPivot.position.setAll(0)
   }
   private drawStunt(motion: Motion, pose: Pose, position: V3, yaw: number) {
+    this.stuntExit = undefined
     if (!this.inStunt) {
       this.current?.reset()
       this.current?.stop()
@@ -171,6 +174,24 @@ export class DebbieAvatar {
     }
     return this.familiarBones.length
   }
+
+  drawApparatus(motion:Motion, pose:Pose, position:V3, yaw:number, grip?:Grip) {
+    this.setCannonCrop(undefined)
+    this.drawStunt(motion,pose,position,yaw)
+    if (grip) {
+      const hand = (side:string) => {
+        const node = this.bones.find(b=>b.name.toLowerCase().endsWith(':'+side+'hand'))
+        node?.computeWorldMatrix(true)
+        return node?.getAbsolutePosition()
+      }
+      const left = hand('left'), right = grip.hand === 'both' ? hand('right') : undefined
+      if (left) {
+        const point = right ? left.add(right).scale(.5) : left
+        this.anchor.position.addInPlace(Vector3.FromArray(grip.point).subtract(point).scale(grip.weight))
+      }
+    }
+    return motion
+  }
   private setCannonCrop(crop: CannonPresentation['crop']) {
     const plane = crop ? Plane.FromPositionAndNormal(Vector3.FromArray(crop.point),Vector3.FromArray(crop.normal)) : null
     for (const material of this.bank.materials) material.clipPlane = plane
@@ -181,7 +202,13 @@ export class DebbieAvatar {
       this.drawStunt(motion,cannon.pose,cannon.position,yaw)
       return cannon.clip
     }
-    if (isGroundStunt(motion) || motion === 'wallRunLeft' || motion === 'wallRunRight') return this.drawStunt(motion,pose,position,yaw)
+    if (motion === 'fall' || motion === 'airTurn' || isGroundStunt(motion) || motion === 'wallRunLeft' || motion === 'wallRunRight') return this.drawStunt(motion,pose,position,yaw)
+    if (this.inStunt) {
+      const rotation = this.stuntPivot.rotation
+      const wrap = (r:number) => Math.atan2(Math.sin(r),Math.cos(r))
+      this.stuntExit = { rotation:new Vector3(wrap(rotation.x),wrap(rotation.y),wrap(rotation.z)),
+        position:this.stuntPivot.position.clone(),elapsed:0 }
+    }
     this.resetStunt()
     const previous = this.lastPosition
     if (previous && dt > 0) {
@@ -198,7 +225,7 @@ export class DebbieAvatar {
     // The glTF loader already performs the model's handedness conversion.
     this.anchor.rotation.y = yaw
     if (playback.changed) {
-      this.from = this.current ? new Map(this.bones.map(node =>
+      this.from = this.current || this.stuntExit ? new Map(this.bones.map(node =>
         [node,{rotation:node.rotationQuaternion?.clone() ?? null,height:node.position.y}])) : undefined
       this.current?.stop()
       this.current = this.bank.animationGroups.find(g => g.name === playback.clip)
@@ -207,18 +234,31 @@ export class DebbieAvatar {
     }
     const group = this.current!
     group.goToFrame(group.from + (group.to - group.from) * playback.phase)
-    if (this.from && playback.blend < 1) {
+    let blend = playback.blend
+    if (this.stuntExit) {
+      const transition = this.stuntExit
+      transition.elapsed += dt
+      const t = Math.min(1,transition.elapsed/.10)
+      blend = Math.min(blend,t*t*(3-2*t))
+      transition.rotation.scaleToRef(1-blend,this.stuntPivot.rotation)
+      transition.position.scaleToRef(1-blend,this.stuntPivot.position)
+      if (t === 1) this.stuntExit = undefined
+    }
+    if (this.from && blend < 1) {
       for (const [node,previousPose] of this.from) {
         const rotation = node.rotationQuaternion
-        if (rotation && previousPose.rotation) Quaternion.SlerpToRef(previousPose.rotation,rotation,playback.blend,rotation)
-        node.position.y = previousPose.height + (node.position.y-previousPose.height)*playback.blend
+        if (rotation && previousPose.rotation) Quaternion.SlerpToRef(previousPose.rotation,rotation,blend,rotation)
+        node.position.y = previousPose.height + (node.position.y-previousPose.height)*blend
       }
     } else this.from = undefined
     return playback.clip
   }
   hide() {
     this.setCannonCrop(undefined)
+    this.stuntExit = undefined
     this.resetStunt()
+    this.stuntPivot.rotation.setAll(0)
+    this.stuntPivot.position.setAll(0)
     this.anchor.setEnabled(false)
     this.current?.stop()
     this.current = undefined

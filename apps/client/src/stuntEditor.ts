@@ -236,10 +236,16 @@ export function buildStuntEditor(scene: Scene, floor: Mesh, changed: (level: Lev
       if (pick?.pickedMesh) select(pick.pickedMesh.name)
     }
   })
+  const onOpen = new URL(location.href).searchParams.get('course')
+  if (onOpen === 'cat-room-playground') {
+    preset = onOpen
+    layout = openStuntPreset(onOpen)
+  }
   refreshSlots()
   render(layout,undefined,false)
   return {
     editing: () => editing,
+    isCatPlayground: () => layout.theme === 'cat-playground',
     show: (on: boolean) => { for (const mesh of meshes.values()) mesh.setEnabled(on) },
     aimCannon(id?: string, yaw?: number) {
       for (const p of layout.pieces) {

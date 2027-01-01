@@ -8,6 +8,12 @@ Floor blends Idle, Walk, Run, Slide and starter jump/flip variants. Actual floor
 
 This is a synthetic browser prototype, not an AR release or a physical Quest validation.
 
+## Rehearse entrances and exits
+
+Open **Stage entrances** in Movement Studio and pick **Wall curtain** or **Floor trapdoor**. Enter from backstage, move normally on stage, then return to the gold mark and choose Exit. **Reset entrance** works mid-animation. The wall rehearsal opens a spotlit red curtain in a dark set and leads onto a low, authored stage platform. The trapdoor rehearsal climbs up through a visible opening and closes the lid after Debbie steps away.
+
+These are fixed synthetic fixtures with the same Debbie rig as Floor, not placeable doors or room-scan features. The scenic panels do not change ordinary collision. Only the explicit entrance/exit route crosses the locked threshold. Ceiling hatches, placeable room anchors and Quest testing are still open.
+
 ## Arena concept: The Cage Big Top
 
 - **Audience wall:** open sightlines through a wire-mesh section to layered big-top stands. Keep the mesh a visual boundary, not an invisible platform. Curtain it off for Rehearsal.
@@ -17,3 +23,9 @@ This is a synthetic browser prototype, not an AR release or a physical Quest val
 - **Ceiling:** a striped big-top ring visually anchors the high rope course. A rope-to-rope transfer leads to a mat or a safe way back to the floor.
 
 Prototype the closed loop ramp → rebound pad → ladder → three bars → wall trapeze → rope crossing → crash mat. Give it a low route, a middle route and a high route, with at least two ways down, before adding more props. Rehearsal and Showtime share geometry and controls; Showtime reveals the cheering audience. Grade speed separately from performance. In AR the environment changes around a stable player view; no interaction requires approaching real walls or furniture. This is a design note, not a claim the arena is built.
+
+- An unchosen fall flails on Debbie’s rig. During normal free flight or after clearing the cannon muzzle, tap **Q/E**, **LB/RB**, or an **Air turn** button under **Floor acrobatics** for one controlled spin. This does not alter collision, steering, gravity, or scoring. Deliberate flips and wall moves retain priority.
+
+## Cat Room Playground
+
+In the browser Cat Room hub, open **Cat Room Playground** from the room or **Places**. This loads a playable fictional rehearsal set, not a scan or an edit to your hub. Walk or jump between ramps, loft platforms, crash pads, the spring mat, the balance rope and the cannon. At gold rings, press **F**, click the left stick, or use the equipment button to grab the pole or trapeze, or enter the splash pool. Release or climb out to resume the same floor route. **Retry course** starts over. In **Level designer**, save a copy to keep edits to the existing placeable pieces; the themed shell and three gold-ring apparatus are fixed for now. **Back to Holodeck** restores the original Cat Room. No physical Quest room alignment, and this does not replace the existing Cat Room editor or private saved layout.

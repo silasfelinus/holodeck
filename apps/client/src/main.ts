@@ -1532,6 +1532,8 @@ export async function start(onFirstFrame: () => void) {
     if (!floors.includes(floor)) { floors.push(floor); teleportSurfaces?.addFloorMesh(floor) }
     land(CAT_ARRIVAL.position, CAT_ARRIVAL.target)
   }
+  const catPlayground = element('cat-playground')
+  catPlayground.addEventListener('click', launchCatPlayground)
   const slimeStudio = element('slime-studio')
   slimeStudio.addEventListener('click', () => { void launchBreakALeg() })
   const studioLaunch = element('studio-launch')
@@ -1571,7 +1573,18 @@ export async function start(onFirstFrame: () => void) {
       studioLaunchButton.focus()
     } finally { studioHandoff = false }
   }
+  function launchCatPlayground() {
+    if (zone !== 'cat-room-starter' || startAt !== 'cat-room' || cubeArena.active || ladder.riding) return
+    if (immersive || immersiveAr) {
+      xrStatus.textContent = 'Cat Room Playground is browser play. Open it from the Cat Room in browser mode.'
+      return
+    }
+    const at = camera.position, to = at.add(camera.getForwardRay(2).direction.scale(2))
+    rememberFlatGameReturn({ at: [at.x, at.y, at.z], look: [to.x, to.y, to.z] })
+    window.location.assign(breakALegTarget(window.location.href, 'cat-room-playground').href)
+  }
   function goPlace(id: string) {
+    if (id === 'cat-room-playground') { launchCatPlayground(); return }
     if (id === 'break-a-leg') { void launchBreakALeg(); return }
     if (immersiveAr) { xrStatus.textContent = 'Exit AR to travel to another place.'; return }
     if (cubeArena.active || ladder.riding) return
@@ -1604,7 +1617,13 @@ export async function start(onFirstFrame: () => void) {
   const placesPanel = createPlacesPanel(goPlace)
   // The same on the tablet, in the hand and on the page (owner direction 2026-12-23: "teleport to any main locale").
   const visitorPlaces = placeGroups(false, startAt === 'cat-room'), adminPlaces = placeGroups(true, startAt === 'cat-room')
-  toolkit.connectPlaces({ groups: () => !sorter.hidden && !sorter.disabled ? adminPlaces : visitorPlaces, here: () => HERE[zone] ?? zone, go: goPlace, way: what => ways.act(what),
+  const catVisitorPlaces = placeGroups(false, true, true), catAdminPlaces = placeGroups(true, true, true)
+  toolkit.connectPlaces({ groups: () => {
+    const admin = !sorter.hidden && !sorter.disabled
+    return zone === 'cat-room-starter' && startAt === 'cat-room' && !immersive && !immersiveAr
+      ? admin ? catAdminPlaces : catVisitorPlaces
+      : admin ? adminPlaces : visitorPlaces
+  }, here: () => HERE[zone] ?? zone, go: goPlace, way: what => ways.act(what),
     world: () => { const at = ways?.here(), ahead = scene.activeCamera?.getForwardRay(1).direction; return at && { ...at, you: at.you && { ...at.you, yaw: ahead ? Math.atan2(ahead.x, ahead.z) : 0 } } } })
   const goBack = element<HTMLButtonElement>('go-back')
   goBack.addEventListener('click', () => { if (zone === 'cat-room-starter') goCity(); else if (zone === 'finders-keepers') leaveHunt(); else if (zone === 'alien-midwife') leaveWard(); else if (zone === 'alchemy-lab') leaveLab(); else if (zone === 'infinite-gallery') leaveGallery(); else if (zone === 'neon') backToChimera(); else if (zone === 'sunset') backToCauseway(); else if (zone === 'dream-theatre') toStreet(DREAM_FRONT); if (!immersive) blink(canvas); canvas.focus() })
@@ -2882,7 +2901,7 @@ export async function start(onFirstFrame: () => void) {
   // A private room that connects moves nobody; without one, the start is the middle of the city.
   if (flatReturn) {
     const returning = spaceZone(flatReturn.at)
-    if (returning === 'cat-room-starter' && startAt === 'cat-room') goCatStarter()
+    if (startAt === 'cat-room' && (returning === 'cat-room-starter' || catEditor.contains(flatReturn.at[0], flatReturn.at[2]))) goCatStarter()
     else if (returning === 'slime-city') slimeRoom.prepare()
     standAt(flatReturn.at, flatReturn.look)
   }
@@ -3051,6 +3070,7 @@ export async function start(onFirstFrame: () => void) {
       else if (wasCatStarter) heading.textContent = current?.name ?? (sharedMode ? 'Private room' : 'Slime City')
       applyEnvironment(); toolkit.galleryEntered(zone === 'infinite-gallery'); toolkit.worldEntered(!effectsTablet.inRooms)
     }
+    catPlayground.hidden = zone !== 'cat-room-starter' || startAt !== 'cat-room' || immersive || immersiveAr
     slimeStudio.hidden = zone !== 'slime-city' || immersive || immersiveAr
     const canFollow = here && !document.hidden && !visiting && !games.inPlay && !wiz.inPlay &&
       (zone === 'cat-room-starter' || zone === 'hub' || zone === 'media-room' || zone === 'cube-world' || zone === 'band-stage' || zone === 'slime-city' || (zone === 'superfamous' && city.isBuilt && !city.away && !city.inPlay))

@@ -67,6 +67,15 @@ const balance = (s: number): Angles => ({
   leftLeg: a(20 * s), rightLeg: a(-20 * s),
   leftShin: a(Math.max(0, -s) * 25), rightShin: a(Math.max(0, s) * 25),
 })
+const scramble = (windmill:number, kick:number): Angles => ({
+  hips:a(13,0,12*windmill), chest:a(-12,10*windmill,-8*windmill),
+  head:a(-14,-10*windmill,7*windmill),
+  leftArm:a(102+48*windmill,-12,-68+24*windmill),
+  rightArm:a(114-46*windmill,14,63+26*windmill),
+  leftForearm:a(-53+29*kick), rightForearm:a(-60-29*kick),
+  leftLeg:a(-32-23*kick,0,-15), rightLeg:a(-19+33*kick,0,20),
+  leftShin:a(44+21*kick), rightShin:a(41-20*kick),
+})
 export const CLIPS = {
   idle: { seconds: 2.8, loop: true, keys: [
     k(0, { head: a(0, -8) }), k(.5, { chest: a(2), head: a(0, 8) }, a(0, .012)),
@@ -168,10 +177,16 @@ export const CLIPS = {
     k(0, { ...crouch, chest: a(30, 0, -20), leftArm: a(-90), rightArm: a(-40) }),
     k(.3, { ...tuck, hips: a(0, 0, 30) }), k(1, { ...reach, hips: a(0, 0, -12) }),
   ] },
-  fall: { seconds: .72, loop: true, keys: [
-    k(0, { ...reach, leftLeg: a(-20), rightLeg: a(15) }),
-    k(.5, { leftArm: a(0, 0, -65), rightArm: a(0, 0, 65), leftLeg: a(15), rightLeg: a(-20) }),
-    k(1, { ...reach, leftLeg: a(-20), rightLeg: a(15) }),
+  fall: { seconds: .46, loop: true, keys: [
+    k(0,scramble(1,-.45)), k(.22,scramble(-.2,-1)), k(.47,scramble(-1,.65)),
+    k(.74,scramble(.25,1)), k(1,scramble(1,-.45)),
+  ] },
+  airTurn: { seconds: .38, loop: false, keys: [
+    k(0,{}), k(.24,{hips:a(4,52,-8),leftArm:a(105,0,-23),rightArm:a(63,0,22),
+      leftForearm:a(-82),rightForearm:a(-77),leftLeg:a(-19),rightLeg:a(-8),leftShin:a(32)}),
+    k(.63,{hips:a(2,249,-6),leftArm:a(80,0,-16),rightArm:a(78,0,16),
+      leftForearm:a(-72),rightForearm:a(-74),leftLeg:a(-12),rightLeg:a(-9),leftShin:a(21),rightShin:a(15)}),
+    k(1,{hips:a(0,360,0),leftArm:a(20,0,-42),rightArm:a(20,0,42),leftLeg:a(-6),rightLeg:a(-6)}),
   ] },
   land: { seconds: .38, loop: false, keys: [
     k(0, reach), k(.26, crouch, a(0, -.14)), k(.65, crouch, a(0, -.06)), k(1, {}),
@@ -252,6 +267,17 @@ export function blendMotion(from: Pose, to: Pose, weight: number): Pose {
   ])) as Pose['angles']
   return { angles, offset: lerp(from.offset, to.offset, w) }
 }
+export type AirTurn = { direction:-1|1; seconds:number }
+export function airTurnPose(base:Pose, turn:AirTurn):Pose {
+  const t = Math.min(1,Math.max(0,turn.seconds/CLIPS.airTurn.seconds))
+  const smooth = (v:number) => v*v*(3-2*v)
+  const weight = smooth(Math.min(1,t/.22,(1-t)/.22))
+  const intent = sampleMotion('airTurn',turn.seconds)
+  intent.angles.hips[1] = 0
+  const pose = blendMotion(base,intent,weight)
+  pose.angles.hips[1] += turn.direction*360*smooth(t)
+  return pose
+}
 export function orientOffset(offset: V3, yawRadians: number, height = HERO_HEIGHT): V3 {
   const [x, y, z] = offset, cos = Math.cos(yawRadians), sin = Math.sin(yawRadians)
   return [(x * cos + z * sin) * height, y * height, (z * cos - x * sin) * height]
@@ -259,7 +285,7 @@ export function orientOffset(offset: V3, yawRadians: number, height = HERO_HEIGH
 // A gallery sequence for the rig preview, not a scripted gameplay route.
 export const GALLERY: readonly Motion[] = [
   'wallEnter', 'idle', 'idleStretch', 'run', 'turn', 'skid', 'slide', 'jump',
-  'wallBounce', 'wallRunLeft', 'wallRunRight', 'doubleJump', 'flip', 'chainJump', 'tripleJump', 'crouch', 'backflip', ...STUNTS, 'fall', 'land', 'trapezeGrab',
+  'wallBounce', 'wallRunLeft', 'wallRunRight', 'doubleJump', 'flip', 'chainJump', 'tripleJump', 'crouch', 'backflip', ...STUNTS, 'fall', 'airTurn', 'land', 'trapezeGrab',
   'trapezeSwing', 'trapezeRelease', 'ropeIdle', 'ropeBalance', 'ropeTransferFlip', 'poleGrab', 'poleClimb', 'poleSlide',
   'poleDismount', 'dive', 'swim', 'floorExit', 'floorEnter', 'ceilingExit',
   'ceilingEnter', 'wallExit',

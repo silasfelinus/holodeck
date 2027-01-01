@@ -1,8 +1,12 @@
+import { CAT_APPARATUS } from '../../../packages/hidden-worlds/cat-playground.ts'
+import { CAT_APPARATUS_LABELS, CatPlaygroundEquipment, nearCatApparatus } from '../../../packages/hidden-worlds/cat-playground-equipment.ts'
+import type { CatApparatus } from '../../../packages/hidden-worlds/cat-playground-equipment.ts'
+import { catPlaygroundScenery } from './catPlaygroundScenery.ts'
 import { breakALegReturn } from './flatGame'
 import { StuntSound } from './stuntSound.ts'
-import { ArcRotateCamera, Color3, Color4, Engine, HemisphericLight, MeshBuilder, Plane, Scene, StandardMaterial, Vector3 } from '@babylonjs/core'
+import { ArcRotateCamera, Color3, Color4, Engine, HemisphericLight, MeshBuilder, Plane, Scene, StandardMaterial, TransformNode, Vector3 } from '@babylonjs/core'
 import type { Mesh } from '@babylonjs/core'
-import { CLIPS, GALLERY, HERO_HEIGHT, STUNTS, orientOffset, sampleMotion } from '../../../packages/hidden-worlds/plumber-motion.ts'
+import { CLIPS, GALLERY, airTurnPose, HERO_HEIGHT, STUNTS, orientOffset, sampleMotion } from '../../../packages/hidden-worlds/plumber-motion.ts'
 import type { GroundStunt, Joint, Motion, Pose, V3 } from '../../../packages/hidden-worlds/plumber-motion.ts'
 import { galleryAt } from '../../../packages/hidden-worlds/plumber-rig.ts'
 import { PlumberController, ROPE_DEPTHS, ROPE_HEIGHT, ROPE_HALF_LENGTH, RopePracticeController } from '../../../packages/hidden-worlds/plumber-controller.ts'
@@ -14,10 +18,12 @@ import { DEFAULT_HEAD_FEATURES } from '../../../packages/scene-protocol/head-fea
 import { buildRigBody } from './rigBody.ts'
 import type { RigBody } from './rigBody.ts'
 import { buildStuntEditor } from './stuntEditor.ts'
-import { cannonPresentation } from '../../../packages/hidden-worlds/stunt-cannon-presentation.ts'
+import { CANNON_REVEAL_SECONDS, cannonPresentation } from '../../../packages/hidden-worlds/stunt-cannon-presentation.ts'
 import type { Piece } from '../../../packages/hidden-worlds/stunt-layout.ts'
 import { courseSurface, emptyLevel } from '../../../packages/hidden-worlds/stunt-layout.ts'
 import { DebbieAvatar } from './debbieAvatar.ts'
+import { buildStudioPortals } from './studioPortals.ts'
+import { portalPlatformTop } from '../../../packages/hidden-worlds/stunt-portals.ts'
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T
 const labels = (id: string) => id.startsWith('wallRun') ? 'Wall run' : id.replace(/([A-Z])/g, ' $1').replace(/^./, s => s.toUpperCase())
@@ -71,11 +77,13 @@ function start() {
   const markMat = new StandardMaterial('floor-markers', scene)
   markMat.diffuseColor = Color3.FromHexString('#68869A')
   markMat.specularColor = Color3.Black()
+  const floorMarks: Mesh[] = []
   for (let i = -3; i <= 3; i++) {
     for (const cross of [false, true]) {
       const line = MeshBuilder.CreateBox('floor-line', { width: cross ? 3.05 : .008, height: .003, depth: cross ? .008 : 3.05 }, scene)
       line.position.set(cross ? 0 : i * .5, .003, cross ? i * .5 : 0)
       line.material = markMat
+      floorMarks.push(line)
     }
   }
   const body = buildRigBody(scene, 'plumber-stand-in', 'player', {
@@ -129,6 +137,30 @@ function start() {
   poolBottomMat.diffuseColor=Color3.FromHexString('#267A86')
   const bottom=MeshBuilder.CreateBox('pool-bottom',{width:2.15,depth:1.85,height:.025},scene)
   bottom.position.y=.018;bottom.material=poolBottomMat;poolMeshes.push(bottom)
+  const dressing = catPlaygroundScenery(scene)
+  const apparatusMeshes = {trapeze:trapezeMeshes,pole:poleMeshes,pool:poolMeshes}
+  const apparatusParents = {
+    trapeze:new TransformNode('playground trapeze origin',scene),
+    pole:new TransformNode('playground pole origin',scene),
+    pool:new TransformNode('playground pool origin',scene),
+  }
+  const apparatusIds = Object.keys(apparatusParents) as CatApparatus[]
+  for(const id of apparatusIds) for (const mesh of apparatusMeshes[id]) mesh.parent=apparatusParents[id]
+  let catScenery = false
+  const showCat = (on:boolean) => {
+    if (catScenery===on) return
+    catScenery=on
+    dressing.setEnabled(on)
+    wallMat.alpha=on ? .19 : .75
+    updateBar([0,TRAPEZE_PIVOT[1]-TRAPEZE_LENGTH,0])
+    for (const id of apparatusIds) {
+      const parent=apparatusParents[id]
+      parent.position.copyFromFloats(...(on ? CAT_APPARATUS[id].origin : [0,0,0] as V3))
+      parent.scaling.setAll(on ? CAT_APPARATUS[id].scale : 1)
+      const visible=on || mode===id
+      for (const mesh of apparatusMeshes[id]) mesh.setEnabled(visible)
+    }
+  }
   const wallPlanes = stuntRoomWalls()
   const wallMat = new StandardMaterial('rebound-wall',scene)
   wallMat.diffuseColor = Color3.FromHexString('#56778C'); wallMat.alpha=.75
@@ -138,11 +170,14 @@ function start() {
   })
   let authoredLevel = emptyLevel()
   const support = (x: number,z: number,y: number) => courseSurface(authoredLevel.pieces,x,z,y)
+  const catEquipment = new CatPlaygroundEquipment()
+  let absorbCatJump = false
   const controller = new PlumberController(createRoomModel({planes:wallPlanes}), support)
   let previousFloorHeight = 0, launched = false
   let activeCannon: Piece | undefined, cannonTime = 0
   const resetFloor = () => {
     controller.reset()
+    catEquipment.reset(); absorbCatJump=false
     launched = false
     activeCannon = undefined
     cannonTime = 0
@@ -168,24 +203,43 @@ function start() {
   window.addEventListener('keydown', unlockAudio, gesture)
   window.addEventListener('pointerdown', e => { if (e.pointerType === 'mouse') unlockAudio(e) },gesture)
   window.addEventListener('pointerup', unlockAudio, gesture)
-  let mode: 'free' | 'rope' | 'trapeze' | 'pole' | 'pool' | 'clip' | 'gallery' = 'free', time = 0, paused = false
+  let mode: 'free' | 'portal' | 'rope' | 'trapeze' | 'pole' | 'pool' | 'clip' | 'gallery' = 'free', time = 0, paused = false
   const keys = new Set<string>(), held = new Set<string>()
   let queuedStunt: GroundStunt | undefined
-  const clearInput = () => { keys.clear(); held.clear(); queuedStunt = undefined }
+  let queuedTurn: -1 | 1 | undefined
+  const clearInput = () => { keys.clear(); held.clear(); queuedStunt = undefined; queuedTurn = undefined }
   let editingLayout = false
   const playing = () => mode !== 'clip' && mode !== 'gallery'
   // Fit the full wall-practice area, including the near corners, without
   // following the heroine or requiring the seated spectator to move.
   const fitCamera = () => {
     const aspect = canvas.clientWidth / Math.max(1, canvas.clientHeight)
-    camera.radius = mode === 'free' ? Math.min(9, 5.3 * Math.max(1, 1.1 / Math.max(.4, aspect))) : playing() ? 3.65 : 1.65
+    camera.radius = (mode === 'free' || mode === 'portal') ? Math.min(9, 5.3 * Math.max(1, 1.1 / Math.max(.4, aspect))) : playing() ? 3.65 : 1.65
+  }
+  const portalController = new PlumberController(createRoomModel({planes:wallPlanes}),
+    (x,z,maxHeight) => ({height:portalPlatformTop(portals.route.anchor,x,z,maxHeight),contact:'solid'}))
+  const portals = buildStudioPortals(scene, () => { updateMode('portal'); portals.action.focus({preventScroll:true}) }, clearInput)
+  portals.action.onclick = () => {
+    // This private rehearsal has a clear, fixed-size stage, separate from the editor's layout.
+    if (portals.route.start(portalController.position, ([x,y,z]) =>
+      Math.hypot(x,z)<1.20 && Math.abs(portalPlatformTop(portals.route.anchor,x,z,y+.002)-y)<.002)) {
+      clearInput(); canvas.focus({preventScroll:true})
+    }
   }
   const updateMode = (next: typeof mode) => {
     mode = next; time = 0; paused = false; clearInput(); stuntSound.silence()
+    if (mode !== 'free') { catEquipment.reset(); showCat(false) }
     fitCamera()
     camera.alpha = mode === 'pole' ? -.65 : -Math.PI / 2
     camera.target.set(0, playing() ? .32 : .65, 0)
-    for (const mesh of wallMeshes) mesh.setEnabled(mode === 'free')
+    wallMeshes.forEach((mesh,i) => mesh.setEnabled(mode === 'free' ||
+      (mode === 'portal' && (i!==0 || portals.route.anchor.kind==='floor'))))
+    const trapRehearsal = mode==='portal' && portals.route.anchor.kind==='floor'
+    floor.setEnabled(!trapRehearsal)
+    for (const mesh of floorMarks) mesh.setEnabled(mode!=='portal')
+    portals.setActive(mode==='portal')
+    if (mode==='portal') portals.refresh(portalController.position,0)
+    for (const id of ['portal-wall','portal-floor']) $<HTMLButtonElement>(id).disabled = editingLayout
     for (const mesh of ropeMeshes) mesh.setEnabled(mode === 'rope')
     for(const [id,meshes] of [['trapeze',trapezeMeshes],['pole',poleMeshes],['pool',poolMeshes]] as const){
       for(const mesh of meshes)mesh.setEnabled(mode===id)
@@ -197,15 +251,15 @@ function start() {
       : mode === 'pole' ? ['left','right','crouch']
       : mode === 'pool' ? ['slide','crouch'] : []
     for (const button of document.querySelectorAll<HTMLButtonElement>('[data-move]'))
-      button.disabled = disabled.includes(button.dataset.move!) || (mode !== 'free' && (button.dataset.move === 'wallRun' || STUNTS.some(s=>s===button.dataset.move)))
+      button.disabled = disabled.includes(button.dataset.move!) || (mode !== 'free' && (button.dataset.move === 'wallRun' || button.dataset.move?.startsWith('airTurn') || STUNTS.some(s=>s===button.dataset.move)))
     document.querySelector<HTMLButtonElement>('[data-move="jump"]')!.textContent =
       mode === 'rope' ? 'Flip to other rope' : mode === 'trapeze' || mode === 'pole' ? 'Grab / release' : mode === 'pool' ? 'Dive / surface' : 'Jump / double jump'
-    $('controls-hint').textContent = mode === 'rope' ? 'Left/right or stick to balance along the rope. Jump to flip to the opposite rope.' : mode === 'trapeze' ? 'Jump to grab the bar, up/down to pump the swing, jump again to release.' : mode === 'pole' ? 'Jump to grab the pole, up to climb, down or slide to descend, jump again to dismount.' : mode === 'pool' ? 'Move to swim. Jump toggles diving below the surface and returning to it.' : 'WASD/arrows · Space jump · Shift slide · C crouch. Gamepad: stick, A, B, X. Jump into a wall to rebound, then jump again to flip. Chain three running jumps after landing; crouch + jump for backflip. Z/X/V/B: roll, cartwheel, front/back handspring. Gamepad: D-pad up/right/left/down. Hold R (Y on gamepad) with along-wall movement, and jump into the wall to run.'
+    $('controls-hint').textContent = mode === 'rope' ? 'Left/right or stick to balance along the rope. Jump to flip to the opposite rope.' : mode === 'trapeze' ? 'Jump to grab the bar, up/down to pump the swing, jump again to release.' : mode === 'pole' ? 'Jump to grab the pole, up to climb, down or slide to descend, jump again to dismount.' : mode === 'pool' ? 'Move to swim. Jump toggles diving below the surface and returning to it.' : 'WASD/arrows · Space jump · Shift slide · C crouch. Gamepad: stick, A, B, X. Jump into a wall to rebound, then jump again to flip. Chain three running jumps after landing; crouch + jump for backflip. Z/X/V/B: roll, cartwheel, front/back handspring. Gamepad: D-pad up/right/left/down. Hold R (Y on gamepad) with along-wall movement, and jump into the wall to run. In the air: Q/E or LB/RB to turn.'
     $('free').setAttribute('aria-pressed', String(mode === 'free'))
     $('pause').setAttribute('aria-pressed', 'false')
     $<HTMLButtonElement>('pause').disabled = playing()
     $('pause').textContent = 'Pause preview'
-    $('mode').textContent = mode === 'free' ? 'Free play' : mode === 'rope' ? 'Rope practice' : mode === 'trapeze' ? 'Trapeze practice' : mode === 'pole' ? 'Pole practice' : mode === 'pool' ? 'Pool practice' : mode === 'gallery' ? 'Transition gallery' : 'Clip preview'
+    $('mode').textContent = mode === 'free' ? 'Free play' : mode === 'portal' ? 'Entrances rehearsal' : mode === 'rope' ? 'Rope practice' : mode === 'trapeze' ? 'Trapeze practice' : mode === 'pole' ? 'Pole practice' : mode === 'pool' ? 'Pool practice' : mode === 'gallery' ? 'Transition gallery' : 'Clip preview'
   }
   $('free').onclick = () => { resetFloor(); updateMode('free'); canvas.focus({ preventScroll: true }) }
   $('rope').onclick = () => { rope.reset(); updateMode('rope'); canvas.focus({ preventScroll: true }) }
@@ -221,7 +275,7 @@ function start() {
     $('pause').setAttribute('aria-pressed', String(paused))
   }
   $('reset').onclick = () => { resetFloor(); rope.reset(); trapeze.reset(); pole.reset(); pool.reset(); updateMode(playing() ? mode : 'free'); canvas.focus({ preventScroll: true }) }
-  const movementKeys = new Set(['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space','ShiftLeft','ShiftRight','KeyC','KeyR',...Object.values(stuntControls).map(([key])=>key)])
+  const movementKeys = new Set(['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space','ShiftLeft','ShiftRight','KeyC','KeyR','KeyF','KeyQ','KeyE',...Object.values(stuntControls).map(([key])=>key)])
   window.addEventListener('keydown', e => {
     if (editingLayout || !playing() || !movementKeys.has(e.code) || e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement || (e.target instanceof HTMLButtonElement && e.code === 'Space')) return
     e.preventDefault(); keys.add(e.code)
@@ -232,12 +286,14 @@ function start() {
   for (const button of document.querySelectorAll<HTMLButtonElement>('[data-move]')) {
     const action = button.dataset.move!
     const stunt = STUNTS.find(name=>name===action)
+    const turn = action === 'airTurnLeft' ? -1 : action === 'airTurnRight' ? 1 : undefined
     button.addEventListener('pointerdown', e => {
       if (editingLayout) return
       e.preventDefault()
       if (!playing()) { resetFloor(); updateMode('free') }
       button.setPointerCapture(e.pointerId); held.add(action)
       queuedStunt = stunt ?? queuedStunt
+      queuedTurn = turn ?? queuedTurn
     })
     const release = () => held.delete(action)
     button.addEventListener('pointerup', release)
@@ -247,7 +303,7 @@ function start() {
       if (e.code === 'Space' || e.code === 'Enter') {
         e.preventDefault(); if (!playing()) { resetFloor(); updateMode('free') }
         held.add(action)
-        if (!e.repeat) queuedStunt = stunt ?? queuedStunt
+        if (!e.repeat) { queuedStunt = stunt ?? queuedStunt; queuedTurn = turn ?? queuedTurn }
       }
     })
     button.addEventListener('keyup', e => { if (e.code === 'Space' || e.code === 'Enter') release() })
@@ -314,6 +370,39 @@ function start() {
   }
   updateMode('free')
   void loadAvatar()
+  const apparatusAction = $<HTMLButtonElement>('cat-apparatus-action')
+  const apparatusStatus = $('cat-apparatus-status')
+  const apparatusControls = $('cat-apparatus-controls')
+  const returnToCatFloor = (next:{position:V3;yaw:number}) => {
+    controller.reset()
+    controller.position=[Math.max(-1.35,Math.min(1.35,next.position[0])),next.position[1],
+      Math.max(-1.35,Math.min(1.35,next.position[2]))]
+    controller.yaw=next.yaw
+    previousFloorHeight=next.position[1]
+    absorbCatJump=true
+  }
+  const activateCat = () => {
+    if (mode !== 'free' || !catScenery || editingLayout || controller.cannonPhase) return
+    if (catEquipment.active) {
+      catEquipment.leave()
+    } else { catEquipment.enter(controller.position) }
+  }
+  apparatusAction.onclick = () => { activateCat(); canvas.focus({preventScroll:true}) }
+  const refreshCat = () => {
+    apparatusControls.hidden=!catScenery || editingLayout
+    if (apparatusControls.hidden) return
+    const active=catEquipment.active, near=!active && !controller.cannonPhase ? nearCatApparatus(controller.position) : undefined
+    const label=catEquipment.readyToLeave ? 'Climb out' : near ? 'Use '+CAT_APPARATUS_LABELS[near] : 'Use equipment'
+    if (apparatusAction.textContent!==label) apparatusAction.textContent=label
+    const message = active==='pool' ? 'Move to swim. Jump dives or surfaces; F climbs out.'
+      : active==='pole' ? 'Up climbs, down slides. Jump to dismount.'
+      : active==='trapeze' ? 'Up/down pumps the swing. Jump to let go.'
+      : near ? CAT_APPARATUS_LABELS[near]+' is ready.' : 'Walk to a gold ring to use equipment.'
+    if (apparatusStatus.textContent!==message) apparatusStatus.textContent=message
+    apparatusAction.disabled=!!active ? !catEquipment.readyToLeave : !near
+    if (active) canvas.dataset.apparatus=active
+    else delete canvas.dataset.apparatus
+  }
   const cannonControls = $('cannon-controls'), cannonStatus = $('cannon-status')
   const cannonEnter = $<HTMLButtonElement>('cannon-enter'), cannonAim = $<HTMLInputElement>('cannon-aim')
   const cannonLaunch = $<HTMLButtonElement>('cannon-launch'), cannonExit = $<HTMLButtonElement>('cannon-exit')
@@ -326,7 +415,7 @@ function start() {
     if (cannonControls.hidden) return
     const phase = controller.cannonPhase
     const near = !!nearbyCannon()
-    cannonEnter.disabled = !!phase || !near || paused
+    cannonEnter.disabled = !!phase || !near || paused || !!catEquipment.active
     cannonAim.disabled = cannonLaunch.disabled = phase !== 'ready' || paused
     cannonExit.disabled = !phase && !launched
     const message = phase === 'ready' ? 'Debbie is in. Aim, then launch.' : phase === 'flight'
@@ -373,7 +462,10 @@ function start() {
     if (next) $('mode').textContent = 'Edit layout'
     else canvas.focus({ preventScroll:true })
   })
+  let catActionHeld=false
   engine.runRenderLoop(() => {
+    showCat(mode==='free' && designer.isCatPlayground())
+    refreshCat()
     if (designer.editing()) {
       if (canvas.dataset.avatar === 'debbie') debbie?.hide()
       body.root.setEnabled(false)
@@ -398,11 +490,34 @@ function start() {
       }) : undefined
       queuedStunt = undefined
       const wallRun = mode === 'free' && (pressed('wallRun','KeyR') || !!pad?.buttons[3]?.pressed)
-      const input = { x, z, stunt, wallRun, jump: pressed('jump','Space') || !!pad?.buttons[0]?.pressed, slide: pressed('slide','ShiftLeft','ShiftRight') || !!pad?.buttons[1]?.pressed, crouch: pressed('crouch','KeyC') || !!pad?.buttons[2]?.pressed }
-      const floorActor = mode === 'free' ? controller.step(input, dt) : undefined
+      const leftTurn = pressed('airTurnLeft','KeyQ') || !!pad?.buttons[4]?.pressed
+      const rightTurn = pressed('airTurnRight','KeyE') || !!pad?.buttons[5]?.pressed
+      const airTurn = mode === 'free' && (!controller.cannonPhase || cannonTime >= CANNON_REVEAL_SECONDS)
+        ? queuedTurn ?? (leftTurn === rightTurn ? undefined : leftTurn ? -1 as const : 1 as const) : undefined
+      queuedTurn = undefined
+      const input = { x, z, stunt, wallRun, airTurn, jump: pressed('jump','Space') || !!pad?.buttons[0]?.pressed, slide: pressed('slide','ShiftLeft','ShiftRight') || !!pad?.buttons[1]?.pressed, crouch: pressed('crouch','KeyC') || !!pad?.buttons[2]?.pressed }
+      const catPressed = keys.has('KeyF') || !!pad?.buttons[10]?.pressed
+      if (catPressed && !catActionHeld) activateCat()
+      catActionHeld=catPressed
+      const catFrame = catScenery ? catEquipment.step(input,dt) : undefined
+      if (catFrame?.exit) returnToCatFloor(catFrame.exit)
+      if (!input.jump) absorbCatJump=false
+      const floorActor = mode === 'free' && !catFrame
+        ? controller.step(absorbCatJump ? {...input,jump:false} : input,dt) : undefined
       if (floorActor?.cues?.length && !document.hidden) stuntSound.play(floorActor.cues)
-      const actor: EquipmentActor = floorActor ?? (mode === 'rope' ? rope : mode === 'trapeze' ? trapeze : mode === 'pole' ? pole : pool).step(input, dt)
-      if (mode === 'free') {
+      const portalFrame = mode==='portal' ? portals.route.step(dt) : undefined
+      if (mode==='portal' && portalFrame?.finished && portals.route.phase==='stage') {
+        portalController.reset()
+        portalController.position = portalFrame.actor.position
+        portalController.yaw = portalFrame.actor.yaw
+        clearInput()
+      }
+      if (mode==='portal') portals.refresh(portalController.position,portalFrame?.opening ?? 0)
+      const visible = mode!=='portal' || portals.route.phase!=='backstage'
+      const actor: EquipmentActor = catFrame?.actor ?? floorActor ?? (mode==='portal'
+        ? portalFrame?.actor ?? portalController.step(visible ? input : {x:0,z:0,jump:false,slide:false},dt)
+        : (mode === 'rope' ? rope : mode === 'trapeze' ? trapeze : mode === 'pole' ? pole : pool).step(input,dt))
+      if (floorActor) {
         const [x,y,z] = actor.position
         const contact = support(x,z,y+.002)
         // Near the floor, a short frame can settle a descent without an
@@ -414,28 +529,42 @@ function start() {
       designer.tick(dt)
       const displayedHeight = actor.position[1].toFixed(3)
       if (canvas.dataset.actorHeight !== displayedHeight) canvas.dataset.actorHeight = displayedHeight
+      if (catScenery) {
+        canvas.dataset.actorX=actor.position[0].toFixed(3)
+        canvas.dataset.actorZ=actor.position[2].toFixed(3)
+      } else if (canvas.dataset.actorX !== undefined) {
+        delete canvas.dataset.actorX; delete canvas.dataset.actorZ
+      }
       const phase = mode === 'free' ? controller.cannonPhase : undefined
       const staged = activeCannon && phase ? cannonPresentation(activeCannon,actor.yaw,actor.position,phase === 'flight' ? cannonTime : undefined) : undefined
       if (phase === 'flight') cannonTime+=dt
       if (mode === 'free') designer.aimCannon(activeCannon?.id,activeCannon ? activeCannon.turn*Math.PI/2 + cannonAim.valueAsNumber*Math.PI/180 : undefined)
-      const clip = mode === 'free' ? debbie?.draw(actor.motion, actor.pose, actor.position, actor.yaw, dt,staged) : undefined
+      const turn = floorActor?.airTurn
+      const renderPose = staged && turn ? airTurnPose(staged.pose,turn) : staged?.pose ?? actor.pose
+      const renderPosition = staged?.position ?? actor.position
+      const clip = catFrame ? debbie?.drawApparatus(actor.motion,actor.pose,actor.position,actor.yaw,actor.grip)
+        : visible && (mode==='free' || mode==='portal')
+          ? debbie?.draw(actor.motion,renderPose,renderPosition,actor.yaw,dt,turn ? undefined : staged) : undefined
       const crop = !clip && staged?.crop ? Plane.FromPositionAndNormal(Vector3.FromArray(staged.crop.point),Vector3.FromArray(staged.crop.normal)) : null
       for (const material of body.materials) material.clipPlane=crop
       if (!clip) {
         if (canvas.dataset.avatar === 'debbie') debbie?.hide()
-        applyPose(body, staged?.pose ?? actor.pose, staged?.position ?? actor.position, actor.yaw)
+        applyPose(body, renderPose, renderPosition, actor.yaw)
         if(actor.grip)applyGrip(body,actor.grip)
       }
-      const avatar = clip ? 'debbie' : 'stand-in'
+      const avatar = clip ? 'debbie' : visible ? 'stand-in' : 'backstage'
       if (canvas.dataset.avatar !== avatar) {
         canvas.dataset.avatar = avatar
-        body.root.setEnabled(!clip)
+        body.root.setEnabled(visible && !clip)
       }
       if (canvas.dataset.avatarClip !== clip) {
         if (clip) canvas.dataset.avatarClip = clip
         else delete canvas.dataset.avatarClip
       }
-      if(actor.bar)updateBar(actor.bar)
+      if (actor.bar) {
+        const anchor=CAT_APPARATUS.trapeze
+        updateBar(catFrame ? actor.bar.map((n,i)=>(n-anchor.origin[i])/anchor.scale) as V3 : actor.bar)
+      }
       report(actor.motion)
     } else {
       for (const material of body.materials) material.clipPlane=null
@@ -445,6 +574,8 @@ function start() {
         canvas.dataset.avatar = 'stand-in'
         delete canvas.dataset.avatarClip
       }
+      body.root.setEnabled(true)
+      canvas.dataset.avatar = 'stand-in'
       if (!paused) time += dt
       const id = selected.value as Motion
       const frame = mode === 'gallery' ? galleryAt(time) : { motion: id, pose: sampleMotion(id, CLIPS[id].loop ? time : time % (CLIPS[id].seconds + .55)) }

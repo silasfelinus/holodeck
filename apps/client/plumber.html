@@ -10,6 +10,10 @@
 <body>
 <main>
   <header><div><p class="eyebrow">HIDDEN WORLDS / DEVELOPMENT DEMO</p><h1>Break a Leg!</h1></div><a id="return-to-holodeck" href="./?resume=game">Back to Holodeck</a></header>
+  <script>
+    if (new URLSearchParams(location.search).get('start') === 'cat-room')
+      document.getElementById('return-to-holodeck').href = './?resume=game&start=cat-room'
+  </script>
   <div class="workspace">
     <section class="stage" aria-label="3D movement stage">
       <canvas id="stage" data-avatar="stand-in" tabindex="0" aria-label="3D heroine on a simulated floor"></canvas>
@@ -21,8 +25,15 @@
       <section class="courses" aria-label="Practice courses">
         <h3>Try a stunt course</h3>
         <div class="actions"><button id="maker-warmup" type="button" aria-pressed="false">Wall-to-Pad</button><button id="maker-corner" type="button" aria-pressed="false">Two-Wall Rebound</button><button id="maker-cannon" type="button" aria-pressed="false">Across the Big Top</button></div>
+        <button id="maker-cat-room-playground" type="button" aria-pressed="false">Cat Room Playground</button>
         <p id="maker-course-hint" role="status">Pick a course or keep exploring the floor.</p>
         <button id="maker-retry" type="button" disabled>Retry course</button>
+      </section>
+      <section id="cat-apparatus-controls" class="courses" aria-label="Playground equipment" hidden>
+        <h3>Playground equipment</h3>
+        <p id="cat-apparatus-status" role="status">Walk to a gold ring to use equipment.</p>
+        <button id="cat-apparatus-action" type="button" disabled>Use equipment</button>
+        <p id="cat-apparatus-bindings" class="note">F or left stick click to use nearby equipment.</p>
       </section>
       <section id="cannon-controls" class="courses" aria-label="Performer cannon" hidden>
         <h3>Performer cannon</h3>
@@ -32,6 +43,14 @@
           <label for="cannon-aim">Aim left or right</label><input id="cannon-aim" type="range" min="-18" max="18" value="0" step="3" disabled>
           <button id="cannon-launch" type="button" disabled>Launch Debbie</button>
           <button id="cannon-exit" type="button" disabled>Reset cannon stunt</button>
+        </div>
+      </section>
+      <section class="courses" aria-label="Entrances rehearsal">
+        <h3>Stage entrances</h3>
+        <div class="actions"><button id="portal-wall" type="button" aria-pressed="false">Wall curtain</button><button id="portal-floor" type="button" aria-pressed="false">Floor trapdoor</button></div>
+        <div id="portal-controls" hidden>
+          <p id="portal-status" role="status">Debbie is waiting backstage.</p>
+          <div class="actions"><button id="portal-action" type="button">Enter through wall curtain</button><button id="portal-retry" type="button">Reset entrance</button></div>
         </div>
       </section>
       <details>
@@ -86,6 +105,7 @@
         <div class="actions"><button data-move="somersault">Somersault</button><button data-move="cartwheel">Cartwheel</button></div>
         <div class="actions"><button data-move="frontHandspring">Front handspring</button><button data-move="backHandspring">Back handspring</button></div>
         <button data-move="wallRun">Hold wall run</button>
+        <div class="actions"><button data-move="airTurnLeft">Air turn left</button><button data-move="airTurnRight">Air turn right</button></div>
       </details>
       <p id="controls-hint">WASD/arrows · Space jump · Shift slide · C crouch. Gamepad: stick, A, B, X. Jump into a wall to rebound, then jump again to flip. Chain three running jumps after landing; crouch + jump for backflip.</p>
       <hr>
