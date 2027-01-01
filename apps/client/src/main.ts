@@ -3214,16 +3214,7 @@ export async function start(onFirstFrame: () => void) {
   const startMode = element('start-mode')
   const startAR = element<HTMLButtonElement>('start-mode-ar')
   const startVR = element<HTMLButtonElement>('start-mode-vr')
-  const startBrowser = element<HTMLButtonElement>('start-mode-browser')
   const browserAR = element<HTMLButtonElement>('browser-ar')
-  const phoneLayout = matchMedia('(max-width: 600px)')
-  const touchLayout = matchMedia('(pointer: coarse)')
-  const updateBrowserMode = () => { startBrowser.textContent = phoneLayout.matches ? 'Mobile' : touchLayout.matches ? 'Tablet' : 'Desktop' }
-  updateBrowserMode()
-  phoneLayout.addEventListener('change', updateBrowserMode)
-  touchLayout.addEventListener('change', updateBrowserMode)
-  startMode.hidden = false
-  startBrowser.addEventListener('click', () => { startMode.hidden = true; canvas.focus({ preventScroll: true }) })
   if (!window.isSecureContext) {
     xrStatus.textContent = 'VR needs a trusted HTTPS address; desktop is available.'; enter.hidden = true
     return

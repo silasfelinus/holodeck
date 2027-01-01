@@ -40,6 +40,7 @@ for (const name of (process.env.HOLODECK_MODE_SCENARIO ?? Object.keys(cases).joi
     await page.goto(new URL('/?start=hall',url).href,{timeout:90000})
     const view=page.locator('#start-mode')
     await view.waitFor({timeout:90000})
+    await page.locator('#room-opening').waitFor({state:'hidden',timeout:90000})
     assert.equal(await view.locator('#start-mode-browser').textContent(),spec.flat)
     for(const mode of ['ar','vr']){
       const btn=view.locator('#start-mode-'+mode)
