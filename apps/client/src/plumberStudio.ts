@@ -3,6 +3,7 @@ import { CAT_APPARATUS } from '../../../packages/hidden-worlds/cat-playground.ts
 import { CAT_APPARATUS_LABELS, CatPlaygroundEquipment, nearCatApparatus } from '../../../packages/hidden-worlds/cat-playground-equipment.ts'
 import type { CatApparatus } from '../../../packages/hidden-worlds/cat-playground-equipment.ts'
 import { catPlaygroundScenery } from './catPlaygroundScenery.ts'
+import { stageWallFeed } from './stageWallFeed.ts'
 import { breakALegReturn } from './flatGame'
 import { StuntSound } from './stuntSound.ts'
 import { ArcRotateCamera, Color3, Color4, Engine, HemisphericLight, MeshBuilder, Plane, Scene, StandardMaterial, TransformNode, Vector3 } from '@babylonjs/core'
@@ -173,6 +174,19 @@ function start() {
     const m=MeshBuilder.CreateBox(p.id+'-wall',{width:p.normal[0]===0?3:.04,height:1,depth:p.normal[0]===0?.04:3},scene)
     m.position.set(p.center[0]-p.normal[0]*.02,p.center[1],p.center[2]-p.normal[2]*.02);m.material=wallMat;return m
   })
+  const feed = stageWallFeed(scene,canvas,wallPlanes[0]!.center[2],wallMeshes)
+  const feedButton = $<HTMLButtonElement>('stage-feed-toggle')
+  let feedOn = !matchMedia('(prefers-reduced-motion: reduce)').matches
+  const refreshFeedButton = () => {
+    feedButton.setAttribute('aria-pressed',String(feedOn))
+    feedButton.textContent=feedOn?'Stage Cam: on':'Stage Cam: off'
+  }
+  feedButton.onclick=()=>{
+    feedOn=!feedOn
+    if(!feedOn)feed.update(undefined,0)
+    refreshFeedButton()
+  }
+  refreshFeedButton()
   let authoredLevel = emptyLevel()
   const support = (x: number,z: number,y: number) => courseSurface(authoredLevel.pieces,x,z,y)
   const catEquipment = new CatPlaygroundEquipment()
@@ -543,6 +557,7 @@ function start() {
     splash.setEnabled(false)
     if (designer.editing()) {
       gliders.update()
+      feed.update(undefined,0)
       if (canvas.dataset.avatar === 'debbie') debbie?.hide()
       body.root.setEnabled(false)
       canvas.dataset.avatar = 'layout'
@@ -670,8 +685,10 @@ function start() {
         const anchor=CAT_APPARATUS.trapeze
         updateBar(catFrame ? actor.bar.map((n,i)=>(n-anchor.origin[i])/anchor.scale) as V3 : actor.bar)
       }
+      feed.update(feedOn&&!document.hidden&&visible ? renderPosition : undefined,dt)
       report(actor.motion)
     } else {
+      feed.update(undefined,0)
       for (const material of body.materials) material.clipPlane=null
       if (canvas.dataset.avatar === 'debbie') {
         debbie?.hide()
@@ -692,7 +709,7 @@ function start() {
   })
   const resize = new ResizeObserver(() => { engine.resize(); fitCamera() })
   resize.observe(canvas)
-  window.addEventListener('pagehide', event => { if (!event.persisted) { soundInputs.abort(); stuntSound.dispose(); resize.disconnect(); ++avatarEpoch; assetRequest?.abort(); debbie?.dispose(); body.dispose(); scene.dispose(); engine.dispose() } })
+  window.addEventListener('pagehide', event => { if (!event.persisted) { soundInputs.abort(); stuntSound.dispose(); resize.disconnect(); ++avatarEpoch; assetRequest?.abort(); feed.dispose(); debbie?.dispose(); body.dispose(); scene.dispose(); engine.dispose() } })
 }
 try { start() } catch (error) {
   const message = $('error')
