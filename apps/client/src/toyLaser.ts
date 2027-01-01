@@ -25,7 +25,10 @@ export class ToyLaser implements Play {
   fire(grip: Grip) {
     const { stage } = this, from = out(RAY.muzzle, grip.frame), tone = TONES[this.shots++ % 2]!
     this.hum = 1
-    this.show(shine(from, grip.way, stage.world, stage.targets()), tone, 0.02 + 0.012 * grip.warm)
+    const beam = shine(from, grip.way, stage.world, stage.targets())
+    this.show(beam, tone, 0.02 + 0.012 * grip.warm)
+    const impact = beam.turns[0]
+    if (impact) stage.arRayImpact?.(impact.at, impact.normal)
     stage.sound.zap(from, grip.warm); stage.haptic(grip.side, 0.3)
     const mouth = stage.fx.local(from)
     stage.fx.air.glow(mouth, tone, 0.16, 0.1); stage.fx.air.ring(mouth, tone, 0.14, 0.13, grip.way)

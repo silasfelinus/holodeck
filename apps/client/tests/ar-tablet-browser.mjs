@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { chromium } from 'playwright'
+import { SHELVES, shelfOf } from '../../../packages/toys/items.ts'
+import { toySpots } from '../src/toyTablet.ts'
 import { AR_BUTTON } from '../src/arControl.ts'
 import { DESKTOP_TABLET_ENTRY } from '../src/desktopLayout.ts'
 import { openTab, press, tablet, tabletAway } from './page-tools.mjs'
@@ -14,14 +16,20 @@ const browser = await chromium.launch({
 })
 try {
   for (const scenario of (process.env.HOLODECK_AR_SCENARIO ? [process.env.HOLODECK_AR_SCENARIO] : ['unsupported', 'denied', 'available', 'mesh-only'])) {
-    const context = await browser.newContext({ viewport: { width: 1280, height: 760 } })
+    const context = await browser.newContext({
+      viewport: scenario === 'wall-marks' ? { width: 800, height: 500 } : { width: 1280, height: 760 },
+    })
     await tabletAway(context)
-    await context.route('**/*', route => new URL(route.request().url()).origin === origin.origin ? route.continue() : route.abort())
+    await context.route('**/*', route => {
+      const url = new URL(route.request().url())
+      return url.origin === origin.origin && !(scenario === 'wall-marks' && /^\/(api|images|holodeck\/sets)\//.test(url.pathname))
+        ? route.continue() : route.abort()
+    })
     await context.addInitScript({ content: iwer + `
       ;(() => {
         const scenario = ${JSON.stringify(scenario)}
         const device = new IWER.XRDevice(scenario === 'unsupported' ? { ...IWER.metaQuest3, supportedSessionModes: ['inline', 'immersive-vr'] } : IWER.metaQuest3)
-        device.installRuntime({ forceInstall: true })
+        device.installRuntime({ forceInstall: true }); window.__marksDevice = device
         const request = navigator.xr.requestSession.bind(navigator.xr)
         window.xrRequests = []; window.arReferenceRequests = []
         navigator.xr.requestSession = async (mode, options) => {
@@ -69,6 +77,7 @@ try {
     ` })
     const page = await context.newPage()
     const errors = []
+    page.setDefaultTimeout(60000)
     page.on('pageerror', e => errors.push(e.message))
     await page.goto(new URL('/?start=hall', origin).href, { waitUntil: 'load', timeout: 100000 })
     await page.waitForFunction(() => Number(document.querySelector('#world')?.dataset.renderedFrames) >= 10, null, { timeout: 95000 })
@@ -152,12 +161,56 @@ try {
           continue
         }
         const seeWall = state => page.waitForFunction(s => document.querySelector('#world')?.dataset.arWall === s, state, {timeout:15000})
+        if (scenario === 'wall-marks') {
+          const findToySpot = key => {
+            const spot = toySpots({ shelves: SHELVES, cards: shelfOf('toys', true).map(id => ({ id })), out: 1 }, false)
+              .find(spot => spot.key === key)
+            assert.ok(spot, key)
+            return spot
+          }
+          await pressXRTablet(await openTab(page,'items'))
+          await pressXRTablet(findToySpot('shelf-toys'))
+          await pressXRTablet(findToySpot('item-laser'))
+          await page.waitForFunction(() => JSON.parse(document.querySelector('#world')?.dataset.toys ?? '{}').right?.startsWith('laser'))
+          const trigger = value => page.evaluate(value => {
+            const device = window.__marksDevice, right = device.controllers.right, p = device.position
+            right.position.set(p.x+.35,p.y-.3,p.z-.50); right.quaternion.set(0,0,0,1)
+            right.updateButtonValue('trigger',value)
+          },value)
+          const hasMarks = async on => page.waitForFunction(on =>
+            !!document.querySelector('#world')?.dataset.arSurfaceMarks === on, on)
+          const confirmWall = async () => {
+            await pressXRTablet(wallButton)
+            await seeWall('Confirm outlined wall')
+            await pressXRTablet(wallButton)
+            await seeContact('floor-and-wall')
+          }
+          await trigger(1)
+          await page.waitForFunction(() => JSON.parse(document.querySelector('#world')?.dataset.toys ?? '{}').shot)
+          await trigger(0)
+          await hasMarks(false)
+          await pressXRTablet(await openTab(page,'comfort'))
+          await pressXRTablet({x:32,y:462,width:704,height:42})
+          await page.evaluate(() => window.testPlanes = true)
+          await confirmWall()
+          await trigger(1); await hasMarks(true); await trigger(0)
+          await pressXRTablet(DESKTOP_TABLET_ENTRY)
+          await seeWall('off'); await hasMarks(false)
+          await confirmWall()
+          await trigger(1); await hasMarks(true); await trigger(0)
+          await page.evaluate(() => window.testPlanes = false)
+          await seeContact('floor-only'); await hasMarks(false)
+          assert.deepEqual(errors, [])
+          console.log('PASS simulated Quest AR laser hit marks, unconfirmed wall veto, clear, and plane loss')
+          await context.close()
+          continue
+        }
         await pressXRTablet(wallButton)
         await seeWall('No room data · use virtual practice')
         await page.evaluate(() => window.testPlanes = true)
         await seeWall('Confirm outlined wall')
         await pressXRTablet(wallButton)
-        await seeWall('Wall confirmed · tap to clear')
+        await seeWall('Wall confirmed · visual marks only')
         await seeContact('floor-and-wall')
         await page.evaluate(() => window.testPlanes = false)
         await seeWall('No room data · use virtual practice')

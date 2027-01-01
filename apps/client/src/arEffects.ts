@@ -2,6 +2,7 @@ import { EffectRegistry } from '../../../packages/hidden-worlds/effect-registry.
 import type { ComfortSettings, Point } from '../../../packages/hidden-worlds/effect-registry.ts'
 
 /** First renderer in the room register: Holodeck's transient toy sprites, not held/placed props. */
+type WallMarkView = { policy(opacity: number, motion: number): void; clear(): void }
 type ArEffectView = { arEffectPolicy(opacity: number, motion: number): void; clearArEffects(): void }
 const HORROR: ComfortSettings['horror'][] = ['off', 'eerie', 'frightening']
 const DENSITY = [0.25, 0.5, 0.75, 1]
@@ -9,10 +10,12 @@ const DENSITY = [0.25, 0.5, 0.75, 1]
 export class ArEffects {
   private registry?: EffectRegistry
   private readonly view: ArEffectView
+  private readonly wallMarks?: WallMarkView
   private comfort: ComfortSettings
   private tracked = false
   private feet?: Point
-  constructor(view: ArEffectView, reducedMotion: boolean) {
+  constructor(view: ArEffectView, reducedMotion: boolean, wallMarks?: WallMarkView) {
+    this.wallMarks = wallMarks
     this.view = view
     this.comfort = { reducedMotion, creatureDensity: 1, horror: 'off', flashes: true }
   }
@@ -48,6 +51,11 @@ export class ArEffects {
       id: 'transient-toy-sprites', kind: 'effect', cost: 1,
       apply: policy => this.view.arEffectPolicy(policy.opacity, policy.motionScale),
       remove: () => this.view.clearArEffects(),
+    })
+    this.registry?.register({
+      id: 'cartoon-wall-marks', kind: 'effect', cost: 1,
+      apply: policy => this.wallMarks?.policy(policy.opacity, policy.motionScale),
+      remove: () => this.wallMarks?.clear(),
     })
   }
   clear() {

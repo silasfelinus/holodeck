@@ -26,6 +26,7 @@ export type Stage = {
   practiceSweep?(from: Vec3, to: Vec3, radius: number): void
   /** Somebody was hit: how hard, which way, and how good a shot it was. */
   hurt(by: ItemId, target: number, power: number, way: Vec3, trick: number, at: Vec3): void
+  arRayImpact?(at: Vec3, normal: Vec3): void
   haptic(side: Side, strength: number): void
   /** Where this item is now, in a hand or on the floor; null while it is away. */
   home(id: ItemId): Vec3 | null

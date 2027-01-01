@@ -112,3 +112,14 @@ are no model files.
 - Every visitor has their own: others in a room do not see an item, its shots, a horde, or what is painted in the air.
 - Checked in a browser and an emulated headset only. How they lie in a real hand, and the frame
   rate on a Quest 2 with a full wave, are untried.
+
+### Cartoon wall marks in AR
+
+After **Find a wall** and **Confirm outlined wall**, a direct hit from the
+virtual Laser gun can leave a small, lavender cartoon crack. The tablet labels
+the effect as visual only. The drawing stays within the confirmed outline, lasts
+six seconds, and never covers, cuts, or changes collision with the physical
+surface. The floor, unconfirmed planes, and hits too close to the edge leave no
+mark. Only ten can be visible at a time. Reduced motion skips the fade animation;
+Clear all FX, tracking or confirmation loss, and exiting AR remove the marks.
+They are never saved, shared, or added to room capture.
