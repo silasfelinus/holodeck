@@ -13,6 +13,7 @@
 // launchHub.ts merges these parts with the hall's own.
 import { HUB, HUB_SIDES } from './launchHubLayout.ts'
 import type { HubMaterial, HubPart } from './launchHubLayout.ts'
+import { inCatRoom } from '../../../packages/hidden-worlds/cat-room-starter.ts'
 import { SLIME } from './slimeCityLayout.ts'
 
 import { CLUB } from '../../../packages/neon/club.ts'
@@ -217,7 +218,7 @@ export const LAB_SPACE = { origin: [0, 0, 1100] as Vec3, south: 1060 }
 const entry = (wing: Wing) => ({ position: place(wing, OUTER + 1.1, 0, 1.65), yaw: round(wingYaw(wing)) })
 export const ROOM_ENTRY = { 'media-room': entry(MEDIA), 'cube-world': entry(CUBE), 'band-stage': entry(BAND) }
 
-export type SpaceZone = 'hub' | 'media-room' | 'cube-world' | 'band-stage' | 'slime-city' | 'infinite-gallery' | 'superfamous' | 'space-couch' | 'finders-keepers' | 'wasteland' | 'wizbattle' | 'alien-midwife' | 'alchemy-lab' | 'abyssal' | 'faerie' | 'neon' | 'dream-theatre' | 'sunset' | 'constellation-garden'
+export type SpaceZone = 'hub' | 'media-room' | 'cube-world' | 'band-stage' | 'slime-city' | 'infinite-gallery' | 'superfamous' | 'space-couch' | 'finders-keepers' | 'wasteland' | 'wizbattle' | 'alien-midwife' | 'alchemy-lab' | 'abyssal' | 'faerie' | 'neon' | 'dream-theatre' | 'sunset' | 'constellation-garden' | 'cat-room-starter'
 
 const within = (b: WingBounds, x: number, z: number) =>
   x > b.minX - b.wallThickness && x < b.maxX + b.wallThickness && z > b.minZ - b.wallThickness && z < b.maxZ + b.wallThickness
@@ -228,6 +229,7 @@ const within = (b: WingBounds, x: number, z: number) =>
  */
 export function spaceZone(position: Vec3): SpaceZone {
   const [x, , z] = position
+  if (inCatRoom(x, z)) return 'cat-room-starter'
   if (x < GALLERY_SPACE.origin[0] + GALLERY_SPACE.east) return 'infinite-gallery'
   if (x > CITY_SPACE.west) return 'superfamous'
   if (z < WASTE_SPACE.north) return 'wasteland'
