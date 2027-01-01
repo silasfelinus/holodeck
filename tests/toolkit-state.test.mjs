@@ -47,10 +47,15 @@ test('the tablet keeps only the current room objects and drops the selection wit
 })
 
 test('tablet hit areas route tabs and actions without treating whitespace as a control', () => {
-  assert.deepEqual(TABLET_TABS.map(([page]) => page), ['powers', 'places', 'items', 'library-player', 'gallery-menu', 'avatar-wardrobe', 'comfort'])
+  assert.deepEqual(TABLET_TABS.map(([page]) => page), ['powers', 'places', 'items', 'library-player', 'gallery-menu', 'avatar-wardrobe', 'familiar', 'comfort'])
   for (const [index, [page]] of TABLET_TABS.entries()) assert.equal(tabletActionAt('comfort', TAB_X(index) + 70, 100), page)
   assert.equal(tabletActionAt('comfort', TAB_X(1) - 3, 100), null, 'the gap between tabs')
   assert.equal(tabletActionAt('comfort', 755, 100), null, 'the right margin stays blank')
+  assert.equal(tabletActionAt('familiar', 100, 240), 'familiar-enable')
+  assert.equal(tabletActionAt('familiar', 100, 315), 'familiar-control')
+  assert.deepEqual([100,280,460,650].map(x=>tabletActionAt('familiar',x,404)),
+    ['familiar-left','familiar-forward','familiar-back','familiar-right'])
+  assert.equal(tabletActionAt('familiar', 201, 404), null, 'the gap between directional controls')
   assert.equal(tabletActionAt('comfort', 300, 230), 'snap')
   assert.equal(tabletActionAt('comfort', 100, 399), null)
   assert.equal(tabletActionAt('comfort', NaN, 200), null)
