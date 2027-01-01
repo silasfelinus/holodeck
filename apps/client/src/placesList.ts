@@ -37,7 +37,7 @@ const REPAIRED_ART: Readonly<Record<string,string>> = {
   'memory-dungeon': 'memory-dungeon/link-preview', deepheart: 'deepheart/title/deepheart-title',
 }
 const LOCAL_PLACES = new Set(['observatory','pond','curio'])
-const FIRST: readonly string[] = ['break-a-leg', 'media-room', 'infinite-gallery', 'cube-world', 'band-stage', 'zuzu-wasteland']
+const FIRST: readonly string[] = ['media-room', 'infinite-gallery', 'cube-world', 'band-stage', 'zuzu-wasteland']
 
 const from = (id: string): ListedPlace => {
   const place = PLACES.find(p => p.id === id)!, { name, line, color, art } = place
@@ -50,7 +50,7 @@ export const MUSIC_WORLDS: readonly ListedPlace[] = [world('abyssal'), FAERIE, N
 export function placeGroups(admin = false, catStarter = false): PlaceGroup[] {
   const rooms = new Set<string>(ROOMS)
   return [
-    { title: 'Main places', places: [CITY, HALL, ...(catStarter ? [CAT_STARTER] : []), ...MUSIC_WORLDS, ...FIRST.map(from), GARDEN, ...ROOMS.filter(id => !FIRST.includes(id) && !MUSIC_WORLDS.some(w => w.id === id)).map(from), HUNT, WARD, LAB] },
+    { title: 'Main places', places: [CITY, HALL, ...(catStarter ? [CAT_STARTER] : []), from('break-a-leg'), ...MUSIC_WORLDS, ...FIRST.map(from), GARDEN, ...ROOMS.filter(id => id !== 'break-a-leg' && !FIRST.includes(id) && !MUSIC_WORLDS.some(w => w.id === id)).map(from), HUNT, WARD, LAB] },
     { title: 'Coming to Holodeck', places: [BOG, ...(admin ? [CRITICAL] : [])] },
     ...(Object.keys(AVENUES) as Avenue[]).map(avenue => ({ title: AVENUES[avenue].name, places: PLACES.filter(p => p.avenue === avenue && !rooms.has(p.id)).map(p => from(p.id)) })),
   ]

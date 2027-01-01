@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { chromium } from 'playwright'
 import { readFile } from 'node:fs/promises'
 import { placeGroups } from '../src/placesList.ts'
-import { placesLayout, placesPages } from '../src/placesTablet.ts'
+import { placesCatalog } from '../src/placesTablet.ts'
 import { placeOf, spotOf } from '../../../packages/superfamous/town.ts'
 import { goTo, tabletAway, tablet, press, openTab } from './page-tools.mjs'
 import { until, tileTo } from './city-town.mjs'
@@ -22,7 +22,11 @@ try {
     const world=page.locator('#world')
     page.on('console',m=>{if(m.type()==='error'&&!m.text().startsWith('Failed to load resource')) console.error(m.text())})
     console.log('Checking',scenario, page.url())
-    const enterDemo=()=>page.waitForURL(url=>url.pathname.endsWith('/plumber.html'),{timeout:45000,waitUntil:'domcontentloaded'})
+    const choose = page.locator('#start-mode-browser')
+    await choose.waitFor({timeout:90000})
+    await page.locator('#room-opening').waitFor({state:'hidden',timeout:90000})
+    await choose.click()
+    const enterDemo=()=>page.waitForURL(url=>url.pathname.endsWith('/plumber.html'),{timeout:45000,waitUntil:'domcontentloaded'}).catch(async error=>{ console.error(page.url(),errors,await world.evaluate(w=>({...w.dataset})));throw error })
     if (scenario==='city') {
       await until(page,'city ready',()=>document.querySelector('#world')?.dataset.zone==='superfamous'&&!!document.querySelector('#world')?.dataset.town)
       await world.focus()
@@ -42,7 +46,7 @@ try {
       } else {
       await tablet(page,true)
       console.log('Tablet visible', await world.getAttribute('data-tablet-tabs'))
-      const place=placesLayout(placesPages(placeGroups())[0].places).find(({place})=>place.id==='break-a-leg').rect
+      const place=placesCatalog(placeGroups(),0).catalog.tiles.find(({place})=>place.id==='break-a-leg').rect
       if (scenario==='quest') {
         await page.locator('#enter').click()
         await until(page,'VR active',()=>document.querySelector('#world')?.dataset.xrPresentation==='vr')
