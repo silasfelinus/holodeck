@@ -6,7 +6,9 @@ import { LAB_ACHIEVEMENTS } from './rules/achievements.ts'
 import { COLLECTIONS, ELEMENTS } from './rules/catalog/index.ts'
 import { elementOf, pairKey } from './rules/engine.ts'
 import type { MixResult } from './rules/engine.ts'
+import { SECRETS, secretsFound } from './rules/secrets.ts'
 import type { Element } from './rules/types.ts'
+import type { Curio, Wonders } from './wonders.ts'
 
 export type Key = { id: string; label: string; /** Pressed in. */ on?: boolean; off?: boolean; /** In full, for a voice. */ say?: string }
 export type Line =
@@ -18,8 +20,8 @@ export type Line =
   | { t: 'bar'; label: string; value: number; of: number; detail?: string }
 export type Leaves = { left: Line[]; right: Line[] }
 /** What only the room can do. */
-export type Wish = { kind: 'pot' | 'hand' | 'smash'; element: string } | { kind: 'go'; alcove: number } | { kind: 'leave' } | null
-export type Tab = 'globes' | 'riddles' | 'shelves' | 'honors' | 'settings'
+export type Wish = { kind: 'pot' | 'hand' | 'smash' | 'shake'; element: string } | { kind: 'touch'; curio: Curio } | { kind: 'stir' } | { kind: 'go'; alcove: number } | { kind: 'leave' } | null
+export type Tab = 'globes' | 'riddles' | 'shelves' | 'honors' | 'notes' | 'settings'
 
 export const PER_LEAF = 7
 export const HINTS = ['Give me a hint', 'Name one ingredient', 'Tell me the recipe']
@@ -29,7 +31,7 @@ export const ENDING = [
   'You always wondered who left the first four globes out for you, and who wrote the riddles in handwriting so much like your own.',
   'You built this. You are going to build it. Four globes ought to be enough to start with.',
 ]
-const TABS: Record<Tab, string> = { globes: 'Globes', riddles: 'Riddles', shelves: 'Shelves', honors: 'Honors', settings: 'Settings' }
+const TABS: Record<Tab, string> = { globes: 'Globes', riddles: 'Riddles', shelves: 'Shelves', honors: 'Honors', notes: 'Notes', settings: 'Settings' }
 const SAVES = { guest: 'Kept on this device. Sign in to take them everywhere.', saving: 'Saving to your account', saved: 'Saved to your account', away: 'Your account is out of reach. Everything is safe here and will be sent later.' }
 const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'
 const nameOf = (id: string) => elementOf(id)?.name ?? id
@@ -64,6 +66,10 @@ export class Grimoire {
   query = ''; spelling = false
   leaf = 0
   open: string | null = null
+  /** Which page of the owner's notes lies open. */
+  note: string | null = null
+  /** What the room around it has to touch; a book without a room has none. */
+  wonders: Wonders | null = null
   private sure = false
   /** Goes up whenever the leaves have changed for a reason of the book's own. */
   turned = 0
@@ -91,6 +97,7 @@ export class Grimoire {
     if (this.tab === 'globes' || this.tab === 'riddles') { this.list(left); return { left, right: this.spelling ? this.letters() : this.open && this.lab.known(this.open) === (this.tab === 'globes') ? this.element(elementOf(this.open)!) : this.welcome() } }
     if (this.tab === 'shelves') return { left: [...left, ...this.shelves(0, 5)], right: this.shelves(5, 10) }
     if (this.tab === 'honors') { const lines = this.honors(); return { left: [...left, ...lines.slice(0, 6)], right: lines.slice(6) } }
+    if (this.tab === 'notes') return { left: [...left, ...this.notes()], right: this.page() }
     return { left: [...left, ...this.settings()], right: this.saves() }
   }
   private list(out: Line[]) {
@@ -116,7 +123,7 @@ export class Grimoire {
       ...known.slice(0, 4).map(([a, b]): Line => ({ t: 'say', look: 'recipe', text: nameOf(a) + ' and ' + nameOf(b) })),
       { t: 'say', look: 'small', text: e.starter && !e.recipes.length ? 'It was here before you were.' : more ? some(more, 'more way', 'more ways') + ' to make it' : 'Every way to make it is written down.' },
       { t: 'keys', keys: [{ id: 'pot:' + e.id, label: 'Into the cauldron', off: !this.lab.pot.open }, { id: 'hand:' + e.id, label: 'Bring it here' }] },
-      { t: 'keys', keys: [{ id: 'near:' + e.id, label: keeper.isFavorite(e.id) ? 'Kept close' : 'Keep close', on: keeper.isFavorite(e.id) }, { id: 'smash:' + e.id, label: 'Smash it' }, { id: 'go:' + e.alcove, label: 'Its shelf' }] },
+      { t: 'keys', keys: [{ id: 'near:' + e.id, label: keeper.isFavorite(e.id) ? 'Kept close' : 'Keep close', on: keeper.isFavorite(e.id) }, ...this.wonders ? [{ id: 'shake:' + e.id, label: 'Shake it' }] : [], { id: 'smash:' + e.id, label: 'Smash it' }, { id: 'go:' + e.alcove, label: 'Its shelf' }] },
     ]
   }
   private welcome(): Line[] {
@@ -134,13 +141,21 @@ export class Grimoire {
   }
   private shelves(from: number, to: number): Line[] { return COLLECTIONS.slice(from, to).flatMap((c): Line[] => [{ t: 'bar', label: c.name, value: c.elementIds.filter(id => this.lab.known(id)).length, of: c.elementIds.length }, { t: 'keys', keys: [{ id: 'go:' + c.alcove, label: 'Go there', say: 'Go to ' + c.name }, { id: 'list:' + c.alcove, label: 'Read', say: 'Read ' + c.name }] }]) }
   private honors(): Line[] { const { progress } = this.lab.keeper; return LAB_ACHIEVEMENTS.map((a): Line => ({ t: 'bar', label: a.name, value: Math.min(a.goal, a.progress(progress)), of: a.goal, detail: a.requirement })) }
+  private notes(): Line[] { const have = new Set(secretsFound(this.lab.keeper.progress).map(s => s.id)); return SECRETS.map((s, i): Line => ({ t: 'keys', keys: [{ id: 'note:' + s.id, label: i + 1 + '. ' + (have.has(s.id) ? s.name : 'Not found yet'), on: this.note === s.id }] })) }
+  private page(): Line[] {
+    const found = secretsFound(this.lab.keeper.progress), at = SECRETS.find(s => s.id === this.note), has = found.some(s => s.id === at?.id)
+    if (at) return [{ t: 'head', text: has ? at.name : 'Not found yet' }, { t: 'say', look: has ? 'riddle' : 'note', text: has ? at.note : at.clue }, { t: 'keys', keys: [{ id: 'note:', label: 'Close the page' }] }]
+    const around = this.wonders?.around() ?? [], out: Line[] = [{ t: 'head', text: 'The owner\'s notes' }, { t: 'say', look: 'small', text: found.length + ' of ' + SECRETS.length + ' pages found' }, { t: 'say', look: 'note', text: 'Somebody hid these around the laboratory. None of them needs a recipe.' }]
+    if (this.wonders) out.push({ t: 'say', look: 'small', text: 'In the room' }, { t: 'keys', keys: [{ id: 'stir', label: 'Stir the cauldron', off: this.lab.pot.now.stage !== 'empty' }] }, ...around.map((a): Line => ({ t: 'keys', keys: [{ id: 'touch:' + a.id, label: a.label }] })))
+    return out
+  }
   private settings(): Line[] {
     const { settings } = this.lab.keeper, sound = (key: 'music' | 'effects', label: string): Line[] => [{ t: 'say', look: 'small', text: label }, { t: 'keys', keys: [0, 0.25, 0.5, 0.75, 1].map((v, i) => ({ id: key + ':' + v, label: i ? String(i) : 'Off', on: Math.abs(settings[key] - v) < 0.13, say: label + ' ' + (i ? i + ' of 4' : 'off') })) }]
     return [
       ...sound('music', 'Music'), ...sound('effects', 'Sounds'),
       { t: 'say', look: 'small', text: 'Text size' }, { t: 'keys', keys: (['normal', 'large', 'huge'] as const).map(size => ({ id: 'size:' + size, label: { normal: 'Normal', large: 'Large', huge: 'Huge' }[size], on: settings.textSize === size })) },
       { t: 'say', look: 'small', text: 'Movement' }, { t: 'keys', keys: (['system', 'reduced', 'full'] as const).map(motion => ({ id: 'motion:' + motion, label: { system: 'As my device', reduced: 'Calm', full: 'All of it' }[motion], on: settings.motion === motion })) },
-      { t: 'keys', keys: [{ id: 'contrast', label: 'Stronger contrast', on: settings.contrast }] },
+      { t: 'keys', keys: [{ id: 'mute', label: 'Mute everything', on: settings.muted }, { id: 'contrast', label: 'Stronger contrast', on: settings.contrast }] },
     ]
   }
   private saves(): Line[] {
@@ -156,7 +171,7 @@ export class Grimoire {
     if (word !== 'over') this.sure = false
     this.turned++
     switch (word) {
-      case 'tab': if (rest in TABS) { this.tab = rest as Tab; this.leaf = 0; this.spelling = false; this.query = ''; this.open = null } break
+      case 'tab': if (rest in TABS) { this.tab = rest as Tab; this.leaf = 0; this.spelling = false; this.query = ''; this.open = null; this.note = null } break
       case 'alcove': this.show = 'all'; this.leaf = 0; this.alcove = rest === '0' ? null : this.alcove === null ? (rest === '1' ? 0 : 9) : (this.alcove + Number(rest) + 10) % 10; break
       case 'list': this.tab = 'globes'; this.alcove = Number(rest); this.show = 'all'; this.leaf = 0; this.open = null; this.query = ''; break
       case 'show': this.query = ''; this.show = this.show === rest ? 'all' : rest as 'near' | 'new'; this.leaf = 0; break
@@ -169,10 +184,14 @@ export class Grimoire {
       case 'music': case 'effects': { const v = Number(rest); if (v >= 0 && v <= 1) keeper.set({ [word]: v }) } break
       case 'size': if (rest === 'normal' || rest === 'large' || rest === 'huge') keeper.set({ textSize: rest }); break
       case 'motion': if (rest === 'system' || rest === 'reduced' || rest === 'full') keeper.set({ motion: rest }); break
+      case 'mute': keeper.set({ muted: !keeper.settings.muted }); break
+      case 'note': this.note = this.note === rest || !SECRETS.some(s => s.id === rest) ? null : rest; break
+      case 'stir': return { kind: 'stir' }
+      case 'touch': { const at = this.wonders?.around().find(a => a.id === rest); return at ? { kind: 'touch', curio: at.curio } : null }
       case 'contrast': keeper.set({ contrast: !keeper.settings.contrast }); break
       case 'bring': keeper.bringGuest(); break
       case 'over': this.sure = rest === 'ask'; if (rest === 'yes') { this.lab.leave(); keeper.startOver(); this.open = null; this.tab = 'globes' } break
-      case 'pot': case 'hand': case 'smash': return this.lab.known(rest) ? { kind: word, element: rest } : null
+      case 'pot': case 'hand': case 'smash': case 'shake': return this.lab.known(rest) ? { kind: word, element: rest } : null
       case 'go': return { kind: 'go', alcove: Number(rest) }
       case 'leave': return { kind: 'leave' }
     }

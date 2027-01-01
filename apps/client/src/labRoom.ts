@@ -3,7 +3,7 @@
 // file gives it hands, a pointer and a page, and puts what it answers on the screen, in the ears
 // and in the controllers. Everything that stands on shelves is drawn in five calls however much
 // has been found; only the collections somebody can see are in them.
-import { Constants, DynamicTexture, Matrix, Mesh, Quaternion, TransformNode, Vector3, VertexData } from '@babylonjs/core'
+import { Constants, DynamicTexture, Mesh, Quaternion, TransformNode, Vector3, Vector4, VertexData } from '@babylonjs/core'
 import type { Camera, Scene, ShaderMaterial } from '@babylonjs/core'
 import { MOST, turnBy, yawTurn } from '../../../packages/alchemy-lab/globes.ts'
 import type { Hand, Loose, Side, Turn } from '../../../packages/alchemy-lab/globes.ts'
@@ -19,11 +19,14 @@ import { COLLECTIONS, ELEMENTS } from '../../../packages/alchemy-lab/rules/catal
 import { elementOf } from '../../../packages/alchemy-lab/rules/engine.ts'
 import { LAB_ACHIEVEMENTS } from '../../../packages/alchemy-lab/rules/achievements.ts'
 import { lookOf } from '../../../packages/alchemy-lab/rules/looks.ts'
+import { PERCHES, PORTRAIT, Wonders } from '../../../packages/alchemy-lab/wonders.ts'
 import { LabSounds } from '../../../packages/alchemy-lab/rules/sound.ts'
+import { Crowd, OUT, placed } from './labCrowd'
 import { LabPage } from './labPage'
 import { BOOK_SIZE, paintBook, paintPlace, paintSaying, paintSign, paintWindow, rgb } from './labPaint'
 import { LabPictures, tileOf } from './labPictures'
 import { LabLooks, WORDS } from './labShaders'
+import { LabWonders } from './labWonders'
 import { boardShape, discShape, domeShape, floorShape, footShape, loadRoom, meshOf, plainRoom, shardShape, solidShape, squareShape } from './labShapes'
 import type { RoomSet, Shape } from './labShapes'
 
@@ -33,42 +36,29 @@ const EMPTY: Turn = [0, 0, 0, 1]
 const TINTS = ['#8a4b1f', '#24508a', '#3f7a35', '#8a6a24', '#7a5a45', '#3f7382', '#7a3f6d', '#5a3a92', '#94402f', '#33336f'].map(rgb)
 const SIGN = { wide: 0.86, high: 0.085, px: 1024, py: 101 } as const
 export const SHARDS = 96, SPARKS = 72
+/** A string for every shelf, a fall of snow, and somebody passing through. */
+const LIGHTS = 110 + 120 + 6, Q = new Quaternion()
 /** `at` is the palm; `from` and `ahead` are the line it points along. */
 export type LabHand = { side: Side; at: Vector3; from: Vector3; ahead: Vector3; up: Vector3; grip: boolean; trigger: boolean; busy: boolean }
 type Actions = { leave(): void; haptic(side: Side, strength: number): void; stand(at: Vec3, yaw: number, down?: number): void; worn(): boolean; store: Storage | null; calm(): boolean }
 
-/** Many of one mesh, written anew whenever something about them has changed. */
-class Crowd {
-  readonly mesh: Mesh; private readonly matrices: Float32Array; private readonly rows: { name: string; data: Float32Array }[]; private n = 0
-  constructor(mesh: Mesh, most: number, names: readonly string[]) {
-    this.mesh = mesh; this.matrices = new Float32Array(16 * most); this.rows = names.map(name => ({ name, data: new Float32Array(4 * most) }))
-    mesh.thinInstanceSetBuffer('matrix', this.matrices, 16, false); for (const r of this.rows) { mesh.thinInstanceRegisterAttribute(r.name, 4); mesh.thinInstanceSetBuffer(r.name, r.data, 4, false) } mesh.thinInstanceCount = 0; mesh.setEnabled(false)
-  }
-  get most() { return this.matrices.length / 16 }
-  get count() { return this.n }
-  begin() { this.n = 0 }
-  add(matrix: ArrayLike<number>, from: number, ...rows: ArrayLike<number>[]) { const { n } = this; if (n >= this.most) return; for (let i = 0; i < 16; i++) this.matrices[n * 16 + i] = matrix[from + i]!; rows.forEach((row, r) => { const { data } = this.rows[r]!; for (let i = 0; i < 4; i++) data[n * 4 + i] = row[i]! }); this.n++ }
-  end() { const { n, mesh } = this; mesh.thinInstanceCount = n; if (mesh.isEnabled(false) !== n > 0) mesh.setEnabled(n > 0); if (n) { mesh.thinInstanceBufferUpdated('matrix'); for (const r of this.rows) mesh.thinInstanceBufferUpdated(r.name) } }
-}
-const M = new Matrix(), S = new Vector3(), Q = new Quaternion(), P = new Vector3(), OUT = new Float32Array(16)
-function placed(at: Vec3, turn: Turn, size: number | Vec3, into: Float32Array = OUT): Float32Array { if (typeof size === 'number') S.set(size, size, size); else S.set(...size); Q.set(...turn); P.set(...at); Matrix.ComposeToRef(S, Q, P, M); M.copyToArray(into); return into }
 const mixed = (a: Vec3, b: Vec3, k: number): Vec3 => [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k]
 type Bit = { at: Vec3; v: Vec3; turn: Turn; spin: Vec3; size: number; tint: readonly number[]; left: number; foot: boolean }
 type Spark = { at: Vec3; v: Vec3; tint: Vec3; left: number; all: number; size: number }
 type Card = { mesh: Mesh; page: DynamicTexture; material: ShaderMaterial; told: string }
 
 export class LabRoom {
-  readonly keeper: Keeper; readonly lab: Laboratory; readonly book: Grimoire; readonly sounds = new LabSounds()
+  readonly keeper: Keeper; readonly lab: Laboratory; readonly book: Grimoire; readonly wonders: Wonders; readonly sounds = new LabSounds()
   readonly root: TransformNode
   /** What feet and a teleport may stand on, and what stops them; neither is seen. */
   readonly floor: Mesh; private readonly solid: Mesh
   private readonly scene: Scene; private readonly canvas: HTMLCanvasElement; private readonly origin: Vec3; private readonly acts: Actions
   private looks!: LabLooks; pictures!: LabPictures; private page!: LabPage; private built = false; private readonly parts: { mesh: Mesh; of: 'wedge' | 'shelves' | 'things'; crowd: Crowd | null }[] = []
   private feet!: Crowd; private glass!: Crowd; private plates!: Crowd; private slabs!: Crowd; private signs!: Crowd; private freeFeet!: Crowd; private freeGlass!: Crowd; private shardCrowd!: Crowd; private bitFeet!: Crowd; private dabs!: Crowd
-  private brew!: { mesh: Mesh; material: ShaderMaterial }; private leaves!: Card; private saying!: Card; private cards!: Record<Side, Card>; private signPage!: DynamicTexture; private window!: { page: DynamicTexture }
+  private brew!: { mesh: Mesh; material: ShaderMaterial }; private leaves!: Card; private saying!: Card; private cards!: Record<Side, Card>; private signPage!: DynamicTexture; private window!: { page: DynamicTexture }; private extras!: LabWonders
   private set: RoomSet | null = null; private coming: Promise<void> | null = null; private state: 'waiting' | 'fetching' | 'made' | 'plain' = 'waiting'
   private isIn = false; private worn = false; private time = 0; private seen = 0; private stamp = ''; private wordsDone = new Int8Array(ELEMENTS.length).fill(-1); private signsDone: number[] = []; private spots: Spot[] = []; private bookStamp = ''
-  private readonly bits: Bit[] = []; private readonly sparks: Spark[] = []; private ring = { x: 0, z: 0, t: 9 }; private bright: Vec3 = [0.35, 0.85, 0.42]; private deep: Vec3 = [0.05, 0.22, 0.12]; private glow = 0.34; private life = 0; private toast: { line: string; more: string; left: number } | null = null
+  private readonly bits: Bit[] = []; private readonly sparks: Spark[] = []; private ring = { x: 0, z: 0, t: 9 }; private bright: Vec3 = [0.35, 0.85, 0.42]; private deep: Vec3 = [0.05, 0.22, 0.12]; private glow = 0.34; private life = 0; private toast: { line: string; more: string; left: number } | null = null; private readonly later: { line: string; more: string }[] = []; private readonly spread = new Vector4(0, 0, 0, 99); private readonly filled = new Set<number>()
   private readonly aims: Record<Side, { target: Target | null; key: string | null; grip: boolean; trigger: boolean; poke: number; hold: number }> = { left: { target: null, key: null, grip: false, trigger: false, poke: 1, hold: 0 }, right: { target: null, key: null, grip: false, trigger: false, poke: 1, hold: 0 } }
   hands: LabHand[] = []; private readonly base: { feet: Float32Array; plate: Float32Array; slab: Float32Array }[] = []; private riddle: number | null = null; private lastBeat = 0
   /** What a pointer on the page is doing. */
@@ -76,7 +66,7 @@ export class LabRoom {
 
   constructor(scene: Scene, canvas: HTMLCanvasElement, origin: Vec3, acts: Actions) {
     this.scene = scene; this.canvas = canvas; this.origin = origin; this.acts = acts
-    this.keeper = new Keeper(acts.store); this.lab = new Laboratory(this.keeper); this.book = new Grimoire(this.lab)
+    this.keeper = new Keeper(acts.store); this.lab = new Laboratory(this.keeper); this.book = new Grimoire(this.lab); this.wonders = this.book.wonders = new Wonders(this.lab); this.lab.extra = this.wonders
     this.root = new TransformNode('alchemy-lab', scene); this.root.position.set(...origin); this.root.setEnabled(false);
     this.floor = this.ghost('floor', floorShape()); this.floor.isPickable = true; this.solid = this.ghost('solid', solidShape())
     // For tests and pictures.
@@ -103,13 +93,14 @@ export class LabRoom {
     this.plates = new Crowd(own(meshOf(scene, 'plates', boardShape(0.21, 0.0338), plate)), 310, ['pick', 'state']); this.slabs = new Crowd(own(meshOf(scene, 'slabs', boardShape(0.21, 0.15, 0.022), plate)), 300, ['pick', 'state'])
     this.shardCrowd = new Crowd(own(meshOf(scene, 'shards', shardShape(), solid)), SHARDS, ['state', 'tint']); this.bitFeet = new Crowd(own(meshOf(scene, 'broken-feet', footShape(12), solid)), MOST, ['state', 'tint'])
     const signs = L.make('plate', 'signs'); this.signPage = new DynamicTexture('alchemy-lab-signs', { width: SIGN.px, height: SIGN.py * 10 }, scene, true); signs.setTexture('words', this.signPage); this.signs = new Crowd(own(meshOf(scene, 'signs', boardShape(SIGN.wide, SIGN.high), signs)), 10, ['pick', 'state'])
-    this.dabs = new Crowd(own(meshOf(scene, 'dabs', squareShape(), L.make('dab', 'dabs'))), CANDLES.length + 14 + SPARKS, ['dab', 'tint']); this.dabs.mesh.alphaIndex = 20
+    this.dabs = new Crowd(own(meshOf(scene, 'dabs', squareShape(), L.make('dab', 'dabs'))), CANDLES.length + 14 + SPARKS + LIGHTS, ['dab', 'tint']); this.dabs.mesh.alphaIndex = 20
     const brew = L.make('brew', 'brew'); this.brew = { mesh: own(meshOf(scene, 'brew', discShape(CAULDRON.inner + 0.004, 28, 9), brew)), material: brew }; this.brew.mesh.position.y = CAULDRON.brew
     // The page of the book, the words over the pot and one card for each hand.
     const card = (name: string, w: number, h: number, px: number, py: number, lies = false): Card => { const page = new DynamicTexture('alchemy-lab-' + name, { width: px, height: py }, scene, lies), material = L.make('page', name, lies); page.hasAlpha = !lies; material.setTexture('page', page); material.setVector4('how', { x: 1, y: 1, z: 1, w: 1 } as never); const mesh = own(meshOf(scene, name, boardShape(w, h, 0, -h / 2), material)); mesh.alphaIndex = lies ? 0 : 30; return { mesh, page, material, told: '' } }
     this.leaves = card('book', BOOK.width, BOOK.height, BOOK_SIZE.wide, BOOK_SIZE.high, true); this.leaves.mesh.position.set(...PAGE.at); this.leaves.mesh.rotation.set(Math.PI / 2 - BOOK.lean, BOOK.yaw, 0); this.leaves.page.anisotropicFilteringLevel = 4
     this.saying = card('saying', 1.24, 0.42, 1024, 347); this.saying.mesh.position.set(0, 1.62, 0.18); this.cards = { left: card('card-left', 0.46, 0.27, 768, 451), right: card('card-right', 0.46, 0.27, 768, 451) }; for (const c of Object.values(this.cards)) { c.mesh.setEnabled(false); /* Nothing on a shelf cuts into it. */ c.material.depthFunction = Constants.ALWAYS }
     const window_ = card('window', 1.06, 1.54, 512, 744, true); window_.mesh.position.set(0, 1.85, LAB.apothem + 0.05); paintWindow(window_.page.getContext() as CanvasRenderingContext2D, 512, 744); window_.page.update(false); this.window = { page: window_.page }
+    this.extras = new LabWonders(scene, this.root, L, this.wonders)
     // Everything that stands still, worked out once.
     this.lab.globes.places.forEach(({ at, yaw }, i) => {
       const shelf = i < ELEMENTS.length, turn = yawTurn(yaw), face = yawTurn(yaw + Math.PI), lies = turnBy(face, [Math.sin(0.42), 0, 0, Math.cos(0.42)]), out = (d: number, y: number): Vec3 => [at[0] + Math.sin(yaw) * d, at[1] + y, at[2] + Math.cos(yaw) * d]
@@ -130,7 +121,7 @@ export class LabRoom {
 
   // ---- Coming and going
   enter() { void this.prepare(); this.page?.open(false); if (!this.isIn) this.life = this.liveliness() }
-  private away() { for (const side of ['left', 'right'] as const) { const a = this.aims[side]; a.target = null; a.grip = a.trigger = true } this.hands = []; this.mouse = null; this.bits.length = 0; this.sparks.length = 0; this.toast = null; this.riddle = null; this.lab.leave(); void this.keeper.save(); this.page?.show(false); this.sounds.hush() }
+  private away() { for (const side of ['left', 'right'] as const) { const a = this.aims[side]; a.target = null; a.grip = a.trigger = true } this.hands = []; this.mouse = null; this.bits.length = 0; this.sparks.length = 0; this.toast = null; this.later.length = 0; this.riddle = null; this.wonders.leave(); this.lab.leave(); void this.keeper.save(); this.page?.show(false); this.sounds.hush() }
   /** To where somebody starts, headset or screen. */
   toPot() { if (this.acts.worn()) this.acts.stand(STATION.at, STATION.yaw); else this.acts.stand(SEAT.at, SEAT.yaw, SEAT.down) }
   goTo(alcove: number) { const { at, yaw } = alcoveStand(alcove); this.acts.stand(at, yaw); this.sounds.play('page') }
@@ -141,9 +132,15 @@ export class LabRoom {
     else if (wish.kind === 'leave') this.acts.leave()
     else if (wish.kind === 'pot') { if (!this.lab.brewByName(wish.element)) this.acts.haptic(side, 0.2) }
     else if (wish.kind === 'smash') this.lab.smashByName(wish.element)
+    else if (wish.kind === 'shake') this.wonders.shake(wish.element)
+    else if (wish.kind === 'stir') this.stir()
+    else if (wish.kind === 'touch') { this.acts.haptic(side, 0.3); this.wonders.touch(wish.curio) }
     else if (this.worn) this.lab.summon(wish.element, side)
     else this.lab.brewByName(wish.element)
   }
+
+  /** Somebody puts a hand in a cauldron with nothing in it. */
+  private stir() { if (this.lab.pot.now.stage !== 'empty') return; this.ring = { x: 0, z: 0, t: 0 }; this.wonders.stir() }
 
   // ---- Hands
   /** What two hands in a headset are doing, in the world's own places. */
@@ -155,12 +152,14 @@ export class LabRoom {
       Quaternion.FromLookDirectionLHToRef(h.ahead, h.up, Q); out.push({ side: h.side, at, turn: [Q.x, Q.y, Q.z, Q.w], grip: h.grip, busy: h.busy })
       if (h.busy && !held) { mine.target = null; mine.key = null; mine.grip = h.grip; mine.trigger = h.trigger; continue }
       const near = held ? null : this.lab.near(at), aimed = held ? null : near ?? this.lab.aim([h.from.x, h.from.y, h.from.z], way)?.target ?? null, was = same(mine.target, aimed); mine.target = aimed; if (!was) { mine.hold = 0; if (aimed && aimed.kind !== 'door') this.acts.haptic(h.side, 0.06) }
+      // Nobody has to press a cat.
+      if (!was && near && (near.kind === 'pet' || near.kind === 'wisp')) { this.acts.haptic(h.side, 0.35); this.wonders.touch(near) }
       const over = aimed?.kind === 'book' ? keyAt(this.spots, aimed.u, aimed.v)?.id ?? null : null; if (over && over !== mine.key) this.acts.haptic(h.side, 0.08); mine.key = over
       // A finger on the page.
       const tip: Vec3 = [at[0] + way[0] * 0.09 - PAGE.at[0], at[1] + way[1] * 0.09 - PAGE.at[1], at[2] + way[2] * 0.09 - PAGE.at[2]], dot = (a: Vec3) => tip[0] * a[0] + tip[1] * a[1] + tip[2] * a[2], u = dot(PAGE.right) / BOOK.width + 0.5, v = 0.5 - dot(PAGE.up) / BOOK.height, off = dot(cross(PAGE.up, PAGE.right)), on = u > 0 && u < 1 && v > 0 && v < 1 && off > -0.08
       if (on && !held && off < 0.004 && mine.poke > 0.018) { mine.poke = 0; this.turnPage(keyAt(this.spots, u, v)?.id ?? null, h.side) } else if (!on || off > 0.018) mine.poke = Math.max(mine.poke, on ? off : 1)
       if (h.grip && !mine.grip && !held) {
-        if (aimed?.kind === 'pot') { const back = this.lab.takeBack(); if (back) { this.lab.summon(back, h.side); this.ring = { x: 0, z: 0, t: 0 } } }
+        if (aimed?.kind === 'pot') { const back = this.lab.takeBack(); if (back) { this.lab.summon(back, h.side); this.ring = { x: 0, z: 0, t: 0 } } else this.stir() }
         else if (this.lab.grab(aimed, h.side)) this.riddle = null
       } else if (!h.grip && mine.grip && held) this.lab.letGo(h.side)
       if (h.trigger && !mine.trigger) {
@@ -177,7 +176,8 @@ export class LabRoom {
     if (target.kind === 'door') this.acts.leave()
     else if (target.kind === 'sign') this.goTo(target.alcove)
     else if (target.kind === 'book') this.turnPage(keyAt(this.spots, target.u, target.v)?.id ?? null, side)
-    else if (target.kind === 'pot') { if (far > (this.acts.worn() ? 1.75 : 3.2)) { this.toPot(); return } const back = this.lab.takeBack(); if (back) { this.sounds.play('set'); this.ring = { x: 0, z: 0, t: 0 }; const e = elementOf(back)!; this.lab.globes.send(this.lab.globes.rise(back, this.lab.globes.isOut(e.slot) ? null : e.slot), 'home') } }
+    else if (target.kind === 'pot') { if (far > (this.acts.worn() ? 1.75 : 3.2)) { this.toPot(); return } const back = this.lab.takeBack(); if (back) { this.sounds.play('set'); this.ring = { x: 0, z: 0, t: 0 }; const e = elementOf(back)!; this.lab.globes.send(this.lab.globes.rise(back, this.lab.globes.isOut(e.slot) ? null : e.slot), 'home') } else this.stir() }
+    else if (target.kind === 'portrait' || target.kind === 'pet' || target.kind === 'wisp') this.wonders.touch(target)
     else if (target.kind === 'loose') this.lab.toPot(target)
     else if (this.lab.globes.has(target.place)) { if (this.lab.toPot(target)) this.sounds.play('lift') }
     else if (target.place < ELEMENTS.length) {
@@ -213,29 +213,40 @@ export class LabRoom {
     this.worn = worn; this.page.show(!worn); if (!awake) { this.sounds.hush(); return }
     const dt = Math.min(seconds, 0.1), { settings } = this.keeper, calm = settings.motion === 'reduced' || settings.motion === 'system' && this.acts.calm(); this.time += calm ? dt * 0.35 : dt
     if (worn || navigator.userActivation?.hasBeenActive) this.sounds.wake()
-    this.sounds.level(settings.music, settings.effects); this.sounds.layers = COLLECTIONS.filter(c => c.elementIds.every(id => this.lab.known(id))).length
+    this.sounds.level(settings.muted ? 0 : settings.music, settings.muted ? 0 : settings.effects); if (this.heard !== this.lab.count()) { this.heard = this.lab.count(); this.sounds.hear(new Set([...this.keeper.found].filter(id => this.lab.known(id)))) }
     if (worn) this.lab.update(dt, this.handsWork()); else { this.hands = []; this.lab.update(dt, this.mouseHand()) }
-    this.happen(calm); this.fly(dt)
     const eye = camera.globalPosition, ahead = camera.getForwardRay(1).direction, at: Vec3 = [eye.x - this.origin[0], eye.y - this.origin[1], eye.z - this.origin[2]]
-    this.colors(dt, calm); this.write(at, [ahead.x, ahead.y, ahead.z]); this.words(at); this.steam(calm); this.pictures.update(); this.page.update()
+    const held = (['left', 'right'] as const).map(side => this.lab.globes.heldBy(side)).filter(g => g !== null && g !== undefined).sort((a, b) => b.stir - a.stir)[0]
+    this.wonders.held(held?.element ?? null, held?.stir ?? 0, dt); this.wonders.update(dt, at, [ahead.x, ahead.y, ahead.z], new Date().getHours()); this.happen(calm); this.fly(dt)
+    this.colors(dt, calm); this.write(at, [ahead.x, ahead.y, ahead.z]); this.words(at); this.steam(dt, calm); this.pictures.update(); this.page.update()
     this.canvas.dataset.labFound = String(this.lab.count()); this.canvas.dataset.labStage = this.lab.pot.now.stage; this.canvas.dataset.labRoom = this.state
   }
+  private heard = -1
+  private say(line: string, more: string, seconds = 6) { this.toast = { line, more, left: seconds }; this.page.tell(line, more) }
   /** What has just happened, for the eyes, ears and hands. */
   private happen(calm: boolean) {
     for (const hap of this.lab.haps.splice(0)) {
       if (hap.kind === 'answer') {
         const { result } = hap; if (!('element' in result)) { this.sounds.play('nothing'); this.burst([0, CAULDRON.brew + 0.05, 0], [0.55, 0.52, 0.5], calm ? 4 : 14, 0.7); this.both(0.3); continue }
         const tone = rgb(lookOf(result.element).bright); this.sounds.play(hap.fresh ? 'discovery' : result.kind === 'recipe' ? 'recipe' : 'again'); this.burst([0, CAULDRON.brew + 0.1, 0], tone, hap.fresh ? calm ? 12 : 54 : 10, hap.fresh ? 1.9 : 0.9); this.both(hap.fresh ? 0.9 : 0.35); if (hap.fresh) this.pictures.want(result.element, true); this.ring = { x: 0, z: 0, t: 0 }
-      } else if (hap.kind === 'filled') { this.toast = { line: COLLECTIONS[hap.alcove]!.name, more: 'All thirty are on their shelves.', left: 6 }; this.sounds.play('badge') }
-      else if (hap.kind === 'break') { this.sounds.play('smash'); this.shatter(hap.at, hap.element, calm); this.both(0.5) }
+      } else if (hap.kind === 'filled') { this.say(COLLECTIONS[hap.alcove]!.name, 'All thirty are on their shelves.', 7); this.sounds.play('shelf'); this.extras.celebrate(hap.alcove); this.both(0.8); const middle = along(alcoveSide(hap.alcove), LAB.apothem - 0.45, 0, 1.3); this.burst(middle, TINTS[hap.alcove]!.map(v => Math.min(1, v * 1.8)) as Vec3, calm ? 10 : 40, 1.5) }
+      else if (hap.kind === 'break') { this.sounds.play('smash'); this.shatter(hap.at, hap.element, calm); this.both(0.5); this.broke = hap.at; this.wonders.broken(hap.element) }
       else if (hap.kind === 'splash') { this.sounds.play('plop'); this.ring = { x: hap.at[0], z: hap.at[2], t: 0 }; this.burst([hap.at[0], CAULDRON.brew + 0.03, hap.at[2]], rgb(lookOf(hap.element).bright), calm ? 3 : 10, 0.8); this.both(0.35) }
       else if (hap.kind === 'full') this.sounds.play('nothing')
       else if (hap.kind === 'take') { this.sounds.play('lift'); if (hap.side) this.acts.haptic(hap.side, 0.3) }
       else if (hap.kind === 'home' || hap.kind === 'rest') this.sounds.play('set')
     }
+    for (const news of this.wonders.news.splice(0)) {
+      if (news.kind === 'say') this.say(news.line, news.more)
+      else if (news.kind === 'sound') this.sounds.play(news.sound)
+      else if (news.kind === 'page') this.later.push({ line: 'You found a page', more: news.name + '. It is in the Grimoire, under Notes.' })
+      else if (news.kind === 'spell') { this.both(0.6); if (news.spell === 'gold') this.spread.set(...this.broke, 0); else if (news.spell === 'disco') this.sounds.dance(news.seconds) }
+      else if (news.kind === 'open') this.both(0.3)
+    }
+    if (!this.toast) { const next = this.later.shift(); if (next) this.say(next.line, next.more, 5) }
     // An honor waits until what was made has been read.
     const { stage } = this.lab.pot.now, badge = stage === 'brewing' || stage === 'showing' ? undefined : this.keeper.earned.shift(), a = badge ? LAB_ACHIEVEMENTS.find(x => x.id === badge) : null
-    if (a) { if (this.toast) this.keeper.earned.unshift(badge!); else { this.toast = { line: a.name, more: a.requirement + '.', left: 5 }; this.sounds.play('badge'); this.page.tell(a.name) } }
+    if (a) { if (this.toast) this.keeper.earned.unshift(badge!); else { this.toast = { line: a.name, more: a.requirement + '.', left: 5 }; this.sounds.play('badge'); this.page.tell('You earned ' + a.name) } }
   }
   private both(strength: number) { if (this.worn) for (const h of this.hands) this.acts.haptic(h.side, strength) }
   private burst(at: Vec3, tint: Vec3, n: number, speed: number) { for (let i = 0; i < n; i++) { if (this.sparks.length >= SPARKS) this.sparks.shift(); const a = Math.random() * Math.PI * 2, k = Math.random(), all = 0.7 + Math.random() * 0.9; this.sparks.push({ at: [at[0] + Math.cos(a) * 0.1 * k, at[1], at[2] + Math.sin(a) * 0.1 * k], v: [Math.cos(a) * k * speed * 0.55, speed * (0.7 + Math.random() * 0.7), Math.sin(a) * k * speed * 0.55], tint: mixed(tint, [1, 0.95, 0.8], Math.random() * 0.5), left: all, all, size: 0.02 + Math.random() * 0.03 }) } }
@@ -259,9 +270,10 @@ export class LabRoom {
     if (now.stage === 'one') { [bright, deep] = look(now.first).map(v => [...v] as Vec3) as [Vec3, Vec3]; glow = 0.5 } else if (now.stage === 'brewing') { const a = look(now.first), b = look(now.second), k = 0.5 + 0.5 * Math.sin(this.time * 9); bright = mixed(a[0], b[0], k); deep = mixed(a[1], b[1], 1 - k); glow = 0.5 + this.lab.pot.heat * 0.6 } else if (now.stage === 'showing') { if ('element' in now.result) { [bright, deep] = look(now.result.element).map(v => [...v] as Vec3) as [Vec3, Vec3]; glow = 0.8 } else { bright = [0.46, 0.44, 0.42]; deep = [0.13, 0.12, 0.13]; glow = 0.3 } }
     const k = Math.min(1, dt * (calm ? 2 : 5)); this.bright = mixed(this.bright, bright, k); this.deep = mixed(this.deep, deep, k); this.glow += (glow - this.glow) * k; this.life += (this.liveliness() - this.life) * Math.min(1, dt * 0.7); this.ring.t += dt
     const f = calm ? 1 : 1 + 0.018 * Math.sin(this.time * 7.3) + 0.014 * Math.sin(this.time * 12.9 + 1) , m = Math.max(...this.bright, 0.2)
-    this.looks.tell(this.time, [this.bright[0] / m, this.bright[1] / m, this.bright[2] / m, this.glow], this.life, f)
+    this.looks.tell(this.time, [this.bright[0] / m, this.bright[1] / m, this.bright[2] / m, this.glow], this.life, f); this.spread.w += dt * (calm ? 9 : 2.1); this.looks.charm(this.spell.set(this.wonders.strength('gold'), this.wonders.strength('snow'), this.wonders.strength('disco'), 0), this.spread)
     const b = this.brew.material; b.setVector3('bright', new Vector3(...this.bright)); b.setVector3('deep', new Vector3(...this.deep)); b.setFloat('heat', calm ? this.lab.pot.heat * 0.3 : this.lab.pot.heat); b.setVector4('ring', { x: this.ring.x, y: this.ring.z, z: this.ring.t, w: 0 } as never)
   }
+  private broke: Vec3 = [0, 1, 0]; private readonly spell = new Vector4()
   private write(at: Vec3, ahead: Vec3) {
     const { lab } = this, { globes } = lab, seen = inView(at, ahead), { settings } = this.keeper
     const lit = new Map<number, number>(), litLoose = new Set<Loose>(); for (const t of this.worn ? [this.aims.left.target, this.aims.right.target] : [this.mouse?.target ?? null]) { if (t?.kind === 'place') lit.set(t.place, 1); else if (t?.kind === 'loose') litLoose.add(t.globe) }
@@ -269,7 +281,9 @@ export class LabRoom {
     // Which are close enough for their large pictures: the ones pointed at, then the workbench's.
     const large = (id: string, want: boolean) => this.pictures.find(id, want)
     const near = [...lit.keys()].join()
-    const stamp = growing ? '' : [seen, near, this.keeper.version, globes.standing.slice(ELEMENTS.length).join(), this.shelfMask(), settings.contrast, this.wordsLeft].join()
+    this.filled.clear(); let sides = 0; for (const c of COLLECTIONS) if (c.elementIds.every(id => this.lab.known(id) && globes.standing[elementOf(id)!.slot])) { this.filled.add(c.alcove); sides |= 1 << alcoveSide(c.alcove) }
+    for (const { mesh } of this.parts) (mesh.material as ShaderMaterial).setFloat('full', sides)
+    const stamp = growing ? '' : [seen, near, this.keeper.version, globes.standing.slice(ELEMENTS.length).join(), sides, this.shelfMask(), settings.contrast, this.wordsLeft].join()
     if (!stamp || stamp !== this.stamp || this.time - this.lastBeat > 0.25) {
       this.stamp = stamp; this.lastBeat = this.time
       if (seen !== this.seen) { this.seen = seen; const shelves = this.parts[1]!.crowd!; shelves.begin(); for (let a = 0; a < 10; a++) if (seen >> a & 1) shelves.add(placed([0, 0, 0], yawTurn(sideYaw(alcoveSide(a))), 1), 0); shelves.end() }
@@ -280,7 +294,7 @@ export class LabRoom {
         if (id) {
           const grown = globes.grown[i]!; this.pictures.want(id, glow > 0)
           if (grown > 0) {
-            const look = lookOf(id), tint = [...rgb(look.bright), 1], wood = [...TINTS[elementOf(id)!.alcove]!, 0.8], picture = large(id, glow > 0 || !shelf), size = 1 - (1 - grown) * (1 - grown); let m: Float32Array = base.feet
+            const look = lookOf(id), tint = [...rgb(look.bright), this.filled.has(alcove) ? 2 : 1], wood = [...TINTS[elementOf(id)!.alcove]!, 0.8], picture = large(id, glow > 0 || !shelf), size = 1 - (1 - grown) * (1 - grown); let m: Float32Array = base.feet
             if (size < 1) { m = OUT; for (let k = 0; k < 16; k++) m[k] = base.feet[k]! * (k < 12 ? size : 1) }
             feet.add(m, 0, [1, glow, 0, 0], wood); glass.add(m, 0, picture.pick, [grown, glow, 0, picture.large ? 1 : 0], tint)
           }
@@ -299,11 +313,13 @@ export class LabRoom {
     this.shardCrowd.begin(); this.bitFeet.begin(); for (const b of this.bits) { placed(b.at, b.turn, b.size * Math.min(1, b.left * 2.5)); (b.foot ? this.bitFeet : this.shardCrowd).add(OUT, 0, [1, 0, 0, 0], b.tint) } this.shardCrowd.end(); this.bitFeet.end()
   }
   private shelfMask() { const { globes } = this.lab; let h = 0; for (let i = 0; i < globes.places.length; i++) if (globes.grown[i]! >= 1) h = (h * 31 + i + 7) | 0; return h }
-  private steam(calm: boolean) {
+  private pointed() { return this.worn ? [this.aims.left.target, this.aims.right.target] : [this.mouse?.target ?? null] }
+  private steam(dt: number, calm: boolean) {
     const { dabs } = this; dabs.begin();
     CANDLES.forEach(([x, y, z, size], i) => { placed([x, y, z], EMPTY, 1); dabs.add(OUT, 0, [size, 0, i * 1.7, 0.95 + (calm ? 0 : 0.05 * Math.sin(this.time * 11 + i * 2))], [1, 0.8, 0.45, 1]) })
     const heat = this.lab.pot.heat, n = calm ? 4 : 9; for (let i = 0; i < n; i++) { const t = (this.time * (0.13 + heat * 0.25) + i / n) % 1, a = i * 2.4 + this.time * 0.15; placed([Math.cos(a) * (0.10 + t * 0.14), CAULDRON.brew + 0.05 + t * 0.62, Math.sin(a) * (0.10 + t * 0.14)], EMPTY, 1); dabs.add(OUT, 0, [0.20 + t * 0.34, 1, i * 3.1, (0.12 + heat * 0.16) * Math.sin(t * Math.PI)], [...mixed(this.bright, [1, 1, 1], 0.45), 1]) }
-    for (const s of this.sparks) { placed(s.at, EMPTY, 1); dabs.add(OUT, 0, [s.size * 2.4, 2, 0, Math.min(1, s.left / s.all * 1.6)], [...s.tint, 1]) } dabs.end()
+    for (const s of this.sparks) { placed(s.at, EMPTY, 1); dabs.add(OUT, 0, [s.size * 2.4, 2, 0, Math.min(1, s.left / s.all * 1.6)], [...s.tint, 1]) }
+    const pointed = this.pointed(); this.extras.update(dt, this.time, calm, what => pointed.some(t => what === 'portrait' ? t?.kind === 'portrait' : t?.kind === 'pet' && t.pet === what), [...this.filled], (at, size, kind, tint, much) => { placed(at, EMPTY, 1); dabs.add(OUT, 0, [size * 2.4, kind, 0, much], [...tint, 1]) }); dabs.end()
   }
 
   // ---- Words
@@ -316,7 +332,7 @@ export class LabRoom {
       for (const pass of [1, 0]) for (const e of ELEMENTS) { if ((this.seen >> e.alcove & 1) !== pass) continue; const found = lab.known(e.id) ? 1 : 0; if (this.wordsDone[e.slot] === found) continue; if (done >= 10) { left++; continue } done++; paintPlace(c, WORDS.wide, WORDS.high, WORDS.name, e.slot, !!found); const data = c.getImageData(0, 0, WORDS.wide, WORDS.high).data, one = new Uint8Array(WORDS.wide * WORDS.high); for (let i = 0; i < one.length; i++) one[i] = data[i * 4]!; this.pictures.words.write(e.slot, one); this.wordsDone[e.slot] = found } this.wordsLeft = left; if (done) this.stamp = ''
       let changed = false; COLLECTIONS.forEach((c2, a) => { const n = c2.elementIds.filter(id => lab.known(id)).length; if (this.signsDone[a] === n) return; this.signsDone[a] = n; changed = true; paintSign(this.signPage.getContext() as CanvasRenderingContext2D, a * SIGN.py, SIGN.px, SIGN.py, c2.name, n, c2.elementIds.length) }); if (changed) this.signPage.update(false)
     }
-    this.signs.begin(); const pointed = this.worn ? [this.aims.left.target, this.aims.right.target] : [this.mouse?.target]; for (let a = 0; a < 10; a++) { const side = alcoveSide(a); placed(along(side, LAB.apothem - PLAN.shelf.depth - 0.0165, 0, 1.925 - SIGN.high / 2), yawTurn(sideYaw(side)), 1); this.signs.add(OUT, 0, [0, a / 10, 1, 1 / 10], [0, pointed.some(t => t?.kind === 'sign' && t.alcove === a) ? 1 : 0, keeper.settings.contrast ? 1 : 0, 1]) } this.signs.end()
+    this.signs.begin(); const pointed = this.pointed(); for (let a = 0; a < 10; a++) { const side = alcoveSide(a); placed(along(side, LAB.apothem - PLAN.shelf.depth - 0.0165, 0, 1.925 - SIGN.high / 2), yawTurn(sideYaw(side)), 1); this.signs.add(OUT, 0, [0, a / 10, 1, 1 / 10], [0, pointed.some(t => t?.kind === 'sign' && t.alcove === a) ? 1 : 0, keeper.settings.contrast ? 1 : 0, 1]) } this.signs.end()
     // The book, when it has changed and somebody could read it.
     const over = this.worn ? this.aims.right.key ?? this.aims.left.key : this.mouse?.target?.kind === 'book' ? keyAt(this.spots, this.mouse.target.u, this.mouse.target.v)?.id ?? null : null, stamp = [this.book.turned, keeper.version, over, lab.secret, lab.pot.now.stage === 'brewing', this.pictures.version].join()
     if (stamp !== this.bookStamp && this.time - this.drew > 0.06) { this.bookStamp = stamp; this.drew = this.time; this.spots = setOut(this.book.leaves()); paintBook(this.leaves.page.getContext() as CanvasRenderingContext2D, this.spots, { grow, strong: keeper.settings.contrast, over, picture: id => this.pictures.picture(id) }); this.leaves.page.update(false) }
@@ -327,12 +343,13 @@ export class LabRoom {
     for (const side of ['left', 'right'] as const) {
       const card = this.cards[side], t = this.worn ? this.aims[side].target : null, words = t && this.cardWords(t); card.mesh.setEnabled(!!words); if (!words || !t) continue
       const text = words.line + '|' + words.more + grow + keeper.settings.contrast; if (text !== card.told) { card.told = text; paintSaying(card.page.getContext() as CanvasRenderingContext2D, 768, 451, words.line, words.more, grow, true, keeper.settings.contrast); card.page.update(false) }
-      const p = t.kind === 'place' ? lab.globes.places[t.place]!.at : t.kind === 'loose' ? t.globe.at : [0, CAULDRON.top, 0] as Vec3, far = Math.hypot(p[0] - at[0], p[1] - at[1], p[2] - at[2]), k = Math.min(0.34, far * 0.25) / far, size = Math.min(1.5, Math.max(0.62, far * 0.85)); card.mesh.position.set(p[0] + (at[0] - p[0]) * k, p[1] + (at[1] - p[1]) * k + 0.20 + 0.135 * size, p[2] + (at[2] - p[2]) * k); card.mesh.scaling.setAll(size); this.toEye(card.mesh, at)
+      const p = t.kind === 'place' ? lab.globes.places[t.place]!.at : t.kind === 'loose' ? t.globe.at : this.curioAt(t) ?? [0, CAULDRON.top, 0] as Vec3, far = Math.hypot(p[0] - at[0], p[1] - at[1], p[2] - at[2]), k = Math.min(0.34, far * 0.25) / far, size = Math.min(1.5, Math.max(0.62, far * 0.85)); card.mesh.position.set(p[0] + (at[0] - p[0]) * k, p[1] + (at[1] - p[1]) * k + 0.20 + 0.135 * size, p[2] + (at[2] - p[2]) * k); card.mesh.scaling.setAll(size); this.toEye(card.mesh, at)
     }
   }
   private toldVersion = -1; private drew = -1; private inkPaper: CanvasRenderingContext2D | null = null
   private ink() { if (!this.inkPaper) { const c = document.createElement('canvas'); c.width = WORDS.wide; c.height = WORDS.high; this.inkPaper = c.getContext('2d', { willReadFrequently: true })! } return this.inkPaper }
   private toEye(mesh: Mesh, at: Vec3) { const x = mesh.position.x - at[0], y = mesh.position.y - at[1], z = mesh.position.z - at[2]; mesh.rotation.set(-Math.atan2(y, Math.hypot(x, z)), Math.atan2(x, z), 0) }
+  private curioAt(t: Target): Vec3 | null { if (t.kind === 'wisp') return this.wonders.lightAt(); if (t.kind === 'pet') { const { at, reach } = PERCHES[t.pet]; return [at[0], at[1] + (t.pet === 'bat' ? 0 : reach), at[2]] } return t.kind === 'portrait' ? [PORTRAIT.at[0], PORTRAIT.at[1] - 0.52, PORTRAIT.at[2]] : null }
   /** What the card at the end of a hand says. */
   private cardWords(t: Target): { line: string; more: string } | null {
     if (t.kind === 'place') {
@@ -341,6 +358,7 @@ export class LabRoom {
       return { line: e.name, more: this.riddle === null && this.keeper.newest.length < 6 ? 'Trigger: into the cauldron. Grip: take it.' : '' }
     }
     if (t.kind === 'loose') return { line: elementOf(t.globe.element)?.name ?? '', more: '' }
+    if (t.kind === 'portrait' || t.kind === 'pet' || t.kind === 'wisp') return { line: this.wonders.words(t), more: '' }
     if (t.kind === 'pot' && this.lab.pot.now.stage === 'one') return { line: 'Take ' + (elementOf(this.lab.pot.now.first)?.name ?? 'it') + ' back', more: '' }
     return null
   }
@@ -348,7 +366,7 @@ export class LabRoom {
   onScreen([x, y, z]: Vec3): { x: number; y: number } | null { const camera = this.scene.activeCamera; if (!camera) return null; const p = Vector3.TransformCoordinates(new Vector3(x + this.origin[0], y + this.origin[1], z + this.origin[2]), camera.getViewMatrix()); if (p.z < 0.05) return null; const q = Vector3.TransformCoordinates(p, camera.getProjectionMatrix()); return { x: 0.5 + q.x / 2, y: 0.5 - q.y / 2 } }
   /** How the room was drawn just now, for its tests and its budget. */
   get drawn() { return { feet: this.feet?.count ?? 0, glass: this.glass?.count ?? 0, plates: this.plates?.count ?? 0, slabs: this.slabs?.count ?? 0, seen: this.seen, bits: this.bits.length, sparks: this.sparks.length, waiting: (this.pictures?.waiting ?? 0) + this.wordsLeft, state: this.state } }
-  dispose() { this.away(); this.sounds.close(); if (this.built) { this.page.dispose(); this.pictures.dispose(); this.looks.dispose(); this.signPage.dispose(); this.window.page.dispose(); for (const c of [this.leaves, this.saying, this.cards.left, this.cards.right]) c.page.dispose() } this.root.dispose(false, false) }
+  dispose() { this.away(); this.sounds.close(); if (this.built) { this.page.dispose(); this.pictures.dispose(); this.extras.dispose(); this.looks.dispose(); this.signPage.dispose(); this.window.page.dispose(); for (const c of [this.leaves, this.saying, this.cards.left, this.cards.right]) c.page.dispose() } this.root.dispose(false, false) }
 }
 const cross = (a: Vec3, b: Vec3): Vec3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
-function same(a: Target | null, b: Target | null) { return !!a && !!b && a.kind === b.kind && (a.kind !== 'place' || a.place === (b as typeof a).place) && (a.kind !== 'loose' || a.globe === (b as typeof a).globe) && (a.kind !== 'sign' || a.alcove === (b as typeof a).alcove) }
+function same(a: Target | null, b: Target | null) { return !!a && !!b && a.kind === b.kind && (a.kind !== 'place' || a.place === (b as typeof a).place) && (a.kind !== 'loose' || a.globe === (b as typeof a).globe) && (a.kind !== 'sign' || a.alcove === (b as typeof a).alcove) && (a.kind !== 'pet' || a.pet === (b as typeof a).pet) }

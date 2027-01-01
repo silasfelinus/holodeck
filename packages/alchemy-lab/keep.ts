@@ -72,6 +72,8 @@ export class Keeper {
     if (this.found.has(id) || !recipe || entry?.level === 3) return
     this.change({ ...this.progress, hints: { ...this.progress.hints, [id]: entry ? { ...entry, level: entry.level === 1 ? 2 : 3 } : { level: 1, pair: pairKey(...recipe) } } })
   }
+  /** True the first time. */
+  secret(id: string): boolean { if (id in this.progress.secrets) return false; this.change({ ...this.progress, secrets: { ...this.progress.secrets, [id]: this.clock.now() } }); return true }
   get settings(): LabSettings { return this.progress.settings.value }
   set(patch: Partial<LabSettings>) { this.change({ ...this.progress, settings: { value: { ...this.settings, ...patch }, at: this.clock.now() } }) }
   /** Every shelf empty again but for the four that everything begins with, on every device. */

@@ -10,15 +10,16 @@ Pure TypeScript, no engine, no page, no clock of its own.
 
 | File | What it holds |
 | --- | --- |
-| `rules/` | The elements, recipes, riddles, hints, honors, looks and sounds: a copy of Kind Robots' `utils/alchemyLab`, which is where they are changed. `node tools/alchemy-lab-rules.mjs ../kind_robots` copies them again and `--check` compares. |
+| `rules/` | The elements, recipes, riddles, hints, honors, looks, secrets, music and sounds: a copy of Kind Robots' `utils/alchemyLab`, which is where they are changed. `node tools/alchemy-lab-rules.mjs ../kind_robots` copies them again and `--check` compares. |
 | `plan.json`, `plan.ts` | Where everything is. The Blender room (`tools/alchemy-set/`) reads the same file. An element's place never changes: thirty to a collection, five rows of six. |
 | `keep.ts` | What was found, on this device and on the account. |
 | `brew.ts` | The cauldron: takes exactly two, brews, shows, is empty again. The discovery is written down the moment the second one is in, so leaving halfway loses nothing. |
 | `globes.ts` | Where every globe is: on its shelf, in a hand, in the air, on the floor, going home, growing back. |
 | `lab.ts` | Those together, for hands or a pointer. |
-| `pages.ts` | The Grimoire: globes, riddles, shelves, honors, settings. |
+| `wonders.ts` | What no recipe asks for: who has moved in, what is on the walls and the ceiling, and the globes that do something to the whole room. |
+| `pages.ts` | The Grimoire: globes, riddles, shelves, honors, the owner's notes, settings. |
 
-The room is `apps/client/src/lab*.ts`: `labRoom.ts` runs it, `labPage.ts` is the row of globes and the book on a page, `labShapes.ts` and `labShaders.ts` draw it, `labPictures.ts` holds the paintings and `labPaint.ts` draws everything with words.
+The room is `apps/client/src/lab*.ts`: `labRoom.ts` runs it, `labPage.ts` is the row of globes and the book on a page, `labShapes.ts` and `labShaders.ts` draw it, `labWonders.ts` draws what is hidden in it, `labCrowd.ts` puts many of one mesh in one call, `labPictures.ts` holds the paintings and `labPaint.ts` draws everything with words.
 
 `globes.ts`, `brew.ts` and the globe shapes know nothing of the tower: places, ground and walls are handed to them, so they can stand on somebody's own table later.
 
@@ -37,6 +38,14 @@ The room is `apps/client/src/lab*.ts`: `labRoom.ts` runs it, `labPage.ts` is the
 The book does everything without reaching, walking, throwing or a mouse, the keyboard alone included. A globe can be summoned from any shelf, so no place is out of reach for somebody seated. Settings has text size, contrast and less movement; less movement calms flames, steam, sparks and swirls. Nothing that matters is told by color or sound alone.
 
 **Nothing can be lost or used up.** A globe is a picture of a discovery. Taking one leaves its place growing the same one again; a broken, dropped or brewed one is back on its shelf in under two seconds. At most eight are out of their places at once, and the oldest goes home first.
+
+## Music and sounds
+
+Everything heard is worked out on the spot, the same in both games: `rules/score.ts` writes an original piece bar by bar, `rules/instruments.ts` makes its eleven instruments a few milliseconds at a time once somebody has come in, and `rules/sound.ts` plays them. There is not one recording in it. More players join as shelves fill and as the music finds are made. **Mute** is on the page's top row, and **Mute everything** in the book's settings beside both volumes; all three are kept with the save.
+
+## Hidden things
+
+A finished collection has a string of lights, a light of its own on its shelves and one going round in each of its globes. Ten pages of the owner's notes are hidden in the room; the book's **Notes** has a clue for each, and `rules/secrets.ts` is the list, answers included. Everything that can be touched is also a key under **Notes**, by name, so none of it needs aim, a walk, a throw or a shake. Less movement keeps the lights still, the snow thin and the animals on their seats.
 
 ## Portable cauldron
 
@@ -66,6 +75,7 @@ Floor for all of this is a Quest 2 at 72 frames a second. Budget: **24 draws and
 - **Culling:** collections that cannot be in view (`inView` in `plan.ts`: 82° to either side of straight ahead) have no shelves, globes, slabs or plates drawn. At the cauldron that leaves three to seven of the ten.
 - **Levels of detail:** a globe on a shelf has 128-pixel paintings and few sides; one that is held, pointed at or on the workbench has the 512-pixel painting and a finer ball. Sixteen large paintings are kept; the one unused for longest makes room.
 - Words are drawn once into one sheet, ten places a frame, those in view first.
+- What is hidden costs seven draws when all of it has been found: a mesh for each of four animals, one for the whole ceiling, one for the portrait and one for the box behind it. The spells are a few lines in shaders that are running anyway, and the lights share one call with flames and steam.
 - Loose things are bounded: eight globes, a fixed number of shards and sparks, none of it older than three seconds. No physics engine.
 
 Measured with every shelf full, without a headset:

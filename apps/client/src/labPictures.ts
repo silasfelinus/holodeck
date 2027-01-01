@@ -10,12 +10,12 @@ import { lookOf } from '../../../packages/alchemy-lab/rules/looks.ts'
 import { rgb, shrunk, standIn } from './labPaint'
 import { LARGE, SMALL, WORDS } from './labShaders'
 
-const AT = 'alchemy-lab/art/globe/', FROM = ['/kr-play/' + AT, 'https://raw.githubusercontent.com/silasfelinus/kind_robots/main/public/' + AT]
-/** A globe's painting, from Kind Robots by way of this site or, where that has no way through or has not got it yet, from where Kind Robots is written. */
-async function painting(id: string): Promise<Blob> {
+const AT = 'alchemy-lab/art/', FROM = ['/kr-play/' + AT, 'https://raw.githubusercontent.com/silasfelinus/kind_robots/main/public/' + AT]
+/** One of the lab's paintings by its name, from Kind Robots by way of this site or, where that has no way through or has not got it yet, from where Kind Robots is written. */
+export async function labArt(name: string): Promise<Blob> {
   let why: unknown
   for (const from of FROM) try {
-    const answer = await fetch(from + id + '.webp', { credentials: 'omit' })
+    const answer = await fetch(from + name + '.webp', { credentials: 'omit' })
     if (answer.ok && /^image\//.test(answer.headers.get('content-type') ?? '')) return await answer.blob()
     why = answer.status
   } catch (error) { why = error }
@@ -71,7 +71,7 @@ export class LabPictures {
   private async load(id: string) {
     this.busy++
     try {
-      const blob = await painting(id), picture = await createImageBitmap(blob); if (this.gone) { picture.close(); return }
+      const blob = await labArt('globe/' + id), picture = await createImageBitmap(blob); if (this.gone) { picture.close(); return }
       // The backdrop's corners never show, so it fills the glass a little better drawn a little larger.
       this.small.write(elementOf(id)!.slot, this.pixels(picture, SMALL.size)); this.blobs.set(id, blob); picture.close(); this.version++
     } catch { this.without.add(id); this.slow.push(id) } finally { this.busy-- }

@@ -31,6 +31,30 @@ async function costsLittle(page) {
   console.log('PASS Alchemy Lab with all three hundred: at most ' + JSON.stringify(most))
 }
 
+/** With every shelf full: the music plays and is muted, the ceiling and the company are there, and every hidden thing answers the keyboard. */
+async function wondersOnThePage(page, picture) {
+  // Heard, not only asked for: what the player itself puts out, for a few seconds.
+  const loudest = ms => peek(page, async (room, ms) => { const { sounds } = room, ear = sounds.context.createAnalyser(), data = new Float32Array(ear.fftSize = 2048); sounds.music.connect(ear); let most = 0; const end = performance.now() + ms; while (performance.now() < end) { ear.getFloatTimeDomainData(data); for (const v of data) most = Math.max(most, Math.abs(v)); await new Promise(done => setTimeout(done, 40)) } sounds.music.disconnect(ear); return most }, ms)
+  await waits(page, room => room.sounds.context?.state === 'running' && room.sounds.tapes.size > 20 && !room.sounds.making, 'the instruments to be ready'); const loud = await loudest(6000); assert.ok(loud > 0.01 && loud < 1.5, 'the music plays: ' + loud)
+  const press = async selector => { await page.locator(selector).first().focus(); await page.keyboard.press('Enter') }
+  await press('.lab-turn [aria-label="Mute the laboratory"]'); await page.waitForTimeout(900); assert.ok(await loudest(1500) < 0.002, 'and is quiet when muted'); assert.equal(await page.locator('.lab-turn [aria-pressed="true"]').textContent(), 'Mute'); await press('.lab-turn [aria-label="Mute the laboratory"]')
+  assert.deepEqual(await peek(page, room => ({ pets: room.wonders.company.length, sky: room.wonders.sky.length, full: room.filled.size })), { pets: 4, sky: 14, full: 10 })
+  const pages = () => peek(page, room => Object.keys(room.keeper.progress.secrets).length), look = (at, to, wait = 1200) => peek(page, (room, [at, to]) => { const c = room.scene.activeCamera, o = room.origin, d = to.map((v, i) => v - at[i]); c.position.set(o[0] + at[0], o[1] + at[1], o[2] + at[2]); c.rotation.set(-Math.atan2(d[1], Math.hypot(d[0], d[2])), Math.atan2(d[0], d[2]), 0) }, [at, to]).then(() => page.waitForTimeout(wait))
+  await press('.lab-turn .lab-key[aria-expanded]'); await press('.lab-book [data-key="tab:notes"]'); const before = await pages()
+  for (let i = 0; i < 7; i++) await press('.lab-book [data-key="stir"]'); assert.equal(await pages(), before + 1)
+  for (const pet of ['cat', 'frog', 'bat', 'bird']) await press(`.lab-book [data-key="touch:${pet}"]`); await waits(page, room => 'company' in room.keeper.progress.secrets, 'a page for good company')
+  await press('.lab-book [data-key="touch:portrait"]'); await peek(page, room => { room.wonders.pose = 2 }); await press('.lab-book [data-key="touch:portrait"]'); await press('.lab-book [data-key="touch:portrait"]'); await waits(page, room => room.wonders.open === 1, 'the portrait to open')
+  await page.keyboard.press('Escape'); await look([0.15, 1.6, -1.35], [0, 2.3, -3.1], 600); await picture('behind')
+  await waits(page, room => room.wonders.open === 0, 'the portrait to close'); await picture('portrait')
+  await look([0.2, 1.6, 0.35], [2.9, 1.25, 1.65]); await picture('full-shelf'); await look([0, 1.5, -1.9], [0, 3.6, 0.9]); await picture('sky')
+  await look([0.05, 1.45, -1.5], [0.8, 0.25, 0.5]); await picture('cat'); await look([0, 1.45, -1.35], [-0.58, 0.2, -0.33]); await picture('frog'); await look([0.3, 1.5, -0.9], [1.18, 2.3, 0.32]); await picture('bat'); await look([-0.1, 1.55, -1.5], [-1, 1.25, -0.85]); await picture('bird')
+  for (const [name, run] of [['gold', room => room.lab.smashByName('philosophers-stone')], ['snow', room => room.wonders.shake('snow-globe')], ['mirrors', room => room.wonders.shake('disco-ball')]]) {
+    await peek(page, run); await look([-0.3, 1.6, -2.3], [0.1, 1.2, 1.5], 3200); await picture(name); const now = await cost(page); assert.ok(now.draws <= 24 && now.triangles <= 190000, name + ' is over the budget: ' + JSON.stringify(now))
+    await peek(page, room => { room.wonders.cast.clear() })
+  }
+  console.log('PASS Alchemy Lab: music heard at ' + loud.toFixed(3) + ' and muted, company, ceiling, portrait and three spells, all by keyboard, ' + await pages() + ' pages found')
+}
+
 export async function brewOnThePage(page, shots) {
   const picture = async name => { if (shots) await page.screenshot({ path: shots + '/holodeck-alchemy-lab-' + name + '.png' }) }
   await comeIn(page); assert.equal(await found(page), 4); assert.equal(await page.locator('#go-back').textContent(), '← Leave the laboratory')
@@ -55,7 +79,7 @@ export async function brewOnThePage(page, shots) {
   // Outside its gate, back turned to it: about face, and in again on foot.
   await peek(page, room => { room.scene.activeCamera.rotation.y += Math.PI }); await page.waitForTimeout(400); await picture('gate'); await page.locator('#world').focus(); await page.keyboard.down('w')
   try { await page.waitForFunction(() => document.querySelector('#world').dataset.zone === 'alchemy-lab', undefined, { timeout: 15000 }) } finally { await page.keyboard.up('w') }
-  await waits(page, room => room.isIn && room.wordsLeft === 0, 'the shelves to be drawn'); assert.equal(await found(page), 6); await costsLittle(page); await goOut(page)
+  await waits(page, room => room.isIn && room.wordsLeft === 0, 'the shelves to be drawn'); assert.equal(await found(page), 6); await costsLittle(page); await wondersOnThePage(page, picture); await goOut(page)
   console.log('PASS Alchemy Lab: brewed by mouse and by keyboard, a riddle and its hint, one broken and grown back, in by its gate on foot, and all of it kept')
 }
 
