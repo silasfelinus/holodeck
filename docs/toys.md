@@ -67,6 +67,14 @@ Reduced flashing and Reduced effects slow and thin all of it. Paint, sparks, bub
 live in rings of a fixed size (`ribbons.ts`, `partyFx.ts`), so the oldest goes first and a room
 never fills up. What a Quest really makes of them has not been measured.
 
+## Passthrough floor and wall
+
+The tracked headset floor supports new drops and rebounds without a room scan. For an additional
+wall, open **Settings**, use **Find a wall**, and confirm the visible outline. Toys trace only that
+current, finite wall face; a lost or reset reading removes it. A trampoline opens on the floor
+and bounces virtual toys, never the player's camera. Mesh-only captures do not supply walls or
+furniture collision in this pass. AR does not change the headset boundary or room geometry.
+
 ## Horde mode
 
 Only when somebody asks for it, on the tab. What Slim City ever recalled comes back and wants a
