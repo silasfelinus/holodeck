@@ -1,3 +1,4 @@
+import { HighDive, nearHighBoard } from '../../../packages/hidden-worlds/high-dive.ts'
 import { CAT_APPARATUS } from '../../../packages/hidden-worlds/cat-playground.ts'
 import { CAT_APPARATUS_LABELS, CatPlaygroundEquipment, nearCatApparatus } from '../../../packages/hidden-worlds/cat-playground-equipment.ts'
 import type { CatApparatus } from '../../../packages/hidden-worlds/cat-playground-equipment.ts'
@@ -175,14 +176,16 @@ function start() {
   let authoredLevel = emptyLevel()
   const support = (x: number,z: number,y: number) => courseSurface(authoredLevel.pieces,x,z,y)
   const catEquipment = new CatPlaygroundEquipment()
+  const highDive=new HighDive()
   let absorbCatJump = false
   const controller = new PlumberController(createRoomModel({planes:wallPlanes}), support)
-  let previousFloorHeight = 0, launched = false
+  let previousFloorHeight = 0, launched = false, lastDive:string|undefined
   let glideReady=false, absorbGlideJump=false
   let activeCannon: Piece | undefined, cannonTime = 0
   const resetFloor = () => {
     controller.reset()
-    catEquipment.reset(); absorbCatJump=false
+    catEquipment.reset(); highDive.reset(); absorbCatJump=false
+    lastDive=undefined; delete canvas.dataset.diveOutcome
     launched = false
     activeCannon = undefined
     cannonTime = 0
@@ -250,7 +253,7 @@ function start() {
   }
   const updateMode = (next: typeof mode) => {
     mode = next; time = 0; paused = false; clearInput(); stuntSound.silence()
-    if (mode !== 'free') { glideReady=absorbGlideJump=false; catEquipment.reset(); showCat(false) }
+    if (mode !== 'free') { glideReady=absorbGlideJump=false; catEquipment.reset(); highDive.reset(); showCat(false) }
     fitCamera()
     camera.alpha = mode === 'pole' ? -.65 : -Math.PI / 2
     camera.target.set(0, playing() ? .32 : .65, 0)
@@ -408,7 +411,7 @@ function start() {
     absorbCatJump=true
   }
   const activateCat = () => {
-    if (mode !== 'free' || !catScenery || editingLayout || controller.cannonPhase) return
+    if (mode !== 'free' || !catScenery || editingLayout || controller.cannonPhase || highDive.phase) return
     if (catEquipment.active) {
       catEquipment.leave()
     } else { catEquipment.enter(controller.position) }
@@ -441,7 +444,7 @@ function start() {
     if (cannonControls.hidden) return
     const phase = controller.cannonPhase
     const near = !!nearbyCannon()
-    cannonEnter.disabled = !!phase || !near || paused || !!catEquipment.active
+    cannonEnter.disabled = !!phase || !near || paused || !!catEquipment.active || !!highDive.phase
     cannonAim.disabled = cannonLaunch.disabled = phase !== 'ready' || paused
     cannonExit.disabled = !phase && !launched
     const message = phase === 'ready' ? 'Debbie is in. Aim, then launch.' : phase === 'flight'
@@ -488,10 +491,56 @@ function start() {
     if (next) $('mode').textContent = 'Edit layout'
     else canvas.focus({ preventScroll:true })
   })
+  const diveControls=$('high-dive-controls'), diveStatus=$('high-dive-status')
+  const diveClimb=$<HTMLButtonElement>('high-dive-climb')
+  const diveSmall=$<HTMLButtonElement>('high-dive-small'), diveLarge=$<HTMLButtonElement>('high-dive-large')
+  const diveClean=$<HTMLButtonElement>('high-dive-clean'), diveFlop=$<HTMLButtonElement>('high-dive-flop')
+  const resetDiveDisplay=()=>{lastDive=undefined;delete canvas.dataset.diveOutcome}
+  const climbDive=()=>{
+    if(diveControls.hidden||diveClimb.disabled)return false
+    const board=nearHighBoard(authoredLevel.pieces,controller.position)
+    if(!board||!highDive.enter(board,controller.position))return false
+    resetDiveDisplay()
+    clearInput()
+    return true
+  }
+  diveClimb.onclick=climbDive
+  diveSmall.onclick=()=>highDive.bounce(false)
+  diveLarge.onclick=()=>highDive.bounce(true)
+  diveClean.onclick=()=>highDive.launch('straight')
+  diveFlop.onclick=()=>highDive.launch('flop')
+  const splashMaterial=new StandardMaterial('diving-splash-light',scene)
+  splashMaterial.diffuseColor=Color3.FromHexString('#a8eaff')
+  splashMaterial.emissiveColor=Color3.FromHexString('#478ca7')
+  const splash=MeshBuilder.CreateTorus('diving-splash',{diameter:1,thickness:.09,tessellation:24},scene)
+  splash.material=splashMaterial
+  splash.isPickable=false
+  splash.setEnabled(false)
+  const diveReduce=window.matchMedia('(prefers-reduced-motion: reduce)')
+  const refreshDive=()=>{
+    const present=mode==='free' && catScenery && !editingLayout && authoredLevel.pieces.some(p=>p.kind==='highBoard')
+    diveControls.hidden=!present
+    if (!present){resetDiveDisplay();delete canvas.dataset.divePhase;return}
+    const phase=highDive.phase
+    if(phase)canvas.dataset.divePhase=phase
+    else delete canvas.dataset.divePhase
+    const near=!phase && !catEquipment.active && !controller.cannonPhase && !!nearHighBoard(authoredLevel.pieces,controller.position)
+    diveClimb.disabled=paused || !near
+    for(const b of [diveSmall,diveLarge,diveClean,diveFlop]) b.disabled=paused || phase!=='board'
+    const label=phase==='board'?'On the board. Try a bounce, a straight dive, or a belly flop.'
+      : phase==='climb' || phase==='mount' ? 'Climbing onto the board.'
+      : phase==='bounce' ? 'Bouncing back onto the board.'
+      : phase==='flight' ? 'Debbie is airborne.'
+      : near ? 'At the ladder. Climb up to rehearse.' : 'Walk to the ladder beside the splash pool.'
+    const message=lastDive??label
+    if(diveStatus.textContent!==message)diveStatus.textContent=message
+  }
   let catActionHeld=false
   engine.runRenderLoop(() => {
     showCat(mode==='free' && designer.isCatPlayground())
     refreshCat()
+    refreshDive()
+    splash.setEnabled(false)
     if (designer.editing()) {
       gliders.update()
       if (canvas.dataset.avatar === 'debbie') debbie?.hide()
@@ -526,17 +575,33 @@ function start() {
       queuedGlide=undefined
       const input = { x, z, stunt, wallRun, airTurn, glide, jump: pressed('jump','Space') || !!pad?.buttons[0]?.pressed, slide: pressed('slide','ShiftLeft','ShiftRight') || !!pad?.buttons[1]?.pressed, crouch: pressed('crouch','KeyC') || !!pad?.buttons[2]?.pressed }
       const catPressed = keys.has('KeyF') || !!pad?.buttons[10]?.pressed
-      if (catPressed && !catActionHeld) activateCat()
+      if (catPressed && !catActionHeld && !climbDive()) activateCat()
       catActionHeld=catPressed
-      const catFrame = catScenery ? catEquipment.step(input,dt) : undefined
+      const diveFrame=catScenery ? highDive.step(dt) : undefined
+      designer.flexHighBoard(highDive.piece?.id,highDive.flex)
+      if(diveFrame?.water){
+        const {position,outcome,elapsed}=diveFrame.water
+        lastDive=outcome==='clean'?'Clean dive. Move to swim or climb out.':'Belly flop! Swim it off or climb out.'
+        canvas.dataset.diveOutcome=outcome
+        splash.setEnabled(true)
+        splash.position.set(position[0],position[1]+.01,position[2])
+        const extent=outcome==='clean'?.16:.31
+        splash.scaling.setAll(extent*(diveReduce.matches?1:1+elapsed*3))
+        splashMaterial.alpha=Math.max(.17,.88-elapsed)
+      }
+      if(diveFrame?.entry){
+        catEquipment.enterPoolFromDive(diveFrame.entry.position,diveFrame.entry.yaw)
+        clearInput()
+      }
+      const catFrame = catScenery && !diveFrame ? catEquipment.step(input,dt) : undefined
       if (catFrame?.exit) returnToCatFloor(catFrame.exit)
       if (!input.jump) absorbCatJump=false
       if (!input.jump) absorbGlideJump=false
-      if (glideReady && (input.glide || input.jump || catFrame)) {
+      if (glideReady && (input.glide || input.jump || catFrame || diveFrame)) {
         glideReady=false
         absorbGlideJump=input.jump
       }
-      const floorActor: Actor | undefined = mode === 'free' && !catFrame
+      const floorActor: Actor | undefined = mode === 'free' && !catFrame && !diveFrame
         ? glideReady
           ? {position:[...controller.position],yaw:controller.yaw,motion:'idle',pose:sampleMotion('idle',0)}
           : controller.step(absorbCatJump || absorbGlideJump ? {...input,jump:false} : input,dt)
@@ -551,7 +616,7 @@ function start() {
       }
       if (mode==='portal') portals.refresh(portalController.position,portalFrame?.opening ?? 0)
       const visible = mode!=='portal' || portals.route.phase!=='backstage'
-      const actor: EquipmentActor = catFrame?.actor ?? floorActor ?? (mode==='portal'
+      const actor: EquipmentActor = diveFrame?.actor ?? catFrame?.actor ?? floorActor ?? (mode==='portal'
         ? portalFrame?.actor ?? portalController.step(visible ? input : {x:0,z:0,jump:false,slide:false},dt)
         : (mode === 'rope' ? rope : mode === 'trapeze' ? trapeze : mode === 'pole' ? pole : pool).step(input,dt))
       if (floorActor) {
@@ -582,7 +647,7 @@ function start() {
       const turn = floorActor?.airTurn
       const renderPose = staged && turn ? airTurnPose(staged.pose,turn) : staged?.pose ?? actor.pose
       const renderPosition = staged?.position ?? actor.position
-      const clip = catFrame ? debbie?.drawApparatus(actor.motion,actor.pose,actor.position,actor.yaw,actor.grip)
+      const clip = catFrame || diveFrame ? debbie?.drawApparatus(actor.motion,actor.pose,actor.position,actor.yaw,actor.grip)
         : visible && (mode==='free' || mode==='portal')
           ? debbie?.draw(actor.motion,renderPose,renderPosition,actor.yaw,dt,turn ? undefined : staged) : undefined
       const crop = !clip && staged?.crop ? Plane.FromPositionAndNormal(Vector3.FromArray(staged.crop.point),Vector3.FromArray(staged.crop.normal)) : null

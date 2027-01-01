@@ -38,6 +38,11 @@ export class CatPlaygroundEquipment {
     this.state = {id,from:[...position],time:0,first:true,mounted:false}
     return true
   }
+  enterPoolFromDive(position:V3,yaw:number){
+    const p=CAT_APPARATUS.pool,local=position.map((n,i)=>(n-p.origin[i])/p.scale) as V3
+    this.rigs.pool.startAt(local,yaw)
+    this.state={id:'pool',from:[...position],time:1,first:false,mounted:true}
+  }
   leave() {
     const state = this.state
     if (state && this.readyToLeave && state.last) state.leaving=0

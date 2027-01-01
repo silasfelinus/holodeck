@@ -5,6 +5,7 @@ export const PIECES = {
   crash: { label: 'Crash pad', size: [.68, .10, .64], color: '#e16b74', contact: 'crash' },
   spring: { label: 'Spring mat', size: [.53, .10, .53], color: '#9876de', contact: 'spring' },
   cannon: { label: 'Performer cannon', size: [.40, .32, .52], color: '#e34968', contact: 'solid' },
+  highBoard: { label: 'High diving board', size: [.34, .57, .74], color: '#60b7d2', contact: 'solid' },
   rope: { label: 'Balance rope', size: [.18, .24, 1.24], color: '#e3bc6c', contact: 'rope' },
 } as const
 export type PieceKind = keyof typeof PIECES
@@ -68,7 +69,7 @@ export function readSlots(raw: string | null): SaveSlot[] {
 export function courseSurface(pieces: readonly Piece[], x: number, z: number, maxHeight: number): Landing {
   let best: Landing = { height:0, contact:'solid' }
   for (const p of pieces) {
-    if (p.kind === 'cannon') continue
+    if (p.kind === 'cannon' || p.kind === 'highBoard') continue
     const dims = PIECES[p.kind]
     const [w,h,d] = dims.size
     const a = p.turn*Math.PI/2, cos = Math.cos(a), sin = Math.sin(a)
