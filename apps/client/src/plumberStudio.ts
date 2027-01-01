@@ -3,6 +3,7 @@ import { CAT_APPARATUS } from '../../../packages/hidden-worlds/cat-playground.ts
 import { CAT_APPARATUS_LABELS, CatPlaygroundEquipment, nearCatApparatus } from '../../../packages/hidden-worlds/cat-playground-equipment.ts'
 import type { CatApparatus } from '../../../packages/hidden-worlds/cat-playground-equipment.ts'
 import { catPlaygroundScenery } from './catPlaygroundScenery.ts'
+import { clockworkRehearsal } from './clockworkRehearsal.ts'
 import { stageWallFeed } from './stageWallFeed.ts'
 import { breakALegReturn } from './flatGame'
 import { StuntSound } from './stuntSound.ts'
@@ -212,6 +213,7 @@ function start() {
   const rope = new RopePracticeController()
   const selected = $<HTMLSelectElement>('clip'), facing = $<HTMLSelectElement>('facing')
   for (const id of GALLERY) selected.add(new Option(labels(id), id))
+  const clockwork = clockworkRehearsal(scene,canvas)
   const stuntSound = new StuntSound(), soundInputs = new AbortController()
   const mute = $<HTMLButtonElement>('stunt-mute'), volume = $<HTMLInputElement>('stunt-volume')
   let muted = false
@@ -266,6 +268,7 @@ function start() {
     }
   }
   const updateMode = (next: typeof mode) => {
+    clockwork.update(false,0)
     mode = next; time = 0; paused = false; clearInput(); stuntSound.silence()
     if (mode !== 'free') { glideReady=absorbGlideJump=false; catEquipment.reset(); highDive.reset(); showCat(false) }
     fitCamera()
@@ -551,6 +554,7 @@ function start() {
   }
   let catActionHeld=false
   engine.runRenderLoop(() => {
+    clockwork.update(mode==='free' && !document.hidden,engine.getDeltaTime()/1000)
     showCat(mode==='free' && designer.isCatPlayground())
     refreshCat()
     refreshDive()
@@ -709,7 +713,7 @@ function start() {
   })
   const resize = new ResizeObserver(() => { engine.resize(); fitCamera() })
   resize.observe(canvas)
-  window.addEventListener('pagehide', event => { if (!event.persisted) { soundInputs.abort(); stuntSound.dispose(); resize.disconnect(); ++avatarEpoch; assetRequest?.abort(); feed.dispose(); debbie?.dispose(); body.dispose(); scene.dispose(); engine.dispose() } })
+  window.addEventListener('pagehide', event => { if (!event.persisted) { soundInputs.abort(); stuntSound.dispose(); resize.disconnect(); ++avatarEpoch; assetRequest?.abort(); feed.dispose(); clockwork.dispose(); debbie?.dispose(); body.dispose(); scene.dispose(); engine.dispose() } })
 }
 try { start() } catch (error) {
   const message = $('error')
