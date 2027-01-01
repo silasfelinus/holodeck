@@ -36,11 +36,14 @@ try {
   }
 
   await go(() => button.click())
+  await page.locator('#room-opening').waitFor({state:'hidden',timeout:90000})
   if (await page.locator('#start-mode-browser').isVisible()) await page.locator('#start-mode-browser').click()
   await tablet(page,true)
   await press(page,await openTab(page,'places'))
+  await page.waitForFunction(()=>document.querySelector('#world')?.dataset.xrTabletPage==='places',null,{timeout:12000})
   const spot = placesCatalog(placeGroups(false,true,true),0).catalog.tiles.find(({place}) => place.id === 'cat-room-playground').rect
   await go(() => press(page,spot))
+  await page.locator('#room-opening').waitFor({state:'hidden',timeout:90000})
   if (await page.locator('#start-mode-browser').isVisible()) await page.locator('#start-mode-browser').click()
   await page.locator('#go-back').click({force:true})
   await zone('superfamous')
