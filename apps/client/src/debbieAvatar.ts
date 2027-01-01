@@ -3,6 +3,7 @@ import type { AnimationGroup, AssetContainer, Scene } from '@babylonjs/core'
 import { LoadAssetContainerAsync } from '@babylonjs/core/Loading/sceneLoader'
 import '@babylonjs/loaders/glTF/2.0'
 import { HERO_HEIGHT, isGroundStunt } from '../../../packages/hidden-worlds/plumber-motion.ts'
+import { isPortalMotion } from '../../../packages/hidden-worlds/stunt-portals.ts'
 import type { Joint, Motion, Pose, V3 } from '../../../packages/hidden-worlds/plumber-motion.ts'
 import { DEBBIE_FLOOR_CLIPS, DebbieMotion, debbiePelvisOffset } from '../../../packages/hidden-worlds/debbie-motion.ts'
 
@@ -163,7 +164,7 @@ export class DebbieAvatar {
       this.drawStunt(motion,cannon.pose,cannon.position,yaw)
       return cannon.clip
     }
-    if (isGroundStunt(motion) || motion === 'wallRunLeft' || motion === 'wallRunRight') return this.drawStunt(motion,pose,position,yaw)
+    if (isPortalMotion(motion) || isGroundStunt(motion) || motion === 'wallRunLeft' || motion === 'wallRunRight') return this.drawStunt(motion,pose,position,yaw)
     this.resetStunt()
     const previous = this.lastPosition
     if (previous && dt > 0) {
