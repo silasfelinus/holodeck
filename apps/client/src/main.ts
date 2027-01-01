@@ -212,7 +212,7 @@ import { BOOTH as CLUB_BOOTH } from '../../../packages/neon/plan.ts'
 import { BOOTH as GLEN_BOOTH, GLEN, WOOD_GATE, ground as glenFloor, leaves as leavesGlen } from '../../../packages/faerie/plan.ts'
 import { FAERIE_COSTUME } from '../../../packages/faerie/costumes.ts'
 import { SunsetBeach } from './sunsetBeach'
-import { CrabigailMount, crabigailSelection } from './crabigailMount'
+import { CrabigailMount, TsunamonaMount, monsterSelection } from './crabigailMount'
 import { SunsetGate } from './sunsetGate'
 import { BEACH, BEACH_TEAR, BOOTH as BEACH_BOOTH, ground as beachFloor } from '../../../packages/sunset/plan.ts'
 import { SUNSET_COSTUME } from '../../../packages/sunset/costumes.ts'
@@ -1288,7 +1288,9 @@ export async function start(onFirstFrame: () => void) {
   const sunset = new SunsetBeach(scene, canvas, { desk: mediaBrowser.desk, pictures: mediaBrowser.pictures, leave: backToCauseway, use: id => effects.usePreset(id), preset: () => effects.preset(),
     haptic: (side, strength) => cityHaptic(side, strength), put: (eyes, look, floor = BEACH.origin[1]) => { standAt(eyes, look, floor); if (immersive) faceTo(Math.atan2(look[0] - eyes[0], look[2] - eyes[2])) }, rise: high => { if (!immersive) camera.position.y = high },
     down: by => { if (immersive) scene.activeCamera!.position.y -= by }, film: () => { const film = sharedMedia.cinemaFrame() ?? guestPresentation.cinemaFrame() ?? guestMedia.cinemaFrame(); return film ? film.source as CanvasImageSource : null } })
-  const crabigailMount = new CrabigailMount(crabigailSelection(import.meta.env.VITE_SUNSET_CRABIGAIL_LIBRARY, import.meta.env.VITE_SUNSET_CRABIGAIL_ITEM), grant => sunset.selectPrivateCrabigail(grant))
+  const crabigailMount = new CrabigailMount(monsterSelection(import.meta.env.VITE_SUNSET_CRABIGAIL_LIBRARY, import.meta.env.VITE_SUNSET_CRABIGAIL_ITEM), grant => sunset.selectPrivateCrabigail(grant))
+  const tsunamonaMount = new TsunamonaMount(monsterSelection(import.meta.env.VITE_SUNSET_TSUNAMONA_LIBRARY, import.meta.env.VITE_SUNSET_TSUNAMONA_ITEM), grant => sunset.selectPrivateTsunamona(grant))
+  const clearSunsetMounts = () => { crabigailMount.clear(); tsunamonaMount.clear() }
   let sunsetRoomConnected = false
   floors.push(sunset.floor)
   const beachGate = new SunsetGate(scene, 0, OUTFALL, city.root, 2.5)
@@ -2070,7 +2072,7 @@ export async function start(onFirstFrame: () => void) {
   player.roomNotice = mediaBrowser.roomNotice
   const connection = new RoomConnection(renderShared, state => {
     sunsetRoomConnected = state === 'connected'
-    if (!sunsetRoomConnected) crabigailMount.clear()
+    if (!sunsetRoomConnected) clearSunsetMounts()
     guestbookTablet.setAvailable(state === 'connected' && !visiting)
     toys.joined(state === 'connected' && !visiting ? body => connection.toyScores(body) : null)
     guestbook.setAvailable(state === 'connected' && !visiting)
@@ -2591,7 +2593,7 @@ export async function start(onFirstFrame: () => void) {
   function joinRoom(service: string, roomId: string, bearer: string) {
     if (cubeArena.active) return
     sunsetRoomConnected = false
-    crabigailMount.clear()
+    clearSunsetMounts()
     if (guestDoor?.visiting) guestDoor.leave()
     visiting = false
     sharedMode = true
@@ -2625,7 +2627,7 @@ export async function start(onFirstFrame: () => void) {
   function visitAsGuest(entry: Entry) {
     if (cubeArena.active) return
     sunsetRoomConnected = false
-    crabigailMount.clear()
+    clearSunsetMounts()
     const service = endpoint.value.trim()
     visiting = sharedMode = true
     cubeArena.updateAvailability()
@@ -3210,7 +3212,10 @@ export async function start(onFirstFrame: () => void) {
     faerie.update(zone === 'faerie', here, scene.activeCamera?.getForwardRay(1).direction, engine.getDeltaTime(), immersive, !opened, modernQuest, immersive ? headset?.currentFrameRate : undefined)
     if (!immersive && zone === 'sunset') { const ray = fingers.matches ? null : scene.createPickingRay(scene.pointerX, scene.pointerY, null, scene.activeCamera); if (!sunset.aim(ray) && ray) theatre.hits(ray) }
     sunset.update(zone === 'sunset', here, scene.activeCamera?.getForwardRay(1).direction, engine.getDeltaTime(), immersive, !opened, modernQuest, immersive ? headset?.currentFrameRate : undefined)
-    crabigailMount.update(zone === 'sunset' && sunsetRoomConnected && !visiting, sharedMedia.catalogAccess())
+    const privateSunset = zone === 'sunset' && sunsetRoomConnected && !visiting
+    const monsterAccess = privateSunset ? sharedMedia.catalogAccess() : undefined
+    crabigailMount.update(privateSunset, monsterAccess)
+    tsunamonaMount.update(privateSunset, monsterAccess)
     if (!immersive && zone === 'abyssal') {
       const ray = fingers.matches ? null : scene.createPickingRay(scene.pointerX, scene.pointerY, null, scene.activeCamera)
       abyss.aim(ray)
