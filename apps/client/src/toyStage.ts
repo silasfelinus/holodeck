@@ -22,6 +22,8 @@ export type Stage = {
   crowd(name: Shape): Crowd
   /** Everybody there is to hit. */
   targets(): Target[]
+  /** Optional in-room practice sweep for a toy without the standard hit pipeline. */
+  practiceSweep?(from: Vec3, to: Vec3, radius: number): void
   /** Somebody was hit: how hard, which way, and how good a shot it was. */
   hurt(by: ItemId, target: number, power: number, way: Vec3, trick: number, at: Vec3): void
   haptic(side: Side, strength: number): void

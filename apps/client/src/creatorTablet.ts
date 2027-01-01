@@ -1,3 +1,4 @@
+import { AR_TARGETS_CONTROLS, AR_TARGETS_ENTRY, arTargetButtons, arTargetsHit } from './arTargetsTablet.ts'
 import { AR_BUTTON, arButtonHit, arButtonLabel, isActiveAR, type ArControls } from './arControl.ts'
 import { createTabletShell, nearTablet, TABLET_SCREEN_Z } from './tabletShell'
 import type { GuestbookTablet } from './guestbookTablet'
@@ -799,7 +800,9 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       button('Creatures: ' + Math.round((room?.creatureDensity ?? 1) * 100) + '%', 32, 216, 704, 50, false, !room)
       button('Horror: ' + (room?.horror ?? 'off'), 32, 274, 704, 50, room?.horror !== 'off', !room)
       button('Flashes: ' + (room?.flashes === false ? 'off' : 'on'), 32, 332, 704, 50, room?.flashes !== false, !room)
-      button('← Settings', 32, 400, 704, 46)
+      const targets = ar && isActiveAR(ar.state()) ? ar.targets?.() : undefined
+      button('← Settings', 32, 400, targets ? 430 : 704, 46)
+      if (targets) button('Targets ▸', AR_TARGETS_ENTRY.x, AR_TARGETS_ENTRY.y, AR_TARGETS_ENTRY.width, AR_TARGETS_ENTRY.height, targets.enabled)
       if (ar && isActiveAR(ar.state())) {
         if (ar.wall) button(ar.wall().label, 32, 455, 210, 47, true, false, 17)
         const scan = ar.scan?.()
@@ -808,6 +811,13 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
           button('Save Room', 522, 455, 214, 47, scan.canSave, !scan.canSave, 18)
         }
       }
+    } else if (state.page === 'ar-targets') {
+      const targets = ar && isActiveAR(ar.state()) ? ar.targets?.() : undefined
+      if (targets) {
+        for (const spot of arTargetButtons(targets)) button(spot.label, spot.x, spot.y, spot.width, spot.height, spot.active)
+        context.fillStyle = '#a6c5d8'; context.textAlign = 'left'; context.font = '20px system-ui'
+        context.fillText('Pick a shape. Look at a clear spot to see your target.', 32, 393, 704)
+      } else button('← Room comfort', 32, 438, 704, 48)
     } else if (state.page === 'asset-transform') {
       context.fillStyle = '#a6c5d8'; context.font = '24px sans-serif'
       context.fillText(state.selectedObject || 'Select a room asset', 32, 185, 704)
@@ -1306,9 +1316,21 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         return
       }
     }
+    const arTargets = ar && isActiveAR(ar.state()) ? ar.targets?.() : undefined
+    if (state.page === 'ar-comfort' && arTargets && arTargetsHit(AR_TARGETS_ENTRY, x, y)) {
+      state.page = 'ar-targets'; sync(); felt(); return
+    }
+    if (state.page === 'ar-targets') {
+      const chosen = AR_TARGETS_CONTROLS.find(spot => arTargetsHit(spot.rect, x, y))?.action
+      if (chosen === 'back') state.page = 'ar-comfort'
+      else if (chosen === 'toggle') arTargets?.toggle()
+      else if (chosen) arTargets?.choose(chosen)
+      if (chosen) { sync(); felt() }
+      return
+    }
     if (state.page === 'decks' && decks.press(x, y, () => { state.page = 'items' })) { sync(); felt(); return }
     const action = tabletActionAt(state.page, x, y, { sorter: drawnSorter, artwork: artwork.available, mesh: hasSelectedMesh(), admin: messages?.admin, vaultReview: state.page === 'vault' && !!vault?.snapshot().review })
-    if (action === 'cat-edit' || action === 'pose-studio') return
+    if (action === 'cat-edit' || action === 'pose-studio' || action === 'ar-targets') return
     if (action === 'familiar' || action === 'familiar-enable' || action === 'familiar-control' ||
         action === 'familiar-left' || action === 'familiar-forward' || action === 'familiar-back' || action === 'familiar-right' || action === 'familiar-smaller' || action === 'familiar-larger') {
       if(action==='familiar') openTab('familiar')

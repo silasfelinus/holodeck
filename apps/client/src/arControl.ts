@@ -1,3 +1,5 @@
+import type { ArTargetsControl } from './arTargetsTablet.ts'
+
 /** Primary tablet mode control. Starting an immersive session always needs its own gesture. */
 export const AR_BUTTON = { x: 220, y: 18, width: 68, height: 54 } as const
 export type ArButtonState = 'checking' | 'unavailable' | 'ready' | 'switching' | 'active' | 'active-ar-only' | 'in-vr' | 'to-ar' | 'to-vr' | 'failed'
@@ -9,6 +11,7 @@ export type ArControls = {
   clearEffects?(): void
   wall?(): { label: string; press(): void }
   scan?(): { label: string; press(): void; canSave: boolean; save(): void }
+  targets?(): ArTargetsControl
   comfort?(): ArComfort
   setComfort?(value: Partial<ArComfort>): void
 }

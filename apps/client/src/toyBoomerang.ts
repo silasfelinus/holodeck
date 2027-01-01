@@ -48,7 +48,9 @@ export class ToyBoomerang implements Play {
   step(seconds: number) {
     const flight = this.flight
     if (!flight || !this.hand) return
+    const from = flight.path.at
     const status = flight.path.step(seconds, this.hand, this.stage.world)
+    if (status === 'flying' || status === 'returning') this.stage.practiceSweep?.(from, flight.path.at, .08)
     if (status === 'caught' || status === 'recovered') {
       this.flight = null; this.hand = null
       if (status === 'caught') {
