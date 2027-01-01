@@ -208,7 +208,7 @@ export type VaultTabletControls = {
   editSearch(key: MediaSearchKey): void
   searchDraft(): string
 }
-export type TabletAction = 'controls' | MeshTransformAction | DesktopTabletAction | SteamTabletAction | VaultTabletAction | AvatarAction | MediaSearchAction | TabletPage | 'snap' | 'tablet-size' | 'haptics' | 'tablet-hand' | 'grip-placement' | MediaTabletAction | LibraryTabletAction | 'art-sorter' | 'gallery' | 'equipment-style' | 'station-style' | SkyTabletAction | FitTabletAction | 'art-refresh' | 'art-previous' | 'art-next' | 'art-select' | 'art-clear' | 'asset-library' | 'asset-refresh' | 'asset-prev' | 'asset-next' | 'asset-card-0' | 'asset-card-1' | 'asset-place' | LookId | 'ar-reduced' | 'ar-density' | 'ar-horror' | 'ar-flashes' | 'ar-wall' | 'ar-scan' | 'ar-save-room' | 'familiar-enable' | 'familiar-control' | 'familiar-left' | 'familiar-forward' | 'familiar-back' | 'familiar-right'
+export type TabletAction = 'controls' | MeshTransformAction | DesktopTabletAction | SteamTabletAction | VaultTabletAction | AvatarAction | MediaSearchAction | TabletPage | 'snap' | 'tablet-size' | 'haptics' | 'tablet-hand' | 'grip-placement' | MediaTabletAction | LibraryTabletAction | 'art-sorter' | 'gallery' | 'equipment-style' | 'station-style' | SkyTabletAction | FitTabletAction | 'art-refresh' | 'art-previous' | 'art-next' | 'art-select' | 'art-clear' | 'asset-library' | 'asset-refresh' | 'asset-prev' | 'asset-next' | 'asset-card-0' | 'asset-card-1' | 'asset-place' | LookId | 'ar-reduced' | 'ar-density' | 'ar-horror' | 'ar-flashes' | 'ar-wall' | 'ar-scan' | 'ar-save-room' | 'familiar-enable' | 'familiar-control' | 'familiar-left' | 'familiar-forward' | 'familiar-back' | 'familiar-right' | 'familiar-smaller' | 'familiar-larger'
 
 // Coordinates match the 768 x 512 texture. No actions in blank margins.
 export function tabletActionAt(page: TabletPage | 'controls', x: number, y: number,
@@ -227,6 +227,8 @@ export function tabletActionAt(page: TabletPage | 'controls', x: number, y: numb
     if (inside(212, 373, 165, 62)) return 'familiar-forward'
     if (inside(392, 373, 165, 62)) return 'familiar-back'
     if (inside(572, 373, 164, 62)) return 'familiar-right'
+    if (inside(32, 454, 165, 49)) return 'familiar-smaller'
+    if (inside(572, 454, 164, 49)) return 'familiar-larger'
     return null
   }
   if (page === 'gallery-menu') {

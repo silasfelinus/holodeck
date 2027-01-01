@@ -117,6 +117,7 @@ export class DebbieAvatar {
     anchor.setEnabled(false)
     return avatar
   }
+  setHeight(height: number) { this.anchor.scaling.setAll(height / DEBBIE_HEIGHT) }
   private resetStunt() {
     if (!this.inStunt) return
     this.inStunt = false

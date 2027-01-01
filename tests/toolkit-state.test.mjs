@@ -56,6 +56,9 @@ test('tablet hit areas route tabs and actions without treating whitespace as a c
   assert.deepEqual([100,280,460,650].map(x=>tabletActionAt('familiar',x,404)),
     ['familiar-left','familiar-forward','familiar-back','familiar-right'])
   assert.equal(tabletActionAt('familiar', 201, 404), null, 'the gap between directional controls')
+  assert.equal(tabletActionAt('familiar', 100, 475), 'familiar-smaller')
+  assert.equal(tabletActionAt('familiar', 650, 475), 'familiar-larger')
+  assert.equal(tabletActionAt('familiar', 380, 475), null, 'height readout is not a control')
   assert.equal(tabletActionAt('comfort', 300, 230), 'snap')
   assert.equal(tabletActionAt('comfort', 100, 399), null)
   assert.equal(tabletActionAt('comfort', NaN, 200), null)

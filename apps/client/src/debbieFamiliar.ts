@@ -1,6 +1,7 @@
 import { Ray, Vector3, type AbstractMesh, type Scene } from '@babylonjs/core'
 import { FamiliarMotion, type FamiliarDirection, type FamiliarPlayer } from '../../../packages/hidden-worlds/familiar-motion.ts'
 import { sampleMotion, type V3 } from '../../../packages/hidden-worlds/plumber-motion.ts'
+import { FAMILIAR_DEFAULT_SIZE, FAMILIAR_HEIGHTS, familiarBody, familiarPathFits } from '../../../packages/hidden-worlds/familiar-clearance.ts'
 import { catRoomRoam } from '../../../packages/hidden-worlds/cat-room-starter.ts'
 import { DebbieAvatar } from './debbieAvatar.ts'
 
@@ -14,10 +15,12 @@ export class DebbieFamiliar {
   private surfaceFrame?: FamiliarPlayer
   private elapsed=0
   private roamed=0
+  private size=FAMILIAR_DEFAULT_SIZE
+  private heightNotice=''
   private readonly movement=new FamiliarMotion()
   private readonly floorRay=new Ray(Vector3.Zero(),Vector3.Down(),1.3)
   private readonly wallRay=new Ray(Vector3.Zero(),Vector3.Forward(),1)
-  constructor(private scene:Scene, private canvas:HTMLCanvasElement, private floors:readonly AbstractMesh[],private changed:()=>void, private pathClear:(place:string,from:V3,to:V3)=>boolean) {}
+  constructor(private scene:Scene, private canvas:HTMLCanvasElement, private floors:readonly AbstractMesh[],private changed:()=>void, private pathClear:(place:string,from:V3,to:V3,height:number)=>boolean) {}
 
   private present(status:string){
     if(this.status===status)return
@@ -25,7 +28,24 @@ export class DebbieFamiliar {
     this.canvas.dataset.familiar=status
     this.changed()
   }
-  view(){return {enabled:this.enabled,manual:this.movement.mode==='manual',status:this.status,available:!!this.surfaceFrame}}
+  view(){return {enabled:this.enabled,manual:this.movement.mode==='manual',status:this.status,available:!!this.surfaceFrame,height:this.height,heightNotice:this.heightNotice,
+    smaller:this.size>0,larger:this.size<FAMILIAR_HEIGHTS.length-1}}
+  private get height(){return FAMILIAR_HEIGHTS[this.size]!}
+  changeHeight(step:-1|1){
+    const next=this.size+step, height=FAMILIAR_HEIGHTS[next]
+    if(height===undefined)return
+    const position=this.movement.position
+    if(position&&this.surfaceFrame&&step>0&&!this.fits(position,position,height)){
+      this.heightNotice='Not enough room to grow here'
+      this.changed()
+      return
+    }
+    this.size=next
+    this.canvas.dataset.familiarHeight=String(Math.round(height/.0254))
+    this.heightNotice=''
+    this.avatar?.setHeight(height)
+    this.changed()
+  }
   toggle(){
     if(!this.surfaceFrame&&!this.enabled)return
     this.opted=true
@@ -46,29 +66,36 @@ export class DebbieFamiliar {
   }
   clear(){
     this.enabled=false;this.opted=true
+    this.size=FAMILIAR_DEFAULT_SIZE;this.heightNotice='';this.avatar?.setHeight(this.height)
+    delete this.canvas.dataset.familiarHeight
     this.movement.setMode('off')
     this.avatar?.hide()
     this.present('Off')
+  }
+
+  private fits(from:V3,to:V3,height:number) {
+    return familiarPathFits(from,to,height,(a,b)=>{
+      const dx=b[0]-a[0],dy=b[1]-a[1],dz=b[2]-a[2],length=Math.hypot(dx,dy,dz)
+      if(length<1e-6)return true
+      this.wallRay.origin.copyFromFloats(...a)
+      this.wallRay.direction.copyFromFloats(dx/length,dy/length,dz/length)
+      this.wallRay.length=length
+      return !this.scene.pickWithRay(this.wallRay,m=>m.isEnabled()&&
+        (this.floors.includes(m)?dy>0:m.checkCollisions),true)?.hit
+    })&&(!this.surfaceFrame||this.pathClear(this.surfaceFrame.place,from,to,height))
   }
 
   // Use actual virtual walkable meshes. The headset boundary is never consulted.
   private readonly surface=(x:number,z:number,from?:V3):V3|null=>{
     const base=from??this.surfaceFrame?.position
     if(!base)return null
-    const [ox,y,oz]=base
-    this.floorRay.origin.copyFromFloats(x,y+.45,z)
+    const y=base[1], step=familiarBody(this.height).step
+    this.floorRay.origin.copyFromFloats(x,y+step+.005,z)
+    this.floorRay.length=step*2+.01
     const floor=this.scene.pickWithRay(this.floorRay,m=>m.isEnabled()&&this.floors.includes(m))
-    if(!floor?.hit||!floor.pickedPoint||Math.abs(floor.pickedPoint.y-y)>.35)return null
-    const dx=x-ox,dz=z-oz,dist=Math.hypot(dx,dz)
-    if(dist>.001){
-      this.wallRay.origin.copyFromFloats(ox,y+.24,oz)
-      this.wallRay.direction.copyFromFloats(dx/dist,0,dz/dist)
-      this.wallRay.length=dist+.24
-      if(this.scene.pickWithRay(this.wallRay,m=>m.isEnabled()&&m.checkCollisions&&!this.floors.includes(m))?.hit)return null
-    }
+    if(!floor?.hit||!floor.pickedPoint)return null
     const target:V3=[x,floor.pickedPoint.y,z]
-    if(this.surfaceFrame&&!this.pathClear(this.surfaceFrame.place,base,target))return null
-    return target
+    return this.fits(base,target,this.height)?target:null
   }
 
   private load(){
@@ -102,6 +129,7 @@ export class DebbieFamiliar {
     if(preview)this.roamed+=dt
     const state=preview?catRoomRoam(this.roamed):this.movement.advance(frame,this.surface,dt)
     if(!state){this.avatar.hide();this.present('Waiting for clear floor');return}
+    this.avatar.setHeight(preview?FAMILIAR_HEIGHTS[FAMILIAR_DEFAULT_SIZE]:this.height)
     const clip=this.avatar.draw(state.motion,sampleMotion(state.motion,this.elapsed),state.position,state.yaw,dt)
     if(this.enabled)this.present(this.movement.mode==='manual'?'Manual control':'Following')
     if(showCat&&clip)this.canvas.dataset.catResident=clip
