@@ -18,6 +18,12 @@ for(const mode of modes){
 ;(() => {
   const device=window.__holodeckTestDevice=new IWER.XRDevice(IWER.metaQuest3)
   device.installRuntime({forceInstall:true})
+  const request=navigator.xr.requestSession.bind(navigator.xr)
+  navigator.xr.requestSession=async (...args)=>{
+    const session=await request(...args)
+    if(args[0]!=='inline')window.__holodeckTestSession=session
+    return session
+  }
 })()`})
     const page=await context.newPage(),errors=[]
     page.on('pageerror',e=>errors.push(e.message))
