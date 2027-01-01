@@ -3,18 +3,22 @@ import { matureLibrary } from '../../../packages/media-catalog/maturity.ts'
 
 type Grant = { access: ModelAccess; item: ModelSource }
 type Selection = { library: string; item: string }
-const bytes = 4302140
+type ReviewedMonster = Readonly<{ query: string; bytes: number }>
+const crabigail: ReviewedMonster = { query: 'Crabigail', bytes: 4302140 }
+const tsunamona: ReviewedMonster = { query: 'Tsunamona', bytes: 217852 }
 const slug = /^[a-z][a-z0-9-]{0,63}$/
 const opaque = /^[0-9a-f]{64}$/
 const refreshMs = 30_000
 
 /** Build configuration names catalog IDs, never a path, URL, or credential. */
-export function crabigailSelection(library: unknown, item: unknown): Selection | null {
+export function monsterSelection(library: unknown, item: unknown): Selection | null {
   return typeof library === 'string' && slug.test(library) && !matureLibrary({ id: library }) &&
     typeof item === 'string' && opaque.test(item) ? { library, item } : null
 }
 
-async function grantFor(access: ModelAccess, selection: Selection, fetcher: typeof fetch, current: () => boolean): Promise<Grant | null> {
+export const crabigailSelection = monsterSelection
+
+async function grantFor(access: ModelAccess, selection: Selection, monster: ReviewedMonster, fetcher: typeof fetch, current: () => boolean): Promise<Grant | null> {
   try {
     const origin = new URL(access.origin)
     if (origin.origin !== access.origin || (origin.protocol !== 'https:' &&
@@ -31,30 +35,32 @@ async function grantFor(access: ModelAccess, selection: Selection, fetcher: type
     const catalog = await get('/media/libraries')
     const library = Array.isArray(catalog.libraries) && catalog.libraries.find((row: any) => row?.id === selection.library)
     if (!library || matureLibrary(library) || !Array.isArray(library.kinds) || !library.kinds.includes('model')) return null
-    const params = new URLSearchParams({ kind: 'model', query: 'Crabigail', offset: '0', limit: '100' })
+    const params = new URLSearchParams({ kind: 'model', query: monster.query, offset: '0', limit: '100' })
     const page = await get('/media/libraries/' + selection.library + '/items?' + params)
     const row = Array.isArray(page.items) && page.items.find((entry: any) => entry?.id === selection.item)
     if (!row || row.kind !== 'model' || typeof row.name !== 'string' ||
-      !row.name.toLowerCase().endsWith('.glb') || row.bytes !== bytes) return null
+      !row.name.toLowerCase().endsWith('.glb') || row.bytes !== monster.bytes) return null
     // The existing loader additionally verifies the entire reviewed GLB hash.
-    return { access, item: { library: selection.library, item: selection.item, name: row.name, bytes } }
+    return { access, item: { library: selection.library, item: selection.item, name: row.name, bytes: monster.bytes } }
   } catch { return null }
 }
 
 /** One authorized mount per active beach/room identity; no work in the render loop
  * beyond the cheap identity/refresh check. Failures keep the procedural performer. */
-export class CrabigailMount {
+class ReviewedMonsterMount {
   private access?: ModelAccess
   private epoch = 0
   private pending = false
   private installed = false
   private nextCheck = 0
 
+  private readonly monster: ReviewedMonster
   private readonly selection: Selection | null
   private readonly select: (grant: Grant | null) => Promise<boolean>
   private readonly fetcher: typeof fetch
-  constructor(selection: Selection | null, select: (grant: Grant | null) => Promise<boolean>,
+  constructor(monster: ReviewedMonster, selection: Selection | null, select: (grant: Grant | null) => Promise<boolean>,
     fetcher: typeof fetch = fetch) {
+    this.monster = monster
     this.selection = selection
     this.select = select
     this.fetcher = fetcher
@@ -79,7 +85,7 @@ export class CrabigailMount {
     this.pending = true
     this.nextCheck = now + refreshMs
     const epoch = this.epoch
-    void grantFor(access, this.selection, this.fetcher, () => epoch === this.epoch).then(async grant => {
+    void grantFor(access, this.selection, this.monster, this.fetcher, () => epoch === this.epoch).then(async grant => {
       if (epoch !== this.epoch) return
       if (!grant) {
         if (this.installed) await this.select(null)
@@ -93,5 +99,17 @@ export class CrabigailMount {
     }).finally(() => {
       if (epoch === this.epoch) this.pending = false
     })
+  }
+}
+
+export class CrabigailMount extends ReviewedMonsterMount {
+  constructor(selection: Selection | null, select: (grant: Grant | null) => Promise<boolean>, fetcher: typeof fetch = fetch) {
+    super(crabigail, selection, select, fetcher)
+  }
+}
+
+export class TsunamonaMount extends ReviewedMonsterMount {
+  constructor(selection: Selection | null, select: (grant: Grant | null) => Promise<boolean>, fetcher: typeof fetch = fetch) {
+    super(tsunamona, selection, select, fetcher)
   }
 }

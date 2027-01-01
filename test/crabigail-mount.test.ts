@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { CrabigailMount, crabigailSelection } from '../apps/client/src/crabigailMount.ts'
+import { CrabigailMount, TsunamonaMount, crabigailSelection } from '../apps/client/src/crabigailMount.ts'
 
 const library = 'sunset-models', item = 'a'.repeat(64)
 const access = { origin: 'https://catalog.example', bearer: 'private-session' }
@@ -73,4 +73,37 @@ test('catalog revocation on refresh restores procedural actor', async () => {
   await flush()
   assert.equal(h.calls.length, 2)
   assert.equal(h.calls.at(-1), null)
+})
+
+test('Tsunamona has its own reviewed identity, size and independent fallback', async () => {
+  const tsunaId = 'b'.repeat(64)
+  const calls: unknown[] = [], queries: string[] = []
+  const pilot = { id: tsunaId, kind: 'model', name: 'Tsunamona-pilot.glb', bytes: 217852 }
+  let entries = [pilot]
+  const fetcher: typeof fetch = async (url) => {
+    if (String(url).includes('/items?')) {
+      queries.push(new URL(String(url)).searchParams.get('query')!)
+      return Response.json({ items: entries })
+    }
+    return Response.json({ libraries: [shelf] })
+  }
+  const mount = new TsunamonaMount(crabigailSelection(library, tsunaId), async grant => {
+    calls.push(grant)
+    return !!grant
+  }, fetcher)
+  mount.update(true, access, 0)
+  await flush()
+  assert.deepEqual(queries, ['Tsunamona'])
+  assert.deepEqual(calls, [{ access, item: { library, item: tsunaId, name: pilot.name, bytes: pilot.bytes } }])
+  entries = [{ ...pilot, bytes: model.bytes }]
+  mount.update(true, access, 30_001)
+  await flush()
+  assert.equal(calls.at(-1), null)
+})
+
+test('an unconfigured Tsunamona never makes a catalog request', async () => {
+  const mount = new TsunamonaMount(null, async () => { assert.fail('Unexpected selection') },
+    async () => { assert.fail('Unexpected fetch') })
+  mount.update(true, access, 0)
+  await flush()
 })

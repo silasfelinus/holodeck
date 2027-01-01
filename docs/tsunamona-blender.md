@@ -28,10 +28,16 @@ scales down joint movement without moving the camera. While a visitor controls
 Tsunamona in Kaiju Dance, the existing procedural body continues to mirror their
 inputs; the rig resumes after control is released.
 
-Production intentionally has no catalog selection caller yet. Enroll the exact
-217,852-byte pilot in the existing restricted model library and retain its opaque
-library/item IDs. The runtime must pass the current eligible room's existing
-media access and the matching catalog item when entering the beach, and pass
-`null` on room/account change or loss of that grant. Never pass a global shared
-token, filename match, or public fallback URL. The public room-set loader is not
-suitable. Visual playtesting and physical Quest frame-time checks remain separate.
+Production uses the same authenticated mount controller as Crabigail. Enroll the exact
+217,852-byte reviewed pilot in the existing restricted, non-mature model library.
+Configure the client build with `VITE_SUNSET_TSUNAMONA_LIBRARY` (library slug) and
+`VITE_SUNSET_TSUNAMONA_ITEM` (opaque 64-hex catalog item ID). Configuration names
+identifiers, never credentials or a URL. The runtime verifies the current member's
+catalog shelf and exact item on beach entry and every 30 seconds; on exit, room or
+account change, or grant loss it restores the procedural body. The existing pilot
+loader checks the exact reviewed size and SHA-256 after authenticated range reads.
+An absent or invalid setting keeps the fallback. Crabigail and Tsunamona mount
+independently, so denial of one model does not disable the other.
+
+Private enrollment, configured live browser verification and physical Quest
+frame-time checks remain separate; this code does not publish or deploy the asset.
