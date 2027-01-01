@@ -2,9 +2,22 @@
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { chromium } from 'playwright'
+import { Vector3 } from '@babylonjs/core/Maths/math.vector.js'
+import { boomerangGrip } from '../src/toyBoomerangGrip.ts'
 import { SHELVES, shelfOf } from '../../../packages/toys/items.ts'
 import { toySpots } from '../src/toyTablet.ts'
+import { AR_BUTTON } from '../src/arControl.ts'
 import { goTo, openTab, press, tablet, tabletAway } from './page-tools.mjs'
+
+// Grip offsets are in model space, so test each wrist with the same geometry.
+for (const side of ['left', 'right']) {
+  const sign = side === 'left' ? -1 : 1
+  const held = boomerangGrip(side)
+  const pivot = Vector3.TransformCoordinates(new Vector3(sign * 0.146, 0.018, 0.074), held)
+  const otherArm = Vector3.TransformCoordinates(new Vector3(-sign * 0.165, 0.018, 0.097), held)
+  assert.ok(pivot.length() < 1e-6, 'one end is at the controller, not its center')
+  assert.ok(otherArm.y > .25, 'the free arm rises above the hand for either grip')
+}
 
 const origin = new URL(process.env.HOLODECK_TOY_TEST_ORIGIN ?? 'http://127.0.0.1:5297')
 assert.ok(['127.0.0.1', 'localhost'].includes(origin.hostname))
@@ -21,19 +34,27 @@ const check = (page, fn, arg = null) => page.waitForFunction(new Function('arg',
   const data = JSON.parse(document.querySelector('#world')?.dataset?.toys ?? 'null')
   return !!data && (${fn})(data, arg)
 `), arg, { timeout: 35000, polling: 100 })
-async function context(xr = false) {
+async function context(xr = null) {
   const context = await browser.newContext({ viewport: { width: 1280, height: 760 } })
   await tabletAway(context)
   await context.route('**/*', route => new URL(route.request().url()).origin === origin.origin ? route.continue() : route.abort())
   if (xr) await context.addInitScript({ content: await readFile(process.env.HOLODECK_IWER_BUNDLE, 'utf8') + `
     ;(() => {
-      const device = new IWER.XRDevice(IWER.metaQuest2)
+      const mode = ${JSON.stringify(xr)}
+      window.testPulses = []
+      window.testImpactCount = 0
+      const setValue = AudioParam.prototype.setValueAtTime
+      AudioParam.prototype.setValueAtTime = function(value, time) {
+        if (value === 1450) window.testImpactCount++
+        return setValue.call(this, value, time)
+      }
+      const device = new IWER.XRDevice(mode === 'immersive-ar' ? IWER.metaQuest3 : IWER.metaQuest2)
       device.installRuntime({ forceInstall: true })
       window.__holodeckTestDevice = device
       const request = navigator.xr.requestSession.bind(navigator.xr)
       navigator.xr.requestSession = async (...args) => {
         const session = await request(...args)
-        if (args[0] === 'immersive-vr') window.__holodeckTestSession = session
+        if (args[0] === mode) window.__holodeckTestSession = session
         return session
       }
     })()
@@ -69,9 +90,15 @@ async function desktop() {
   await session.close()
   console.log('PASS desktop Assets -> Toys, two throws and catches, room exit cleanup')
 }
-async function quest() {
-  const { page, context: session, errors } = await context(true)
-  await page.locator('#enter').evaluate(button => button.click())
+async function quest(mode) {
+  const { page, context: session, errors } = await context(mode)
+  if (mode === 'immersive-ar') {
+    await tablet(page, true)
+    await press(page, await openTab(page, 'comfort'))
+    await press(page, { x: 392, y: 270, width: 344, height: 50 })
+    await page.waitForFunction(() => document.querySelector('#world')?.dataset.toolHaptics === 'true')
+    await press(page, AR_BUTTON)
+  } else await page.locator('#enter').evaluate(button => button.click())
   await page.waitForFunction(() => !!window.__holodeckTestSession)
   const tap = ({ x, y, width, height }) => page.locator('#tablet-face').evaluate((face, [x, y]) => {
     const box = face.getBoundingClientRect(), at = { button: 0, isPrimary: true, pointerId: 1, pointerType: 'mouse', clientX: box.left + x / 768 * box.width, clientY: box.top + y / 512 * box.height }
@@ -81,20 +108,46 @@ async function quest() {
   const frames = n => page.evaluate(async n => { for (let i = 0; i < n; i++) await new Promise(resolve => window.__holodeckTestSession.requestAnimationFrame(resolve)) }, n)
   await assets(page, tap)
   await check(page, 'd => d.right === "boomerang"')
+  if (mode === 'immersive-ar') {
+    await page.waitForFunction(() => document.querySelector('#world')?.dataset.xrPresentation === 'ar')
+    await page.evaluate(() => {
+      for (const source of window.__holodeckTestSession.inputSources) {
+        if (!source.gamepad) continue
+        Object.defineProperty(source.gamepad, 'hapticActuators', {
+          configurable: true,
+          value: [{ pulse: (strength, ms) => {
+            window.testPulses.push({ side: source.handedness, strength, ms })
+            return Promise.resolve(true)
+          } }],
+        })
+      }
+    })
+  }
   await button('squeeze', 1); await frames(3); await button('squeeze', 0)
   await check(page, 'd => d.boomerang.throws === 1 && d.loose === 0')
   await check(page, 'd => d.boomerang.catches === 1')
   await button('trigger', 1); await check(page, 'd => d.boomerang.throws === 2')
   await button('trigger', 0)
   await check(page, 'd => d.boomerang.catches === 2')
+  if (mode === 'immersive-ar') {
+    const feedback = await page.evaluate(() => ({
+      impact: window.testImpactCount,
+      catches: window.testPulses.filter(pulse => pulse.strength === 0.64),
+    }))
+    assert.equal(feedback.impact, 2, 'one impact sound for each true catch')
+    assert.deepEqual(feedback.catches, Array.from({ length: 2 }, () => ({ side: 'right', strength: 0.64, ms: 18 })))
+  }
   await button('trigger', 1); await check(page, 'd => d.boomerang.throws === 3')
   await page.evaluate(() => window.__holodeckTestSession.end())
   await check(page, 'd => d.right === "none" && !d.boomerang.side')
   assert.deepEqual(errors, [])
   await session.close()
-  console.log('PASS emulated Quest Assets -> Toys, grip release, trigger assist and XR exit cleanup')
+  console.log('PASS emulated Quest', mode, 'Assets -> Toys, grip release, trigger assist and XR exit cleanup')
 }
 try {
-  if (!process.argv.includes('--xr-only')) await desktop()
-  if (process.env.HOLODECK_IWER_BUNDLE) await quest()
+  if (!process.argv.includes('--xr-only') && !process.argv.includes('--ar-only')) await desktop()
+  if (process.env.HOLODECK_IWER_BUNDLE) {
+    if (!process.argv.includes('--ar-only')) await quest('immersive-vr')
+    await quest('immersive-ar')
+  }
 } finally { await browser.close() }

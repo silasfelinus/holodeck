@@ -8,7 +8,7 @@ const finite = (v: Vec3) => v.every(Number.isFinite)
 const MAX_AGE = 3.6
 const RADIUS = 0.08
 const CATCH = 0.16
-const OUT = 0.82
+const OUT = 0.67
 
 export class BoomerangFlight {
   at: Vec3
@@ -26,7 +26,7 @@ export class BoomerangFlight {
     this.ahead = dot(unit(swing), forward) > 0.25 ? unit(add(forward, unit(swing), 0.55 * Math.min(1, long(swing)))) : forward
     const sign = side === 'left' ? 1 : -1
     this.across = [this.ahead[2] * sign, 0, -this.ahead[0] * sign]
-    this.reach = 1.55 + Math.min(1.15, Math.max(0, dot(swing, this.ahead)) * 0.32)
+    this.reach = 2.25 + Math.min(1.35, Math.max(0, dot(swing, this.ahead)) * 0.4)
   }
   recall() { if (this.status === 'flying') this.status = 'returning' }
   step(seconds: number, hand: Vec3, world: World): Status {
@@ -38,15 +38,23 @@ export class BoomerangFlight {
     if (this.age >= MAX_AGE || long(sub(hand, this.origin)) > 6) return this.status = 'recovered'
     if (this.status === 'flying') {
       const u = Math.min(1, this.age / OUT)
-      const next = add(add(this.origin, this.ahead, this.reach * Math.sin(u * Math.PI / 2)), this.across, Math.sin(u * Math.PI / 2) ** 2 * 0.68)
+      const next = add(add(this.origin, this.ahead, this.reach * Math.sin(u * Math.PI / 2)), this.across, Math.sin(u * Math.PI / 2) ** 2 * 0.82)
       next[1] += 0.19 * Math.sin(u * Math.PI * 0.8)
       if (world.trace(this.at, next, RADIUS)) this.status = 'returning'
       else { this.at = next; if (u === 1) this.status = 'returning' }
       return this.status
     }
     const delta = sub(hand, this.at), dist = long(delta)
-    if (dist <= CATCH) return this.status = 'caught'
-    const next = add(this.at, delta, Math.min(1, dt * (0.65 + 2.6 / dist)))
+    if (dist <= CATCH) {
+      if (!world.trace(this.at, hand, RADIUS)) {
+        this.at = [...hand]
+        return this.status = 'caught'
+      }
+      return this.status
+    }
+    // Cover open space briskly but slow the final approach into the hand.
+    const speed = Math.min(6.5, Math.max(1.35, dist * 4))
+    const next = add(this.at, delta, Math.min(1, dt * speed / dist))
     // Keep the assist soft; when furniture blocks the path, do not push through it.
     if (!world.trace(this.at, next, RADIUS)) this.at = next
     return this.status
