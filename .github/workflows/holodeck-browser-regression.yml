@@ -50,3 +50,35 @@ jobs:
         with:
           name: shots
           path: shots
+  page:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: silasfelinus/kind_robots
+          ref: worker/alchemy-lab-t013-music
+          path: kr
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm --prefix apps/client ci --no-audit --no-fund
+      - run: cd apps/client && npx playwright install --with-deps chromium
+      - run: cd kr && npx -y npm@11 ci --no-audit --no-fund --ignore-scripts && npx nuxi prepare
+        env:
+          CYPRESS_INSTALL_BINARY: '0'
+      - name: Look at the page
+        env:
+          DATABASE_URL: mysql://x:x@127.0.0.1:3306/x
+        run: |
+          (cd kr && nohup npx nuxi dev --port 3111 > "$RUNNER_TEMP/dev.log" 2>&1 &)
+          for i in $(seq 1 60); do sleep 6; [ "$(curl -s -o /dev/null -w '%{http_code}' --max-time 120 http://localhost:3111/play/alchemy-lab)" = 200 ] && break; done
+          cd apps/client && timeout 1500 node tests/live-lab.mjs http://localhost:3111/play/alchemy-lab "$GITHUB_WORKSPACE/shots"
+      - if: always()
+        run: grep -v WARN "$RUNNER_TEMP/dev.log" | tail -60 || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: page-shots
+          path: shots
