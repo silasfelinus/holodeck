@@ -12,6 +12,14 @@ try {
   await page.locator('#cannon-controls').waitFor({state:'hidden'})
   await page.getByRole('button',{name:'Across the Big Top',exact:true}).click()
   await page.getByRole('button',{name:'Enter cannon',exact:true}).press('Enter')
+  const stage = page.locator('#stage')
+  await page.waitForFunction(()=>document.querySelector('#stage').dataset.avatarClip==='Cannon Peek')
+  await page.evaluate(()=>{
+    const stage=document.querySelector('#stage')
+    window.cannonLooks=[stage.dataset.avatarClip]
+    new MutationObserver(()=>window.cannonLooks.push(stage.dataset.avatarClip))
+      .observe(stage,{attributes:true,attributeFilter:['data-avatar-clip']})
+  })
   const aim=page.getByRole('slider',{name:'Aim left or right'})
   await aim.press('ArrowRight')
   assert.equal(await aim.inputValue(),'3')
@@ -21,7 +29,10 @@ try {
   await launch.press('Enter')
   await page.waitForFunction(()=>document.querySelector('#cannon-status').textContent.includes('airborne'))
   await page.waitForFunction(()=>document.querySelector('#maker-course-hint').textContent.includes('Crash pad landing'))
-  assert.equal(await page.locator('#stage').getAttribute('data-actor-height'),'0.100')
+  const looks=await page.evaluate(()=>window.cannonLooks)
+  assert.deepEqual(looks.slice(0,3),['Cannon Peek','Cannon Eject','Cannon Flail'])
+  assert.ok(!String(await stage.getAttribute('data-avatar-clip')).startsWith('Cannon '))
+  assert.equal(await stage.getAttribute('data-actor-height'),'0.100')
   assert.equal(await page.locator('#stage').getAttribute('data-avatar'),'debbie')
   await page.keyboard.down('KeyA')
   await page.waitForFunction(()=>document.querySelector('#motion').textContent==='Run')
@@ -41,5 +52,5 @@ try {
   await page.setViewportSize({width:390,height:844})
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true)
   assert.deepEqual(errors,[])
-  console.log('Built browser: keyboard enter and aim, actual skinned Debbie flight and pad landing, floor controls and retry restored, mobile width.')
+  console.log('Built browser: keyboard enter and aim, actual skinned Debbie peek, ejection, flail and pad landing, floor controls and retry restored, mobile width.')
 }finally{await browser.close()}
