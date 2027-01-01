@@ -49,6 +49,8 @@ for (const scenario of scenarios){
     await tap(await openTab(page,'places'))
     await tap(CAT_EDIT_ENTRY)
     await see('xrTabletPage','cat-edit')
+    await tap(box(513,454,223,48))
+    await see('catEditStatus','Save a layout before exporting')
     await tap(box(280,157,106,43))
     await see('catEditCount','1')
     await tap(box(314,268,62,43)) // wider
@@ -57,7 +59,7 @@ for (const scenario of scenarios){
     await tap(box(142,157,124,43)) // rooms
     await tap(box(674,268,62,43)) // move right wall out
     await tap(box(314,374,62,43)) // raise ceiling
-    await tap(box(32,454,342,48))
+    await tap(box(32,454,223,48))
     await see('catEditStatus','Saved in this browser')
     const saved=await page.evaluate(key=>JSON.parse(localStorage.getItem(key)), CAT_LAYOUT_KEY)
     assert.equal(saved.boxes.length,2)
@@ -68,12 +70,32 @@ for (const scenario of scenarios){
     assert.equal(saved.walls.ceiling,2.65)
     await tap(box(674,268,62,43))
     await see('catEditStatus','Unsaved changes')
-    await tap(box(394,454,342,48))
+    if(scenario==='quest'){
+      await tap(box(513,454,223,48))
+      await see('catEditStatus','Exit VR, then tap Export saved on the browser tablet')
+    }else{
+      // The exported file should describe the saved layout, not the unsaved wall move.
+      // Inject an unrelated property as a fixture to ensure it cannot leak into the download.
+      await page.evaluate(({key,saved})=>localStorage.setItem(key,JSON.stringify({...saved,unrelated:'not geometry'})),{key:CAT_LAYOUT_KEY,saved})
+      const [download]=await Promise.all([page.waitForEvent('download'),tap(box(513,454,223,48))])
+      assert.equal(download.suggestedFilename(),'holodeck-cat-room-layout.json')
+      assert.deepEqual(JSON.parse(await readFile(await download.path(),'utf8')),saved)
+    }
+    await tap(box(272,454,224,48))
     await see('catEditStatus','Saved layout loaded')
     if(scenario==='desktop'){
       await page.reload({timeout:90000})
       await see('catEditCount','2')
       await see('catEditStatus','Saved layout loaded')
+    }
+    if(scenario==='quest'){
+      await page.evaluate(()=>window.__holodeckTestSession.end())
+      await see('xrPresentation',undefined)
+      await tablet(page,true)
+      await press(page,await openTab(page,'places'))
+      await press(page,CAT_EDIT_ENTRY)
+      const [download]=await Promise.all([page.waitForEvent('download'),press(page,box(513,454,223,48))])
+      assert.deepEqual(JSON.parse(await readFile(await download.path(),'utf8')),saved)
     }
     assert.deepEqual(errors,[])
     console.log('PASS Cat Room editor:',scenario)

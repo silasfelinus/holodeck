@@ -15,7 +15,7 @@ export class CatRoomEditor {
   private solid?:StandardMaterial
   private open?:StandardMaterial
   private selectedMaterial?:StandardMaterial
-  constructor(private scene:Scene,private storage:()=>Storage,private player:()=>V3,private report:(status:string,count:number)=>void,private shell:(walls:CatWalls)=>void) {}
+  constructor(private scene:Scene,private storage:()=>Storage,private player:()=>V3,private report:(status:string,count:number)=>void,private shell:(walls:CatWalls)=>void,private immersive:()=>boolean) {}
   contains(x:number,z:number,margin=.15){return roomHasPoint(this.walls,x,z-CAT_ROOM.center[2],margin)}
   tab(){this.editingWalls=!this.editingWalls;this.refresh()}
   private mats(){
@@ -80,6 +80,24 @@ export class CatRoomEditor {
       this.storage().setItem(CAT_LAYOUT_KEY,encodeCatLayout(this.boxes,this.walls))
       this.status='Saved in this browser';this.dirty=false
     } catch {this.status='Save failed; edits are still here'}
+    this.refresh()
+  }
+  exportSaved(){
+    try {
+      const raw=this.storage().getItem(CAT_LAYOUT_KEY)
+      const layout=raw===null?null:decodeCatLayout(raw)
+      if(raw===null)this.status='Save a layout before exporting'
+      else if(!layout)this.status='Saved layout could not be read'
+      else if(this.immersive())this.status='Exit VR, then tap Export saved on the browser tablet'
+      else {
+        const url=URL.createObjectURL(new Blob([encodeCatLayout(layout.boxes,layout.walls)],{type:'application/json'}))
+        const link=document.createElement('a')
+        link.href=url;link.download='holodeck-cat-room-layout.json';link.hidden=true
+        document.body.append(link)
+        try {link.click();this.status='Download requested for the saved layout'}
+        finally {link.remove();window.setTimeout(()=>URL.revokeObjectURL(url),30_000)}
+      }
+    } catch {this.status='Could not export; your save is unchanged'}
     this.refresh()
   }
   private change(){
