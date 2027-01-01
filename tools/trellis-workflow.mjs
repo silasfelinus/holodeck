@@ -1,5 +1,5 @@
 // Shape and colour in one pass with Microsoft's TRELLIS.2, using nodes that ship
-// with ComfyUI 0.41 and one small one of our own. Pure graph preparation: no network, submission or GPU.
+// with ComfyUI 0.41 and two small ones of our own. Pure graph preparation: no network, submission or GPU.
 import { imageName, loadNodeSchemas, normalize, requireThat, requireVerifiedReference, specOptions, validate } from './hunyuan-workflow.mjs'
 
 export const TRELLIS_PROFILE = 'trellis2'
@@ -21,11 +21,12 @@ const LOADERS = {
   vision: ['CLIPVisionLoader', 'clip_name'], cutout: ['LoadBackgroundRemovalModel', 'bg_removal_name'],
 }
 export const SHELL_NODE = 'HolodeckOuterShell'
+export const COLOUR_NODE = 'HolodeckPictureColours'
 const NODES = ['LoadImage', 'LoadBackgroundRemovalModel', 'RemoveBackground', 'ImageCropToMask', 'CLIPVisionLoader',
   'Trellis2Conditioning', 'UNETLoader', 'VAELoader', 'CFGOverride', 'RescaleCFG', 'ModelSamplingSD3',
   'EmptyTrellis2LatentStructure', 'KSampler', 'VaeDecodeStructureTrellis2', 'Trellis2ShapeStage', 'Trellis2UpsampleStage',
   'VaeDecodeShapeTrellis', SHELL_NODE, 'DecimateMesh', 'MeshSmoothNormals', 'Trellis2TextureStage',
-  'VaeDecodeTextureTrellis', 'UnwrapMesh', 'BakeTextureFromVoxel', 'BakeNormalMapFromMesh', 'ApplyTextureToMesh', 'SaveGLB']
+  'VaeDecodeTextureTrellis', 'UnwrapMesh', 'BakeTextureFromVoxel', COLOUR_NODE, 'BakeNormalMapFromMesh', 'ApplyTextureToMesh', 'SaveGLB']
 
 export function buildTrellisPrompt({ profile, reference, jobId, seed }, info, { verifiedReference } = {}) {
   requireThat(profile === TRELLIS_PROFILE, 'Unknown colour mesh profile')
@@ -84,7 +85,11 @@ export function buildTrellisPrompt({ profile, reference, jobId, seed }, info, { 
   add('33', 'BakeTextureFromVoxel', { mesh: ['32', 0], voxel_colors: ['29', 0], texture_size: TEXTURE, reference_mesh: ['23', 0] })
   add('34', 'BakeNormalMapFromMesh', { low_poly: ['32', 0], high_poly: ['24', 0], resolution: TEXTURE,
     cage_distance: 0.05, ignore_backfaces: true })
-  add('35', 'ApplyTextureToMesh', { mesh: ['32', 0], base_color: ['33', 0], metallic: ['33', 1],
+  // TRELLIS.2 paints darker than its picture. This node (Conductor, same file as the shell)
+  // moves the texture to the picture's colours, or leaves it alone when it cannot tell.
+  add('36', COLOUR_NODE, { mesh: ['32', 0], base_color: ['33', 0], image: ['1', 0], mask: ['3', 0] })
+  // No metal map: rooms have no reflections for metal to show, so it only turns gold brown.
+  add('35', 'ApplyTextureToMesh', { mesh: ['32', 0], base_color: ['36', 0],
     roughness: ['33', 2], normal_map: ['34', 0] })
   add('11', 'SaveGLB', { mesh: ['35', 0], filename_prefix: 'holodeck/benchmark/' + jobId + '/mesh' })
   requireVerifiedReference(verifiedReference, reference, jobId)
