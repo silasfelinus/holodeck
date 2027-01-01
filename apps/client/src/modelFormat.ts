@@ -43,14 +43,14 @@ export function clipLabel(name: string) {
   return name.replace(/^(?:anim|as|a)_/i, '').replace(/[_\s]+/g, ' ').trim().slice(0, 40) || 'Animation'
 }
 
-export async function readModelBytes(access: ModelAccess, source: ModelSource, fetcher: typeof fetch = fetch) {
+export async function readModelBytes(access: ModelAccess, source: ModelSource, fetcher: typeof fetch = fetch, signal?: AbortSignal) {
   if (!Number.isSafeInteger(source.bytes) || source.bytes <= 0 || source.bytes > MAX_MODEL_BYTES) return undefined
   const bytes = new Uint8Array(source.bytes)
   for (let start = 0; start < source.bytes; start += CHUNK) {
     const end = Math.min(source.bytes, start + CHUNK) - 1
     const res = await fetcher(access.origin + '/media/libraries/' + source.library + '/items/' + source.item + '/content', {
       headers: { Authorization: 'Bearer ' + access.bearer, Range: 'bytes=' + start + '-' + end },
-      credentials: 'omit', cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(60000) })
+      credentials: 'omit', cache: 'no-store', redirect: 'error', signal: signal ? AbortSignal.any([signal,AbortSignal.timeout(60000)]) : AbortSignal.timeout(60000) })
     if (res.status !== 206 && !(res.status === 200 && start === 0)) return undefined
     if (!(res.headers.get('Content-Type') ?? '').startsWith('model/')) return undefined
     const part = new Uint8Array(await res.arrayBuffer())
