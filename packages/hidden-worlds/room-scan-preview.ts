@@ -1,4 +1,5 @@
 import type { Vec3 } from '../toys/world.ts'
+import { ROOM_MESH_CHUNKS } from './room-scan-mesh.ts'
 
 interface ScanPoint { x: number; y: number; z: number }
 interface ScanPlane<S> { planeSpace: S; polygon: readonly ScanPoint[]; semanticLabel?: string | null }
@@ -47,7 +48,7 @@ export function readRoomScan<S,R>(frame:ScanFrame<S,R>,ref:R):RoomScanSample {
     if (meshes) {
       result.meshes=0
       for (const _ of meshes) {
-        if (result.meshes>=MAX) {result.truncated=true;break}
+        if (result.meshes>=ROOM_MESH_CHUNKS) {result.truncated=true;break}
         result.meshes++
       }
     }
