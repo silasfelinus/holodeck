@@ -49,7 +49,7 @@ async function wondersOnThePage(page, picture) {
   await look([0.2, 1.6, 0.35], [2.9, 1.25, 1.65]); await picture('full-shelf'); await look([0, 1.5, -1.9], [0, 3.6, 0.9]); await picture('sky')
   await look([0.05, 1.45, -1.5], [0.8, 0.25, 0.5]); await picture('cat'); await look([0, 1.45, -1.35], [-0.58, 0.2, -0.33]); await picture('frog'); await look([0.3, 1.5, -0.9], [1.18, 2.3, 0.32]); await picture('bat'); await look([-0.1, 1.55, -1.5], [-1, 1.25, -0.85]); await picture('bird')
   for (const [name, run] of [['gold', room => room.lab.smashByName('philosophers-stone')], ['snow', room => room.wonders.shake('snow-globe')], ['mirrors', room => room.wonders.shake('disco-ball')]]) {
-    await peek(page, run); await look([-0.3, 1.6, -2.3], [0.1, 1.2, 1.5], 3200); await picture(name); const now = await cost(page); assert.ok(now.draws <= 24 && now.triangles <= 190000, name + ' is over the budget: ' + JSON.stringify(now))
+    await peek(page, run); await look([-0.3, 1.6, -2.3], [0.1, 1.2, 1.5], 100); await waits(page, (room, name) => room.wonders.strength(name === 'mirrors' ? 'disco' : name) === 1 && (name !== 'gold' || room.spread.w > 5), name + ' at its height', name); await picture(name); const now = await cost(page); assert.ok(now.draws <= 24 && now.triangles <= 190000, name + ' is over the budget: ' + JSON.stringify(now))
     await peek(page, room => { room.wonders.cast.clear() })
   }
   console.log('PASS Alchemy Lab: music heard at ' + loud.toFixed(3) + ' and muted, company, ceiling, portrait and three spells, all by keyboard, ' + await pages() + ' pages found')
