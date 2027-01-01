@@ -141,26 +141,37 @@ export class DebbieAvatar {
       target.clearColor = new Color4(.14,.23,.30,1)
       target.renderParticles = target.renderSprites = false
       target.renderList = this.bank.meshes
-      const deadline = performance.now() + 6000
+      const deadline = performance.now() + 10000
       while (!scene.isDisposed && performance.now() < deadline) {
-        const enabled = this.anchor.isEnabled()
-        let rendered = false
-        try {
-          // No await while the hidden model is enabled. Only this private render target
-          // can see it before the visible scene resumes its frame loop.
-          this.anchor.setEnabled(true)
-          const height = DEBBIE_HEIGHT * this.anchor.scaling.y
-          const center = this.anchor.position.add(new Vector3(0, height * .89, 0))
-          const yaw = this.anchor.rotation.y, distance = height * 2
-          camera.position.copyFrom(center).addInPlaceFromFloats(Math.sin(yaw)*distance, .025*height, Math.cos(yaw)*distance)
-          camera.setTarget(center)
-          camera.fov = .18
-          camera.minZ = .01
-          camera.maxZ = 12
-          if (target.isReadyForRendering()) { target.render(); rendered = true }
-        } finally { this.anchor.setEnabled(enabled) }
-        if (rendered) {
-          const pixels = await target.readPixels()
+        const frame = await new Promise<{pixels:ArrayBufferView|null}|null>((resolve,reject)=>{
+          // WebXR framebuffer state is only valid inside the actual render frame.
+          // Keep the avatar-only pass and framebuffer read in that same callback.
+          const observer = scene.onAfterRenderObservable.addOnce(()=>{
+            clearTimeout(timer)
+            const enabled = this.anchor.isEnabled()
+            try {
+              this.anchor.setEnabled(true)
+              const height = DEBBIE_HEIGHT * this.anchor.scaling.y
+              const center = this.anchor.position.add(new Vector3(0, height * .89, 0))
+              const yaw = this.anchor.rotation.y, distance = height * 2
+              camera.position.copyFrom(center).addInPlaceFromFloats(Math.sin(yaw)*distance, .025*height, Math.cos(yaw)*distance)
+              camera.setTarget(center)
+              camera.fov = .18
+              camera.minZ = .01
+              camera.maxZ = 12
+              camera.layerMask = 0xffffffff
+              if (!target.isReadyForRendering()) { resolve(null); return }
+              target.render()
+              const reading=target.readPixels()
+              if (reading) void reading.then(pixels=>resolve({pixels}),reject)
+              else resolve(null)
+            } catch (error) { reject(error) }
+            finally { this.anchor.setEnabled(enabled) }
+          })
+          const timer = setTimeout(()=>{ scene.onAfterRenderObservable.remove(observer); resolve(null) },1000)
+        })
+        if (frame) {
+          const { pixels } = frame
           if (!pixels) return null
           const raw = new Uint8Array(pixels.buffer,pixels.byteOffset,side*side*4)
           const portrait = new ImageData(side,side)
