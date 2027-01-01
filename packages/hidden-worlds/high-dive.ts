@@ -1,7 +1,7 @@
 import { POOL_SURFACE } from './plumber-equipment.ts'
 import type { EquipmentActor } from './plumber-equipment.ts'
 import { blendMotion, sampleMotion } from './plumber-motion.ts'
-import type { Motion, V3 } from './plumber-motion.ts'
+import type { Motion, Pose, V3 } from './plumber-motion.ts'
 import { CAT_APPARATUS } from './cat-playground.ts'
 import type { Piece } from './stunt-layout.ts'
 
@@ -12,7 +12,43 @@ const lip=HIGH_BOARD_LENGTH/2
 const surface=CAT_APPARATUS.pool.origin[1]+POOL_SURFACE*CAT_APPARATUS.pool.scale
 const mix=(a:V3,b:V3,t:number):V3=>[a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t,a[2]+(b[2]-a[2])*t]
 const clamp=(n:number,a:number,b:number)=>Math.min(b,Math.max(a,n))
-export type DiveStyle='straight'|'flop'
+export type DiveStyle='straight'|'tuck'|'pike'|'flop'
+export type DiveRotation='none'|'forward'|'backward'
+const turns:Record<DiveRotation,number>={none:0,forward:360,backward:-360}
+const smooth=(n:number)=>{const t=clamp(n,0,1);return t*t*(3-2*t)}
+const entryPitch=148
+
+/** Close the shape at the apex and open before contact; rotate independently. */
+export function diveFlightPose(style:DiveStyle,rotation:DiveRotation,normalized:number):Pose {
+  const t=clamp(normalized,0,1)
+  const pose=style==='flop'?sampleMotion('fall',t*.53):sampleMotion('dive',t*.53)
+  if(style==='flop'){
+    pose.angles.hips=[Math.min(90,t*110),0,0]
+    return pose
+  }
+  const fold=smooth((t-.08)/.24)*(1-smooth((t-.61)/.29))
+  if(style!=='straight') {
+    const tuck=style==='tuck'
+    for(const side of ['left','right'] as const){
+      const leg=pose.angles[side==='left'?'leftLeg':'rightLeg']
+      leg[0]+=(-(tuck?108:91)-leg[0])*fold
+      const shin=pose.angles[side==='left'?'leftShin':'rightShin']
+      shin[0]+=((tuck?115:0)-shin[0])*fold
+      const arm=pose.angles[side==='left'?'leftArm':'rightArm']
+      arm[0] += (-60-arm[0])*fold
+      pose.angles[side==='left'?'leftForearm':'rightForearm'][0] -= (tuck?50:14)*fold
+    }
+    pose.angles.chest[0]+=13*fold
+  }
+  pose.angles.hips[0]=entryPitch*smooth((t-.69)/.31)+turns[rotation]*smooth((t-.12)/.63)
+  return pose
+}
+
+function cleanEntry(pose:Pose, point:V3, downward:number, speed:number) {
+  const pitch=((pose.angles.hips[0]%360)+360)%360
+  return pitch>=132 && pitch<=168 && Math.abs(pose.angles.hips[2])<15 &&
+    downward>speed*1.20 && inWater(point)
+}
 type Phase='climb'|'mount'|'board'|'bounce'|'flight'|'splash'
 export function boardWorld(piece:Piece,local:V3):V3 {
   const a=piece.turn*Math.PI/2, c=Math.cos(a),s=Math.sin(a)
@@ -50,7 +86,7 @@ export function nearHighBoard(pieces:readonly Piece[],at:V3):Piece|undefined {
     return dist(a)-dist(b)
   })[0]
 }
-type State={piece:Piece; from:V3; phase:Phase; elapsed:number; flex:number; large:boolean; style:DiveStyle; outcome?:'clean'|'flop'}
+type State={piece:Piece; from:V3; phase:Phase; elapsed:number; flex:number; large:boolean; style:DiveStyle; rotation:DiveRotation; outcome?:'clean'|'flop'}
 export class HighDive {
   private state?:State
   get piece() {return this.state?.piece}
@@ -59,18 +95,25 @@ export class HighDive {
   reset(){this.state=undefined}
   enter(piece:Piece,position:V3){
     if(this.state || !nearHighBoard([piece],position))return false
-    this.state={piece,from:[...position],phase:'climb',elapsed:0,flex:0,large:false,style:'straight'}
+    this.state={piece,from:[...position],phase:'climb',elapsed:0,flex:0,large:false,style:'straight',rotation:'none'}
     return true
   }
-  bounce(large:boolean){
-    const s=this.state
-    if(!s || s.phase!=='board')return false
-    s.phase='bounce';s.elapsed=0;s.large=large;return true
+  /** Opt-in demo entry: start at the top of a valid ladder, never launch. */
+  rehearseMount(piece:Piece) {
+    const top=boardContacts(piece).ladder
+    if(!this.enter(piece,top))return false
+    this.state!.phase='mount'
+    return true
   }
-  launch(style:DiveStyle) {
+  bounce(large:boolean,rotation:DiveRotation='none'){
     const s=this.state
     if(!s || s.phase!=='board')return false
-    s.phase='flight';s.elapsed=0;s.style=style;return true
+    s.phase='bounce';s.elapsed=0;s.large=large;s.rotation=large?rotation:'none';return true
+  }
+  launch(style:DiveStyle,rotation:DiveRotation='none') {
+    const s=this.state
+    if(!s || s.phase!=='board')return false
+    s.phase='flight';s.elapsed=0;s.style=style;s.rotation=rotation;return true
   }
   step(seconds:number):{actor:EquipmentActor;entry?:{position:V3;yaw:number;outcome:'clean'|'flop'};water?:{position:V3;outcome:'clean'|'flop';elapsed:number}}|undefined{
     const s=this.state;if(!s)return
@@ -102,7 +145,16 @@ export class HighDive {
       s.flex=t<.25 ? amplitude*Math.sin(Math.PI*t/.25) : -amplitude*.31*Math.sin(Math.PI*(t-.25)/.75)
       const p=boardContacts(s.piece,s.flex).tip
       p[1]+=(s.large?.27:.095)*Math.sin(Math.PI*clamp((t-.25)/.75,0,1))
-      const next=actor(p,t<.23?'crouch':'jump')
+      let next=actor(p,t<.23?'crouch':'jump')
+      if(s.rotation!=='none' && t>=.25) {
+        const air=clamp((t-.25)/.75,0,1)
+        next=actor(p,s.rotation==='forward'?'flip':'backflip')
+        const jump=sampleMotion('jump',.22)
+        const turn=sampleMotion('flip',.19)
+        next.pose=blendMotion(jump,turn,smooth(air/.18)*(1-smooth((air-.65)/.35)))
+        next.pose=blendMotion(next.pose,sampleMotion('idle',0),smooth((air-.86)/.14))
+        next.pose.angles.hips[0]=turns[s.rotation]*smooth(air)
+      }
       if(t===1){s.phase='board';s.elapsed=0;s.flex=0}
       return {actor:next}
     }
@@ -113,18 +165,18 @@ export class HighDive {
         p[1]=c.tip[1]+up*s.elapsed-3*s.elapsed*s.elapsed
         s.flex=.055*Math.exp(-s.elapsed*11)*Math.sin(s.elapsed*26)
         const next=actor(p,s.style==='straight'?'dive':'fall',t*.53)
-        next.pose.angles.hips[0]=s.style==='straight'?t*147:Math.min(90,t*110)
+        next.pose=diveFlightPose(s.style,s.rotation,t)
         return {actor:next}
       }
       if(s.phase==='flight'){
         const downward=6*hit.time-up
-        s.outcome=s.style==='straight' && downward>speed*1.20 && inWater(hit.position)?'clean':'flop'
+        s.outcome=cleanEntry(diveFlightPose(s.style,s.rotation,1),hit.position,downward,speed)?'clean':'flop'
         s.phase='splash';s.elapsed=0;s.flex=0
       }
       const outcome=s.outcome!, t=clamp(s.elapsed/(outcome==='clean'?.33:.56),0,1)
       const p:[number,number,number]=[hit.position[0],surface-(outcome==='clean'?.121:.098)*Math.sin(t*Math.PI/2),hit.position[2]]
       const next=actor(p,'swim')
-      const splash=sampleMotion(outcome==='clean'?'dive':'fall',outcome==='clean'?.53:.21)
+      const splash=diveFlightPose(s.style,s.rotation,1)
       splash.angles.hips[0]=outcome==='clean'?148:88
       next.pose=blendMotion(splash,next.pose,t)
       const result={actor:next,water:{position:hit.position,outcome,elapsed:s.elapsed}}
