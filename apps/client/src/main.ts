@@ -3211,6 +3211,19 @@ export async function start(onFirstFrame: () => void) {
     engine.dispose()
   }, { once: true })
 
+  const startMode = element('start-mode')
+  const startAR = element<HTMLButtonElement>('start-mode-ar')
+  const startVR = element<HTMLButtonElement>('start-mode-vr')
+  const startBrowser = element<HTMLButtonElement>('start-mode-browser')
+  const browserAR = element<HTMLButtonElement>('browser-ar')
+  const phoneLayout = matchMedia('(max-width: 600px)')
+  const touchLayout = matchMedia('(pointer: coarse)')
+  const updateBrowserMode = () => { startBrowser.textContent = phoneLayout.matches ? 'Mobile' : touchLayout.matches ? 'Tablet' : 'Desktop' }
+  updateBrowserMode()
+  phoneLayout.addEventListener('change', updateBrowserMode)
+  touchLayout.addEventListener('change', updateBrowserMode)
+  startMode.hidden = false
+  startBrowser.addEventListener('click', () => { startMode.hidden = true; canvas.focus({ preventScroll: true }) })
   if (!window.isSecureContext) {
     xrStatus.textContent = 'VR needs a trusted HTTPS address; desktop is available.'; enter.hidden = true
     return
@@ -3347,15 +3360,16 @@ export async function start(onFirstFrame: () => void) {
     }
     handoffPrimary.addEventListener('click', () => { void pressAr() })
     handoffCancel.addEventListener('click', () => {
-      showAr('ready', 'Staying in the browser. You can enter AR from the tablet.')
+      startMode.hidden = true
+      showAr('ready', 'Staying in the browser. You can enter AR here or from the tablet.')
       if (supported) enter.focus({ preventScroll: true })
       else element('flat-tablet-toggle').focus({ preventScroll: true })
     })
     let offerArTablet = false
     const activeAr = () => supported ? 'active' : 'active-ar-only'
     const arHelp = () => supported
-      ? 'AR passthrough. Use To VR on the tablet to switch back.'
-      : 'AR passthrough. Use Exit AR on the tablet to leave.'
+      ? 'AR passthrough. Press VR on the tablet to switch back.'
+      : 'AR passthrough. Press AR again on the tablet to leave.'
     async function enterVr() {
       player.prepare()
       await xr.baseExperience.enterXRAsync(
@@ -3363,12 +3377,12 @@ export async function start(onFirstFrame: () => void) {
         { optionalFeatures: ['hand-tracking', 'bounded-floor'] },
       )
     }
-    async function pressAr() {
+    async function pressAr(explicitAR = false) {
       if (!arSupported) { noAr(); return }
       const helper = xr.baseExperience
       const active = helper.state === WebXRState.IN_XR
       const operation = arIntent(arSupported, arState === 'switching' || (!active && helper.state !== WebXRState.NOT_IN_XR),
-        active ? immersiveAr ? 'ar' : 'vr' : 'none', arState === 'to-vr' ? 'vr' : undefined)
+        active ? immersiveAr ? 'ar' : 'vr' : 'none', !explicitAR && arState === 'to-vr' ? 'vr' : undefined)
       if (operation === 'wait') return
       if (operation !== 'end-ar' && (cubeArena.active || ladder.riding)) {
         xrStatus.textContent = 'Leave the current activity before switching modes.'
@@ -3380,7 +3394,7 @@ export async function start(onFirstFrame: () => void) {
           await helper.exitXRAsync()
           if (!tabletOut()) pageLayout.showTablet(true)
           if (operation === 'end-vr') showAr('to-ar', 'VR ended. Press Enter AR in the browser to start passthrough.')
-          else if (supported) showAr('to-vr', 'AR ended. Tap Enter VR on the tablet to return to VR.')
+          else if (supported) showAr('to-vr', 'AR ended. Press Enter VR in the browser to return to your Holodeck room.')
           else showAr('ready', 'AR ended. You are back in Holodeck.')
           return
         }
@@ -4291,8 +4305,15 @@ export async function start(onFirstFrame: () => void) {
       return Number(xr.baseExperience.state) === WebXRState.NOT_IN_XR
     }
     xrStatus.textContent = 'Immersive VR available · controller teleport / snap turn'
-    xrAvailable = true
-    enter.disabled = cubeArena.active
+    xrAvailable = supported
+    enter.hidden = !supported
+    enter.disabled = !supported || cubeArena.active
+    startAR.hidden = browserAR.hidden = !arSupported
+    startVR.hidden = !supported
+    // These listeners share the original user gesture. No delayed or automatic session requests.
+    startAR.addEventListener('click', () => { void pressAr(true) })
+    startVR.addEventListener('click', () => enter.click())
+    browserAR.addEventListener('click', () => { void pressAr(true) })
     let xrFrames = 0
     scene.onAfterRenderObservable.add(() => {
       if (xr.baseExperience.state !== WebXRState.IN_XR) return
@@ -4318,6 +4339,7 @@ export async function start(onFirstFrame: () => void) {
         })
       }
       if (immersive) {
+        startMode.hidden = true
         canvas.dataset.xrPresentation = immersiveAr ? 'ar' : 'vr'
         if (arState !== 'switching' && arSupported) showAr(immersiveAr ? activeAr() : 'in-vr')
       }
@@ -4340,6 +4362,7 @@ export async function start(onFirstFrame: () => void) {
       reset.disabled = state !== WebXRState.NOT_IN_XR
       enter.textContent = state === WebXRState.IN_XR ? (immersiveAr ? 'Exit AR' : 'Exit VR') : 'Enter VR'
       enter.hidden = !supported && state === WebXRState.NOT_IN_XR
+      browserAR.hidden = !arSupported || state !== WebXRState.NOT_IN_XR
       if (state === WebXRState.IN_XR && immersiveAr) {
         xrStatus.textContent = arHelp()
       } else if (state === WebXRState.IN_XR) {

@@ -14,8 +14,8 @@ export type ArControls = {
 }
 export const isActiveAR = (state: ArButtonState) => state === 'active' || state === 'active-ar-only'
 export const arButtonLabel = (state: ArButtonState) => ({
-  checking: 'AR…', unavailable: 'AR', ready: 'Enter AR', switching: 'Wait…', active: 'To VR',
-  'active-ar-only': 'Exit AR', 'in-vr': 'To AR', 'to-ar': 'Enter AR', 'to-vr': 'Enter VR', failed: 'Retry AR',
+  checking: 'AR', unavailable: 'AR', ready: 'AR', switching: 'AR', active: 'VR',
+  'active-ar-only': 'AR', 'in-vr': 'AR', 'to-ar': 'AR', 'to-vr': 'VR', failed: 'AR',
 }[state])
 export function arButtonHit(x: number, y: number) {
   const { x: left, y: top, width, height } = AR_BUTTON

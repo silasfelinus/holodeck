@@ -520,3 +520,9 @@ button.media-browser__crumb { cursor: pointer; text-decoration: underline dotted
 .xr-handoff button { margin: .25rem .4rem .25rem 0; min-height: 44px; }
 .xr-handoff button:focus-visible { outline: 3px solid #ffe296; outline-offset: 3px; }
 #xr-handoff-primary { background: #ffe296; color: #1c1b23; font-weight: 700; }
+
+.start-mode:not([hidden]) { display: flex; flex-wrap: wrap; gap: .45rem; align-items: center; padding: .35rem .65rem; border: 1px solid #55607d; border-radius: .6rem; background: #181923; color: #fff; }
+.start-mode strong { margin-inline-end: .35rem; }
+.start-mode button { min-height: 44px; padding-inline: 1rem; }
+.start-mode button:focus-visible, #browser-ar:focus-visible { outline: 3px solid #ffe296; outline-offset: 2px; }
+.is-filled .start-mode:not([hidden]) { display: none; }
