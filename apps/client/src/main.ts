@@ -153,6 +153,7 @@ import type { PlayerAppearance } from '../../../packages/scene-protocol/player-a
 import { boundedCharacterStep } from './characterStepTarget'
 import { placeCatalogProp } from './catalogProp'
 import { DebbieFamiliar } from './debbieFamiliar.ts'
+import { CatRoomEditor } from './catRoomEditor.ts'
 import { CatRoomStarter } from './catRoomStarter.ts'
 import { CAT_ARRIVAL } from '../../../packages/hidden-worlds/cat-room-starter.ts'
 import { LaunchHub } from './launchHub'
@@ -2601,6 +2602,14 @@ export async function start(onFirstFrame: () => void) {
   element<HTMLButtonElement>('look-round').addEventListener('click', () => { sidePanels.close(); canvas.focus({ preventScroll: true }) })
   const signOut = element<HTMLButtonElement>('kr-sign-out')
   toolkit.connectFamiliar(familiar)
+  const catEditor=new CatRoomEditor(scene,()=>window.localStorage,()=>{
+    const p=scene.activeCamera?.globalPosition??camera.position;return [p.x,p.y,p.z]
+  },(status,count)=>{
+    canvas.dataset.catEditStatus=status;canvas.dataset.catEditCount=String(count)
+    toolkit.refreshCatEditor()
+  },walls=>catStarter.setWalls(walls))
+  toolkit.connectCatEditor(catEditor,()=>zone==='cat-room-starter'&&!immersiveAr)
+  if(startAt==='cat-room')catEditor.start()
   toolkit.connectAccount({
     view: () => ({
       state: accountState === 'out' && !signOut.hidden ? (roomAccessCheck === 'checking' ? 'busy' : 'ready') : accountState,
@@ -3015,6 +3024,10 @@ export async function start(onFirstFrame: () => void) {
     }
     if (here && !cubeArena.active) { crossTheTear(here); crossTheSluice(here); crossFaerie(here); crossNeon(here); crossTheDrain(here) }
     let nextZone = here ? spaceZone([here.x, here.y, here.z]) : zone
+    if(here&&startAt==='cat-room'){
+      if(catEditor.contains(here.x,here.z))nextZone='cat-room-starter'
+      else if(nextZone==='cat-room-starter')nextZone='hub'
+    }
     // The doorway of a room entered from the city's street is that street's, not the hall's.
     if (nextZone === 'hub' && cityDoor && cityDoor.door.kind === 'room' && cityDoor.door.room === zone) { toStreet(cityDoor); if (here) nextZone = spaceZone([here.x, here.y, here.z]) }
     // Down to WizBattle and back up is still the same visit to Cube World.
@@ -3033,6 +3046,7 @@ export async function start(onFirstFrame: () => void) {
       guestMedia.closeModel()
       const wasCatStarter = zone === 'cat-room-starter'
       zone = nextZone; canvas.dataset.zone = zone
+      toolkit.refreshCatEditor()
       if (zone === 'cat-room-starter') heading.textContent = 'Cat Room'
       else if (wasCatStarter) heading.textContent = current?.name ?? (sharedMode ? 'Private room' : 'Slime City')
       applyEnvironment(); toolkit.galleryEntered(zone === 'infinite-gallery'); toolkit.worldEntered(!effectsTablet.inRooms)
@@ -3363,6 +3377,7 @@ export async function start(onFirstFrame: () => void) {
       arEffects.stop()
       offerArTablet = false
       immersiveAr = false
+      toolkit.refreshCatEditor()
       if (clearBeforeAr) scene.clearColor.copyFrom(clearBeforeAr)
       clearBeforeAr = undefined
       const xrCamera = xr.baseExperience.camera
@@ -3457,6 +3472,7 @@ export async function start(onFirstFrame: () => void) {
         stopWalking()
         clearBeforeAr = scene.clearColor.clone()
         immersiveAr = true
+        toolkit.refreshCatEditor()
         arEffects.start()
         // Geometry is optional; camera images, depth and persistent anchors are not requested.
         await helper.enterXRAsync('immersive-ar', 'local-floor', xr.renderTarget, { optionalFeatures: ['hand-tracking', 'plane-detection', 'mesh-detection'] })
