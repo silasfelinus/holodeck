@@ -26,7 +26,7 @@ for(const mode of modes){
   }
 })()`})
     const page=await context.newPage(),errors=[]
-    page.on('pageerror',e=>errors.push(e.message))
+    page.on('pageerror',e=>errors.push(e.stack??e.message))
     const see=(field,value)=>page.waitForFunction(([k,v])=>document.querySelector('#world')?.dataset[k]===v,[field,value],{timeout:45000})
       .catch(async error=>{console.error(field,value,await page.locator('#world').evaluate(node=>({...node.dataset})),errors);throw error})
     const box=({x,y,w,h})=>({x,y,width:w,height:h})
@@ -91,6 +91,8 @@ for(const mode of modes){
     await see('xrTabletPage','familiar')
     await see('familiarMotion','idle')
     assert.equal(await store(),raw)
+    // Leave the simulated immersive session normally before reloading the app.
+    if(mode==='quest')await page.evaluate(()=>window.__holodeckTestSession.end())
     const reopened=await enter()
     await reopened({x:91,y:402,width:341,height:43}) // LOAD WAVE, after reload
     await reopened({x:174,y:346,width:130,height:43}) // preview saved clip
