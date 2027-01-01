@@ -79,6 +79,7 @@ import { AR_LAYER, arIntent, hasPassthrough, isActiveAR, type ArButtonState } fr
 import { ArEffects } from './arEffects.ts'
 import { ArPracticeTargets } from './arPracticeTargets.ts'
 import { ArWallPreview } from './arWallPreview.ts'
+import { ArWallMarks } from './arWallMarks.ts'
 import { ArToyWorld } from '../../../packages/hidden-worlds/ar-toy-world.ts'
 import { ArRoomScan } from './arRoomScan.ts'
 import { ArtCollectionPanel } from './artCollectionPanel'
@@ -3390,7 +3391,9 @@ export async function start(onFirstFrame: () => void) {
       xrCamera.layerMask = AR_LAYER
       for (const eye of xrCamera.rigCameras) eye.layerMask = AR_LAYER
     })
-    const arEffects = new ArEffects(toys, matchMedia('(prefers-reduced-motion: reduce)').matches)
+    const arMarks = new ArWallMarks(scene, canvas)
+    const arEffects = new ArEffects(toys, matchMedia('(prefers-reduced-motion: reduce)').matches, arMarks)
+    toys.onArRayImpact = (at, normal) => arMarks.show(arToyWorld.markLines(at, normal))
     const arWall = new ArWallPreview(scene, canvas, () => toolkit.connectAr(arControl))
     const arTargets = new ArPracticeTargets(scene, canvas)
     toys.connectPractice(arTargets)
@@ -3680,6 +3683,7 @@ export async function start(onFirstFrame: () => void) {
           arToyWorld.track(undefined)
           arTargets.lost()
           arWall.invalidate()
+          arMarks.track(undefined, 0, 1)
         })
       }).catch(() => {})
       const visibilityFx = () => {
@@ -3688,7 +3692,7 @@ export async function start(onFirstFrame: () => void) {
           arToyTracked = false; arToyWorld.track(undefined)
           canvas.dataset.arToyContact = 'tracking-lost'
           arTargets.lost()
-          arEffects.track(.25, false); arWall.invalidate(); arRoomScan.invalidate()
+          arEffects.track(.25, false); arWall.invalidate(); arMarks.track(undefined, 0, 1); arRoomScan.invalidate()
         }
       }
       if (immersiveAr) session.addEventListener('visibilitychange', visibilityFx)
@@ -3718,7 +3722,9 @@ export async function start(onFirstFrame: () => void) {
           arEffects.track(engine.getDeltaTime() / 1000, tracked, [head.position.x, 0, head.position.z])
           if (!tracked) portableCauldron.close(false)
           arWall.frame(frame, ref, head, scale, tracked)
-          arToyWorld.track(floor, arWall.confirmedFace(), scale, !scene.useRightHandedSystem)
+          const face = arWall.confirmedFace()
+          arToyWorld.track(floor, face, scale, !scene.useRightHandedSystem)
+          arMarks.track(arToyWorld.hasWall ? face : undefined, engine.getDeltaTime() / 1000, scale)
           const contact = !tracked ? 'tracking-lost' : arToyWorld.floor === undefined ? 'no-local-floor' : arToyWorld.hasWall ? 'floor-and-wall' : 'floor-only'
           if (canvas.dataset.arToyContact !== contact) canvas.dataset.arToyContact = contact
           // If a confirmed wall cannot be transformed (for example no local-floor pose),

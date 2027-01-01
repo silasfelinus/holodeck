@@ -60,7 +60,7 @@ export class ArWallPreview {
       this.set('Look at an open stretch of wall')
     } else if (!this.approved && this.selected && this.reader.confirmWall(this.selected.lane.surfaceId)) {
       this.approved = this.selected
-      this.set('Wall confirmed · tap to clear')
+      this.set('Wall confirmed · visual marks only')
       this.draw(this.approved)
     } else this.clear()
   }
