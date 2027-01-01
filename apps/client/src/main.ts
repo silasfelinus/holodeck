@@ -78,6 +78,7 @@ import { ManifestationPanel } from './manifestationPanel'
 import { AR_LAYER, arIntent, hasPassthrough, isActiveAR, type ArButtonState } from './arControl.ts'
 import { ArEffects } from './arEffects.ts'
 import { ArWallPreview } from './arWallPreview.ts'
+import { ArToyWorld } from '../../../packages/hidden-worlds/ar-toy-world.ts'
 import { ArRoomScan } from './arRoomScan.ts'
 import { ArtCollectionPanel } from './artCollectionPanel'
 import { MusicPanel } from './musicPanel'
@@ -2482,9 +2483,11 @@ export async function start(onFirstFrame: () => void) {
     if (hop.high <= 1e-4) { hop.high = hop.up = 0; wingLanding = false }
   }
   const toyWay = Vector3.Forward(), toyRight = Vector3.Right(), TO_RIGHT = Vector3.Right()
+  const arToyWorld = new ArToyWorld()
+  let arToyTracked = false
   function updateToys(here: Vector3 | undefined, seconds: number) {
     const eyes = scene.activeCamera
-    if (!here || !eyes) return
+    if (!here || !eyes || (immersiveAr && !arToyTracked)) return
     eyes.getDirectionToRef(AHEAD_ON_PAGE, toyWay); eyes.getDirectionToRef(TO_RIGHT, toyRight)
     if (immersiveAr || zone === 'superfamous') { hop.high = hop.up = 0; hop.zone = zone } else hopOn(eyes, seconds)
     wingStroke = Math.max(0, wingStroke - Math.min(0.05, seconds))
@@ -2492,9 +2495,15 @@ export async function start(onFirstFrame: () => void) {
     flapButton.hidden = immersive || !wingsOn || !wingWorld(zone)
     canvas.dataset.wings = wingsOn && wingWorld(zone) ? 'equipped' : 'off'
     canvas.dataset.wingHeight = hop.high.toFixed(3)
-    const inCity = zone === 'superfamous', tall = immersive ? eyeHeight() : 1.65, floor = inCity ? 0 : Math.round((here.y - hop.high - tall) * 10) / 10
+    const inCity = zone === 'superfamous', height = immersive ? eyeHeight() : 1.65
+    const trackedFloor = immersiveAr ? arToyWorld.floor : undefined
+    const floor = trackedFloor ?? (inCity ? 0 : Math.round((here.y - hop.high - height) * 10) / 10)
+    const tall = trackedFloor === undefined ? height : here.y - trackedFloor
+    const world = immersiveAr
+      ? trackedFloor === undefined ? { trace: () => null, under: () => floor } : arToyWorld
+      : toyWorld(here, floor)
     if (!immersive) { const ray = scene.createPickingRay(scene.pointerX, scene.pointerY, null, eyes); toys.pointer = { from: ray.origin, way: ray.direction }; reserveWebButton(inCity, toys.waves) }
-    toys.update(seconds, { eyes: here, way: toyWay, right: toyRight, tall, floor, world: immersiveAr ? { trace: () => null, under: () => floor } : toyWorld(here, floor), camera: eyes, immersive, dancing: !!effects.world.screens, placeKey: zone,
+    toys.update(seconds, { eyes: here, way: toyWay, right: toyRight, tall, floor, world, camera: eyes, immersive, dancing: !!effects.world.screens, placeKey: zone,
       rising: inCity ? city.rising : hop.up, grounded: inCity ? city.onFeet : !hop.high && hop.up <= 0,
       // The roofs are in the city; a room is for a hop.
       jump: (up, x, z) => { if (immersiveAr) return; if (inCity) city.launch(up, x, z); else hop.up = Math.min(8.4, up) } })
@@ -3411,6 +3420,9 @@ export async function start(onFirstFrame: () => void) {
       arWall.clear()
       arRoomScan.clear()
       portableCauldron.close(false)
+      arToyTracked = false
+      arToyWorld.track(undefined)
+      delete canvas.dataset.arToyContact
       if (roomCapture) capturePanel.hidden = false
       arEffects.stop()
       offerArTablet = false
@@ -3639,43 +3651,57 @@ export async function start(onFirstFrame: () => void) {
       const movesFrame = manager.onXRFrameObservable.add(() => { moves = movement(walking.walk, tablet.hand()) })
       // The hands, for the items in them: they lie where the controllers are, as the wasteland's guns do.
       const toyRay = new Ray(Vector3.Zero(), Vector3.Forward(), 20), toyPads = new Set<AbstractMesh>()
-      // Request the real local-floor space independently: Babylon may otherwise
-      // synthesize a floor from viewer height when local-floor is not available.
-      let familiarFloor: XRReferenceSpace | undefined
+      // Babylon can fall back to a viewer space with estimated height. Do not use it for room contact.
+      let physicalFloor: XRReferenceSpace | undefined
       if (immersiveAr) void session.requestReferenceSpace('local-floor').then(space => {
-        familiarFloor = space
+        physicalFloor = space
         space.addEventListener('reset', () => {
           arFamiliarFrame = undefined
           familiar.update(undefined,false,0)
+          arToyTracked = false
+          arToyWorld.track(undefined)
+          arWall.invalidate()
         })
       }).catch(() => {})
       const visibilityFx = () => {
-        if (immersiveAr && session.visibilityState !== 'visible') { arFamiliarFrame = undefined; arEffects.track(.25, false); arWall.invalidate(); arRoomScan.invalidate() }
+        if (immersiveAr && session.visibilityState !== 'visible') {
+          arFamiliarFrame = undefined
+          arToyTracked = false; arToyWorld.track(undefined)
+          canvas.dataset.arToyContact = 'tracking-lost'
+          arEffects.track(.25, false); arWall.invalidate(); arRoomScan.invalidate()
+        }
       }
       if (immersiveAr) session.addEventListener('visibilitychange', visibilityFx)
       const toyFrame = manager.onXRFrameObservable.add(frame => {
         if (immersiveAr) {
-          let tracked = false
-          try { tracked = session.visibilityState === 'visible' && !!manager.referenceSpace && !!frame.getViewerPose(manager.referenceSpace) } catch { /* old frame or lost tracking */ }
-          const head = xr.baseExperience.camera
+          const head = xr.baseExperience.camera, ref = manager.referenceSpace, scale = manager.worldScalingFactor
+          let tracked = false, floor: number | undefined
+          try {
+            const view = session.visibilityState === 'visible' && ref && frame.getViewerPose(ref)
+            tracked = !!view && !view.emulatedPosition
+            const floorView = tracked && physicalFloor && frame.getViewerPose(physicalFloor)
+            if (floorView && !floorView.emulatedPosition) {
+              // The active reference may be translated into the virtual room. Keep its offset.
+              const ground = head.position.y - floorView.transform.position.y * scale
+              if (Number.isFinite(ground)) floor = ground
+            }
+          } catch { /* late frame or lost reference */ }
           arFamiliarFrame = undefined
-          if (tracked && familiarFloor) {
-            try {
-              const pose = frame.getViewerPose(familiarFloor)
-              const ahead = head.getForwardRay(1).direction
-              if (pose && !pose.emulatedPosition && Math.hypot(ahead.x,ahead.z) > .01) {
-                const ground = head.position.y - pose.transform.position.y * manager.worldScalingFactor
-                if (Number.isFinite(ground)) arFamiliarFrame = {
-                  place: AR_FAMILIAR_PLACE, position: [head.position.x, ground, head.position.z],
-                  yaw: Math.atan2(ahead.x,ahead.z),
-                }
-              }
-            } catch { /* wait for real floor tracking */ }
+          if (floor !== undefined) {
+            const ahead = head.getForwardRay(1).direction
+            if (Math.hypot(ahead.x,ahead.z) > .01) arFamiliarFrame = {
+              place: AR_FAMILIAR_PLACE, position: [head.position.x, floor, head.position.z],
+              yaw: Math.atan2(ahead.x,ahead.z),
+            }
           }
+          arToyTracked = tracked
           arEffects.track(engine.getDeltaTime() / 1000, tracked, [head.position.x, 0, head.position.z])
           if (!tracked) portableCauldron.close(false)
-          arWall.frame(frame, manager.referenceSpace, head, manager.worldScalingFactor, tracked)
-          arRoomScan.frame(frame, manager.referenceSpace, manager.worldScalingFactor, tracked)
+          arWall.frame(frame, ref, head, scale, tracked)
+          arToyWorld.track(floor, arWall.confirmedFace(), scale, !scene.useRightHandedSystem)
+          const contact = !tracked ? 'tracking-lost' : arToyWorld.floor === undefined ? 'no-local-floor' : arToyWorld.hasWall ? 'floor-and-wall' : 'floor-only'
+          if (canvas.dataset.arToyContact !== contact) canvas.dataset.arToyContact = contact
+          arRoomScan.frame(frame, ref, scale, tracked)
         }
         const hands: ToyHand[] = []
         if (immersive && !cubeArena.active && session.visibilityState === 'visible') for (const controller of xr.input.controllers) {

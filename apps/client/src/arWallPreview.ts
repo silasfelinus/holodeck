@@ -1,5 +1,5 @@
 import { Color3, MeshBuilder, Vector3, type Camera, type LinesMesh, type Scene } from '@babylonjs/core'
-import { add, dot, sub, type Vec3 } from '../../../packages/toys/world.ts'
+import type { Vec3 } from '../../../packages/toys/world.ts'
 import { pickCouchCourse, type CouchLane } from '../../../packages/hidden-worlds/couch-course.ts'
 import { QuestRoomPlaneReader, type QuestPlaneFrame } from '../../../packages/hidden-worlds/quest-room-planes.ts'
 import type { RoomSurface } from '../../../packages/hidden-worlds/room-model.ts'
@@ -24,6 +24,8 @@ export class ArWallPreview {
     return { label: this.label || 'Find a wall', press: () => this.press() }
   }
 
+  confirmedFace() { return this.approved?.face }
+
   private set(label: string) {
     if (label === this.label) return
     this.label = label
@@ -35,11 +37,10 @@ export class ArWallPreview {
     let stamp = ''
     let points: Vector3[] = []
     if (choice) {
-      const { lane, face } = choice
-      const edge = (p: Vec3) => add(p, face.normal, dot(sub(face.center,p),face.normal))
-      const a = edge(lane.start), b = edge(lane.end)
+      const { face } = choice
       const xform = ([x,y,z]:Vec3) => new Vector3(x*this.scale,y*this.scale,z*this.scale*(this.scene.useRightHandedSystem?1:-1))
-      points = [a, b, add(b,[0,.14,0]), add(a,[0,.14,0]), a].map(xform)
+      // Show the exact finite face that will be used for virtual toy contact.
+      points = [...face.vertices, face.vertices[0]!].map(xform)
       stamp = JSON.stringify([this.approved !== undefined, ...points.map(p => p.asArray().map(n=>Math.round(n*100)))])
     }
     if (stamp === this.stamp) return
@@ -88,9 +89,13 @@ export class ArWallPreview {
       this.reference = ref
       ref.addEventListener('reset', this.restart)
     }
+    const scaled = scale !== this.scale
     this.scale = scale
     const read = this.reader.read(frame as QuestPlaneFrame<XRSpace, XRReferenceSpace>, ref)
-    if (this.approved && read.confirmedWalls.includes(this.approved.lane.surfaceId)) return
+    if (this.approved && read.confirmedWalls.includes(this.approved.lane.surfaceId)) {
+      if (scaled) this.draw(this.approved)
+      return
+    }
     this.approved = this.selected = undefined
     const room = read.room
     if (room) {
