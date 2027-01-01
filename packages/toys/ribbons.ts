@@ -5,8 +5,8 @@
 import { dot, long, sub, unit } from './world.ts'
 import type { Vec3 } from './world.ts'
 
-export type Style = 'paint' | 'light' | 'flame'
-const STYLES: Readonly<Record<Style, number>> = { paint: 0, light: 1, flame: 2 }
+export type Style = 'paint' | 'light' | 'flame' | 'marker'
+const STYLES: Readonly<Record<Style, number>> = { paint: 0, light: 1, flame: 2, marker: 3 }
 /** Numbers to a piece: its two ends and how far along the stroke they are, which way is across at each and when each was made, colour and style, half its width at each end, how long it stays, and a chance. */
 export const PIECE = 24
 export const ROOM = { paint: 700, trails: 700 }
@@ -52,19 +52,46 @@ export class Ribbons {
   changed(): [number, number] | null { if (this.high < 0) return null; const said: [number, number] = [this.low, this.high - this.low + 1]; this.low = Infinity; this.high = -1; return said }
   busy(now: number) { return now < this.until }
   get filled() { return Math.min(this.made, this.most) }
+  visible(now: number) {
+    let count = 0
+    for (let i = 0; i < this.filled; i++) {
+      const o = i * PIECE, stays = this.data[o + 22]!
+      if (stays > 0 && now - this.data[o + 15]! < stays) count++
+    }
+    return count
+  }
   /** The paint within this reach of a point, and which of its seven bands that is; null for none. */
   near(at: Vec3, reach: number, now: number): { band: number; at: Vec3; along: number } | null {
     const { data } = this
     let best: { band: number; at: Vec3; along: number } | null = null, least = reach
     for (let i = 0; i < this.filled; i++) {
       const o = i * PIECE
-      if (data[o + 19] !== 0 || now - data[o + 11]! > data[o + 22]! - 1) continue
+      if (data[o + 19] !== 0 || !data[o + 22] || now - data[o + 11]! > data[o + 22]! - 1) continue
       const x = at[0] - data[o]!, y = at[1] - data[o + 1]!, z = at[2] - data[o + 2]!
       if (x * x + y * y + z * z > 0.09) continue
       const wide = data[o + 20]!, across = x * data[o + 8]! + y * data[o + 9]! + z * data[o + 10]!, on = Math.max(-wide, Math.min(wide, across)), p: Vec3 = [data[o]! + data[o + 8]! * on, data[o + 1]! + data[o + 9]! * on, data[o + 2]! + data[o + 10]! * on], far = long(sub(at, p))
       if (far < least) { least = far; best = { band: Math.max(0, Math.min(6, Math.floor((on / (wide || 1) * 0.5 + 0.5) * 7))), at: p, along: data[o + 3]! } }
     }
     return best
+  }
+  /** Remove only ribbon segments that the marker tip comes close enough to touch. */
+  erase(at: Vec3, radius: number, now: number): number {
+    let erased = 0
+    const { data } = this
+    for (let i = 0; i < this.filled; i++) {
+      const o = i * PIECE, stays = data[o + 22]!
+      if (!stays || now - data[o + 15]! >= stays) continue
+      const x = data[o]!, y = data[o + 1]!, z = data[o + 2]!
+      const dx = at[0] - x, dy = at[1] - y, dz = at[2] - z
+      const ax = data[o + 4]! - x, ay = data[o + 5]! - y, az = data[o + 6]! - z
+      const t = Math.max(0, Math.min(1, (ax * dx + ay * dy + az * dz) / (ax * ax + ay * ay + az * az || 1)))
+      const distance = Math.hypot(dx - t * ax, dy - t * ay, dz - t * az)
+      if (distance > radius + Math.max(data[o + 20]!, data[o + 21]!)) continue
+      data[o + 22] = 0
+      this.touch(i)
+      erased++
+    }
+    return erased
   }
   clear() { this.data.fill(0); this.made = 0; this.low = 0; this.high = this.most - 1; this.until = -Infinity }
 }

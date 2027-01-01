@@ -259,6 +259,7 @@ export class ToyBox implements Stage {
     return {
       shelves: SHELVES.map(({ id, name }) => ({ id, name, open: id === opened })),
       cards: shelfOf(opened).map(id => ({ id, name: ITEMS[id].name, color: ITEMS[id].color, chosen: id === shown, hands: SIDES.filter(side => this.hands[side]?.id === id) })),
+      brush: shown === 'rainbow' && !this.away ? { color: (this.kit?.plays.rainbow as PartyBrush | undefined)?.color ?? 'Rainbow', erasing: !!(this.kit?.plays.rainbow as PartyBrush | undefined)?.erasing } : undefined,
       name: item.name, line: item.line, special: item.special, side: this.side, headset: this.inHeadset, away: this.away,
       plain: !!item.plain, machine: shown === 'bubble-machine' ? this.bubbleMachine?.toys.placed ? this.bubbleMachine.toys.placed.on ? 'Running' : 'Off' : this.bubblePlacementBlocked ? 'Blocked' : 'Not placed' : null,
       horde: item.weapon ? { on: !!rules?.on, wave: rules?.on ? rules.wave : 0, score: rules?.on ? rules.score : 0 } : null,
@@ -271,6 +272,13 @@ export class ToyBox implements Stage {
   press(action: ToyAction) {
     if (action === 'left' || action === 'right') { this.side = action; this.keep() }
     else if (action === 'toys' || action === 'party') this.shelf = action
+    else if (action === 'brush-color' || action === 'brush-erase' || action === 'brush-clear') {
+      if (this.shown !== 'rainbow' || this.away) return
+      const brush = this.kit?.plays.rainbow as PartyBrush | undefined
+      if (action === 'brush-clear') brush?.clearArt()
+      else if (action === 'brush-erase') brush?.toggleErase()
+      else brush?.nextColor()
+    }
     else if (action === 'away') this.clearAll()
     else if (action === 'horde') { if (this.kit?.horde.rules.on) this.stopHorde(); else this.startHorde() }
     else if (action === 'limit') { const list = SUPERBALL_LIMIT_CHOICES as readonly number[]; this.limit = list[(list.indexOf(this.limit) + 1) % list.length]!; this.kit?.balls.balls.setLimit(this.limit); this.keep() }
@@ -583,7 +591,7 @@ export class ToyBox implements Stage {
   /** Of the items for a party: what hangs in the air, and what has been done with it. */
   private partied() {
     const { plays, party } = this.kit!, brush = plays.rainbow as PartyBrush, fish = plays.bubbles as PartyBubbles, floor = plays.dancefloor as PartyFloor, poi = [...(plays.poi as PartyPoi).swung.values()]
-    return { paint: party.paint.busy(party.now) ? party.paint.filled : 0, trails: party.trails.busy(party.now) ? party.trails.filled : 0, strokes: brush.strokes, strummed: brush.strummed, bubbles: fish.bubbles.list.length, /** Where one of them is that can be burst. */ bubble: fish.bubbles.list.find(one => one.age > 0.6)?.at.map(v => Math.round(v * 100) / 100) ?? null, popped: fish.popped, pops: (plays.confetti as PartyPopper).pops, floors: floor.nights.size, played: floor.played, fast: Math.round(Math.max(0, ...poi.map(one => one.poi.fast))), song: Math.round(this.song.on * 10) / 10, bubbleToys: { placed: !!this.bubbleMachine?.toys.placed, running: !!this.bubbleMachine?.toys.placed?.on, live: this.bubbleMachine?.toys.bubbles.list.length ?? 0, emitted: this.bubbleMachine?.toys.emitted ?? 0 } }
+    return { paint: party.paint.visible(party.now), ink: brush.color, eraser: brush.erasing, trails: party.trails.busy(party.now) ? party.trails.filled : 0, strokes: brush.strokes, strummed: brush.strummed, bubbles: fish.bubbles.list.length, /** Where one of them is that can be burst. */ bubble: fish.bubbles.list.find(one => one.age > 0.6)?.at.map(v => Math.round(v * 100) / 100) ?? null, popped: fish.popped, pops: (plays.confetti as PartyPopper).pops, floors: floor.nights.size, played: floor.played, fast: Math.round(Math.max(0, ...poi.map(one => one.poi.fast))), song: Math.round(this.song.on * 10) / 10, bubbleToys: { placed: !!this.bubbleMachine?.toys.placed, running: !!this.bubbleMachine?.toys.placed?.on, live: this.bubbleMachine?.toys.bubbles.list.length ?? 0, emitted: this.bubbleMachine?.toys.emitted ?? 0 } }
   }
   dispose() {
     for (const crowd of this.crowds.values()) crowd.dispose()
