@@ -37,7 +37,7 @@ their own: there an item waits until its owner comes out.
 | Trampoline | Thrown down by the trigger, it opens. Whoever comes down on it goes higher every time, up to about 27 metres, which is over many of the city's roofs. In a room it is a hop. The horde, cats and balls go up as well | To the moon: thrown down charged, its first bounce is 40 metres |
 | Boomerang | A local virtual toy that curves back toward your hand. Grip and release it in VR, use the trigger for a short-motion throw, or click on desktop. Press again to recall. | None |
 
-The boomerang has one active flight, no scoring or player hits, and a forgiving automatic catch.
+The boomerang sits upright by one end in either hand. It has one active flight, no scoring or player hits, and a forgiving automatic catch with an impact sound and a controller pulse when Comfort haptics are enabled.
 If the path back is obstructed, it returns to your hand after a short wait; do not chase it.
 Pick either hand in Assets; choosing the other hand transfers it instead of cloning it.
 Putting it away, switching rooms or losing controller tracking cancels the flight.
@@ -66,6 +66,14 @@ Nothing here strobes: a square or a band starts a new flash at most three times 
 Reduced flashing and Reduced effects slow and thin all of it. Paint, sparks, bubbles and confetti
 live in rings of a fixed size (`ribbons.ts`, `partyFx.ts`), so the oldest goes first and a room
 never fills up. What a Quest really makes of them has not been measured.
+
+## Passthrough floor and wall
+
+The tracked headset floor supports new drops and rebounds without a room scan. For an additional
+wall, open **Settings**, use **Find a wall**, and confirm the visible outline. Toys trace only that
+current, finite wall face; a lost or reset reading removes it. A trampoline opens on the floor
+and bounces virtual toys, never the player's camera. Mesh-only captures do not supply walls or
+furniture collision in this pass. AR does not change the headset boundary or room geometry.
 
 ## Horde mode
 
