@@ -112,6 +112,11 @@ export class PoolPractice {
   private target=0
   private held=false
   reset(){this.position=[0,SURFACE_ROOT,0];this.yaw=0;this.elapsed=0;this.depth=0;this.target=0;this.held=false}
+  startAt(position:V3,yaw:number){
+    this.reset()
+    this.position=[clamp(position[0],-.91,.91),SURFACE_ROOT,clamp(position[2],-.75,.75)]
+    this.yaw=yaw
+  }
   step(input:Input,seconds:number):EquipmentActor{
     const dt=timeStep(seconds),jump=input.jump&&!this.held
     this.held=input.jump
