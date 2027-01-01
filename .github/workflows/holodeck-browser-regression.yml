@@ -45,11 +45,11 @@ jobs:
         run: |
           mkdir -p shots
           HOLODECK_SCREENSHOT_DIR="$PWD/shots" npm --prefix apps/client run test:browser -- --alchemy-lab
-      - uses: actions/upload-artifact@v4
+      - name: Pictures into the log
         if: always()
-        with:
-          name: shots
-          path: shots
+        run: |
+          sudo apt-get install -y -qq imagemagick > /dev/null 2>&1 || true
+          for f in shots/*.png; do n=$(basename "$f" .png); convert "$f" -resize '1100x1100>' -quality 74 /tmp/one.jpg; base64 -w 3000 /tmp/one.jpg | sed "s/^/IMG $n /"; done
   page:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
@@ -77,8 +77,8 @@ jobs:
           cd apps/client && timeout 1500 node tests/live-lab.mjs http://localhost:3111/play/alchemy-lab "$GITHUB_WORKSPACE/shots"
       - if: always()
         run: grep -v WARN "$RUNNER_TEMP/dev.log" | tail -60 || true
-      - uses: actions/upload-artifact@v4
+      - name: Pictures into the log
         if: always()
-        with:
-          name: page-shots
-          path: shots
+        run: |
+          sudo apt-get install -y -qq imagemagick > /dev/null 2>&1 || true
+          for f in shots/*.png; do n=$(basename "$f" .png); convert "$f" -resize '1100x1100>' -quality 74 /tmp/one.jpg; base64 -w 3000 /tmp/one.jpg | sed "s/^/IMG $n /"; done
