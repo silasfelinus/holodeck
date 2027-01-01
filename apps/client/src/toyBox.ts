@@ -26,6 +26,8 @@ import { PartyBrush, PartyPoi, PartySparkler } from './partyWands'
 import { BubbleGun, BubbleMachine } from './toyBubblePair'
 import { ToyBalls } from './toyBalls'
 import { ToyBoomerang } from './toyBoomerang'
+import { isPracticeTarget } from '../../../packages/hidden-worlds/practice-targets.ts'
+import type { ArPracticeTargets } from './arPracticeTargets.ts'
 import { ToyButterfly } from './toyButterfly'
 import { ToyCats } from './toyCats'
 import { Crowd, ToyPaint } from './toyClay'
@@ -189,8 +191,22 @@ export class ToyBox implements Stage {
     if (!one) { const { root, paint } = this.open(); this.crowds.set(name, one = new Crowd(this.scene, root, paint, name, MOST[name] ?? 16)); one.begin() }
     return one
   }
-  targets() { return this.kit?.horde.rules.targets() ?? [] }
+  private practice?: ArPracticeTargets
+  connectPractice(practice: ArPracticeTargets) { this.practice = practice }
+  targets() {
+    const regular = this.kit?.horde.rules.targets() ?? [], target = this.practice?.rules.current
+    return target ? [...regular, target] : regular
+  }
+  practiceSweep(from: Vec3, to: Vec3, radius: number) {
+    const target = this.practice?.sweep(from, to, radius)
+    if (target) this.sound.plop(target.at)
+  }
   hurt(by: ItemId, target: number, power: number, way: Vec3, trick: number, _at: Vec3) {
+    if (isPracticeTarget(target)) {
+      const hit = this.practice?.hit(target)
+      if (hit) this.sound.plop(hit.at)
+      return
+    }
     const { horde } = this.open(), events = horde.hurt(by, target, power, way, trick)
     for (const side of SIDES) { const held = this.hands[side]; if (held?.id === by) held.charge += events.some(event => event.kind === 'done') ? SPECIAL.kill : SPECIAL.hit }
     this.heard(events)

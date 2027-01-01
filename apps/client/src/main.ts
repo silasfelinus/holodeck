@@ -77,6 +77,7 @@ import type { RoomChoice } from './krSignIn'
 import { ManifestationPanel } from './manifestationPanel'
 import { AR_LAYER, arIntent, hasPassthrough, isActiveAR, type ArButtonState } from './arControl.ts'
 import { ArEffects } from './arEffects.ts'
+import { ArPracticeTargets } from './arPracticeTargets.ts'
 import { ArWallPreview } from './arWallPreview.ts'
 import { ArToyWorld } from '../../../packages/hidden-worlds/ar-toy-world.ts'
 import { ArRoomScan } from './arRoomScan.ts'
@@ -3383,6 +3384,8 @@ export async function start(onFirstFrame: () => void) {
     })
     const arEffects = new ArEffects(toys, matchMedia('(prefers-reduced-motion: reduce)').matches)
     const arWall = new ArWallPreview(scene, canvas, () => toolkit.connectAr(arControl))
+    const arTargets = new ArPracticeTargets(scene, canvas)
+    toys.connectPractice(arTargets)
     const capturePanel = element('room-capture-export')
     const captureStatus = element('room-capture-status')
     let roomCapture: string | undefined
@@ -3417,6 +3420,7 @@ export async function start(onFirstFrame: () => void) {
     })
     function leaveArPresentation() {
       if (!immersiveAr) return
+      arTargets.stop()
       arWall.clear()
       arRoomScan.clear()
       portableCauldron.close(false)
@@ -3443,10 +3447,16 @@ export async function start(onFirstFrame: () => void) {
         if (!immersiveAr || !isActiveAR(arState)) return
         arEffects.clear()
         portableCauldron.close(false)
+        arTargets.stop()
         arWall.clear()
         arRoomScan.clear()
         xrStatus.textContent = 'AR toy effects cleared. Held and placed toys stay in the room.'
       },
+      targets: () => ({
+        enabled: arTargets.rules.enabled, style: arTargets.rules.style,
+        toggle: () => { if (immersiveAr && isActiveAR(arState)) arTargets.toggle() },
+        choose: (style: Parameters<typeof arTargets.choose>[0]) => { if (immersiveAr && isActiveAR(arState)) arTargets.choose(style) },
+      }),
       wall: () => arWall.control(),
       scan: () => arRoomScan.control(),
       comfort: () => arEffects.settings(),
@@ -3660,6 +3670,7 @@ export async function start(onFirstFrame: () => void) {
           familiar.update(undefined,false,0)
           arToyTracked = false
           arToyWorld.track(undefined)
+          arTargets.lost()
           arWall.invalidate()
         })
       }).catch(() => {})
@@ -3668,6 +3679,7 @@ export async function start(onFirstFrame: () => void) {
           arFamiliarFrame = undefined
           arToyTracked = false; arToyWorld.track(undefined)
           canvas.dataset.arToyContact = 'tracking-lost'
+          arTargets.lost()
           arEffects.track(.25, false); arWall.invalidate(); arRoomScan.invalidate()
         }
       }
@@ -3701,6 +3713,13 @@ export async function start(onFirstFrame: () => void) {
           arToyWorld.track(floor, arWall.confirmedFace(), scale, !scene.useRightHandedSystem)
           const contact = !tracked ? 'tracking-lost' : arToyWorld.floor === undefined ? 'no-local-floor' : arToyWorld.hasWall ? 'floor-and-wall' : 'floor-only'
           if (canvas.dataset.arToyContact !== contact) canvas.dataset.arToyContact = contact
+          // If a confirmed wall cannot be transformed (for example no local-floor pose),
+          // withhold targets rather than guessing that its far side is clear.
+          if (!tracked || (arWall.confirmedFace() && !arToyWorld.hasWall)) arTargets.lost()
+          else if (arTargets.rules.enabled) {
+            const at = head.position, forward = head.getForwardRay(1).direction
+            arTargets.frame({ eyes: [at.x, at.y, at.z], ahead: [forward.x, forward.y, forward.z], floor, wall: arToyWorld.hasWall }, arToyWorld)
+          }
           arRoomScan.frame(frame, ref, scale, tracked)
         }
         const hands: ToyHand[] = []
