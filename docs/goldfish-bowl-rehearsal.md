@@ -34,3 +34,14 @@ Build and preview the ordinary Holodeck client. Then from `apps/client` run
 The test needs the actual private pack. If the build has no bundled Debbie, you
 can also set `DEBBIE_REHEARSAL_FILE` to her unchanged `Debbie-Animated.glb`.
 This fixture-dependent browser test isn't added to automatic CI.
+
+## Managed installation
+
+On self-hosted Holodeck, an operator can place the five exact reviewed files in
+`high-dive-rehearsal-v1` beside the configured `media-config.json` before release.
+The room service verifies the sizes and digests and serves only the five stable
+IDs to authenticated admins. No asset or public media catalog change belongs in Git.
+Sign in with the existing **Kind Robots username and password** from Holodeck,
+then open Cat Room Playground. Midnight and the bowl load automatically. If a
+host has not installed these files, local import remains available for rehearsal;
+a missing pack never blocks the high dive or the pool.

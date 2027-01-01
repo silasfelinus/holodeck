@@ -7,21 +7,10 @@ import { LoadAssetContainerAsync } from '@babylonjs/core/Loading/sceneLoader'
 import '@babylonjs/loaders/glTF/2.0'
 import { advanceBowl, BOWL_SECONDS } from '../../../packages/hidden-worlds/bowl-rehearsal-timing.ts'
 import type { BowlSplash } from '../../../packages/hidden-worlds/bowl-rehearsal-timing.ts'
+import { HIGH_DIVE_ASSETS } from '../../../packages/hidden-worlds/high-dive-assets.ts'
+import { managedHighDiveAssets } from './highDiveAssets.ts'
 
-const assets = {
-  model: {
-    name: 'Autonomous Bowl - Oval Breaches.glb', size: 2_123_476,
-    sha: '3ab69220ff9a4899cd5a72145709620b25169f0f05a509b05411bdf59cd32739',
-  },
-  flick: {
-    name: 'Takeoff-Fin-Flick.wav', size: 28_844,
-    sha: '82204e342a5e5eb4634936b6f1ee1d63db040e5ce7c19b94877ab75574206ee8',
-  },
-  slap: {
-    name: 'Reentry-Water-Slap.wav', size: 82_604,
-    sha: '70487111c0e45b479e30ad077e114fe43ee99109563594c05e60ddf5250cf4f9',
-  },
-} as const
+const assets = { model: HIGH_DIVE_ASSETS.bowl, flick: HIGH_DIVE_ASSETS.flick, slap: HIGH_DIVE_ASSETS.slap } as const
 
 type Raw = Record<keyof typeof assets, ArrayBuffer>
 const clip = 'Autonomous Bowl - Oval Breaches'
@@ -234,14 +223,12 @@ export function bowlRehearsal(engine: Engine, stage: HTMLCanvasElement, ui: Opti
     headline()
     if (focus) enter.focus({ preventScroll: true })
   }
-  picker.addEventListener('change', async () => {
-    const files = Array.from(picker.files ?? [])
-    picker.value = ''
+  const load = async (files: File[], managed = false) => {
     if (!files.length || active) return
     const wanted = ++lifecycle
     loading = true
     refresh()
-    status.textContent = 'Checking the local rehearsal files…'
+    status.textContent = managed ? 'Preparing the installed goldfish bowl…' : 'Checking the local rehearsal files…'
     try {
       const source = await readPack(files)
       if (wanted !== lifecycle) return
@@ -259,7 +246,16 @@ export function bowlRehearsal(engine: Engine, stage: HTMLCanvasElement, ui: Opti
     } finally {
       if (wanted === lifecycle) { loading = false; refresh() }
     }
+  }
+  picker.addEventListener('change', () => {
+    const files = Array.from(picker.files ?? [])
+    picker.value = ''
+    void load(files)
   }, { signal: listeners.signal })
+  const installed = managedHighDiveAssets()
+  if (installed) void installed(['bowl', 'flick', 'slap'], listeners.signal).then(files => {
+    if (lifecycle === 0 && !listeners.signal.aborted) return load(files, true)
+  }).catch(() => {})
   enter.onclick = () => {
     if (!loaded || loading || !qualified || active) return
     // A deliberate click changes only this flat Movement Studio stage.
