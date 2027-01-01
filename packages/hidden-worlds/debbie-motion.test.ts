@@ -52,3 +52,12 @@ test('both wall portal directions reuse Debbie’s natural walk', () => {
     assert.ok(pose.step(motion,.9,.05)!.phase>0)
   }
 })
+test('floor portal uses the existing climb and reverses it for descent', () => {
+  const pose = new DebbieMotion()
+  const up=pose.step('floorEnter',0,.016)!
+  assert.equal(up.clip,'RopeClimb')
+  assert.ok(pose.step('floorEnter',0,.05)!.phase > up.phase)
+  const down=pose.step('floorExit',0,.016)!
+  assert.equal(down.clip,'RopeClimb')
+  assert.ok(pose.step('floorExit',0,.05)!.phase < down.phase)
+})

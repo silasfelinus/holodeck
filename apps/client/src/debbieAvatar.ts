@@ -163,7 +163,7 @@ export class DebbieAvatar {
       this.drawStunt(motion,cannon.pose,cannon.position,yaw)
       return cannon.clip
     }
-    if (motion === 'floorEnter' || motion === 'floorExit' || isGroundStunt(motion) || motion === 'wallRunLeft' || motion === 'wallRunRight') return this.drawStunt(motion,pose,position,yaw)
+    if (isGroundStunt(motion) || motion === 'wallRunLeft' || motion === 'wallRunRight') return this.drawStunt(motion,pose,position,yaw)
     this.resetStunt()
     const previous = this.lastPosition
     if (previous && dt > 0) {
