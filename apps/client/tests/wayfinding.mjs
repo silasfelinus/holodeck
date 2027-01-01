@@ -37,7 +37,10 @@ async function screenByTrigger(page, world, every) {
   await pull(page, 'strip-larger'); await until(page, 'the size it was', before => Math.abs(JSON.parse(document.querySelector('#world').dataset.theatre).wide - before) < 0.11, before)
   // Before them, and back to the world's own place for it.
   const far = async () => { const at = await find(page, 'strip-close'), from = await eyes(page); return Math.hypot(...at.map((v, i) => v - from[i])) }, hung = await far()
-  await pull(page, 'strip-here'); await settle(page, 12); await page.waitForTimeout(400); const near = await far(); assert.ok(near < 10 && near < hung, `it came to them, from ${hung} m to ${near} m`)
+  await pull(page, 'strip-here'); await settle(page, 12); await page.waitForTimeout(400); const near = await far()
+  // The Dream Theatre's picture belongs to its stage and stays there (#502).
+  if (world.id === 'dream-theatre') assert.ok(Math.abs(near - hung) < 0.6, `it stays on its stage, from ${hung} m to ${near} m`)
+  else assert.ok(near < 10 && near < hung, `it came to them, from ${hung} m to ${near} m`)
   await pull(page, 'strip-place'); await settle(page, 12); await page.waitForTimeout(400); assert.ok(Math.abs(await far() - hung) < 0.6, 'and went back')
   if (every) for (const name of ['strip-toggle', 'strip-next']) await pull(page, name)
   await pull(page, 'board-screen'); await screen(page, { on: false, up: false })
