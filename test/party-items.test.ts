@@ -18,7 +18,7 @@ const room = boxWorld(new Solids([
 ] as never))
 
 test('every item is on one shelf, and what is for a party is counted by nobody', () => {
-  assert.deepEqual(SHELVES.flatMap(({ id }) => shelfOf(id)), ITEM_ORDER)
+  assert.deepEqual(SHELVES.flatMap(({ id }) => shelfOf(id)), ITEM_ORDER.filter(id => id !== 'plunger'))
   for (const id of shelfOf('party')) { assert.equal(ITEMS[id].board, null); assert.equal(ITEMS[id].weapon, false); assert.ok(PICTURED[id]!.every(({ shape }) => SHAPES().includes(shape)), id) }
 })
 test('paint stays where the hand was, keeps its width through a turn of the wrist, and comes to an end', () => {

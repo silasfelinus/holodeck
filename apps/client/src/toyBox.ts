@@ -11,6 +11,8 @@ import type { BubbleContact } from '../../../packages/toys/bubbleToys.ts'
 import type { Body } from '../../../packages/toys/hold.ts'
 import { HORDE } from '../../../packages/toys/horde.ts'
 import type { HordeEvent } from '../../../packages/toys/horde.ts'
+import { ArToyWorld } from '../../../packages/hidden-worlds/ar-toy-world.ts'
+import { ToyPlunger } from './toyPlunger'
 import { ITEMS, ITEM_ORDER, SHELVES, SIDES, SPECIAL, isItem, shelfOf } from '../../../packages/toys/items.ts'
 import type { ItemId, Shelf, Side } from '../../../packages/toys/items.ts'
 import type { Row } from '../../../packages/toys/scores.ts'
@@ -186,7 +188,10 @@ export class ToyBox implements Stage {
     balls.balls.setLimit(this.limit)
     const bubbles = new BubbleMachine(this, this.still, () => this.bubbleContacts())
     return this.kit = { root, paint: new ToyPaint(scene), fx, party, plate: new ToyPlate(scene), horde: new ToyHorde(this), balls, plays: { superball: balls, laser: new ToyLaser(this), cat: new ToyCats(this), trampoline: new ToySprings(this),
-      boomerang: new ToyBoomerang(this, this.still), butterfly: new ToyButterfly(this, this.still),
+      boomerang: new ToyBoomerang(this, this.still), plunger: new ToyPlunger(this, () => {
+        const s=this.scenery
+        return s?.ar && s.world instanceof ArToyWorld && s.world.floor!==undefined ? {world:s.world,eye:vec(s.eyes),face:vec(s.way)} : undefined
+      }), butterfly: new ToyButterfly(this, this.still),
       sparkler: new PartySparkler(this), rainbow: new PartyBrush(this), poi: new PartyPoi(this), confetti: new PartyPopper(this), bubbles: new PartyBubbles(this), dancefloor: new PartyFloor(this), 'bubble-machine': bubbles, 'bubble-gun': new BubbleGun(this, bubbles) } }
   }
   // ----- what the items are given -----
@@ -238,11 +243,12 @@ export class ToyBox implements Stage {
   // ----- the tablet -----
   /** Into a hand, out of nowhere. The same again puts it back there. */
   call(id: ItemId, side: Side = this.side) {
+    if (id === 'plunger' && !this.scenery?.ar) return
     const { sound } = this
     this.open(); this.chosen = id; this.shelf = ITEMS[id].shelf
     if (id === 'bubble-machine') { this.toggleBubbles(); return }
     if (this.hands[side]?.id === id) { this.vanish(side); return }
-    if (id === 'boomerang') for (const other of SIDES) if (other !== side && this.hands[other]?.id === id) this.vanish(other)
+    if (id === 'boomerang' || id === 'plunger') for (const other of SIDES) if (other !== side && this.hands[other]?.id === id) this.vanish(other)
     this.unhand(side)
     this.hands[side] = this.fresh(id); this.grasps[side].forget(this.seen[side]?.closed)
     if (!this.inHeadset) sound.poof(null)
@@ -258,7 +264,7 @@ export class ToyBox implements Stage {
   }
   private arPresentation: [number, number] = [1, 1]
   arEffectPolicy(opacity: number, motion: number) { this.arPresentation = [opacity, motion]; this.kit?.fx.arPolicy(opacity, motion) }
-  clearArEffects() { this.kit?.fx.clearTransient() }
+  clearArEffects() { this.kit?.fx.clearTransient(); (this.kit?.plays.plunger as ToyPlunger | undefined)?.clearShots() }
   private clearAll() {
     for (const side of SIDES) this.vanish(side)
     for (const one of this.loose) this.fx.poof(one.at, rgb(ITEMS[one.id].color))
@@ -400,7 +406,7 @@ export class ToyBox implements Stage {
       else if (act === 'drop') this.drop(side)
     }
   }
-  leave(keepProps = false) { if (!keepProps) { this.resetBubbleToys(); this.resetBoomerang() } this.inHeadset = false; for (const side of SIDES) { delete this.seen[side]; this.grasps[side].forget(); this.pressed[side] = false; this.unhand(side) } }
+  leave(keepProps = false) { for (const side of SIDES) if (this.hands[side]?.id === 'plunger') this.vanish(side); if (!keepProps) { this.resetBubbleToys(); this.resetBoomerang() } this.inHeadset = false; for (const side of SIDES) { delete this.seen[side]; this.grasps[side].forget(); this.pressed[side] = false; this.unhand(side) } }
   private take(side: Side, hand: ToyHand) {
     const one = this.nearest(hand)
     if (!one) return
@@ -414,6 +420,7 @@ export class ToyBox implements Stage {
   private drop(side: Side) {
     const held = this.hands[side]
     if (!held) return
+    if (held.id === 'plunger') { this.vanish(side); return }
     if (held.id === 'boomerang') {
       if (held.shown) this.boomerang?.fire(this.grip(side, held))
       return
@@ -568,7 +575,7 @@ export class ToyBox implements Stage {
         const on = turn && held.cool <= 0
         if (on) { this.shotAt = this.now; held.help = Math.min(held.help, 2) }
         kit!.plays[held.id].hold?.(this.grip(side, held), dt, on, turn)
-      } else if (turn && held.cool <= 0 && (held.id !== 'bubble-gun' || held.triggerReady)) {
+      } else if (turn && held.cool <= 0 && ((held.id !== 'bubble-gun' && held.id !== 'plunger') || held.triggerReady)) {
         held.cool = item.every; this.shotAt = this.now; held.kick = item.plain ? 0 : Math.max(held.kick, 0.75); held.warm = Math.min(1, held.warm + 0.09); held.help = Math.min(held.help, 2)
         kit!.plays[held.id].fire(this.grip(side, held)); this.turnOf = side === 'left' ? 'right' : 'left'
       }
@@ -663,7 +670,7 @@ export class ToyBox implements Stage {
     if (this.now - this.toldAt < 0.2) return
     this.toldAt = this.now
     const rules = this.kit!.horde.rules, name = (side: Side) => this.hands[side] ? this.hands[side]!.id + (this.hands[side]!.shown ? '' : ' waits') : 'none'
-    const now = JSON.stringify({ left: name('left'), right: name('right'), butterfly: (this.kit!.plays.butterfly as ToyButterfly).state(), boomerang: this.boomerang!.state(), loose: this.loose.length, balls: this.kit!.balls.balls.list.length, horde: rules.on ? rules.wave : -1, foes: rules.foes.length, score: rules.score, seen: this.spotted(), cats: 9 - (this.kit!.plays.cat as ToyCats).cats.in, pads: this.pads.length, up: this.flight ? Math.round(this.flight.peak * 10) / 10 : 0, full: SIDES.some(side => (this.hands[side]?.charge ?? 0) >= 1), party: this.partied() })
+    const now = JSON.stringify({ left: name('left'), right: name('right'), plunger: (this.kit!.plays.plunger as ToyPlunger).state(), butterfly: (this.kit!.plays.butterfly as ToyButterfly).state(), boomerang: this.boomerang!.state(), loose: this.loose.length, balls: this.kit!.balls.balls.list.length, horde: rules.on ? rules.wave : -1, foes: rules.foes.length, score: rules.score, seen: this.spotted(), cats: 9 - (this.kit!.plays.cat as ToyCats).cats.in, pads: this.pads.length, up: this.flight ? Math.round(this.flight.peak * 10) / 10 : 0, full: SIDES.some(side => (this.hands[side]?.charge ?? 0) >= 1), party: this.partied() })
     if (now !== this.told) this.canvas.dataset.toys = this.told = now
   }
   /** Of the items for a party: what hangs in the air, and what has been done with it. */

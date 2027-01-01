@@ -11,6 +11,9 @@ export class ArToyWorld implements World {
   private flipZ = false
   floor: number | undefined
 
+  /** The local-floor collision model and only the current confirmed face. */
+  plungerSurfaces() { return { room: this.room, wall: this.room.surfaces[0]?.id } }
+
   get hasWall() { return this.room.surfaces.length > 0 }
 
   track(floor: number | undefined, wall?: RoomSurface, scale = 1, flipZ = false) {

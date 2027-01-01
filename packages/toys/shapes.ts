@@ -291,19 +291,34 @@ function boomerang() {
   }
   return clay.lump
 }
+function suctionProps() {
+  const launcher = new Clay(), cup = new Clay(), panel = new Clay()
+  handle(launcher, '#ffc33b')
+  launcher.add(box(.55), '#f96557', { at: [0,.052,.04], size: [.051,.042,.12], look: 'shine' })
+  launcher.add(lathe([[.039,0],[.049,.02],[.047,.035],[.03,.041]],14), '#ffce61', { at: [0,.052,.12], look: 'shine' })
+  launcher.add(ball(8,6), '#2ccdd0', { at: [0,.094,.02], size: .019 })
+  cup.add(lathe([[.008,-.045],[.012,-.03],[.035,-.006],[.034,0],[.029,0]],12), '#ff5264', { look: 'shine' })
+  cup.add(rod([[0,0,-.075],[0,0,-.027]],.007,6), '#ffc33b')
+  for (const k of [-1,1]) for(const i of [-.4,-.2,0,.2,.4]) {
+    panel.add(rod([[i-.064,k*.5,0],[i+.064,k*.5,0]],.004,4),'#65ffe3', {look:'glow'})
+    panel.add(rod([[k*.5,i-.067,0],[k*.5,i+.067,0]],.004,4),'#65ffe3', {look:'glow'})
+  }
+  return { launcher:launcher.lump, cup:cup.lump, panel:panel.lump }
+}
+
 export type Shape = 'superball' | 'superball-barrel' | 'superball-crank' | 'upper' | 'lower' | 'brow' | 'crate' | 'spring' | 'head' | 'gasbag' | 'rubber' |
   'laser' | 'laser-rings' | 'cat' | 'cat-coat' | 'cat-face' | 'cat-left' | 'cat-right' | 'cat-tail' | 'trampoline' | 'trampoline-mat' | 'disco' | 'ash' | 'ash-eyes' |
   'boomerang' | 'butterfly-body' | 'butterfly-dock' | 'butterfly-left' | 'butterfly-right' |
-  'sparkler' | 'rainbow' | 'poi' | 'poi-head' | 'poi-cord' | 'confetti' | 'bubble-fish' | 'dancefloor' | 'square' | 'bubble-machine' | 'bubble-gun'
+  'sparkler' | 'rainbow' | 'poi' | 'poi-head' | 'poi-cord' | 'confetti' | 'bubble-fish' | 'dancefloor' | 'square' | 'bubble-machine' | 'bubble-gun' | 'plunger-launcher' | 'plunger-cup' | 'plunger-panel'
 const made = new Map<string, Lump>()
 function all(): Map<string, Lump> {
   if (made.size) return made
-  const gun = superball(), box = jack(), ray = laser(), puss = cat(), bouncer = trampoline(), dust = ash(), fire = poi(), night = pocketDisco()
+  const gun = superball(), box = jack(), ray = laser(), puss = cat(), bouncer = trampoline(), dust = ash(), fire = poi(), night = pocketDisco(), suction = suctionProps()
   const butterfly = butterflyShapes()
   for (const [name, lump] of Object.entries({ superball: gun.body, 'superball-barrel': gun.barrel, 'superball-crank': gun.crank, upper: jaw(true), lower: jaw(false), brow: brow(), crate: box.crate, spring: box.spring, head: box.head, gasbag: gasbag(), rubber: rubber(),
     laser: ray.body, 'laser-rings': ray.rings, cat: bazooka(), 'cat-coat': puss.coat, 'cat-face': puss.face, 'cat-left': puss.left, 'cat-right': puss.right, 'cat-tail': puss.tail, trampoline: bouncer.frame, 'trampoline-mat': bouncer.mat, disco: disco(), ash: dust.heap, 'ash-eyes': dust.eyes,
     boomerang: boomerang(), 'butterfly-body': butterfly.body, 'butterfly-dock': butterfly.dock, 'butterfly-left': butterfly.left, 'butterfly-right': butterfly.right,
-    sparkler: sparkler(), rainbow: rainbow(), poi: fire.grip, 'poi-head': fire.head, 'poi-cord': fire.cord, confetti: confetti(), 'bubble-fish': bubbleFish(), dancefloor: night.chest, square: night.square, 'bubble-machine': bubbleMachineShape(), 'bubble-gun': bubbleGunShape() } satisfies Record<Shape, Lump>)) made.set(name, lump)
+    sparkler: sparkler(), rainbow: rainbow(), poi: fire.grip, 'poi-head': fire.head, 'poi-cord': fire.cord, confetti: confetti(), 'bubble-fish': bubbleFish(), dancefloor: night.chest, square: night.square, 'bubble-machine': bubbleMachineShape(), 'bubble-gun': bubbleGunShape(), 'plunger-launcher': suction.launcher, 'plunger-cup': suction.cup, 'plunger-panel': suction.panel } satisfies Record<Shape, Lump>)) made.set(name, lump)
   return made
 }
 export const shape = (name: Shape): Lump => all().get(name)!
@@ -330,6 +345,7 @@ export const PICTURED: Readonly<Record<string, readonly { shape: Shape; at?: Vec
   boomerang: [{ shape: 'boomerang' }],
   butterfly: [{ shape: 'butterfly-body' }, { shape: 'butterfly-left' }, { shape: 'butterfly-right' }],
   sparkler: [{ shape: 'sparkler' }], rainbow: [{ shape: 'rainbow' }], confetti: [{ shape: 'confetti' }], bubbles: [{ shape: 'bubble-fish' }], dancefloor: [{ shape: 'dancefloor' }],
+  plunger: [{ shape: 'plunger-launcher' }],
   'bubble-machine': [{ shape: 'bubble-machine' }], 'bubble-gun': [{ shape: 'bubble-gun' }],
   poi: [{ shape: 'poi' }, { shape: 'poi-cord', at: [0, -0.02, 0.02], size: 0.16 }, { shape: 'poi-head', at: [0, -0.02, 0.23], size: 0.055 }],
 }
