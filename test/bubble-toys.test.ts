@@ -4,6 +4,8 @@ import { BubbleToys, BUBBLE_TOYS } from '../packages/toys/bubbleToys.ts'
 import { ITEMS } from '../packages/toys/items.ts'
 import { shape } from '../packages/toys/shapes.ts'
 import { toyAt, toySpots, type ToyView } from '../apps/client/src/toyTablet.ts'
+import { ArToyWorld } from '../packages/hidden-worlds/ar-toy-world.ts'
+import { createRoomModel } from '../packages/hidden-worlds/room-model.ts'
 import type { World } from '../packages/toys/world.ts'
 
 const floor: World = { trace: () => null, under: () => 0 }
@@ -104,14 +106,11 @@ test('stationary bubbles rebound from a toy-world wall and pop once on a nearby 
   const bubble = toys.bubbles.list[0]!
   bubble.at = [0.3, 0.7, 0]
   bubble.v = [4, 0, 0]
-  const wall: World = {
-    under: floor.under,
-    trace(from, to, radius) {
-      const x = 0.5 - radius
-      if (from[0] <= x && to[0] > x) return { at: (x - from[0]) / (to[0] - from[0]), point: [x, from[1], from[2]], normal: [-1, 0, 0] }
-      return null
-    },
-  }
+  const wall = new ArToyWorld()
+  const face = createRoomModel({ planes: [{ id: 'confirmed', label: 'wall',
+    center: [0.5, 0.7, 0], normal: [-1, 0, 0], u: [0, 0, 1], width: 1, height: 1,
+  }] }).surfaces[0]!
+  wall.track(0, face)
   let bounced = false
   for (let i = 0; i < 4; i++) {
     assert.deepEqual(toys.step(0.05, false, wall, null, () => 0, []), [])

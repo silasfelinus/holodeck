@@ -54,7 +54,7 @@ do everything they do, to a slow time of their own.
 | --- | --- | --- |
 | Rainbow butterfly robot | A mechanical rainbow bot on a handheld dock. Tap trigger or click once to release it; tap again to recall it. It searches only the air nearby and comes home after a short flight. | Come home |
 | Sparkler | Writes in the air while the trigger is held; the writing stays seven seconds. It spits harder with the song. Touch two tips together and they burst | Fountain |
-| Rainbow brush | Paints a rainbow in the air that stays 45 seconds, facing whoever paints it. Each of its bands lights with its own notes. An empty hand run through it plays it, as strings | Over the rainbow: a whole one, where it points |
+| Rainbow brush | Paints a musical rainbow or solid marker ink. Under Assets → Party → Rainbow brush, cycle Ink, turn on Eraser and touch the drawing with the tip, or choose Clear drawing. Clear drawing leaves other toys and effects alone. Solid ink lasts for the current visit within the drawing budget. Save on device keeps one portable sketch; Clear drawing never deletes that slot. With empty drawing space, Open ahead places the saved sketch in front of your current view, not at a remembered real-world location. | Over the rainbow: a whole one, where it points |
 | Fire poi | Swings from the hand and leaves its trail; the held trigger spins it in time | Fire flower: five petals for eight seconds |
 | Confetti cannon | Confetti, and about twice as much on a drop | Ticker tape: it rains from above |
 | Bubble fish | Bubbles, each with a note in it. A hand, a sparkler or a poi bursts them; on the page the pointer does | The Whale: one the size of a car, full of small ones |
@@ -66,6 +66,14 @@ Nothing here strobes: a square or a band starts a new flash at most three times 
 Reduced flashing and Reduced effects slow and thin all of it. Paint, sparks, bubbles and confetti
 live in rings of a fixed size (`ribbons.ts`, `partyFx.ts`), so the oldest goes first and a room
 never fills up. What a Quest really makes of them has not been measured.
+
+## Passthrough floor and wall
+
+The tracked headset floor supports new drops and rebounds without a room scan. For an additional
+wall, open **Settings**, use **Find a wall**, and confirm the visible outline. Toys trace only that
+current, finite wall face; a lost or reset reading removes it. A trampoline opens on the floor
+and bounces virtual toys, never the player's camera. Mesh-only captures do not supply walls or
+furniture collision in this pass. AR does not change the headset boundary or room geometry.
 
 ## Horde mode
 

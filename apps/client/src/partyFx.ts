@@ -89,7 +89,8 @@ void main() {
   float k = position.x * 0.5 + 0.5, across = position.y, born = mix(sideOne.w, sideTwo.w, k), age = now - born, stays = what.z, wide = mix(what.x, what.y, k), style = tint.a; vec3 at = mix(one.xyz, two.xyz, k), side = mix(sideOne.xyz, sideTwo.xyz, k);
   vOn = vec2(across, mix(one.w, two.w, k)); vTint = tint; vAge = vec3(age / max(stays, 0.001), age, what.w); vRing = 0.0;
   if (stays <= 0.0 || age >= stays || wide <= 0.0) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
-  if (style > 0.5) { vec3 over = cross(side, eye - at); side = over / max(length(over), 1e-5); wide *= style > 1.5 ? 1.0 - vAge.x * 0.75 : 1.0 - 0.5 * vAge.x * vAge.x; if (style > 1.5) at.y += age * age * 0.25; }
+  if (style > 2.5) { vec3 over = cross(side, eye - at); side = over / max(length(over), 1e-5); }
+  else if (style > 0.5) { vec3 over = cross(side, eye - at); side = over / max(length(over), 1e-5); wide *= style > 1.5 ? 1.0 - vAge.x * 0.75 : 1.0 - 0.5 * vAge.x * vAge.x; if (style > 1.5) at.y += age * age * 0.25; }
   else {
     vec3 n = cross(side, two.xyz - one.xyz); n /= max(length(n), 1e-5); side = normalize(side);
     at += n * sin(vOn.y * 5.0 - now * 1.7 + what.w * 6.0) * (0.006 + 0.022 * low) * min(1.0, age); wide *= smoothstep(0.0, 0.12, age) * (1.0 + 0.12 * low);
@@ -105,6 +106,7 @@ uniform float now; uniform float beats; uniform float high; uniform float playin
 vec3 band(float i) { return i < 0.5 ? vec3(1.0, 0.20, 0.27) : i < 1.5 ? vec3(1.0, 0.52, 0.14) : i < 2.5 ? vec3(1.0, 0.86, 0.22) : i < 3.5 ? vec3(0.28, 0.86, 0.38) : i < 4.5 ? vec3(0.18, 0.74, 0.98) : i < 5.5 ? vec3(0.36, 0.40, 1.0) : vec3(0.74, 0.32, 0.96); }
 void main() {
   float x = abs(vOn.x);
+  if (vTint.a > 2.5) { float a = 1.0 - smoothstep(0.75, 1.0, x); gl_FragColor = vec4(vTint.rgb * a, a); return; }
   if (vTint.a > 1.5) { float k = clamp(1.0 - x, 0.0, 1.0), left = 1.0 - vAge.x; vec3 c = mix(vTint.rgb, mix(vTint.rgb, vec3(1.0, 0.90, 0.50), 0.8), smoothstep(0.45, 0.85, k * left)); float a = smoothstep(0.0, 0.55, k) * left * sqrt(left); gl_FragColor = vec4(c * a * 1.05, 0.62 * a); return; }
   if (vTint.a > 0.5) { float k = 1.0 - x, left = 1.0 - smoothstep(0.55, 1.0, vAge.x); float core = smoothstep(0.58, 0.74, k), glow = k * k; gl_FragColor = vec4((vTint.rgb * glow * 0.95 * (1.0 - core) + mix(vTint.rgb, vec3(1.0, 0.98, 0.88), 0.66) * core) * left, (0.5 * glow * (1.0 - core) + 0.9 * core) * left); return; }
   // Paint: seven bands, each as bright as its notes are loud, with a light that runs along in time and glitter for the cymbals.

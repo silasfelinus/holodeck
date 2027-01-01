@@ -40,6 +40,7 @@ import { ToySprings } from './toySprings'
 import type { Grip, Play, Stage } from './toyStage'
 import { toyRow } from './toyTablet'
 import type { ToyAction, ToyView } from './toyTablet'
+import { readPortableDrawing, type PortableDrawing } from '../../../packages/toys/ribbons.ts'
 
 export type ToyHand = {
   side: Side; at: Vector3; turn: Quaternion; way: Vector3
@@ -70,6 +71,7 @@ type Loose = Body & { id: ItemId; charge: number; turn: Quaternion; axis: Vector
 type Store = Pick<Storage, 'getItem' | 'setItem'>
 type Kit = { root: TransformNode; paint: ToyPaint; fx: ToyFx; party: PartyFx; plate: ToyPlate; horde: ToyHorde; plays: Record<ItemId, Play>; balls: ToyBalls }
 
+const DRAWING_KEY = 'holodeck.drawing.v1'
 const KEY = 'holodeck.toys.v1', MOST: Partial<Record<Shape, number>> = { rubber: 48, 'cat-coat': 20, 'cat-face': 20, disco: 6, square: 128 }, SOON = 0.25
 const kick = Quaternion.Identity(), posed = Quaternion.Identity(), size = Vector3.One(), place = Vector3.Zero(), matrix = new Matrix(), lying = Quaternion.RotationYawPitchRoll(0, 0, Math.PI * 0.42)
 const vec = (v: Vector3): Vec3 => [v.x, v.y, v.z]
@@ -115,6 +117,8 @@ export class ToyBox implements Stage {
   private room: { ask(body: object): Promise<unknown>; boards: Record<ItemId, Row[]> | null } | null = null
   private scenery: ToyScene | null = null
   private bubblePlacementBlocked = false
+  private savedDrawing: PortableDrawing | null = null
+  private drawingNote = ''
   private get boomerang() { return this.kit?.plays.boomerang as ToyBoomerang | undefined }
   private get bubbleMachine() { return this.kit?.plays['bubble-machine'] as BubbleMachine | undefined }
   private told = ''
@@ -126,6 +130,7 @@ export class ToyBox implements Stage {
 
   constructor(private readonly scene: Scene, private readonly canvas: HTMLCanvasElement, private readonly store: Store | undefined, private readonly still: boolean) {
     this.scores = new ToyScores(store)
+    try { this.savedDrawing = readPortableDrawing(store?.getItem(DRAWING_KEY) ?? null) } catch { /* unavailable local storage */ }
     const kept = ((): { side?: unknown; limit?: unknown } | null => { try { return JSON.parse(store?.getItem(KEY) ?? 'null') } catch { return null } })()
     if (kept?.side === 'left') this.side = 'left'
     this.limit = SUPERBALL_LIMIT_CHOICES.find(one => one === kept?.limit) ?? 24
@@ -272,6 +277,7 @@ export class ToyBox implements Stage {
     return {
       shelves: SHELVES.map(({ id, name }) => ({ id, name, open: id === opened })),
       cards: shelfOf(opened).map(id => ({ id, name: ITEMS[id].name, color: ITEMS[id].color, chosen: id === shown, hands: SIDES.filter(side => this.hands[side]?.id === id) })),
+      brush: shown === 'rainbow' && !this.away ? { color: (this.kit?.plays.rainbow as PartyBrush | undefined)?.color ?? 'Rainbow', erasing: !!(this.kit?.plays.rainbow as PartyBrush | undefined)?.erasing, saved: !!this.savedDrawing, note: this.drawingNote } : undefined,
       name: item.name, line: item.line, special: item.special, side: this.side, headset: this.inHeadset, away: this.away,
       plain: !!item.plain, machine: shown === 'bubble-machine' ? this.bubbleMachine?.toys.placed ? this.bubbleMachine.toys.placed.on ? 'Running' : 'Off' : this.bubblePlacementBlocked ? 'Blocked' : 'Not placed' : null,
       wind: shown === 'bubble-machine' && this.bubbleMachine?.toys.placed
@@ -288,11 +294,43 @@ export class ToyBox implements Stage {
     else if (action === 'toys' || action === 'party') this.shelf = action
     else if (action === 'wind-direction') { if (this.shown === 'bubble-machine') this.bubbleMachine?.toys.turnWind() }
     else if (action === 'wind-strength') { if (this.shown === 'bubble-machine') this.bubbleMachine?.toys.changeWindStrength() }
+    else if (action === 'brush-color' || action === 'brush-erase' || action === 'brush-clear' || action === 'brush-save' || action === 'brush-open') {
+      if (this.shown !== 'rainbow' || this.away) return
+      const brush = this.kit?.plays.rainbow as PartyBrush | undefined
+      this.drawingNote = ''
+      if (action === 'brush-save') this.saveSketch()
+      else if (action === 'brush-open') this.openSketch()
+      else if (action === 'brush-clear') brush?.clearArt()
+      else if (action === 'brush-erase') brush?.toggleErase()
+      else brush?.nextColor()
+    }
     else if (action === 'away') this.clearAll()
     else if (action === 'horde') { if (this.kit?.horde.rules.on) this.stopHorde(); else this.startHorde() }
     else if (action === 'limit') { const list = SUPERBALL_LIMIT_CHOICES as readonly number[]; this.limit = list[(list.indexOf(this.limit) + 1) % list.length]!; this.kit?.balls.balls.setLimit(this.limit); this.keep() }
     else if (typeof action === 'object') { this.scores.letter(action.letter, this.last?.place ? { id: this.last.id, place: this.last.place } : undefined); this.share() }
     else if (isItem(action)) this.call(action)
+  }
+
+  private saveSketch() {
+    const party = this.kit?.party
+    const drawing = party?.paint.saveDrawing(party.now)
+    if (!drawing) { this.drawingNote = 'Nothing portable to save yet.'; return }
+    if (!this.store) { this.drawingNote = 'Saving is unavailable on this device.'; return }
+    try {
+      this.store.setItem(DRAWING_KEY, JSON.stringify(drawing))
+      this.savedDrawing = drawing
+      this.drawingNote = 'Drawing saved on this device.'
+    } catch { this.drawingNote = 'Could not save on this device.' }
+  }
+  private openSketch() {
+    const party = this.kit?.party, view = this.scenery, sketch = this.savedDrawing
+    if (!party || !view || !sketch) return
+    if (party.paint.visible(party.now)) { this.drawingNote = 'Clear the current drawing first.'; return }
+    const forward = Math.hypot(view.way.x, view.way.z)
+    if (!Number.isFinite(forward) || forward < .05) { this.drawingNote = 'Look forward to open the drawing.'; return }
+    const centre: Vec3 = [view.eyes.x + view.way.x / forward * 2, view.eyes.y, view.eyes.z + view.way.z / forward * 2]
+    if (party.paint.openDrawing(sketch, centre, party.now)) { (this.kit?.plays.rainbow as PartyBrush | undefined)?.clear(); this.drawingNote = 'Drawing opened ahead of you.' }
+    else this.drawingNote = 'Could not open the drawing here.'
   }
 
   // ----- the hands -----
@@ -600,7 +638,7 @@ export class ToyBox implements Stage {
   /** Of the items for a party: what hangs in the air, and what has been done with it. */
   private partied() {
     const { plays, party } = this.kit!, brush = plays.rainbow as PartyBrush, fish = plays.bubbles as PartyBubbles, floor = plays.dancefloor as PartyFloor, poi = [...(plays.poi as PartyPoi).swung.values()]
-    return { paint: party.paint.busy(party.now) ? party.paint.filled : 0, trails: party.trails.busy(party.now) ? party.trails.filled : 0, strokes: brush.strokes, strummed: brush.strummed, bubbles: fish.bubbles.list.length, /** Where one of them is that can be burst. */ bubble: fish.bubbles.list.find(one => one.age > 0.6)?.at.map(v => Math.round(v * 100) / 100) ?? null, popped: fish.popped, pops: (plays.confetti as PartyPopper).pops, floors: floor.nights.size, played: floor.played, fast: Math.round(Math.max(0, ...poi.map(one => one.poi.fast))), song: Math.round(this.song.on * 10) / 10, bubbleToys: { placed: !!this.bubbleMachine?.toys.placed, running: !!this.bubbleMachine?.toys.placed?.on, live: this.bubbleMachine?.toys.bubbles.list.length ?? 0, emitted: this.bubbleMachine?.toys.emitted ?? 0, popped: this.bubbleMachine?.toys.popped ?? 0, wind: [this.bubbleMachine?.toys.direction ?? 0, this.bubbleMachine?.toys.strength ?? 0] } }
+    return { paint: party.paint.visible(party.now), ink: brush.color, eraser: brush.erasing, trails: party.trails.busy(party.now) ? party.trails.filled : 0, strokes: brush.strokes, strummed: brush.strummed, bubbles: fish.bubbles.list.length, /** Where one of them is that can be burst. */ bubble: fish.bubbles.list.find(one => one.age > 0.6)?.at.map(v => Math.round(v * 100) / 100) ?? null, popped: fish.popped, pops: (plays.confetti as PartyPopper).pops, floors: floor.nights.size, played: floor.played, fast: Math.round(Math.max(0, ...poi.map(one => one.poi.fast))), song: Math.round(this.song.on * 10) / 10, bubbleToys: { placed: !!this.bubbleMachine?.toys.placed, running: !!this.bubbleMachine?.toys.placed?.on, live: this.bubbleMachine?.toys.bubbles.list.length ?? 0, emitted: this.bubbleMachine?.toys.emitted ?? 0, popped: this.bubbleMachine?.toys.popped ?? 0, wind: [this.bubbleMachine?.toys.direction ?? 0, this.bubbleMachine?.toys.strength ?? 0] } }
   }
   dispose() {
     for (const crowd of this.crowds.values()) crowd.dispose()
