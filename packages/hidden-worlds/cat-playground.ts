@@ -13,7 +13,7 @@ export const CAT_APPARATUS = {
 
 export function openCatPlayground(): Level {
   return parseLevel({
-    version:1,name:'Cat Room Playground',start:[-1.19,0],
+    version:1,theme:'cat-playground',name:'Cat Room Playground',start:[-1.19,0],
     pieces:[
       {id:'cat-cannon',kind:'cannon',x:-1.01,y:0,z:0,turn:1},
       {id:'cat-cannon-pad',kind:'crash',x:.90,y:0,z:0,turn:0},

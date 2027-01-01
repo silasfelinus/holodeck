@@ -10,6 +10,10 @@
 <body>
 <main>
   <header><div><p class="eyebrow">HIDDEN WORLDS / DEVELOPMENT DEMO</p><h1>Break a Leg!</h1></div><a id="return-to-holodeck" href="./?resume=game">Back to Holodeck</a></header>
+  <script>
+    if (new URLSearchParams(location.search).get('start') === 'cat-room')
+      document.getElementById('return-to-holodeck').href = './?resume=game&start=cat-room'
+  </script>
   <div class="workspace">
     <section class="stage" aria-label="3D movement stage">
       <canvas id="stage" data-avatar="stand-in" tabindex="0" aria-label="3D heroine on a simulated floor"></canvas>
@@ -21,8 +25,15 @@
       <section class="courses" aria-label="Practice courses">
         <h3>Try a stunt course</h3>
         <div class="actions"><button id="maker-warmup" type="button" aria-pressed="false">Wall-to-Pad</button><button id="maker-corner" type="button" aria-pressed="false">Two-Wall Rebound</button><button id="maker-cannon" type="button" aria-pressed="false">Across the Big Top</button></div>
+        <button id="maker-cat-room-playground" type="button" aria-pressed="false">Cat Room Playground</button>
         <p id="maker-course-hint" role="status">Pick a course or keep exploring the floor.</p>
         <button id="maker-retry" type="button" disabled>Retry course</button>
+      </section>
+      <section id="cat-apparatus-controls" class="courses" aria-label="Playground equipment" hidden>
+        <h3>Playground equipment</h3>
+        <p id="cat-apparatus-status" role="status">Walk to a gold ring to use equipment.</p>
+        <button id="cat-apparatus-action" type="button" disabled>Use equipment</button>
+        <p id="cat-apparatus-bindings" class="note">F or left stick click to use nearby equipment.</p>
       </section>
       <section id="cannon-controls" class="courses" aria-label="Performer cannon" hidden>
         <h3>Performer cannon</h3>

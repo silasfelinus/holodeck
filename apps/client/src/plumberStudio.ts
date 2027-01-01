@@ -1,6 +1,10 @@
+import { CAT_APPARATUS } from '../../../packages/hidden-worlds/cat-playground.ts'
+import { CAT_APPARATUS_LABELS, CatPlaygroundEquipment, nearCatApparatus } from '../../../packages/hidden-worlds/cat-playground-equipment.ts'
+import type { CatApparatus } from '../../../packages/hidden-worlds/cat-playground-equipment.ts'
+import { catPlaygroundScenery } from './catPlaygroundScenery.ts'
 import { breakALegReturn } from './flatGame'
 import { StuntSound } from './stuntSound.ts'
-import { ArcRotateCamera, Color3, Color4, Engine, HemisphericLight, MeshBuilder, Plane, Scene, StandardMaterial, Vector3 } from '@babylonjs/core'
+import { ArcRotateCamera, Color3, Color4, Engine, HemisphericLight, MeshBuilder, Plane, Scene, StandardMaterial, TransformNode, Vector3 } from '@babylonjs/core'
 import type { Mesh } from '@babylonjs/core'
 import { CLIPS, GALLERY, HERO_HEIGHT, STUNTS, orientOffset, sampleMotion } from '../../../packages/hidden-worlds/plumber-motion.ts'
 import type { GroundStunt, Joint, Motion, Pose, V3 } from '../../../packages/hidden-worlds/plumber-motion.ts'
@@ -129,6 +133,30 @@ function start() {
   poolBottomMat.diffuseColor=Color3.FromHexString('#267A86')
   const bottom=MeshBuilder.CreateBox('pool-bottom',{width:2.15,depth:1.85,height:.025},scene)
   bottom.position.y=.018;bottom.material=poolBottomMat;poolMeshes.push(bottom)
+  const dressing = catPlaygroundScenery(scene)
+  const apparatusMeshes = {trapeze:trapezeMeshes,pole:poleMeshes,pool:poolMeshes}
+  const apparatusParents = {
+    trapeze:new TransformNode('playground trapeze origin',scene),
+    pole:new TransformNode('playground pole origin',scene),
+    pool:new TransformNode('playground pool origin',scene),
+  }
+  const apparatusIds = Object.keys(apparatusParents) as CatApparatus[]
+  for(const id of apparatusIds) for (const mesh of apparatusMeshes[id]) mesh.parent=apparatusParents[id]
+  let catScenery = false
+  const showCat = (on:boolean) => {
+    if (catScenery===on) return
+    catScenery=on
+    dressing.setEnabled(on)
+    wallMat.alpha=on ? .19 : .75
+    updateBar([0,TRAPEZE_PIVOT[1]-TRAPEZE_LENGTH,0])
+    for (const id of apparatusIds) {
+      const parent=apparatusParents[id]
+      parent.position.copyFromFloats(...(on ? CAT_APPARATUS[id].origin : [0,0,0] as V3))
+      parent.scaling.setAll(on ? CAT_APPARATUS[id].scale : 1)
+      const visible=on || mode===id
+      for (const mesh of apparatusMeshes[id]) mesh.setEnabled(visible)
+    }
+  }
   const wallPlanes = stuntRoomWalls()
   const wallMat = new StandardMaterial('rebound-wall',scene)
   wallMat.diffuseColor = Color3.FromHexString('#56778C'); wallMat.alpha=.75
@@ -138,11 +166,14 @@ function start() {
   })
   let authoredLevel = emptyLevel()
   const support = (x: number,z: number,y: number) => courseSurface(authoredLevel.pieces,x,z,y)
+  const catEquipment = new CatPlaygroundEquipment()
+  let absorbCatJump = false
   const controller = new PlumberController(createRoomModel({planes:wallPlanes}), support)
   let previousFloorHeight = 0, launched = false
   let activeCannon: Piece | undefined, cannonTime = 0
   const resetFloor = () => {
     controller.reset()
+    catEquipment.reset(); absorbCatJump=false
     launched = false
     activeCannon = undefined
     cannonTime = 0
@@ -182,6 +213,7 @@ function start() {
   }
   const updateMode = (next: typeof mode) => {
     mode = next; time = 0; paused = false; clearInput(); stuntSound.silence()
+    if (mode !== 'free') { catEquipment.reset(); showCat(false) }
     fitCamera()
     camera.alpha = mode === 'pole' ? -.65 : -Math.PI / 2
     camera.target.set(0, playing() ? .32 : .65, 0)
@@ -221,7 +253,7 @@ function start() {
     $('pause').setAttribute('aria-pressed', String(paused))
   }
   $('reset').onclick = () => { resetFloor(); rope.reset(); trapeze.reset(); pole.reset(); pool.reset(); updateMode(playing() ? mode : 'free'); canvas.focus({ preventScroll: true }) }
-  const movementKeys = new Set(['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space','ShiftLeft','ShiftRight','KeyC','KeyR',...Object.values(stuntControls).map(([key])=>key)])
+  const movementKeys = new Set(['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space','ShiftLeft','ShiftRight','KeyC','KeyR','KeyF',...Object.values(stuntControls).map(([key])=>key)])
   window.addEventListener('keydown', e => {
     if (editingLayout || !playing() || !movementKeys.has(e.code) || e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement || (e.target instanceof HTMLButtonElement && e.code === 'Space')) return
     e.preventDefault(); keys.add(e.code)
@@ -314,6 +346,39 @@ function start() {
   }
   updateMode('free')
   void loadAvatar()
+  const apparatusAction = $<HTMLButtonElement>('cat-apparatus-action')
+  const apparatusStatus = $('cat-apparatus-status')
+  const apparatusControls = $('cat-apparatus-controls')
+  const returnToCatFloor = (next:{position:V3;yaw:number}) => {
+    controller.reset()
+    controller.position=[Math.max(-1.35,Math.min(1.35,next.position[0])),next.position[1],
+      Math.max(-1.35,Math.min(1.35,next.position[2]))]
+    controller.yaw=next.yaw
+    previousFloorHeight=next.position[1]
+    absorbCatJump=true
+  }
+  const activateCat = () => {
+    if (mode !== 'free' || !catScenery || editingLayout || controller.cannonPhase) return
+    if (catEquipment.active) {
+      catEquipment.leave()
+    } else { catEquipment.enter(controller.position) }
+  }
+  apparatusAction.onclick = () => { activateCat(); canvas.focus({preventScroll:true}) }
+  const refreshCat = () => {
+    apparatusControls.hidden=!catScenery || editingLayout
+    if (apparatusControls.hidden) return
+    const active=catEquipment.active, near=!active && !controller.cannonPhase ? nearCatApparatus(controller.position) : undefined
+    const label=catEquipment.readyToLeave ? 'Climb out' : near ? 'Use '+CAT_APPARATUS_LABELS[near] : 'Use equipment'
+    if (apparatusAction.textContent!==label) apparatusAction.textContent=label
+    const message = active==='pool' ? 'Move to swim. Jump dives or surfaces; F climbs out.'
+      : active==='pole' ? 'Up climbs, down slides. Jump to dismount.'
+      : active==='trapeze' ? 'Up/down pumps the swing. Jump to let go.'
+      : near ? CAT_APPARATUS_LABELS[near]+' is ready.' : 'Walk to a gold ring to use equipment.'
+    if (apparatusStatus.textContent!==message) apparatusStatus.textContent=message
+    apparatusAction.disabled=!!active ? !catEquipment.readyToLeave : !near
+    if (active) canvas.dataset.apparatus=active
+    else delete canvas.dataset.apparatus
+  }
   const cannonControls = $('cannon-controls'), cannonStatus = $('cannon-status')
   const cannonEnter = $<HTMLButtonElement>('cannon-enter'), cannonAim = $<HTMLInputElement>('cannon-aim')
   const cannonLaunch = $<HTMLButtonElement>('cannon-launch'), cannonExit = $<HTMLButtonElement>('cannon-exit')
@@ -326,7 +391,7 @@ function start() {
     if (cannonControls.hidden) return
     const phase = controller.cannonPhase
     const near = !!nearbyCannon()
-    cannonEnter.disabled = !!phase || !near || paused
+    cannonEnter.disabled = !!phase || !near || paused || !!catEquipment.active
     cannonAim.disabled = cannonLaunch.disabled = phase !== 'ready' || paused
     cannonExit.disabled = !phase && !launched
     const message = phase === 'ready' ? 'Debbie is in. Aim, then launch.' : phase === 'flight'
@@ -373,7 +438,10 @@ function start() {
     if (next) $('mode').textContent = 'Edit layout'
     else canvas.focus({ preventScroll:true })
   })
+  let catActionHeld=false
   engine.runRenderLoop(() => {
+    showCat(mode==='free' && designer.isCatPlayground())
+    refreshCat()
     if (designer.editing()) {
       if (canvas.dataset.avatar === 'debbie') debbie?.hide()
       body.root.setEnabled(false)
@@ -399,10 +467,17 @@ function start() {
       queuedStunt = undefined
       const wallRun = mode === 'free' && (pressed('wallRun','KeyR') || !!pad?.buttons[3]?.pressed)
       const input = { x, z, stunt, wallRun, jump: pressed('jump','Space') || !!pad?.buttons[0]?.pressed, slide: pressed('slide','ShiftLeft','ShiftRight') || !!pad?.buttons[1]?.pressed, crouch: pressed('crouch','KeyC') || !!pad?.buttons[2]?.pressed }
-      const floorActor = mode === 'free' ? controller.step(input, dt) : undefined
+      const catPressed = keys.has('KeyF') || !!pad?.buttons[10]?.pressed
+      if (catPressed && !catActionHeld) activateCat()
+      catActionHeld=catPressed
+      const catFrame = catScenery ? catEquipment.step(input,dt) : undefined
+      if (catFrame?.exit) returnToCatFloor(catFrame.exit)
+      if (!input.jump) absorbCatJump=false
+      const floorActor = mode === 'free' && !catFrame
+        ? controller.step(absorbCatJump ? {...input,jump:false} : input,dt) : undefined
       if (floorActor?.cues?.length && !document.hidden) stuntSound.play(floorActor.cues)
-      const actor: EquipmentActor = floorActor ?? (mode === 'rope' ? rope : mode === 'trapeze' ? trapeze : mode === 'pole' ? pole : pool).step(input, dt)
-      if (mode === 'free') {
+      const actor: EquipmentActor = catFrame?.actor ?? floorActor ?? (mode === 'rope' ? rope : mode === 'trapeze' ? trapeze : mode === 'pole' ? pole : pool).step(input, dt)
+      if (floorActor) {
         const [x,y,z] = actor.position
         const contact = support(x,z,y+.002)
         // Near the floor, a short frame can settle a descent without an
@@ -414,11 +489,18 @@ function start() {
       designer.tick(dt)
       const displayedHeight = actor.position[1].toFixed(3)
       if (canvas.dataset.actorHeight !== displayedHeight) canvas.dataset.actorHeight = displayedHeight
+      if (catScenery) {
+        canvas.dataset.actorX=actor.position[0].toFixed(3)
+        canvas.dataset.actorZ=actor.position[2].toFixed(3)
+      } else if (canvas.dataset.actorX !== undefined) {
+        delete canvas.dataset.actorX; delete canvas.dataset.actorZ
+      }
       const phase = mode === 'free' ? controller.cannonPhase : undefined
       const staged = activeCannon && phase ? cannonPresentation(activeCannon,actor.yaw,actor.position,phase === 'flight' ? cannonTime : undefined) : undefined
       if (phase === 'flight') cannonTime+=dt
       if (mode === 'free') designer.aimCannon(activeCannon?.id,activeCannon ? activeCannon.turn*Math.PI/2 + cannonAim.valueAsNumber*Math.PI/180 : undefined)
-      const clip = mode === 'free' ? debbie?.draw(actor.motion, actor.pose, actor.position, actor.yaw, dt,staged) : undefined
+      const clip = catFrame ? debbie?.drawApparatus(actor.motion,actor.pose,actor.position,actor.yaw,actor.grip)
+        : mode === 'free' ? debbie?.draw(actor.motion, actor.pose, actor.position, actor.yaw, dt,staged) : undefined
       const crop = !clip && staged?.crop ? Plane.FromPositionAndNormal(Vector3.FromArray(staged.crop.point),Vector3.FromArray(staged.crop.normal)) : null
       for (const material of body.materials) material.clipPlane=crop
       if (!clip) {
@@ -435,7 +517,10 @@ function start() {
         if (clip) canvas.dataset.avatarClip = clip
         else delete canvas.dataset.avatarClip
       }
-      if(actor.bar)updateBar(actor.bar)
+      if (actor.bar) {
+        const anchor=CAT_APPARATUS.trapeze
+        updateBar(catFrame ? actor.bar.map((n,i)=>(n-anchor.origin[i])/anchor.scale) as V3 : actor.bar)
+      }
       report(actor.motion)
     } else {
       for (const material of body.materials) material.clipPlane=null
