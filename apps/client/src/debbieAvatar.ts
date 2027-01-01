@@ -1,4 +1,4 @@
-import { Plane, Quaternion, TransformNode, Vector3 } from '@babylonjs/core'
+import { Color4, FreeCamera, Plane, Quaternion, RenderTargetTexture, TransformNode, Vector3 } from '@babylonjs/core'
 import type { AnimationGroup, AssetContainer, Scene } from '@babylonjs/core'
 import { LoadAssetContainerAsync } from '@babylonjs/core/Loading/sceneLoader'
 import '@babylonjs/loaders/glTF/2.0'
@@ -130,6 +130,64 @@ export class DebbieAvatar {
   }
   includeLayer(mask: number) {
     for (const mesh of this.bank.meshes) mesh.layerMask |= mask
+  }
+  /** The real pinned character only; no room, players, or device camera pixels. */
+  async familiarPortrait(): Promise<ImageData | null> {
+    const scene = this.anchor.getScene(), side = 48
+    const camera = new FreeCamera('Debbie card camera', Vector3.Zero(), scene, false)
+    const target = new RenderTargetTexture('Debbie card', side, scene, false)
+    try {
+      target.activeCamera = camera
+      target.clearColor = new Color4(.14,.23,.30,1)
+      target.renderParticles = target.renderSprites = false
+      target.renderList = this.bank.meshes
+      const deadline = performance.now() + 10000
+      while (!scene.isDisposed && performance.now() < deadline) {
+        const frame = await new Promise<{pixels:ArrayBufferView|null}|null>((resolve,reject)=>{
+          // WebXR framebuffer state is only valid inside the actual render frame.
+          // Keep the avatar-only pass and framebuffer read in that same callback.
+          const observer = scene.onAfterRenderObservable.addOnce(()=>{
+            clearTimeout(timer)
+            const enabled = this.anchor.isEnabled()
+            try {
+              this.anchor.setEnabled(true)
+              const height = DEBBIE_HEIGHT * this.anchor.scaling.y
+              const center = this.anchor.position.add(new Vector3(0, height * .89, 0))
+              const yaw = this.anchor.rotation.y, distance = height * 2
+              camera.position.copyFrom(center).addInPlaceFromFloats(Math.sin(yaw)*distance, .025*height, Math.cos(yaw)*distance)
+              camera.setTarget(center)
+              camera.fov = .18
+              camera.minZ = .01
+              camera.maxZ = 12
+              camera.layerMask = 0xffffffff
+              if (!target.isReadyForRendering()) { resolve(null); return }
+              target.render()
+              const reading=target.readPixels()
+              if (reading) void reading.then(pixels=>resolve({pixels}),reject)
+              else resolve(null)
+            } catch (error) { reject(error) }
+            finally { this.anchor.setEnabled(enabled) }
+          })
+          const timer = setTimeout(()=>{ scene.onAfterRenderObservable.remove(observer); resolve(null) },1000)
+        })
+        if (frame) {
+          const { pixels } = frame
+          if (!pixels) return null
+          const raw = new Uint8Array(pixels.buffer,pixels.byteOffset,side*side*4)
+          const portrait = new ImageData(side,side)
+          let changed = 0
+          for (let y=0;y<side;y++) {
+            const strip=raw.subarray(y*side*4,(y+1)*side*4)
+            portrait.data.set(strip,(side-1-y)*side*4)
+            for (let x=0;x<strip.length;x+=4)
+              if (Math.abs(strip[x]!-raw[0]!)+Math.abs(strip[x+1]!-raw[1]!)+Math.abs(strip[x+2]!-raw[2]!)>32) changed++
+          }
+          if(changed > side) return portrait
+        }
+        await new Promise(resolve => setTimeout(resolve,40))
+      }
+      return null
+    } finally { target.dispose(); camera.dispose() }
   }
   setHeight(height: number) { this.anchor.scaling.setAll(height / DEBBIE_HEIGHT) }
   private resetStunt() {
