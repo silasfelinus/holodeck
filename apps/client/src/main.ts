@@ -3286,11 +3286,13 @@ export async function start(onFirstFrame: () => void) {
       window.setTimeout(() => URL.revokeObjectURL(url), 10_000)
       discardCapture()
     })
-    const arRoomScan = new ArRoomScan(scene, canvas, () => toolkit.connectAr(arControl), (json, count) => {
+    const arRoomScan = new ArRoomScan(scene, canvas, () => toolkit.connectAr(arControl), ({json, coverage}) => {
       roomCapture = json
-      captureStatus.textContent = count + (count === 1 ? ' outline' : ' outlines') +
-        ' ready. Download to this device or discard. Nothing has been uploaded.'
-      xrStatus.textContent = 'Room captured. Exit AR to download your outline file.'
+      const p=coverage.planesSaved, m=coverage.meshesSaved
+      captureStatus.textContent = p + (p === 1 ? ' outline' : ' outlines') + ', ' + m + (m === 1 ? ' mesh' : ' meshes') +
+        ' ready. Observed span X/Y/Z: ' + coverage.observedSizeM.map(n=>n.toFixed(2)).join(' × ') + ' m. ' +
+        (coverage.truncated ? 'Partial geometry. ' : '') + 'The play boundary was not used. Nothing uploaded.'
+      xrStatus.textContent = 'Room captured. Exit AR to download your geometry file.'
     })
     function leaveArPresentation() {
       if (!immersiveAr) return
@@ -4019,7 +4021,8 @@ export async function start(onFirstFrame: () => void) {
       headsetAwake = () => session.visibilityState === 'visible'
       const huntRay = new Ray(Vector3.Zero(), Vector3.Forward(), 20)
       let bounded: (XRReferenceSpace & { boundsGeometry?: readonly DOMPointReadOnly[] }) | null = null
-      void session.requestReferenceSpace('bounded-floor').then(space => { bounded = space as typeof bounded }, () => { /* there is none; the middle is wherever they say it is */ })
+      // Play-space bounds are for the VR hunt, not the passthrough room survey.
+      if (!immersiveAr) void session.requestReferenceSpace('bounded-floor').then(space => { bounded = space as typeof bounded }, () => { /* there is none; the middle is wherever they say it is */ })
       const eyesNow = xr.baseExperience.camera
       hunt.player = {
         move: (turn, about, step) => {
