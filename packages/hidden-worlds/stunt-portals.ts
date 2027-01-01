@@ -1,9 +1,9 @@
 import { CLIPS, sampleMotion } from './plumber-motion.ts'
-import type { Motion, V3 } from './plumber-motion.ts'
+import type { V3 } from './plumber-motion.ts'
 import type { Actor } from './plumber-controller.ts'
 
 export const PORTAL_MOTIONS = ['wallEnter','wallExit','floorEnter','floorExit'] as const
-export const isPortalMotion = (motion: Motion) => PORTAL_MOTIONS.some(portal => portal === motion)
+
 export type PortalKind = 'wall' | 'floor'
 export type PortalAnchor = { kind: PortalKind; position: V3; turn: 0 | 1 | 2 | 3 }
 
