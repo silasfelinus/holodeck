@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises'
 import { chromium } from 'playwright'
 import { AR_BUTTON } from '../src/arControl.ts'
 import { SHELVES, shelfOf } from '../../../packages/toys/items.ts'
+import { stickTwice } from './stick-twice.mjs'
 import { toySpots } from '../src/toyTablet.ts'
 import { openTab, press, tablet, tabletAway } from './page-tools.mjs'
 
@@ -26,12 +27,12 @@ try {
   await context.addInitScript({ content: iwer + `
     ;(() => {
       const device = new IWER.XRDevice(IWER.metaQuest3)
-      window.juggleDevice = device
+      window.juggleDevice = window.__holodeckTestDevice = device
       device.installRuntime({ forceInstall:true })
       const request = navigator.xr.requestSession.bind(navigator.xr)
       navigator.xr.requestSession = async (mode, options) => {
         const session = await request(mode, options)
-        if (mode === 'immersive-ar') window.juggleSession = session
+        if (mode === 'immersive-ar') window.juggleSession = window.__holodeckTestSession = session
         return session
       }
     })()
@@ -78,7 +79,7 @@ try {
   await tap(await openTab(page, 'items'))
   await key('shelf-toys')
   await key('right')
-  for (const id of ['juggling-ball', 'juggling-club', 'juggling-torch']) {
+  for (const id of process.argv.includes('--two-hands-only') ? [] : ['juggling-ball', 'juggling-club', 'juggling-torch']) {
     await move('right', .32, .92, -.44)
     await key('item-' + id)
     await state(id, 'none', 0)
@@ -98,7 +99,10 @@ try {
     console.log('PASS release, floor regrab, put away:',id)
   }
   await key('item-juggling-ball'); await state('juggling-ball','none',0)
-  await key('left'); await key('item-juggling-club'); await state('juggling-ball','juggling-club',0)
+  await key('left'); await key('item-juggling-club')
+  const holder = await page.locator('#world').getAttribute('data-xr-tablet-holder')
+  if (holder) await stickTwice(page, holder)
+  await state('juggling-ball','juggling-club',0)
   await key('away'); await state('none','none',0)
   await key('right'); await key('item-juggling-torch'); await state('juggling-torch','none',0)
   await page.evaluate(() => window.juggleSession.end())
