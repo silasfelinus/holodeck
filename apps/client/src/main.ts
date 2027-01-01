@@ -188,6 +188,7 @@ import { HuntDoor } from './huntDoor'
 import { LabRoom } from './labRoom'
 import type { LabHand } from './labRoom'
 import { labSaves } from './labSaves'
+import { PortableCauldron } from './portableCauldron.ts'
 import { MidwifeWard } from './midwifeWard'
 import type { WardHand } from './midwifeWard'
 import type { HuntHand, HuntId } from './huntRoom'
@@ -1424,13 +1425,25 @@ export async function start(onFirstFrame: () => void) {
   let labHaptic: (side: 'left' | 'right', strength: number) => void = () => {}, labTook = false
   const labStand = ([x, y, z]: Vec3, yaw: number, down = 0.22) => { const [ox, oy, oz] = LAB_SPACE.origin, at: Vec3 = [ox + x, oy + y + 1.6, oz + z]; standAt(at, [at[0] + Math.sin(yaw), at[1] - down, at[2] + Math.cos(yaw)]); if (immersive) faceTo(yaw) }
   const alchemy = new LabRoom(scene, canvas, LAB_SPACE.origin, { leave: () => leaveLab(), haptic: (side, strength) => labHaptic(side, strength), stand: labStand, worn: () => immersive, store: storage() ?? null, calm: () => matchMedia('(prefers-reduced-motion: reduce)').matches })
+  const portableCauldron = new PortableCauldron(scene, canvas, alchemy.keeper)
+  const portableAlchemyMode = () => immersiveAr ? 'ar' as const : immersive ? 'vr' as const : 'desktop' as const
+  toolkit.connectAlchemyStation({
+    available: () => zone !== 'alchemy-lab' && !!scene.activeCamera,
+    active: () => portableCauldron.active,
+    toggle: () => { const view = scene.activeCamera; if (view && zone !== 'alchemy-lab') portableCauldron.toggle(view, zone, portableAlchemyMode()) },
+  })
   floors.push(alchemy.floor)
   const LAB_GATE = hubGateReturn('alchemy-lab')
   function goLab() { if (zone === 'alchemy-lab') return; alchemy.enter(); alchemy.toPot() }
   function leaveLab() { standAt(LAB_GATE.position, LAB_GATE.target); if (immersive) faceTo(Math.atan2(LAB_GATE.target[0] - LAB_GATE.position[0], LAB_GATE.target[2] - LAB_GATE.position[2])) }
   // On the page a press on a globe, the book or a sign is the room's; anywhere else it looks round or walks, as everywhere.
   scene.onPrePointerObservable.add(info => {
-    if (immersive || zone !== 'alchemy-lab' || cubeArena.active || scene.activeCamera !== camera) return
+    if (immersive || cubeArena.active || scene.activeCamera !== camera) return
+    if (portableCauldron.active && info.type === PointerEventTypes.POINTERDOWN && (info.event as PointerEvent).button === 0) {
+      const ray = scene.createPickingRay(scene.pointerX, scene.pointerY, null, camera)
+      if (portableCauldron.pick(ray)) { info.skipOnPointerObservable = true; return }
+    }
+    if (zone !== 'alchemy-lab') return
     const event = info.event as PointerEvent, kind = info.type === PointerEventTypes.POINTERDOWN ? 'down' : info.type === PointerEventTypes.POINTERUP ? 'up' : 'move'
     if (kind !== 'move' && event.button !== 0) return
     const ray = scene.createPickingRay(scene.pointerX, scene.pointerY, null, camera), took = alchemy.pointer(kind, ray.origin, ray.direction, scene.pointerX, scene.pointerY), mouse = camera.inputs.attached.mouse as unknown as { buttons: number[] } | undefined
@@ -2065,7 +2078,7 @@ export async function start(onFirstFrame: () => void) {
     }
     else { sorterCheck++; sorter.hidden = true; sorter.disabled = true; together.gone(state === 'denied' || state === 'disconnected') }
     if (state !== 'connected') { wizInvite.heard(null); huntInvite.heard(null) }
-    if (state === 'denied' || state === 'disconnected') { wiz.link.signOut(); hunt.link.signOut(); if (state === 'denied') { music.forget(); player.forget() } else if (joining) music.setAvailable(false); else { music.disconnect(); player.leave() } sharedMedia.disconnect(); desktop.clear(); steam.clear(); vault.clear(); bandRoom.disconnectSongs(); effects.disconnect(); alchemy.connect(null); games.client.disconnect() }
+    if (state === 'denied' || state === 'disconnected') { wiz.link.signOut(); hunt.link.signOut(); if (state === 'denied') { music.forget(); player.forget() } else if (joining) music.setAvailable(false); else { music.disconnect(); player.leave() } sharedMedia.disconnect(); desktop.clear(); steam.clear(); vault.clear(); bandRoom.disconnectSongs(); effects.disconnect(); portableCauldron.close(false); alchemy.connect(null); games.client.disconnect() }
     else music.setAvailable(state === 'connected' && !visiting)
     const labels = {
       connecting: 'Connecting to private room',
@@ -2566,6 +2579,7 @@ export async function start(onFirstFrame: () => void) {
       music.connect(service, bearer)
       bandRoom.connectSongs(serviceOrigin(service), bearer)
       effects.connect(serviceOrigin(service), bearer)
+      portableCauldron.close(false)
       alchemy.connect(labSaves(serviceOrigin(service), bearer))
       games.client.connect(serviceOrigin(service), bearer)
       wiz.link.signIn(serviceOrigin(service), roomId, bearer)
@@ -2925,7 +2939,8 @@ export async function start(onFirstFrame: () => void) {
     steam.tick()
     play.step(engine.getDeltaTime() / 1000, immersive || document.hidden)
     toolkitKeys.update(!immersive && (play.used === 'keys' || play.used === 'pad'))
-    if (cubeArena.active) { familiar.update(undefined,false,0); voice.updateListener(null); cubeArena.render(engine.getDeltaTime()); return }
+    if (cubeArena.active) { portableCauldron.close(false); familiar.update(undefined,false,0); voice.updateListener(null); cubeArena.render(engine.getDeltaTime()); return }
+    portableCauldron.update(engine.getDeltaTime() / 1000, zone, portableAlchemyMode(), !document.hidden && (!immersive || headset?.session?.visibilityState === 'visible'))
     if (immersiveAr && scene.activeCamera && scene.activeCamera !== camera) {
       familiar.update(arFamiliarFrame,false,engine.getDeltaTime())
       // No world portals, collisions that move the viewer, recenter operations, or avatar pose uploads in AR.
@@ -3284,6 +3299,7 @@ export async function start(onFirstFrame: () => void) {
     sluiceGate.dispose()
     hunt.dispose()
     ward.dispose()
+    portableCauldron.dispose()
     alchemy.dispose()
     for (const { door } of huntDoors) door.dispose()
     games.dispose()
@@ -3394,6 +3410,7 @@ export async function start(onFirstFrame: () => void) {
       if (!immersiveAr) return
       arWall.clear()
       arRoomScan.clear()
+      portableCauldron.close(false)
       if (roomCapture) capturePanel.hidden = false
       arEffects.stop()
       offerArTablet = false
@@ -3413,6 +3430,7 @@ export async function start(onFirstFrame: () => void) {
       clearEffects: () => {
         if (!immersiveAr || !isActiveAR(arState)) return
         arEffects.clear()
+        portableCauldron.close(false)
         arWall.clear()
         arRoomScan.clear()
         xrStatus.textContent = 'AR toy effects cleared. Held and placed toys stay in the room.'
@@ -3655,6 +3673,7 @@ export async function start(onFirstFrame: () => void) {
             } catch { /* wait for real floor tracking */ }
           }
           arEffects.track(engine.getDeltaTime() / 1000, tracked, [head.position.x, 0, head.position.z])
+          if (!tracked) portableCauldron.close(false)
           arWall.frame(frame, manager.referenceSpace, head, manager.worldScalingFactor, tracked)
           arRoomScan.frame(frame, manager.referenceSpace, manager.worldScalingFactor, tracked)
         }
@@ -4064,9 +4083,9 @@ export async function start(onFirstFrame: () => void) {
         const ray = new Ray(Vector3.Zero(), Vector3.Forward(), 20)
         controller.getWorldPointerRayToRef(ray)
         ray.length = 20
-        if (immersiveAr) { tablet.select(controller, ray); return }
+        if (immersiveAr) { if (!tablet.select(controller, ray)) portableCauldron.pick(ray); return }
         if (!tablet.owns(ray) && pressSpeedCard(ray)) return
-        if (tablet.select(controller, ray) || wizInvite.pickRay(ray) || huntInvite.pickRay(ray) || arrivals.pickRay(ray) || songHere.pickRay(ray) || zone === 'wizbattle' || zone === 'alien-midwife' || zone === 'alchemy-lab') return
+        if (tablet.select(controller, ray) || portableCauldron.pick(ray) || wizInvite.pickRay(ray) || huntInvite.pickRay(ray) || arrivals.pickRay(ray) || songHere.pickRay(ray) || zone === 'wizbattle' || zone === 'alien-midwife' || zone === 'alchemy-lab') return
         const worldHit = scene.pickWithRay(ray)
         // Pressed as it went down, by the frame above.
         if (games.owns(worldHit?.pickedMesh)) return
