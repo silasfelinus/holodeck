@@ -90,7 +90,7 @@ try {
   await page.locator('#maker-warmup').click()
   await page.locator('#maker-load').click()
   await ready()
-  assert.equal(await page.locator('#cat-apparatus-controls').isVisible(),true)
+  await page.locator('#cat-apparatus-controls').waitFor({state:'visible'})
   assert.deepEqual(errors,[])
   console.log('Cat Room Playground: cannon run, skinned trapeze/pole/pool, same-room return, retry and saved theme passed.')
 } finally { await browser.close() }
