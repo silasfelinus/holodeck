@@ -43,7 +43,7 @@ async function wondersOnThePage(page, picture) {
   await press('.lab-turn .lab-key[aria-expanded]'); await press('.lab-book [data-key="tab:notes"]'); const before = await pages()
   for (let i = 0; i < 7; i++) await press('.lab-book [data-key="stir"]'); assert.equal(await pages(), before + 1)
   for (const pet of ['cat', 'frog', 'bat', 'bird']) await press(`.lab-book [data-key="touch:${pet}"]`); await waits(page, room => 'company' in room.keeper.progress.secrets, 'a page for good company')
-  await press('.lab-book [data-key="touch:portrait"]'); await peek(page, room => { room.wonders.pose = 2 }); await press('.lab-book [data-key="touch:portrait"]'); await press('.lab-book [data-key="touch:portrait"]'); await waits(page, room => room.wonders.open === 1, 'the portrait to open')
+  await press('.lab-book [data-key="touch:portrait"]'); await peek(page, room => { room.wonders.pose = (room.wonders.pose + 2) % 5 }); await press('.lab-book [data-key="touch:portrait"]'); await press('.lab-book [data-key="touch:portrait"]'); await waits(page, room => room.wonders.open === 1, 'the portrait to open')
   await page.keyboard.press('Escape'); await look([0.15, 1.6, -1.35], [0, 2.3, -3.1], 600); await picture('behind')
   await waits(page, room => room.wonders.open === 0, 'the portrait to close'); await picture('portrait')
   await look([0.2, 1.6, 0.35], [2.9, 1.25, 1.65]); await picture('full-shelf'); await look([0, 1.5, -1.9], [0, 3.6, 0.9]); await picture('sky')
