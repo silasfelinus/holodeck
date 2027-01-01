@@ -14,8 +14,8 @@ const make = <K extends keyof HTMLElementTagNameMap>(tag: K, name = '', text = '
 export class LabPage {
   private readonly hud = make('div', 'lab-hud'); private readonly words = make('p', 'lab-words'); private readonly more = make('p', 'lab-more'); private readonly bench = make('div', 'lab-bench'); private readonly panel = make('section', 'lab-book')
   private readonly leaves: [HTMLDivElement, HTMLDivElement] = [make('div', 'lab-leaf'), make('div', 'lab-leaf')]; private readonly find = make('input', 'lab-find'); private readonly opener = make('button', 'lab-key', 'Grimoire'); private readonly closer = make('button', 'lab-key lab-close', 'Close')
-  private mode: 'shut' | 'book' | 'card' = 'shut'; private shown = false; private told = ''; private at = -1; private benchTold = ''; private badge = ''; private badgeFor = 0
-  private readonly canvas: HTMLCanvasElement; private readonly book: Grimoire; private readonly acts: Acts
+  private mode: 'shut' | 'book' | 'card' = 'shut'; private shown = false; private told = ''; private at = -1; private benchTold = ''; private badge = ''; private badgeMore = ''; private badgeFor = 0
+  private readonly quiet: HTMLButtonElement; private readonly canvas: HTMLCanvasElement; private readonly book: Grimoire; private readonly acts: Acts
 
   constructor(canvas: HTMLCanvasElement, book: Grimoire, acts: Acts) {
     this.canvas = canvas; this.book = book; this.acts = acts; const { hud, panel, find } = this
@@ -23,6 +23,7 @@ export class LabPage {
     const turn = make('div', 'lab-turn'); turn.setAttribute('role', 'group'); turn.setAttribute('aria-label', 'Around the room')
     const key = (label: string, text: string, run: () => void) => { const b = make('button', 'lab-key', text); b.type = 'button'; b.setAttribute('aria-label', label); b.title = label; b.addEventListener('click', run); turn.append(b); return b }
     key('Previous collection', '‹', () => { this.walk(-1) }); key('Back to the cauldron', 'Cauldron', () => { this.at = -1; this.acts.wish({ kind: 'go', alcove: -1 }) }); key('Next collection', '›', () => { this.walk(1) })
+    this.quiet = key('Mute the laboratory', 'Mute', () => { this.press('mute') })
     this.opener.type = this.closer.type = 'button'; this.opener.setAttribute('aria-expanded', 'false'); this.opener.addEventListener('click', () => { this.open(this.mode !== 'book') }); turn.append(this.opener)
     this.bench.setAttribute('role', 'group'); this.bench.setAttribute('aria-label', 'Workbench')
     panel.hidden = true; panel.setAttribute('aria-label', 'Grimoire'); find.type = 'search'; find.placeholder = 'Search names, notes and riddles'; find.setAttribute('aria-label', 'Search the grimoire'); find.addEventListener('input', () => { this.book.search(find.value) })
@@ -38,7 +39,7 @@ export class LabPage {
   /** The riddle of one empty place, or one globe, by itself. */
   read(id: string) { void id; if (this.mode !== 'book') this.mode = 'card'; this.turn() }
   private turn() { this.panel.hidden = this.mode === 'shut'; this.panel.classList.toggle('lab-card', this.mode === 'card'); this.opener.setAttribute('aria-expanded', String(this.mode === 'book')); this.told = '' }
-  tell(badge: string) { this.badge = 'You earned ' + badge; this.badgeFor = 300 }
+  tell(line: string, more = '') { this.badge = line; this.badgeMore = more; this.badgeFor = 330 }
   private press(key: string) {
     const wish = this.book.press(key); this.acts.sound(key.startsWith('hint') ? 'hint' : 'page'); if (key.startsWith('tab') || key.startsWith('list')) this.find.value = ''
     if (wish) { if (wish.kind === 'go' || wish.kind === 'leave') { if (wish.kind === 'go') this.at = wish.alcove; this.open(false) } this.acts.wish(wish) }
@@ -59,12 +60,13 @@ export class LabPage {
   /** Every frame; writes only what has changed. */
   update() {
     if (!this.shown) return
-    const { book } = this, { lab } = book, { now } = lab.pot, say = now.stage === 'showing' ? answerWords(now.result) : now.stage !== 'brewing' && this.badgeFor-- > 0 ? { line: this.badge, more: '' } : roomWords(lab)
+    const { book } = this, { lab } = book, { now } = lab.pot, say = now.stage === 'showing' ? answerWords(now.result) : now.stage !== 'brewing' && this.badgeFor-- > 0 ? { line: this.badge, more: this.badgeMore } : roomWords(lab)
     if (this.words.textContent !== say.line) this.words.textContent = say.line; if (this.more.textContent !== say.more) this.more.textContent = say.more
     const at = lab.keeper.atHand(BENCH.length + 6).filter(id => lab.known(id)), bench = at.map(id => id + !!this.acts.painting(id)).join() + lab.pot.open
     if (bench !== this.benchTold) { this.benchTold = bench; const focused = (document.activeElement as HTMLElement | null)?.dataset.use; this.bench.replaceChildren(...at.map(id => { const b = make('button', 'lab-hand'), name = elementOf(id)!.name; b.type = 'button'; b.dataset.use = id; b.disabled = !lab.pot.open; b.setAttribute('aria-label', 'Put ' + name + ' in the cauldron'); b.append(this.orb(id, true), make('span', '', name)); b.addEventListener('click', () => { this.acts.wish({ kind: 'pot', element: id }) }); return b })); if (focused) this.bench.querySelector<HTMLElement>(`[data-use="${focused}"]`)?.focus() }
+    const muted = String(lab.keeper.settings.muted); if (this.quiet.getAttribute('aria-pressed') !== muted) this.quiet.setAttribute('aria-pressed', muted)
     if (this.mode === 'shut') return
-    const told = [book.turned, lab.keeper.version, lab.keeper.state, lab.pot.open, lab.secret, this.mode].join(); if (told === this.told) return; this.told = told
+    const told = [book.turned, lab.keeper.version, lab.keeper.state, lab.pot.open, lab.secret, this.mode, book.tab === 'notes' ? book.wonders?.around().map(a => a.label).join() + lab.pot.now.stage : ''].join(); if (told === this.told) return; this.told = told
     const focused = this.panel.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset.key : undefined, { left, right } = book.leaves(), look = lab.keeper.settings
     this.hud.dataset.size = look.textSize; this.hud.dataset.contrast = String(look.contrast); this.leaves[0].hidden = this.mode === 'card'; this.find.hidden = this.mode === 'card' || book.tab !== 'globes' && book.tab !== 'riddles'
     this.leaves[0].replaceChildren(...left.map(l => this.line(l)).filter(e => e !== null)); this.leaves[1].replaceChildren(...right.map(l => this.line(l)).filter(e => e !== null))

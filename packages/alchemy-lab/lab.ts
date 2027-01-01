@@ -9,10 +9,11 @@ import { BENCH, BOOK, CAULDRON, DOOR, LAB, PLAN, SHELVES, along, alcoveSide, boa
 import type { Vec3 } from './plan.ts'
 import { ELEMENTS } from './rules/catalog/index.ts'
 import { elementOf } from './rules/engine.ts'
+import type { Curio } from './wonders.ts'
 import type { MixResult } from './rules/engine.ts'
 
 /** What a ray or a hand is at. A place is one of the shelves' three hundred or, after those, the workbench's. */
-export type Target = { kind: 'place'; place: number } | { kind: 'loose'; globe: Loose } | { kind: 'pot' } | { kind: 'book'; u: number; v: number } | { kind: 'sign'; alcove: number } | { kind: 'door' }
+export type Target = { kind: 'place'; place: number } | { kind: 'loose'; globe: Loose } | { kind: 'pot' } | { kind: 'book'; u: number; v: number } | { kind: 'sign'; alcove: number } | { kind: 'door' } | Curio
 export type Hap =
   | { kind: 'take' | 'drop' | 'rest' | 'home' | 'break' | 'splash'; element: string; at: Vec3; side?: Side | null }
   | { kind: 'full'; element: string }
@@ -49,6 +50,8 @@ export class Laboratory {
   readonly haps: Hap[] = []
   /** What the cauldron said last, for the words over it. */
   said: MixResult | null = null
+  /** What else a room has that can be pointed at or touched. */
+  extra: { aim(from: Vec3, way: Vec3): { target: Curio; far: number } | null; near(at: Vec3): Curio | null } | null = null
   private shown = -1; private hid: string | null = null; private risen: Loose | null = null
 
   constructor(keeper: Keeper) { this.keeper = keeper; this.fill(true) }
@@ -86,6 +89,7 @@ export class Laboratory {
     if (page && Math.abs(page.x) < BOOK.width / 2 && Math.abs(page.y) < BOOK.height / 2) see(page.far - 0.05, () => ({ kind: 'book', u: page.x / BOOK.width + 0.5, v: 0.5 - page.y / BOOK.height }))
     for (let alcove = 0; alcove < 10; alcove++) { const yaw = sideYaw(alcoveSide(alcove)), sign = boardAt(from, way, along(alcoveSide(alcove), LAB.apothem - PLAN.shelf.depth, 0, 1.925), [Math.cos(yaw), 0, -Math.sin(yaw)], [0, 1, 0]); if (sign && Math.abs(sign.x) < 0.45 && Math.abs(sign.y) < 0.055) see(sign.far - 0.1, () => ({ kind: 'sign', alcove })) }
     const door = boardAt(from, way, [DOOR[0], 1, DOOR[2]], [-1, 0, 0], [0, 1, 0]); if (door && Math.abs(door.x) < 0.48 && Math.abs(door.y) < 1) see(door.far, () => ({ kind: 'door' }))
+    const more = this.extra?.aim(from, way); if (more) see(more.far, () => more.target)
     return best
   }
   /** What an open hand would close on. */
@@ -94,7 +98,7 @@ export class Laboratory {
     const see = (to: Vec3, target: Target) => { const d = far(at, [to[0], to[1] + MIDDLE * 0.8, to[2]]); if (d < (best?.far ?? reach)) best = { target, far: d } }
     for (const globe of this.globes.loose) if (globe.going !== 'fly') see(globe.at, { kind: 'loose', globe })
     this.globes.places.forEach((p, place) => { if (this.globes.has(place)) see(p.at, { kind: 'place', place }) })
-    return (best as { target: Target } | null)?.target ?? null
+    return (best as { target: Target } | null)?.target ?? this.extra?.near(at) ?? null
   }
 
   // ---- What somebody does

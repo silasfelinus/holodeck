@@ -14,6 +14,8 @@ import { ELEMENTS } from '../packages/alchemy-lab/rules/catalog/index.ts'
 import { elementOf, mix } from '../packages/alchemy-lab/rules/engine.ts'
 import { freshProgress, mergeProgress, recordMix } from '../packages/alchemy-lab/rules/progress.ts'
 import type { LabProgress } from '../packages/alchemy-lab/rules/progress.ts'
+import { FIGURES, SECRETS, secretProblems, secretsFound } from '../packages/alchemy-lab/rules/secrets.ts'
+import { PERCHES, PORTRAIT, SKY, Wonders } from '../packages/alchemy-lab/wonders.ts'
 import { RULES, digestOf } from '../tools/alchemy-lab-rules.mjs'
 
 const paper = () => { const rows = new Map<string, string>(); return { rows, getItem: (k: string) => rows.get(k) ?? null, setItem: (k: string, v: string) => { rows.set(k, v) } } }
@@ -281,4 +283,77 @@ test('eight in the air at once, with every shelf full, take next to no time', ()
   }
   // A Quest 2 has 13.9 ms for a frame. The middle one of these is about 0.01 ms here; a slow machine may take ten times that.
   const middle = spent.sort((a, b) => a - b)[spent.length >> 1]!; assert.ok(middle < 0.7, middle.toFixed(3) + ' ms')
+})
+
+// ---- What no recipe asks for
+const AWAY: Vec3 = [0, 0, 1], TO_DOOR: Vec3 = [0, 0.3, -1], EYE: Vec3 = [0, 1.6, -1.3]
+const wondering = (found: readonly string[] = [], kept = paper()) => { const p = freshProgress(), all = everything(); for (const id of found) p.found[id] = all.found[id]!; const keeper = new Keeper(kept, clock()); (keeper as unknown as { take(p: LabProgress): void }).take(p); const lab = new Laboratory(keeper), wonders = new Wonders(lab, () => 0.4); lab.extra = wonders; return { keeper, lab, wonders, pass: (seconds: number, ahead: Vec3 = AWAY, hour = 15) => { for (let t = 0; t < seconds; t += 0.1) wonders.update(0.1, EYE, ahead, hour) }, pages: () => wonders.news.splice(0).filter(n => n.kind === 'page').map(n => n.id) } }
+const toward = (to: Vec3, from = EYE): Vec3 => { const d = to.map((v, i) => v - from[i]!), l = Math.hypot(...d); return d.map(v => v / l) as Vec3 }
+
+test('everything hidden in the room points at something that exists, and can be found in it', () => {
+  assert.deepEqual(secretProblems(), [])
+  const all = wondering(ELEMENTS.map(e => e.id)), { wonders, keeper } = all
+  for (let i = 0; i < 7; i++) wonders.stir(); wonders.update(0.1, EYE, AWAY, 0); all.pass(9, AWAY, 0); assert.ok(wonders.light !== null, 'always at midnight'); wonders.touch({ kind: 'wisp' }); assert.equal(wonders.light, null)
+  wonders.touch({ kind: 'portrait' }); all.pass(40); wonders.touch({ kind: 'portrait' }); wonders.touch({ kind: 'portrait' })
+  for (const pet of wonders.company) wonders.touch({ kind: 'pet', pet }); wonders.broken('philosophers-stone'); wonders.shake('snow-globe'); wonders.shake('disco-ball')
+  assert.deepEqual(secretsFound(keeper.progress).map(s => s.id), SECRETS.map(s => s.id))
+})
+
+test('a page is found once, kept, and brought along by an account', () => {
+  const kept = paper(), { keeper, wonders, pages } = wondering([], kept)
+  for (let i = 0; i < 14; i++) wonders.stir(); assert.deepEqual(pages(), ['burp']); assert.ok(!keeper.secret('burp'))
+  const again = new Keeper(kept, clock()); assert.ok('burp' in again.progress.secrets); const other = freshProgress(); assert.ok('burp' in mergeProgress(other, keeper.progress).secrets)
+})
+
+test('the portrait never moves while it is watched, and opens only for somebody who has caught it', () => {
+  const { wonders, pass, pages } = wondering(); pass(60, TO_DOOR); assert.equal(wonders.pose, 0)
+  wonders.touch({ kind: 'portrait' }); assert.deepEqual(pages(), []); pass(5); const moved = wonders.pose; assert.notEqual(moved, 0); pass(5, TO_DOOR); assert.equal(wonders.pose, moved); assert.equal(wonders.open, 0)
+  wonders.touch({ kind: 'portrait' }); assert.deepEqual(pages(), ['portrait']); wonders.touch({ kind: 'portrait' }); assert.deepEqual(pages(), ['chamber']); pass(3, TO_DOOR); assert.equal(wonders.open, 1); pass(20, TO_DOOR); assert.equal(wonders.open, 0)
+  wonders.touch({ kind: 'portrait' }); pass(3, TO_DOOR); assert.equal(wonders.open, 1, 'and again, for another look'); wonders.leave(); assert.equal(wonders.open, 0)
+})
+
+test('the animals come with their globes, sit where they can be reached, and mind nobody', () => {
+  const { wonders, lab, pages } = wondering(['cat', 'bird']); assert.deepEqual(wonders.company, ['cat', 'bird'])
+  const all = wondering(['cat', 'frog', 'bat', 'bird'])
+  for (const pet of all.wonders.company) {
+    const { at, reach } = PERCHES[pet], middle: Vec3 = [at[0], at[1] + (pet === 'bat' ? -reach * 0.7 : reach * 0.8), at[2]]
+    const seen = all.lab.aim(EYE, toward(middle))?.target; assert.ok(seen?.kind === 'pet' && seen.pet === pet, pet + ' is in sight from the cauldron, not ' + JSON.stringify(seen)); const near = all.lab.near(middle); assert.ok(near?.kind === 'pet' && near.pet === pet)
+    assert.ok(Math.hypot(at[0], at[2]) < LAB.apothem - PLAN.shelf.depth, pet + ' is clear of the shelves')
+    // It looks at whoever works here.
+    assert.ok(Math.sin(PERCHES[pet].yaw) * (EYE[0] - at[0]) + Math.cos(PERCHES[pet].yaw) * (EYE[2] - at[2]) > 0, pet)
+  }
+  assert.equal(lab.near([...PERCHES.frog.at]), null, 'nobody there yet')
+  for (const pet of wonders.company) wonders.touch({ kind: 'pet', pet }); assert.deepEqual(pages(), []); for (const pet of all.wonders.company) all.wonders.touch({ kind: 'pet', pet }); assert.deepEqual(all.pages(), ['company'])
+  const portrait = all.lab.aim(EYE, toward([...PORTRAIT.at]))?.target; assert.equal(portrait?.kind, 'portrait')
+})
+
+test('a globe that is still over the cauldron gives nothing away', () => {
+  const { lab, wonders, keeper } = wondering(ELEMENTS.filter(e => e.id !== 'cat').map(e => e.id)), [a, b] = elementOf('cat')!.recipes[0]!
+  lab.brewByName(a); run(lab, 1.7); lab.brewByName(b); run(lab, 2); assert.ok(keeper.found.has('cat') && lab.secret === 'cat'); assert.ok(!wonders.company.includes('cat')); run(lab, 3); assert.ok(wonders.company.includes('cat'))
+})
+
+test('three globes change the room for a while, by hand or by the book, and then it is itself again', () => {
+  const { wonders, pass, pages } = wondering(['philosophers-stone', 'snow-globe', 'disco-ball']); wonders.broken('earth'); assert.deepEqual(pages(), [])
+  wonders.broken('philosophers-stone'); pass(5); assert.equal(wonders.strength('gold'), 1); pass(30); assert.equal(wonders.strength('gold'), 0)
+  for (let i = 0; i < 20; i++) wonders.held('snow-globe', 0.2, 0.1); assert.equal(wonders.strength('snow'), 0, 'carrying is not shaking')
+  for (let i = 0; i < 20; i++) wonders.held('snow-globe', 0.9, 0.1); pass(3); assert.ok(wonders.strength('snow') > 0.9); assert.deepEqual(pages(), ['gold', 'snow'])
+  wonders.shake('disco-ball'); wonders.shake('disco-ball'); assert.equal(wonders.news.filter(n => n.kind === 'spell').length, 1, 'once at a time'); wonders.shake('earth'); assert.deepEqual(pages(), ['disco'])
+})
+
+test('the ceiling has a place for every figure, and is whole only when all are found', () => {
+  assert.equal(new Set(SKY.map(s => s.figure.id)).size, FIGURES.length); const ids = FIGURES.map(f => f.id), most = wondering(ids.slice(1)); most.pass(1); assert.deepEqual(most.pages(), []); assert.equal(most.wonders.sky.length, 13)
+  const all = wondering(ids); all.pass(1); assert.deepEqual(all.pages(), ['sky'])
+  // Under the boards, over every head, and none across another.
+  for (const a of SKY) { assert.ok(a.out - a.size > 1 && a.out + a.size < LAB.apothem - 0.3); for (const b of SKY) if (a !== b && a.side === b.side) assert.ok(Math.abs(a.out - b.out) > a.size + b.size) }
+})
+
+test('the book has the notes, and everything that can be touched, without giving a place away', () => {
+  const { lab, wonders, keeper } = wondering(['cat']), book = new Grimoire(lab), words = () => { const l = book.leaves(); return [...l.left, ...l.right].map(x => x.t === 'keys' ? x.keys.map(k => k.label).join(' ') : x.t === 'say' || x.t === 'head' ? x.text : '').join(' ') }
+  book.press('tab:notes'); assert.ok(!words().includes('Stir'), 'a book by itself has no room'); book.wonders = wonders; assert.match(words(), /0 of 10 pages/); assert.ok(!SECRETS.some(s => words().includes(s.name)))
+  assert.deepEqual(book.press('touch:cat'), { kind: 'touch', curio: { kind: 'pet', pet: 'cat' } }); assert.equal(book.press('touch:frog'), null); assert.deepEqual(book.press('stir'), { kind: 'stir' }); assert.deepEqual(book.press('shake:cat'), { kind: 'shake', element: 'cat' })
+  book.press('note:burp'); assert.ok(words().includes(SECRETS[0]!.clue) && !words().includes(SECRETS[0]!.note)); keeper.secret('burp'); assert.ok(words().includes(SECRETS[0]!.note))
+  // Nobody has to aim at anything small, on any page of it.
+  const all = wondering(ELEMENTS.map(e => e.id)); const whole = new Grimoire(all.lab); whole.wonders = all.wonders; all.wonders.light = 0.5; whole.press('tab:notes')
+  for (const note of ['', ...SECRETS.map(s => s.id)]) { whole.note = note || null; for (const s of setOut(whole.leaves())) { assert.ok(s.y + s.h <= 0.96); if (s.key) assert.ok(s.h * BOOK.height > 0.02 && s.w * BOOK.width > 0.02, s.key.id) } }
+  whole.press('mute'); assert.equal(all.keeper.settings.muted, true); whole.press('mute'); assert.equal(all.keeper.settings.muted, false)
 })
