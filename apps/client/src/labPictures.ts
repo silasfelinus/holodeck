@@ -10,7 +10,7 @@ import { lookOf } from '../../../packages/alchemy-lab/rules/looks.ts'
 import { rgb, shrunk, standIn } from './labPaint'
 import { LARGE, SMALL, WORDS } from './labShaders'
 
-const AT = 'alchemy-lab/art/', FROM = ['/kr-play/' + AT, 'https://raw.githubusercontent.com/silasfelinus/kind_robots/main/public/' + AT]
+const AT = 'alchemy-lab/art/', FROM = ['/kr-play/' + AT, 'https://raw.githubusercontent.com/silasfelinus/kind_robots/worker/alchemy-lab-t013-music/public/' + AT]
 /** One of the lab's paintings by its name, from Kind Robots by way of this site or, where that has no way through or has not got it yet, from where Kind Robots is written. */
 export async function labArt(name: string): Promise<Blob> {
   let why: unknown
