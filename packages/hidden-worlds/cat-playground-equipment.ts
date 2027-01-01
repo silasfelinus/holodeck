@@ -14,7 +14,7 @@ export function nearCatApparatus(position:V3): CatApparatus | undefined {
     .map(id=>({id,entry:CAT_APPARATUS[id].entry}))
     .filter(({entry})=>Math.abs(entry[1]-position[1])<=.025)
     .map(({id,entry})=>({id,distance:Math.hypot(entry[0]-position[0],entry[2]-position[2])}))
-    .filter(a=>a.distance<=.25)
+    .filter(a=>a.distance<=.32)
     .sort((a,b)=>a.distance-b.distance)[0]?.id
 }
 const transform = (point:V3,id:CatApparatus):V3 => {

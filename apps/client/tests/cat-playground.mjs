@@ -21,13 +21,27 @@ try {
   await page.waitForFunction(()=>document.querySelector('#maker-course-hint').textContent.includes('Crash pad landing!'))
   await page.locator('#maker-retry').click()
   await ready()
-  const move=async (key,axis,coordinate)=>{
-    const start=Number(await stage.getAttribute('data-actor-'+axis))
-    await page.keyboard.down(key)
-    await page.waitForFunction(({axis,coordinate,sign})=>
-      sign*(Number(document.querySelector('#stage').dataset[axis])-coordinate)>=0,
-      {axis:'actor'+axis.toUpperCase(),coordinate,sign:Math.sign(coordinate-start)})
-    await page.keyboard.up(key)
+  await page.evaluate(() => {
+    const aim=[0,0]
+    let following=false
+    window.routeTo=(x,z)=>{aim[0]=x;aim[1]=z;following=true}
+    window.releaseRoute=()=>{following=false}
+    // Follow the same analog controls as a gamepad instead of timing a fixed key press.
+    // Late RAF delivery under software rendering cannot drive past the target forever.
+    Object.defineProperty(navigator,'getGamepads',{configurable:true,value:()=>{
+      if (!following) return []
+      const d=document.querySelector('#stage').dataset
+      const steer = n => Math.max(-1,Math.min(1,n*4))
+      return [{connected:true,axes:[steer(aim[0]-Number(d.actorX)),-steer(aim[1]-Number(d.actorZ))],buttons:[]}]
+    }})
+  })
+  const moveTo=async (x,z)=>{
+    await page.evaluate(([x,z])=>window.routeTo(x,z),[x,z])
+    await page.waitForFunction(([x,z])=>{
+      const d=document.querySelector('#stage').dataset
+      return Math.hypot(x-Number(d.actorX),z-Number(d.actorZ))<.11
+    },[x,z])
+    await page.evaluate(()=>window.releaseRoute())
   }
   const near=async (target)=>{
     try { await page.waitForFunction(target=>document.querySelector('#cat-apparatus-status').textContent===target+' is ready.',target,{timeout:6000}) }
@@ -35,7 +49,7 @@ try {
     assert.equal(await text.innerText(),target+' is ready.')
   }
   const motion=names=>page.waitForFunction(names=>names.includes(document.querySelector('#motion').textContent),names)
-  await move('KeyD','x',-.07); await move('KeyW','z',.44)
+  await moveTo(0,0); await moveTo(0,.54)
   await near('Trapeze')
   await page.locator('#cat-apparatus-action').click()
   await motion(['Trapeze Swing'])
@@ -48,7 +62,7 @@ try {
 
   await page.locator('#maker-retry').click()
   await ready()
-  await move('KeyD','x',1.00); await move('KeyW','z',.37)
+  await moveTo(.84,0); await moveTo(1.09,.46)
   await near('Climbing pole')
   await page.locator('#cat-apparatus-action').click()
   await motion(['Pole Grab'])
@@ -62,7 +76,7 @@ try {
 
   await page.locator('#maker-retry').click()
   await ready()
-  await move('KeyD','x',.73); await move('KeyS','z',-.29)
+  await moveTo(.81,0); await moveTo(.81,-.35)
   await near('Splash pool')
   await page.locator('#cat-apparatus-action').click()
   await motion(['Swim'])
