@@ -82,3 +82,23 @@ test('ending AR removes registered visuals once, restores VR presentation and ig
   assert.equal(isActiveAR('switching'), false)
   assert.equal(isActiveAR('active-ar-only'), true)
 })
+
+test('cartoon wall marks register with the same opacity, motion and clear policy', () => {
+  let applied, clears = 0
+  const effect = new ArEffects({ arEffectPolicy() {}, clearArEffects() {} }, false, {
+    policy: (opacity, motion) => { applied = [opacity, motion] },
+    clear: () => { clears++ },
+  })
+  effect.start()
+  assert.deepEqual(applied, [0, 0])
+  effect.track(.125, true)
+  assert.deepEqual(applied, [.5, 1])
+  effect.setSettings({ reducedMotion: true, flashes: false })
+  assert.deepEqual(applied, [.5, .2])
+  effect.track(.25, false)
+  assert.deepEqual(applied, [0, 0])
+  effect.clear()
+  assert.equal(clears, 1)
+  effect.stop()
+  assert.equal(clears, 2)
+})

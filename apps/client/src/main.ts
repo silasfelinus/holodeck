@@ -79,6 +79,7 @@ import { AR_LAYER, arIntent, hasPassthrough, isActiveAR, type ArButtonState } fr
 import { ArEffects } from './arEffects.ts'
 import { ArPracticeTargets } from './arPracticeTargets.ts'
 import { ArWallPreview } from './arWallPreview.ts'
+import { ArWallMarks } from './arWallMarks.ts'
 import { ArToyWorld } from '../../../packages/hidden-worlds/ar-toy-world.ts'
 import { ArRoomScan } from './arRoomScan.ts'
 import { ArtCollectionPanel } from './artCollectionPanel'
@@ -212,6 +213,7 @@ import { BOOTH as CLUB_BOOTH } from '../../../packages/neon/plan.ts'
 import { BOOTH as GLEN_BOOTH, GLEN, WOOD_GATE, ground as glenFloor, leaves as leavesGlen } from '../../../packages/faerie/plan.ts'
 import { FAERIE_COSTUME } from '../../../packages/faerie/costumes.ts'
 import { SunsetBeach } from './sunsetBeach'
+import { CrabigailMount, crabigailSelection } from './crabigailMount'
 import { SunsetGate } from './sunsetGate'
 import { BEACH, BEACH_TEAR, BOOTH as BEACH_BOOTH, ground as beachFloor } from '../../../packages/sunset/plan.ts'
 import { SUNSET_COSTUME } from '../../../packages/sunset/costumes.ts'
@@ -1287,6 +1289,8 @@ export async function start(onFirstFrame: () => void) {
   const sunset = new SunsetBeach(scene, canvas, { desk: mediaBrowser.desk, pictures: mediaBrowser.pictures, leave: backToCauseway, use: id => effects.usePreset(id), preset: () => effects.preset(),
     haptic: (side, strength) => cityHaptic(side, strength), put: (eyes, look, floor = BEACH.origin[1]) => { standAt(eyes, look, floor); if (immersive) faceTo(Math.atan2(look[0] - eyes[0], look[2] - eyes[2])) }, rise: high => { if (!immersive) camera.position.y = high },
     down: by => { if (immersive) scene.activeCamera!.position.y -= by }, film: () => { const film = sharedMedia.cinemaFrame() ?? guestPresentation.cinemaFrame() ?? guestMedia.cinemaFrame(); return film ? film.source as CanvasImageSource : null } })
+  const crabigailMount = new CrabigailMount(crabigailSelection(import.meta.env.VITE_SUNSET_CRABIGAIL_LIBRARY, import.meta.env.VITE_SUNSET_CRABIGAIL_ITEM), grant => sunset.selectPrivateCrabigail(grant))
+  let sunsetRoomConnected = false
   floors.push(sunset.floor)
   const beachGate = new SunsetGate(scene, 0, OUTFALL, city.root, 2.5)
   function goBeach() { const [x, y, z] = BEACH.arrival; standAt(sunset.point([x, y, z]), sunset.point(BEACH.look), BEACH.origin[1]); if (immersive) faceTo(0) }
@@ -2066,6 +2070,8 @@ export async function start(onFirstFrame: () => void) {
     : 'Join a private room to play music'
   player.roomNotice = mediaBrowser.roomNotice
   const connection = new RoomConnection(renderShared, state => {
+    sunsetRoomConnected = state === 'connected'
+    if (!sunsetRoomConnected) crabigailMount.clear()
     guestbookTablet.setAvailable(state === 'connected' && !visiting)
     toys.joined(state === 'connected' && !visiting ? body => connection.toyScores(body) : null)
     guestbook.setAvailable(state === 'connected' && !visiting)
@@ -2585,6 +2591,8 @@ export async function start(onFirstFrame: () => void) {
   }, PointerEventTypes.POINTERPICK)
   function joinRoom(service: string, roomId: string, bearer: string) {
     if (cubeArena.active) return
+    sunsetRoomConnected = false
+    crabigailMount.clear()
     if (guestDoor?.visiting) guestDoor.leave()
     visiting = false
     sharedMode = true
@@ -2617,6 +2625,8 @@ export async function start(onFirstFrame: () => void) {
   /** In as a guest: the room, the chat and the games, and nothing that belongs to an account. */
   function visitAsGuest(entry: Entry) {
     if (cubeArena.active) return
+    sunsetRoomConnected = false
+    crabigailMount.clear()
     const service = endpoint.value.trim()
     visiting = sharedMode = true
     cubeArena.updateAvailability()
@@ -3201,6 +3211,7 @@ export async function start(onFirstFrame: () => void) {
     faerie.update(zone === 'faerie', here, scene.activeCamera?.getForwardRay(1).direction, engine.getDeltaTime(), immersive, !opened, modernQuest, immersive ? headset?.currentFrameRate : undefined)
     if (!immersive && zone === 'sunset') { const ray = fingers.matches ? null : scene.createPickingRay(scene.pointerX, scene.pointerY, null, scene.activeCamera); if (!sunset.aim(ray) && ray) theatre.hits(ray) }
     sunset.update(zone === 'sunset', here, scene.activeCamera?.getForwardRay(1).direction, engine.getDeltaTime(), immersive, !opened, modernQuest, immersive ? headset?.currentFrameRate : undefined)
+    crabigailMount.update(zone === 'sunset' && sunsetRoomConnected && !visiting, sharedMedia.catalogAccess())
     if (!immersive && zone === 'abyssal') {
       const ray = fingers.matches ? null : scene.createPickingRay(scene.pointerX, scene.pointerY, null, scene.activeCamera)
       abyss.aim(ray)
@@ -3390,7 +3401,9 @@ export async function start(onFirstFrame: () => void) {
       xrCamera.layerMask = AR_LAYER
       for (const eye of xrCamera.rigCameras) eye.layerMask = AR_LAYER
     })
-    const arEffects = new ArEffects(toys, matchMedia('(prefers-reduced-motion: reduce)').matches)
+    const arMarks = new ArWallMarks(scene, canvas)
+    const arEffects = new ArEffects(toys, matchMedia('(prefers-reduced-motion: reduce)').matches, arMarks)
+    toys.onArRayImpact = (at, normal) => arMarks.show(arToyWorld.markLines(at, normal))
     const arWall = new ArWallPreview(scene, canvas, () => toolkit.connectAr(arControl))
     const arTargets = new ArPracticeTargets(scene, canvas)
     toys.connectPractice(arTargets)
@@ -3680,6 +3693,7 @@ export async function start(onFirstFrame: () => void) {
           arToyWorld.track(undefined)
           arTargets.lost()
           arWall.invalidate()
+          arMarks.track(undefined, 0, 1)
         })
       }).catch(() => {})
       const visibilityFx = () => {
@@ -3688,7 +3702,7 @@ export async function start(onFirstFrame: () => void) {
           arToyTracked = false; arToyWorld.track(undefined)
           canvas.dataset.arToyContact = 'tracking-lost'
           arTargets.lost()
-          arEffects.track(.25, false); arWall.invalidate(); arRoomScan.invalidate()
+          arEffects.track(.25, false); arWall.invalidate(); arMarks.track(undefined, 0, 1); arRoomScan.invalidate()
         }
       }
       if (immersiveAr) session.addEventListener('visibilitychange', visibilityFx)
@@ -3718,7 +3732,9 @@ export async function start(onFirstFrame: () => void) {
           arEffects.track(engine.getDeltaTime() / 1000, tracked, [head.position.x, 0, head.position.z])
           if (!tracked) portableCauldron.close(false)
           arWall.frame(frame, ref, head, scale, tracked)
-          arToyWorld.track(floor, arWall.confirmedFace(), scale, !scene.useRightHandedSystem)
+          const face = arWall.confirmedFace()
+          arToyWorld.track(floor, face, scale, !scene.useRightHandedSystem)
+          arMarks.track(arToyWorld.hasWall ? face : undefined, engine.getDeltaTime() / 1000, scale)
           const contact = !tracked ? 'tracking-lost' : arToyWorld.floor === undefined ? 'no-local-floor' : arToyWorld.hasWall ? 'floor-and-wall' : 'floor-only'
           if (canvas.dataset.arToyContact !== contact) canvas.dataset.arToyContact = contact
           // If a confirmed wall cannot be transformed (for example no local-floor pose),

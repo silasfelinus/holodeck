@@ -79,3 +79,24 @@ test('loss or a newly detected opening revokes the confirmed wall before toy tra
   bind(reader.read(frame([],false),ref))
   assert.equal(world.trace([0,1,0],[0,-1,0],.05),null, 'tracking loss clears contact')
 })
+
+test('eligible toy impacts leave a bounded, flat visual motif only on the confirmed face', () => {
+  const wall = createRoomModel({ planes: [{ id: 'panel', label: 'wall', center: [0,2,-3],
+    normal: [0,0,1], u: [1,0,0], width: 2, height: 2 }] }).surfaces[0]!
+  const world = new ArToyWorld()
+  const hit = () => world.trace([0,4,4], [0,4,7], .01)
+  world.track(2, wall, 2, true)
+  const before = hit()!
+  const lines = world.markLines(before.point, before.normal)
+  assert.ok(lines && lines.length === 5)
+  for (const p of lines.flat()) {
+    assert.ok(Math.abs(p[0]) < .2 && Math.abs(p[1] - 4) < .2)
+    assert.ok(Math.abs(p[2] - 5.994) < 1e-9)
+  }
+  assert.deepEqual(hit(), before, 'mark does not change collision')
+  assert.equal(world.markLines([1.95,4,5.99],[0,0,-1]), undefined, 'skip motifs crossing a finite edge')
+  assert.equal(world.markLines([0,4,5.99],[0,1,0]), undefined, 'floor impacts do not mark the wall')
+  assert.equal(world.markLines([0,4,5],[0,0,-1]), undefined, 'no floating marks')
+  world.track(undefined)
+  assert.equal(world.markLines(before.point, before.normal), undefined)
+})

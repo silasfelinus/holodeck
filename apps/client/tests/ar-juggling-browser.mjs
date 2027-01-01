@@ -82,7 +82,7 @@ try {
     await move('right', .32, .92, -.44)
     await key('item-' + id)
     await state(id, 'none', 0)
-    await frames(9)
+    await frames(4)
     await squeeze('right',1); await frames(4); await squeeze('right',0)
     await state('none','none',1)
     // Wait well beyond the hit, so this fails if it falls through instead of resting.
@@ -90,9 +90,11 @@ try {
     await move('right', .32, .10, -.44); await frames(3)
     await squeeze('right',1)
     await state(id,'none',0)
-    await squeeze('right',0); await frames(2)
+    // Keep the grip held while the other hand uses the tablet. Under software rendering
+    // waiting for the throttled telemetry turns a theorized quick click into a long grab.
     await key('item-' + id)
     await state('none','none',0)
+    await squeeze('right',0); await frames(2)
     console.log('PASS release, floor regrab, put away:',id)
   }
   await key('item-juggling-ball'); await state('juggling-ball','none',0)
