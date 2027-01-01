@@ -5,6 +5,8 @@ import type { Level, Piece, PieceKind, SaveSlot } from '../../../packages/hidden
 import { openStuntPreset, STUNT_PRESETS } from '../../../packages/hidden-worlds/stunt-presets.ts'
 import type { StuntPreset } from '../../../packages/hidden-worlds/stunt-presets.ts'
 
+import { CANNON_MOUTH } from '../../../packages/hidden-worlds/stunt-cannon-presentation.ts'
+
 const STORAGE = 'holodeck.break-a-leg.layouts.v1'
 const $ = <T extends HTMLElement>(id: string) => document.getElementById('maker-' + id) as T
 const button = (id: string) => $<HTMLButtonElement>(id)
@@ -15,20 +17,26 @@ function option(label: string, value: string) {
   const o = document.createElement('option'); o.textContent = label; o.value = value; return o
 }
 function id() { return globalThis.crypto.randomUUID() }
-function backdropMesh(scene: Scene, p: Piece) {
+function backdropMesh(scene: Scene, p: Piece, mouthMaterial: StandardMaterial) {
   const [w,h,d] = PIECES[p.kind].size
   if (p.kind === 'cannon') {
     // Bold stage-prop silhouette. Its local forward direction is +Z.
     const base=MeshBuilder.CreateBox(p.id+'-base',{width:w,height:.13,depth:d*.78},scene)
     base.position.y=-.08
-    const tube=MeshBuilder.CreateCylinder(p.id+'-tube',{height:d*.82,diameterTop:.25,diameterBottom:.17,tessellation:16},scene)
-    tube.rotation.x=1.27
+    const tube=MeshBuilder.CreateCylinder(p.id+'-tube',{height:d*.82,diameterTop:.25,diameterBottom:.17,tessellation:16,cap:Mesh.CAP_START},scene)
+    tube.rotation.x=CANNON_MOUTH.tilt
     tube.position.y=.045
     const rim=MeshBuilder.CreateTorus(p.id+'-rim',{diameter:.25,thickness:.047,tessellation:16},scene)
-    rim.rotation.x=1.27
-    rim.position.set(0,.109,.206)
+    rim.rotation.x=CANNON_MOUTH.tilt
+    rim.position.set(0,CANNON_MOUTH.y,CANNON_MOUTH.z)
     const cannon=Mesh.MergeMeshes([base,tube,rim],true)!
     cannon.name=p.id
+    const shadow = MeshBuilder.CreateDisc(p.id+'-shadow',{radius:.109,tessellation:24,sideOrientation:Mesh.DOUBLESIDE},scene)
+    shadow.rotation.x=CANNON_MOUTH.tilt-Math.PI/2
+    shadow.position.set(0,CANNON_MOUTH.y-.016,CANNON_MOUTH.z-.044)
+    shadow.material=mouthMaterial
+    shadow.parent=cannon
+    shadow.isPickable=false
     return cannon
   }
   if (p.kind === 'rope') {
@@ -65,6 +73,9 @@ export function buildStuntEditor(scene: Scene, floor: Mesh, changed: (level: Lev
   let slots: SaveSlot[] = []
   try { slots = readSlots(localStorage.getItem(STORAGE)) } catch { /* file export still works */ }
   const meshes = new Map<string,Mesh>()
+  const mouthMaterial = new StandardMaterial('cannon-mouth-shadow',scene)
+  mouthMaterial.diffuseColor = Color3.FromHexString('#341123')
+  mouthMaterial.specularColor = Color3.Black()
   const materials = new Map<PieceKind,StandardMaterial>()
   for (const key of Object.keys(PIECES) as PieceKind[]) {
     const spec = PIECES[key]
@@ -114,7 +125,7 @@ export function buildStuntEditor(scene: Scene, floor: Mesh, changed: (level: Lev
     for (const mesh of meshes.values()) mesh.dispose()
     meshes.clear()
     for (const p of layout.pieces) {
-      const mesh = backdropMesh(scene,p)
+      const mesh = backdropMesh(scene,p,mouthMaterial)
       mesh.position.set(p.x,p.y + (p.kind === 'ramp' || p.kind === 'rope' ? 0 : PIECES[p.kind].size[1]/2),p.z)
       mesh.rotation.y = p.turn*Math.PI/2
       mesh.material = materials.get(p.kind)!
@@ -230,6 +241,13 @@ export function buildStuntEditor(scene: Scene, floor: Mesh, changed: (level: Lev
   return {
     editing: () => editing,
     show: (on: boolean) => { for (const mesh of meshes.values()) mesh.setEnabled(on) },
+    aimCannon(id?: string, yaw?: number) {
+      for (const p of layout.pieces) {
+        if (p.kind !== 'cannon') continue
+        const mesh = meshes.get(p.id)
+        if (mesh) mesh.rotation.y = p.id === id && yaw !== undefined ? yaw : p.turn*Math.PI/2
+      }
+    },
     landOnPad(x: number, z: number, top: number) {
       const p = layout.pieces.find(p => {
         if (p.kind !== 'crash' || Math.abs(p.y + PIECES.crash.size[1] - top) > .002) return false

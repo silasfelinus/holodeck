@@ -1,6 +1,6 @@
 import { breakALegReturn } from './flatGame'
 import { StuntSound } from './stuntSound.ts'
-import { ArcRotateCamera, Color3, Color4, Engine, HemisphericLight, MeshBuilder, Scene, StandardMaterial, Vector3 } from '@babylonjs/core'
+import { ArcRotateCamera, Color3, Color4, Engine, HemisphericLight, MeshBuilder, Plane, Scene, StandardMaterial, Vector3 } from '@babylonjs/core'
 import type { Mesh } from '@babylonjs/core'
 import { CLIPS, GALLERY, HERO_HEIGHT, STUNTS, orientOffset, sampleMotion } from '../../../packages/hidden-worlds/plumber-motion.ts'
 import type { GroundStunt, Joint, Motion, Pose, V3 } from '../../../packages/hidden-worlds/plumber-motion.ts'
@@ -14,6 +14,8 @@ import { DEFAULT_HEAD_FEATURES } from '../../../packages/scene-protocol/head-fea
 import { buildRigBody } from './rigBody.ts'
 import type { RigBody } from './rigBody.ts'
 import { buildStuntEditor } from './stuntEditor.ts'
+import { cannonPresentation } from '../../../packages/hidden-worlds/stunt-cannon-presentation.ts'
+import type { Piece } from '../../../packages/hidden-worlds/stunt-layout.ts'
 import { courseSurface, emptyLevel } from '../../../packages/hidden-worlds/stunt-layout.ts'
 import { DebbieAvatar } from './debbieAvatar.ts'
 
@@ -138,9 +140,12 @@ function start() {
   const support = (x: number,z: number,y: number) => courseSurface(authoredLevel.pieces,x,z,y)
   const controller = new PlumberController(createRoomModel({planes:wallPlanes}), support)
   let previousFloorHeight = 0, launched = false
+  let activeCannon: Piece | undefined, cannonTime = 0
   const resetFloor = () => {
     controller.reset()
     launched = false
+    activeCannon = undefined
+    cannonTime = 0
     previousFloorHeight = 0
     const [x,z] = authoredLevel.start ?? [0,0]
     controller.position = [x,0,z]
@@ -333,6 +338,8 @@ function start() {
     const p=nearbyCannon()
     if(p && controller.enterCannon([p.x,p.y+.14,p.z],p.turn*Math.PI/2)) {
       clearInput()
+      activeCannon=p
+      cannonTime=0
       cannonAim.value='0'
       cannonAim.setAttribute('aria-valuetext','Straight ahead')
       refreshCannon()
@@ -373,6 +380,7 @@ function start() {
       canvas.dataset.avatar = 'layout'
       delete canvas.dataset.avatarClip
       designer.show(true)
+      designer.aimCannon()
       scene.render()
       return
     }
@@ -406,10 +414,16 @@ function start() {
       designer.tick(dt)
       const displayedHeight = actor.position[1].toFixed(3)
       if (canvas.dataset.actorHeight !== displayedHeight) canvas.dataset.actorHeight = displayedHeight
-      const clip = mode === 'free' ? debbie?.draw(actor.motion, actor.pose, actor.position, actor.yaw, dt) : undefined
+      const phase = mode === 'free' ? controller.cannonPhase : undefined
+      const staged = activeCannon && phase ? cannonPresentation(activeCannon,actor.yaw,actor.position,phase === 'flight' ? cannonTime : undefined) : undefined
+      if (phase === 'flight') cannonTime+=dt
+      if (mode === 'free') designer.aimCannon(activeCannon?.id,activeCannon ? activeCannon.turn*Math.PI/2 + cannonAim.valueAsNumber*Math.PI/180 : undefined)
+      const clip = mode === 'free' ? debbie?.draw(actor.motion, actor.pose, actor.position, actor.yaw, dt,staged) : undefined
+      const crop = !clip && staged?.crop ? Plane.FromPositionAndNormal(Vector3.FromArray(staged.crop.point),Vector3.FromArray(staged.crop.normal)) : null
+      for (const material of body.materials) material.clipPlane=crop
       if (!clip) {
         if (canvas.dataset.avatar === 'debbie') debbie?.hide()
-        applyPose(body, actor.pose, actor.position, actor.yaw)
+        applyPose(body, staged?.pose ?? actor.pose, staged?.position ?? actor.position, actor.yaw)
         if(actor.grip)applyGrip(body,actor.grip)
       }
       const avatar = clip ? 'debbie' : 'stand-in'
@@ -424,6 +438,7 @@ function start() {
       if(actor.bar)updateBar(actor.bar)
       report(actor.motion)
     } else {
+      for (const material of body.materials) material.clipPlane=null
       if (canvas.dataset.avatar === 'debbie') {
         debbie?.hide()
         body.root.setEnabled(true)

@@ -1,10 +1,12 @@
-import { Quaternion, TransformNode, Vector3 } from '@babylonjs/core'
+import { Plane, Quaternion, TransformNode, Vector3 } from '@babylonjs/core'
 import type { AnimationGroup, AssetContainer, Scene } from '@babylonjs/core'
 import { LoadAssetContainerAsync } from '@babylonjs/core/Loading/sceneLoader'
 import '@babylonjs/loaders/glTF/2.0'
 import { HERO_HEIGHT, isGroundStunt } from '../../../packages/hidden-worlds/plumber-motion.ts'
 import type { Joint, Motion, Pose, V3 } from '../../../packages/hidden-worlds/plumber-motion.ts'
 import { DEBBIE_FLOOR_CLIPS, DebbieMotion, debbiePelvisOffset } from '../../../packages/hidden-worlds/debbie-motion.ts'
+
+import type { CannonPresentation } from '../../../packages/hidden-worlds/stunt-cannon-presentation.ts'
 
 // Accept only the exact reviewed, self-contained game asset, bundled or local.
 // User-selected bytes are read locally; nothing is uploaded or added to room state.
@@ -151,7 +153,16 @@ export class DebbieAvatar {
     }
     return motion
   }
-  draw(motion: Motion, pose: Pose, position: V3, yaw: number, dt: number) {
+  private setCannonCrop(crop: CannonPresentation['crop']) {
+    const plane = crop ? Plane.FromPositionAndNormal(Vector3.FromArray(crop.point),Vector3.FromArray(crop.normal)) : null
+    for (const material of this.bank.materials) material.clipPlane = plane
+  }
+  draw(motion: Motion, pose: Pose, position: V3, yaw: number, dt: number, cannon?: CannonPresentation) {
+    this.setCannonCrop(cannon?.crop)
+    if (cannon) {
+      this.drawStunt(motion,cannon.pose,cannon.position,yaw)
+      return cannon.clip
+    }
     if (isGroundStunt(motion) || motion === 'wallRunLeft' || motion === 'wallRunRight') return this.drawStunt(motion,pose,position,yaw)
     this.resetStunt()
     const previous = this.lastPosition
@@ -188,6 +199,7 @@ export class DebbieAvatar {
     return playback.clip
   }
   hide() {
+    this.setCannonCrop(undefined)
     this.resetStunt()
     this.anchor.setEnabled(false)
     this.current?.stop()
