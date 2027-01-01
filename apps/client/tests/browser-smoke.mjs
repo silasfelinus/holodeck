@@ -14,6 +14,7 @@ import { downThePlughole, until, visitTheHouseInXR, walkTheTown } from './city-t
 import { useBareHands } from './bare-hands.mjs'
 import { fightInXR, playWizBattle } from './wizbattle.mjs'
 import { wearTheGloves, workAShift } from './alien-midwife.mjs'
+import { spacePrincessAlone } from './space-princess.mjs'
 import { alchemyLabAlone, brewByHand, brewOnThePage } from './alchemy-lab.mjs'
 import { huntTogether } from './finders-keepers.mjs'
 import { askAFriendOver, bringFriend, friendsInXR } from './friends.mjs'
@@ -395,6 +396,12 @@ async function runBrowserSmoke() {
   if (process.argv.includes('--alchemy-lab')) {
     assert.ok(process.env.HOLODECK_IWER_BUNDLE, 'Missing test-only IWER bundle')
     await alchemyLabAlone(browser, { origin, bundle: await readFile(process.env.HOLODECK_IWER_BUNDLE, 'utf8'), shots: process.env.HOLODECK_SCREENSHOT_DIR })
+    return
+  }
+  // And the captain's bridge by itself.
+  if (process.argv.includes('--space-princess')) {
+    assert.ok(process.env.HOLODECK_IWER_BUNDLE, 'Missing test-only IWER bundle')
+    await spacePrincessAlone(browser, { origin, bundle: await readFile(process.env.HOLODECK_IWER_BUNDLE, 'utf8'), shots: process.env.HOLODECK_SCREENSHOT_DIR })
     return
   }
   if (portableTest) {

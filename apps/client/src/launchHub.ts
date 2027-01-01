@@ -13,6 +13,7 @@ import { HUB, HUB_DESTINATIONS, HUB_GATE, HUB_WALK_IN, hubLayout, hubOrbit, port
 import { spaceLayout } from './spaceLayout'
 import { drawDoorway } from './spaceCouchScreens'
 import { paintLabGate } from './labPaint'
+import { paintBridgeGate } from './princessPaint'
 import { paintWardGate } from './midwifeGate'
 import type { HubDestination, HubDestinationId, HubMaterial, HubPart, HubPortal } from './launchHubLayout'
 
@@ -103,11 +104,20 @@ function labGateTexture(scene: Scene, portal: HubPortal) {
   return texture
 }
 
+/** The bridge's gate: the back of the captain's chair, and who is looking in at the window. */
+function bridgeGateTexture(scene: Scene, portal: HubPortal) {
+  const width = 768, height = Math.round(width * portal.membraneSize[1] / portal.membraneSize[0]), texture = new DynamicTexture('hub-gate-bridge', { width, height }, scene, true)
+  paintBridgeGate(texture.getContext() as CanvasRenderingContext2D, width, height, Math.round((HUB_GATE.height - HUB.doorHeight) * width / portal.membraneSize[0]), portal.destination.detail)
+  texture.update(true)
+  return texture
+}
+
 /** The gallery gate's one picture: a night sky with an arc of lit screens, and the sign in its own band above the beam. */
 function gateTexture(scene: Scene, portal: HubPortal) {
   if (portal.destination.id === 'superfamous') return cityGateTexture(scene, portal)
   if (portal.destination.id === 'alien-midwife') return wardGateTexture(scene, portal)
   if (portal.destination.id === 'alchemy-lab') return labGateTexture(scene, portal)
+  if (portal.destination.id === 'princess-bridge') return bridgeGateTexture(scene, portal)
   const width = 768, height = Math.round(width * portal.membraneSize[1] / portal.membraneSize[0])
   const px = width / portal.membraneSize[0]
   const texture = new DynamicTexture('hub-gate', { width, height }, scene, true)
@@ -254,7 +264,7 @@ export class LaunchHub {
     for (const portal of layout.portals) {
       const d = portal.destination
       // Every doorway answers a click or a walk-in; rooms that are not built glow dimmer.
-      const open = d.mode === 'room' || d.mode === 'flat' || d.mode === 'gallery' || d.mode === 'portal' || d.mode === 'city' || d.mode === 'ward' || d.mode === 'lab'
+      const open = d.mode === 'room' || d.mode === 'flat' || d.mode === 'gallery' || d.mode === 'portal' || d.mode === 'city' || d.mode === 'ward' || d.mode === 'lab' || d.mode === 'bridge'
       // A room that is part of this space has an open doorway: only its sign.
       if (HUB_WALK_IN.has(d.id)) { this.addSign(portal); continue }
       const membrane = MeshBuilder.CreatePlane('hub-portal-' + d.id, { width: portal.membraneSize[0], height: portal.membraneSize[1] }, scene)

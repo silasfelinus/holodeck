@@ -48,7 +48,7 @@ export type Row = {
   /** Nothing for the pad to send: the sticks are read as they are. */
   stick?: 'walk' | 'look'
 }
-export type PlaceId = 'walk' | 'tablet' | 'toys' | 'city' | 'abyss' | 'wizbattle' | 'couch' | 'guns' | 'hunt' | 'ward' | 'lab' | 'cube' | 'stage' | 'screen'
+export type PlaceId = 'walk' | 'tablet' | 'toys' | 'city' | 'abyss' | 'wizbattle' | 'couch' | 'guns' | 'hunt' | 'ward' | 'lab' | 'bridge' | 'cube' | 'stage' | 'screen'
 export type Place = { id: PlaceId; name: string; rows: readonly Row[]
   /** One line under the picture, where a scheme has something of its own to know. */
   note?: Partial<Record<Scheme | 'bare', string>>
@@ -218,6 +218,15 @@ export const PLACES: readonly Place[] = [
     { act: 'teleport', does: 'Ahead: teleport · sideways: turn', motion: ['turn-stick'] },
     leave, tablet, talk, controls,
   ], note: { motion: 'Point at a far shelf: a grip brings its globe to your hand. A sign takes you there.', bare: 'Point at a far shelf and shut your hand to bring a globe. Pinch a sign to go there.', keys: 'The Grimoire button has every globe, riddle and setting.', mouse: 'Drag a globe to carry it. Let go over the cauldron, or throw it.', pad: 'The Grimoire button has every globe, riddle and setting.', touch: 'Drag a globe to carry it. Let go over the cauldron, or throw it.' } },
+  { id: 'bridge', name: 'Space Princess VR', pulls: 'none', stickKeys: ['KeyW', 'KeyS', 'KeyA', 'KeyD'], rows: [
+    { act: 'aim', does: 'Aim', keys: [...WASD, ...ARROWS], mouse: 'drag', pad: ['ls', 'rs'], touch: 'drag' },
+    { act: 'fire', does: 'Hold: fire · press a button', keys: ['Space'], mouse: 'left', pad: ['rt', 'a'], touch: 'tap', motion: ['left-trigger', 'right-trigger'] },
+    { act: 'charge', does: 'Hold, let go: big heart', keys: ['KeyC'], mouse: 'right', pad: ['lt', 'x'], touch: 'shown', motion: ['left-grip', 'right-grip'] },
+    { act: 'shield', does: 'Shield', keys: ['KeyX'], pad: ['rb', 'y'], motion: ['left-lower', 'right-lower'] },
+    { act: 'launch', does: 'Launch, or try again', keys: ['Enter'], pad: ['up'] },
+    { act: 'crew', does: 'Look back at the crew', keys: ['KeyB'], pad: ['down'] },
+    { ...leave, pad: ['lb'] }, tablet, talk, controls,
+  ], note: { motion: 'Sit down. The desk in front of you has Launch, Gentle, Sound and Leave.', bare: 'Sit down. Pinch to fire, or at the desk to press a button. Make a fist to charge.', keys: 'The desk in front of you has Gentle, Sound and Leave.', mouse: 'The desk in front of you has Launch, Gentle, Sound and Leave.' } },
   { id: 'cube', name: 'Cube World practice', pulls: 'none', stickKeys: ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'], rows: [
     { act: 'aim', does: 'Move the aim', keys: ARROWS, pad: ['ls', 'up', 'down', 'left', 'right'] },
     { act: 'shoot', does: 'Shoot', keys: ['Space'], mouse: 'left', pad: ['a', 'rt'], touch: 'tap', motion: ['left-trigger', 'right-trigger'] },

@@ -20,11 +20,12 @@ export const HUB_DESTINATIONS = [
   { id: 'superfamous', label: 'Slime City Streets', detail: 'Fly the city · step in', accent: '#ff3f9a', mode: 'city' },
   { id: 'alien-midwife', label: 'Alien Midwife', detail: 'Your first shift · step in', accent: '#ff9d7a', mode: 'ward' },
   { id: 'alchemy-lab', label: 'Alchemy Lab', detail: 'Four little globes · step in', accent: '#8fdc6a', mode: 'lab' },
+  { id: 'princess-bridge', label: 'Space Princess VR', detail: 'Captain’s chair · sit down', accent: '#ff6fd0', mode: 'bridge' },
 ] as const
 
 export type HubDestination = typeof HUB_DESTINATIONS[number]
 export type HubDestinationId = HubDestination['id']
-/** room: the private shared room; flat: a mode that opens on this page; preview: not built here, with a flat authoring preview page; soon: not built; gallery, city, ward and lab: the Infinite Gallery, the streets of Slime City, Alien Midwife and Alchemy Lab, portals that move the visitor to a space of their own; portal: a built room that stands in a place of its own, which its doorway steps into. */
+/** room: the private shared room; flat: a mode that opens on this page; preview: not built here, with a flat authoring preview page; soon: not built; gallery, city, ward, lab and bridge: the Infinite Gallery, the streets of Slime City, Alien Midwife, Alchemy Lab and the bridge of Rainbow Bullet Hell Space Princess, portals that move the visitor to a space of their own; portal: a built room that stands in a place of its own, which its doorway steps into. */
 export type HubMode = HubDestination['mode']
 
 /** Flat authoring previews, offered on desktop as a link in a new tab; the values are the client's own `?preview=` routes. A doorway never navigates to them. */
@@ -69,9 +70,11 @@ export const HUB_SIDES: Record<HubDestinationId, number> = {
   'alien-midwife': 1.5,
   // Alchemy Lab (owner's design 2026-12-31): across the hall from it, to the left of the gallery's gate, between Slime City and Kind Robots World.
   'alchemy-lab': 6.5,
+  // The captain's bridge of Rainbow Bullet Hell Space Princess (owner direction 2026-12-29, built 2027-01-01): next to the right, between Cube World and the Space Couch.
+  'princess-bridge': 2.5,
 }
 /** Destinations with a free-standing gate of the hall's glow in place of a doorway in a wall, each at a half side between two walls. */
-export const HUB_GATES: ReadonlySet<HubDestinationId> = new Set<HubDestinationId>(['infinite-gallery', 'superfamous', 'alien-midwife', 'alchemy-lab'])
+export const HUB_GATES: ReadonlySet<HubDestinationId> = new Set<HubDestinationId>(['infinite-gallery', 'superfamous', 'alien-midwife', 'alchemy-lab', 'princess-bridge'])
 /** Desktop clicks open a doorway only from this close (metres); controller rays reach across the hall. */
 export const HUB_CLICK_REACH = 6
 /** Camera spawn: 6.5 m south of the core, facing it and the Media Room doorway beyond. */

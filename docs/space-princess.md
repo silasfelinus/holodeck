@@ -1,0 +1,60 @@
+# Space Princess VR
+
+The captain's bridge of Rainbow Bullet Hell Space Princess, as a seated headset place and on a page.
+Owner direction, 2026-12-29 (Conductor `holodeck/t-181`): "seated captain, huge curved viewport looking
+into outer space ahead, with ship and crew visible across an open bridge behind". Built 2027-01-01.
+
+In by its gate in the hall (between Cube World and the Space Couch), by **Space Princess VR** in the list
+of places, or with `?visit=princess-bridge`.
+
+## What happens
+
+Pinkwake Estuary from the captain's chair: about 40 seconds of reef with collared pickets and a locked
+station on the left, then the Pearl Seahorse in three parts (shoot it, free the pod in its coil, break the
+gold collar). Nobody is destroyed: a collar breaks, whoever wore it wakes up in every color and swims along.
+
+| | Headset | Page |
+| --- | --- | --- |
+| Aim and fire | point, hold the trigger | point, hold the left button, or Space |
+| Big heart | hold the grip, let go | right button, or C, or Charge |
+| Shield | lower face button | X, or Shield |
+| The desk's buttons | point, trigger | click; Enter launches |
+| The crew | turn round | B, or See the crew (the flight waits) |
+
+Launch, Gentle (fewer shots, no flashes, no shake), Sound and Leave are on the desk. In the middle of a
+flight, Restart and Leave ask once more before they do it. Every line of the crew is written on the desk, so
+nothing has to be heard.
+
+## Where it lives
+
+- `packages/space-princess/rules`: Kind Robots' own rules for the guided 3D flight, copied by
+  `node tools/space-princess-rules.mjs <kind_robots>` and never edited here. `--check` compares them. There
+  is no second campaign, score or save: the best flight is kept under the game's own key.
+- `packages/space-princess/flight.ts`: what a viewport round somebody adds. Aim by pointing with a small
+  pull, two companions for each picket (only the one that leads shoots), a seahorse that lasts, a moment to
+  breathe after each hit, and who says what.
+- `plan.ts` where everything stands, `shapes.ts` every model as plain numbers, `lines.ts` the words,
+  `sound.ts` all the sound (made as it is needed), `flat.ts` the page's pointer and keys.
+- `apps/client/src/princessBridge.ts` puts it on screen, `princessShaders.ts` is its look, and
+  `princessPaint.ts` draws the desk and the gate.
+
+The crew are the Fever Dream portraits from Kind Robots (`public/space-princess-vr/bridge`), read from there
+like every other picture; without them the consoles stand empty and everything still works.
+
+## Comfort
+
+The bridge never moves. The estuary comes past it without ever turning, at 9 metres a second, and the dark
+shell, the desk and the floor stay put round whoever sits there. The chair comes to the wearer's own height
+when they sit down and again when the headset is recentred.
+
+## Cost
+
+One eye, as drawn: at most 40 draws and 200,000 triangles, held by `apps/client/tests/space-princess.mjs`.
+There are no lamps, shadows or post effects. The worst measured so far is the fight with everybody free:
+about 20 draws and 185,000 triangles. **The 72 frames a second of a Quest 2 are not measured yet**; an
+emulated headset says nothing about that.
+
+## Tests
+
+`node --test test/space-princess.test.ts`, and the browser one by itself:
+`HOLODECK_IWER_BUNDLE=… npm --prefix apps/client run test:browser -- --space-princess`.
