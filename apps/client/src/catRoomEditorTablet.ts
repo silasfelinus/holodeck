@@ -36,8 +36,9 @@ export function catEditorRows(editor:CatRoomEditor,back:()=>void) {
     })
   }
   }
-  row('Save layout',32,454,342,48,()=>editor.save(),false,s.dirty)
-  row('Load last save',394,454,342,48,()=>editor.load())
+  row('Save layout',32,454,223,48,()=>editor.save(),false,s.dirty)
+  row('Load last save',272,454,224,48,()=>editor.load())
+  row('Export saved',513,454,223,48,()=>editor.exportSaved())
   return rows
 }
 export function drawCatRoomEditor(c:CanvasRenderingContext2D,button:Button,editor:CatRoomEditor,back:()=>void){

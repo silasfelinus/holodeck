@@ -2607,7 +2607,7 @@ export async function start(onFirstFrame: () => void) {
   },(status,count)=>{
     canvas.dataset.catEditStatus=status;canvas.dataset.catEditCount=String(count)
     toolkit.refreshCatEditor()
-  },walls=>catStarter.setWalls(walls))
+  },walls=>catStarter.setWalls(walls),()=>immersive)
   toolkit.connectCatEditor(catEditor,()=>zone==='cat-room-starter'&&!immersiveAr)
   if(startAt==='cat-room')catEditor.start()
   toolkit.connectAccount({
