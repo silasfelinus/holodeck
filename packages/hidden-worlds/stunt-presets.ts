@@ -1,9 +1,14 @@
+import { openCatPlayground } from './cat-playground.ts'
 import { PRACTICE_WALL } from './plumber-controller.ts'
 import type { RoomPlane } from './room-model.ts'
 import { parseLevel } from './stunt-layout.ts'
 import type { Level } from './stunt-layout.ts'
 
 export const STUNT_PRESETS = {
+  'cat-room-playground': {
+    name:'Cat Room Playground',
+    hint:'No timer. Follow the ramps and ropes, or use the gold rings to climb, swing and swim.',
+  },
   warmup: {
     name: 'Wall-to-Pad Warm-up',
     hint: 'Jump toward the right wall. Let go as she rebounds and drift onto the red pad.',
@@ -26,6 +31,7 @@ export const STUNT_PRESETS = {
 export type StuntPreset = keyof typeof STUNT_PRESETS
 
 export function openStuntPreset(id: StuntPreset): Level {
+  if (id === 'cat-room-playground') return openCatPlayground()
   const spec=STUNT_PRESETS[id]
   return parseLevel({version:1,name:spec.name,start:[...spec.start],
     pieces:[{id:'finish-pad',kind:'crash',x:spec.pad[0],y:0,z:spec.pad[1],turn:0},

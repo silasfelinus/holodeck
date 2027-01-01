@@ -29,6 +29,8 @@ h1 { font-size: 1rem; font-weight: 800; }
   min-height: 44px; min-width: 10rem; max-width: calc(100% - 1rem); padding: .5rem 1rem; border-radius: .7rem;
   background: #172643; color: #fff; border: 1px solid #7ce8dc; box-shadow: 0 3px 14px #080e24cc;
 }
+.cat-playground { position: absolute; z-index: 5; top: .65rem; left: .65rem; max-width: calc(100% - 1.3rem); min-height: 44px; padding: .5rem .85rem; border: 2px solid #ffd78b; border-radius: .6rem; background: #391c3b; color: #fff; text-align: left; font-weight: 800; box-shadow: 0 3px 14px #15101ebf; }
+.cat-playground span { display: block; color: #ffd9a0; font-size: .68rem; letter-spacing: .07em; text-transform: uppercase; }
 #slime-studio { bottom: max(4rem, calc(env(safe-area-inset-bottom) + 3.2rem)); }
 .flat-game-play:focus-visible { outline: 3px solid #ffd98a; outline-offset: 3px; }
 .side { flex: 0 0 var(--tablet, 24rem); display: flex; flex-direction: column; gap: .35rem; min-width: 0; min-height: 0; overflow: auto; }

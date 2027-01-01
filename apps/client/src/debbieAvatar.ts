@@ -6,6 +6,7 @@ import { HERO_HEIGHT, isGroundStunt } from '../../../packages/hidden-worlds/plum
 import type { Joint, Motion, Pose, V3 } from '../../../packages/hidden-worlds/plumber-motion.ts'
 import { DEBBIE_FLOOR_CLIPS, DebbieMotion, debbiePelvisOffset } from '../../../packages/hidden-worlds/debbie-motion.ts'
 
+import type { Grip } from '../../../packages/hidden-worlds/plumber-equipment.ts'
 import type { CannonPresentation } from '../../../packages/hidden-worlds/stunt-cannon-presentation.ts'
 
 // Accept only the exact reviewed, self-contained game asset, bundled or local.
@@ -152,6 +153,23 @@ export class DebbieAvatar {
         .multiply(Quaternion.RotationAxis(axes[0],x*degrees))
         .multiply(Quaternion.RotationAxis(axes[2],z*degrees))
       rest.multiplyToRef(delta,node.rotationQuaternion!)
+    }
+    return motion
+  }
+  drawApparatus(motion:Motion, pose:Pose, position:V3, yaw:number, grip?:Grip) {
+    this.setCannonCrop(undefined)
+    this.drawStunt(motion,pose,position,yaw)
+    if (grip) {
+      const hand = (side:string) => {
+        const node = this.bones.find(b=>b.name.toLowerCase().endsWith(':'+side+'hand'))
+        node?.computeWorldMatrix(true)
+        return node?.getAbsolutePosition()
+      }
+      const left = hand('left'), right = grip.hand === 'both' ? hand('right') : undefined
+      if (left) {
+        const point = right ? left.add(right).scale(.5) : left
+        this.anchor.position.addInPlace(Vector3.FromArray(grip.point).subtract(point).scale(grip.weight))
+      }
     }
     return motion
   }
