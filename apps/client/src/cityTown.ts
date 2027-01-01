@@ -251,7 +251,7 @@ export class CityTown {
   entered([x, y, z]: Vec3): TownPlace | null {
     if (y > 4) return null
     for (const place of PLACES) {
-      if (place.door.kind !== 'room') continue
+      if (place.door.kind !== 'room' && place.door.kind !== 'studio') continue
       const dx = x - place.at[0], dz = z - place.at[1], s = Math.sin(place.yaw), c = Math.cos(place.yaw)
       if (Math.abs(dx * c - dz * s) < FRONT.door.width / 2 && dx * s + dz * c < 0.85 && dx * s + dz * c > -0.5) return place
     }

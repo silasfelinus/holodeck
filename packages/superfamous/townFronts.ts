@@ -81,7 +81,7 @@ export const TOPPERS: Readonly<Record<string, Topper>> = {
 const star: Topper = s => { for (let i = 0; i < 5; i++) { const a = i * Math.PI * 0.4; s.p('cone', [Math.sin(a) * 0.55, 0.65 + Math.cos(a) * 0.55, 0], [0.62, 0.8, 0.3], GOLD, 'glow', { top: 0, roll: -a }) } }
 
 function front(b: Builder, place: TownPlace, screens: TownPanel[], names: TownPanel[]) {
-  const s = new Stand(b, place), { width, color, door, id } = place, { deep, high } = PORCH, body = mix(color, NIGHT, 0.62), room = door.kind === 'room'
+  const s = new Stand(b, place), { width, color, door, id } = place, { deep, high } = PORCH, body = mix(color, NIGHT, 0.62), room = door.kind === 'room' || door.kind === 'studio'
   const { screen, board } = FRONT, wide = Math.min(width, 8.4), low = id === 'media-room' ? 1.5 : 2.02
   if (room) {
     const { width: gap, height: tall } = FRONT.door, side = (wide - gap) / 2
@@ -166,7 +166,7 @@ function stands(b: Builder, avenues: Town['avenues']) {
 /** Everything the town adds to the city, but the ways in with a file of their own. */
 export function town(places: readonly TownPlace[] = PLACES): Town {
   const b = new Builder(), m = new Builder(), screens: TownPanel[] = [], names: TownPanel[] = [], ring = ringSigns(places)
-  for (const place of places) if (place.door.kind === 'game' || place.door.kind === 'room') front(b, place, screens, names); else if (place.door.kind === 'manhole') alley(b, place, names)
+  for (const place of places) if (place.door.kind === 'game' || place.door.kind === 'room' || place.door.kind === 'studio') front(b, place, screens, names); else if (place.door.kind === 'manhole') alley(b, place, names)
   const avenues = (['north', 'east', 'south', 'west'] as const).map((avenue, i) => { const a = i * Math.PI / 2; return { avenue, at: [Math.sin(a) * RING.radius, AVENUE_SIGN.y, Math.cos(a) * RING.radius] as Vec3, yaw: a + Math.PI, width: AVENUE_SIGN.width, height: AVENUE_SIGN.height } })
   ringFrame(b, m, ring, avenues); stands(b, avenues)
   const home = house()
