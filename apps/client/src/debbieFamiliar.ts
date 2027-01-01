@@ -34,6 +34,11 @@ export class DebbieFamiliar {
   view(){return {enabled:this.enabled,manual:this.movement.mode==='manual',status:this.status,available:!!this.surfaceFrame,height:this.height,heightNotice:this.heightNotice,
     smaller:this.size>0,larger:this.size<FAMILIAR_HEIGHTS.length-1}}
   canPose(){return !!(this.enabled&&this.surfaceFrame&&this.avatar&&this.position)}
+  bubbleContact(){
+    if(!this.enabled||!this.position||!this.avatar)return undefined
+    const [x,y,z]=this.position.position
+    return {at:[x,y+this.height*.55,z] as V3,reach:this.height*.34}
+  }
   private get height(){return FAMILIAR_HEIGHTS[this.size]!}
   changeHeight(step:-1|1){
     const next=this.size+step, height=FAMILIAR_HEIGHTS[next]

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { chromium } from 'playwright'
 import { SHELVES, shelfOf } from '../../../packages/toys/items.ts'
+import { AR_BUTTON } from '../src/arControl.ts'
 import { toySpots } from '../src/toyTablet.ts'
 import { goTo, openTab, press, tablet, tabletAway } from './page-tools.mjs'
 
@@ -22,19 +23,25 @@ const check = (page, fn, arg = null) => page.waitForFunction(new Function('arg',
   const data = JSON.parse(document.querySelector('#world').dataset.toys ?? 'null')
   return !!data && (${fn})({ ...data.party.bubbleToys, hand: data.right, loose: data.loose }, arg)
 `), arg, { timeout: 65000, polling: 200 })
-async function context(xr = false) {
-  const context = await browser.newContext({ viewport: { width: 1280, height: 760 } })
+async function context(xr = false, ar = false) {
+  const context = await browser.newContext({ viewport: { width: 900, height: 600 } })
   await tabletAway(context)
-  await context.route('**/*', route => new URL(route.request().url()).origin === origin.origin ? route.continue() : route.abort())
+  await context.route('**/*', route => {
+    const url = new URL(route.request().url())
+    if (url.origin !== origin.origin) return route.abort()
+    // The local toy fixture doesn't need the live catalogue, sets or illustrations.
+    if (/^\/(api|holodeck\/sets|images\/holodeck)\//.test(url.pathname)) return route.fulfill({ status: 404, body: '{}' })
+    return route.continue()
+  })
   if (xr) await context.addInitScript({ content: await readFile(process.env.HOLODECK_IWER_BUNDLE, 'utf8') + `
     ;(() => {
-      const device = new IWER.XRDevice(IWER.metaQuest2)
+      const device = new IWER.XRDevice(IWER.${ar ? 'metaQuest3' : 'metaQuest2'})
       device.installRuntime({ forceInstall: true })
       window.__holodeckTestDevice = device
       const request = navigator.xr.requestSession.bind(navigator.xr)
       navigator.xr.requestSession = async (...args) => {
         const session = await request(...args)
-        if (args[0] === 'immersive-vr') window.__holodeckTestSession = session
+        if (args[0] === 'immersive-vr' || args[0] === 'immersive-ar') window.__holodeckTestSession = session
         return session
       }
     })()
@@ -43,7 +50,12 @@ async function context(xr = false) {
   const errors = []
   page.on('pageerror', error => errors.push(error.message))
   await page.goto(new URL('/?start=hall', origin).href, { waitUntil: 'load' })
-  await page.waitForFunction(() => document.querySelector('#world')?.dataset.renderedFrames === '10', null, { timeout: 60000 })
+  try { await page.waitForFunction(() => Number(document.querySelector('#world')?.dataset.renderedFrames) >= 1, null, { timeout: 65000 }) }
+  catch (error) {
+    const status = await page.evaluate(() => ({ frames: document.querySelector('#world')?.dataset.renderedFrames,
+      text: document.querySelector('#status')?.textContent }))
+    throw new Error(JSON.stringify({ status, errors }), { cause: error })
+  }
   return { page, context, errors }
 }
 async function enterShelf(page, tap) {
@@ -54,6 +66,15 @@ async function enterShelf(page, tap) {
 async function machine(page, tap, frames) {
   await tap(at('item-bubble-machine'))
   await check(page, 's => s.running && s.placed && s.live > 1 && s.hand === "none"')
+  const wind = key => {
+    const spot = toySpots({ shelves: SHELVES, cards: shelfOf('party').map(id => ({ id })), wind: { direction: 0, strength: 0 } }, false)
+      .find(spot => spot.key === key)
+    assert.ok(spot, key)
+    return spot
+  }
+  await tap(wind('wind-direction'))
+  await tap(wind('wind-strength'))
+  await check(page, 's => s.wind[0] === 1 && s.wind[1] === 1')
   await tap(at('item-bubble-machine'))
   await check(page, 's => s.placed && !s.running')
   const count = (await state(page)).emitted
@@ -63,7 +84,7 @@ async function machine(page, tap, frames) {
   await tap(at('item-bubble-machine'))
   await check(page, '(s,n) => s.running && s.emitted > n', count)
   await tap(at('away'))
-  await check(page, 's => !s.placed && s.live === 0')
+  await check(page, 's => !s.placed && s.live === 0 && s.wind[0] === 0 && s.wind[1] === 0')
 }
 async function desktop() {
   const { page, context: session, errors } = await context()
@@ -126,7 +147,29 @@ async function quest() {
   await session.close()
   console.log('PASS emulated Quest 2 Assets → Party, machine start/stop, fresh trigger, XR exit cleanup')
 }
+async function questAr() {
+  const { page, context: session, errors } = await context(true, true)
+  await tablet(page, true)
+  await page.waitForFunction(() => document.querySelector('#world')?.dataset.tabletAr === 'ready')
+  await press(page, AR_BUTTON)
+  await page.waitForFunction(() => document.querySelector('#world')?.dataset.tabletAr === 'active')
+  await page.waitForFunction(() => document.querySelector('#world')?.dataset.xrTool === 'tablet')
+  const tap = ({ x, y, width, height }) => page.locator('#tablet-face').evaluate((face, [u,v]) => {
+    const box = face.getBoundingClientRect()
+    const input = { button: 0, isPrimary: true, pointerId: 1, pointerType: 'mouse', clientX: box.left + u / 768 * box.width, clientY: box.top + v / 512 * box.height }
+    for (const type of ['pointerdown', 'pointerup']) face.dispatchEvent(new PointerEvent(type, input))
+  }, [x + width / 2, y + height / 2])
+  await tap(await openTab(page, 'items'))
+  await tap(at('shelf-party'))
+  await machine(page, tap)
+  assert.deepEqual(errors, [])
+  await session.close()
+  console.log('PASS emulated Quest 3 AR stationary Bubble Machine: place, run, change both wind controls, stop, restart and clear')
+}
 try {
-  if (!process.argv.includes('--xr-only')) await desktop()
-  if (process.env.HOLODECK_IWER_BUNDLE) await quest()
+  if (process.argv.includes('--ar-only')) await questAr()
+  else {
+    if (!process.argv.includes('--xr-only')) await desktop()
+    if (process.env.HOLODECK_IWER_BUNDLE) await quest()
+  }
 } finally { await browser.close() }

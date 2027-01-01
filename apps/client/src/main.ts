@@ -2481,6 +2481,14 @@ export async function start(onFirstFrame: () => void) {
     const inCity = zone === 'superfamous', tall = immersive ? eyeHeight() : 1.65, floor = inCity ? 0 : Math.round((here.y - hop.high - tall) * 10) / 10
     if (!immersive) { const ray = scene.createPickingRay(scene.pointerX, scene.pointerY, null, eyes); toys.pointer = { from: ray.origin, way: ray.direction }; reserveWebButton(inCity, toys.waves) }
     toys.update(seconds, { eyes: here, way: toyWay, right: toyRight, tall, floor, world: immersiveAr ? { trace: () => null, under: () => floor } : toyWorld(here, floor), camera: eyes, immersive, dancing: !!effects.world.screens, placeKey: zone,
+      bubbleNeighbors: () => {
+        const debbie = familiar.bubbleContact()
+        const herePlayers = immersiveAr ? [] : [...avatars.values()].flatMap(avatar => [
+          { at: avatar.head.position.asArray() as Vec3, reach: 0.2 },
+          { at: avatar.torso.position.asArray() as Vec3, reach: 0.26 },
+        ])
+        return debbie ? [debbie, ...herePlayers] : herePlayers
+      },
       rising: inCity ? city.rising : hop.up, grounded: inCity ? city.onFeet : !hop.high && hop.up <= 0,
       // The roofs are in the city; a room is for a hop.
       jump: (up, x, z) => { if (immersiveAr) return; if (inCity) city.launch(up, x, z); else hop.up = Math.min(8.4, up) } })
