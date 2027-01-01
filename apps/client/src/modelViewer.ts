@@ -8,6 +8,8 @@ import { LoadAssetContainerAsync } from '@babylonjs/core/Loading/sceneLoader'
 import '@babylonjs/loaders/glTF/2.0'
 import { clipLabel, modelExtension, modelMoveChoices, modelScale, readModelBytes } from './modelFormat'
 import type { ModelAccess, ModelSource } from './modelFormat'
+import { verifiedFamiliarBytes, type FamiliarGrant, type FamiliarPlayback } from './privateFamiliar.ts'
+import { AR_LAYER } from './arControl.ts'
 import { guestId } from '../../../packages/media-catalog/guest-media.ts'
 import { MAX_PUBLIC_GLB, publicGlb } from '../../../packages/media-catalog/public-glb.ts'
 
@@ -44,6 +46,17 @@ export class ModelViewer {
     return this.openBytes(source, () => readModelBytes(access, source, fetcher), at, true)
   }
 
+  /** Playback adapter for a resolver-approved, owner-local Familiar only. */
+  familiarPlayback(fetcher: typeof fetch = fetch): FamiliarPlayback {
+    return {
+      open: (grant, at, ar, signal) => this.openBytes(grant.source, async () => {
+        const bytes = await readModelBytes(grant.access,grant.source,fetcher,signal)
+        return bytes && !signal.aborted && await verifiedFamiliarBytes(bytes,grant.sha256) ? bytes : undefined
+      }, Vector3.FromArray(at), true, { grant, ar, signal }),
+      close: () => this.close(),
+    }
+  }
+
   /** No private origin, credential, URL, storage write or room command accepts a guest model. */
   async openPublic(id: string, title: string, sha256: string, at?: Vector3) {
     if (!guestId.test(id) || !/^[a-f0-9]{64}$/.test(sha256)) return false
@@ -72,7 +85,7 @@ export class ModelViewer {
     for (const mesh of this.container?.meshes ?? []) if (!mesh.parent) mesh.rotateAround(this.position, Vector3.Up(), Math.PI / 6)
   }
 
-  private async openBytes(source: ModelSource, read: () => Promise<Uint8Array | undefined>, at?: Vector3, privateView = false) {
+  private async openBytes(source: ModelSource, read: () => Promise<Uint8Array | undefined>, at?: Vector3, privateView = false, familiar?: {grant: FamiliarGrant; ar: boolean; signal: AbortSignal}) {
     const epoch = ++this.epoch
     this.close(false)
     const ext = modelExtension(source.name)
@@ -80,15 +93,18 @@ export class ModelViewer {
     try {
       await registerLoader(ext)
       const bytes = await read()
-      if (!bytes || epoch !== this.epoch || this.scene.isDisposed) return false
+      if (!bytes || epoch !== this.epoch || this.scene.isDisposed || familiar?.signal.aborted) return false
       const container = await LoadAssetContainerAsync(bytes, this.scene, { pluginExtension: ext, name: 'media-model' + ext })
-      if (epoch !== this.epoch || this.scene.isDisposed) { container.dispose(); return false }
+      if (epoch !== this.epoch || this.scene.isDisposed || familiar?.signal.aborted) { container.dispose(); return false }
+      const matches = familiar ? container.animationGroups.filter(g=>g.name === familiar.grant.clip && g.to > g.from && g.targetedAnimations.length) : []
+      if (familiar && (!container.skeletons.length || matches.length !== 1)) { container.dispose(); return false }
       const roots = container.meshes.filter(mesh => !mesh.parent)
       if (!roots.length) { container.dispose(); return false }
       this.container = container
       for (const group of container.animationGroups) group.stop()
       container.addAllToScene()
       for (const mesh of container.meshes) { mesh.isPickable = false; mesh.checkCollisions = false; if (mesh.skeleton) mesh.alwaysSelectAsActiveMesh = true }
+      if (familiar?.ar) for (const mesh of container.meshes) mesh.layerMask = AR_LAYER
       const { min, max } = this.bounds(roots)
       const scale = modelScale(max.subtract(min))
       if (scale === undefined) { this.close(false); return false }
@@ -104,7 +120,7 @@ export class ModelViewer {
       this.shown = { source, triangles, meshes: container.meshes.length, scale, size: [size.x, size.y, size.z] }
       this.moves = modelMoveChoices(container.animationGroups.map(group => group.name), privateView)
       if (this.moves.dance !== undefined) this.shown.dance = { active: false }
-      this.play(this.moves.initial)
+      this.play(familiar ? container.animationGroups.indexOf(matches[0]!) : this.moves.initial)
       return true
     } catch {
       if (epoch === this.epoch) this.close(false)
