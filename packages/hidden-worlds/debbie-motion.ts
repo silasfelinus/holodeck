@@ -1,7 +1,7 @@
 import { CLIPS } from './plumber-motion.ts'
 import type { Motion } from './plumber-motion.ts'
 
-export const DEBBIE_FLOOR_CLIPS = ['Idle','Walk','Run','Slide','RunningJump','Backflip'] as const
+export const DEBBIE_FLOOR_CLIPS = ['Idle','Walk','Run','Slide','RunningJump','Backflip','RopeClimb'] as const
 type Clip = typeof DEBBIE_FLOOR_CLIPS[number]
 type Recipe = { clip: Clip; loop?: boolean; still?: number; range?: readonly [number,number] }
 const IDLE: Recipe = {clip:'Idle',loop:true}
@@ -10,7 +10,9 @@ const RUN: Recipe = {clip:'Run',loop:true}
 const JUMP: Recipe = {clip:'RunningJump',range:[.02,.34]}
 const FLIP: Recipe = {clip:'Backflip',range:[.14,.66]}
 const FLOOR: Partial<Record<Motion,Recipe>> = {
-  idle:IDLE, idleStretch:IDLE,
+  idle:IDLE, idleStretch:IDLE, wallEnter:WALK, wallExit:WALK,
+  floorEnter:{clip:'RopeClimb',range:[.04,.86]},
+  floorExit:{clip:'RopeClimb',range:[.86,.04]},
   skid:{clip:'Slide',range:[.55,.99]},
   slide:{clip:'Slide',range:[0,.99]},
   crouch:{clip:'Slide',still:.30},

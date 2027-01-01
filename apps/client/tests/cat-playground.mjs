@@ -30,7 +30,8 @@ try {
     await page.keyboard.up(key)
   }
   const near=async (target)=>{
-    await page.waitForFunction(target=>document.querySelector('#cat-apparatus-status').textContent===target+' is ready.',target)
+    try { await page.waitForFunction(target=>document.querySelector('#cat-apparatus-status').textContent===target+' is ready.',target,{timeout:6000}) }
+    catch (e) { throw new Error(target+' approach: '+JSON.stringify(await stage.evaluate(c=>({...c.dataset})))+'; '+await text.innerText(),{cause:e}) }
     assert.equal(await text.innerText(),target+' is ready.')
   }
   const motion=names=>page.waitForFunction(names=>names.includes(document.querySelector('#motion').textContent),names)

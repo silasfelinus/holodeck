@@ -22,6 +22,8 @@ import { cannonPresentation } from '../../../packages/hidden-worlds/stunt-cannon
 import type { Piece } from '../../../packages/hidden-worlds/stunt-layout.ts'
 import { courseSurface, emptyLevel } from '../../../packages/hidden-worlds/stunt-layout.ts'
 import { DebbieAvatar } from './debbieAvatar.ts'
+import { buildStudioPortals } from './studioPortals.ts'
+import { portalPlatformTop } from '../../../packages/hidden-worlds/stunt-portals.ts'
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T
 const labels = (id: string) => id.startsWith('wallRun') ? 'Wall run' : id.replace(/([A-Z])/g, ' $1').replace(/^./, s => s.toUpperCase())
@@ -75,11 +77,13 @@ function start() {
   const markMat = new StandardMaterial('floor-markers', scene)
   markMat.diffuseColor = Color3.FromHexString('#68869A')
   markMat.specularColor = Color3.Black()
+  const floorMarks: Mesh[] = []
   for (let i = -3; i <= 3; i++) {
     for (const cross of [false, true]) {
       const line = MeshBuilder.CreateBox('floor-line', { width: cross ? 3.05 : .008, height: .003, depth: cross ? .008 : 3.05 }, scene)
       line.position.set(cross ? 0 : i * .5, .003, cross ? i * .5 : 0)
       line.material = markMat
+      floorMarks.push(line)
     }
   }
   const body = buildRigBody(scene, 'plumber-stand-in', 'player', {
@@ -199,7 +203,7 @@ function start() {
   window.addEventListener('keydown', unlockAudio, gesture)
   window.addEventListener('pointerdown', e => { if (e.pointerType === 'mouse') unlockAudio(e) },gesture)
   window.addEventListener('pointerup', unlockAudio, gesture)
-  let mode: 'free' | 'rope' | 'trapeze' | 'pole' | 'pool' | 'clip' | 'gallery' = 'free', time = 0, paused = false
+  let mode: 'free' | 'portal' | 'rope' | 'trapeze' | 'pole' | 'pool' | 'clip' | 'gallery' = 'free', time = 0, paused = false
   const keys = new Set<string>(), held = new Set<string>()
   let queuedStunt: GroundStunt | undefined
   const clearInput = () => { keys.clear(); held.clear(); queuedStunt = undefined }
@@ -209,7 +213,17 @@ function start() {
   // following the heroine or requiring the seated spectator to move.
   const fitCamera = () => {
     const aspect = canvas.clientWidth / Math.max(1, canvas.clientHeight)
-    camera.radius = mode === 'free' ? Math.min(9, 5.3 * Math.max(1, 1.1 / Math.max(.4, aspect))) : playing() ? 3.65 : 1.65
+    camera.radius = (mode === 'free' || mode === 'portal') ? Math.min(9, 5.3 * Math.max(1, 1.1 / Math.max(.4, aspect))) : playing() ? 3.65 : 1.65
+  }
+  const portalController = new PlumberController(createRoomModel({planes:wallPlanes}),
+    (x,z,maxHeight) => ({height:portalPlatformTop(portals.route.anchor,x,z,maxHeight),contact:'solid'}))
+  const portals = buildStudioPortals(scene, () => { updateMode('portal'); portals.action.focus({preventScroll:true}) }, clearInput)
+  portals.action.onclick = () => {
+    // This private rehearsal has a clear, fixed-size stage, separate from the editor's layout.
+    if (portals.route.start(portalController.position, ([x,y,z]) =>
+      Math.hypot(x,z)<1.20 && Math.abs(portalPlatformTop(portals.route.anchor,x,z,y+.002)-y)<.002)) {
+      clearInput(); canvas.focus({preventScroll:true})
+    }
   }
   const updateMode = (next: typeof mode) => {
     mode = next; time = 0; paused = false; clearInput(); stuntSound.silence()
@@ -217,7 +231,14 @@ function start() {
     fitCamera()
     camera.alpha = mode === 'pole' ? -.65 : -Math.PI / 2
     camera.target.set(0, playing() ? .32 : .65, 0)
-    for (const mesh of wallMeshes) mesh.setEnabled(mode === 'free')
+    wallMeshes.forEach((mesh,i) => mesh.setEnabled(mode === 'free' ||
+      (mode === 'portal' && (i!==0 || portals.route.anchor.kind==='floor'))))
+    const trapRehearsal = mode==='portal' && portals.route.anchor.kind==='floor'
+    floor.setEnabled(!trapRehearsal)
+    for (const mesh of floorMarks) mesh.setEnabled(mode!=='portal')
+    portals.setActive(mode==='portal')
+    if (mode==='portal') portals.refresh(portalController.position,0)
+    for (const id of ['portal-wall','portal-floor']) $<HTMLButtonElement>(id).disabled = editingLayout
     for (const mesh of ropeMeshes) mesh.setEnabled(mode === 'rope')
     for(const [id,meshes] of [['trapeze',trapezeMeshes],['pole',poleMeshes],['pool',poolMeshes]] as const){
       for(const mesh of meshes)mesh.setEnabled(mode===id)
@@ -237,7 +258,7 @@ function start() {
     $('pause').setAttribute('aria-pressed', 'false')
     $<HTMLButtonElement>('pause').disabled = playing()
     $('pause').textContent = 'Pause preview'
-    $('mode').textContent = mode === 'free' ? 'Free play' : mode === 'rope' ? 'Rope practice' : mode === 'trapeze' ? 'Trapeze practice' : mode === 'pole' ? 'Pole practice' : mode === 'pool' ? 'Pool practice' : mode === 'gallery' ? 'Transition gallery' : 'Clip preview'
+    $('mode').textContent = mode === 'free' ? 'Free play' : mode === 'portal' ? 'Entrances rehearsal' : mode === 'rope' ? 'Rope practice' : mode === 'trapeze' ? 'Trapeze practice' : mode === 'pole' ? 'Pole practice' : mode === 'pool' ? 'Pool practice' : mode === 'gallery' ? 'Transition gallery' : 'Clip preview'
   }
   $('free').onclick = () => { resetFloor(); updateMode('free'); canvas.focus({ preventScroll: true }) }
   $('rope').onclick = () => { rope.reset(); updateMode('rope'); canvas.focus({ preventScroll: true }) }
@@ -476,7 +497,18 @@ function start() {
       const floorActor = mode === 'free' && !catFrame
         ? controller.step(absorbCatJump ? {...input,jump:false} : input,dt) : undefined
       if (floorActor?.cues?.length && !document.hidden) stuntSound.play(floorActor.cues)
-      const actor: EquipmentActor = catFrame?.actor ?? floorActor ?? (mode === 'rope' ? rope : mode === 'trapeze' ? trapeze : mode === 'pole' ? pole : pool).step(input, dt)
+      const portalFrame = mode==='portal' ? portals.route.step(dt) : undefined
+      if (mode==='portal' && portalFrame?.finished && portals.route.phase==='stage') {
+        portalController.reset()
+        portalController.position = portalFrame.actor.position
+        portalController.yaw = portalFrame.actor.yaw
+        clearInput()
+      }
+      if (mode==='portal') portals.refresh(portalController.position,portalFrame?.opening ?? 0)
+      const visible = mode!=='portal' || portals.route.phase!=='backstage'
+      const actor: EquipmentActor = catFrame?.actor ?? floorActor ?? (mode==='portal'
+        ? portalFrame?.actor ?? portalController.step(visible ? input : {x:0,z:0,jump:false,slide:false},dt)
+        : (mode === 'rope' ? rope : mode === 'trapeze' ? trapeze : mode === 'pole' ? pole : pool).step(input,dt))
       if (floorActor) {
         const [x,y,z] = actor.position
         const contact = support(x,z,y+.002)
@@ -500,7 +532,8 @@ function start() {
       if (phase === 'flight') cannonTime+=dt
       if (mode === 'free') designer.aimCannon(activeCannon?.id,activeCannon ? activeCannon.turn*Math.PI/2 + cannonAim.valueAsNumber*Math.PI/180 : undefined)
       const clip = catFrame ? debbie?.drawApparatus(actor.motion,actor.pose,actor.position,actor.yaw,actor.grip)
-        : mode === 'free' ? debbie?.draw(actor.motion, actor.pose, actor.position, actor.yaw, dt,staged) : undefined
+        : visible && (mode==='free' || mode==='portal')
+          ? debbie?.draw(actor.motion,actor.pose,actor.position,actor.yaw,dt,staged) : undefined
       const crop = !clip && staged?.crop ? Plane.FromPositionAndNormal(Vector3.FromArray(staged.crop.point),Vector3.FromArray(staged.crop.normal)) : null
       for (const material of body.materials) material.clipPlane=crop
       if (!clip) {
@@ -508,10 +541,10 @@ function start() {
         applyPose(body, staged?.pose ?? actor.pose, staged?.position ?? actor.position, actor.yaw)
         if(actor.grip)applyGrip(body,actor.grip)
       }
-      const avatar = clip ? 'debbie' : 'stand-in'
+      const avatar = clip ? 'debbie' : visible ? 'stand-in' : 'backstage'
       if (canvas.dataset.avatar !== avatar) {
         canvas.dataset.avatar = avatar
-        body.root.setEnabled(!clip)
+        body.root.setEnabled(visible && !clip)
       }
       if (canvas.dataset.avatarClip !== clip) {
         if (clip) canvas.dataset.avatarClip = clip
@@ -530,6 +563,8 @@ function start() {
         canvas.dataset.avatar = 'stand-in'
         delete canvas.dataset.avatarClip
       }
+      body.root.setEnabled(true)
+      canvas.dataset.avatar = 'stand-in'
       if (!paused) time += dt
       const id = selected.value as Motion
       const frame = mode === 'gallery' ? galleryAt(time) : { motion: id, pose: sampleMotion(id, CLIPS[id].loop ? time : time % (CLIPS[id].seconds + .55)) }
