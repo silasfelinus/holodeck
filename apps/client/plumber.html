@@ -59,6 +59,21 @@
           <button id="high-dive-board-flip" type="button">Flip and land on board</button>
         </div>
       </section>
+      <section id="bowl-rehearsal" class="courses" aria-labelledby="bowl-heading">
+        <h3 id="bowl-heading">Goldfish bowl rehearsal</h3>
+        <p class="note" id="bowl-files-help">Select the original GLB and both WAV files from the verified Oval Breach pack.
+          The files stay on this browser page. A clean high dive unlocks this optional scene.</p>
+        <label for="bowl-files">Select local rehearsal files</label>
+        <input id="bowl-files" type="file" accept=".glb,.wav" multiple aria-describedby="bowl-files-help">
+        <p id="bowl-status" role="status">Choose the three local rehearsal files. Nothing is uploaded.</p>
+        <button id="bowl-enter" type="button" disabled>Enter goldfish bowl rehearsal</button>
+        <div id="bowl-playback" hidden>
+          <button id="bowl-pause" type="button" aria-pressed="false">Pause rehearsal</button>
+          <button id="bowl-replay" type="button">Replay from start</button>
+          <button id="bowl-view" type="button">Switch to poolside view</button>
+          <button id="bowl-exit" type="button">Return to practice pool</button>
+        </div>
+      </section>
       <section id="cannon-controls" class="courses" aria-label="Performer cannon" hidden>
         <h3>Performer cannon</h3>
         <p id="cannon-status" role="status">Walk Debbie up to the cannon.</p>
