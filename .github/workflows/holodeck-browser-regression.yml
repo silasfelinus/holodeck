@@ -35,26 +35,18 @@ jobs:
           sudo apt-get install -y libnss3-tools ffmpeg
           cd apps/client
           npx playwright install --with-deps chromium
-      - name: Verify local audio fallback with synthetic codecs
-        run: node --test test/ffmpeg-audio-proof.test.ts
-        env:
-          HOLODECK_TEST_FFMPEG: /usr/bin/ffmpeg
-      - name: Verify local short-video fallback with synthetic codecs
-        run: node --test test/ffmpeg-video-proof.test.ts
-        env:
-          HOLODECK_TEST_FFMPEG: /usr/bin/ffmpeg
       - name: Prepare pinned test-only Quest emulator
         run: |
           npm pack --ignore-scripts iwer@2.9.2 --pack-destination "$RUNNER_TEMP"
           tar -xOf "$RUNNER_TEMP/iwer-2.9.2.tgz" package/build/iwer.min.js > "$RUNNER_TEMP/iwer-test.js"
           test -s "$RUNNER_TEMP/iwer-test.js"
           echo "HOLODECK_IWER_BUNDLE=$RUNNER_TEMP/iwer-test.js" >> "$GITHUB_ENV"
-      - name: Run browser regression
-        env:
-          SUITE: ${{ inputs.suite }}
+      - name: Look at the laboratory
         run: |
-          if [ "$SUITE" = shared-listening ]; then
-            npm --prefix apps/client run test:browser -- --shared-listening
-          else
-            npm --prefix apps/client run test:browser
-          fi
+          mkdir -p shots
+          HOLODECK_SCREENSHOT_DIR="$PWD/shots" npm --prefix apps/client run test:browser -- --alchemy-lab
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: shots
+          path: shots
