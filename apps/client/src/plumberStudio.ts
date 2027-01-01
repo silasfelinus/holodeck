@@ -1,4 +1,5 @@
 import type { DiveRotation } from '../../../packages/hidden-worlds/high-dive.ts'
+import { midnightLadder } from './midnightLadder.ts'
 import { HighDive, nearHighBoard } from '../../../packages/hidden-worlds/high-dive.ts'
 import { CAT_APPARATUS } from '../../../packages/hidden-worlds/cat-playground.ts'
 import { CAT_APPARATUS_LABELS, CatPlaygroundEquipment, nearCatApparatus } from '../../../packages/hidden-worlds/cat-playground-equipment.ts'
@@ -206,7 +207,7 @@ function start() {
   let activeCannon: Piece | undefined, cannonTime = 0
   const resetFloor = () => {
     controller.reset()
-    catEquipment.reset(); highDive.reset(); absorbCatJump=false
+    catEquipment.reset(); highDive.reset(); midnight.reset(); absorbCatJump=false
     lastDive=undefined; delete canvas.dataset.diveOutcome
     launched = false
     activeCannon = undefined
@@ -225,6 +226,7 @@ function start() {
   for (const id of GALLERY) selected.add(new Option(labels(id), id))
   const clockwork = clockworkRehearsal(scene,canvas)
   const stuntSound = new StuntSound(), soundInputs = new AbortController()
+  const midnight=midnightLadder(scene,canvas,$<HTMLInputElement>('midnight-files'),$('midnight-status'),stuntSound)
   const mute = $<HTMLButtonElement>('stunt-mute'), volume = $<HTMLInputElement>('stunt-volume')
   let muted = false
   const mix = () => stuntSound.mix(volume.valueAsNumber / 100, muted)
@@ -280,7 +282,7 @@ function start() {
   const updateMode = (next: typeof mode) => {
     clockwork.update(false,0)
     mode = next; time = 0; paused = false; clearInput(); stuntSound.silence()
-    if (mode !== 'free') { glideReady=absorbGlideJump=false; catEquipment.reset(); highDive.reset(); showCat(false) }
+    if (mode !== 'free') { glideReady=absorbGlideJump=false; catEquipment.reset(); highDive.reset(); midnight.reset(); showCat(false) }
     fitCamera()
     camera.alpha = mode === 'pole' ? -.65 : -Math.PI / 2
     camera.target.set(0, playing() ? (mode==='free'&&catLoft?1.10:.32) : .65, 0)
@@ -616,7 +618,12 @@ function start() {
       const catPressed = keys.has('KeyF') || !!pad?.buttons[10]?.pressed
       if (catPressed && !catActionHeld && !climbDive()) activateCat()
       catActionHeld=catPressed
+      const beforeMount=highDive.phase==='mount'
       const diveFrame=catScenery ? highDive.step(dt) : undefined
+      const catReactionAllowed=catScenery && feedOn && !diveReduce.matches && !document.hidden && highDive.phase==='board'
+      if(beforeMount && catReactionAllowed)midnight.start(highDive.piece)
+      const midnightShot=midnight.step(dt,catReactionAllowed)
+
       designer.flexHighBoard(highDive.piece?.id,highDive.flex)
       if(diveFrame?.water){
         const {position,outcome,elapsed}=diveFrame.water
@@ -711,7 +718,7 @@ function start() {
         const anchor=CAT_APPARATUS.trapeze
         updateBar(catFrame ? actor.bar.map((n,i)=>(n-anchor.origin[i])/anchor.scale) as V3 : actor.bar)
       }
-      feed.update(feedOn&&!document.hidden&&visible ? renderPosition : undefined,dt)
+      feed.update(feedOn&&!document.hidden&&visible ? renderPosition : undefined,dt,undefined,midnightShot)
       report(actor.motion)
     } else {
       feed.update(undefined,0)
@@ -735,7 +742,7 @@ function start() {
   })
   const resize = new ResizeObserver(() => { engine.resize(); fitCamera() })
   resize.observe(canvas)
-  window.addEventListener('pagehide', event => { if (!event.persisted) { soundInputs.abort(); stuntSound.dispose(); resize.disconnect(); ++avatarEpoch; assetRequest?.abort(); feed.dispose(); clockwork.dispose(); debbie?.dispose(); body.dispose(); scene.dispose(); engine.dispose() } })
+  window.addEventListener('pagehide', event => { if (!event.persisted) { soundInputs.abort(); stuntSound.dispose(); resize.disconnect(); ++avatarEpoch; assetRequest?.abort(); feed.dispose(); midnight.dispose(); clockwork.dispose(); debbie?.dispose(); body.dispose(); scene.dispose(); engine.dispose() } })
 }
 try { start() } catch (error) {
   const message = $('error')

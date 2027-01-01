@@ -73,12 +73,18 @@ export class StuntSound {
         buffer.getChannelData(0).set(samples)
         this.buffers.set(cue,buffer)
       }
-      const source=context.createBufferSource()
-      source.buffer=buffer; source.connect(out)
-      this.active.add(source)
-      source.onended=()=>{ this.active.delete(source); source.disconnect() }
-      source.start()
+      this.playFoley(buffer)
     }
+  }
+
+  playFoley(buffer:AudioBuffer) {
+    const {context,out}=this
+    if(!context||!out||context.state!=='running'||this.muted||this.volume===0||this.active.size>=6)return
+    const source=context.createBufferSource()
+    source.buffer=buffer;source.connect(out)
+    this.active.add(source)
+    source.onended=()=>{this.active.delete(source);source.disconnect()}
+    source.start()
   }
 
   silence() {
