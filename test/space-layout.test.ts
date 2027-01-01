@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import { CONSTELLATION_GARDEN, studioArrival } from '../packages/resonance/studioWorld.ts'
 import assert from 'node:assert/strict'
 import { HUB, HUB_BUDGET, HUB_SIDES, HUB_SPAWN, HUB_WALK_IN, hubLayout, portalAt } from '../apps/client/src/launchHubLayout.ts'
-import { ABYSS_SPACE, HUNT_SPACE, LAB_SPACE, MIDWIFE_SPACE,
+import { ABYSS_SPACE, HUNT_SPACE, LAB_SPACE, MIDWIFE_SPACE, PRINCESS_SPACE,
   BAND_STAGE, BAND_WING, SLIME_BOUNDS, SLIME_STAGE, slimeCityPoint, CUBE_STAGE, CUBE_WING, HUB_THRONE_SPOT, bandStagePoint, MEDIA_ENTRY_POSE, MEDIA_MODEL_SPOT, MEDIA_WING, cubeStagePoint, spaceLayout, spaceZone,
 } from '../apps/client/src/spaceLayout.ts'
 import type { WingBounds } from '../apps/client/src/spaceLayout.ts'
@@ -195,6 +195,12 @@ test('the laboratory is a place of its own, to its last corner', () => {
   const [x, y, z] = LAB_SPACE.origin
   for (const dx of [-4, 0, 4]) for (const dz of [-4, 0, 4]) assert.equal(spaceZone([x + dx, y + 1.6, z + dz]), 'alchemy-lab')
   assert.equal(spaceZone([0, 1.6, MIDWIFE_SPACE.origin[2] + 4]), 'alien-midwife'); assert.equal(spaceZone(ABYSS_SPACE.origin), 'abyssal')
+})
+
+test('the bridge of Space Princess VR is a place of its own, clear of the laboratory and the sea', () => {
+  const [x, y, z] = PRINCESS_SPACE.origin
+  for (const dx of [-3, 0, 3]) for (const dz of [-3, 0, 3]) assert.equal(spaceZone([x + dx, y + 1.2, z + dz]), 'princess-bridge')
+  assert.equal(spaceZone([0, 1.6, LAB_SPACE.origin[2] + 8]), 'alchemy-lab')
 })
 
 test('the Studio proof stage has its own zone, distinct from the ocean', () => {
