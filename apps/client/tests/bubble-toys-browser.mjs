@@ -161,7 +161,10 @@ async function questAr() {
   }, [x + width / 2, y + height / 2])
   await tap(await openTab(page, 'items'))
   await tap(at('shelf-party'))
-  await machine(page, tap)
+  const frames = n => page.evaluate(async n => {
+    for (let i = 0; i < n; i++) await new Promise(resolve => window.__holodeckTestSession.requestAnimationFrame(resolve))
+  }, n)
+  await machine(page, tap, frames)
   assert.deepEqual(errors, [])
   await session.close()
   console.log('PASS emulated Quest 3 AR stationary Bubble Machine: place, run, change both wind controls, stop, restart and clear')

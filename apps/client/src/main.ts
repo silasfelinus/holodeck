@@ -152,7 +152,7 @@ import type { PresenceFrame, PlayerPose } from '../../../packages/scene-protocol
 import type { PlayerAppearance } from '../../../packages/scene-protocol/player-appearance'
 import { boundedCharacterStep } from './characterStepTarget'
 import { placeCatalogProp } from './catalogProp'
-import { DebbieFamiliar } from './debbieFamiliar.ts'
+import { AR_FAMILIAR_PLACE, DebbieFamiliar } from './debbieFamiliar.ts'
 import { CatRoomEditor } from './catRoomEditor.ts'
 import { CatRoomStarter } from './catRoomStarter.ts'
 import { CAT_ARRIVAL } from '../../../packages/hidden-worlds/cat-room-starter.ts'
@@ -587,6 +587,7 @@ export async function start(onFirstFrame: () => void) {
   })
   let xrPose: (() => PlayerPose | null) | undefined
   let immersive = false, immersiveAr = false
+  let arFamiliarFrame: import('../../../packages/hidden-worlds/familiar-motion.ts').FamiliarPlayer | undefined
   let heldMove = 0
   /** The city, Slime City, is where everybody starts (owner direction 2026-12-22: "This will become the new hub"); `?start=hall` begins in the hall that was, `?start=wasteland` on the far side of the accident, and `?start=abyssal` at the bottom of the sea. */
   const startAt = new URLSearchParams(location.search).get('start'), startInCity = startAt !== 'hall'
@@ -2934,7 +2935,7 @@ export async function start(onFirstFrame: () => void) {
     toolkitKeys.update(!immersive && (play.used === 'keys' || play.used === 'pad'))
     if (cubeArena.active) { familiar.update(undefined,false,0); voice.updateListener(null); cubeArena.render(engine.getDeltaTime()); return }
     if (immersiveAr && scene.activeCamera && scene.activeCamera !== camera) {
-      familiar.update(undefined,false,0)
+      familiar.update(arFamiliarFrame,false,engine.getDeltaTime())
       // No world portals, collisions that move the viewer, recenter operations, or avatar pose uploads in AR.
       updateToys(scene.activeCamera.position, engine.getDeltaTime() / 1000)
       for (const root of [...handsAndTools(), ...meshes, ...placedMeshContainers.flatMap(container => container.rootNodes)]) {
@@ -3405,6 +3406,8 @@ export async function start(onFirstFrame: () => void) {
       arEffects.stop()
       offerArTablet = false
       immersiveAr = false
+      arFamiliarFrame = undefined
+      familiar.setAr(false)
       toolkit.refreshCatEditor()
       if (clearBeforeAr) scene.clearColor.copyFrom(clearBeforeAr)
       clearBeforeAr = undefined
@@ -3500,6 +3503,7 @@ export async function start(onFirstFrame: () => void) {
         stopWalking()
         clearBeforeAr = scene.clearColor.clone()
         immersiveAr = true
+        familiar.setAr(true)
         toolkit.refreshCatEditor()
         arEffects.start()
         // Geometry is optional; camera images, depth and persistent anchors are not requested.
@@ -3625,8 +3629,18 @@ export async function start(onFirstFrame: () => void) {
       const movesFrame = manager.onXRFrameObservable.add(() => { moves = movement(walking.walk, tablet.hand()) })
       // The hands, for the items in them: they lie where the controllers are, as the wasteland's guns do.
       const toyRay = new Ray(Vector3.Zero(), Vector3.Forward(), 20), toyPads = new Set<AbstractMesh>()
+      // Request the real local-floor space independently: Babylon may otherwise
+      // synthesize a floor from viewer height when local-floor is not available.
+      let familiarFloor: XRReferenceSpace | undefined
+      if (immersiveAr) void session.requestReferenceSpace('local-floor').then(space => {
+        familiarFloor = space
+        space.addEventListener('reset', () => {
+          arFamiliarFrame = undefined
+          familiar.update(undefined,false,0)
+        })
+      }).catch(() => {})
       const visibilityFx = () => {
-        if (immersiveAr && session.visibilityState !== 'visible') { arEffects.track(.25, false); arWall.invalidate(); arRoomScan.invalidate() }
+        if (immersiveAr && session.visibilityState !== 'visible') { arFamiliarFrame = undefined; arEffects.track(.25, false); arWall.invalidate(); arRoomScan.invalidate() }
       }
       if (immersiveAr) session.addEventListener('visibilitychange', visibilityFx)
       const toyFrame = manager.onXRFrameObservable.add(frame => {
@@ -3634,6 +3648,20 @@ export async function start(onFirstFrame: () => void) {
           let tracked = false
           try { tracked = session.visibilityState === 'visible' && !!manager.referenceSpace && !!frame.getViewerPose(manager.referenceSpace) } catch { /* old frame or lost tracking */ }
           const head = xr.baseExperience.camera
+          arFamiliarFrame = undefined
+          if (tracked && familiarFloor) {
+            try {
+              const pose = frame.getViewerPose(familiarFloor)
+              const ahead = head.getForwardRay(1).direction
+              if (pose && !pose.emulatedPosition && Math.hypot(ahead.x,ahead.z) > .01) {
+                const ground = head.position.y - pose.transform.position.y * manager.worldScalingFactor
+                if (Number.isFinite(ground)) arFamiliarFrame = {
+                  place: AR_FAMILIAR_PLACE, position: [head.position.x, ground, head.position.z],
+                  yaw: Math.atan2(ahead.x,ahead.z),
+                }
+              }
+            } catch { /* wait for real floor tracking */ }
+          }
           arEffects.track(engine.getDeltaTime() / 1000, tracked, [head.position.x, 0, head.position.z])
           arWall.frame(frame, manager.referenceSpace, head, manager.worldScalingFactor, tracked)
           arRoomScan.frame(frame, manager.referenceSpace, manager.worldScalingFactor, tracked)

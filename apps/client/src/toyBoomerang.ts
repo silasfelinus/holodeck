@@ -4,9 +4,13 @@ import type { Side } from '../../../packages/toys/items.ts'
 import type { Vec3 } from '../../../packages/toys/world.ts'
 import type { Grip, Play, Stage } from './toyStage'
 
+import { boomerangGrip } from './toyBoomerangGrip'
+
 export class ToyBoomerang implements Play {
   private flight: { side: Side; path: BoomerangFlight } | null = null
   private hand: Vec3 | null = null
+  private side: Side = 'right'
+  private readonly heldOffset = { left: boomerangGrip('left'), right: boomerangGrip('right') }
   private readonly down = new Map<Side, boolean>()
   private readonly xyz = Vector3.Zero()
   private readonly size = Vector3.One()
@@ -31,6 +35,7 @@ export class ToyBoomerang implements Play {
   }
   special() { return false }
   hold(grip: Grip, _: number, on: boolean, pressed = on) {
+    this.side = grip.side
     if (this.flight?.side === grip.side) this.hand = [grip.at.x, grip.at.y, grip.at.z]
     if (on && this.down.get(grip.side) === false) this.fire(grip)
     this.down.set(grip.side, pressed)
@@ -46,10 +51,18 @@ export class ToyBoomerang implements Play {
     const status = flight.path.step(seconds, this.hand, this.stage.world)
     if (status === 'caught' || status === 'recovered') {
       this.flight = null; this.hand = null
-      if (status === 'caught') { this.catches++; this.stage.haptic(flight.side, 0.26) }
+      if (status === 'caught') {
+        this.catches++
+        this.stage.haptic(flight.side, 0.64)
+        this.stage.sound.thud(flight.path.at, 0.38)
+      }
     }
   }
-  draw(frame: Matrix) { if (!this.flight) this.stage.crowd('boomerang').add(frame) }
+  draw(frame: Matrix) {
+    if (this.flight) return
+    this.heldOffset[this.side].multiplyToRef(frame, this.pose)
+    this.stage.crowd('boomerang').add(this.pose)
+  }
   drawAll() {
     const flight = this.flight
     if (!flight) return

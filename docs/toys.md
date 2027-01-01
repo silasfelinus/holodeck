@@ -37,7 +37,7 @@ their own: there an item waits until its owner comes out.
 | Trampoline | Thrown down by the trigger, it opens. Whoever comes down on it goes higher every time, up to about 27 metres, which is over many of the city's roofs. In a room it is a hop. The horde, cats and balls go up as well | To the moon: thrown down charged, its first bounce is 40 metres |
 | Boomerang | A local virtual toy that curves back toward your hand. Grip and release it in VR, use the trigger for a short-motion throw, or click on desktop. Press again to recall. | None |
 
-The boomerang has one active flight, no scoring or player hits, and a forgiving automatic catch.
+The boomerang sits upright by one end in either hand. It has one active flight, no scoring or player hits, and a forgiving automatic catch with an impact sound and a controller pulse when Comfort haptics are enabled.
 If the path back is obstructed, it returns to your hand after a short wait; do not chase it.
 Pick either hand in Assets; choosing the other hand transfers it instead of cloning it.
 Putting it away, switching rooms or losing controller tracking cancels the flight.

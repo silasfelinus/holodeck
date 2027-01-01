@@ -128,6 +128,9 @@ export class DebbieAvatar {
     anchor.setEnabled(false)
     return avatar
   }
+  includeLayer(mask: number) {
+    for (const mesh of this.bank.meshes) mesh.layerMask |= mask
+  }
   setHeight(height: number) { this.anchor.scaling.setAll(height / DEBBIE_HEIGHT) }
   private resetStunt() {
     if (!this.inStunt) return
