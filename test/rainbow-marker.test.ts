@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { PIECE, Ribbons } from '../packages/toys/ribbons.ts'
+import { PIECE, readPortableDrawing, Ribbons } from '../packages/toys/ribbons.ts'
 
 test('marker eraser removes touched segments only and asks the renderer to upload the change', () => {
   const paint = new Ribbons(10)
@@ -30,4 +30,26 @@ test('drawing can be cleared independently of toy effects and erased rainbow seg
   paint.clear()
   assert.equal(paint.visible(2), 0)
   assert.equal(trails.visible(2), 1)
+})
+
+test('portable save uses relative ink coordinates, excludes erased ink, and validates reload', () => {
+  const paint = new Ribbons(10)
+  const stroke = paint.begin('marker', [98, 100, -42], [0, 1, 0], 1, { tone: [1, .4, .5], wide: .02 })
+  paint.draw(stroke, [98.25, 100, -42], [0, 1, 0], 2)
+  paint.draw(stroke, [98.5, 100, -42], [0, 1, 0], 3)
+  paint.erase([98.12, 100, -42], .01, 3)
+  const text = JSON.stringify(paint.saveDrawing(3))
+  const reopened = readPortableDrawing(text)
+  assert.ok(reopened)
+  assert.equal(reopened.pieces.length, 1)
+  assert.deepEqual(reopened.pieces[0]!.slice(0, 6), [-.125, 0, 0, .25, .125, 0])
+  assert.equal(readPortableDrawing(JSON.stringify({ version: 2, pieces: reopened.pieces })), null)
+  assert.equal(readPortableDrawing(JSON.stringify({ version: 1, pieces: Array(701).fill(reopened.pieces[0]) })), null)
+  assert.equal(readPortableDrawing(JSON.stringify({ version: 1, pieces: [[...reopened.pieces[0]!.slice(0, 19), 2, 0.02, 0.02, 0, 0]] })), null)
+  assert.equal(paint.openDrawing(reopened, [2, 3, 4], 5), false, 'opening never deletes the active drawing')
+  const later = new Ribbons(10)
+  assert.equal(later.openDrawing(reopened, [2, 3, 4], 500), true)
+  assert.deepEqual(Array.from(later.data.slice(0, 7)), [1.875, 3, 4, .25, 2.125, 3, 4])
+  assert.equal(later.data[19], 3)
+  assert.equal(later.visible(600), 1)
 })

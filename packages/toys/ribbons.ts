@@ -12,6 +12,26 @@ export const PIECE = 24
 export const ROOM = { paint: 700, trails: 700 }
 /** Seconds a stroke of paint stays, and at its end takes to go. */
 export const PAINT = { stays: 45, goes: 4, wide: 0.075, step: 0.035 }
+export type PortableDrawing = Readonly<{ version: 1; pieces: readonly number[][] }>
+
+const portable = (pieces: number[][]): PortableDrawing | null => {
+  if (!pieces.length || pieces.length > ROOM.paint || !pieces.every(row => Array.isArray(row) &&
+    row.length === PIECE && row.every(n => Number.isFinite(n)) && (row[19] === 0 || row[19] === 3)
+    && [0, 1, 2, 4, 5, 6].every(i => Math.abs(row[i]!) <= 8)
+    && [3, 7].every(i => row[i]! >= 0 && row[i]! <= 10000)
+    && [8, 9, 10, 12, 13, 14].every(i => Math.abs(row[i]!) <= 1)
+    && [16, 17, 18, 23].every(i => row[i]! >= 0 && row[i]! <= 1)
+    && [20, 21].every(i => row[i]! > 0 && row[i]! <= .4)
+    && row[11] === 0 && row[15] === 0 && row[22] === 0)) return null
+  return { version: 1, pieces }
+}
+export function readPortableDrawing(raw: string | null): PortableDrawing | null {
+  if (!raw || raw.length > 180_000) return null
+  try {
+    const value = JSON.parse(raw)
+    return value?.version === 1 && Array.isArray(value.pieces) ? portable(value.pieces) : null
+  } catch { return null }
+}
 
 export type Stroke = { style: Style; tone: readonly [number, number, number]; wide: number; stays: number; at: Vec3; side: Vec3; born: number; along: number; seed: number; /** The piece before this end, to be bent round the corner; -1 with none. */ last: number; count: number }
 
@@ -73,6 +93,44 @@ export class Ribbons {
       if (far < least) { least = far; best = { band: Math.max(0, Math.min(6, Math.floor((on / (wide || 1) * 0.5 + 0.5) * 7))), at: p, along: data[o + 3]! } }
     }
     return best
+  }
+  /** A sketch keeps the ink only, centered on its own bounds, never the room pose. */
+  saveDrawing(now: number): PortableDrawing | null {
+    const pieces: number[][] = [], low = [Infinity, Infinity, Infinity], high = [-Infinity, -Infinity, -Infinity]
+    for (let id = this.made - this.filled; id < this.made; id++) {
+      const o = id % this.most * PIECE, style = this.data[o + 19]!, stays = this.data[o + 22]!
+      if ((style !== 0 && style !== 3) || !stays || now - this.data[o + 15]! >= stays) continue
+      const row = Array.from(this.data.subarray(o, o + PIECE))
+      for (let i = 0; i < 3; i++) {
+        low[i] = Math.min(low[i]!, row[i]!, row[i + 4]!)
+        high[i] = Math.max(high[i]!, row[i]!, row[i + 4]!)
+      }
+      row[11] = row[15] = row[22] = 0
+      pieces.push(row)
+    }
+    for (const row of pieces) {
+      for (let i = 0; i < 3; i++) {
+        const origin = (low[i]! + high[i]!) / 2
+        row[i] = row[i]! - origin
+        row[i + 4] = row[i + 4]! - origin
+      }
+      for (let i = 0; i < PIECE; i++) row[i] = Math.round(row[i]! * 10000) / 10000
+    }
+    return portable(pieces)
+  }
+  /** Deliberate open at a new point. Old session coordinates cannot affect placement. */
+  openDrawing(drawing: PortableDrawing, at: Vec3, now: number) {
+    if (!at.every(Number.isFinite) || !Number.isFinite(now) || drawing.pieces.length > this.most || this.visible(now)) return false
+    this.clear()
+    for (const piece of drawing.pieces) {
+      const row = [...piece], i = this.made++, stays = row[19] === 3 ? 1e6 : PAINT.stays
+      for (let n = 0; n < 3; n++) { row[n] = row[n]! + at[n]!; row[n + 4] = row[n + 4]! + at[n]! }
+      row[11] = row[15] = now
+      row[22] = stays
+      this.data.set(row, i * PIECE)
+      this.until = Math.max(this.until, now + stays)
+    }
+    return true
   }
   /** Remove only ribbon segments that the marker tip comes close enough to touch. */
   erase(at: Vec3, radius: number, now: number): number {

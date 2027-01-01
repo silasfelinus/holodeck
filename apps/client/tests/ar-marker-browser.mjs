@@ -40,7 +40,7 @@ try {
   await press(page, AR_BUTTON)
   await page.waitForFunction(() => document.querySelector('#world')?.dataset.xrPresentation === 'ar')
   await page.waitForFunction(() => document.querySelector('#world')?.dataset.xrTool === 'tablet')
-  const spots = toySpots({ shelves: SHELVES, cards: shelfOf('party').map(id => ({ id })), brush: { color: 'Rainbow', erasing: false }, limit: null, out: 0 }, false)
+  const spots = toySpots({ shelves: SHELVES, cards: shelfOf('party').map(id => ({ id })), brush: { color: 'Rainbow', erasing: false, saved: true }, limit: null, out: 0 }, false)
   const at = key => spots.find(s => s.key === key)
   const tap = ({ x, y, width, height }) => page.locator('#tablet-face').evaluate((face, [x, y]) => {
     const box = face.getBoundingClientRect()
@@ -72,6 +72,7 @@ try {
   await expect('s => s.party.paint >= 5')
   const painted = (await get()).party.paint
   await stickTwice(page, holder)
+  await tap(at('brush-save'))
   await tap(at('brush-erase'))
   await expect('s => s.party.eraser')
   await stickTwice(page, holder)
@@ -80,6 +81,17 @@ try {
   await stickTwice(page, holder)
   await tap(at('brush-clear'))
   await expect('(s, hand) => s[hand].startsWith("rainbow") && s.party.paint === 0', brushHand)
+  // Leave immersive tracking entirely, then reload the app: the slot persists but the room pose did not.
+  await page.evaluate(() => window.__holodeckTestSession.end())
+  await page.reload({ waitUntil: 'load' })
+  await page.waitForFunction(() => Number(document.querySelector('#world')?.dataset.renderedFrames) >= 10, null, { timeout: 95000 })
+  await tablet(page, true)
+  await press(page, await openTab(page, 'items'))
+  await press(page, at('shelf-party'))
+  await press(page, at('item-rainbow'))
+  await expect('s => s.party.paint === 0')
+  await press(page, at('brush-open'))
+  await expect('(s, count) => s.party.paint === count', painted)
   assert.deepEqual(errors, [])
-  console.log('PASS simulated Quest AR: Assets tablet palette, controller stroke, tip erase, drawing-only clear, no errors.')
+  console.log('PASS simulated Quest AR: Assets tablet palette, controller stroke, tip erase, drawing-only clear, saved drawing after tracking exit and reload, no errors.')
 } finally { await browser.close() }
