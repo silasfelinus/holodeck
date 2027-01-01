@@ -3,11 +3,14 @@ import { FamiliarMotion, type FamiliarDirection, type FamiliarPlayer } from '../
 import { sampleMotion, type V3 } from '../../../packages/hidden-worlds/plumber-motion.ts'
 import { FAMILIAR_DEFAULT_SIZE, FAMILIAR_HEIGHTS, familiarBody, familiarPathFits } from '../../../packages/hidden-worlds/familiar-clearance.ts'
 import { catRoomRoam } from '../../../packages/hidden-worlds/cat-room-starter.ts'
+import { PoseStudio } from './poseStudioTablet.ts'
 import { DebbieAvatar } from './debbieAvatar.ts'
 
 export class DebbieFamiliar {
   private avatar?: DebbieAvatar
   private request?: AbortController
+  readonly poseStudio = new PoseStudio((()=>{try{return localStorage}catch{return undefined}})())
+  private position?: {position:V3;yaw:number}
   private status='Off'
   private failed=false
   private enabled=false
@@ -30,6 +33,7 @@ export class DebbieFamiliar {
   }
   view(){return {enabled:this.enabled,manual:this.movement.mode==='manual',status:this.status,available:!!this.surfaceFrame,height:this.height,heightNotice:this.heightNotice,
     smaller:this.size>0,larger:this.size<FAMILIAR_HEIGHTS.length-1}}
+  canPose(){return !!(this.enabled&&this.surfaceFrame&&this.avatar&&this.position)}
   private get height(){return FAMILIAR_HEIGHTS[this.size]!}
   changeHeight(step:-1|1){
     const next=this.size+step, height=FAMILIAR_HEIGHTS[next]
@@ -52,7 +56,7 @@ export class DebbieFamiliar {
     this.enabled=!this.enabled
     if(this.enabled)this.failed=false
     this.movement.setMode(this.enabled?'follow':'off')
-    if(!this.enabled){this.avatar?.hide();this.present('Off')}
+    if(!this.enabled){this.poseStudio.close();this.avatar?.hide();this.present('Off')}
     else this.present(this.avatar?'Following':'Loading Debbie')
     this.changed()
   }
@@ -65,6 +69,8 @@ export class DebbieFamiliar {
     if(this.surfaceFrame)this.movement.command(direction,this.surfaceFrame,this.surface)
   }
   clear(){
+    this.poseStudio.close();this.position=undefined
+    delete this.canvas.dataset.familiarPose
     this.enabled=false;this.opted=true
     this.size=FAMILIAR_DEFAULT_SIZE;this.heightNotice='';this.avatar?.setHeight(this.height)
     delete this.canvas.dataset.familiarHeight
@@ -111,9 +117,17 @@ export class DebbieFamiliar {
   update(frame:FamiliarPlayer|undefined, showCat:boolean, delta:number){
     const old=this.surfaceFrame
     this.surfaceFrame=frame
+    if(old?.place!==frame?.place&&this.poseStudio.active){
+      this.poseStudio.close();this.position=undefined;this.changed()
+    }
     if(!!old!==!!frame)this.changed()
     const preview=!!frame&&showCat&&!this.opted
     if(!frame||(!this.enabled&&!preview)){
+      this.position=undefined
+      const hadStudio=this.poseStudio.active
+      this.poseStudio.close()
+      if(hadStudio)this.changed()
+      delete this.canvas.dataset.familiarPose
       if(!frame&&this.enabled){this.movement.setMode('follow');this.movement.reset();this.present('Paused here')}
       this.avatar?.hide()
       delete this.canvas.dataset.catResident
@@ -125,10 +139,24 @@ export class DebbieFamiliar {
       return
     }
     const dt=Math.min(.05,Math.max(0,delta/1000))
+    const wasPlaying=this.poseStudio.isPlaying
+    const pose=this.canPose()&&this.poseStudio.sample(dt)
+    if(wasPlaying&&!this.poseStudio.isPlaying)this.changed()
+    if(pose&&this.position){
+      const [x,,z]=this.position.position
+      const yaw=frame ? Math.atan2(frame.position[0]-x,frame.position[2]-z) : this.position.yaw
+      const joints=this.avatar.drawFamiliarPose(pose,this.position.position,yaw)
+      // A non-personal diagnostic for the renderer integration tests.
+      this.canvas.dataset.familiarPose=String(joints)
+      this.canvas.dataset.familiarMotion='pose'
+      return
+    }
+    delete this.canvas.dataset.familiarPose
     this.elapsed+=dt
     if(preview)this.roamed+=dt
     const state=preview?catRoomRoam(this.roamed):this.movement.advance(frame,this.surface,dt)
-    if(!state){this.avatar.hide();this.present('Waiting for clear floor');return}
+    if(!state){this.position=undefined;this.avatar.hide();this.present('Waiting for clear floor');return}
+    this.position={position:[...state.position],yaw:state.yaw}
     this.avatar.setHeight(preview?FAMILIAR_HEIGHTS[FAMILIAR_DEFAULT_SIZE]:this.height)
     const clip=this.avatar.draw(state.motion,sampleMotion(state.motion,this.elapsed),state.position,state.yaw,dt)
     if(this.enabled)this.present(this.movement.mode==='manual'?'Manual control':'Following')
