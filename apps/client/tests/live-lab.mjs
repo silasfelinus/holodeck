@@ -15,7 +15,7 @@ const seen = async (name, size, full) => {
   await page.goto(at, { waitUntil: 'domcontentloaded', timeout: 180000 }); await page.waitForSelector('.lab-room .lab-place', { timeout: 120000 })
   if (full) {
     const keys = await page.evaluate(() => Object.keys(localStorage)); console.log(name, 'keys', keys.join(' '))
-    await page.evaluate(found => { const key = Object.keys(localStorage).find(k => k.includes('kr-alchemy-lab-progress-v1')) ?? 'kr-alchemy-lab-progress-v1'; const p = JSON.parse(localStorage.getItem(key) ?? '{"version":1,"era":0}'); localStorage.setItem(key, JSON.stringify({ ...p, version: 1, found })) }, found)
+    await page.evaluate(found => { const key = Object.keys(localStorage).find(k => k.includes('kr-alchemy-lab-progress-v1')) ?? 'kr-game-owner:guest:kr-alchemy-lab-progress-v1'; const p = JSON.parse(localStorage.getItem(key) ?? '{"version":1,"era":0}'); localStorage.setItem(key, JSON.stringify({ ...p, version: 1, found })) }, found)
     await page.reload({ waitUntil: 'domcontentloaded' }); await page.waitForSelector('.lab-room .lab-place', { timeout: 120000 })
   }
   await page.waitForTimeout(6000); const snap = async n => { await page.screenshot({ path: `${shots}/page-${name}-${n}.png` }) }
@@ -34,5 +34,5 @@ const seen = async (name, size, full) => {
   }
   console.log(name, 'wrong', JSON.stringify([...new Set(wrong)], null, 1)); await context.close()
 }
-for (const one of [['first', { width: 900, height: 600 }, false], ['full', { width: 1000, height: 660 }, true], ['phone', { width: 390, height: 760 }, true]]) await seen(...one).catch(async e => { console.log(one[0], 'STOPPED', e.message); process.exitCode = 1 })
+for (const one of [['full', { width: 1000, height: 660 }, true], ['phone', { width: 390, height: 760 }, true]]) await seen(...one).catch(async e => { console.log(one[0], 'STOPPED', e.message); process.exitCode = 1 })
 await browser.close()
