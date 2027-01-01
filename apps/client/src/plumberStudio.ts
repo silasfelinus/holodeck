@@ -6,6 +6,7 @@ import { CAT_APPARATUS_LABELS, CatPlaygroundEquipment, nearCatApparatus } from '
 import type { CatApparatus } from '../../../packages/hidden-worlds/cat-playground-equipment.ts'
 import { catPlaygroundScenery } from './catPlaygroundScenery.ts'
 import { clockworkRehearsal } from './clockworkRehearsal.ts'
+import { bowlRehearsal } from './bowlRehearsal.ts'
 import { stageWallFeed } from './stageWallFeed.ts'
 import { breakALegReturn } from './flatGame'
 import { StuntSound } from './stuntSound.ts'
@@ -206,6 +207,7 @@ function start() {
   let glideReady=false, absorbGlideJump=false
   let activeCannon: Piece | undefined, cannonTime = 0
   const resetFloor = () => {
+    bowl.reset()
     controller.reset()
     catEquipment.reset(); highDive.reset(); midnight.reset(); absorbCatJump=false
     lastDive=undefined; delete canvas.dataset.diveOutcome
@@ -261,6 +263,11 @@ function start() {
     canvas.focus({preventScroll:true})
   }
   const clearInput = () => { keys.clear(); held.clear(); queuedStunt = undefined; queuedTurn = undefined; queuedGlide = undefined }
+  const bowl = bowlRehearsal(engine, canvas, {
+    clearInput: () => { clearInput(); stuntSound.silence() },
+    quietStage: () => { clockwork.update(false, 0); feed.update(undefined, 0) },
+    soundLevel: () => muted ? 0 : volume.valueAsNumber / 100,
+  })
   let editingLayout = false
   const playing = () => mode !== 'clip' && mode !== 'gallery'
   // Fit the full wall-practice area, including the near corners, without
@@ -282,7 +289,7 @@ function start() {
   const updateMode = (next: typeof mode) => {
     clockwork.update(false,0)
     mode = next; time = 0; paused = false; clearInput(); stuntSound.silence()
-    if (mode !== 'free') { glideReady=absorbGlideJump=false; catEquipment.reset(); highDive.reset(); midnight.reset(); showCat(false) }
+    if (mode !== 'free') { bowl.reset(); glideReady=absorbGlideJump=false; catEquipment.reset(); highDive.reset(); midnight.reset(); showCat(false) }
     fitCamera()
     camera.alpha = mode === 'pole' ? -.65 : -Math.PI / 2
     camera.target.set(0, playing() ? (mode==='free'&&catLoft?1.10:.32) : .65, 0)
@@ -536,6 +543,7 @@ function start() {
     const board=nearHighBoard(authoredLevel.pieces,controller.position)
     if(!board||!highDive.enter(board,controller.position))return false
     resetDiveDisplay()
+    bowl.reset()
     clearInput()
     return true
   }
@@ -575,6 +583,7 @@ function start() {
   }
   let catActionHeld=false
   engine.runRenderLoop(() => {
+    if (bowl.render(engine.getDeltaTime() / 1000)) return
     clockwork.update(mode==='free' && !document.hidden,engine.getDeltaTime()/1000)
     const cat=mode==='free' && designer.isCatPlayground()
     showCat(cat,cat && authoredLevel.pieces.some(p=>p.kind==='ceilingBoard'))
@@ -637,6 +646,7 @@ function start() {
       }
       if(diveFrame?.entry){
         catEquipment.enterPoolFromDive(diveFrame.entry.position,diveFrame.entry.yaw)
+        bowl.recordDive(diveFrame.entry.outcome)
         clearInput()
       }
       const catFrame = catScenery && !diveFrame ? catEquipment.step(input,dt) : undefined
@@ -742,7 +752,7 @@ function start() {
   })
   const resize = new ResizeObserver(() => { engine.resize(); fitCamera() })
   resize.observe(canvas)
-  window.addEventListener('pagehide', event => { if (!event.persisted) { soundInputs.abort(); stuntSound.dispose(); resize.disconnect(); ++avatarEpoch; assetRequest?.abort(); feed.dispose(); midnight.dispose(); clockwork.dispose(); debbie?.dispose(); body.dispose(); scene.dispose(); engine.dispose() } })
+  window.addEventListener('pagehide', event => { if (!event.persisted) { soundInputs.abort(); stuntSound.dispose(); resize.disconnect(); ++avatarEpoch; assetRequest?.abort(); feed.dispose(); midnight.dispose(); clockwork.dispose(); bowl.dispose(); debbie?.dispose(); body.dispose(); scene.dispose(); engine.dispose() } })
 }
 try { start() } catch (error) {
   const message = $('error')
