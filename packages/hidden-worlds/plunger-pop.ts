@@ -50,6 +50,9 @@ export class PlungerPop {
   private next=1
   private offset=0
   private points=0
+  private readonly targetsEnabled: boolean
+
+  constructor(targetsEnabled=true) { this.targetsEnabled=targetsEnabled }
 
   get score(){return this.points}
   get equipped(){return this.view!==null}
@@ -101,7 +104,7 @@ export class PlungerPop {
   }
 
   private fill(avoid?:Vec3) {
-    if(!this.view)return
+    if(!this.view||!this.targetsEnabled)return
     const v=this.view
     for(let i=0;i<slots.length&&this.targets.length<3;i++){
       const j=this.offset++%slots.length,[side,up,depth,radius]=slots[j]!
@@ -112,7 +115,7 @@ export class PlungerPop {
     }
   }
 
-  step(seconds:number):PopEvent[] {
+  step(seconds:number, practiceSweep?: (from:Vec3,to:Vec3,radius:number)=>void):PopEvent[] {
     const v=this.view,dt=Number.isFinite(seconds)?Math.min(.05,Math.max(0,seconds)):0
     if(!v||!Number.isFinite(dt)||!dt)return []
     const events:PopEvent[]=[],removed=new Set<number>()
@@ -127,6 +130,11 @@ export class PlungerPop {
       for(const t of this.targets){
         const hit=intersectTarget(s.at,delta,t)
         if(hit<best){best=hit;target=t}
+      }
+      // Ordinary AR practice shares opt-in targets without scoring or bypassing the nearest wall.
+      if (!this.targetsEnabled && practiceSweep) {
+        const fraction=barrier?Math.max(0,barrier.at-1e-5):1
+        if (fraction>0) practiceSweep(s.at,add(s.at,delta,fraction),RADIUS)
       }
       if(target){
         this.targets=this.targets.filter(t=>t.id!==target.id)

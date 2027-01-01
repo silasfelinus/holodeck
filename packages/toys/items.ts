@@ -6,7 +6,7 @@
 // here, a shape in shapes.ts and what its trigger does, named in toyBox.ts; holding,
 // dropping, throwing, the special's bar and, for a weapon, the horde then come with it.
 
-export type ItemId = 'butterfly' | 'superball' | 'laser' | 'cat' | 'trampoline' | 'sparkler' | 'rainbow' | 'poi' | 'confetti' | 'bubbles' | 'dancefloor' | 'bubble-machine' | 'bubble-gun' | 'boomerang'
+export type ItemId = 'butterfly' | 'superball' | 'laser' | 'cat' | 'trampoline' | 'sparkler' | 'rainbow' | 'poi' | 'confetti' | 'bubbles' | 'dancefloor' | 'bubble-machine' | 'bubble-gun' | 'boomerang' | 'plunger'
 export type Shelf = 'toys' | 'party'
 export type Item = {
   name: string
@@ -36,6 +36,7 @@ export const ITEMS: Readonly<Record<ItemId, Item>> = {
   superball: { name: 'Superball launcher', line: 'Every bounce hits harder.', color: '#ff4fa3', shelf: 'toys', weapon: true, board: 'horde', every: 0.17, does: 'fire', special: { name: 'The Big One', line: 'One huge ball that flattens the lot.' } },
   laser: { name: 'Laser gun', line: 'It comes off the walls.', color: '#7a4be0', shelf: 'toys', weapon: true, board: 'horde', every: 0.22, does: 'fire', special: { name: 'Mirror ball', line: 'It hangs there and finds everybody.' } },
   cat: { name: 'Cat bazooka', line: 'Nine cats, who enjoy it and walk back.', color: '#8f9a3a', shelf: 'toys', weapon: true, board: 'horde', every: 0.42, does: 'fire', special: { name: 'Nine lives', line: 'Every cat at once.' } },
+  plunger: { name: 'Suction-cup gun', line: 'Cartoon plungers stick to a confirmed wall or a virtual practice panel.', color: '#ff5954', shelf: 'toys', weapon: false, board: null, every: 0.3, plain: true, does: 'pop a plunger', tips: ['AR only. The glowing frame marks the virtual practice panel.', 'Use Targets separately if you want them.', 'Put away drops this toy and clears its plungers.'], special: { name: '', line: '' } },
   trampoline: { name: 'Trampoline', line: 'Higher every bounce, up to the roofs.', color: '#e02a77', shelf: 'toys', weapon: false, board: 'height', every: 0.6, does: 'throw it down', special: { name: 'To the moon', line: 'The next bounce clears everything.' } },
   boomerang: { name: 'Boomerang', line: 'The little arc that comes back to you.', color: '#ffb23e', shelf: 'toys', weapon: false, board: null, every: 0.25, plain: true, does: 'throw or recall', wand: true, tap: true, tips: ['In VR, close your grip and let go to throw.', 'Trigger or click: gentle throw or recall.', 'Keep your hand nearby for a gentle catch.'], special: { name: '', line: '' } },
   butterfly: { name: 'Rainbow butterfly', line: 'Enamel robot with a charging perch.', color: '#a957d7', shelf: 'party', weapon: false, board: null, every: 0.25, does: 'release or recall', wand: true, tap: true, tips: ['Tap once: it flies. Tap again: it comes back.', 'It returns by itself after a short flight.', 'Put away packs up the robot and its perch.'], special: { name: 'Come home', line: 'Call it back when charged.' } },
@@ -51,7 +52,7 @@ export const ITEMS: Readonly<Record<ItemId, Item>> = {
 export const ITEM_ORDER = Object.keys(ITEMS) as ItemId[]
 export const SHELVES: readonly { id: Shelf; name: string }[] = [{ id: 'toys', name: 'Toys' }, { id: 'party', name: 'Party' }]
 export const shelfOf = (shelf: Shelf, inAr = false) =>
-  ITEM_ORDER.filter(id => ITEMS[id].shelf === shelf && (!inAr || id !== 'bubble-gun'))
+  ITEM_ORDER.filter(id => (id !== 'plunger' || inAr) && ITEMS[id].shelf === shelf && (!inAr || id !== 'bubble-gun'))
 export const isItem = (id: unknown): id is ItemId => typeof id === 'string' && Object.hasOwn(ITEMS, id)
 
 /** What fills a weapon's special: a little by waiting, more by hitting. */
