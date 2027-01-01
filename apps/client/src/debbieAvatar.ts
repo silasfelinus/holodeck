@@ -202,7 +202,7 @@ export class DebbieAvatar {
       this.drawStunt(motion,cannon.pose,cannon.position,yaw)
       return cannon.clip
     }
-    if (motion === 'fall' || motion === 'airTurn' || isGroundStunt(motion) || motion === 'wallRunLeft' || motion === 'wallRunRight') return this.drawStunt(motion,pose,position,yaw)
+    if (motion === 'fall' || motion === 'airTurn' || motion.endsWith('Glide') || isGroundStunt(motion) || motion === 'wallRunLeft' || motion === 'wallRunRight') return this.drawStunt(motion,pose,position,yaw)
     if (this.inStunt) {
       const rotation = this.stuntPivot.rotation
       const wrap = (r:number) => Math.atan2(Math.sin(r),Math.cos(r))
