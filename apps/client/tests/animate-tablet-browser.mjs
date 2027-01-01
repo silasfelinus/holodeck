@@ -55,7 +55,6 @@ for(const mode of modes){
       await see('xrPresentation','vr')
       await stickTwice(page)
       await see('xrTool','tablet')
-      await tablet(page,true)
     }
     if(mode!=='desktop')tap=rect=>page.locator('#tablet-face').evaluate((face,{x,y,width,height})=>{
       const b=face.getBoundingClientRect(),e={button:0,isPrimary:true,pointerId:1,pointerType:'mouse',clientX:b.left+(x+width/2)/768*b.width,clientY:b.top+(y+height/2)/512*b.height}
@@ -97,7 +96,7 @@ for(const mode of modes){
     await tap(box('play'))
     await see('familiarAnimateClip','Idle')
     if(mode==='desktop')await tablet(page,false)
-    else await page.evaluate(()=>window.__holodeckTestSession.end())
+    else await page.evaluate(()=>{void window.__holodeckTestSession.end()})
     await see('familiarAnimateClip',null)
     await page.locator('#kr-sign-out').evaluate(node=>node.click())
     await see('familiar','Off')
