@@ -10,7 +10,7 @@ import { FAMILIARS, FIGURES, SPELLS, SPELL_WORDS, familiarsOf, secretOf, secrets
 import type { Familiar, Figure, Spell } from './rules/secrets.ts'
 
 /** Over the door, behind whoever stands at the cauldron. */
-export const PORTRAIT = { at: along(6, LAB.apothem - 0.15, 0, 2.31), wide: 0.42, high: 0.54, side: 6 } as const
+export const PORTRAIT = { at: along(6, LAB.apothem - 0.17, 0, 2.31), wide: 0.42, high: 0.54, side: 6 } as const
 export const POSES = ['Somebody in a heavy coat, sitting up straight.', 'Somebody in a heavy coat, fast asleep.', 'Somebody in a heavy coat, having tea.', 'Somebody in a heavy coat, holding up a globe.', 'An empty chair, and a hat.'] as const
 /** Where each of them has settled, and which way it looks. `reach` is how big it is to a hand or a ray. */
 export const PERCHES: Readonly<Record<Familiar, { at: Vec3; yaw: number; reach: number }>> = {
