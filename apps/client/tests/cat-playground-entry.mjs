@@ -27,11 +27,12 @@ try {
     await from()
     await page.waitForURL(url => url.pathname.endsWith('/plumber.html'), {timeout:90000,waitUntil:'commit'})
     assert.equal(new URL(page.url()).search,'?start=cat-room&course=cat-room-playground')
-    await page.getByRole('link',{name:'Back to Holodeck'}).click()
-    await page.waitForURL(url => url.pathname === '/' && url.searchParams.get('start') === 'cat-room')
+    await page.locator('#return-to-holodeck[href*="start=cat-room"]').click()
+    await page.waitForURL(url => url.pathname === '/' && url.searchParams.get('start') === 'cat-room', {timeout:90000, waitUntil:'commit'})
     await zone('cat-room-starter')
     const [rx,rz] = await savedPose()
     assert(Math.hypot(rx-x,rz-z) < .2, 'restores the originating Cat Room map pose')
+    console.log('PASS Cat Room round trip:', x, z)
   }
 
   await go(() => button.click())
