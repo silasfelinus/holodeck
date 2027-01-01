@@ -13,7 +13,7 @@ const browser = await chromium.launch({
   args: ['--enable-unsafe-swiftshader', '--use-angle=swiftshader'],
 })
 try {
-  for (const scenario of (process.env.HOLODECK_AR_SCENARIO ? [process.env.HOLODECK_AR_SCENARIO] : ['unsupported', 'denied', 'available'])) {
+  for (const scenario of (process.env.HOLODECK_AR_SCENARIO ? [process.env.HOLODECK_AR_SCENARIO] : ['unsupported', 'denied', 'available', 'mesh-only'])) {
     const context = await browser.newContext({ viewport: { width: 1280, height: 760 } })
     await tabletAway(context)
     await context.route('**/*', route => new URL(route.request().url()).origin === origin.origin ? route.continue() : route.abort())
@@ -23,23 +23,32 @@ try {
         const device = new IWER.XRDevice(scenario === 'unsupported' ? { ...IWER.metaQuest3, supportedSessionModes: ['inline', 'immersive-vr'] } : IWER.metaQuest3)
         device.installRuntime({ forceInstall: true })
         const request = navigator.xr.requestSession.bind(navigator.xr)
-        window.xrRequests = []
+        window.xrRequests = []; window.arReferenceRequests = []
         navigator.xr.requestSession = async (mode, options) => {
           window.xrRequests.push({ mode, options })
           if (scenario === 'denied' && mode === 'immersive-ar') throw new DOMException('Denied in fixture', 'NotAllowedError')
           const session = await request(mode, options)
           if (mode !== 'inline') window.lastImmersiveSession = session
           if (mode === 'immersive-ar') {
+            const refRequest = session.requestReferenceSpace.bind(session)
+            session.requestReferenceSpace = type => { window.arReferenceRequests.push(type); return refRequest(type) }
             const frameRequest = session.requestAnimationFrame.bind(session)
+            const roomMeshes = Array.from({length:55},(_,i)=>({
+              meshSpace:{}, semanticLabel:'floor', vertices:new Float32Array([0,0,0,4,0,0,0,0,6]),
+              indices:new Uint32Array([0,1,2]), offset:i/10
+            }))
+            const bySpace = new Map(roomMeshes.map(mesh=>[mesh.meshSpace,mesh]))
             const wall = {planeSpace:{},semanticLabel:'wall',lastChangedTime:0,
               polygon:[{x:-1.5,y:0,z:-1.4},{x:1.5,y:0,z:-1.4},{x:1.5,y:0,z:1.4},{x:-1.5,y:0,z:1.4}]}
             const floor = {...wall,planeSpace:{},semanticLabel:'floor'}
             let wallMatrix, floorMatrix
             session.requestAnimationFrame = callback => frameRequest((time, frame) => {
               const realPose = frame.getPose.bind(frame)
-              Object.defineProperty(frame,'detectedMeshes',{value:undefined})
+              Object.defineProperty(frame,'detectedMeshes',{value:window.testMeshes ? roomMeshes : undefined})
               Object.defineProperty(frame,'detectedPlanes',{value:window.testPlanes ? [wall,floor] : undefined})
               frame.getPose = (space, ref) => {
+                const chunk = bySpace.get(space)
+                if (chunk) return {transform:{matrix:[1,0,0,0,0,1,0,0,0,0,1,0,chunk.offset,0,2,1]}}
                 if (space !== wall.planeSpace && space !== floor.planeSpace) return realPose(space,ref)
                 const pose = frame.getViewerPose(ref)
                 if (!pose) return null
@@ -102,6 +111,29 @@ try {
         const scanButton={x:250,y:455,width:264,height:47}
         const saveButton={x:522,y:455,width:214,height:47}
         const seeScan = state => page.waitForFunction(s => document.querySelector('#world')?.dataset.arRoomScan === s, state, {timeout:25000}).catch(async error => { console.error('Scan:', state, await page.locator('#world').getAttribute('data-ar-room-scan'), errors); throw error })
+        if (scenario === 'mesh-only') {
+          await page.evaluate(() => window.testMeshes=true)
+          await pressXRTablet(scanButton)
+          await seeScan('No plane access '+String.fromCharCode(183)+' 55 meshes')
+          await pressXRTablet(saveButton)
+          await seeScan('Exit AR to download')
+          await pressXRTablet()
+          await see('to-vr')
+          const panel = page.locator('#room-capture-export')
+          await panel.getByText('0 outlines, 55 meshes ready.',{exact:false}).waitFor()
+          const got = page.waitForEvent('download')
+          await panel.getByRole('button',{name:'Download room JSON'}).click()
+          const capture=JSON.parse(await readFile(await (await got).path(),'utf8'))
+          assert.equal(capture.playBoundaryUsed,false)
+          assert.equal(capture.coverage.planesSaved,0)
+          assert.equal(capture.coverage.meshesSaved,55)
+          assert.deepEqual(capture.coverage.observedSizeM,[9.4,0,6])
+          assert.ok(!(await page.evaluate(() => window.arReferenceRequests)).includes('bounded-floor'))
+          assert.deepEqual(errors, [])
+          console.log('PASS AR tablet entry:', scenario)
+          await context.close()
+          continue
+        }
         const seeWall = state => page.waitForFunction(s => document.querySelector('#world')?.dataset.arWall === s, state, {timeout:15000})
         await pressXRTablet(wallButton)
         await seeWall('No room data · use virtual practice')
@@ -126,7 +158,7 @@ try {
         await pressXRTablet()
         await see('to-vr')
         const panel = page.locator('#room-capture-export')
-        await panel.getByText('2 outlines ready.',{exact:false}).waitFor()
+        await panel.getByText('2 outlines, 0 meshes ready.',{exact:false}).waitFor()
         const got = page.waitForEvent('download')
         await panel.getByRole('button',{name:'Download room JSON'}).click()
         const download = await got

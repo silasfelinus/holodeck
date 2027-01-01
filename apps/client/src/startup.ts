@@ -12,6 +12,19 @@ function revealRoom() {
 
 retry.addEventListener('click', () => location.reload())
 
+function offerBrowserMode() {
+  const startMode = document.getElementById('start-mode')!
+  const startBrowser = document.getElementById('start-mode-browser')!
+  const phoneLayout = matchMedia('(max-width: 600px)')
+  const touchLayout = matchMedia('(pointer: coarse)')
+  const updateBrowserMode = () => { startBrowser.textContent = phoneLayout.matches ? 'Mobile' : touchLayout.matches ? 'Tablet' : 'Desktop' }
+  updateBrowserMode()
+  phoneLayout.addEventListener('change', updateBrowserMode)
+  touchLayout.addEventListener('change', updateBrowserMode)
+  startMode.hidden = false
+  startBrowser.addEventListener('click', () => { startMode.hidden = true; document.getElementById('world')?.focus({ preventScroll: true }) })
+}
+
 async function openRoom() {
   // Let the styled HTML paint before evaluating the renderer and its libraries.
   await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
@@ -21,6 +34,7 @@ async function openRoom() {
   else if (preview === 'space-couch') (await import('./spaceCouchPreview')).startSpaceCouchPreview()
   else if (preview === 'nexus') (await import('./nexusPreview')).startNexusPreview()
   else {
+    offerBrowserMode()
     const { start } = await import('./main')
     await start(revealRoom)
     return

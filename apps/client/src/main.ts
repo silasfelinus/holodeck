@@ -20,7 +20,7 @@ import { PlacePictures } from './placePictures'
 import { Wayfinder } from './guideBoard'
 import { createSidePanels } from './sidePanels'
 import { PageLayout } from './pageLayout'
-import { rememberFlatGameReturn, takeFlatGameReturn } from './flatGame'
+import { breakALegTarget, rememberFlatGameReturn, takeFlatGameReturn } from './flatGame'
 import type { AccountState } from './tabletCorner'
 import { ARRIVED, Friends, paintArrived } from './friends'
 import { GuestDoor } from './guestDoor'
@@ -1308,6 +1308,7 @@ export async function start(onFirstFrame: () => void) {
   /** The room somebody walked into from the city's street: its own doorway leads them back out there. */
   let cityDoor: TownPlace | null = null
   function enterRoom(place: TownPlace) {
+    if (place.door.kind === 'studio') { void launchBreakALeg(place); return }
     if (place.door.kind !== 'room') return
     cityDoor = place
     if (place.door.room === 'infinite-gallery') { goGallery(); return }
@@ -1530,7 +1531,47 @@ export async function start(onFirstFrame: () => void) {
     if (!floors.includes(floor)) { floors.push(floor); teleportSurfaces?.addFloorMesh(floor) }
     land(CAT_ARRIVAL.position, CAT_ARRIVAL.target)
   }
+  const slimeStudio = element('slime-studio')
+  slimeStudio.addEventListener('click', () => { void launchBreakALeg() })
+  const studioLaunch = element('studio-launch')
+  const studioLaunchButton = element<HTMLButtonElement>('studio-launch-open')
+  let studioReturn: Parameters<typeof rememberFlatGameReturn>[0] | undefined
+  let studioHandoff = false
+  function openBreakALeg() {
+    if (!studioReturn || immersive || immersiveAr) return
+    rememberFlatGameReturn(studioReturn)
+    window.location.assign(breakALegTarget(window.location.href).href)
+  }
+  studioLaunchButton.addEventListener('click', openBreakALeg)
+  element('studio-launch-cancel').addEventListener('click', () => {
+    studioReturn = undefined
+    studioLaunch.hidden = true
+    canvas.focus({ preventScroll: true })
+  })
+  async function launchBreakALeg(door?: TownPlace) {
+    if (cubeArena.active || ladder.riding || studioHandoff || !studioLaunch.hidden) return
+    if (door) {
+      const spot = city.outside(door)
+      studioReturn = { at: spot.position, look: spot.target }
+    } else {
+      const viewer = immersiveAr ? camera : scene.activeCamera ?? camera
+      const at = viewer.position, to = at.add(viewer.getForwardRay(2).direction.scale(2))
+      studioReturn = { at: [at.x, at.y, at.z], look: [to.x, to.y, to.z] }
+    }
+    if (!immersive && !immersiveAr) { openBreakALeg(); return }
+    studioHandoff = true
+    try {
+      if (!await finishXRForSorter?.()) {
+        studioReturn = undefined
+        xrStatus.textContent = 'Break a Leg opens in the browser. Leave immersion and try again.'
+        return
+      }
+      studioLaunch.hidden = false
+      studioLaunchButton.focus()
+    } finally { studioHandoff = false }
+  }
   function goPlace(id: string) {
+    if (id === 'break-a-leg') { void launchBreakALeg(); return }
     if (immersiveAr) { xrStatus.textContent = 'Exit AR to travel to another place.'; return }
     if (cubeArena.active || ladder.riding) return
     const place = placeOf(id), from = zone, byStreet = !!cityDoor
@@ -2830,7 +2871,12 @@ export async function start(onFirstFrame: () => void) {
     showDoorNotice(destination)
   }
   // A private room that connects moves nobody; without one, the start is the middle of the city.
-  if (flatReturn) standAt(flatReturn.at, flatReturn.look)
+  if (flatReturn) {
+    const returning = spaceZone(flatReturn.at)
+    if (returning === 'cat-room-starter' && startAt === 'cat-room') goCatStarter()
+    else if (returning === 'slime-city') slimeRoom.prepare()
+    standAt(flatReturn.at, flatReturn.look)
+  }
   else if (startInCity && !sharedMode) spawn()
   // A link straight to a hunt, as from a card on Kind Robots; leaving it comes out at its door in the city.
   const visit = ({ 'finders-keepers': 'haystack', 'what-the-duck': 'ducks', 'curio-shop': 'curios', 'constellation-prize': 'stars' } as Record<string, HuntId | undefined>)[new URLSearchParams(location.search).get('visit') ?? '']
@@ -2991,6 +3037,7 @@ export async function start(onFirstFrame: () => void) {
       else if (wasCatStarter) heading.textContent = current?.name ?? (sharedMode ? 'Private room' : 'Slime City')
       applyEnvironment(); toolkit.galleryEntered(zone === 'infinite-gallery'); toolkit.worldEntered(!effectsTablet.inRooms)
     }
+    slimeStudio.hidden = zone !== 'slime-city' || immersive || immersiveAr
     const canFollow = here && !document.hidden && !visiting && !games.inPlay && !wiz.inPlay &&
       (zone === 'cat-room-starter' || zone === 'hub' || zone === 'media-room' || zone === 'cube-world' || zone === 'band-stage' || zone === 'slime-city' || (zone === 'superfamous' && city.isBuilt && !city.away && !city.inPlay))
     const familiarAhead = scene.activeCamera?.getForwardRay(1).direction
@@ -3221,6 +3268,10 @@ export async function start(onFirstFrame: () => void) {
     engine.dispose()
   }, { once: true })
 
+  const startMode = element('start-mode')
+  const startAR = element<HTMLButtonElement>('start-mode-ar')
+  const startVR = element<HTMLButtonElement>('start-mode-vr')
+  const browserAR = element<HTMLButtonElement>('browser-ar')
   if (!window.isSecureContext) {
     xrStatus.textContent = 'VR needs a trusted HTTPS address; desktop is available.'; enter.hidden = true
     return
@@ -3296,11 +3347,13 @@ export async function start(onFirstFrame: () => void) {
       window.setTimeout(() => URL.revokeObjectURL(url), 10_000)
       discardCapture()
     })
-    const arRoomScan = new ArRoomScan(scene, canvas, () => toolkit.connectAr(arControl), (json, count) => {
+    const arRoomScan = new ArRoomScan(scene, canvas, () => toolkit.connectAr(arControl), ({json, coverage}) => {
       roomCapture = json
-      captureStatus.textContent = count + (count === 1 ? ' outline' : ' outlines') +
-        ' ready. Download to this device or discard. Nothing has been uploaded.'
-      xrStatus.textContent = 'Room captured. Exit AR to download your outline file.'
+      const p=coverage.planesSaved, m=coverage.meshesSaved
+      captureStatus.textContent = p + (p === 1 ? ' outline' : ' outlines') + ', ' + m + (m === 1 ? ' mesh' : ' meshes') +
+        ' ready. Observed span X/Y/Z: ' + coverage.observedSizeM.map(n=>n.toFixed(2)).join(' × ') + ' m. ' +
+        (coverage.truncated ? 'Partial geometry. ' : '') + 'The play boundary was not used. Nothing uploaded.'
+      xrStatus.textContent = 'Room captured. Exit AR to download your geometry file.'
     })
     function leaveArPresentation() {
       if (!immersiveAr) return
@@ -3357,15 +3410,16 @@ export async function start(onFirstFrame: () => void) {
     }
     handoffPrimary.addEventListener('click', () => { void pressAr() })
     handoffCancel.addEventListener('click', () => {
-      showAr('ready', 'Staying in the browser. You can enter AR from the tablet.')
+      startMode.hidden = true
+      showAr('ready', 'Staying in the browser. You can enter AR here or from the tablet.')
       if (supported) enter.focus({ preventScroll: true })
       else element('flat-tablet-toggle').focus({ preventScroll: true })
     })
     let offerArTablet = false
     const activeAr = () => supported ? 'active' : 'active-ar-only'
     const arHelp = () => supported
-      ? 'AR passthrough. Use To VR on the tablet to switch back.'
-      : 'AR passthrough. Use Exit AR on the tablet to leave.'
+      ? 'AR passthrough. Press VR on the tablet to switch back.'
+      : 'AR passthrough. Press AR again on the tablet to leave.'
     async function enterVr() {
       player.prepare()
       await xr.baseExperience.enterXRAsync(
@@ -3373,12 +3427,12 @@ export async function start(onFirstFrame: () => void) {
         { optionalFeatures: ['hand-tracking', 'bounded-floor'] },
       )
     }
-    async function pressAr() {
+    async function pressAr(explicitAR = false) {
       if (!arSupported) { noAr(); return }
       const helper = xr.baseExperience
       const active = helper.state === WebXRState.IN_XR
       const operation = arIntent(arSupported, arState === 'switching' || (!active && helper.state !== WebXRState.NOT_IN_XR),
-        active ? immersiveAr ? 'ar' : 'vr' : 'none', arState === 'to-vr' ? 'vr' : undefined)
+        active ? immersiveAr ? 'ar' : 'vr' : 'none', !explicitAR && arState === 'to-vr' ? 'vr' : undefined)
       if (operation === 'wait') return
       if (operation !== 'end-ar' && (cubeArena.active || ladder.riding)) {
         xrStatus.textContent = 'Leave the current activity before switching modes.'
@@ -3390,7 +3444,7 @@ export async function start(onFirstFrame: () => void) {
           await helper.exitXRAsync()
           if (!tabletOut()) pageLayout.showTablet(true)
           if (operation === 'end-vr') showAr('to-ar', 'VR ended. Press Enter AR in the browser to start passthrough.')
-          else if (supported) showAr('to-vr', 'AR ended. Tap Enter VR on the tablet to return to VR.')
+          else if (supported) showAr('to-vr', 'AR ended. Press Enter VR in the browser to return to your Holodeck room.')
           else showAr('ready', 'AR ended. You are back in Holodeck.')
           return
         }
@@ -4029,7 +4083,8 @@ export async function start(onFirstFrame: () => void) {
       headsetAwake = () => session.visibilityState === 'visible'
       const huntRay = new Ray(Vector3.Zero(), Vector3.Forward(), 20)
       let bounded: (XRReferenceSpace & { boundsGeometry?: readonly DOMPointReadOnly[] }) | null = null
-      void session.requestReferenceSpace('bounded-floor').then(space => { bounded = space as typeof bounded }, () => { /* there is none; the middle is wherever they say it is */ })
+      // Play-space bounds are for the VR hunt, not the passthrough room survey.
+      if (!immersiveAr) void session.requestReferenceSpace('bounded-floor').then(space => { bounded = space as typeof bounded }, () => { /* there is none; the middle is wherever they say it is */ })
       const eyesNow = xr.baseExperience.camera
       hunt.player = {
         move: (turn, about, step) => {
@@ -4301,8 +4356,15 @@ export async function start(onFirstFrame: () => void) {
       return Number(xr.baseExperience.state) === WebXRState.NOT_IN_XR
     }
     xrStatus.textContent = 'Immersive VR available · controller teleport / snap turn'
-    xrAvailable = true
-    enter.disabled = cubeArena.active
+    xrAvailable = supported
+    enter.hidden = !supported
+    enter.disabled = !supported || cubeArena.active
+    startAR.hidden = browserAR.hidden = !arSupported
+    startVR.hidden = !supported
+    // These listeners share the original user gesture. No delayed or automatic session requests.
+    startAR.addEventListener('click', () => { void pressAr(true) })
+    startVR.addEventListener('click', () => enter.click())
+    browserAR.addEventListener('click', () => { void pressAr(true) })
     let xrFrames = 0
     scene.onAfterRenderObservable.add(() => {
       if (xr.baseExperience.state !== WebXRState.IN_XR) return
@@ -4328,6 +4390,7 @@ export async function start(onFirstFrame: () => void) {
         })
       }
       if (immersive) {
+        startMode.hidden = true
         canvas.dataset.xrPresentation = immersiveAr ? 'ar' : 'vr'
         if (arState !== 'switching' && arSupported) showAr(immersiveAr ? activeAr() : 'in-vr')
       }
@@ -4350,6 +4413,7 @@ export async function start(onFirstFrame: () => void) {
       reset.disabled = state !== WebXRState.NOT_IN_XR
       enter.textContent = state === WebXRState.IN_XR ? (immersiveAr ? 'Exit AR' : 'Exit VR') : 'Enter VR'
       enter.hidden = !supported && state === WebXRState.NOT_IN_XR
+      browserAR.hidden = !arSupported || state !== WebXRState.NOT_IN_XR
       if (state === WebXRState.IN_XR && immersiveAr) {
         xrStatus.textContent = arHelp()
       } else if (state === WebXRState.IN_XR) {

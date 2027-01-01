@@ -30,10 +30,12 @@ export const AVENUES: Readonly<Record<Avenue, { name: string; line: string; colo
  * on its far side (packages/wasteland).
  * `edge`: a gate at the edge of the city, with open ground behind it (`outskirts.ts`, `pond.ts`, `curio.ts`).
  * `sea`: the sluice where the drains end (`sluice.ts`), with the Abyssal Symphony behind it.
+ * `studio`: a local, browser-based Holodeck demo, entered through its show door.
  * `beach`: the drain at the end of Slag Causeway (`outfall.ts`), with Nuclear Sunset at the other end.
  */
 export type Door =
   | { kind: 'game'; game: string }
+  | { kind: 'studio'; game: 'break-a-leg' }
   | { kind: 'room'; room: 'media-room' | 'cube-world' | 'band-stage' | 'infinite-gallery' | 'dream-theatre' }
   | { kind: 'lift' } | { kind: 'manhole' } | { kind: 'house' } | { kind: 'rift' } | { kind: 'edge' } | { kind: 'sea' } | { kind: 'beach' }
 export type TownPlace = {
@@ -86,6 +88,7 @@ export const PLACES: readonly TownPlace[] = [
   { id: 'wood', name: 'Overflow Wood', line: 'Where the drain comes out, things grow', avenue: 'south', color: '#4fe0b0', door: { kind: 'edge' }, at: [-42, -111], yaw: N, width: 7 },
 
   // West, where the lamps get further apart.
+  { id: 'break-a-leg', name: 'Break a Leg!', line: 'Debbie Danger’s Movement Studio', avenue: 'west', color: '#ff829b', door: { kind: 'studio', game: 'break-a-leg' }, at: [-17.5, 11.94], yaw: S, width: 8.4, art: channel('break-a-leg') },
   { id: 'tarot', name: 'Kind Tarot', line: 'The cards already know you came', avenue: 'west', color: '#9b6bff', door: { kind: 'game', game: 'tarot' }, at: [-17.5, -11.9], yaw: N, width: 8.4, art: 'images/channels/projects/tarot', title: 'title-art/projects-tarot' },
   { id: 'crystal-street', name: 'Crystal Street', line: 'Halloween week, 1986', avenue: 'west', color: '#8fb0ff', door: { kind: 'game', game: 'crystal-street' }, at: [-28.5, -11.9], yaw: N, width: 8.4, art: 'crystal-street/link-preview', title: title('crystal-street') },
   { id: 'monstrique', name: 'Monstrique', line: 'The last call was for you', avenue: 'west', color: '#ff6fae', door: { kind: 'game', game: 'monstrique' }, at: [-51.3, -11.3], yaw: N, width: 6.9, art: 'monstrique/front/hero', title: title('monstrique') },

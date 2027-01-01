@@ -20,7 +20,7 @@ const worldArt = (id: string) => `holodeck-worlds/${id}`
 const NEON: ListedPlace = { id: 'neon', name: 'Neon Neko Underground', line: 'Follow the pink light in Chimera Heights', color: '#ed7abc', art: worldArt('neon') }
 const FAERIE: ListedPlace = { id: 'faerie', name: 'The Faerie Frequency', line: 'Where music wakes Overflow Wood', color: '#97db93', art: worldArt('faerie') }
 /** Rooms that have an address in the city too: from this list somebody lands inside. */
-export const ROOMS = ['media-room', 'infinite-gallery', 'cube-world', 'band-stage', 'space-couch', 'slime-city', 'zuzu-wasteland', 'superfamous', 'abyssal', 'dream-theatre', 'sunset'] as const
+export const ROOMS = ['break-a-leg', 'media-room', 'infinite-gallery', 'cube-world', 'band-stage', 'space-couch', 'slime-city', 'zuzu-wasteland', 'superfamous', 'abyssal', 'dream-theatre', 'sunset'] as const
 /** What the first page of the tab has room for beside the city, the hall and the music worlds. */
 const GARDEN: ListedPlace = { id: CONSTELLATION_GARDEN.id, name: CONSTELLATION_GARDEN.name, line: CONSTELLATION_GARDEN.line, color: CONSTELLATION_GARDEN.rim, localArt: 'constellation-garden' }
 const BOG: ListedPlace = { id: 'bog-witch', name: 'Bog Witch', line: 'Preview · the table opens when the game is ready', color: '#71a853', localArt: 'bog-witch', preview: true }
@@ -50,7 +50,7 @@ export const MUSIC_WORLDS: readonly ListedPlace[] = [world('abyssal'), FAERIE, N
 export function placeGroups(admin = false, catStarter = false): PlaceGroup[] {
   const rooms = new Set<string>(ROOMS)
   return [
-    { title: 'Main places', places: [CITY, HALL, ...(catStarter ? [CAT_STARTER] : []), ...MUSIC_WORLDS, ...FIRST.map(from), GARDEN, ...ROOMS.filter(id => !FIRST.includes(id) && !MUSIC_WORLDS.some(w => w.id === id)).map(from), HUNT, WARD, LAB] },
+    { title: 'Main places', places: [CITY, HALL, ...(catStarter ? [CAT_STARTER] : []), from('break-a-leg'), ...MUSIC_WORLDS, ...FIRST.map(from), GARDEN, ...ROOMS.filter(id => id !== 'break-a-leg' && !FIRST.includes(id) && !MUSIC_WORLDS.some(w => w.id === id)).map(from), HUNT, WARD, LAB] },
     { title: 'Coming to Holodeck', places: [BOG, ...(admin ? [CRITICAL] : [])] },
     ...(Object.keys(AVENUES) as Avenue[]).map(avenue => ({ title: AVENUES[avenue].name, places: PLACES.filter(p => p.avenue === avenue && !rooms.has(p.id)).map(p => from(p.id)) })),
   ]

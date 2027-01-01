@@ -29,6 +29,7 @@ h1 { font-size: 1rem; font-weight: 800; }
   min-height: 44px; min-width: 10rem; max-width: calc(100% - 1rem); padding: .5rem 1rem; border-radius: .7rem;
   background: #172643; color: #fff; border: 1px solid #7ce8dc; box-shadow: 0 3px 14px #080e24cc;
 }
+#slime-studio { bottom: max(4rem, calc(env(safe-area-inset-bottom) + 3.2rem)); }
 .flat-game-play:focus-visible { outline: 3px solid #ffd98a; outline-offset: 3px; }
 .side { flex: 0 0 var(--tablet, 24rem); display: flex; flex-direction: column; gap: .35rem; min-width: 0; min-height: 0; overflow: auto; }
 .work[data-shape='stack'] { flex-direction: column; }
@@ -520,3 +521,9 @@ button.media-browser__crumb { cursor: pointer; text-decoration: underline dotted
 .xr-handoff button { margin: .25rem .4rem .25rem 0; min-height: 44px; }
 .xr-handoff button:focus-visible { outline: 3px solid #ffe296; outline-offset: 3px; }
 #xr-handoff-primary { background: #ffe296; color: #1c1b23; font-weight: 700; }
+
+.start-mode:not([hidden]) { display: flex; flex-wrap: wrap; gap: .45rem; align-items: center; padding: .35rem .65rem; border: 1px solid #55607d; border-radius: .6rem; background: #181923; color: #fff; }
+.start-mode strong { margin-inline-end: .35rem; }
+.start-mode button { min-height: 44px; padding-inline: 1rem; }
+.start-mode button:focus-visible, #browser-ar:focus-visible { outline: 3px solid #ffe296; outline-offset: 2px; }
+.is-filled .start-mode:not([hidden]) { display: none; }

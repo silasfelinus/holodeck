@@ -1,3 +1,4 @@
+import { breakALegReturn } from './flatGame'
 import { StuntSound } from './stuntSound.ts'
 import { ArcRotateCamera, Color3, Color4, Engine, HemisphericLight, MeshBuilder, Scene, StandardMaterial, Vector3 } from '@babylonjs/core'
 import type { Mesh } from '@babylonjs/core'
@@ -49,6 +50,7 @@ function applyGrip(body: RigBody, grip: Grip) {
   body.root.position.addInPlace(Vector3.FromArray(grip.point).subtract(target).scale(grip.weight))
 }
 function start() {
+  $<HTMLAnchorElement>('return-to-holodeck').href = breakALegReturn(location.href).href
   const canvas = $<HTMLCanvasElement>('stage')
   const engine = new Engine(canvas, true)
   const scene = new Scene(engine)

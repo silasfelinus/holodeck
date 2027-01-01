@@ -16,15 +16,28 @@
           <button id="flat-tablet-toggle" disabled type="button" aria-expanded="true" aria-controls="tablet" title="Show or hide the tablet"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="2.5"/><path d="M10 17.5h4"/></svg><span>Tablet</span></button>
           <button id="flat-screen-toggle" type="button" aria-expanded="true" aria-controls="stage" title="Show or hide the main screen"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="4" width="19" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></svg><span>Screen</span></button>
           <button id="arrange-choice" type="button" title="How the tablet and the screen stand"><svg viewBox="0 0 24 24" aria-hidden="true"><rect class="in-side" x="2.5" y="4" width="19" height="16" rx="2"/><path class="in-side" d="M14.5 4v16"/><rect class="in-stack" x="4" y="2.5" width="16" height="19" rx="2"/><path class="in-stack" d="M4 14.5h16"/></svg><span id="arrange-name">Auto</span></button>
+          <button id="browser-ar" type="button" aria-describedby="xr-status" hidden>AR</button>
           <button id="enter" type="button" disabled aria-describedby="xr-status">Enter VR</button>
           <button id="fill" type="button" aria-label="Full screen, without this bar" title="Full screen, without this bar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg></button>
         </nav>
       </header>
+      <section id="start-mode" class="start-mode" aria-labelledby="start-mode-label" hidden>
+        <strong id="start-mode-label">Open Holodeck in</strong>
+        <button id="start-mode-ar" type="button" hidden>AR</button>
+        <button id="start-mode-vr" type="button" hidden>VR</button>
+        <button id="start-mode-browser" type="button">Browser</button>
+      </section>
       <section id="xr-handoff" class="xr-handoff" aria-labelledby="xr-handoff-title" hidden>
         <h2 id="xr-handoff-title">Continue in Holodeck</h2>
         <p id="xr-handoff-detail" role="status"></p>
         <button id="xr-handoff-primary" type="button">Enter AR</button>
         <button id="xr-handoff-cancel" type="button">Stay in browser</button>
+      </section>
+      <section id="studio-launch" class="xr-handoff" aria-labelledby="studio-launch-title" hidden>
+        <h2 id="studio-launch-title">Break a Leg! Movement Studio</h2>
+        <p>Play Debbie’s browser demo with controller, keyboard or touch. Use Back to Holodeck to return.</p>
+        <button id="studio-launch-open" type="button">Play Break a Leg!</button>
+        <button id="studio-launch-cancel" type="button">Stay in Holodeck</button>
       </section>
       <section id="room-capture-export" class="xr-handoff" aria-labelledby="room-capture-title" hidden>
         <h2 id="room-capture-title">Room capture ready</h2>
@@ -45,6 +58,7 @@
           </div>
         </div>
         <canvas id="world" tabindex="0" aria-label="Three-dimensional threshold room"></canvas>
+        <button id="slime-studio" class="flat-game-play" type="button" hidden>Break a Leg! Movement Studio</button>
         <button id="flat-game-play" class="flat-game-play" type="button" hidden>Play</button>
         <div id="aim-ring" class="aim-ring" aria-hidden="true" hidden></div>
         <div class="invites"><button id="wiz-invite" class="wiz-invite" type="button" hidden></button><button id="hunt-invite" class="wiz-invite hunt-invite" type="button" hidden></button><button id="friend-here" class="wiz-invite friend-here" type="button" hidden></button><button id="song-here" class="wiz-invite friend-here" type="button" hidden></button></div>

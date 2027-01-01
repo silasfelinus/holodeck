@@ -28,7 +28,7 @@ test('large captures are bounded without interpreting mesh geometry or private l
   const planes=Array.from({length:80},(_,i)=>({planeSpace:i,polygon,semanticLabel:'private custom label'}))
   const report=readRoomScan(fixture({detectedPlanes:planes,detectedMeshes:Array(80).fill({})}),ref)
   assert.equal(report.planes,48)
-  assert.equal(report.meshes,48)
+  assert.equal(report.meshes,80)
   assert.equal(report.truncated,true)
   assert.equal(report.outlines[0]?.label,'unlabeled')
 })

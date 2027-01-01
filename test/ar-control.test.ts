@@ -15,10 +15,10 @@ test('changing VR to AR ends VR; it cannot chain a request without a fresh press
   assert.equal(arIntent(true, false, 'none', 'vr'), 'enter-vr')
   assert.equal(arIntent(false, false, 'none'), 'wait')
 })
-test('the primary control tells the player what a fresh press will do in either direction', () => {
+test('tablet labels use AR and VR only; the handoff describes the next action', () => {
   assert.deepEqual(['in-vr', 'to-ar', 'active', 'to-vr', 'active-ar-only'].map(state =>
     arButtonLabel(state as Parameters<typeof arButtonLabel>[0])),
-  ['To AR', 'Enter AR', 'To VR', 'Enter VR', 'Exit AR'])
+  ['AR', 'AR', 'VR', 'VR', 'AR'])
 })
 test('only transparent XR blend modes are accepted as passthrough', () => {
   assert.equal(hasPassthrough('alpha-blend'), true)

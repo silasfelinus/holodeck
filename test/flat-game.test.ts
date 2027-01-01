@@ -1,12 +1,18 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { flatGameTarget, flatGameTap, mapReturnFrom, rememberFlatGameReturn, takeFlatGameReturn } from '../apps/client/src/flatGame.ts'
+import { breakALegReturn, breakALegTarget, flatGameTarget, flatGameTap, mapReturnFrom, rememberFlatGameReturn, takeFlatGameReturn } from '../apps/client/src/flatGame.ts'
 
 const FIXTURE = { at: [588, 1.65, 53], look: [586, 1.65, 53] } as const
 test('flat play uses the exact Kind Robots front end, including specific cabinets', () => {
   assert.equal(flatGameTarget('slime-city')?.href, 'https://kindrobots.org/play/slime-city?from=holodeck')
   assert.equal(flatGameTarget('arcade-dune-digger-dash')?.href, 'https://kindrobots.org/play/arcade?game=dune-digger-dash&from=holodeck')
   assert.equal(flatGameTarget('memory-dungeon')?.pathname, '/play/memory')
+})
+test('Break a Leg uses a same-install demo and returns without forwarding unrelated URL data', () => {
+  const target = breakALegTarget('https://test.invalid/holodeck/?start=cat-room&secret=omit#ignore')
+  assert.equal(target.href, 'https://test.invalid/holodeck/plumber.html?start=cat-room')
+  assert.equal(breakALegReturn(target.href).href, 'https://test.invalid/holodeck/?resume=game&start=cat-room')
+  assert.equal(breakALegReturn('https://test.invalid/plumber.html?start=invalid').href, 'https://test.invalid/?resume=game')
 })
 test('XR keeps spatial play; tools, user URLs and unknown games cannot use the flat launch', () => {
   assert.equal(flatGameTarget('slime-city', true), null)
