@@ -24,6 +24,8 @@ These are fixed synthetic fixtures with the same Debbie rig as Floor, not placea
 
 Prototype the closed loop ramp → rebound pad → ladder → three bars → wall trapeze → rope crossing → crash mat. Give it a low route, a middle route and a high route, with at least two ways down, before adding more props. Rehearsal and Showtime share geometry and controls; Showtime reveals the cheering audience. Grade speed separately from performance. In AR the environment changes around a stable player view; no interaction requires approaching real walls or furniture. This is a design note, not a claim the arena is built.
 
+- An unchosen fall flails on Debbie’s rig. During normal free flight or after clearing the cannon muzzle, tap **Q/E**, **LB/RB**, or an **Air turn** button under **Floor acrobatics** for one controlled spin. This does not alter collision, steering, gravity, or scoring. Deliberate flips and wall moves retain priority.
+
 ## Cat Room Playground
 
 In the browser Cat Room hub, open **Cat Room Playground** from the room or **Places**. This loads a playable fictional rehearsal set, not a scan or an edit to your hub. Walk or jump between ramps, loft platforms, crash pads, the spring mat, the balance rope and the cannon. At gold rings, press **F**, click the left stick, or use the equipment button to grab the pole or trapeze, or enter the splash pool. Release or climb out to resume the same floor route. **Retry course** starts over. In **Level designer**, save a copy to keep edits to the existing placeable pieces; the themed shell and three gold-ring apparatus are fixed for now. **Back to Holodeck** restores the original Cat Room. No physical Quest room alignment, and this does not replace the existing Cat Room editor or private saved layout.

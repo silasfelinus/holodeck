@@ -18,7 +18,6 @@ const FLOOR: Partial<Record<Motion,Recipe>> = {
   crouch:{clip:'Slide',still:.30},
   jump:JUMP, doubleJump:JUMP, chainJump:JUMP, wallBounce:JUMP,
   flip:FLIP, tripleJump:FLIP, backflip:FLIP,
-  fall:{clip:'RunningJump',still:.27},
   land:{clip:'RunningJump',range:[.29,.43]},
 }
 const TRANSITION = .095
