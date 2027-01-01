@@ -2359,3 +2359,40 @@ test('a supervised guest grant reveals only the current ordinary presentation', 
     await rm(root, { recursive: true, force: true })
   }
 })
+
+
+test('installed high-dive files require a trusted origin and an admin', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'holodeck-high-dive-'))
+  const reads: string[] = []
+  const service = createRoomService({ root, origins: [origin],
+    identity: kindRobotsAdapter('https://kr.example.test', mockFetch),
+    highDiveAssets: async id => {
+      reads.push(id)
+      if (id !== 'midnight') throw Error('Unavailable')
+      return { bytes: runtimeBytes, contentType: 'model/gltf-binary' }
+    },
+  })
+  try {
+    const address = await service.listen(0)
+    assert.ok(address && typeof address === 'object')
+    const base = 'http://127.0.0.1:' + address.port + '/games/high-dive/assets/'
+    const admin = { Origin: origin, Authorization: 'Bearer ' + identity(1) }
+    assert.equal((await fetch(base + 'midnight')).status, 403)
+    assert.equal((await fetch(base + 'midnight', { headers: { Origin: origin } })).status, 403)
+    assert.equal((await fetch(base + 'midnight', { headers: { ...admin, Authorization: 'Bearer ' + identity(2) } })).status, 403)
+    assert.equal((await fetch(base + 'midnight', { headers: { ...admin, Origin: 'https://untrusted.invalid' } })).status, 403)
+    assert.equal((await fetch(base + 'unknown', { headers: admin })).status, 404)
+    assert.equal((await fetch(base + 'midnight', { method: 'POST', headers: admin })).status, 405)
+    assert.deepEqual(reads, [])
+    const file = await fetch(base + 'midnight', { headers: admin })
+    assert.equal(file.status, 200)
+    assert.equal(file.headers.get('cache-control'), 'private, no-store')
+    assert.equal(file.headers.get('content-type'), 'model/gltf-binary')
+    assert.deepEqual(Buffer.from(await file.arrayBuffer()), runtimeBytes)
+    assert.equal((await fetch(base + 'meow', { headers: admin })).status, 404)
+    assert.deepEqual(reads, ['midnight', 'meow'])
+  } finally {
+    await service.close()
+    await rm(root, { recursive: true, force: true })
+  }
+})

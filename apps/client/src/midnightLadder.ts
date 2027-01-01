@@ -5,14 +5,13 @@ import '@babylonjs/loaders/glTF/2.0'
 import { midnightLadderFrame, MIDNIGHT_LADDER_CLIP, MIDNIGHT_MEOW_SECONDS, MIDNIGHT_RETREAT_CLIP, MIDNIGHT_WALK_CLIP } from '../../../packages/hidden-worlds/midnight-ladder.ts'
 import type { Piece } from '../../../packages/hidden-worlds/stunt-layout.ts'
 import type { StuntSound } from './stuntSound.ts'
+import { HIGH_DIVE_ASSETS } from '../../../packages/hidden-worlds/high-dive-assets.ts'
+import { managedHighDiveAssets } from './highDiveAssets.ts'
 
 // The selected local files are the reviewed authored scene assets, not arbitrary
 // loaders or remote URLs. They stay in this page; no upload, save or room state.
-const sizes={model:941680,meow:73964}
-const hashes={
-  model:'717786468c70cd59b00c7749d8897eb14f6abc4d608670f71ffbd54bad873ddd',
-  meow:'4b973bf8599de4bfcef900eb61b7b4703ce287baf30a1e4fa660e256fa519e4d',
-}
+const sizes={model:HIGH_DIVE_ASSETS.midnight.size,meow:HIGH_DIVE_ASSETS.meow.size}
+const hashes={model:HIGH_DIVE_ASSETS.midnight.sha,meow:HIGH_DIVE_ASSETS.meow.sha}
 type AssetKind=keyof typeof sizes
 
 async function reviewedBytes(file:File,kind:AssetKind) {
@@ -29,10 +28,11 @@ export function midnightLadder(scene:Scene,canvas:HTMLCanvasElement,picker:HTMLI
   root.setEnabled(false)
   const groups=new Map<string,AnimationGroup>()
   let bank:AssetContainer|undefined, wav:AudioBuffer|undefined, group:AnimationGroup|undefined
-  let active:Piece|undefined,elapsed=0,epoch=0
+  let active:Piece|undefined, pending:Piece|undefined, elapsed=0,epoch=0
+  const controller=new AbortController()
   const leave=()=>{
     root.setEnabled(false)
-    active=undefined
+    active=pending=undefined
     group?.stop()
     group=undefined
     delete canvas.dataset.midnightClip
@@ -44,9 +44,7 @@ export function midnightLadder(scene:Scene,canvas:HTMLCanvasElement,picker:HTMLI
       : 'Choose the original Midnight GLB and optional meow WAV. Files stay on this device.'
   }
   ready()
-  picker.onchange=async()=>{
-    const files=Array.from(picker.files??[])
-    picker.value=''
+  const load=async(files:File[], managed=false)=>{
     if(!files.length)return
     const revision=++epoch
     const model=files.find(f=>f.name.toLowerCase().endsWith('.glb'))
@@ -70,7 +68,9 @@ export function midnightLadder(scene:Scene,canvas:HTMLCanvasElement,picker:HTMLI
           incoming.dispose()
           throw new Error('The Midnight performance could not be loaded.')
         }
+        const queued=pending
         leave()
+        if(managed)active=queued
         bank?.dispose()
         bank=incoming
         groups.clear()
@@ -85,16 +85,26 @@ export function midnightLadder(scene:Scene,canvas:HTMLCanvasElement,picker:HTMLI
       if(revision===epoch)status.textContent='Could not load those files. Keep the original Midnight GLB and optional meow WAV; Debbie can still dive.'
     }
   }
+  picker.onchange=()=>{
+    const files=Array.from(picker.files??[])
+    picker.value=''
+    void load(files)
+  }
+  const installed=managedHighDiveAssets()
+  if(installed)void installed(['midnight','meow'],controller.signal).then(files=>{
+    if(epoch===0)return load(files,true)
+  }).catch(()=>{})
   return {
     start(piece:Piece|undefined) {
-      if(!bank||piece?.kind!=='ceilingBoard')return
+      if(piece?.kind!=='ceilingBoard')return
       leave()
       elapsed=0
-      active=piece
+      if(bank)active=piece
+      else if(installed && epoch<=1)pending=piece
     },
     step(dt:number,allowed:boolean) {
+      if(!allowed){if(active||pending)leave();return}
       if(!active)return
-      if(!allowed){leave();return}
       const was=elapsed
       elapsed+=dt
       const frame=midnightLadderFrame(active,elapsed)
@@ -117,6 +127,7 @@ export function midnightLadder(scene:Scene,canvas:HTMLCanvasElement,picker:HTMLI
     reset:leave,
     dispose(){
       ++epoch
+      controller.abort()
       picker.onchange=null
       leave()
       bank?.dispose()

@@ -4,7 +4,8 @@ import { fileURLToPath } from 'node:url'
 import { PhotoPreviewCache, localPhotoConverter } from '../../packages/media-catalog/photo-previews.ts'
 import { readFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
+import { highDiveAssets } from './high-dive-assets.ts'
 import { localComicArchiver } from '../../packages/media-catalog/comics.ts'
 import { createRoomService } from './service.ts'
 import { arcadeCabinetHost, publicArcadeCabinetHost } from './arcade-cabinet.ts'
@@ -132,6 +133,7 @@ function depthMovieHost() {
   return converter
 }
 const service = createRoomService({
+  highDiveAssets: highDiveAssets(process.env.HOLODECK_MEDIA_CONFIG ? join(dirname(process.env.HOLODECK_MEDIA_CONFIG), 'high-dive-rehearsal-v1') : undefined),
   depthMovieConverter: depthMovieHost(),
   depthPhotoConverter: depthPhotoHost(),
   wizRewards: wizRewardHost(),

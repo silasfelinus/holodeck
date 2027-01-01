@@ -7,6 +7,8 @@ import { meshReference, parseMeshReference, editMeshTransform, isMeshTransformAc
 import { MediaAccessError } from '../../packages/media-catalog/delivery.ts'
 import { randomBytes, randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
+import { HIGH_DIVE_ASSET_PREFIX, highDiveAssetId } from '../../packages/hidden-worlds/high-dive-assets.ts'
+import type { highDiveAssets } from './high-dive-assets.ts'
 import { createServer as httpServer } from 'node:http'
 import { createServer as httpsServer } from 'node:https'
 import type { IncomingMessage, ServerResponse } from 'node:http'
@@ -107,6 +109,7 @@ import { parseCabinetVisual } from '../../packages/scene-protocol/arcade-bank.ts
 
 const LIMIT = 1024 * 1024
 type Options = {
+  highDiveAssets?: ReturnType<typeof highDiveAssets>
   root: string
   origins: string[]
   // Pages that may read private media and nothing else here: Kind Robots' own
@@ -248,6 +251,7 @@ export function createRoomService(options: Options) {
   let guestRequests = 0
   let avatarAccountRequests = 0, messageRequests = 0
   let publicCabinetRequests = 0
+  let highDiveRequests = 0
   const playback = options.media ? new PlaybackSessions(options.media, options.mediaIdentity ?? options.identity, () => Date.now(), sharedPlaybackScope, options.audioConverter, options.videoStreamer, options.photoPreviews, options.depthPhotoConverter, options.depthMovieConverter) : undefined
   const playlists = options.media ? new PlaylistStore(options.root) : undefined
   const musicPreferences = options.media ? new MusicPreferenceStore(options.root) : undefined
@@ -1032,6 +1036,29 @@ export function createRoomService(options: Options) {
       // Asked once in ten minutes, not before every picture and page.
       res.setHeader('Access-Control-Max-Age', '600')
       res.writeHead(204); res.end(); return
+    }
+    if (url.startsWith(HIGH_DIVE_ASSET_PREFIX) && !closing) {
+      const id = highDiveAssetId(url.slice(HIGH_DIVE_ASSET_PREFIX.length))
+      if (!id || !options.highDiveAssets) { respond(res, 404, { error: 'unavailable' }); return }
+      if (req.method !== 'GET') { respond(res, 405, { error: 'invalid' }); return }
+      if (highDiveRequests >= 12) { respond(res, 503, { error: 'busy' }); return }
+      highDiveRequests++
+      try {
+        try {
+          const actor = await authenticate(bearerOf(req))
+          if (!actor.admin) fail('forbidden', 'Admin required')
+        } catch (error) { respond(res, httpStatus(error), { error: publicCode(error) }); return }
+        const { bytes, contentType } = await options.highDiveAssets(id)
+        res.writeHead(200, {
+          'Cache-Control': 'private, no-store', 'Content-Type': contentType, 'Content-Length': bytes.byteLength,
+          'Cross-Origin-Resource-Policy': 'same-site', 'X-Content-Type-Options': 'nosniff',
+        })
+        res.end(bytes)
+      } catch {
+        if (!res.destroyed && !res.headersSent) respond(res, 404, { error: 'unavailable' })
+        else if (!res.destroyed) res.destroy()
+      } finally { highDiveRequests-- }
+      return
     }
     if (url === '/games/arcade-cabinet' && !closing) {
       res.setHeader('Cache-Control', 'private, no-store')
