@@ -12,6 +12,7 @@ import { SIDES } from '../../../packages/toys/items.ts'
 import type { Side } from '../../../packages/toys/items.ts'
 import { add, long, sub, unit } from '../../../packages/toys/world.ts'
 import type { Vec3 } from '../../../packages/toys/world.ts'
+import { rgb } from './toyFx'
 import type { Rgb } from './toyFx'
 import { out } from './toyStage'
 import type { Grip, Play, Stage } from './toyStage'
@@ -98,11 +99,21 @@ export class PartySparkler implements Play {
   clear() { this.lit.clear(); this.fountains.length = 0 }
 }
 
-type Painting = { stroke: Stroke | null; rang: number; along: number }
+const palette = [
+  ['Rainbow', ''], ['Coral', '#ff6383'], ['Gold', '#ffda62'], ['Mint', '#42f5ae'],
+  ['Sky', '#53c7ff'], ['Violet', '#bf9aff'], ['White', '#fbf8f0'],
+] as const
+type Painting = { stroke: Stroke | null; rang: number; eraseAt?: Vec3 }
 type Bow = { from: Vec3; to: Vec3; most: number; k: number; stroke: Stroke; rung: number }
 export class PartyBrush implements Play {
   private readonly hands = new Map<Side, Painting>()
   private readonly bows: Bow[] = []
+  private colorIndex = 0
+  erasing = false
+  get color() { return palette[this.colorIndex]![0] }
+  nextColor() { this.colorIndex = (this.colorIndex + 1) % palette.length; this.erasing = false; this.hands.clear() }
+  toggleErase() { this.erasing = !this.erasing; this.hands.clear() }
+  clearArt() { this.clear(); this.stage.party.paint.clear() }
   private readonly quiet: Partial<Record<Side, number>> = {}
   /** Notes that hands have struck in the paint, and strokes that were begun. */
   strummed = 0
@@ -113,17 +124,27 @@ export class PartyBrush implements Play {
   hold(grip: Grip, _seconds: number, on: boolean) {
     const { stage } = this, { party } = stage
     let one = this.hands.get(grip.side)
-    if (!one) this.hands.set(grip.side, one = { stroke: null, rang: 0, along: 0 })
-    if (!on) { one.stroke = null; return }
+    if (!one) this.hands.set(grip.side, one = { stroke: null, rang: 0 })
+    if (!on) { one.stroke = null; one.eraseAt = undefined; return }
     const tip = out(BRUSH.tip, grip.frame), m = grip.frame.m, side = unit([m[0]!, m[1]!, m[2]!])
-    if (!one.stroke) { one.stroke = party.paint.begin('paint', tip, side, party.now); one.rang = 0; this.strokes++; stage.sound.ring(tip, pitchOf(fits(stage.song, 0)), 0.5) }
-    if (!party.paint.draw(one.stroke, tip, across(sub(tip, one.stroke.at), unit([m[8]!, m[9]!, m[10]!]), side), party.now)) return
+    if (this.erasing) {
+      if (!one.eraseAt || long(sub(tip, one.eraseAt)) >= 0.018) {
+        one.eraseAt = tip
+        if (party.paint.erase(tip, 0.06, party.now)) stage.haptic(grip.side, 0.12)
+      }
+      return
+    }
+    const ink = palette[this.colorIndex]![1]
+    if (!one.stroke) { one.stroke = party.paint.begin(ink ? 'marker' : 'paint', tip, side, party.now, ink ? { tone: rgb(ink), wide: 0.013, stays: 1e6 } : {}); one.rang = 0; this.strokes++; stage.sound.ring(tip, pitchOf(fits(stage.song, 0)), 0.5) }
+    if (!party.paint.draw(one.stroke, tip, across(sub(tip, one.stroke.at), unit([m[8]!, m[9]!, m[10]!]), side), party.now, ink ? 0.013 : undefined)) return
+    if (ink) return
     // It sings as it goes: higher up, a higher note.
     if (one.stroke.along - one.rang > 0.42) { one.rang = one.stroke.along; const high = tip[1] - stage.floor; stage.sound.ring(tip, pitchOf(stage.note(), high > 1.7 ? 2 : high > 1.1 ? 1 : 0), 0.38); stage.haptic(grip.side, 0.15) }
     if (!stage.song.still && Math.random() < 0.5) party.fly('glitter', tip, anyWay().map(v => v * 0.25) as Vec3, toneOf(Math.random() * 12), 0.02, 0.7, 1.5, 0.4, stage.floor)
   }
   rest(side: Side) { this.hands.delete(side) }
   special(grip: Grip) {
+    if (this.erasing) return false
     // It stands across, over the ground that is pointed at, so that it is seen from here and can be walked under.
     const { stage } = this, { party, world } = stage, tip = out(BRUSH.tip, grip.frame), flat = Math.hypot(grip.way[0], grip.way[2]) || 1, ahead: Vec3 = [grip.way[0] / flat, 0, grip.way[2] / flat], eye: Vec3 = [tip[0], stage.floor + 1.2, tip[2]], hit = world.trace(tip, add(tip, unit(grip.way), 14), 0.1), end = hit ? hit.point : add(tip, unit(grip.way), 8)
     const wall = world.trace(eye, add(eye, ahead, 9), 0.1), far = Math.max(1.6, Math.min(wall ? wall.at * 9 - 0.5 : 9, Math.max(3.4, Math.hypot(end[0] - tip[0], end[2] - tip[2])))), mid = add(eye, ahead, far), wide = Math.min(4.4, 1.2 + far * 0.55)

@@ -54,7 +54,7 @@ do everything they do, to a slow time of their own.
 | --- | --- | --- |
 | Rainbow butterfly robot | A mechanical rainbow bot on a handheld dock. Tap trigger or click once to release it; tap again to recall it. It searches only the air nearby and comes home after a short flight. | Come home |
 | Sparkler | Writes in the air while the trigger is held; the writing stays seven seconds. It spits harder with the song. Touch two tips together and they burst | Fountain |
-| Rainbow brush | Paints a rainbow in the air that stays 45 seconds, facing whoever paints it. Each of its bands lights with its own notes. An empty hand run through it plays it, as strings | Over the rainbow: a whole one, where it points |
+| Rainbow brush | Paints a musical rainbow or solid marker ink. Under Assets → Party → Rainbow brush, cycle Ink, turn on Eraser and touch the drawing with the tip, or choose Clear drawing. Clear drawing leaves other toys and effects alone. Solid ink lasts for the current visit within the drawing budget. Save on device keeps one portable sketch; Clear drawing never deletes that slot. With empty drawing space, Open ahead places the saved sketch in front of your current view, not at a remembered real-world location. | Over the rainbow: a whole one, where it points |
 | Fire poi | Swings from the hand and leaves its trail; the held trigger spins it in time | Fire flower: five petals for eight seconds |
 | Confetti cannon | Confetti, and about twice as much on a drop | Ticker tape: it rains from above |
 | Bubble fish | Bubbles, each with a note in it. A hand, a sparkler or a poi bursts them; on the page the pointer does | The Whale: one the size of a car, full of small ones |

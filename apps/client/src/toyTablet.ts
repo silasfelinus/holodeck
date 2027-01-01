@@ -14,6 +14,7 @@ export type ToyView = {
   shelves: readonly { id: Shelf; name: string; open: boolean }[]
   cards: readonly { id: ItemId; name: string; color: string; chosen: boolean; hands: readonly Side[] }[]
   plain?: boolean; machine?: 'Not placed' | 'Running' | 'Off' | 'Blocked' | null
+  brush?: { color: string; erasing: boolean; saved?: boolean; note?: string }
   name: string; line: string; special: { name: string; line: string }
   side: Side; headset: boolean
   /** They stand somewhere that has toys of its own. */
@@ -29,7 +30,7 @@ export type ToyView = {
   /** How many are in hands or lying about. */
   out: number
 }
-export type ToyAction = ItemId | Side | Shelf | 'horde' | 'away' | 'limit' | { letter: number }
+export type ToyAction = ItemId | Side | Shelf | 'horde' | 'away' | 'limit' | 'brush-color' | 'brush-erase' | 'brush-clear' | 'brush-save' | 'brush-open' | { letter: number }
 export type ToyControls = { view(): ToyView; press(action: ToyAction): void }
 export type ToyPicture = (id: ItemId) => CanvasImageSource & { width: number; height: number } | null
 type Rect = { x: number; y: number; width: number; height: number }
@@ -49,6 +50,13 @@ export function toySpots(view: ToyView, models: boolean): Spot[] {
     ...toyCards(view).map(({ id, rect }): Spot => ({ ...rect, key: 'item-' + id, action: id })),
     { x: PANEL.x, y: 158, width: half, height: 42, key: 'left', action: 'left' }, { x: PANEL.x + half + GAP, y: 158, width: half, height: 42, key: 'right', action: 'right' },
   ]
+  if (view.brush) spots.push(
+    { x: PANEL.x, y: 332, width: half, height: 42, key: 'brush-color', action: 'brush-color' },
+    { x: PANEL.x + half + GAP, y: 332, width: half, height: 42, key: 'brush-erase', action: 'brush-erase' },
+    { x: PANEL.x, y: 376, width: half, height: 35, key: 'brush-save', action: 'brush-save' },
+    ...(view.brush.saved ? [{ x: PANEL.x + half + GAP, y: 376, width: half, height: 35, key: 'brush-open', action: 'brush-open' } as const] : []),
+    { x: PANEL.x, y: 412, width: PANEL.width, height: 34, key: 'brush-clear', action: 'brush-clear' },
+  )
   if (view.horde) {
     spots.push({ x: PANEL.x, y: 284, width: PANEL.width, height: 42, key: 'horde', action: 'horde' })
   }
@@ -93,6 +101,7 @@ export function drawToys(c: CanvasRenderingContext2D, view: ToyView, models: boo
   const labels: Record<string, [string, boolean]> = {
     left: ['Left hand', view.side === 'left'], right: ['Right hand', view.side === 'right'], away: ['Put away', false], limit: ['Balls: ' + view.limit, false], models: ['3D models ▸', false],
     ...Object.fromEntries(view.shelves.map(({ id, name, open }) => ['shelf-' + id, [name, open]])),
+    'brush-color': ['Ink: ' + (view.brush?.color ?? 'Rainbow'), !view.brush?.erasing], 'brush-erase': [view.brush?.erasing ? 'Eraser on' : 'Eraser', !!view.brush?.erasing], 'brush-clear': ['Clear drawing', false], 'brush-save': [view.brush?.saved ? 'Replace saved' : 'Save on device', false], 'brush-open': ['Open ahead', false],
     horde: [view.horde?.on ? 'Stop the horde · wave ' + view.horde.wave : 'Horde mode: start', !!view.horde?.on], 'letter-0': [view.who[0]!, false], 'letter-1': [view.who[1]!, false], 'letter-2': [view.who[2]!, false],
   }
   for (const { x, y, width, height, key } of toySpots(view, models)) {
@@ -105,8 +114,8 @@ export function drawToys(c: CanvasRenderingContext2D, view: ToyView, models: boo
   if (!view.plain) write(`${view.headset ? 'A or X' : 'T'}: ${view.special.name}. ${view.special.line}`, PANEL.x, 274, '16px sans-serif', '#d3ecfe')
   if (!view.board) {
     // What else there is to know, a line for each.
-    write(view.machine ? 'Automatic bubble stream' : `${view.headset ? 'Trigger' : view.tap ? 'Click once' : view.wand ? 'Hold and move' : 'Click'}: ${view.does}.`, PANEL.x, 312, 'bold 19px sans-serif', '#65e6cf')
-    view.tips.slice(0, 4).forEach((tip, i) => write(tip, PANEL.x, 342 + i * 27, '17px sans-serif', '#ffffff'))
+    write(view.brush?.note || (view.machine ? 'Automatic bubble stream' : view.brush?.erasing ? (view.headset ? 'Hold trigger and touch ink to erase.' : 'Hold and move over ink to erase.') : `${view.headset ? 'Trigger' : view.tap ? 'Click once' : view.wand ? 'Hold and move' : 'Click'}: ${view.does}.`), PANEL.x, 312, 'bold 19px sans-serif', '#65e6cf')
+    if (!view.brush) view.tips.slice(0, 4).forEach((tip, i) => write(tip, PANEL.x, 342 + i * 27, '17px sans-serif', '#ffffff'))
     c.restore()
     return
   }
