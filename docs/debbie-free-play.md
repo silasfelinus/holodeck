@@ -17,3 +17,5 @@ This is a synthetic browser prototype, not an AR release or a physical Quest val
 - **Ceiling:** a striped big-top ring visually anchors the high rope course. A rope-to-rope transfer leads to a mat or a safe way back to the floor.
 
 Prototype the closed loop ramp → rebound pad → ladder → three bars → wall trapeze → rope crossing → crash mat. Give it a low route, a middle route and a high route, with at least two ways down, before adding more props. Rehearsal and Showtime share geometry and controls; Showtime reveals the cheering audience. Grade speed separately from performance. In AR the environment changes around a stable player view; no interaction requires approaching real walls or furniture. This is a design note, not a claim the arena is built.
+
+- An unchosen fall flails on Debbie’s rig. During normal free flight or after clearing the cannon muzzle, tap **Q/E**, **LB/RB**, or an **Air turn** button under **Floor acrobatics** for one controlled spin. This does not alter collision, steering, gravity, or scoring. Deliberate flips and wall moves retain priority.

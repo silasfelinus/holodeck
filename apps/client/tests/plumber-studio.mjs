@@ -93,6 +93,17 @@ try {
     await page.keyboard.up('Space')
     await page.keyboard.up('KeyW')
     await page.waitForFunction(() => document.querySelector('#stage').dataset.avatarClip === 'Idle')
+    assert.ok(await seen.evaluate(x => x.has('fall')), 'normal jump descent used the skinned flail')
+    await page.keyboard.down('Space')
+    await page.waitForFunction(() => document.querySelector('#motion').textContent === 'Jump')
+    await page.keyboard.up('Space')
+    await page.keyboard.down('KeyE')
+    await page.waitForFunction(() => {
+      const stage = document.querySelector('#stage')
+      return stage.dataset.avatar === 'debbie' && stage.dataset.avatarClip === 'airTurn'
+    })
+    await page.keyboard.up('KeyE')
+    await page.waitForFunction(() => document.querySelector('#stage').dataset.avatarClip === 'Idle')
     await page.keyboard.down('KeyC')
     await page.waitForFunction(() => document.querySelector('#stage').dataset.avatarClip === 'Slide')
     await page.keyboard.down('Space')
