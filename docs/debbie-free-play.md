@@ -8,6 +8,12 @@ Floor blends Idle, Walk, Run, Slide and starter jump/flip variants. Actual floor
 
 This is a synthetic browser prototype, not an AR release or a physical Quest validation.
 
+## Glide rehearsal
+
+From **Floor**, open **Glide rehearsal**. **Start high** holds Debbie in a repeatable drop until you choose gear or Jump to release without it. Choose **Squirrel suit (G)** for a faster moving glide, **Umbrella (H)** for a gentler steerable float, or **Parachute (J)** for the slowest descent. Press the same button/key again to stow it. Normal Floor jumps can also deploy gear as they start falling; gear clears on contact or reset. Keep gear stowed to use the original airborne turns. Cannon flight keeps its existing behavior.
+
+Rehearsal uses original placeholder meshes and procedural poses on Debbie’s existing rig. These are not catalog gear assets, headset-tested controls, hand-pinned poses, or a complete glide course pack.
+
 ## Rehearse entrances and exits
 
 Open **Stage entrances** in Movement Studio and pick **Wall curtain** or **Floor trapdoor**. Enter from backstage, move normally on stage, then return to the gold mark and choose Exit. **Reset entrance** works mid-animation. The wall rehearsal opens a spotlit red curtain in a dark set and leads onto a low, authored stage platform. The trapdoor rehearsal climbs up through a visible opening and closes the lid after Debbie steps away.

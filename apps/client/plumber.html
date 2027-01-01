@@ -120,6 +120,17 @@
         <button data-move="wallRun">Hold wall run</button>
         <div class="actions"><button data-move="airTurnLeft">Air turn left</button><button data-move="airTurnRight">Air turn right</button></div>
       </details>
+      <details id="glide-practice">
+        <summary>Glide rehearsal</summary>
+        <p>Jump or start high, then choose gear as Debbie starts to fall. Select it again to stow it. Steer with your usual movement controls.</p>
+        <button id="glide-drop" type="button">Start high</button>
+        <div class="actions">
+          <button id="glide-squirrel" type="button" aria-pressed="false">Squirrel suit (G)</button>
+          <button id="glide-umbrella" type="button" aria-pressed="false">Umbrella (H)</button>
+          <button id="glide-parachute" type="button" aria-pressed="false">Parachute (J)</button>
+        </div>
+        <p id="glide-state" role="status">Gear stowed.</p>
+      </details>
       <p id="controls-hint">WASD/arrows · Space jump · Shift slide · C crouch. Gamepad: stick, A, B, X. Jump into a wall to rebound, then jump again to flip. Chain three running jumps after landing; crouch + jump for backflip.</p>
       <hr>
       <label for="clip">Inspect an animation</label>

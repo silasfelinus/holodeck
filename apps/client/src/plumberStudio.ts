@@ -25,6 +25,10 @@ import type { Piece } from '../../../packages/hidden-worlds/stunt-layout.ts'
 import { courseSurface, emptyLevel } from '../../../packages/hidden-worlds/stunt-layout.ts'
 import { DebbieAvatar } from './debbieAvatar.ts'
 import { buildStudioPortals } from './studioPortals.ts'
+import { buildStudioGliders } from './studioGliders.ts'
+import { GLIDE_MODES } from '../../../packages/hidden-worlds/debbie-glide.ts'
+import type { Actor } from '../../../packages/hidden-worlds/plumber-controller.ts'
+import type { GlideMode } from '../../../packages/hidden-worlds/debbie-glide.ts'
 import { portalPlatformTop } from '../../../packages/hidden-worlds/stunt-portals.ts'
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T
@@ -190,6 +194,7 @@ function start() {
   let absorbCatJump = false
   const controller = new PlumberController(createRoomModel({planes:wallPlanes}), support)
   let previousFloorHeight = 0, launched = false, lastDive:string|undefined
+  let glideReady=false, absorbGlideJump=false
   let activeCannon: Piece | undefined, cannonTime = 0
   const resetFloor = () => {
     controller.reset()
@@ -199,6 +204,7 @@ function start() {
     activeCannon = undefined
     cannonTime = 0
     previousFloorHeight = 0
+    glideReady=absorbGlideJump=false
     const [x,z] = authoredLevel.start ?? [0,0]
     controller.position = [x,0,z]
   }
@@ -224,7 +230,23 @@ function start() {
   const keys = new Set<string>(), held = new Set<string>()
   let queuedStunt: GroundStunt | undefined
   let queuedTurn: -1 | 1 | undefined
-  const clearInput = () => { keys.clear(); held.clear(); queuedStunt = undefined; queuedTurn = undefined }
+  let queuedGlide: GlideMode | undefined
+  const glideKeys = {squirrel:'KeyG',umbrella:'KeyH',parachute:'KeyJ'} as const
+  const gliders = buildStudioGliders(scene)
+  for (const gear of GLIDE_MODES) $('glide-'+gear).onclick = () => {
+    if (mode==='free' && !editingLayout) queuedGlide=gear
+    canvas.focus({preventScroll:true})
+  }
+  $('glide-drop').onclick = () => {
+    if (editingLayout) return
+    resetFloor()
+    const [x,,z]=controller.position
+    controller.position=[x,Math.max(.9,support(x,z,1.1).height+.4),z]
+    updateMode('free')
+    glideReady=true
+    canvas.focus({preventScroll:true})
+  }
+  const clearInput = () => { keys.clear(); held.clear(); queuedStunt = undefined; queuedTurn = undefined; queuedGlide = undefined }
   let editingLayout = false
   const playing = () => mode !== 'clip' && mode !== 'gallery'
   // Fit the full wall-practice area, including the near corners, without
@@ -245,7 +267,7 @@ function start() {
   }
   const updateMode = (next: typeof mode) => {
     mode = next; time = 0; paused = false; clearInput(); stuntSound.silence()
-    if (mode !== 'free') { catEquipment.reset(); highDive.reset(); showCat(false) }
+    if (mode !== 'free') { glideReady=absorbGlideJump=false; catEquipment.reset(); highDive.reset(); showCat(false) }
     fitCamera()
     camera.alpha = mode === 'pole' ? -.65 : -Math.PI / 2
     camera.target.set(0, playing() ? .32 : .65, 0)
@@ -257,6 +279,9 @@ function start() {
     portals.setActive(mode==='portal')
     if (mode==='portal') portals.refresh(portalController.position,0)
     for (const id of ['portal-wall','portal-floor']) $<HTMLButtonElement>(id).disabled = editingLayout
+    $('glide-practice').hidden = editingLayout || mode!=='free'
+    gliders.update()
+    delete canvas.dataset.glide
     for (const mesh of ropeMeshes) mesh.setEnabled(mode === 'rope')
     for(const [id,meshes] of [['trapeze',trapezeMeshes],['pole',poleMeshes],['pool',poolMeshes]] as const){
       for(const mesh of meshes)mesh.setEnabled(mode===id)
@@ -292,10 +317,11 @@ function start() {
     $('pause').setAttribute('aria-pressed', String(paused))
   }
   $('reset').onclick = () => { resetFloor(); rope.reset(); trapeze.reset(); pole.reset(); pool.reset(); updateMode(playing() ? mode : 'free'); canvas.focus({ preventScroll: true }) }
-  const movementKeys = new Set(['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space','ShiftLeft','ShiftRight','KeyC','KeyR','KeyF','KeyQ','KeyE',...Object.values(stuntControls).map(([key])=>key)])
+  const movementKeys = new Set(['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space','ShiftLeft','ShiftRight','KeyC','KeyR','KeyF','KeyQ','KeyE',...Object.values(glideKeys),...Object.values(stuntControls).map(([key])=>key)])
   window.addEventListener('keydown', e => {
     if (editingLayout || !playing() || !movementKeys.has(e.code) || e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement || (e.target instanceof HTMLButtonElement && e.code === 'Space')) return
     e.preventDefault(); keys.add(e.code)
+    if (mode==='free' && !e.repeat) queuedGlide=GLIDE_MODES.find(gear=>glideKeys[gear]===e.code) ?? queuedGlide
   })
   window.addEventListener('keyup', e => keys.delete(e.code))
   window.addEventListener('blur', clearInput)
@@ -530,6 +556,7 @@ function start() {
     refreshDive()
     splash.setEnabled(false)
     if (designer.editing()) {
+      gliders.update()
       feed.update(undefined,0)
       if (canvas.dataset.avatar === 'debbie') debbie?.hide()
       body.root.setEnabled(false)
@@ -559,7 +586,9 @@ function start() {
       const airTurn = mode === 'free' && (!controller.cannonPhase || cannonTime >= CANNON_REVEAL_SECONDS)
         ? queuedTurn ?? (leftTurn === rightTurn ? undefined : leftTurn ? -1 as const : 1 as const) : undefined
       queuedTurn = undefined
-      const input = { x, z, stunt, wallRun, airTurn, jump: pressed('jump','Space') || !!pad?.buttons[0]?.pressed, slide: pressed('slide','ShiftLeft','ShiftRight') || !!pad?.buttons[1]?.pressed, crouch: pressed('crouch','KeyC') || !!pad?.buttons[2]?.pressed }
+      const glide=mode==='free' ? queuedGlide : undefined
+      queuedGlide=undefined
+      const input = { x, z, stunt, wallRun, airTurn, glide, jump: pressed('jump','Space') || !!pad?.buttons[0]?.pressed, slide: pressed('slide','ShiftLeft','ShiftRight') || !!pad?.buttons[1]?.pressed, crouch: pressed('crouch','KeyC') || !!pad?.buttons[2]?.pressed }
       const catPressed = keys.has('KeyF') || !!pad?.buttons[10]?.pressed
       if (catPressed && !catActionHeld && !climbDive()) activateCat()
       catActionHeld=catPressed
@@ -582,8 +611,16 @@ function start() {
       const catFrame = catScenery && !diveFrame ? catEquipment.step(input,dt) : undefined
       if (catFrame?.exit) returnToCatFloor(catFrame.exit)
       if (!input.jump) absorbCatJump=false
-      const floorActor = mode === 'free' && !catFrame && !diveFrame
-        ? controller.step(absorbCatJump ? {...input,jump:false} : input,dt) : undefined
+      if (!input.jump) absorbGlideJump=false
+      if (glideReady && (input.glide || input.jump || catFrame || diveFrame)) {
+        glideReady=false
+        absorbGlideJump=input.jump
+      }
+      const floorActor: Actor | undefined = mode === 'free' && !catFrame && !diveFrame
+        ? glideReady
+          ? {position:[...controller.position],yaw:controller.yaw,motion:'idle',pose:sampleMotion('idle',0)}
+          : controller.step(absorbCatJump || absorbGlideJump ? {...input,jump:false} : input,dt)
+        : undefined
       if (floorActor?.cues?.length && !document.hidden) stuntSound.play(floorActor.cues)
       const portalFrame = mode==='portal' ? portals.route.step(dt) : undefined
       if (mode==='portal' && portalFrame?.finished && portals.route.phase==='stage') {
@@ -606,7 +643,10 @@ function start() {
           designer.landOnPad(x,z,y)
         previousFloorHeight = y
       }
+      gliders.update(floorActor,glideReady)
       designer.tick(dt)
+      if (actor.glide) canvas.dataset.glide=actor.glide
+      else delete canvas.dataset.glide
       const displayedHeight = actor.position[1].toFixed(3)
       if (canvas.dataset.actorHeight !== displayedHeight) canvas.dataset.actorHeight = displayedHeight
       if (catScenery) {

@@ -181,6 +181,21 @@ export const CLIPS = {
     k(0,scramble(1,-.45)), k(.22,scramble(-.2,-1)), k(.47,scramble(-1,.65)),
     k(.74,scramble(.25,1)), k(1,scramble(1,-.45)),
   ] },
+  squirrelGlide: { seconds: .68, loop: true, keys: [
+    k(0,{hips:a(76), chest:a(-10), head:a(-23), leftArm:a(4,0,-12), rightArm:a(-4,0,12), leftLeg:a(-8,0,-10), rightLeg:a(6,0,10)}),
+    k(.5,{hips:a(71,0,5), chest:a(-7), head:a(-25), leftArm:a(-8,0,-18), rightArm:a(4,0,9), leftLeg:a(-5,0,-9), rightLeg:a(10,0,12)}),
+    k(1,{hips:a(76), chest:a(-10), head:a(-23), leftArm:a(4,0,-12), rightArm:a(-4,0,12), leftLeg:a(-8,0,-10), rightLeg:a(6,0,10)}),
+  ] },
+  umbrellaGlide: { seconds: .72, loop: true, keys: [
+    k(0,{hips:a(-7), head:a(-12), leftArm:a(-5,0,59), leftForearm:a(-20), rightArm:a(27,0,66), leftLeg:a(-13), rightLeg:a(8), leftShin:a(28)}),
+    k(.5,{hips:a(-10,0,-4), head:a(-14), leftArm:a(-7,0,62), leftForearm:a(-21), rightArm:a(23,0,69), leftLeg:a(-5), rightLeg:a(15), leftShin:a(25)}),
+    k(1,{hips:a(-7), head:a(-12), leftArm:a(-5,0,59), leftForearm:a(-20), rightArm:a(27,0,66), leftLeg:a(-13), rightLeg:a(8), leftShin:a(28)}),
+  ] },
+  parachuteGlide: { seconds: .74, loop: true, keys: [
+    k(0,{hips:a(-11), chest:a(8), leftArm:a(-12,0,52), rightArm:a(-12,0,-52), leftForearm:a(-33), rightForearm:a(-33), leftLeg:a(-21), rightLeg:a(-17), leftShin:a(46), rightShin:a(39)}),
+    k(.5,{hips:a(-13), chest:a(8), leftArm:a(-11,0,54), rightArm:a(-11,0,-54), leftForearm:a(-35), rightForearm:a(-35), leftLeg:a(-18), rightLeg:a(-20), leftShin:a(42), rightShin:a(44)}),
+    k(1,{hips:a(-11), chest:a(8), leftArm:a(-12,0,52), rightArm:a(-12,0,-52), leftForearm:a(-33), rightForearm:a(-33), leftLeg:a(-21), rightLeg:a(-17), leftShin:a(46), rightShin:a(39)}),
+  ] },
   airTurn: { seconds: .38, loop: false, keys: [
     k(0,{}), k(.24,{hips:a(4,52,-8),leftArm:a(105,0,-23),rightArm:a(63,0,22),
       leftForearm:a(-82),rightForearm:a(-77),leftLeg:a(-19),rightLeg:a(-8),leftShin:a(32)}),
@@ -285,7 +300,7 @@ export function orientOffset(offset: V3, yawRadians: number, height = HERO_HEIGH
 // A gallery sequence for the rig preview, not a scripted gameplay route.
 export const GALLERY: readonly Motion[] = [
   'wallEnter', 'idle', 'idleStretch', 'run', 'turn', 'skid', 'slide', 'jump',
-  'wallBounce', 'wallRunLeft', 'wallRunRight', 'doubleJump', 'flip', 'chainJump', 'tripleJump', 'crouch', 'backflip', ...STUNTS, 'fall', 'airTurn', 'land', 'trapezeGrab',
+  'wallBounce', 'wallRunLeft', 'wallRunRight', 'doubleJump', 'flip', 'chainJump', 'tripleJump', 'crouch', 'backflip', ...STUNTS, 'fall', 'airTurn', 'squirrelGlide', 'umbrellaGlide', 'parachuteGlide', 'land', 'trapezeGrab',
   'trapezeSwing', 'trapezeRelease', 'ropeIdle', 'ropeBalance', 'ropeTransferFlip', 'poleGrab', 'poleClimb', 'poleSlide',
   'poleDismount', 'dive', 'swim', 'floorExit', 'floorEnter', 'ceilingExit',
   'ceilingEnter', 'wallExit',
