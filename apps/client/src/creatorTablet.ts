@@ -91,7 +91,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
   const equipmentSelect = document.querySelector<HTMLSelectElement>('#tool-equipment')!
   for (const choice of equipment.choices) equipmentSelect.add(new Option(choice.label, choice.id))
   let ar: ArControls | undefined
-  let familiar: Pick<import('./debbieFamiliar.ts').DebbieFamiliar,'view'|'toggle'|'control'|'step'> | undefined
+  let familiar: Pick<import('./debbieFamiliar.ts').DebbieFamiliar,'view'|'toggle'|'control'|'step'|'changeHeight'> | undefined
   let guestbook: GuestbookTablet | undefined
   // Friends (docs/invites.md): the link they come by, and who is here.
   let friends: Friends | undefined
@@ -755,6 +755,12 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         context.fillStyle=FRONT.ink;context.font='22px sans-serif'
         context.fillText(f?.available?'She follows you on supported virtual floors.':'Familiar movement is paused in this mode.',32,399,704)
       }
+      if(f) {
+        button('Shorter',32,454,165,49,false,!f.smaller)
+        button('Taller',572,454,164,49,false,!f.larger)
+        context.fillStyle=FRONT.ink;context.font='22px sans-serif'
+        context.fillText(f.heightNotice || 'Height: '+Math.round(f.height/.0254)+' in',212,485,344)
+      }
     } else if (state.page === 'comfort') {
       button('Controls ▸', 32, 158, 704, 46, true)
       button('Snap turn: ' + state.snapAngle + '°', 32, 212, 344, 50)
@@ -1262,7 +1268,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     if (state.page === 'decks' && decks.press(x, y, () => { state.page = 'items' })) { sync(); felt(); return }
     const action = tabletActionAt(state.page, x, y, { sorter: drawnSorter, artwork: artwork.available, mesh: hasSelectedMesh(), admin: messages?.admin, vaultReview: state.page === 'vault' && !!vault?.snapshot().review })
     if (action === 'familiar' || action === 'familiar-enable' || action === 'familiar-control' ||
-        action === 'familiar-left' || action === 'familiar-forward' || action === 'familiar-back' || action === 'familiar-right') {
+        action === 'familiar-left' || action === 'familiar-forward' || action === 'familiar-back' || action === 'familiar-right' || action === 'familiar-smaller' || action === 'familiar-larger') {
       if(action==='familiar') openTab('familiar')
       else if(action==='familiar-enable') familiar?.toggle()
       else if(action==='familiar-control') familiar?.control()
@@ -1270,6 +1276,8 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       else if(action==='familiar-forward') familiar?.step('forward')
       else if(action==='familiar-back') familiar?.step('back')
       else if(action==='familiar-right') familiar?.step('right')
+      else if(action==='familiar-smaller') familiar?.changeHeight(-1)
+      else if(action==='familiar-larger') familiar?.changeHeight(1)
       sync();felt();return
     }
     if (action === 'ar-comfort') {

@@ -327,8 +327,8 @@ export async function start(onFirstFrame: () => void) {
   const hub = new LaunchHub(scene, destination => { void enterHubDestination(destination) })
   const floors = hub.floors
   const catStarter = new CatRoomStarter(scene)
-  const familiar = new DebbieFamiliar(scene, canvas, floors, () => toolkit.refreshFamiliar(), (place,from,to) =>
-    place !== 'superfamous' || city.familiarPathClear(from,to))
+  const familiar = new DebbieFamiliar(scene, canvas, floors, () => toolkit.refreshFamiliar(), (place,from,to,height) =>
+    place !== 'superfamous' || city.familiarPathClear(from,to,height))
   // Cube World's studio, in the wing east of the hall.
   const cubeRoom = new CubeRoom(scene, canvas)
   // The Band Stage, in the wing south of the hall (owner direction 2026-12-21).

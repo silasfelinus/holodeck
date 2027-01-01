@@ -8,3 +8,5 @@ The **Familiar** tab is the same in immersive VR and the browser tablet.
 - No familiar movement in passthrough or unsupported gameplay spaces in this first build; when back on a supported floor she can follow again. The toggle lives for the current player session and clears on sign-out. Account saves, prop reactions and AR registration are separate follow-ups.
 
 For full stunt controls, start **Break a Leg! Movement Studio**. This tablet controls the companion only.
+
+**Shorter / Taller** adjust Debbie from 10 to 48 inches (18 inches by default). Follow and manual movement check the resized body against virtual room geometry. If she cannot grow at her current spot, she stays at the last size. The choice lasts until sign-out or reload; it does not change Break a Leg! or enable registered AR geometry.
