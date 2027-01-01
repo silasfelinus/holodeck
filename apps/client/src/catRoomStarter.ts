@@ -1,16 +1,10 @@
 import { Color3, MeshBuilder, StandardMaterial, Vector3, type Mesh, type Scene } from '@babylonjs/core'
-import { CAT_ROOM, CAT_SOFA, catRoomPoint, catRoomRoam } from '../../../packages/hidden-worlds/cat-room-starter.ts'
-import { sampleMotion } from '../../../packages/hidden-worlds/plumber-motion.ts'
-import { DebbieAvatar } from './debbieAvatar.ts'
+import { CAT_ROOM, CAT_SOFA, catRoomPoint } from '../../../packages/hidden-worlds/cat-room-starter.ts'
 
 /** A lightweight, opt-in layout that shares Holodeck's normal controls and tablet. */
 export class CatRoomStarter {
   private floor?: Mesh
-  private resident?: DebbieAvatar
-  private request?: AbortController
-  private active = false
-  private elapsed = 0
-  constructor(private scene: Scene, private canvas: HTMLCanvasElement) {}
+  constructor(private scene: Scene) {}
 
   prepare() {
     if (this.floor) return this.floor
@@ -54,33 +48,5 @@ export class CatRoomStarter {
       box('sofa-back-cushion',x+side*(width-.34)/4,.67,z+.23,(width-.37)/2,.36,.15,cushions)
     }
     return floor
-  }
-
-  update(active: boolean, ms: number) {
-    if (active !== this.active) {
-      this.active = active
-      if (!active) {
-        this.resident?.hide()
-        this.request?.abort()
-        this.request = undefined
-        delete this.canvas.dataset.catResident
-        return
-      }
-      if (!this.resident && !this.request) {
-        const request = new AbortController()
-        this.request = request
-        this.canvas.dataset.catResident = 'loading'
-        void DebbieAvatar.load(undefined, this.scene, () => this.active && this.request === request && !this.scene.isDisposed, request.signal)
-          .then(avatar => { if (avatar) this.resident = avatar })
-          .catch(() => { if (!request.signal.aborted && this.active) this.canvas.dataset.catResident = 'unavailable' })
-          .finally(() => { if (this.request === request) this.request = undefined })
-      }
-    }
-    if (!active || !this.resident) return
-    const dt = Math.min(.05, Math.max(0, ms / 1000))
-    this.elapsed += dt
-    const step = catRoomRoam(this.elapsed)
-    const clip = this.resident.draw(step.motion, sampleMotion(step.motion, this.elapsed), step.position, step.yaw, dt)
-    if (clip && this.canvas.dataset.catResident !== clip) this.canvas.dataset.catResident = clip
   }
 }

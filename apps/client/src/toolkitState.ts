@@ -53,7 +53,7 @@ export const MAKEOVER_ROW = [
   { action: 'avatar-hair-back', x: 32, width: 48 }, { action: 'avatar-head-hairstyle', x: 84, width: 196 }, { action: 'avatar-makeup', x: 286, width: 168 },
   { action: 'avatar-extra-freckles', x: 460, width: 92 }, { action: 'avatar-extra-tattoo', x: 556, width: 84 }, { action: 'avatar-extra-jewelry', x: 644, width: 92 },
 ] as const
-export type TabletPage = 'powers' | 'places' | 'account' | 'sheet' | 'items' | 'decks' | 'messages' | 'guestbook' | 'friends' | 'desktop' | 'desktop-keys' | 'steam' | 'steam-search' | 'comfort' | 'ar-comfort' | 'library' | 'looks' | 'media-3d' | 'artwork' | 'library-player' | 'avatar-wardrobe' | 'avatar-pieces' | 'avatar-head' | 'avatar-makeover' | 'sky' | EffectsPage | 'assets' | 'asset-transform' | 'fit' | 'vault' | 'vault-search' | 'gallery-tablet' | 'gallery-menu'
+export type TabletPage = 'powers' | 'places' | 'account' | 'sheet' | 'items' | 'decks' | 'messages' | 'guestbook' | 'friends' | 'desktop' | 'desktop-keys' | 'steam' | 'steam-search' | 'comfort' | 'ar-comfort' | 'library' | 'looks' | 'media-3d' | 'artwork' | 'library-player' | 'avatar-wardrobe' | 'avatar-pieces' | 'avatar-head' | 'avatar-makeover' | 'sky' | EffectsPage | 'assets' | 'asset-transform' | 'fit' | 'vault' | 'vault-search' | 'gallery-tablet' | 'gallery-menu' | 'familiar'
 // The Holodeck Media library on the tablet: the same libraries as the desktop
 // browser, as pictures (libraryTablet.ts). These are the presses beside them.
 export type LibraryTabletAction = 'lib-up' | TransportAction | 'lib-mature' | 'lib-pin' | `lib-pin-key-${MaturePinKey}` |
@@ -127,7 +127,7 @@ export function isFitTabletAction(action: unknown): action is FitTabletAction {
  * The tablet's tabs, the one list of them: the tablet in the hand and the one beside the picture on the page are the
  * same canvas (creatorTablet.ts). Powers is first, and what it opens on (owner direction 2026-12-23: "Primary tab").
  */
-export const TABLET_TABS = [['powers', 'Powers'], ['places', 'Places'], ['items', 'Assets'], ['library-player', 'Media'], ['gallery-menu', 'Gallery'], ['avatar-wardrobe', 'Character Maker'], ['comfort', 'Settings']] as const
+export const TABLET_TABS = [['powers', 'Powers'], ['places', 'Places'], ['items', 'Assets'], ['library-player', 'Media'], ['gallery-menu', 'Gallery'], ['avatar-wardrobe', 'Character Maker'], ['familiar', 'Familiar'], ['comfort', 'Settings']] as const
 /** Administrators have Messages too (messages.ts); the row then holds one more, a little narrower. */
 export const ADMIN_TABS = [...TABLET_TABS.slice(0, 3), ['messages', 'Messages'], ...TABLET_TABS.slice(3)] as const
 export type TabletTab = typeof ADMIN_TABS[number][0]
@@ -208,7 +208,7 @@ export type VaultTabletControls = {
   editSearch(key: MediaSearchKey): void
   searchDraft(): string
 }
-export type TabletAction = 'controls' | MeshTransformAction | DesktopTabletAction | SteamTabletAction | VaultTabletAction | AvatarAction | MediaSearchAction | TabletPage | 'snap' | 'tablet-size' | 'haptics' | 'tablet-hand' | 'grip-placement' | MediaTabletAction | LibraryTabletAction | 'art-sorter' | 'gallery' | 'equipment-style' | 'station-style' | SkyTabletAction | FitTabletAction | 'art-refresh' | 'art-previous' | 'art-next' | 'art-select' | 'art-clear' | 'asset-library' | 'asset-refresh' | 'asset-prev' | 'asset-next' | 'asset-card-0' | 'asset-card-1' | 'asset-place' | LookId | 'ar-reduced' | 'ar-density' | 'ar-horror' | 'ar-flashes' | 'ar-wall' | 'ar-scan' | 'ar-save-room'
+export type TabletAction = 'controls' | MeshTransformAction | DesktopTabletAction | SteamTabletAction | VaultTabletAction | AvatarAction | MediaSearchAction | TabletPage | 'snap' | 'tablet-size' | 'haptics' | 'tablet-hand' | 'grip-placement' | MediaTabletAction | LibraryTabletAction | 'art-sorter' | 'gallery' | 'equipment-style' | 'station-style' | SkyTabletAction | FitTabletAction | 'art-refresh' | 'art-previous' | 'art-next' | 'art-select' | 'art-clear' | 'asset-library' | 'asset-refresh' | 'asset-prev' | 'asset-next' | 'asset-card-0' | 'asset-card-1' | 'asset-place' | LookId | 'ar-reduced' | 'ar-density' | 'ar-horror' | 'ar-flashes' | 'ar-wall' | 'ar-scan' | 'ar-save-room' | 'familiar-enable' | 'familiar-control' | 'familiar-left' | 'familiar-forward' | 'familiar-back' | 'familiar-right'
 
 // Coordinates match the 768 x 512 texture. No actions in blank margins.
 export function tabletActionAt(page: TabletPage | 'controls', x: number, y: number,
@@ -220,6 +220,15 @@ export function tabletActionAt(page: TabletPage | 'controls', x: number, y: numb
   if (inside(DESKTOP_TABLET_ENTRY.x, DESKTOP_TABLET_ENTRY.y, DESKTOP_TABLET_ENTRY.width, DESKTOP_TABLET_ENTRY.height)) return 'desktop'
   const tab = tabletTabAt(x, y, admin)
   if (tab) return tab
+  if (page === 'familiar') {
+    if (inside(32, 211, 704, 62)) return 'familiar-enable'
+    if (inside(32, 285, 704, 62)) return 'familiar-control'
+    if (inside(32, 373, 165, 62)) return 'familiar-left'
+    if (inside(212, 373, 165, 62)) return 'familiar-forward'
+    if (inside(392, 373, 165, 62)) return 'familiar-back'
+    if (inside(572, 373, 164, 62)) return 'familiar-right'
+    return null
+  }
   if (page === 'gallery-menu') {
     if (inside(32, 168, 704, 76)) return 'gallery-tablet'
     if (artworkAvailable && inside(32, 258, 704, 76)) return 'artwork'

@@ -152,6 +152,7 @@ import type { PresenceFrame, PlayerPose } from '../../../packages/scene-protocol
 import type { PlayerAppearance } from '../../../packages/scene-protocol/player-appearance'
 import { boundedCharacterStep } from './characterStepTarget'
 import { placeCatalogProp } from './catalogProp'
+import { DebbieFamiliar } from './debbieFamiliar.ts'
 import { CatRoomStarter } from './catRoomStarter.ts'
 import { CAT_ARRIVAL } from '../../../packages/hidden-worlds/cat-room-starter.ts'
 import { LaunchHub } from './launchHub'
@@ -325,7 +326,9 @@ export async function start(onFirstFrame: () => void) {
   // the Media Room wing.
   const hub = new LaunchHub(scene, destination => { void enterHubDestination(destination) })
   const floors = hub.floors
-  const catStarter = new CatRoomStarter(scene, canvas)
+  const catStarter = new CatRoomStarter(scene)
+  const familiar = new DebbieFamiliar(scene, canvas, floors, () => toolkit.refreshFamiliar(), (place,from,to) =>
+    place !== 'superfamous' || city.familiarPathClear(from,to))
   // Cube World's studio, in the wing east of the hall.
   const cubeRoom = new CubeRoom(scene, canvas)
   // The Band Stage, in the wing south of the hall (owner direction 2026-12-21).
@@ -2597,6 +2600,7 @@ export async function start(onFirstFrame: () => void) {
   function askWho() { toAsk = !tabletOut() || immersive; if (!toAsk) sidePanels.show('account-panel') }
   element<HTMLButtonElement>('look-round').addEventListener('click', () => { sidePanels.close(); canvas.focus({ preventScroll: true }) })
   const signOut = element<HTMLButtonElement>('kr-sign-out')
+  toolkit.connectFamiliar(familiar)
   toolkit.connectAccount({
     view: () => ({
       state: accountState === 'out' && !signOut.hidden ? (roomAccessCheck === 'checking' ? 'busy' : 'ready') : accountState,
@@ -2713,6 +2717,7 @@ export async function start(onFirstFrame: () => void) {
     finally { retryingRoom = false; showRoomRetry() }
   })
   signOut.addEventListener('click', () => {
+    familiar.clear()
     signInAttempt++
     clearRoomPicker()
     roomAccessCheck = 'out'
@@ -2891,8 +2896,9 @@ export async function start(onFirstFrame: () => void) {
     steam.tick()
     play.step(engine.getDeltaTime() / 1000, immersive || document.hidden)
     toolkitKeys.update(!immersive && (play.used === 'keys' || play.used === 'pad'))
-    if (cubeArena.active) { voice.updateListener(null); cubeArena.render(engine.getDeltaTime()); return }
+    if (cubeArena.active) { familiar.update(undefined,false,0); voice.updateListener(null); cubeArena.render(engine.getDeltaTime()); return }
     if (immersiveAr && scene.activeCamera && scene.activeCamera !== camera) {
+      familiar.update(undefined,false,0)
       // No world portals, collisions that move the viewer, recenter operations, or avatar pose uploads in AR.
       updateToys(scene.activeCamera.position, engine.getDeltaTime() / 1000)
       for (const root of [...handsAndTools(), ...meshes, ...placedMeshContainers.flatMap(container => container.rootNodes)]) {
@@ -3032,7 +3038,11 @@ export async function start(onFirstFrame: () => void) {
       applyEnvironment(); toolkit.galleryEntered(zone === 'infinite-gallery'); toolkit.worldEntered(!effectsTablet.inRooms)
     }
     slimeStudio.hidden = zone !== 'slime-city' || immersive || immersiveAr
-    catStarter.update(zone === 'cat-room-starter' && startAt === 'cat-room' && !document.hidden, engine.getDeltaTime())
+    const canFollow = here && !document.hidden && !visiting && !games.inPlay && !wiz.inPlay &&
+      (zone === 'cat-room-starter' || zone === 'hub' || zone === 'media-room' || zone === 'cube-world' || zone === 'band-stage' || zone === 'slime-city' || (zone === 'superfamous' && city.isBuilt && !city.away && !city.inPlay))
+    const familiarAhead = scene.activeCamera?.getForwardRay(1).direction
+    familiar.update(canFollow && familiarAhead ? {place:zone,position:[here.x,here.y-(immersive?eyeHeight():1.65),here.z],
+      yaw:Math.atan2(familiarAhead.x,familiarAhead.z)} : undefined, zone === 'cat-room-starter' && startAt === 'cat-room', engine.getDeltaTime())
     hub.update(here, true, engine.getDeltaTime())
     cubeRoom.update(zone === 'cube-world', engine.getDeltaTime())
     // The arena is built while somebody is still in the studio.
