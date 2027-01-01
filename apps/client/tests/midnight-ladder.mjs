@@ -9,7 +9,7 @@ const url=new URL('/plumber.html?start=cat-room&course=cat-room-playground&rehea
 const browser=await chromium.launch({executablePath:process.env.PLUMBER_CHROMIUM_PATH,
   args:['--enable-unsafe-swiftshader','--use-angle=swiftshader','--no-sandbox']})
 try{
-  const page=await browser.newPage({viewport:{width:820,height:640}})
+  const page=await browser.newPage({viewport:{width:640,height:500}})
   const errors=[]
   page.on('pageerror',e=>errors.push(e.message))
   page.setDefaultTimeout(90000)
@@ -52,6 +52,7 @@ try{
   await wait('stageFeedSubject','debbie')
   assert.equal(await page.locator('#stage').getAttribute('data-midnight-clip'),null)
   await page.emulateMedia({reducedMotion:'no-preference'})
+  await page.getByText('Sound effects',{exact:true}).click()
   await page.locator('#stunt-mute').click()
   await retry()
   await wait('stageFeedSubject','midnight')
