@@ -3,6 +3,7 @@
 // something, pressed to have it in the chosen hand, and beside them what the open one
 // does, its horde and its leaderboard. The room's 3D models are behind a button at the
 // foot. Layout, drawing and hit test only; toyBox.ts does what is asked.
+import { BUBBLE_WIND_DIRECTIONS, BUBBLE_WIND_STRENGTHS } from '../../../packages/toys/bubbleToys.ts'
 import type { ItemId, Shelf, Side } from '../../../packages/toys/items.ts'
 import type { Row } from '../../../packages/toys/scores.ts'
 import { itemPicture } from './toyPicture.ts'
@@ -14,6 +15,7 @@ export type ToyView = {
   shelves: readonly { id: Shelf; name: string; open: boolean }[]
   cards: readonly { id: ItemId; name: string; color: string; chosen: boolean; hands: readonly Side[] }[]
   plain?: boolean; machine?: 'Not placed' | 'Running' | 'Off' | 'Blocked' | null
+  wind?: { direction: number; strength: number } | null
   brush?: { color: string; erasing: boolean; saved?: boolean; note?: string }
   name: string; line: string; special: { name: string; line: string }
   side: Side; headset: boolean
@@ -30,12 +32,13 @@ export type ToyView = {
   /** How many are in hands or lying about. */
   out: number
 }
-export type ToyAction = ItemId | Side | Shelf | 'horde' | 'away' | 'limit' | 'brush-color' | 'brush-erase' | 'brush-clear' | 'brush-save' | 'brush-open' | { letter: number }
+export type ToyAction = ItemId | Side | Shelf | 'horde' | 'away' | 'limit' | 'brush-color' | 'brush-erase' | 'brush-clear' | 'brush-save' | 'brush-open' | 'wind-direction' | 'wind-strength' | { letter: number }
 export type ToyControls = { view(): ToyView; press(action: ToyAction): void }
 export type ToyPicture = (id: ItemId) => CanvasImageSource & { width: number; height: number } | null
 type Rect = { x: number; y: number; width: number; height: number }
 type Spot = Rect & { key: string; action: ToyAction | 'models' }
 
+const WIND_ARROWS = ['↑', '↗', '→', '↘', '↓', '↙', '←', '↖'] as const
 const CARDS: Rect = { x: 32, y: 206, width: 356, height: 240 }, GAP = 8, PANEL = { x: 404, width: 332 }
 const FOOT = (i: number): Rect => ({ x: 32 + i * 182, y: 456, width: 174, height: 46 })
 /** Use three columns for the fuller Party shelf without shrinking its rows. */
@@ -59,6 +62,10 @@ export function toySpots(view: ToyView, models: boolean): Spot[] {
   )
   if (view.horde) {
     spots.push({ x: PANEL.x, y: 284, width: PANEL.width, height: 42, key: 'horde', action: 'horde' })
+  }
+  if (view.wind) {
+    spots.push({ x: PANEL.x, y: 361, width: half, height: 42, key: 'wind-direction', action: 'wind-direction' },
+      { x: PANEL.x + half + GAP, y: 361, width: half, height: 42, key: 'wind-strength', action: 'wind-strength' })
   }
   if (view.board) for (let i = 0; i < 3; i++) spots.push({ x: PANEL.x + PANEL.width - 114 + i * 40, y: 332, width: 34, height: 32, key: 'letter-' + i, action: { letter: i } })
   if (view.out) spots.push({ ...FOOT(0), key: 'away', action: 'away' })
@@ -101,6 +108,10 @@ export function drawToys(c: CanvasRenderingContext2D, view: ToyView, models: boo
   const labels: Record<string, [string, boolean]> = {
     left: ['Left hand', view.side === 'left'], right: ['Right hand', view.side === 'right'], away: ['Put away', false], limit: ['Balls: ' + view.limit, false], models: ['3D models ▸', false],
     ...Object.fromEntries(view.shelves.map(({ id, name, open }) => ['shelf-' + id, [name, open]])),
+    ...(view.wind ? {
+      'wind-direction': ['Wind ' + WIND_ARROWS[view.wind.direction] + ' ' + BUBBLE_WIND_DIRECTIONS[view.wind.direction], true],
+      'wind-strength': ['Wind: ' + BUBBLE_WIND_STRENGTHS[view.wind.strength], true],
+    } satisfies Record<string, [string, boolean]> : {}),
     'brush-color': ['Ink: ' + (view.brush?.color ?? 'Rainbow'), !view.brush?.erasing], 'brush-erase': [view.brush?.erasing ? 'Eraser on' : 'Eraser', !!view.brush?.erasing], 'brush-clear': ['Clear drawing', false], 'brush-save': [view.brush?.saved ? 'Replace saved' : 'Save on device', false], 'brush-open': ['Open ahead', false],
     horde: [view.horde?.on ? 'Stop the horde · wave ' + view.horde.wave : 'Horde mode: start', !!view.horde?.on], 'letter-0': [view.who[0]!, false], 'letter-1': [view.who[1]!, false], 'letter-2': [view.who[2]!, false],
   }
@@ -115,6 +126,11 @@ export function drawToys(c: CanvasRenderingContext2D, view: ToyView, models: boo
   if (!view.board) {
     // What else there is to know, a line for each.
     write(view.brush?.note || (view.machine ? 'Automatic bubble stream' : view.brush?.erasing ? (view.headset ? 'Hold trigger and touch ink to erase.' : 'Hold and move over ink to erase.') : `${view.headset ? 'Trigger' : view.tap ? 'Click once' : view.wand ? 'Hold and move' : 'Click'}: ${view.does}.`), PANEL.x, 312, 'bold 19px sans-serif', '#65e6cf')
+    if (view.wind) {
+      write('Tap to cycle · directions follow room axes', PANEL.x, 433, '15px sans-serif')
+      c.restore()
+      return
+    }
     if (!view.brush) view.tips.slice(0, 4).forEach((tip, i) => write(tip, PANEL.x, 342 + i * 27, '17px sans-serif', '#ffffff'))
     c.restore()
     return

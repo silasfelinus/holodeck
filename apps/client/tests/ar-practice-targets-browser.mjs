@@ -16,7 +16,13 @@ const browser = await chromium.launch({ executablePath:process.env.HOLODECK_TEST
 try {
   const context = await browser.newContext({ viewport: { width:1280, height:760 } })
   await tabletAway(context)
-  await context.route('**/*', route => new URL(route.request().url()).origin === origin.origin ? route.continue() : route.abort())
+  await context.route('**/*', route => {
+    const url = new URL(route.request().url())
+    if (url.origin !== origin.origin) return route.abort()
+    if (url.pathname.startsWith('/api/art/') || url.pathname.startsWith('/holodeck/sets/'))
+      return route.fulfill({ status: 404, body:'Not part of this unauthenticated local test' })
+    return route.continue()
+  })
   await context.addInitScript({ content: iwer + `
     ;(() => {
       const device = new IWER.XRDevice(IWER.metaQuest3)
@@ -33,7 +39,8 @@ try {
   page.on('pageerror', e => errors.push(e.message))
   page.setDefaultTimeout(45000)
   await page.goto(new URL('/?start=hall', origin).href, { waitUntil: 'load', timeout: 100000 })
-  await page.waitForFunction(() => Number(document.querySelector('#world')?.dataset.renderedFrames) >= 10)
+  await page.waitForFunction(() => Number(document.querySelector('#world')?.dataset.renderedFrames) >= 10, null, { timeout: 95000 })
+    .catch(async err => { console.error('Local startup failed:', errors, await page.locator('#world').getAttribute('data-rendered-frames')); throw err })
   await tablet(page, true)
   await page.waitForFunction(() => document.querySelector('#world')?.dataset.tabletAr === 'ready')
   await press(page, AR_BUTTON)
