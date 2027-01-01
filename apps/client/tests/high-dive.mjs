@@ -65,6 +65,7 @@ try {
   await phase('board')
   assert.ok(Number(await page.locator('#stage').getAttribute('data-actor-height'))>2)
   await page.waitForFunction(()=>document.querySelector('#stage').dataset.avatar==='debbie')
+  await page.waitForFunction(()=>document.querySelector('#stage').dataset.avatarClip==='Idle')
   await page.waitForTimeout(1200)
   assert.equal(await page.locator('#stage').getAttribute('data-dive-phase'),'board')
   assert.equal(await page.locator('#stage').getAttribute('data-dive-outcome'),null)
