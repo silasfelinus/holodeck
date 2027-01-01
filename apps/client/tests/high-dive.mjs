@@ -6,7 +6,8 @@ assert.ok(['127.0.0.1','localhost'].includes(origin.hostname))
 const browser=await chromium.launch({executablePath:process.env.PLUMBER_CHROMIUM_PATH,
   args:['--enable-unsafe-swiftshader','--use-angle=swiftshader','--no-sandbox']})
 try {
-  const page=await browser.newPage({viewport:{width:1260,height:810}})
+  const page=await browser.newPage({viewport:{width:1024,height:700},reducedMotion:'reduce'})
+  page.setDefaultTimeout(90000) // Allow software WebGL while Stage Cam is off.
   const errors=[]
   page.on('pageerror',e=>errors.push(e.message))
   await page.goto(new URL('/plumber.html?start=cat-room&course=cat-room-playground',origin).href)
@@ -37,10 +38,11 @@ try {
     await page.locator('#high-dive-climb').click()
     await phase('board')
     assert.equal(await page.locator('#stage').getAttribute('data-avatar'),'debbie')
+    assert.ok(Number(await page.locator('#stage').getAttribute('data-actor-height'))>2)
     if(style==='clean'){
       await page.locator('#high-dive-large').click()
       await phase('bounce')
-      await page.waitForFunction(()=>Number(document.querySelector('#stage').dataset.actorHeight)>.70)
+      await page.waitForFunction(()=>Number(document.querySelector('#stage').dataset.actorHeight)>2.24)
       await phase('board')
       await page.locator('#high-dive-board-flip').click()
       await phase('bounce')
@@ -61,6 +63,7 @@ try {
   }
   await page.goto(new URL('/plumber.html?start=cat-room&course=cat-room-playground&rehearsal=high-dive',origin).href)
   await phase('board')
+  assert.ok(Number(await page.locator('#stage').getAttribute('data-actor-height'))>2)
   await page.waitForFunction(()=>document.querySelector('#stage').dataset.avatar==='debbie')
   await page.waitForTimeout(1200)
   assert.equal(await page.locator('#stage').getAttribute('data-dive-phase'),'board')

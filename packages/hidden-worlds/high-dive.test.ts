@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { CAT_APPARATUS, openCatPlayground } from './cat-playground.ts'
+import { CAT_APPARATUS, CAT_STAGE_CEILING, openCatPlayground } from './cat-playground.ts'
 import { CatPlaygroundEquipment } from './cat-playground-equipment.ts'
-import { boardContacts, boardWorld, diveFlightPose, HIGH_BOARD_HEIGHT, HighDive, nearHighBoard } from './high-dive.ts'
-import { parseLevelJson } from './stunt-layout.ts'
+import { boardContacts, boardWorld, diveFlightPose, highBoardHeight, highBoardRungCount, HIGH_BOARD_HEIGHT, HighDive, nearHighBoard } from './high-dive.ts'
+import { parseLevel, parseLevelJson } from './stunt-layout.ts'
 const layout=openCatPlayground()
-const board=layout.pieces.find(p=>p.kind==='highBoard')!
+const tallBoard=layout.pieces.find(p=>p.kind==='ceilingBoard')!
+const board={...tallBoard,kind:'highBoard'} as const
 const contact=boardContacts(board)
 const still={x:0,z:0,jump:false,slide:false}
 const ready=(hz:number)=>{
@@ -19,7 +20,8 @@ const ready=(hz:number)=>{
   return rig
 }
 test('the serialized board binds ladder, mount, tip and handholds to one turn',()=>{
-  const p=parseLevelJson(JSON.stringify(layout)).pieces.find(p=>p.kind==='highBoard')!
+  const saved={...layout,pieces:layout.pieces.map(p=>p.id===board.id?board:p)}
+  const p=parseLevelJson(JSON.stringify(saved)).pieces.find(p=>p.kind==='highBoard')!
   assert.ok(nearHighBoard([p],contact.ladder))
   assert.equal(nearHighBoard([{...p,turn:0}],boardContacts({...p,turn:0}).ladder),undefined)
   const flexed=boardContacts(p,.08)
@@ -107,4 +109,46 @@ test('a demo handoff finishes the mount and waits for an explicit launch',()=>{
   assert.equal(rig.phase,'board')
   assert.ok(rig.launch('tuck','forward'))
   assert.equal(rig.phase,'flight')
+})
+
+test('ceiling board saves preserve tall geometry while old versions remain short',()=>{
+  const roundTrip=parseLevelJson(JSON.stringify(layout))
+  assert.deepEqual(roundTrip.pieces.find(p=>p.id===tallBoard.id),tallBoard)
+  assert.ok(highBoardHeight(tallBoard)>3*HIGH_BOARD_HEIGHT)
+  assert.ok(CAT_STAGE_CEILING-highBoardHeight(tallBoard)<.85)
+  assert.equal(highBoardRungCount(tallBoard),21)
+  assert.equal(highBoardRungCount(board),5)
+  assert.ok(nearHighBoard([tallBoard],boardContacts(tallBoard).ladder))
+  assert.throws(()=>parseLevel({...layout,pieces:[{...tallBoard,y:.1}]}),/floor/)
+})
+test('long climb and deep drop remain synchronized at 30 and 120 Hz',()=>{
+  for(const hz of [30,120]){
+    const dt=1/hz, rig=new HighDive(), c=boardContacts(tallBoard)
+    assert.ok(rig.enter(tallBoard,c.ladder))
+    let highest=0, count=0
+    while(rig.phase!=='board' && count<hz*5){
+      const frame=rig.step(dt)!
+      if(frame.actor.grip)assert.ok(frame.actor.grip.point[1]<c.mount[1])
+      highest=Math.max(highest,frame.actor.position[1])
+      count++
+    }
+    assert.equal(rig.phase,'board')
+    assert.ok(count>hz*3.5,'the full ladder must take longer to climb')
+    assert.equal(highest,c.tip[1])
+    assert.ok(rig.bounce(true,'backward'))
+    let bounceTop=0
+    while(rig.phase==='bounce')bounceTop=Math.max(bounceTop,rig.step(dt)!.actor.position[1])
+    assert.ok(bounceTop+.4572<CAT_STAGE_CEILING)
+    assert.ok(rig.launch('tuck','forward'))
+    let result=rig.step(dt)!, travel=dt
+    while(!result.water && travel<2){result=rig.step(dt)!;travel+=dt}
+    assert.ok(travel>1)
+    assert.equal(result.water?.outcome,'clean')
+    assert.ok(Math.abs(result.water!.position[2]-CAT_APPARATUS.pool.origin[2])<.25)
+    rig.reset()
+    assert.ok(rig.rehearseMount(tallBoard))
+    for(let n=0;n<hz*2;n++)assert.equal(rig.step(dt)?.water,undefined)
+    assert.equal(rig.phase,'board')
+    assert.equal(rig.step(dt)?.actor.position[1],c.tip[1])
+  }
 })

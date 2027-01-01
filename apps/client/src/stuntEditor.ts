@@ -1,7 +1,7 @@
 import { Color3, Mesh, MeshBuilder, PointerEventTypes, StandardMaterial, VertexData } from '@babylonjs/core'
 import type { Scene } from '@babylonjs/core'
-import { HIGH_BOARD_HEIGHT, HIGH_BOARD_LENGTH, HIGH_BOARD_WIDTH } from '../../../packages/hidden-worlds/high-dive.ts'
-import { emptyLevel, MAX_LEVEL_BYTES, parseLevel, parseLevelJson, PIECES, readSlots } from '../../../packages/hidden-worlds/stunt-layout.ts'
+import { highBoardHeight, highBoardRungCount, HIGH_BOARD_LENGTH, HIGH_BOARD_RUNG_SPACING, HIGH_BOARD_WIDTH } from '../../../packages/hidden-worlds/high-dive.ts'
+import { emptyLevel, isHighBoard, MAX_LEVEL_BYTES, parseLevel, parseLevelJson, PIECES, readSlots } from '../../../packages/hidden-worlds/stunt-layout.ts'
 import type { Level, Piece, PieceKind, SaveSlot } from '../../../packages/hidden-worlds/stunt-layout.ts'
 import { openStuntPreset, STUNT_PRESETS } from '../../../packages/hidden-worlds/stunt-presets.ts'
 import type { StuntPreset } from '../../../packages/hidden-worlds/stunt-presets.ts'
@@ -40,22 +40,22 @@ function backdropMesh(scene: Scene, p: Piece, mouthMaterial: StandardMaterial) {
     shadow.isPickable=false
     return cannon
   }
-  if (p.kind === 'highBoard') {
+  if (isHighBoard(p.kind)) {
     const rails:Mesh[]=[]
     for(const x of [-.13,.13]){
-      const rail=MeshBuilder.CreateBox(p.id+'-rail',{width:.035,height:HIGH_BOARD_HEIGHT,depth:.035},scene)
-      rail.position.set(x,HIGH_BOARD_HEIGHT/2,-.29)
+      const rail=MeshBuilder.CreateBox(p.id+'-rail',{width:.035,height:h,depth:.035},scene)
+      rail.position.set(x,h/2,-.29)
       rails.push(rail)
     }
-    for(let n=1;n<=5;n++){
+    for(let n=1;n<=highBoardRungCount(p);n++){
       const rung=MeshBuilder.CreateBox(p.id+'-rung',{width:.26,height:.023,depth:.041},scene)
-      rung.position.set(0,n*.095,-.29)
+      rung.position.set(0,n*HIGH_BOARD_RUNG_SPACING,-.29)
       rails.push(rung)
     }
     const ladder=Mesh.MergeMeshes(rails,true)!
     ladder.name=p.id
     const deck=MeshBuilder.CreateBox('high-board-deck',{width:HIGH_BOARD_WIDTH,height:.035,depth:HIGH_BOARD_LENGTH},scene)
-    deck.position.y=HIGH_BOARD_HEIGHT-.0175
+    deck.position.y=h-.0175
     deck.parent=ladder
     deck.isPickable=false
     return ladder
@@ -147,10 +147,10 @@ export function buildStuntEditor(scene: Scene, floor: Mesh, changed: (level: Lev
     meshes.clear()
     for (const p of layout.pieces) {
       const mesh = backdropMesh(scene,p,mouthMaterial)
-      mesh.position.set(p.x,p.y + (p.kind === 'ramp' || p.kind === 'rope' || p.kind === 'highBoard' ? 0 : PIECES[p.kind].size[1]/2),p.z)
+      mesh.position.set(p.x,p.y + (p.kind === 'ramp' || p.kind === 'rope' || isHighBoard(p.kind) ? 0 : PIECES[p.kind].size[1]/2),p.z)
       mesh.rotation.y = p.turn*Math.PI/2
       mesh.material = materials.get(p.kind)!
-      if(p.kind === 'highBoard') for(const child of mesh.getChildMeshes()) child.material=mesh.material
+      if(isHighBoard(p.kind)) for(const child of mesh.getChildMeshes()) child.material=mesh.material
       meshes.set(p.id,mesh)
     }
     coord('name').value = layout.name
@@ -274,7 +274,9 @@ export function buildStuntEditor(scene: Scene, floor: Mesh, changed: (level: Lev
         const deck=mesh.getChildMeshes().find(m=>m.name==='high-board-deck')
         if(!deck)continue
         const deflection=piece===id?flex:0
-        deck.position.y=HIGH_BOARD_HEIGHT-.0175-deflection/2
+        const spec=layout.pieces.find(p=>p.id===piece)
+        if(!spec)continue
+        deck.position.y=highBoardHeight(spec)-.0175-deflection/2
         deck.rotation.x=Math.atan2(deflection,HIGH_BOARD_LENGTH)
       }
     },

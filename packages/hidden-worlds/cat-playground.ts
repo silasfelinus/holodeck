@@ -2,6 +2,7 @@ import type { V3 } from './plumber-motion.ts'
 import { parseLevel } from './stunt-layout.ts'
 import type { Level } from './stunt-layout.ts'
 
+export const CAT_STAGE_CEILING=2.85
 export const CAT_PLAYGROUND_ID = 'cat-room-playground'
 
 /** Authored positions in a fictional, tabletop-scale circus set; not mapped from a house. */
@@ -20,7 +21,7 @@ export function openCatPlayground(): Level {
       {id:'cat-little-ramp',kind:'ramp',x:-1.03,y:0,z:.63,turn:0},
       {id:'cat-loft-step',kind:'platform',x:-1.02,y:.09,z:1.13,turn:0},
       {id:'cat-high-ledge',kind:'platform',x:.97,y:.24,z:1.12,turn:0},
-      {id:'cat-high-dive',kind:'highBoard',x:.81,y:0,z:-.09,turn:2},
+      {id:'cat-high-dive',kind:'ceilingBoard',x:.81,y:0,z:-.09,turn:2},
       {id:'cat-spring',kind:'spring',x:0,y:0,z:-.47,turn:0},
       {id:'cat-balance-rope',kind:'rope',x:-.66,y:0,z:-.88,turn:1},
       {id:'cat-rope-pad',kind:'crash',x:-.61,y:0,z:-1.16,turn:1},

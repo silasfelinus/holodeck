@@ -24,7 +24,7 @@ import type { RigBody } from './rigBody.ts'
 import { buildStuntEditor } from './stuntEditor.ts'
 import { CANNON_REVEAL_SECONDS, cannonPresentation } from '../../../packages/hidden-worlds/stunt-cannon-presentation.ts'
 import type { Piece } from '../../../packages/hidden-worlds/stunt-layout.ts'
-import { courseSurface, emptyLevel } from '../../../packages/hidden-worlds/stunt-layout.ts'
+import { courseSurface, emptyLevel, isHighBoard } from '../../../packages/hidden-worlds/stunt-layout.ts'
 import { DebbieAvatar } from './debbieAvatar.ts'
 import { buildStudioPortals } from './studioPortals.ts'
 import { buildStudioGliders } from './studioGliders.ts'
@@ -154,8 +154,13 @@ function start() {
   }
   const apparatusIds = Object.keys(apparatusParents) as CatApparatus[]
   for(const id of apparatusIds) for (const mesh of apparatusMeshes[id]) mesh.parent=apparatusParents[id]
-  let catScenery = false
-  const showCat = (on:boolean) => {
+  let catScenery = false, catLoft=false
+  const showCat = (on:boolean,loft=false) => {
+    if(catLoft!==loft){
+      catLoft=loft
+      dressing.setLoft(loft)
+      camera.target.y=loft?1.10:.32
+    }
     if (catScenery===on) return
     catScenery=on
     dressing.setEnabled(on)
@@ -278,7 +283,7 @@ function start() {
     if (mode !== 'free') { glideReady=absorbGlideJump=false; catEquipment.reset(); highDive.reset(); showCat(false) }
     fitCamera()
     camera.alpha = mode === 'pole' ? -.65 : -Math.PI / 2
-    camera.target.set(0, playing() ? .32 : .65, 0)
+    camera.target.set(0, playing() ? (mode==='free'&&catLoft?1.10:.32) : .65, 0)
     wallMeshes.forEach((mesh,i) => mesh.setEnabled(mode === 'free' ||
       (mode === 'portal' && (i!==0 || portals.route.anchor.kind==='floor'))))
     const trapRehearsal = mode==='portal' && portals.route.anchor.kind==='floor'
@@ -549,7 +554,7 @@ function start() {
   splash.setEnabled(false)
   const diveReduce=window.matchMedia('(prefers-reduced-motion: reduce)')
   const refreshDive=()=>{
-    const present=mode==='free' && catScenery && !editingLayout && authoredLevel.pieces.some(p=>p.kind==='highBoard')
+    const present=mode==='free' && catScenery && !editingLayout && authoredLevel.pieces.some(p=>isHighBoard(p.kind))
     diveControls.hidden=!present
     if (!present){resetDiveDisplay();delete canvas.dataset.divePhase;return}
     const phase=highDive.phase
@@ -569,7 +574,8 @@ function start() {
   let catActionHeld=false
   engine.runRenderLoop(() => {
     clockwork.update(mode==='free' && !document.hidden,engine.getDeltaTime()/1000)
-    showCat(mode==='free' && designer.isCatPlayground())
+    const cat=mode==='free' && designer.isCatPlayground()
+    showCat(cat,cat && authoredLevel.pieces.some(p=>p.kind==='ceilingBoard'))
     refreshCat()
     refreshDive()
     splash.setEnabled(false)

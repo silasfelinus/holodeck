@@ -3,9 +3,13 @@ import type { EquipmentActor } from './plumber-equipment.ts'
 import { blendMotion, sampleMotion } from './plumber-motion.ts'
 import type { Motion, Pose, V3 } from './plumber-motion.ts'
 import { CAT_APPARATUS } from './cat-playground.ts'
+import { isHighBoard, PIECES } from './stunt-layout.ts'
 import type { Piece } from './stunt-layout.ts'
 
-export const HIGH_BOARD_HEIGHT=.57
+export const HIGH_BOARD_HEIGHT=PIECES.highBoard.size[1]
+export const HIGH_BOARD_RUNG_SPACING=.095
+export const highBoardHeight=(piece:Piece)=>piece.kind==='ceilingBoard'?PIECES.ceilingBoard.size[1]:HIGH_BOARD_HEIGHT
+export const highBoardRungCount=(piece:Piece)=>Math.floor((highBoardHeight(piece)-.04)/HIGH_BOARD_RUNG_SPACING)
 export const HIGH_BOARD_WIDTH=.28
 export const HIGH_BOARD_LENGTH=.53
 const lip=HIGH_BOARD_LENGTH/2
@@ -57,10 +61,11 @@ export function boardWorld(piece:Piece,local:V3):V3 {
 
 /** Keep the top, underside and climb entry on the same serialized board transform. */
 export function boardContacts(piece:Piece,flex=0) {
-  const top=(z:number)=>HIGH_BOARD_HEIGHT-flex*clamp((z+lip)/HIGH_BOARD_LENGTH,0,1)
+  const height=highBoardHeight(piece)
+  const top=(z:number)=>height-flex*clamp((z+lip)/HIGH_BOARD_LENGTH,0,1)
   return {
     ladder:boardWorld(piece,[0,0,-.36]),
-    mount:boardWorld(piece,[0,HIGH_BOARD_HEIGHT,-lip+.025]),
+    mount:boardWorld(piece,[0,height,-lip+.025]),
     tip:boardWorld(piece,[0,top(lip-.035),lip-.035]),
     top,
     underside:{zMin:-lip+.04,zMax:lip-.025,handX:HIGH_BOARD_WIDTH/2,heightAt:(z:number)=>top(z)-.035},
@@ -75,12 +80,20 @@ function landing(point:V3,a:number,speed:number,up:number) {
   return {position:[point[0]+speed*t*Math.sin(a),surface,point[2]+speed*t*Math.cos(a)] as V3,time:t}
 }
 const direction=(p:Piece)=>p.turn*Math.PI/2
+const springUp=1.38, shortSpeed=1.13
+const standardRange=shortSpeed*landing([0,HIGH_BOARD_HEIGHT,0],0,shortSpeed,springUp).time
+function launchPlan(piece:Piece,tip:V3,yaw:number) {
+  // Keep the authored splash aim fixed while the deeper drop takes longer.
+  const time=landing(tip,yaw,0,springUp).time
+  const speed=piece.kind==='ceilingBoard'?standardRange/time:shortSpeed
+  return {speed,up:springUp,hit:landing(tip,yaw,speed,springUp)}
+}
 export function nearHighBoard(pieces:readonly Piece[],at:V3):Piece|undefined {
   return pieces.filter(p=>{
-    if (p.kind!=='highBoard' || Math.abs(p.y-at[1])>.125 || p.y>.30)return false
+    if (!isHighBoard(p.kind) || Math.abs(p.y-at[1])>.125 || p.y>.30)return false
     const c=boardContacts(p)
     return Math.hypot(c.ladder[0]-at[0],c.ladder[2]-at[2])<.23 &&
-      inWater(landing(c.tip,direction(p),1.13,1.38).position)
+      inWater(launchPlan(p,c.tip,direction(p)).hit.position)
   }).sort((a,b)=>{
     const dist=(p:Piece)=>{const q=boardContacts(p).ladder;return Math.hypot(q[0]-at[0],q[2]-at[2])}
     return dist(a)-dist(b)
@@ -121,12 +134,14 @@ export class HighDive {
     const yaw=direction(s.piece), c=boardContacts(s.piece)
     const actor=(position:V3,motion:Motion,t=s.elapsed):EquipmentActor=>({position,yaw,motion,pose:sampleMotion(motion,t)})
     if(s.phase==='climb'){
-      const t=clamp(s.elapsed/.95,0,1)
+      const top=c.mount[1], height=highBoardHeight(s.piece)
+      const duration=Math.max(.35,Math.abs(top-s.from[1])*(.95/HIGH_BOARD_HEIGHT))
+      const t=clamp(s.elapsed/duration,0,1)
       const next=actor(mix(s.from,c.ladder,Math.min(1,t*5)),'poleClimb')
-      next.position[1]=s.from[1]+(s.piece.y+HIGH_BOARD_HEIGHT-s.from[1])*t
+      next.position[1]=s.from[1]+(top-s.from[1])*t
       if(t>.13 && t<.87){
-        const rung=Math.round(clamp((next.position[1]-s.piece.y+.20)/.095,1,5))
-        next.grip={point:boardWorld(s.piece,[0,rung*.095,-.29]),hand:'both',weight:.28}
+        const rung=Math.round(clamp((next.position[1]-s.piece.y+.20)/HIGH_BOARD_RUNG_SPACING,1,highBoardRungCount(s.piece)))
+        next.grip={point:boardWorld(s.piece,[0,Math.min(height,rung*HIGH_BOARD_RUNG_SPACING),-.29]),hand:'both',weight:.28}
       }
       if(t===1){s.phase='mount';s.elapsed=0}
       return {actor:next}
@@ -159,7 +174,7 @@ export class HighDive {
       return {actor:next}
     }
     if(s.phase==='flight' || s.phase==='splash'){
-      const speed=1.13, up=1.38, hit=landing(c.tip,yaw,speed,up)
+      const {speed,up,hit}=launchPlan(s.piece,c.tip,yaw)
       if(s.phase==='flight' && s.elapsed<hit.time){
         const t=s.elapsed/hit.time,p=mix(c.tip,hit.position,t)
         p[1]=c.tip[1]+up*s.elapsed-3*s.elapsed*s.elapsed
