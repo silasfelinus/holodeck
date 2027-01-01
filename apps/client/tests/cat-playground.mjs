@@ -15,7 +15,7 @@ try {
   const ready=()=>page.waitForFunction(()=>document.querySelector('#stage').dataset.avatarClip==='Idle')
   await ready()
   assert.equal(await page.locator('#maker-cat-room-playground').getAttribute('aria-pressed'),'true')
-  assert.match(await page.locator('#maker-count').textContent(),/8 pieces/)
+  assert.match(await page.locator('#maker-count').textContent(),/9 pieces/)
   await page.locator('#cannon-enter').click()
   await page.locator('#cannon-launch').click()
   await page.waitForFunction(()=>document.querySelector('#maker-course-hint').textContent.includes('Crash pad landing!'))
