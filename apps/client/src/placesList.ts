@@ -11,6 +11,7 @@ export type PlaceGroup = { title: string; places: readonly ListedPlace[] }
 /** Places the city's own list does not have. */
 const CITY: ListedPlace = { id: 'city', name: 'Slime City', line: 'The middle of the crossing', color: '#d5ff22', art: 'welcome-tour/slime-city' }
 const CAT_STARTER: ListedPlace = { id: 'cat-room-starter', name: 'Cat Room', line: 'Starter room · Debbie and a corner couch', color: '#a897c0' }
+const CAT_PLAYGROUND: ListedPlace = { id: 'cat-room-playground', name: 'Cat Room Playground', line: 'Play Break a Leg! in the browser', color: '#ff829b', art: 'channels/arcade/break-a-leg' }
 const HALL: ListedPlace = { id: 'hall', name: 'The old hall', line: 'A doorway to every room', color: '#4fd8c8', art: 'welcome-tour/holodeck' }
 const HUNT: ListedPlace = { id: 'finders-keepers', name: 'Finders Keepers', line: 'Something is lost in the hay', color: '#f2bd2e' }
 const WARD: ListedPlace = { id: 'alien-midwife', name: 'Alien Midwife', line: 'Your first delivery', color: '#ff9c7a', art: 'alien-midwife/alien-midwife-highlight' }
@@ -47,10 +48,10 @@ const from = (id: string): ListedPlace => {
 const world = (id: string): ListedPlace => ({ ...from(id), art: worldArt(id) })
 /** The five of them, side by side on the first page. */
 export const MUSIC_WORLDS: readonly ListedPlace[] = [world('abyssal'), FAERIE, NEON, world('dream-theatre'), world('sunset')]
-export function placeGroups(admin = false, catStarter = false): PlaceGroup[] {
+export function placeGroups(admin = false, catStarter = false, catPlayground = false): PlaceGroup[] {
   const rooms = new Set<string>(ROOMS)
   return [
-    { title: 'Main places', places: [CITY, HALL, ...(catStarter ? [CAT_STARTER] : []), from('break-a-leg'), ...MUSIC_WORLDS, ...FIRST.map(from), GARDEN, ...ROOMS.filter(id => id !== 'break-a-leg' && !FIRST.includes(id) && !MUSIC_WORLDS.some(w => w.id === id)).map(from), HUNT, WARD, LAB] },
+    { title: 'Main places', places: [...(catStarter && catPlayground ? [CAT_PLAYGROUND] : []), CITY, HALL, ...(catStarter ? [CAT_STARTER] : []), from('break-a-leg'), ...MUSIC_WORLDS, ...FIRST.map(from), GARDEN, ...ROOMS.filter(id => id !== 'break-a-leg' && !FIRST.includes(id) && !MUSIC_WORLDS.some(w => w.id === id)).map(from), HUNT, WARD, LAB] },
     { title: 'Coming to Holodeck', places: [BOG, ...(admin ? [CRITICAL] : [])] },
     ...(Object.keys(AVENUES) as Avenue[]).map(avenue => ({ title: AVENUES[avenue].name, places: PLACES.filter(p => p.avenue === avenue && !rooms.has(p.id)).map(p => from(p.id)) })),
   ]

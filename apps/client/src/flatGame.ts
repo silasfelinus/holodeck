@@ -15,9 +15,10 @@ export function flatGameTarget(game: unknown, immersive = false): URL | null {
 }
 
 /** The local studio uses this Holodeck install, including self-hosted subpaths. */
-export function breakALegTarget(hub: string) {
+export function breakALegTarget(hub: string, course?: 'cat-room-playground') {
   const source = new URL(hub), demo = new URL('./plumber.html', source)
-  if (source.searchParams.get('start') === 'cat-room') demo.searchParams.set('start', 'cat-room')
+  if (source.searchParams.get('start') === 'cat-room' || course === 'cat-room-playground') demo.searchParams.set('start', 'cat-room')
+  if (course === 'cat-room-playground') demo.searchParams.set('course', course)
   return demo
 }
 

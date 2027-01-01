@@ -14,6 +14,11 @@ test('Break a Leg uses a same-install demo and returns without forwarding unrela
   assert.equal(breakALegReturn(target.href).href, 'https://test.invalid/holodeck/?resume=game&start=cat-room')
   assert.equal(breakALegReturn('https://test.invalid/plumber.html?start=invalid').href, 'https://test.invalid/?resume=game')
 })
+test('Cat Room Playground selects one preset and returns to the same install and Cat Room', () => {
+  const target = breakALegTarget('https://test.invalid/holodeck/?start=cat-room&secret=omit', 'cat-room-playground')
+  assert.equal(target.href, 'https://test.invalid/holodeck/plumber.html?start=cat-room&course=cat-room-playground')
+  assert.equal(breakALegReturn(target.href).href, 'https://test.invalid/holodeck/?resume=game&start=cat-room')
+})
 test('XR keeps spatial play; tools, user URLs and unknown games cannot use the flat launch', () => {
   assert.equal(flatGameTarget('slime-city', true), null)
   for (const id of ['art-studio', 'video-studio', 'mandarin', 'hybridizer', 'holodeck', 'toString', '//elsewhere.invalid', 'https://kindrobots.org/play/slime-city', null])
