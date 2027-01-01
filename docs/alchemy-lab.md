@@ -38,6 +38,19 @@ The book does everything without reaching, walking, throwing or a mouse, the key
 
 **Nothing can be lost or used up.** A globe is a picture of a discovery. Taking one leaves its place growing the same one again; a broken, dropped or brewed one is back on its shelf in under two seconds. At most eight are out of their places at once, and the oldest goes home first.
 
+## Portable cauldron
+
+In a Holodeck place, or in immersive AR, open **Assets → Party → Alchemy cauldron**.
+The mini station appears a comfortable distance ahead and below the current seated or standing viewpoint; it
+stays fixed until dismissed. The Endless Ingredient Box shows up to five discovered globes at a time. Previous and
+Next roll through the whole unlocked collection, and pointing and pressing adds an ingredient without grabbing it.
+On the page the same box also has a keyboard-operable panel and wheel scrolling.
+
+The second ingredient commits the discovery to the same Keeper and account save as the full Lab. The station pose,
+ingredient preview, and unbrewed first ingredient do not persist. **Dismiss**, **Stow cauldron**, leaving the
+place or XR presentation, and **Clear all FX** in AR remove the station without changing progress. This virtual
+placement does not detect or attach to a physical table or supply the full lab's globe throwing and breakage.
+
 ## Saves
 
 On this device under `holodeck.alchemy-lab.v1`, and for somebody signed in on the Kind Robots account through the room service (`POST /account/alchemy-lab`), in the same record that the browser game uses. Records are merged, never replaced: what either had found stays found. Offline, busy or refused, the device keeps its own and tries again.
