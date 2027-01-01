@@ -185,7 +185,7 @@ void main() {
   c += (bright * 0.8 + 0.2) * heat * smoothstep(0.6, 0.0, r); c *= 1.0 - 0.45 * smoothstep(0.82, 1.0, r); gl_FragColor = vec4(c * 1.1, 1.0);
 }` }
 
-/** Flames, steam and sparks: small soft squares that face the eye. dab: size, kind (0 flame, 1 steam, 2 spark), its own number, how much of it there is. */
+/** Flames, steam and sparks: small soft squares that face the eye. dab: size, kind (0 flame, 1 steam, 2 spark, 3 snow), its own number, how much of it there is. */
 const DAB = { vertex: `${HEAD}
 attribute vec3 position; attribute vec4 dab; attribute vec4 tint; uniform vec3 eye; uniform float time; varying vec2 vP; varying vec4 vDab; varying vec4 vTint;
 void main() {
@@ -199,7 +199,7 @@ ${NOISE}
 void main() {
   float a; vec3 c = vTint.rgb;
   if (vDab.y < 0.5) { float y = vP.y * 0.5 + 0.5, w = 0.42 * sqrt(max(0.0, y + 0.04)) * (1.0 - y) * 2.0; a = smoothstep(w, w * 0.35, abs(vP.x)) * smoothstep(0.0, 0.1, y); c = mix(vec3(1.0, 0.45, 0.12), vec3(1.0, 0.93, 0.68), smoothstep(0.75, 0.15, y)); float r = length(vP * vec2(1.0, 0.8)); a = min(1.0, a + 0.22 * exp(-r * r * 4.0)); }
-  else { float r = length(vP); a = vDab.y < 1.5 ? smoothstep(1.0, 0.0, r) * (0.35 + 0.65 * noise(vP * 1.7 + vec2(vDab.z, vDab.z * 0.7 - time * 0.4))) : exp(-r * r * 5.0) * smoothstep(1.0, 0.7, r) + 0.5 * smoothstep(0.08, 0.0, min(abs(vP.x), abs(vP.y))) * smoothstep(0.9, 0.0, r); }
+  else { float r = length(vP); a = vDab.y < 1.5 ? smoothstep(1.0, 0.0, r) * (0.35 + 0.65 * noise(vP * 1.7 + vec2(vDab.z, vDab.z * 0.7 - time * 0.4))) : exp(-r * r * 5.0) * smoothstep(1.0, 0.7, r) + 0.5 * step(vDab.y, 2.5) * smoothstep(0.08, 0.0, min(abs(vP.x), abs(vP.y))) * smoothstep(0.9, 0.0, r); }
   gl_FragColor = vec4(c, a * vDab.w);
 }` }
 

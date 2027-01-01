@@ -75,16 +75,15 @@ Floor for all of this is a Quest 2 at 72 frames a second. Budget: **24 draws and
 - **Culling:** collections that cannot be in view (`inView` in `plan.ts`: 82° to either side of straight ahead) have no shelves, globes, slabs or plates drawn. At the cauldron that leaves three to seven of the ten.
 - **Levels of detail:** a globe on a shelf has 128-pixel paintings and few sides; one that is held, pointed at or on the workbench has the 512-pixel painting and a finer ball. Sixteen large paintings are kept; the one unused for longest makes room.
 - Words are drawn once into one sheet, ten places a frame, those in view first.
-- What is hidden costs seven draws when all of it has been found: a mesh for each of four animals, one for the whole ceiling, one for the portrait and one for the box behind it. The spells are a few lines in shaders that are running anyway, and the lights share one call with flames and steam.
+- What is hidden costs at most seven draws when all of it has been found: a mesh for each of four animals, one for the whole ceiling, one for the portrait and one for the box behind it. The spells are a few lines in shaders that are running anyway, and the lights share one call with flames and steam.
 - Loose things are bounded: eight globes, a fixed number of shards and sparks, none of it older than three seconds. No physics engine.
 
 Measured with every shelf full, without a headset:
 
 | From | Collections drawn | Draws | Triangles |
 | --- | --- | --- | --- |
-| The cauldron, facing the window | 6 | 12 | 128,000 |
-| The cauldron, facing the workbench | 5 | 12 | 115,000 |
-| Behind the book, everything in view | 10 | 12 | 177,000 |
+| The cauldron, turning all the way round: the most at once | 3 to 7 | 18 | 159,000 |
+| Behind the book, everything in view | 10 | 18 | 184,000 |
 
 A held globe, shards, a card or words in the air add up to one draw each. **Not measured:** the frame rate on a real Quest 2.
 

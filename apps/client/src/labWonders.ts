@@ -78,7 +78,7 @@ export function skyShape(found: readonly string[]): Shape {
 }
 
 const ART = { wide: 448, high: 576, room: [896, 512] } as const
-type Light = (at: Vec3, size: number, kind: 1 | 2, tint: Color, much: number) => void
+type Light = (at: Vec3, size: number, kind: 2 | 3, tint: Color, much: number) => void
 
 export class LabWonders {
   private readonly scene: Scene; private readonly wonders: Wonders; private readonly looks: LabLooks; private readonly root: TransformNode
@@ -122,7 +122,7 @@ export class LabWonders {
     if (this.party && (this.party.t += dt) > 7) this.party = null
     for (const alcove of full) { const side = alcoveSide(alcove), t = this.party?.alcove === alcove ? this.party.t : null; for (let i = 0; i < 11; i++) { const x = (i - 5) * 0.148, sag = 0.035 * Math.cos((i % 5) / 5 * Math.PI * 2), wave = t === null ? 0 : Math.max(0, 1 - Math.abs(t * 2.2 % 2 - 1 - x) * 3) * Math.min(1, 7 - t); light(along(side, LAB.apothem - 0.29, x, 2.05 + sag), 0.1 + wave * 0.07, 2, HUES[(i + alcove) % HUES.length]!, 0.84 + wave * 0.16 + (calm ? 0 : 0.12 * Math.sin(time * 2.1 + i * 1.9 + alcove))) } }
     const at = wonders.lightAt(); if (at) { const fade = Math.min(1, wonders.light! * 12, (1 - wonders.light!) * 12); light(at, 0.34, 2, [0.72, 0.9, 1], fade); light(at, 0.11, 2, [1, 1, 0.94], fade); for (let i = 1; i < 5; i++) { const was = wonders.lightAt(wonders.light! - i * 0.006); if (was) light([was[0], was[1] - i * 0.008, was[2]], 0.1 - i * 0.014, 2, [0.6, 0.8, 1], fade * (0.6 - i * 0.12)) } }
-    const snow = wonders.strength('snow'); if (snow > 0) { const n = Math.round((calm ? 34 : 120) * Math.min(1, snow * 1.5)); for (let i = 0; i < n; i++) { const r = Math.sqrt((i * 0.618034) % 1) * 2.7, a = i * 2.39996, fall = (time * (0.085 + (i % 7) * 0.008) + i * 0.137) % 1; light([Math.sin(a) * r + 0.12 * Math.sin(time * 0.8 + i), 3.1 * (1 - fall), Math.cos(a) * r + 0.12 * Math.cos(time * 0.7 + i * 1.3)], 0.032 + (i % 3) * 0.012, 2, [0.95, 0.98, 1], Math.min(1, fall * 12, (1 - fall) * 14) * snow * 0.95) } }
+    const snow = wonders.strength('snow'); if (snow > 0) { const n = Math.round((calm ? 34 : 120) * Math.min(1, snow * 1.5)); for (let i = 0; i < n; i++) { const r = Math.sqrt((i * 0.618034) % 1) * 2.7, a = i * 2.39996, fall = (time * (0.085 + (i % 7) * 0.008) + i * 0.137) % 1; light([Math.sin(a) * r + 0.12 * Math.sin(time * 0.8 + i), 3.1 * (1 - fall), Math.cos(a) * r + 0.12 * Math.cos(time * 0.7 + i * 1.3)], 0.03 + (i % 3) * 0.012, 3, [0.95, 0.98, 1], Math.min(1, fall * 12, (1 - fall) * 14) * snow * 0.95) } }
   }
   dispose() { this.gone = true; for (const p of this.poses) p?.close(); this.page.dispose(); this.behind.dispose(); this.sky?.dispose() }
 }
