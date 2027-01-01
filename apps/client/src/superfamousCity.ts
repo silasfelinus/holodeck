@@ -613,6 +613,11 @@ export class SuperfamousCity {
   get away() { return !!this.race || this.size !== 1 }
   /** One of its games or fights, or Rush Hour. */
   get inPlay() { return !!this.race || !!this.acts?.bout }
+  familiarPathClear(from: Vec3, to: Vec3) {
+    const a=this.local(Vector3.FromArray(from)), b=this.local(Vector3.FromArray(to))
+    a[1]+=.24;b[1]+=.24
+    return !this.solids.trace(a,b,.20)?.solid
+  }
   arrival(): { position: Vec3; target: Vec3 } {
     return this.pose(ARRIVAL)
   }

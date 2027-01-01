@@ -91,6 +91,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
   const equipmentSelect = document.querySelector<HTMLSelectElement>('#tool-equipment')!
   for (const choice of equipment.choices) equipmentSelect.add(new Option(choice.label, choice.id))
   let ar: ArControls | undefined
+  let familiar: Pick<import('./debbieFamiliar.ts').DebbieFamiliar,'view'|'toggle'|'control'|'step'> | undefined
   let guestbook: GuestbookTablet | undefined
   // Friends (docs/invites.md): the link they come by, and who is here.
   let friends: Friends | undefined
@@ -739,6 +740,21 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       context.font = '22px sans-serif'
       context.fillText((fitKept ? 'Saved on this headset as you go' : 'Could not save here; kept until you leave') +
         (fit.walk === 'off' ? ' · both sticks teleport' : ' · ' + (fit.walk === 'left' ? 'right' : 'left') + ' stick teleports and turns'), 32, 468, 704)
+    } else if (state.page === 'familiar') {
+      const f=familiar?.view()
+      context.fillStyle=FRONT.ink;context.font='25px sans-serif'
+      context.fillText('Debbie Danger  /  '+(f?.status??'Unavailable'),32,188,704)
+      button(f?.enabled?'Disable Debbie':'Enable Debbie',32,211,704,62,!!f?.enabled,!f?.available&&!f?.enabled)
+      button(f?.manual?'Return to follow':'Control Debbie',32,285,704,62,!!f?.manual,!f?.available||!f?.enabled)
+      if(f?.manual) {
+        button('Left',32,373,165,62)
+        button('Forward',212,373,165,62)
+        button('Back',392,373,165,62)
+        button('Right',572,373,164,62)
+      } else {
+        context.fillStyle=FRONT.ink;context.font='22px sans-serif'
+        context.fillText(f?.available?'She follows you on supported virtual floors.':'Familiar movement is paused in this mode.',32,399,704)
+      }
     } else if (state.page === 'comfort') {
       button('Controls ▸', 32, 158, 704, 46, true)
       button('Snap turn: ' + state.snapAngle + '°', 32, 212, 344, 50)
@@ -1245,6 +1261,17 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     }
     if (state.page === 'decks' && decks.press(x, y, () => { state.page = 'items' })) { sync(); felt(); return }
     const action = tabletActionAt(state.page, x, y, { sorter: drawnSorter, artwork: artwork.available, mesh: hasSelectedMesh(), admin: messages?.admin, vaultReview: state.page === 'vault' && !!vault?.snapshot().review })
+    if (action === 'familiar' || action === 'familiar-enable' || action === 'familiar-control' ||
+        action === 'familiar-left' || action === 'familiar-forward' || action === 'familiar-back' || action === 'familiar-right') {
+      if(action==='familiar') openTab('familiar')
+      else if(action==='familiar-enable') familiar?.toggle()
+      else if(action==='familiar-control') familiar?.control()
+      else if(action==='familiar-left') familiar?.step('left')
+      else if(action==='familiar-forward') familiar?.step('forward')
+      else if(action==='familiar-back') familiar?.step('back')
+      else if(action==='familiar-right') familiar?.step('right')
+      sync();felt();return
+    }
     if (action === 'ar-comfort') {
       if (ar?.comfort && isActiveAR(ar.state())) { state.page = 'ar-comfort'; felt() }
       sync(); return
@@ -2069,6 +2096,8 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       /** Whether a key, a button or a stick is waited for by the page of the controls, and what it was. */
       asks: () => state.page === 'controls' && inUse() && document.activeElement === face ? controlsPages.asks(controlsNow()) : null, take: (device: Device, what: string | null) => { controlsPages.take(controlsNow(), device, what); sync() },
       reveal: (at: Spot) => wallNow()?.reveal(at), scroll: (tilt: number, seconds: number) => wallNow()?.stick(tilt, seconds) },
+    refreshFamiliar() { if (state.page === 'familiar') sync() },
+    connectFamiliar(controls: NonNullable<typeof familiar>) { familiar=controls; sync() },
     connectAr(controls: ArControls) { ar = controls; sync() },
     connectPowers(controls: PowersControls) { powers = controls; sync() },
     connectAccount(controls: AccountControls) { account = controls; sync() },
