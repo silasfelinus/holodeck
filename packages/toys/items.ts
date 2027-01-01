@@ -50,7 +50,8 @@ export const ITEMS: Readonly<Record<ItemId, Item>> = {
 }
 export const ITEM_ORDER = Object.keys(ITEMS) as ItemId[]
 export const SHELVES: readonly { id: Shelf; name: string }[] = [{ id: 'toys', name: 'Toys' }, { id: 'party', name: 'Party' }]
-export const shelfOf = (shelf: Shelf) => ITEM_ORDER.filter(id => ITEMS[id].shelf === shelf)
+export const shelfOf = (shelf: Shelf, inAr = false) =>
+  ITEM_ORDER.filter(id => ITEMS[id].shelf === shelf && (!inAr || id !== 'bubble-gun'))
 export const isItem = (id: unknown): id is ItemId => typeof id === 'string' && Object.hasOwn(ITEMS, id)
 
 /** What fills a weapon's special: a little by waiting, more by hitting. */

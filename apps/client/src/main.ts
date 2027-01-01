@@ -2443,7 +2443,7 @@ export async function start(onFirstFrame: () => void) {
   // The flat practice game: from the tablet's list in, and by its own button on its panel out.
   element<HTMLButtonElement>('cube-practice').addEventListener('click', () => element<HTMLButtonElement>('cube-enter').click())
   // The items of the tablet's Assets tab (toyBox.ts): on the page the pointer shoots while there is one in the hand.
-  const toys = new ToyBox(scene, canvas, storage(), matchMedia('(prefers-reduced-motion: reduce)').matches), toyRooms = new MeshWorld(scene, mesh => floors.includes(mesh as (typeof floors)[number])), cityToys = boxWorld(city.solids, CITY_SPACE.origin)
+  const toys = new ToyBox(scene, canvas, storage(), matchMedia('(prefers-reduced-motion: reduce)').matches, () => wizStow()), toyRooms = new MeshWorld(scene, mesh => floors.includes(mesh as (typeof floors)[number])), cityToys = boxWorld(city.solids, CITY_SPACE.origin)
   toolkit.connectToys(toys)
   toys.song = hearSong(resonance.rack, resonance.colors)
   toyInHand = () => toys.holds('left') || toys.holds('right')
@@ -2503,7 +2503,7 @@ export async function start(onFirstFrame: () => void) {
       ? trackedFloor === undefined ? { trace: () => null, under: () => floor } : arToyWorld
       : toyWorld(here, floor)
     if (!immersive) { const ray = scene.createPickingRay(scene.pointerX, scene.pointerY, null, eyes); toys.pointer = { from: ray.origin, way: ray.direction }; reserveWebButton(inCity, toys.waves) }
-    toys.update(seconds, { eyes: here, way: toyWay, right: toyRight, tall, floor, world, camera: eyes, immersive, dancing: !!effects.world.screens, placeKey: zone,
+    toys.update(seconds, { eyes: here, way: toyWay, right: toyRight, tall, floor, world, camera: eyes, immersive, ar: immersiveAr, dancing: !!effects.world.screens, placeKey: zone,
       rising: inCity ? city.rising : hop.up, grounded: inCity ? city.onFeet : !hop.high && hop.up <= 0,
       // The roofs are in the city; a room is for a hop.
       jump: (up, x, z) => { if (immersiveAr) return; if (inCity) city.launch(up, x, z); else hop.up = Math.min(8.4, up) } })

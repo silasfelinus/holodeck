@@ -8,6 +8,8 @@ import type { Row } from '../../../packages/toys/scores.ts'
 import { itemPicture } from './toyPicture.ts'
 
 export type ToyView = {
+  /** AR Fire poi equips both hands, then stows the tablet. */
+  pairOnSelect?: boolean
   /** The two shelves; the cards are those of the one that is open. */
   shelves: readonly { id: Shelf; name: string; open: boolean }[]
   cards: readonly { id: ItemId; name: string; color: string; chosen: boolean; hands: readonly Side[] }[]
@@ -75,6 +77,7 @@ export function toyLine(view: ToyView): string {
   if (view.machine === 'Blocked') return 'Face a clear spot and try again.'
   if (view.machine) return view.machine === 'Not placed' ? 'Press to place and start.' : view.machine === 'Running' ? 'Running · press to stop.' : 'Off · press to start.'
   const card = view.cards.find(one => one.chosen)
+  if (view.pairOnSelect && (card?.hands.length ?? 0) < 2) return 'Equip both and stow the tablet.'
   if (!card?.hands.length) return `Press the picture to have it in your ${view.side} hand.`
   return card.hands.length > 1 ? 'One in each hand.' : `In your ${card.hands[0]} hand.` + (view.headset ? ' It shows once the tablet is away.' : view.tap ? ' Click once in the picture.' : view.wand ? ' Hold the button in the picture and move.' : ' Click in the picture: ' + view.does + '.')
 }
