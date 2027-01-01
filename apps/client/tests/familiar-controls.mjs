@@ -48,6 +48,7 @@ for (const scenario of scenarios){
     const enable={x:32,y:211,width:704,height:62}, control={x:32,y:285,width:704,height:62}
     await tap(await openTab(page,'familiar'))
     await see('xrTabletPage','familiar')
+    await see('familiarPortrait','debbie')
     await tap(enable)
     await see('familiar','Following')
     await tap({x:572,y:454,width:164,height:49})

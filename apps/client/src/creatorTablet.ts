@@ -100,7 +100,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
   let alchemyStation: { available(): boolean; active(): boolean; toggle(): void } | undefined
   let catEditor: { controller: CatRoomEditor; available(): boolean } | undefined
   const catEditBack=()=>{state.page='places';catEditor?.controller.show(false)}
-  let familiar: Pick<import('./debbieFamiliar.ts').DebbieFamiliar,'view'|'toggle'|'control'|'step'|'changeHeight'|'poseStudio'|'canPose'> | undefined
+  let familiar: Pick<import('./debbieFamiliar.ts').DebbieFamiliar,'view'|'toggle'|'control'|'step'|'changeHeight'|'poseStudio'|'canPose'|'portrait'|'preparePortrait'> | undefined
   let guestbook: GuestbookTablet | undefined
   // Friends (docs/invites.md): the link they come by, and who is here.
   let friends: Friends | undefined
@@ -760,8 +760,23 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       const f=familiar?.view()
       context.fillStyle=FRONT.ink;context.font='25px sans-serif'
       context.fillText('Debbie Danger  /  '+(f?.status??'Unavailable'),32,188,704)
-      button(f?.enabled?'Disable Debbie':'Enable Debbie',32,211,704,62,!!f?.enabled,!f?.available&&!f?.enabled)
+      const portrait=familiar?.portrait()
+      button('',32,211,704,62,!!f?.enabled,!f?.available&&!f?.enabled)
+      context.fillStyle='#1b3041'
+      context.fillRect(43,218,48,48)
+      if (portrait) context.putImageData(portrait,43,218)
+      else {
+        context.fillStyle=FRONT.ink;context.font='bold 23px sans-serif'
+        context.fillText('D',57,249)
+      }
+      if (portrait) canvas.dataset.familiarPortrait='debbie'
+      context.fillStyle=FRONT.ink;context.font='bold 29px sans-serif'
+      context.fillText(f?.enabled?'Disable Debbie':'Enable Debbie',106,252,610)
+
       button(f?.manual?'Return to follow':'Control Debbie',32,285,704,62,!!f?.manual,!f?.canControl||!f?.enabled)
+      context.fillStyle='#a6c5d8';context.font='19px sans-serif'
+      context.fillText('Not available here: Trashcan Dancers · Basil · Midnight',32,365,704)
+
       if(f?.manual) {
         button('Left',32,373,165,62)
         button('Forward',212,373,165,62)
@@ -1090,6 +1105,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       return
     }
     state.page = tab
+    if(tab==='familiar')familiar?.preparePortrait()
   }
   /** The tab beside this one, from any page but those that are being typed on. */
   function flipTab(by: 1 | -1) {

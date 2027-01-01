@@ -29,13 +29,13 @@ export const LOOSE = { radius: 0.13, weight: 9.8, springs: 0.46, drag: 0.6, most
 export type Body = { at: Vec3; v: Vec3; /** Turns a second while it flies. */ spin: number; /** 0 in the air, 1 when it has come to rest. */ rest: number; squash: number }
 export const thrown = (at: Vec3, v: Vec3): Body => { const fast = long(v), k = fast > LOOSE.fastest ? LOOSE.fastest / fast : 1; return { at: [...at], v: [v[0] * k, v[1] * k, v[2] * k], spin: Math.min(3, fast * 0.35), rest: 0, squash: 0 } }
 /** True on the frame it lands hard enough to be heard. */
-export function fall(body: Body, seconds: number, world: World): boolean {
+export function fall(body: Body, seconds: number, world: World, radius = LOOSE.radius): boolean {
   body.squash = Math.max(0, body.squash - seconds * 5)
   if (body.rest >= 1) return false
   let left = Math.min(0.05, seconds), landed = false
   body.v[1] -= LOOSE.weight * left
   for (let part = 0; part < 3 && left > 1e-5; part++) {
-    const to = add(body.at, body.v, left), wall = world.trace(body.at, to, LOOSE.radius)
+    const to = add(body.at, body.v, left), wall = world.trace(body.at, to, radius)
     if (!wall) { body.at = to; break }
     body.at = add(wall.point, wall.normal, 0.002); left *= 1 - wall.at
     const into = -dot(body.v, wall.normal)

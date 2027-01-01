@@ -26,6 +26,18 @@ test('colour graph bakes onto a mesh already inside the headset budget and saves
   assert.ok(![...seen].some(id => /Texture/.test(plan.prompt[id].class_type)), 'the plain shape must not wait for colour')
 })
 
+test('the finished texture takes its colours from the cut-out picture and carries no metal map', () => {
+  const { prompt } = buildTrellisPrompt(request, info)
+  const finished = prompt[prompt['11'].inputs.mesh[0]].inputs
+  const colours = prompt[finished.base_color[0]]
+  assert.equal(colours.class_type, 'HolodeckPictureColours')
+  assert.deepEqual(colours.inputs.mesh, finished.mesh)
+  assert.equal(prompt[colours.inputs.base_color[0]].class_type, 'BakeTextureFromVoxel')
+  assert.equal(prompt[colours.inputs.image[0]].class_type, 'LoadImage')
+  assert.equal(prompt[colours.inputs.mask[0]].class_type, 'RemoveBackground')
+  assert.ok(!('metallic' in finished) && finished.roughness)
+})
+
 test('colour graph refuses a missing model file, a missing node and a changed setting', () => {
   const without = (node, input) => ({ ...info, [node]: { ...info[node], input: { ...info[node].input, required: { ...info[node].input.required, [input]: ['COMBO', { options: [] }] } } } })
   assert.throws(() => buildTrellisPrompt(request, without('UNETLoader', 'unet_name')), new RegExp(TRELLIS_FILES.model))

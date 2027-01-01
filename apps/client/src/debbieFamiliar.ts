@@ -12,6 +12,8 @@ export const AR_FAMILIAR_PLACE = 'ar-floor-preview'
 export class DebbieFamiliar {
   private avatar?: DebbieAvatar
   private request?: AbortController
+  private portraitImage?: ImageData
+  private portraitState: 'idle'|'requested'|'rendering'|'complete'='idle'
   readonly poseStudio = new PoseStudio((()=>{try{return localStorage}catch{return undefined}})())
   private position?: {position:V3;yaw:number}
   private status='Off'
@@ -128,12 +130,26 @@ export class DebbieFamiliar {
     return this.arPose={position:[x+1.25*sin+.4*cos,y,z+1.25*cos-.4*sin],yaw:frame.yaw+Math.PI,motion:'idle'}
   }
 
+  portrait() { return this.portraitImage }
+  preparePortrait() {
+    if (this.portraitState!=='idle') return
+    this.portraitState='requested'
+    if (this.avatar) this.capturePortrait()
+    else this.load()
+  }
+  private capturePortrait() {
+    if (!this.avatar||this.portraitState!=='requested') return
+    this.portraitState='rendering'
+    void this.avatar.familiarPortrait().then(picture=>{
+      if (picture&&!this.scene.isDisposed) { this.portraitImage=picture; this.changed() }
+    }).catch(()=>{}).finally(()=>{ this.portraitState='complete' })
+  }
   private load(){
     if(this.avatar||this.request||this.failed)return
     const request=new AbortController()
     this.request=request
     void DebbieAvatar.load(undefined,this.scene,()=>!this.scene.isDisposed&&!request.signal.aborted,request.signal)
-      .then(avatar=>{if(avatar){avatar.includeLayer(AR_LAYER);this.avatar=avatar}})
+      .then(avatar=>{if(avatar){avatar.includeLayer(AR_LAYER);this.avatar=avatar;this.capturePortrait()}})
       .catch(()=>{if(!request.signal.aborted){this.failed=true;if(this.enabled)this.present('Debbie unavailable')}})
       .finally(()=>{if(this.request===request)this.request=undefined})
   }

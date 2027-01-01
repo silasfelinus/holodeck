@@ -120,6 +120,7 @@ try {
           // Use the real shared tablet picker while in immersive AR. The asset
           // is the pinned Debbie build artifact, not a fixture standing in for her.
           await pressXRTablet(await openTab(page,'familiar'))
+          await page.waitForFunction(() => document.querySelector('#world')?.dataset.familiarPortrait === 'debbie', null, {timeout:45000})
           const enable = {x:32,y:211,width:704,height:62}
           const world = page.locator('#world')
           const familiarStatus = status => page.waitForFunction(s =>
