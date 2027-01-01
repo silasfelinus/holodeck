@@ -2,12 +2,16 @@ import { Plane, Quaternion, TransformNode, Vector3 } from '@babylonjs/core'
 import type { AnimationGroup, AssetContainer, Scene } from '@babylonjs/core'
 import { LoadAssetContainerAsync } from '@babylonjs/core/Loading/sceneLoader'
 import '@babylonjs/loaders/glTF/2.0'
-import { HERO_HEIGHT, isGroundStunt } from '../../../packages/hidden-worlds/plumber-motion.ts'
+import { HERO_HEIGHT, isGroundStunt, sampleMotion } from '../../../packages/hidden-worlds/plumber-motion.ts'
 import type { Joint, Motion, Pose, V3 } from '../../../packages/hidden-worlds/plumber-motion.ts'
 import { DEBBIE_FLOOR_CLIPS, DebbieMotion, debbiePelvisOffset } from '../../../packages/hidden-worlds/debbie-motion.ts'
 
 import type { Grip } from '../../../packages/hidden-worlds/plumber-equipment.ts'
 import type { CannonPresentation } from '../../../packages/hidden-worlds/stunt-cannon-presentation.ts'
+
+import { POSE_IDS, boundPose, type FamiliarPose, type PoseJoint } from '../../../packages/hidden-worlds/familiar-poses.ts'
+
+const familiarNeutral = sampleMotion('idle',0)
 
 // Accept only the exact reviewed, self-contained game asset, bundled or local.
 // User-selected bytes are read locally; nothing is uploaded or added to room state.
@@ -21,7 +25,7 @@ const stuntBones: Partial<Record<Joint,string>> = {
   leftLeg:'LeftUpLeg', leftShin:'LeftLeg', rightLeg:'RightUpLeg', rightShin:'RightLeg',
 }
 const degrees = Math.PI / 180
-type StuntBone = { joint: Joint; node: TransformNode; rest: Quaternion; axes: [Vector3,Vector3,Vector3] }
+type StuntBone<T = Joint> = { joint: T; node: TransformNode; rest: Quaternion; axes: [Vector3,Vector3,Vector3] }
 
 
 export async function debbieBytes(file: Blob): Promise<Uint8Array<ArrayBuffer>> {
@@ -66,6 +70,7 @@ export class DebbieAvatar {
   private lastPosition?: Vector3
   private speed = 0
   private readonly stuntBones: StuntBone[]
+  private readonly familiarBones: StuntBone<PoseJoint>[]
   private inStunt = false
   private stuntExit?: { rotation: Vector3; position: Vector3; elapsed:number }
   private readonly neutral: Map<TransformNode, { rotation: Quaternion | null; position: Vector3 }>
@@ -73,13 +78,15 @@ export class DebbieAvatar {
     this.bones = [...new Set(bank.animationGroups.flatMap(group =>
       group.targetedAnimations.map(({target}) => target).filter((target): target is TransformNode => target instanceof TransformNode)))]
     this.neutral = new Map(this.bones.map(node=>[node,{rotation:node.rotationQuaternion?.clone() ?? null,position:node.position.clone()}]))
-    this.stuntBones = Object.entries(stuntBones).flatMap(([joint, name]): StuntBone[] => {
+    const link = <T extends string>(joint:T,name:string): StuntBone<T>[] => {
       const node = this.bones.find(bone => bone.name.toLowerCase().endsWith(':'+name.toLowerCase()))
       if (!node?.rotationQuaternion) return []
       const inverse = node.computeWorldMatrix(true).clone().invert()
       const axes = [Vector3.Right(),Vector3.Up(),Vector3.Forward()].map(axis => Vector3.TransformNormal(axis,inverse).normalize()) as StuntBone['axes']
-      return [{joint:joint as Joint,node,rest:node.rotationQuaternion.clone(),axes}]
-    })
+      return [{joint,node,rest:node.rotationQuaternion.clone(),axes}]
+    }
+    this.stuntBones = Object.entries(stuntBones).flatMap(([joint,name])=>link(joint as Joint,name))
+    this.familiarBones = POSE_IDS.flatMap(joint=>link(joint,joint))
   }
   static async load(file: File | undefined, scene: Scene, isCurrent: () => boolean, signal: AbortSignal) {
     const bytes = await debbieBytes(file ?? await bundledDebbie(signal))
@@ -156,6 +163,18 @@ export class DebbieAvatar {
     }
     return motion
   }
+  /** Render a local Familiar pose. This never writes animation groups or moves collision state. */
+  drawFamiliarPose(pose: FamiliarPose, position: V3, yaw: number) {
+    this.setCannonCrop(undefined)
+    this.drawStunt('idle',familiarNeutral,position,yaw)
+    for (const {joint,node,rest,axes} of this.familiarBones) {
+      const [x,y,z]=boundPose(joint,pose[joint]??[0,0,0])
+      const delta=Quaternion.RotationAxis(axes[1],y*degrees).multiply(Quaternion.RotationAxis(axes[0],x*degrees)).multiply(Quaternion.RotationAxis(axes[2],z*degrees))
+      rest.multiplyToRef(delta,node.rotationQuaternion!)
+    }
+    return this.familiarBones.length
+  }
+
   drawApparatus(motion:Motion, pose:Pose, position:V3, yaw:number, grip?:Grip) {
     this.setCannonCrop(undefined)
     this.drawStunt(motion,pose,position,yaw)

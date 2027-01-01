@@ -83,6 +83,8 @@ import type { Point, Rect, Side, Spot, Tip, Way } from './tabletInput'
 // The same state and comfort control are available in desktop and XR.
 // Private tool visuals are never serialized into the room snapshot.
 /** Pages with the whole face to themselves, corner and all. */
+import { POSE_STUDIO_ENTRY } from './poseStudioTablet.ts'
+
 const COVERED: ReadonlySet<string> = new Set<TabletPage>(['guestbook', 'gallery-tablet', 'desktop-keys'])
 
 export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: string) => void,
@@ -95,7 +97,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
   let ar: ArControls | undefined
   let catEditor: { controller: CatRoomEditor; available(): boolean } | undefined
   const catEditBack=()=>{state.page='places';catEditor?.controller.show(false)}
-  let familiar: Pick<import('./debbieFamiliar.ts').DebbieFamiliar,'view'|'toggle'|'control'|'step'|'changeHeight'> | undefined
+  let familiar: Pick<import('./debbieFamiliar.ts').DebbieFamiliar,'view'|'toggle'|'control'|'step'|'changeHeight'|'poseStudio'|'canPose'> | undefined
   let guestbook: GuestbookTablet | undefined
   // Friends (docs/invites.md): the link they come by, and who is here.
   let friends: Friends | undefined
@@ -765,8 +767,14 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         button('Shorter',32,454,165,49,false,!f.smaller)
         button('Taller',572,454,164,49,false,!f.larger)
         context.fillStyle=FRONT.ink;context.font='22px sans-serif'
-        context.fillText(f.heightNotice || 'Height: '+Math.round(f.height/.0254)+' in',212,485,344)
+        context.fillText(f.heightNotice || 'Height: '+Math.round(f.height/.0254)+' in',212,485,168)
+        const p=POSE_STUDIO_ENTRY
+        button('Pose Studio',p.x,p.y,p.w,p.h,false,!familiar?.canPose(),23)
       }
+    } else if (state.page === 'pose-studio') {
+      const view=familiar?.poseStudio.view(familiar.canPose())
+      for(const {text,x,y} of view?.labels??[]){context.fillStyle=FRONT.ink;context.font='21px sans-serif';context.fillText(text,x,y,732-x)}
+      for(const b of view?.buttons??[])button(b.label,b.x,b.y,b.w,b.h,b.on,b.disabled,22)
     } else if (state.page === 'comfort') {
       button('Controls ▸', 32, 158, 704, 46, true)
       button('Snap turn: ' + state.snapAngle + '°', 32, 212, 344, 50)
@@ -1052,6 +1060,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
   const spotsNow = () => state.page === 'library' ? [...spots, ...shelf.spots(canReturn(), wall?.state() ?? 'none')] : [...spots, ...(state.page === 'gallery-tablet' && gallery?.controls.shelf?.spots() || [])]
 
   function openTab(tab: TabletTab) {
+    if(state.page==='pose-studio')familiar?.poseStudio.close()
     if(state.page==='cat-edit')catEditBack()
     if (portable?.pocket() === 'choose') portable.choose()
     if (tab === 'avatar-wardrobe') {
@@ -1116,6 +1125,17 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
   }
   /** A press at this point of the face; `felt` is the click in the hand. */
   function pressAt(x: number, y: number, felt: () => void) {
+    if(state.page==='pose-studio'){
+      const out=familiar?.poseStudio.press(x,y,familiar.canPose())
+      if(out==='exit')state.page='familiar'
+      if(out){sync();felt();return}
+    }
+    if(state.page==='familiar'&&familiar?.canPose()){
+      const p=POSE_STUDIO_ENTRY
+      if(x>=p.x&&x<p.x+p.w&&y>=p.y&&y<p.y+p.h){
+        familiar.poseStudio.open();state.page='pose-studio';sync();felt();return
+      }
+    }
     if (state.page === 'guestbook') {
       if (x >= 32 && x < 220 && y >= 18 && y < 72) { guestbook?.close(); state.page = 'library-player' }
       else guestbook?.press(x, y)
@@ -1278,7 +1298,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     }
     if (state.page === 'decks' && decks.press(x, y, () => { state.page = 'items' })) { sync(); felt(); return }
     const action = tabletActionAt(state.page, x, y, { sorter: drawnSorter, artwork: artwork.available, mesh: hasSelectedMesh(), admin: messages?.admin, vaultReview: state.page === 'vault' && !!vault?.snapshot().review })
-    if (action === 'cat-edit') return
+    if (action === 'cat-edit' || action === 'pose-studio') return
     if (action === 'familiar' || action === 'familiar-enable' || action === 'familiar-control' ||
         action === 'familiar-left' || action === 'familiar-forward' || action === 'familiar-back' || action === 'familiar-right' || action === 'familiar-smaller' || action === 'familiar-larger') {
       if(action==='familiar') openTab('familiar')
@@ -2061,7 +2081,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     fit: () => fit,
     /** The saved media station style now, and every later change. */
     connectStation(apply: (style: StationStyle) => void) { applyStation = apply; sync(); return station },
-    reset() { if(state.page==='cat-edit')catEditBack(); state.stow(); state.page = 'powers'; sync() },
+    reset() { familiar?.poseStudio.close();if(state.page==='cat-edit')catEditBack(); state.stow(); state.page = 'powers'; sync() },
     connectReturn(available: () => boolean, exit: () => void) { canReturn = available; returnToHolodeck = exit; sync() },
     connectGuestbook(controls: GuestbookTablet, city: () => boolean) {
       guestbook = controls; inCity = city
@@ -2117,7 +2137,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       /** Whether a key, a button or a stick is waited for by the page of the controls, and what it was. */
       asks: () => state.page === 'controls' && inUse() && document.activeElement === face ? controlsPages.asks(controlsNow()) : null, take: (device: Device, what: string | null) => { controlsPages.take(controlsNow(), device, what); sync() },
       reveal: (at: Spot) => wallNow()?.reveal(at), scroll: (tilt: number, seconds: number) => wallNow()?.stick(tilt, seconds) },
-    refreshFamiliar() { if (state.page === 'familiar') sync() },
+    refreshFamiliar() { if(state.page==='pose-studio'&&!familiar?.poseStudio.active)state.page='familiar'; if(state.page==='familiar'||state.page==='pose-studio')sync() },
     connectCatEditor(controller:CatRoomEditor,available:()=>boolean) {catEditor={controller,available};sync()},
     refreshCatEditor(){if(!catEditor?.available()&&state.page==='cat-edit')catEditBack();if(state.page==='places'||state.page==='cat-edit')sync()},
     connectFamiliar(controls: NonNullable<typeof familiar>) { familiar=controls; sync() },
