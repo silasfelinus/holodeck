@@ -2,7 +2,7 @@ import { breakALegReturn } from './flatGame'
 import { StuntSound } from './stuntSound.ts'
 import { ArcRotateCamera, Color3, Color4, Engine, HemisphericLight, MeshBuilder, Plane, Scene, StandardMaterial, Vector3 } from '@babylonjs/core'
 import type { Mesh } from '@babylonjs/core'
-import { CLIPS, GALLERY, HERO_HEIGHT, STUNTS, orientOffset, sampleMotion } from '../../../packages/hidden-worlds/plumber-motion.ts'
+import { CLIPS, GALLERY, airTurnPose, HERO_HEIGHT, STUNTS, orientOffset, sampleMotion } from '../../../packages/hidden-worlds/plumber-motion.ts'
 import type { GroundStunt, Joint, Motion, Pose, V3 } from '../../../packages/hidden-worlds/plumber-motion.ts'
 import { galleryAt } from '../../../packages/hidden-worlds/plumber-rig.ts'
 import { PlumberController, ROPE_DEPTHS, ROPE_HEIGHT, ROPE_HALF_LENGTH, RopePracticeController } from '../../../packages/hidden-worlds/plumber-controller.ts'
@@ -14,7 +14,7 @@ import { DEFAULT_HEAD_FEATURES } from '../../../packages/scene-protocol/head-fea
 import { buildRigBody } from './rigBody.ts'
 import type { RigBody } from './rigBody.ts'
 import { buildStuntEditor } from './stuntEditor.ts'
-import { cannonPresentation } from '../../../packages/hidden-worlds/stunt-cannon-presentation.ts'
+import { CANNON_REVEAL_SECONDS, cannonPresentation } from '../../../packages/hidden-worlds/stunt-cannon-presentation.ts'
 import type { Piece } from '../../../packages/hidden-worlds/stunt-layout.ts'
 import { courseSurface, emptyLevel } from '../../../packages/hidden-worlds/stunt-layout.ts'
 import { DebbieAvatar } from './debbieAvatar.ts'
@@ -175,7 +175,8 @@ function start() {
   let mode: 'free' | 'portal' | 'rope' | 'trapeze' | 'pole' | 'pool' | 'clip' | 'gallery' = 'free', time = 0, paused = false
   const keys = new Set<string>(), held = new Set<string>()
   let queuedStunt: GroundStunt | undefined
-  const clearInput = () => { keys.clear(); held.clear(); queuedStunt = undefined }
+  let queuedTurn: -1 | 1 | undefined
+  const clearInput = () => { keys.clear(); held.clear(); queuedStunt = undefined; queuedTurn = undefined }
   let editingLayout = false
   const playing = () => mode !== 'clip' && mode !== 'gallery'
   // Fit the full wall-practice area, including the near corners, without
@@ -218,10 +219,10 @@ function start() {
       : mode === 'pole' ? ['left','right','crouch']
       : mode === 'pool' ? ['slide','crouch'] : []
     for (const button of document.querySelectorAll<HTMLButtonElement>('[data-move]'))
-      button.disabled = disabled.includes(button.dataset.move!) || (mode !== 'free' && (button.dataset.move === 'wallRun' || STUNTS.some(s=>s===button.dataset.move)))
+      button.disabled = disabled.includes(button.dataset.move!) || (mode !== 'free' && (button.dataset.move === 'wallRun' || button.dataset.move?.startsWith('airTurn') || STUNTS.some(s=>s===button.dataset.move)))
     document.querySelector<HTMLButtonElement>('[data-move="jump"]')!.textContent =
       mode === 'rope' ? 'Flip to other rope' : mode === 'trapeze' || mode === 'pole' ? 'Grab / release' : mode === 'pool' ? 'Dive / surface' : 'Jump / double jump'
-    $('controls-hint').textContent = mode === 'rope' ? 'Left/right or stick to balance along the rope. Jump to flip to the opposite rope.' : mode === 'trapeze' ? 'Jump to grab the bar, up/down to pump the swing, jump again to release.' : mode === 'pole' ? 'Jump to grab the pole, up to climb, down or slide to descend, jump again to dismount.' : mode === 'pool' ? 'Move to swim. Jump toggles diving below the surface and returning to it.' : 'WASD/arrows · Space jump · Shift slide · C crouch. Gamepad: stick, A, B, X. Jump into a wall to rebound, then jump again to flip. Chain three running jumps after landing; crouch + jump for backflip. Z/X/V/B: roll, cartwheel, front/back handspring. Gamepad: D-pad up/right/left/down. Hold R (Y on gamepad) with along-wall movement, and jump into the wall to run.'
+    $('controls-hint').textContent = mode === 'rope' ? 'Left/right or stick to balance along the rope. Jump to flip to the opposite rope.' : mode === 'trapeze' ? 'Jump to grab the bar, up/down to pump the swing, jump again to release.' : mode === 'pole' ? 'Jump to grab the pole, up to climb, down or slide to descend, jump again to dismount.' : mode === 'pool' ? 'Move to swim. Jump toggles diving below the surface and returning to it.' : 'WASD/arrows · Space jump · Shift slide · C crouch. Gamepad: stick, A, B, X. Jump into a wall to rebound, then jump again to flip. Chain three running jumps after landing; crouch + jump for backflip. Z/X/V/B: roll, cartwheel, front/back handspring. Gamepad: D-pad up/right/left/down. Hold R (Y on gamepad) with along-wall movement, and jump into the wall to run. In the air: Q/E or LB/RB to turn.'
     $('free').setAttribute('aria-pressed', String(mode === 'free'))
     $('pause').setAttribute('aria-pressed', 'false')
     $<HTMLButtonElement>('pause').disabled = playing()
@@ -242,7 +243,7 @@ function start() {
     $('pause').setAttribute('aria-pressed', String(paused))
   }
   $('reset').onclick = () => { resetFloor(); rope.reset(); trapeze.reset(); pole.reset(); pool.reset(); updateMode(playing() ? mode : 'free'); canvas.focus({ preventScroll: true }) }
-  const movementKeys = new Set(['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space','ShiftLeft','ShiftRight','KeyC','KeyR',...Object.values(stuntControls).map(([key])=>key)])
+  const movementKeys = new Set(['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space','ShiftLeft','ShiftRight','KeyC','KeyR','KeyQ','KeyE',...Object.values(stuntControls).map(([key])=>key)])
   window.addEventListener('keydown', e => {
     if (editingLayout || !playing() || !movementKeys.has(e.code) || e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement || (e.target instanceof HTMLButtonElement && e.code === 'Space')) return
     e.preventDefault(); keys.add(e.code)
@@ -253,12 +254,14 @@ function start() {
   for (const button of document.querySelectorAll<HTMLButtonElement>('[data-move]')) {
     const action = button.dataset.move!
     const stunt = STUNTS.find(name=>name===action)
+    const turn = action === 'airTurnLeft' ? -1 : action === 'airTurnRight' ? 1 : undefined
     button.addEventListener('pointerdown', e => {
       if (editingLayout) return
       e.preventDefault()
       if (!playing()) { resetFloor(); updateMode('free') }
       button.setPointerCapture(e.pointerId); held.add(action)
       queuedStunt = stunt ?? queuedStunt
+      queuedTurn = turn ?? queuedTurn
     })
     const release = () => held.delete(action)
     button.addEventListener('pointerup', release)
@@ -268,7 +271,7 @@ function start() {
       if (e.code === 'Space' || e.code === 'Enter') {
         e.preventDefault(); if (!playing()) { resetFloor(); updateMode('free') }
         held.add(action)
-        if (!e.repeat) queuedStunt = stunt ?? queuedStunt
+        if (!e.repeat) { queuedStunt = stunt ?? queuedStunt; queuedTurn = turn ?? queuedTurn }
       }
     })
     button.addEventListener('keyup', e => { if (e.code === 'Space' || e.code === 'Enter') release() })
@@ -419,7 +422,12 @@ function start() {
       }) : undefined
       queuedStunt = undefined
       const wallRun = mode === 'free' && (pressed('wallRun','KeyR') || !!pad?.buttons[3]?.pressed)
-      const input = { x, z, stunt, wallRun, jump: pressed('jump','Space') || !!pad?.buttons[0]?.pressed, slide: pressed('slide','ShiftLeft','ShiftRight') || !!pad?.buttons[1]?.pressed, crouch: pressed('crouch','KeyC') || !!pad?.buttons[2]?.pressed }
+      const leftTurn = pressed('airTurnLeft','KeyQ') || !!pad?.buttons[4]?.pressed
+      const rightTurn = pressed('airTurnRight','KeyE') || !!pad?.buttons[5]?.pressed
+      const airTurn = mode === 'free' && (!controller.cannonPhase || cannonTime >= CANNON_REVEAL_SECONDS)
+        ? queuedTurn ?? (leftTurn === rightTurn ? undefined : leftTurn ? -1 as const : 1 as const) : undefined
+      queuedTurn = undefined
+      const input = { x, z, stunt, wallRun, airTurn, jump: pressed('jump','Space') || !!pad?.buttons[0]?.pressed, slide: pressed('slide','ShiftLeft','ShiftRight') || !!pad?.buttons[1]?.pressed, crouch: pressed('crouch','KeyC') || !!pad?.buttons[2]?.pressed }
       const floorActor = mode === 'free' ? controller.step(input, dt) : undefined
       if (floorActor?.cues?.length && !document.hidden) stuntSound.play(floorActor.cues)
       const portalFrame = mode==='portal' ? portals.route.step(dt) : undefined
@@ -450,12 +458,15 @@ function start() {
       const staged = activeCannon && phase ? cannonPresentation(activeCannon,actor.yaw,actor.position,phase === 'flight' ? cannonTime : undefined) : undefined
       if (phase === 'flight') cannonTime+=dt
       if (mode === 'free') designer.aimCannon(activeCannon?.id,activeCannon ? activeCannon.turn*Math.PI/2 + cannonAim.valueAsNumber*Math.PI/180 : undefined)
-      const clip = visible && (mode==='free' || mode==='portal') ? debbie?.draw(actor.motion, actor.pose, actor.position, actor.yaw, dt,staged) : undefined
+      const turn = floorActor?.airTurn
+      const renderPose = staged && turn ? airTurnPose(staged.pose,turn) : staged?.pose ?? actor.pose
+      const renderPosition = staged?.position ?? actor.position
+      const clip = visible && (mode === 'free' || mode === 'portal') ? debbie?.draw(actor.motion, renderPose, renderPosition, actor.yaw, dt, turn ? undefined : staged) : undefined
       const crop = !clip && staged?.crop ? Plane.FromPositionAndNormal(Vector3.FromArray(staged.crop.point),Vector3.FromArray(staged.crop.normal)) : null
       for (const material of body.materials) material.clipPlane=crop
       if (!clip) {
         if (canvas.dataset.avatar === 'debbie') debbie?.hide()
-        applyPose(body, staged?.pose ?? actor.pose, staged?.position ?? actor.position, actor.yaw)
+        applyPose(body, renderPose, renderPosition, actor.yaw)
         if(actor.grip)applyGrip(body,actor.grip)
       }
       const avatar = clip ? 'debbie' : visible ? 'stand-in' : 'backstage'

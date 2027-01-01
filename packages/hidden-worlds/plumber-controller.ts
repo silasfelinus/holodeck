@@ -1,12 +1,12 @@
-import { CLIPS, blendMotion, isGroundStunt, sampleMotion } from './plumber-motion.ts'
-import type { GroundStunt, Motion, Pose, V3 } from './plumber-motion.ts'
+import { CLIPS, airTurnPose, blendMotion, isGroundStunt, sampleMotion } from './plumber-motion.ts'
+import type { AirTurn, GroundStunt, Motion, Pose, V3 } from './plumber-motion.ts'
 import type { Landing } from './stunt-layout.ts'
 import type { World } from '../toys/world.ts'
 import { add, dot, reflect } from '../toys/world.ts'
 
-export type Input = { x: number; z: number; jump: boolean; slide: boolean; crouch?: boolean; stunt?: GroundStunt; wallRun?: boolean }
+export type Input = { x: number; z: number; jump: boolean; slide: boolean; crouch?: boolean; stunt?: GroundStunt; wallRun?: boolean; airTurn?: AirTurn['direction'] }
 export type StuntCue = 'jump' | 'reversal' | 'wallContact' | 'kickOff' | 'crashPad'
-export type Actor = { position: V3; yaw: number; motion: Motion; pose: Pose; cues?: readonly StuntCue[] }
+export type Actor = { position: V3; yaw: number; motion: Motion; pose: Pose; cues?: readonly StuntCue[]; airTurn?: AirTurn }
 const clamp = (value: number, low: number, high: number) => Math.min(high, Math.max(low, value))
 const axis = (n: number) => Number.isFinite(n) ? clamp(n, -1, 1) : 0
 const approach = (from: number, to: number, max: number) => from + clamp(to - from, -max, max)
@@ -41,6 +41,8 @@ export class PlumberController {
   private speed: V3 = [0, 0, 0]
   private elapsed = 0
   private blendFrom: Pose | null = null
+  private airTurn?: AirTurn
+  private airTurnHeld = false
   private jumped = false
   private slid = false
   private jumps = 0
@@ -73,6 +75,7 @@ export class PlumberController {
   }
   reset() {
     this.cannon = undefined
+    this.airTurn = undefined; this.airTurnHeld = false
     this.position = [0, 0, 0]; this.speed = [0, 0, 0]
     this.yaw = Math.PI; this.motion = 'idle'; this.elapsed = 0
     this.jumps = 0; this.jumped = false; this.slid = false; this.blendFrom = null
@@ -110,7 +113,13 @@ export class PlumberController {
     this.elapsed += dt
     if (this.cannon && !this.cannon.airborne)
       return {position:[...this.position],yaw:this.yaw,motion:this.motion,pose:this.pose}
-    if (this.cannon) input = {x:0,z:0,jump:false,slide:false}
+    if (this.cannon) input = {x:0,z:0,jump:false,slide:false,airTurn:input.airTurn}
+    const turnRequest = !this.airTurnHeld ? input.airTurn : undefined
+    this.airTurnHeld = !!input.airTurn
+    if (this.airTurn) {
+      this.airTurn.seconds += dt
+      if (this.airTurn.seconds >= CLIPS.airTurn.seconds) this.airTurn = undefined
+    }
     this.wallLock = Math.max(0, this.wallLock - dt)
     this.reversalCooldown = Math.max(0,this.reversalCooldown - dt)
     const cues: StuntCue[] = []
@@ -125,6 +134,7 @@ export class PlumberController {
     const request = input.stunt && !this.stuntPressed ? input.stunt : undefined
     this.stuntPressed = !!input.stunt
     if (this.wallRun) {
+      this.airTurn = undefined
       const {normal} = this.wallRun
       const tangent = wallTangent([x,0,z],normal)
       const stride = Math.hypot(tangent[0],tangent[2])
@@ -239,6 +249,7 @@ export class PlumberController {
       if (input.wallRun && wasAir && into < -.01 && (this.position[1] > .045 || (jump && this.speed[1] > .5)) && stride >= .25 &&
           (!this.lastWall || dot(this.lastWall,hit.normal) < .9)) {
         const normal: V3 = [...hit.normal]
+        this.airTurn = undefined
         this.wallRun = {normal,left:WALL_RUN_TIME}
         this.lastWall = normal
         this.jumps = 1; this.chain = 0
@@ -288,7 +299,8 @@ export class PlumberController {
       else this.play('land')
     } else if ((wasAir && !landed) || (!followed && this.position[1] > support.height)) {
       if (this.motion === 'doubleJump' && this.elapsed >= .14) this.play('flip')
-      else if (this.speed[1] < 0 && !flips.has(this.motion) && !(this.motion === 'wallBounce' && this.elapsed < CLIPS.wallBounce.seconds)) this.play('fall')
+      else if (this.speed[1] < 0 && !((flips.has(this.motion) || this.motion === 'wallBounce')
+        && this.elapsed < CLIPS[this.motion].seconds)) this.play('fall')
     } else if (followed && support.contact === 'rope') {
       this.chain = 0; this.play(moving ? 'ropeBalance' : 'ropeIdle')
     } else if (crouching && this.motion !== 'slide') {
@@ -302,7 +314,16 @@ export class PlumberController {
     } else if (this.motion === 'land' && !locked) {
       this.play(moving ? 'run' : 'idle')
     }
-    return { position: [...this.position], yaw: this.yaw, motion: this.motion, pose: this.pose, cues }
+    const inFreeFlight = !landed && ((wasAir && this.position[1] > support.height+.002) ||
+      (!followed && this.position[1] > support.height+.002)) &&
+      (this.motion === 'fall' || this.motion === 'jump' || this.motion === 'chainJump')
+    if (!inFreeFlight) this.airTurn = undefined
+    // A tap chooses the look, never a new force or a different steering path.
+    if (inFreeFlight && !ground && !this.airTurn && (turnRequest === -1 || turnRequest === 1))
+      this.airTurn = {direction:turnRequest,seconds:dt}
+    const turn = this.airTurn ? {...this.airTurn} : undefined
+    return { position: [...this.position], yaw:this.yaw, motion:turn ? 'airTurn' : this.motion,
+      pose:turn ? airTurnPose(this.pose,turn) : this.pose, cues, airTurn:turn }
   }
 }
 

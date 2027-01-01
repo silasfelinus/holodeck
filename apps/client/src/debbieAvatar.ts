@@ -66,6 +66,7 @@ export class DebbieAvatar {
   private speed = 0
   private readonly stuntBones: StuntBone[]
   private inStunt = false
+  private stuntExit?: { rotation: Vector3; position: Vector3; elapsed:number }
   private readonly neutral: Map<TransformNode, { rotation: Quaternion | null; position: Vector3 }>
   private constructor(private bank: AssetContainer, private anchor: TransformNode, private stuntPivot: TransformNode) {
     this.bones = [...new Set(bank.animationGroups.flatMap(group =>
@@ -127,6 +128,7 @@ export class DebbieAvatar {
     this.stuntPivot.position.setAll(0)
   }
   private drawStunt(motion: Motion, pose: Pose, position: V3, yaw: number) {
+    this.stuntExit = undefined
     if (!this.inStunt) {
       this.current?.reset()
       this.current?.stop()
@@ -163,7 +165,13 @@ export class DebbieAvatar {
       this.drawStunt(motion,cannon.pose,cannon.position,yaw)
       return cannon.clip
     }
-    if (isGroundStunt(motion) || motion === 'wallRunLeft' || motion === 'wallRunRight') return this.drawStunt(motion,pose,position,yaw)
+    if (motion === 'fall' || motion === 'airTurn' || isGroundStunt(motion) || motion === 'wallRunLeft' || motion === 'wallRunRight') return this.drawStunt(motion,pose,position,yaw)
+    if (this.inStunt) {
+      const rotation = this.stuntPivot.rotation
+      const wrap = (r:number) => Math.atan2(Math.sin(r),Math.cos(r))
+      this.stuntExit = { rotation:new Vector3(wrap(rotation.x),wrap(rotation.y),wrap(rotation.z)),
+        position:this.stuntPivot.position.clone(),elapsed:0 }
+    }
     this.resetStunt()
     const previous = this.lastPosition
     if (previous && dt > 0) {
@@ -180,7 +188,7 @@ export class DebbieAvatar {
     // The glTF loader already performs the model's handedness conversion.
     this.anchor.rotation.y = yaw
     if (playback.changed) {
-      this.from = this.current ? new Map(this.bones.map(node =>
+      this.from = this.current || this.stuntExit ? new Map(this.bones.map(node =>
         [node,{rotation:node.rotationQuaternion?.clone() ?? null,height:node.position.y}])) : undefined
       this.current?.stop()
       this.current = this.bank.animationGroups.find(g => g.name === playback.clip)
@@ -189,18 +197,31 @@ export class DebbieAvatar {
     }
     const group = this.current!
     group.goToFrame(group.from + (group.to - group.from) * playback.phase)
-    if (this.from && playback.blend < 1) {
+    let blend = playback.blend
+    if (this.stuntExit) {
+      const transition = this.stuntExit
+      transition.elapsed += dt
+      const t = Math.min(1,transition.elapsed/.10)
+      blend = Math.min(blend,t*t*(3-2*t))
+      transition.rotation.scaleToRef(1-blend,this.stuntPivot.rotation)
+      transition.position.scaleToRef(1-blend,this.stuntPivot.position)
+      if (t === 1) this.stuntExit = undefined
+    }
+    if (this.from && blend < 1) {
       for (const [node,previousPose] of this.from) {
         const rotation = node.rotationQuaternion
-        if (rotation && previousPose.rotation) Quaternion.SlerpToRef(previousPose.rotation,rotation,playback.blend,rotation)
-        node.position.y = previousPose.height + (node.position.y-previousPose.height)*playback.blend
+        if (rotation && previousPose.rotation) Quaternion.SlerpToRef(previousPose.rotation,rotation,blend,rotation)
+        node.position.y = previousPose.height + (node.position.y-previousPose.height)*blend
       }
     } else this.from = undefined
     return playback.clip
   }
   hide() {
     this.setCannonCrop(undefined)
+    this.stuntExit = undefined
     this.resetStunt()
+    this.stuntPivot.rotation.setAll(0)
+    this.stuntPivot.position.setAll(0)
     this.anchor.setEnabled(false)
     this.current?.stop()
     this.current = undefined
