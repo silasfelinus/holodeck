@@ -138,8 +138,9 @@ async function quest(mode) {
     assert.deepEqual(feedback.catches, Array.from({ length: 2 }, () => ({ side: 'right', strength: 0.64, ms: 18 })))
   }
   await button('trigger', 1); await check(page, 'd => d.boomerang.throws === 3')
+  // AR returns to the desktop with equipped props; VR stows this one.
   await page.evaluate(() => window.__holodeckTestSession.end())
-  await check(page, 'd => d.right === "none" && !d.boomerang.side')
+  await check(page, '(d, held) => d.right === held && !d.boomerang.side && d.boomerang.catches === 2', mode === 'immersive-ar' ? 'boomerang' : 'none')
   assert.deepEqual(errors, [])
   await session.close()
   console.log('PASS emulated Quest', mode, 'Assets -> Toys, grip release, trigger assist and XR exit cleanup')
