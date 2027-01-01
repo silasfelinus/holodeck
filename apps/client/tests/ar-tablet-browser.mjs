@@ -105,6 +105,21 @@ try {
           for (const type of ['pointerdown', 'pointerup']) face.dispatchEvent(new PointerEvent(type, at))
         }, rect)
         assert.equal(await page.locator('#world').getAttribute('data-tablet-ar-clear'), 'true')
+        if (scenario === 'available') {
+          // Use the real shared tablet picker while in immersive AR. The asset
+          // is the pinned Debbie build artifact, not a fixture standing in for her.
+          await pressXRTablet(await openTab(page,'familiar'))
+          const enable = {x:32,y:211,width:704,height:62}
+          const world = page.locator('#world')
+          const familiarStatus = status => page.waitForFunction(s =>
+            document.querySelector('#world')?.dataset.familiar === s, status, {timeout:30000})
+          await pressXRTablet(enable)
+          await familiarStatus('On tracked floor')
+          assert.equal(await world.getAttribute('data-familiar-motion'),'idle')
+          await pressXRTablet(enable)
+          await familiarStatus('Off')
+          await page.waitForFunction(() => !document.querySelector('#world')?.dataset.familiarMotion)
+        }
         await pressXRTablet(await openTab(page,'comfort'))
         await pressXRTablet({x:32,y:462,width:704,height:42})
         const wallButton={x:32,y:455,width:210,height:47}

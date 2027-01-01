@@ -753,7 +753,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       context.fillStyle=FRONT.ink;context.font='25px sans-serif'
       context.fillText('Debbie Danger  /  '+(f?.status??'Unavailable'),32,188,704)
       button(f?.enabled?'Disable Debbie':'Enable Debbie',32,211,704,62,!!f?.enabled,!f?.available&&!f?.enabled)
-      button(f?.manual?'Return to follow':'Control Debbie',32,285,704,62,!!f?.manual,!f?.available||!f?.enabled)
+      button(f?.manual?'Return to follow':'Control Debbie',32,285,704,62,!!f?.manual,!f?.canControl||!f?.enabled)
       if(f?.manual) {
         button('Left',32,373,165,62)
         button('Forward',212,373,165,62)
@@ -761,7 +761,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         button('Right',572,373,164,62)
       } else {
         context.fillStyle=FRONT.ink;context.font='22px sans-serif'
-        context.fillText(f?.available?'She follows you on supported virtual floors.':'Familiar movement is paused in this mode.',32,399,704)
+        context.fillText(f?.ar?'AR preview · movement needs confirmed room surfaces.':f?.available?'She follows you on supported virtual floors.':'Familiar movement is paused in this mode.',32,399,704)
       }
       if(f) {
         button('Shorter',32,454,165,49,false,!f.smaller)
