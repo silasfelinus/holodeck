@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { chromium } from 'playwright'
 import { readFile } from 'node:fs/promises'
+import { stickTwice } from './stick-twice.mjs'
 import { press, openTab, tablet, tabletAway } from './page-tools.mjs'
 import { placeGroups } from '../src/placesList.ts'
 import { placesLayout, placesPages } from '../src/placesTablet.ts'
@@ -14,10 +15,20 @@ for (const scenario of scenarios){
     const context=await browser.newContext({viewport:{width:1280,height:760}})
     await tabletAway(context)
     await context.route('**/*',r=>new URL(r.request().url()).origin===origin.origin?r.continue():r.abort())
-    if(scenario==='quest')await context.addInitScript({content:await readFile(process.env.HOLODECK_IWER_BUNDLE,'utf8')+'\nnew IWER.XRDevice(IWER.metaQuest3).installRuntime({forceInstall:true})'})
+    if(scenario==='quest')await context.addInitScript({content:await readFile(process.env.HOLODECK_IWER_BUNDLE,'utf8')+`
+;(() => {
+      const device=window.__holodeckTestDevice=new IWER.XRDevice(IWER.metaQuest3)
+      device.installRuntime({forceInstall:true})
+      const request=navigator.xr.requestSession.bind(navigator.xr)
+      navigator.xr.requestSession=async (...args)=>{
+        const session=await request(...args)
+        if(args[0]!=='inline')window.__holodeckTestSession=session
+        return session
+      }
+    })()`})
     const page=await context.newPage(),errors=[]
     page.on('pageerror',e=>errors.push(e.message))
-    const see=(field,value)=>page.waitForFunction(([k,v])=>document.querySelector('#world')?.dataset[k]===v,[field,value],{timeout:45000})
+    const see=(field,value)=>page.waitForFunction(([k,v])=>document.querySelector('#world')?.dataset[k]===v,[field,value],{timeout:45000}).catch(async error=>{console.error(field,value,await page.locator('#world').evaluate((node,key)=>node.dataset[key],field),errors);throw error})
     await page.goto(new URL('/?start=cat-room',origin).href,{timeout:90000})
     await see('zone','cat-room-starter')
     await tablet(page,true)
@@ -25,6 +36,9 @@ for (const scenario of scenarios){
     if(scenario==='quest'){
       await page.locator('#enter').click()
       await see('xrPresentation','vr')
+      await stickTwice(page)
+      await see('xrTool','tablet')
+      await tablet(page,true)
       tap=({x,y,width,height})=>page.locator('#tablet-face').evaluate((face,{x,y,width,height})=>{
         const box=face.getBoundingClientRect()
         const event={button:0,isPrimary:true,pointerId:1,pointerType:'mouse',clientX:box.left+(x+width/2)/768*box.width,clientY:box.top+(y+height/2)/512*box.height}

@@ -8,6 +8,7 @@ export class DebbieFamiliar {
   private avatar?: DebbieAvatar
   private request?: AbortController
   private status='Off'
+  private failed=false
   private enabled=false
   private opted=false
   private surfaceFrame?: FamiliarPlayer
@@ -29,6 +30,7 @@ export class DebbieFamiliar {
     if(!this.surfaceFrame&&!this.enabled)return
     this.opted=true
     this.enabled=!this.enabled
+    if(this.enabled)this.failed=false
     this.movement.setMode(this.enabled?'follow':'off')
     if(!this.enabled){this.avatar?.hide();this.present('Off')}
     else this.present(this.avatar?'Following':'Loading Debbie')
@@ -70,12 +72,12 @@ export class DebbieFamiliar {
   }
 
   private load(){
-    if(this.avatar||this.request)return
+    if(this.avatar||this.request||this.failed)return
     const request=new AbortController()
     this.request=request
     void DebbieAvatar.load(undefined,this.scene,()=>!this.scene.isDisposed&&!request.signal.aborted,request.signal)
       .then(avatar=>{if(avatar)this.avatar=avatar})
-      .catch(()=>{if(this.enabled)this.present('Debbie unavailable')})
+      .catch(()=>{if(!request.signal.aborted){this.failed=true;if(this.enabled)this.present('Debbie unavailable')}})
       .finally(()=>{if(this.request===request)this.request=undefined})
   }
 
@@ -92,7 +94,7 @@ export class DebbieFamiliar {
       return
     }
     if(!this.avatar){
-      if(this.status!=='Debbie unavailable')this.load()
+      this.load()
       return
     }
     const dt=Math.min(.05,Math.max(0,delta/1000))
