@@ -34,6 +34,14 @@
           <button id="cannon-exit" type="button" disabled>Reset cannon stunt</button>
         </div>
       </section>
+      <section class="courses" aria-label="Entrances rehearsal">
+        <h3>Stage entrances</h3>
+        <div class="actions"><button id="portal-wall" type="button" aria-pressed="false">Wall curtain</button><button id="portal-floor" type="button" aria-pressed="false">Floor trapdoor</button></div>
+        <div id="portal-controls" hidden>
+          <p id="portal-status" role="status">Debbie is waiting backstage.</p>
+          <div class="actions"><button id="portal-action" type="button">Enter through wall curtain</button><button id="portal-retry" type="button">Reset entrance</button></div>
+        </div>
+      </section>
       <details>
         <summary>Sound effects</summary>
         <label for="stunt-volume">Stunt effects volume</label><input id="stunt-volume" type="range" min="0" max="100" value="60">
