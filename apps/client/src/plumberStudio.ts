@@ -70,7 +70,284 @@ function start() {
   $<HTMLAnchorElement>('return-to-holodeck').href = breakALegReturn(location.href).href
   const canvas = $<HTMLCanvasElement>('stage')
   const engine = new Engine(canvas, true)
-  const sce…4338 tokens truncated…dataset.move!
+  const scene = new Scene(engine)
+  scene.clearColor = new Color4(.09, .16, .24, 1)
+  const camera = new ArcRotateCamera('seated-view', -Math.PI / 2, 1.11, 3.65, new Vector3(0, .32, 0), scene)
+  camera.lowerRadiusLimit = 2.2
+  camera.upperRadiusLimit = 9
+  // No automatic camera tracking; the player is the spectator.
+  const light = new HemisphericLight('softbox', new Vector3(.3, 1, -.3), scene)
+  light.intensity = 1.3
+  light.groundColor = Color3.FromHexString('#7E8E9F')
+  const floor = MeshBuilder.CreateGround('practice-floor', { width: 3.1, height: 3.1 }, scene)
+  const floorMat = new StandardMaterial('floor', scene)
+  floorMat.diffuseColor = Color3.FromHexString('#38576B')
+  floor.material = floorMat
+  const markMat = new StandardMaterial('floor-markers', scene)
+  markMat.diffuseColor = Color3.FromHexString('#68869A')
+  markMat.specularColor = Color3.Black()
+  const floorMarks: Mesh[] = []
+  for (let i = -3; i <= 3; i++) {
+    for (const cross of [false, true]) {
+      const line = MeshBuilder.CreateBox('floor-line', { width: cross ? 3.05 : .008, height: .003, depth: cross ? .008 : 3.05 }, scene)
+      line.position.set(cross ? 0 : i * .5, .003, cross ? i * .5 : 0)
+      line.material = markMat
+      floorMarks.push(line)
+    }
+  }
+  const body = buildRigBody(scene, 'plumber-stand-in', 'player', {
+    body: 'default', skin: '#B87959', hair: '#35223B', outfit: '#D95B59', gloves: '#F2CA76', head: { ...DEFAULT_HEAD_FEATURES, hairstyle: 'pigtails' },
+  })
+  body.root.scaling.setAll(scale)
+  const ropeMaterial = new StandardMaterial('rope-material', scene)
+  ropeMaterial.diffuseColor = Color3.FromHexString('#D9B46C')
+  const ropeMeshes: Mesh[] = []
+  for (const z of ROPE_DEPTHS) {
+    const cord = MeshBuilder.CreateCylinder('balance-rope', { height: 2 * ROPE_HALF_LENGTH, diameter: .024, tessellation: 12 }, scene)
+    cord.rotation.z = Math.PI / 2
+    cord.position.set(0, ROPE_HEIGHT - .012, z)
+    cord.material = ropeMaterial
+    ropeMeshes.push(cord)
+    for (const x of [-ROPE_HALF_LENGTH, ROPE_HALF_LENGTH]) {
+      const post = MeshBuilder.CreateCylinder('rope-post', { height: ROPE_HEIGHT, diameter: .075, tessellation: 12 }, scene)
+      post.position.set(x, ROPE_HEIGHT / 2, z)
+      post.material = ropeMaterial
+      ropeMeshes.push(post)
+    }
+  }
+  const trapezeMeshes: Mesh[] = [], poleMeshes: Mesh[] = [], poolMeshes: Mesh[] = []
+  const equipmentMaterial = new StandardMaterial('equipment', scene)
+  equipmentMaterial.diffuseColor = Color3.FromHexString('#E7AA64')
+  const tube = (name: string, height: number, diameter: number, x: number, y: number, z: number, meshes: Mesh[]) => {
+    const m = MeshBuilder.CreateCylinder(name,{height,diameter,tessellation:12},scene)
+    m.position.set(x,y,z);m.material=equipmentMaterial;meshes.push(m);return m
+  }
+  for(const x of [-.62,.62]) tube('trapeze-support',TRAPEZE_PIVOT[1],.06,x,TRAPEZE_PIVOT[1]/2,0,trapezeMeshes)
+  const beam=tube('trapeze-beam',1.24,.06,0,TRAPEZE_PIVOT[1],0,trapezeMeshes)
+  beam.rotation.z=Math.PI/2
+  const bar=tube('trapeze-bar',.30,.034,0,TRAPEZE_PIVOT[1]-TRAPEZE_LENGTH,0,trapezeMeshes)
+  bar.rotation.z=Math.PI/2
+  const lines=[-.13,.13].map(x=>tube('trapeze-line',TRAPEZE_LENGTH,.013,x,TRAPEZE_PIVOT[1]-TRAPEZE_LENGTH/2,0,trapezeMeshes))
+  const updateBar=(at:V3)=>{
+    bar.position.set(...at)
+    for(const [i,line] of lines.entries()){
+      line.position.set(i===0?-.13:.13,(TRAPEZE_PIVOT[1]+at[1])/2,at[2]/2)
+      line.rotation.x=Math.atan2(-at[2],TRAPEZE_PIVOT[1]-at[1])
+    }
+  }
+  tube('climbing-pole',POLE_HEIGHT,.07,0,POLE_HEIGHT/2,0,poleMeshes)
+  const base=MeshBuilder.CreateCylinder('pole-base',{height:.05,diameter:.42,tessellation:24},scene)
+  base.position.y=.025;base.material=equipmentMaterial;poleMeshes.push(base)
+  const waterMat=new StandardMaterial('pool-water',scene)
+  waterMat.diffuseColor=Color3.FromHexString('#318FB2');waterMat.alpha=.32;waterMat.backFaceCulling=false
+  const water=MeshBuilder.CreateBox('pool-volume',{width:2.08,depth:1.78,height:POOL_SURFACE},scene)
+  water.position.y=POOL_SURFACE/2;water.material=waterMat;poolMeshes.push(water)
+  const poolBottomMat=new StandardMaterial('pool-bottom',scene)
+  poolBottomMat.diffuseColor=Color3.FromHexString('#267A86')
+  const bottom=MeshBuilder.CreateBox('pool-bottom',{width:2.15,depth:1.85,height:.025},scene)
+  bottom.position.y=.018;bottom.material=poolBottomMat;poolMeshes.push(bottom)
+  const dressing = catPlaygroundScenery(scene)
+  const apparatusMeshes = {trapeze:trapezeMeshes,pole:poleMeshes,pool:poolMeshes}
+  const apparatusParents = {
+    trapeze:new TransformNode('playground trapeze origin',scene),
+    pole:new TransformNode('playground pole origin',scene),
+    pool:new TransformNode('playground pool origin',scene),
+  }
+  const apparatusIds = Object.keys(apparatusParents) as CatApparatus[]
+  for(const id of apparatusIds) for (const mesh of apparatusMeshes[id]) mesh.parent=apparatusParents[id]
+  let catScenery = false, catLoft=false
+  const showCat = (on:boolean,loft=false) => {
+    if(catLoft!==loft){
+      catLoft=loft
+      dressing.setLoft(loft)
+      camera.target.y=loft?1.10:.32
+    }
+    if (catScenery===on) return
+    catScenery=on
+    dressing.setEnabled(on)
+    wallMat.alpha=on ? .19 : .75
+    updateBar([0,TRAPEZE_PIVOT[1]-TRAPEZE_LENGTH,0])
+    for (const id of apparatusIds) {
+      const parent=apparatusParents[id]
+      parent.position.copyFromFloats(...(on ? CAT_APPARATUS[id].origin : [0,0,0] as V3))
+      parent.scaling.setAll(on ? CAT_APPARATUS[id].scale : 1)
+      const visible=on || mode===id
+      for (const mesh of apparatusMeshes[id]) mesh.setEnabled(visible)
+    }
+  }
+  const wallPlanes = stuntRoomWalls()
+  const wallMat = new StandardMaterial('rebound-wall',scene)
+  wallMat.diffuseColor = Color3.FromHexString('#56778C'); wallMat.alpha=.75
+  const wallMeshes = wallPlanes.map(p=>{
+    const m=MeshBuilder.CreateBox(p.id+'-wall',{width:p.normal[0]===0?3:.04,height:1,depth:p.normal[0]===0?.04:3},scene)
+    m.position.set(p.center[0]-p.normal[0]*.02,p.center[1],p.center[2]-p.normal[2]*.02);m.material=wallMat;return m
+  })
+  const feed = stageWallFeed(scene,canvas,wallPlanes[0]!.center[2],wallMeshes)
+  const feedButton = $<HTMLButtonElement>('stage-feed-toggle')
+  let feedOn = !matchMedia('(prefers-reduced-motion: reduce)').matches
+  const refreshFeedButton = () => {
+    feedButton.setAttribute('aria-pressed',String(feedOn))
+    feedButton.textContent=feedOn?'Stage Cam: on':'Stage Cam: off'
+  }
+  feedButton.onclick=()=>{
+    feedOn=!feedOn
+    if(!feedOn)feed.update(undefined,0)
+    refreshFeedButton()
+  }
+  refreshFeedButton()
+  let authoredLevel = emptyLevel()
+  const support = (x: number,z: number,y: number) => courseSurface(authoredLevel.pieces,x,z,y)
+  const catEquipment = new CatPlaygroundEquipment()
+  const highDive=new HighDive()
+  const diveDemo=new URLSearchParams(location.search).get('rehearsal')==='high-dive'
+  let absorbCatJump = false
+  const controller = new PlumberController(createRoomModel({planes:wallPlanes}), support)
+  let previousFloorHeight = 0, launched = false, lastDive:string|undefined
+  let glideReady=false, absorbGlideJump=false
+  let activeCannon: Piece | undefined, cannonTime = 0
+  const resetFloor = () => {
+    bowl.reset()
+    controller.reset()
+    catEquipment.reset(); highDive.reset(); absorbCatJump=false
+    lastDive=undefined; delete canvas.dataset.diveOutcome
+    launched = false
+    activeCannon = undefined
+    cannonTime = 0
+    previousFloorHeight = 0
+    glideReady=absorbGlideJump=false
+    const [x,z] = authoredLevel.start ?? [0,0]
+    controller.position = [x,0,z]
+    if(diveDemo && !editingLayout && authoredLevel.theme==='cat-playground') {
+      for(const piece of authoredLevel.pieces)if(highDive.rehearseMount(piece))break
+    }
+  }
+  const trapeze = new TrapezePractice(), pole = new PolePractice(), pool = new PoolPractice()
+  const rope = new RopePracticeController()
+  const selected = $<HTMLSelectElement>('clip'), facing = $<HTMLSelectElement>('facing')
+  for (const id of GALLERY) selected.add(new Option(labels(id), id))
+  const clockwork = clockworkRehearsal(scene,canvas)
+  const stuntSound = new StuntSound(), soundInputs = new AbortController()
+  const mute = $<HTMLButtonElement>('stunt-mute'), volume = $<HTMLInputElement>('stunt-volume')
+  let muted = false
+  const mix = () => stuntSound.mix(volume.valueAsNumber / 100, muted)
+  volume.addEventListener('input', mix)
+  mute.addEventListener('click', () => {
+    muted = !muted; mute.setAttribute('aria-pressed',String(muted)); mix()
+    if (!muted) stuntSound.unlock()
+  })
+  const unlockAudio = (e:Event) => { if (e.isTrusted) stuntSound.unlock() }
+  const gesture = { capture:true, signal:soundInputs.signal }
+  window.addEventListener('keydown', unlockAudio, gesture)
+  window.addEventListener('pointerdown', e => { if (e.pointerType === 'mouse') unlockAudio(e) },gesture)
+  window.addEventListener('pointerup', unlockAudio, gesture)
+  let mode: 'free' | 'portal' | 'rope' | 'trapeze' | 'pole' | 'pool' | 'clip' | 'gallery' = 'free', time = 0, paused = false
+  const keys = new Set<string>(), held = new Set<string>()
+  let queuedStunt: GroundStunt | undefined
+  let queuedTurn: -1 | 1 | undefined
+  let queuedGlide: GlideMode | undefined
+  const glideKeys = {squirrel:'KeyG',umbrella:'KeyH',parachute:'KeyJ'} as const
+  const gliders = buildStudioGliders(scene)
+  for (const gear of GLIDE_MODES) $('glide-'+gear).onclick = () => {
+    if (mode==='free' && !editingLayout) queuedGlide=gear
+    canvas.focus({preventScroll:true})
+  }
+  $('glide-drop').onclick = () => {
+    if (editingLayout) return
+    resetFloor()
+    const [x,,z]=controller.position
+    controller.position=[x,Math.max(.9,support(x,z,1.1).height+.4),z]
+    updateMode('free')
+    glideReady=true
+    canvas.focus({preventScroll:true})
+  }
+  const clearInput = () => { keys.clear(); held.clear(); queuedStunt = undefined; queuedTurn = undefined; queuedGlide = undefined }
+  const bowl = bowlRehearsal(engine, canvas, {
+    clearInput: () => { clearInput(); stuntSound.silence() },
+    quietStage: () => { clockwork.update(false, 0); feed.update(undefined, 0) },
+    soundLevel: () => muted ? 0 : volume.valueAsNumber / 100,
+  })
+  let editingLayout = false
+  const playing = () => mode !== 'clip' && mode !== 'gallery'
+  // Fit the full wall-practice area, including the near corners, without
+  // following the heroine or requiring the seated spectator to move.
+  const fitCamera = () => {
+    const aspect = canvas.clientWidth / Math.max(1, canvas.clientHeight)
+    camera.radius = (mode === 'free' || mode === 'portal') ? Math.min(9, 5.3 * Math.max(1, 1.1 / Math.max(.4, aspect))) : playing() ? 3.65 : 1.65
+  }
+  const portalController = new PlumberController(createRoomModel({planes:wallPlanes}),
+    (x,z,maxHeight) => ({height:portalPlatformTop(portals.route.anchor,x,z,maxHeight),contact:'solid'}))
+  const portals = buildStudioPortals(scene, () => { updateMode('portal'); portals.action.focus({preventScroll:true}) }, clearInput)
+  portals.action.onclick = () => {
+    // This private rehearsal has a clear, fixed-size stage, separate from the editor's layout.
+    if (portals.route.start(portalController.position, ([x,y,z]) =>
+      Math.hypot(x,z)<1.20 && Math.abs(portalPlatformTop(portals.route.anchor,x,z,y+.002)-y)<.002)) {
+      clearInput(); canvas.focus({preventScroll:true})
+    }
+  }
+  const updateMode = (next: typeof mode) => {
+    clockwork.update(false,0)
+    mode = next; time = 0; paused = false; clearInput(); stuntSound.silence()
+    if (mode !== 'free') { bowl.reset(); glideReady=absorbGlideJump=false; catEquipment.reset(); highDive.reset(); showCat(false) }
+    fitCamera()
+    camera.alpha = mode === 'pole' ? -.65 : -Math.PI / 2
+    camera.target.set(0, playing() ? (mode==='free'&&catLoft?1.10:.32) : .65, 0)
+    wallMeshes.forEach((mesh,i) => mesh.setEnabled(mode === 'free' ||
+      (mode === 'portal' && (i!==0 || portals.route.anchor.kind==='floor'))))
+    const trapRehearsal = mode==='portal' && portals.route.anchor.kind==='floor'
+    floor.setEnabled(!trapRehearsal)
+    for (const mesh of floorMarks) mesh.setEnabled(mode!=='portal')
+    portals.setActive(mode==='portal')
+    if (mode==='portal') portals.refresh(portalController.position,0)
+    for (const id of ['portal-wall','portal-floor']) $<HTMLButtonElement>(id).disabled = editingLayout
+    $('glide-practice').hidden = editingLayout || mode!=='free'
+    gliders.update()
+    delete canvas.dataset.glide
+    for (const mesh of ropeMeshes) mesh.setEnabled(mode === 'rope')
+    for(const [id,meshes] of [['trapeze',trapezeMeshes],['pole',poleMeshes],['pool',poolMeshes]] as const){
+      for(const mesh of meshes)mesh.setEnabled(mode===id)
+      $(id).setAttribute('aria-pressed',String(mode===id))
+    }
+    $('rope').setAttribute('aria-pressed', String(mode === 'rope'))
+    const disabled = mode === 'rope' ? ['up','down','slide','crouch']
+      : mode === 'trapeze' ? ['left','right','slide','crouch']
+      : mode === 'pole' ? ['left','right','crouch']
+      : mode === 'pool' ? ['slide','crouch'] : []
+    for (const button of document.querySelectorAll<HTMLButtonElement>('[data-move]'))
+      button.disabled = disabled.includes(button.dataset.move!) || (mode !== 'free' && (button.dataset.move === 'wallRun' || button.dataset.move?.startsWith('airTurn') || STUNTS.some(s=>s===button.dataset.move)))
+    document.querySelector<HTMLButtonElement>('[data-move="jump"]')!.textContent =
+      mode === 'rope' ? 'Flip to other rope' : mode === 'trapeze' || mode === 'pole' ? 'Grab / release' : mode === 'pool' ? 'Dive / surface' : 'Jump / double jump'
+    $('controls-hint').textContent = mode === 'rope' ? 'Left/right or stick to balance along the rope. Jump to flip to the opposite rope.' : mode === 'trapeze' ? 'Jump to grab the bar, up/down to pump the swing, jump again to release.' : mode === 'pole' ? 'Jump to grab the pole, up to climb, down or slide to descend, jump again to dismount.' : mode === 'pool' ? 'Move to swim. Jump toggles diving below the surface and returning to it.' : 'WASD/arrows · Space jump · Shift slide · C crouch. Gamepad: stick, A, B, X. Jump into a wall to rebound, then jump again to flip. Chain three running jumps after landing; crouch + jump for backflip. Z/X/V/B: roll, cartwheel, front/back handspring. Gamepad: D-pad up/right/left/down. Hold R (Y on gamepad) with along-wall movement, and jump into the wall to run. In the air: Q/E or LB/RB to turn.'
+    $('free').setAttribute('aria-pressed', String(mode === 'free'))
+    $('pause').setAttribute('aria-pressed', 'false')
+    $<HTMLButtonElement>('pause').disabled = playing()
+    $('pause').textContent = 'Pause preview'
+    $('mode').textContent = mode === 'free' ? 'Free play' : mode === 'portal' ? 'Entrances rehearsal' : mode === 'rope' ? 'Rope practice' : mode === 'trapeze' ? 'Trapeze practice' : mode === 'pole' ? 'Pole practice' : mode === 'pool' ? 'Pool practice' : mode === 'gallery' ? 'Transition gallery' : 'Clip preview'
+  }
+  $('free').onclick = () => { resetFloor(); updateMode('free'); canvas.focus({ preventScroll: true }) }
+  $('rope').onclick = () => { rope.reset(); updateMode('rope'); canvas.focus({ preventScroll: true }) }
+  $('trapeze').onclick = () => { trapeze.reset(); updateMode('trapeze'); canvas.focus({preventScroll:true}) }
+  $('pole').onclick = () => { pole.reset(); updateMode('pole'); canvas.focus({preventScroll:true}) }
+  $('pool').onclick = () => { pool.reset(); updateMode('pool'); canvas.focus({preventScroll:true}) }
+  $('play').onclick = () => updateMode('clip')
+  $('gallery').onclick = () => updateMode('gallery')
+  selected.onchange = () => updateMode('clip')
+  $('pause').onclick = () => {
+    paused = !paused
+    $('pause').textContent = paused ? 'Resume preview' : 'Pause preview'
+    $('pause').setAttribute('aria-pressed', String(paused))
+  }
+  $('reset').onclick = () => { resetFloor(); rope.reset(); trapeze.reset(); pole.reset(); pool.reset(); updateMode(playing() ? mode : 'free'); canvas.focus({ preventScroll: true }) }
+  const movementKeys = new Set(['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space','ShiftLeft','ShiftRight','KeyC','KeyR','KeyF','KeyQ','KeyE',...Object.values(glideKeys),...Object.values(stuntControls).map(([key])=>key)])
+  window.addEventListener('keydown', e => {
+    if (editingLayout || !playing() || !movementKeys.has(e.code) || e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement || (e.target instanceof HTMLButtonElement && e.code === 'Space')) return
+    e.preventDefault(); keys.add(e.code)
+    if (mode==='free' && !e.repeat) queuedGlide=GLIDE_MODES.find(gear=>glideKeys[gear]===e.code) ?? queuedGlide
+  })
+  window.addEventListener('keyup', e => keys.delete(e.code))
+  window.addEventListener('blur', clearInput)
+  document.addEventListener('visibilitychange', () => { clearInput(); if (document.hidden) stuntSound.silence() })
+  for (const button of document.querySelectorAll<HTMLButtonElement>('[data-move]')) {
+    const action = button.dataset.move!
     const stunt = STUNTS.find(name=>name===action)
     const turn = action === 'airTurnLeft' ? -1 : action === 'airTurnRight' ? 1 : undefined
     button.addEventListener('pointerdown', e => {
