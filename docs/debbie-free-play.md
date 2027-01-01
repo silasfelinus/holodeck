@@ -60,3 +60,19 @@ For quick repeat takes open
 Debbie finishes mounting the board and waits for your input. Nothing dives automatically.
 **Retry course** returns you to the board in this opt-in route. Ordinary Playground entry
 still starts on the floor. This rehearsal does not enter the goldfish-bowl scene.
+
+### Midnight · ladder reaction
+
+This is a live local rehearsal, not a video. In **Cat Room Playground** open the
+**High diving board** panel and expand **Midnight · ladder reaction**. In **Midnight
+GLB and optional meow WAV**, select the original `Midnight-Cat.glb` and, optionally,
+`cat-meow.wav` together. The verified cat and recording stay on this browser page;
+nothing is uploaded or installed, and a refresh requires choosing them again.
+
+Leave **Stage Cam** on, then climb to the tall board or select **Retry course** when
+using the board-start rehearsal URL. As Debbie finishes the mount, the wall screen
+cuts to Midnight testing a lower rung, meowing (if loaded and unmuted), and backing
+away, then restores the Debbie view. Your own camera never changes. Pick a dive
+whenever you like; choosing it ends the cutaway, rather than delaying your input.
+No automatic reaction plays with Reduce Motion on or Stage Cam off. Missing files
+never stop the high dive.
