@@ -44,3 +44,20 @@ test('pelvis compression is grounded and bounded; the airborne arc is entirely g
   assert.equal(debbiePelvisOffset('RunningJump',1.2),0)
   assert.equal(debbiePelvisOffset('Idle',NaN),0)
 })
+
+test('both wall portal directions reuse Debbie’s natural walk', () => {
+  const pose = new DebbieMotion()
+  for (const motion of ['wallEnter','wallExit'] as const) {
+    assert.equal(pose.step(motion,.9,.016)?.clip,'Walk')
+    assert.ok(pose.step(motion,.9,.05)!.phase>0)
+  }
+})
+test('floor portal uses the existing climb and reverses it for descent', () => {
+  const pose = new DebbieMotion()
+  const up=pose.step('floorEnter',0,.016)!
+  assert.equal(up.clip,'RopeClimb')
+  assert.ok(pose.step('floorEnter',0,.05)!.phase > up.phase)
+  const down=pose.step('floorExit',0,.016)!
+  assert.equal(down.clip,'RopeClimb')
+  assert.ok(pose.step('floorExit',0,.05)!.phase < down.phase)
+})

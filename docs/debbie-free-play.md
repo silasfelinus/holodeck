@@ -8,6 +8,12 @@ Floor blends Idle, Walk, Run, Slide and starter jump/flip variants. Actual floor
 
 This is a synthetic browser prototype, not an AR release or a physical Quest validation.
 
+## Rehearse entrances and exits
+
+Open **Stage entrances** in Movement Studio and pick **Wall curtain** or **Floor trapdoor**. Enter from backstage, move normally on stage, then return to the gold mark and choose Exit. **Reset entrance** works mid-animation. The wall rehearsal opens a spotlit red curtain in a dark set and leads onto a low, authored stage platform. The trapdoor rehearsal climbs up through a visible opening and closes the lid after Debbie steps away.
+
+These are fixed synthetic fixtures with the same Debbie rig as Floor, not placeable doors or room-scan features. The scenic panels do not change ordinary collision. Only the explicit entrance/exit route crosses the locked threshold. Ceiling hatches, placeable room anchors and Quest testing are still open.
+
 ## Arena concept: The Cage Big Top
 
 - **Audience wall:** open sightlines through a wire-mesh section to layered big-top stands. Keep the mesh a visual boundary, not an invisible platform. Curtain it off for Rehearsal.
