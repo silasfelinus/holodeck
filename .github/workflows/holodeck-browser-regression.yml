@@ -72,7 +72,7 @@ jobs:
         env:
           DATABASE_URL: mysql://x:x@127.0.0.1:3306/x
         run: |
-          (cd kr && nohup npx nuxi dev --port 3111 > "$RUNNER_TEMP/dev.log" 2>&1 &)
+          (cd kr && NODE_OPTIONS=--max-old-space-size=10240 nohup npx nuxi dev --port 3111 --no-fork > "$RUNNER_TEMP/dev.log" 2>&1 &)
           for i in $(seq 1 60); do sleep 6; [ "$(curl -s -o /dev/null -w '%{http_code}' --max-time 120 http://localhost:3111/play/alchemy-lab)" = 200 ] && break; done
           cd apps/client && timeout 1500 node tests/live-lab.mjs http://localhost:3111/play/alchemy-lab "$GITHUB_WORKSPACE/shots"
       - if: always()
