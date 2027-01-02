@@ -6,9 +6,14 @@
 import { Matrix, Quaternion, TransformNode, Vector3 } from '@babylonjs/core'
 import type { Camera, Scene } from '@babylonjs/core'
 import { SUPERBALL_LIMIT_CHOICES } from '../../../packages/cube-world/superballs.ts'
-import { Grasp, LOOSE, Swing, fall, thrown } from '../../../packages/toys/hold.ts'
+import { Contacts, round } from '../../../packages/toys/contact.ts'
+import type { End, Solid } from '../../../packages/toys/contact.ts'
+import { Grasp, LOOSE, Swing, thrown } from '../../../packages/toys/hold.ts'
+import { lie, move, standUp, unprop, wake, wayOf } from '../../../packages/toys/lying.ts'
+import type { Lying } from '../../../packages/toys/lying.ts'
+import { LONG } from '../../../packages/toys/rods.ts'
+import { stuffOf } from '../../../packages/toys/stuff.ts'
 import type { BubbleContact } from '../../../packages/toys/bubbleToys.ts'
-import type { Body } from '../../../packages/toys/hold.ts'
 import { isMagicToy } from '../../../packages/toys/magicProps.ts'
 import { JUGGLING, isJuggling } from '../../../packages/toys/jugglingKit.ts'
 import { HORDE } from '../../../packages/toys/horde.ts'
@@ -45,6 +50,7 @@ import { ToyPlate, nth } from './toyPlate'
 import type { PlateView } from './toyPlate'
 import { ToySound } from './toySound'
 import { ToySprings } from './toySprings'
+import { out } from './toyStage'
 import type { Grip, Play, Stage } from './toyStage'
 import { toyRow } from './toyTablet'
 import type { ToyAction, ToyView } from './toyTablet'
@@ -71,18 +77,20 @@ export type ToyScene = {
   dancing?: boolean
   placeKey?: string
   bubbleNeighbors?(): readonly BubbleContact[]
+  /** Whatever else here the toys knock into (docs/toy-contact.md). */
+  solids?(): readonly Solid[]
 }
 /** The page has no hands: what its pointer and keys ask for. */
 export type ToyPointer = { from: Vector3; way: Vector3 } | null
-type Held = { id: ItemId; triggerReady: boolean; shown: boolean; grow: number; cool: number; kick: number; warm: number; charge: number; help: number; frame: Matrix; at: Vector3; turn: Quaternion; way: Vec3 }
-type Loose = Body & { id: ItemId; charge: number; turn: Quaternion; axis: Vector3; /** A trampoline that has come to rest, this far open. */ pad: Pad | null; open: number; mega: boolean }
+type Held = { id: ItemId; triggerReady: boolean; shown: boolean; grow: number; cool: number; kick: number; warm: number; charge: number; help: number; frame: Matrix; at: Vector3; turn: Quaternion; way: Vec3; /** As the other toys meet it. */ solid?: Solid }
+type Loose = Lying & { id: ItemId; charge: number; turn: Quaternion; axis: Vector3; /** A trampoline that has come to rest, this far open. */ pad: Pad | null; open: number; mega: boolean }
 type Store = Pick<Storage, 'getItem' | 'setItem'>
 type Kit = { root: TransformNode; paint: ToyPaint; fx: ToyFx; party: PartyFx; plate: ToyPlate; horde: ToyHorde; plays: Record<ItemId, Play>; balls: ToyBalls }
 
 const DRAWING_KEY = 'holodeck.drawing.v1'
 const KEY = 'holodeck.toys.v1', MOST: Partial<Record<Shape, number>> = { rubber: 48, 'cat-coat': 20, 'cat-face': 20, disco: 6, square: 128 }, SOON = 0.25
 const kick = Quaternion.Identity(), posed = Quaternion.Identity(), size = Vector3.One(), place = Vector3.Zero(), matrix = new Matrix(), lying = Quaternion.RotationYawPitchRoll(0, 0, Math.PI * 0.42)
-const flatProp = Quaternion.RotationAxis(Vector3.Forward(), Math.PI / 2)
+const over = Vector3.Zero()
 const vec = (v: Vector3): Vec3 => [v.x, v.y, v.z]
 
 export class ToyBox implements Stage {
@@ -116,6 +124,12 @@ export class ToyBox implements Stage {
   private readonly swings = { left: new Swing(), right: new Swing() }
   private readonly pressed = { left: false, right: false }
   private readonly loose: Loose[] = []
+  private readonly contacts = new Contacts()
+  /** Everything that could be knocked this frame, for whoever wants to know what is about. */
+  solids: readonly Solid[] = []
+  private changes: number | undefined
+  /** How many knocks there have been. */
+  private knocks = 0
   private readonly scores: ToyScores
   private readonly crowds = new Map<Shape, Crowd>()
   private kit: Kit | null = null
@@ -266,7 +280,7 @@ export class ToyBox implements Stage {
     if (!held) return
     this.drop(side)
     const one = this.loose.at(-1)
-    if (one?.id === held.id) { Object.assign(one, thrown(one.at, [held.way[0] * speed, held.way[1] * speed + 1.4, held.way[2] * speed])); one.mega = charged; one.charge = charged ? 0 : held.charge }
+    if (one?.id === held.id) this.loose[this.loose.length - 1] = this.letGo(held, one.at, [held.way[0] * speed, held.way[1] * speed + 1.4, held.way[2] * speed], charged)
   }
 
   // ----- the tablet -----
@@ -447,7 +461,7 @@ export class ToyBox implements Stage {
     this.fx.poof(one.at, rgb(ITEMS[one.id].color), 0.08); this.sound.thud(vec(hand.at), 0.4); this.haptic(side, 0.6)
   }
   /** Off the floor; a trampoline folds up as it goes. */
-  private lift(one: Loose) { this.loose.splice(this.loose.indexOf(one), 1); const pad = one.pad ? this.pads.indexOf(one.pad) : -1; if (pad >= 0) this.pads.splice(pad, 1) }
+  private lift(one: Loose) { this.loose.splice(this.loose.indexOf(one), 1); const pad = one.pad ? this.pads.indexOf(one.pad) : -1; if (pad >= 0) this.pads.splice(pad, 1); unprop(this.loose.filter(other => !other.pad), one) }
   /** Let go of: it flies with the hand. On the page it is tossed a step ahead. */
   private drop(side: Side) {
     const held = this.hands[side]
@@ -464,10 +478,21 @@ export class ToyBox implements Stage {
     const at = offset
       ? place.copyFromFloats(offset[0], offset[1], offset[2]).applyRotationQuaternionInPlace(held.turn).addInPlace(held.at)
       : held.at
-    const body = thrown(vec(at), v)
-    this.loose.push({ ...body, id: held.id, charge: held.charge, turn: held.turn.clone(), axis: new Vector3(v[2], 0.2, -v[0]).normalize(), pad: null, open: 0, mega: false })
+    const one = this.letGo(held, vec(at), v)
+    this.loose.push(one)
+    // Set down on its foot, and not dropped: a club stands.
+    const way = wayOf(one), form = LONG[held.id]
+    if (way && form && this.inHeadset && way[1] > 0.88 && Math.hypot(...v) < 0.7) {
+      const foot = one.at[1] + form.foot - form.thin, ground = this.world.under(one.at[0], one.at[2], foot + 0.06)
+      if (foot - ground < 0.16) { standUp(one, ground); this.sound.thud(one.at, 0.2) }
+    }
     if (this.loose.length > LOOSE.most) { const old = this.loose[0]!; this.fx.poof(old.at, [1, 1, 1]); this.lift(old) }
     this.haptic(side, 0.3)
+  }
+  /** On its way out of a hand, turning as it goes. */
+  private letGo(held: Held, at: Vec3, v: Vec3, mega = false): Loose {
+    const axis = new Vector3(v[2], 0.2, -v[0]).normalize(), spin = Math.hypot(...v) < 0.7 ? 0 : thrown(at, v).spin * 5, up = vec(over.copyFromFloats(0, 1, 0).applyRotationQuaternionInPlace(held.turn))
+    return Object.assign(lie(held.id, at, v, isJuggling(held.id) ? JUGGLING[held.id].radius : LOOSE.radius, up, [axis.x * spin, axis.y * spin, axis.z * spin]), { id: held.id, axis, charge: mega ? 0 : held.charge, turn: held.turn.clone(), pad: null, open: 0, mega })
   }
   /** The page's keys. False when it is not for these. */
   key(code: string): boolean {
@@ -517,6 +542,8 @@ export class ToyBox implements Stage {
       this.hold(dt, scenery)
       this.wherever()
       for (const id of ITEM_ORDER) kit.plays[id].step(dt)
+      this.fallLoose(dt, scenery)
+      this.knockAbout(dt, scenery)
       const { rules } = kit.horde
       if (rules.on) { const events = rules.step(dt, vec(scenery.eyes), scenery.tall, this.world); this.flingFoes(scenery.eyes); kit.horde.tell(events); this.heard(events) }
       this.drawLoose(dt, scenery)
@@ -642,14 +669,59 @@ export class ToyBox implements Stage {
     const x = start.x + way.x * far - from.x, y = start.y + way.y * far - from.y, z = start.z + way.z * far - from.z, l = Math.hypot(x, y, z) || 1
     return [x / l, y / l, z / l]
   }
-  private drawLoose(dt: number, { eyes }: ToyScene) {
-    const kit = this.kit!
+  /** What lies about falls, rolls and comes to rest. */
+  private fallLoose(dt: number, { eyes, world }: ToyScene) {
+    const { fx } = this.kit!
+    // A table that was there is not: nothing stays up in the air.
+    if (world?.changes !== this.changes) {
+      this.changes = world?.changes
+      for (const one of this.loose) { if (one.pad) { const pad = this.pads.indexOf(one.pad); if (pad >= 0) this.pads.splice(pad, 1); one.pad = null; one.open = 0 } wake(one) }
+    }
     for (let i = this.loose.length - 1; i >= 0; i--) {
       const one = this.loose[i]!, far = Math.hypot(one.at[0] - eyes.x, one.at[1] - eyes.y, one.at[2] - eyes.z)
       if (one.at[1] < eyes.y - 120) { this.loose.splice(i, 1); continue }
       if (far > 60) continue
-      const prop = isJuggling(one.id) ? JUGGLING[one.id] : null, radius = prop?.radius ?? LOOSE.radius
-      if (fall(one, dt, this.world, radius)) { this.sound.thud(one.at, one.squash); kit.fx.air.puff(kit.fx.local([one.at[0], one.at[1] - radius, one.at[2]]), [0.8, 0.75, 0.7], 0.07, 0.35) }
+      if (one.knocked) { one.knocked = false; one.axis.copyFromFloats(one.v[2], 0.2, -one.v[0]).normalize() }
+      if (move(one, dt, this.world)) { this.sound.thud(one.at, one.squash); fx.air.puff(fx.local([one.at[0], one.at[1] - one.radius, one.at[2]]), [0.8, 0.75, 0.7], 0.07, 0.35) }
+    }
+    unprop(this.loose.filter(one => !one.pad))
+  }
+  /** What a hand holds, as the other toys meet it: it pushes, and is not pushed. */
+  private heldSolid(side: Side, held: Held, dt: number): Solid {
+    const form = LONG[held.id], stuff = stuffOf(held.id), grip = isJuggling(held.id) ? JUGGLING[held.id].gripToCenter : [0, 0, 0.05] as const
+    const at = (up: number): Vec3 => out([grip[0], grip[1] + up, grip[2]], held.frame), places = form ? [at(form.foot), at(form.head)] : [at(0)]
+    const body = held.solid ??= { ...round(places[0]!, [0, 0, 0], 0.08, stuff.weight), springs: stuff.springs, voice: stuff.voice, firm: true, side, ...(held.id === 'cat' ? { kin: 'cat' } : {}) }
+    if (body.ends.length !== places.length) body.ends = places.map((p): End => ({ at: p, was: [...p], v: [0, 0, 0], radius: 0, weight: stuff.weight })) as unknown as Solid['ends']
+    for (const [i, end] of body.ends.entries()) {
+      end.at = places[i]!; end.radius = form ? [form.thin, form.thick][i]! : held.id === 'juggling-ball' ? JUGGLING['juggling-ball'].radius : 0.08
+      const d: Vec3 = [end.at[0] - end.was[0], end.at[1] - end.was[1], end.at[2] - end.was[2]], far = Math.hypot(...d)
+      // Turned round on the spot, or sent elsewhere: that is no swing.
+      if (far > 0.6) { end.was = [...end.at]; end.v = [0, 0, 0] } else { const k = Math.min(14 / Math.max(1e-6, far), 1 / Math.max(0.004, dt)); end.v = [d[0] * k, d[1] * k, d[2] * k] }
+    }
+    return body
+  }
+  /** Who ran into whom: one sound each, and a pulse for the hand that holds one of them. */
+  private knockAbout(dt: number, scenery: ToyScene) {
+    const kit = this.kit!, all: Solid[] = []
+    for (const one of this.loose) if (!one.pad) all.push(one.solid)
+    for (const side of SIDES) { const held = this.hands[side]; if (held?.shown && !(held.id === 'boomerang' && this.boomerang?.busy)) all.push(this.heldSolid(side, held, dt)) }
+    for (const id of ITEM_ORDER) { const more = kit.plays[id].solids?.(); if (more) all.push(...more) }
+    const more = scenery.solids?.(); if (more) all.push(...more)
+    this.solids = all
+    const heard = this.contacts.step(dt, all, this.world).filter(touch => touch.fresh).sort((a, b) => b.hard - a.hard)
+    this.knocks += heard.length
+    for (const { a, b, at, normal, hard } of heard.slice(0, 4)) {
+      this.sound.knock(at, a.voice, b.voice, hard)
+      for (const { side } of [a, b]) if (side) this.haptic(side, Math.min(0.9, 0.18 + hard * 0.07))
+      if (hard > 2.5) kit.fx.air.ring(kit.fx.local(at), [1, 0.92, 0.7], 0.1 + 0.02 * Math.min(10, hard), 0.18, normal)
+    }
+  }
+  private drawLoose(dt: number, { eyes }: ToyScene) {
+    const kit = this.kit!
+    for (let i = this.loose.length - 1; i >= 0; i--) {
+      const one = this.loose[i]!
+      if (Math.hypot(one.at[0] - eyes.x, one.at[1] - eyes.y, one.at[2] - eyes.z) > 60) continue
+      const prop = isJuggling(one.id) ? JUGGLING[one.id] : null, points = wayOf(one)
       const springs = one.id === 'trampoline', upright = springs || one.id === 'dancefloor'
       if (upright && one.rest >= 1 && !one.pad) {
         one.pad = { id: this.pad++, at: [one.at[0], one.at[1] - LOOSE.radius, one.at[2]], press: 1, mega: one.mega }
@@ -658,9 +730,13 @@ export class ToyBox implements Stage {
         if (springs) { this.pads.push(one.pad); this.sound.sproing(one.at, 0.6); kit.fx.word('SPROING!', [one.at[0], one.at[1] + 0.9, one.at[2]], 0.35) }
       }
       if (one.pad) one.open = Math.min(1, one.open + dt * 2.6)
-      if (one.rest < 1 && one.spin) Quaternion.RotationAxis(one.axis, one.spin * dt * 5).multiplyToRef(one.turn, one.turn)
-      else { const yaw = one.turn.toEulerAngles().y; Quaternion.SlerpToRef(one.turn, Quaternion.RotationYawPitchRollToRef(yaw, 0, 0, posed).multiplyInPlace(prop ? flatProp : lying), Math.min(1, dt * 9), one.turn) }
-      size.copyFromFloats(1 + 0.25 * one.squash, 1 - 0.4 * one.squash, 1 + 0.25 * one.squash); place.copyFromFloats(one.at[0], one.at[1] - (prop ? 0 : 0.05), one.at[2])
+      if (points) { place.copyFromFloats(0, 1, 0).applyRotationQuaternionInPlace(one.turn); Quaternion.FromUnitVectorsToRef(place, over.copyFromFloats(...points), posed); posed.multiplyToRef(one.turn, one.turn).normalize() }
+      else if (stuffOf(one.id).rolls) { if (one.rest < 1) { const fast = Math.hypot(one.v[0], one.v[2]); if (!one.low) Quaternion.RotationAxis(one.axis, one.spin * dt * 5).multiplyToRef(one.turn, one.turn); else if (fast > 0.01) Quaternion.RotationAxis(over.copyFromFloats(one.v[2] / fast, 0, -one.v[0] / fast), fast * dt / one.radius).multiplyToRef(one.turn, one.turn) } }
+      else if (one.rest < 1 && one.spin) Quaternion.RotationAxis(one.axis, one.spin * dt * 5).multiplyToRef(one.turn, one.turn)
+      else { const yaw = one.turn.toEulerAngles().y; Quaternion.SlerpToRef(one.turn, Quaternion.RotationYawPitchRollToRef(yaw, 0, 0, posed).multiplyInPlace(lying), Math.min(1, dt * 9), one.turn) }
+      // A club is too stiff to squash.
+      const flat = points ? 0 : one.squash
+      size.copyFromFloats(1 + 0.25 * flat, 1 - 0.4 * flat, 1 + 0.25 * flat); place.copyFromFloats(one.at[0], one.at[1] - (prop ? 0 : 0.05), one.at[2])
       Matrix.ComposeToRef(size, one.turn, place, matrix)
       const wanted = SIDES.some(side => { const hand = this.seen[side]; return !!hand && !this.hands[side] && !hand.tablet && this.nearest(hand) === one })
       kit.plays[one.id].draw(matrix, 0, 0, false, wanted ? 0.22 + 0.12 * Math.sin(this.now * 8) : 0, one.pad, one.open)
@@ -710,7 +786,7 @@ export class ToyBox implements Stage {
     if (this.now - this.toldAt < 0.2) return
     this.toldAt = this.now
     const rules = this.kit!.horde.rules, name = (side: Side) => this.hands[side] ? this.hands[side]!.id + (this.hands[side]!.shown ? '' : ' waits') : 'none'
-    const now = JSON.stringify({ left: name('left'), right: name('right'), magic: {hat:this.hat?.state(), puffer:(this.kit!.plays['stage-puffer'] as ToyMagic).state()}, shot: this.shot, plunger: (this.kit!.plays.plunger as ToyPlunger).state(), butterfly: (this.kit!.plays.butterfly as ToyButterfly).state(), boomerang: this.boomerang!.state(), loose: this.loose.length, balls: this.kit!.balls.balls.list.length, horde: rules.on ? rules.wave : -1, foes: rules.foes.length, score: rules.score, seen: this.spotted(), cats: 9 - (this.kit!.plays.cat as ToyCats).cats.in, pads: this.pads.length, up: this.flight ? Math.round(this.flight.peak * 10) / 10 : 0, full: SIDES.some(side => (this.hands[side]?.charge ?? 0) >= 1), party: this.partied() })
+    const now = JSON.stringify({ left: name('left'), right: name('right'), magic: {hat:this.hat?.state(), puffer:(this.kit!.plays['stage-puffer'] as ToyMagic).state()}, shot: this.shot, plunger: (this.kit!.plays.plunger as ToyPlunger).state(), butterfly: (this.kit!.plays.butterfly as ToyButterfly).state(), boomerang: this.boomerang!.state(), loose: this.loose.length, knocks: this.knocks, standing: this.loose.filter(one => one.rod?.stands && one.rest >= 1).length, balls: this.kit!.balls.balls.list.length, horde: rules.on ? rules.wave : -1, foes: rules.foes.length, score: rules.score, seen: this.spotted(), cats: 9 - (this.kit!.plays.cat as ToyCats).cats.in, pads: this.pads.length, up: this.flight ? Math.round(this.flight.peak * 10) / 10 : 0, full: SIDES.some(side => (this.hands[side]?.charge ?? 0) >= 1), party: this.partied() })
     if (now !== this.told) this.canvas.dataset.toys = this.told = now
   }
   /** Of the items for a party: what hangs in the air, and what has been done with it. */
