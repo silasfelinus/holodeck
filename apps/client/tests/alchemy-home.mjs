@@ -108,11 +108,7 @@ try {
     // From the wall, by pointing at it: once into the hand.
     const seat = await look(page, room => { const e = room.scene.activeCamera.globalPosition, o = room.root.position; return [e.x - o.x, e.y - o.y, e.z - o.z] })
     const reach = [seat[0] * 0.8, seat[1] - 0.25, seat[2] * 0.8], water = await place('water'); await point(reach, [water[0], water[1] + 0.05, water[2]]); await waits(page, room => room.lab.elementAt(room.aims.right.target?.place ?? 999)?.id === 'water', 'the hand to point at water on the wall'); await button('squeeze', 1); await waits(page, room => room.lab.globes.heldBy('right')?.going === 'hand', 'water to come into the hand'); await pull(); await button('squeeze', 0)
-<<<<<<< HEAD
-    await stage(page, 'showing'); assert.equal(await look(page, room => room.lab.count()), 5); await calm(); await picture('steam', 0, -0.15); await stage(page, 'empty')
-=======
     await stage(page, 'showing'); assert.equal(await look(page, room => room.lab.count()), 5); await calm(); assert.equal(await look(page, room => room.cards.right.mesh.isEnabled()), false, 'nothing is written across its name'); await picture('steam', 0, -0.15); await stage(page, 'empty')
->>>>>>> worker/alchemy-lab-words-apart
     // The box: its first two things, and they are in this same cauldron.
     const panel = await look(page, room => { const { at, yaw } = room.laid.box; return { at, right: [Math.cos(yaw), 0, -Math.sin(yaw)] } }), on = (u, v) => panel.at.map((p, i) => p + panel.right[i] * (u - 0.5) * 0.605 + (i === 1 ? (0.5 - v) * 0.49 : 0))
     await point(reach, on(0.3, 0.42)); await waits(page, room => room.aims.right.target?.kind === 'aside', 'the hand to point at the box'); await pull(); await stage(page, 'one'); await point(reach, on(0.5, 0.92)); await pull(); await stage(page, 'empty')

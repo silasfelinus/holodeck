@@ -396,20 +396,13 @@ export class LabRoom {
     // Over the cauldron, turned to whoever reads it.
     const idle = lab.pot.now.stage === 'empty' || lab.pot.now.stage === 'one'; if (this.toast && idle && (this.toast.left -= 1 / 60) <= 0) this.toast = null
     const say = idle ? this.toast ?? roomWords(lab) : roomWords(lab), told = say.line + '|' + say.more + grow + keeper.settings.contrast; if (told !== this.saying.told) { this.saying.told = told; paintSaying(this.saying.page.getContext() as CanvasRenderingContext2D, 1024, 347, say.line, say.more, grow, false, keeper.settings.contrast); this.saying.page.update(false) }
-<<<<<<< HEAD
-    this.saying.mesh.setEnabled(this.worn); { const up = lab.pot.now.stage === 'showing' && 'element' in lab.pot.now.result; this.saying.mesh.position.y = this.home ? up ? 0.90 : 0.62 : up ? 1.86 : 1.62 } if (this.home) this.saying.mesh.scaling.setAll(0.62); this.toEye(this.saying.mesh, at)
-=======
     const made = lab.pot.now.stage === 'showing' && 'element' in lab.pot.now.result; this.saying.mesh.setEnabled(this.worn); this.saying.mesh.position.y = this.home ? made ? 0.90 : 0.62 : made ? 1.86 : 1.62; if (this.home) this.saying.mesh.scaling.setAll(0.62); this.toEye(this.saying.mesh, at)
->>>>>>> worker/alchemy-lab-words-apart
     for (const side of ['left', 'right'] as const) {
       const card = this.cards[side], t = this.worn ? this.aims[side].target : null, words = t && this.cardWords(t); card.mesh.setEnabled(!!words); if (!words || !t) continue
       const text = words.line + '|' + words.more + grow + keeper.settings.contrast; if (text !== card.told) { card.told = text; paintSaying(card.page.getContext() as CanvasRenderingContext2D, 768, 451, words.line, words.more, grow, true, keeper.settings.contrast); card.page.update(false) }
       const p = t.kind === 'place' ? lab.globes.places[t.place]!.at : t.kind === 'loose' ? t.globe.at : this.curioAt(t) ?? [0, lab.stage.pot.top, 0] as Vec3, far = Math.hypot(p[0] - at[0], p[1] - at[1], p[2] - at[2]), k = Math.min(0.34, far * 0.25) / far, size = Math.min(1.5, Math.max(0.62, far * 0.85)); card.mesh.position.set(p[0] + (at[0] - p[0]) * k, p[1] + (at[1] - p[1]) * k + 0.20 + 0.135 * size, p[2] + (at[2] - p[2]) * k); card.mesh.scaling.setAll(size); this.toEye(card.mesh, at)
-<<<<<<< HEAD
-=======
       // What has just been made has its name and its line over it: nothing at the end of a hand is written across them.
       if (made && Math.abs(card.mesh.rotation.x - this.saying.mesh.rotation.x) < 0.3 && Math.abs(Math.sin((card.mesh.rotation.y - this.saying.mesh.rotation.y) / 2)) < 0.25) card.mesh.setEnabled(false)
->>>>>>> worker/alchemy-lab-words-apart
     }
   }
   private toldVersion = -1; private drew = -1; private inkPaper: CanvasRenderingContext2D | null = null
