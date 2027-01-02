@@ -5,6 +5,7 @@ import type { Scene, ShaderMaterial, BaseTexture } from '@babylonjs/core'
 import { LoadAssetContainerAsync } from '@babylonjs/core/Loading/sceneLoader'
 import '@babylonjs/loaders/glTF/2.0'
 import { BOOK, CAULDRON, LAB, PLAN, SOLID, alcoveAt, along, boardTop, walkable } from '../../../packages/alchemy-lab/plan.ts'
+import { AR_LAYER } from './arControl'
 import { fetchRoomSet } from './roomSet'
 
 export type Shape = { positions: number[]; normals: number[]; uvs: number[]; colors: number[]; indices: number[] }
@@ -17,7 +18,7 @@ const empty = (): Shape => ({ positions: [], normals: [], uvs: [], colors: [], i
 export function meshOf(scene: Scene, name: string, shape: Shape, material: ShaderMaterial): Mesh {
   const mesh = new Mesh('alchemy-lab-' + name, scene), data = new VertexData(); data.positions = shape.positions; data.indices = shape.indices
   if (shape.normals.length) data.normals = shape.normals; if (shape.uvs.length) data.uvs = shape.uvs; if (shape.colors.length) data.colors = shape.colors
-  data.applyToMesh(mesh); mesh.hasVertexAlpha = false; mesh.material = material; mesh.isPickable = false; mesh.doNotSyncBoundingInfo = true; mesh.alwaysSelectAsActiveMesh = true; return mesh
+  data.applyToMesh(mesh); mesh.hasVertexAlpha = false; mesh.material = material; mesh.isPickable = false; mesh.layerMask |= AR_LAYER; mesh.doNotSyncBoundingInfo = true; mesh.alwaysSelectAsActiveMesh = true; return mesh
 }
 /** A profile turned round the upright axis; each point has the color of the stretch above it. */
 export function turned(out: Shape, profile: readonly (readonly [number, number, RGBA])[], around: number) {
@@ -109,4 +110,53 @@ export async function loadRoom(scene: Scene, fetcher?: typeof fetch, unpack = un
     const [wedge, shelves, things, glows] = await Promise.all([...ROOM_PARTS, 'glow'].map(async name => { const texture = await unpack(scene, name, files.get('alchemy-' + name + '.webp')!); texture.anisotropicFilteringLevel = name === 'glow' ? 1 : 4; pictures.push(texture); return texture }))
     return { shapes, bakes: { wedge: wedge!, shelves: shelves!, things: things! }, glows: glows!, made: true }
   } catch { for (const picture of pictures) picture.dispose(); return null }
+}
+/** The same files for the tower and for the shelves on somebody's own wall. What did not come is asked for again the next time. */
+const coming = new WeakMap<Scene, Promise<RoomSet | null>>()
+export function roomOf(scene: Scene): Promise<RoomSet | null> { let set = coming.get(scene); if (!set) { coming.set(scene, set = loadRoom(scene).catch(() => null)); void set.then(made => { if (!made) coming.delete(scene) }) } return set }
+
+// ---- What stands on somebody's own table
+const IRON: RGBA = [0.175, 0.16, 0.18, 0.55], WORN: RGBA = [0.20, 0.18, 0.19, 0.75], SOOT: RGBA = [0.05, 0.045, 0.05, 0.1], GILT: RGBA = [0.80, 0.56, 0.22, 1], WAX: RGBA = [0.90, 0.80, 0.60, 0.05], MOSS: RGBA = [0.20, 0.34, 0.11, 0], CAP: RGBA = [0.62, 0.13, 0.10, 0.1], LEATHER: RGBA = [0.30, 0.10, 0.075, 0.12], PAPER_: RGBA = [0.78, 0.69, 0.50, 0], OAK: RGBA = [0.36, 0.20, 0.10, 0.05]
+type Spin = readonly (readonly [number, number, RGBA])[]
+/** Something turned, set down somewhere else and leaning a little. */
+function set(out: Shape, profile: Spin, around: number, at: readonly [number, number, number], lean = 0, toward = 0) {
+  const one = turned(empty(), profile, around), first = out.positions.length / 3, [s, c, st, ct] = [Math.sin(lean), Math.cos(lean), Math.sin(toward), Math.cos(toward)]
+  const tip = (x: number, y: number, z: number) => { const along = x * st + z * ct, over = along * c + y * s; return [x + (over - along) * st, y * c - along * s, z + (over - along) * ct] as const }
+  for (let i = 0; i < one.positions.length; i += 3) { const p = tip(one.positions[i]!, one.positions[i + 1]!, one.positions[i + 2]!), n = tip(one.normals[i]!, one.normals[i + 1]!, one.normals[i + 2]!); out.positions.push(p[0] + at[0], p[1] + at[1], p[2] + at[2]); out.normals.push(...n) }
+  out.uvs.push(...one.uvs); out.colors.push(...one.colors); out.indices.push(...one.indices.map(k => k + first))
+}
+const ball = (r: number, color: RGBA, flat = 1, rows = 5): Spin => Array.from({ length: rows + 1 }, (_, i) => { const a = Math.PI * i / rows; return [Math.max(0, Math.sin(a) * r), -Math.cos(a) * r * flat, color] as const })
+/** A ring of round bar. `up` stands it on its edge. */
+function hoop(out: Shape, at: readonly [number, number, number], big: number, thin: number, color: RGBA, yaw: number, from = 0, to = Math.PI * 2) {
+  const n = 18, m = 7, first = out.positions.length / 3, s = Math.sin(yaw), c = Math.cos(yaw)
+  for (let i = 0; i <= n; i++) for (let j = 0; j <= m; j++) { const a = from + (to - from) * i / n, b = j / m * Math.PI * 2, r = big + Math.cos(b) * thin, x = Math.cos(a) * r, y = Math.sin(a) * r, z = Math.sin(b) * thin, nx = Math.cos(a) * Math.cos(b), ny = Math.sin(a) * Math.cos(b), nz = Math.sin(b); out.positions.push(at[0] + c * x + s * z, at[1] + y, at[2] - s * x + c * z); out.normals.push(c * nx + s * nz, ny, -s * nx + c * nz); out.uvs.push(0, 0); out.colors.push(...color) }
+  for (let i = 0; i < n; i++) for (let j = 0; j < m; j++) { const a = first + i * (m + 1) + j, b = a + m + 1; out.indices.push(a, a + 1, b, a + 1, b + 1, b) }
+}
+/** Where candles hang about the cauldron at home, and how large their flames are. */
+export const HOME_CANDLES: readonly (readonly [number, number, number, number])[] = [[-0.40, 0.66, 0.36, 0.034], [0.34, 0.80, 0.42, 0.038], [0.02, 0.94, 0.58, 0.032]]
+/** The small cauldron: hammered iron on three feet with a brass rim, rings to carry it by, a little moss, and candles that need nothing to stand on. */
+export function cauldronShape({ rim, inner, body, top, brew }: { rim: number; inner: number; body: number; top: number; brew: number }): Shape {
+  const out = empty(), r = body
+  turned(out, [[0, 0.028, SOOT], [r * 0.52, 0.03, SOOT], [r * 0.80, 0.055, IRON], [r * 0.96, 0.10, IRON], [r, 0.135, IRON], [r * 0.975, 0.168, WORN], [r * 0.985, 0.174, WORN], [r * 0.985, 0.190, WORN], [r * 0.93, 0.196, IRON], [r * 0.86, 0.213, IRON], [rim, 0.226, GILT], [rim + 0.012, 0.236, GILT], [rim + 0.008, top - 0.002, GILT], [rim - 0.014, top - 0.002, GILT], [rim - 0.018, top - 0.008, WORN], [inner + 0.006, top - 0.022, IRON], [inner, brew + 0.01, SOOT], [inner, brew - 0.03, SOOT]], 36)
+  // Hammered: every few degrees the iron is a little further in.
+  for (let i = 0; i < out.positions.length; i += 3) { const x = out.positions[i]!, y = out.positions[i + 1]!, z = out.positions[i + 2]!; if (y > 0.05 && y < 0.165) { const a = Math.atan2(x, z), k = 1 - 0.011 * (0.5 + 0.5 * Math.sin(a * 13 + y * 60)); out.positions[i] = x * k; out.positions[i + 2] = z * k } }
+  for (let k = 0; k < 3; k++) { const a = k * Math.PI * 2 / 3 + 0.5; set(out, [[0, 0, IRON], [0.022, 0.002, IRON], [0.026, 0.014, IRON], [0.017, 0.03, IRON], [0.028, 0.07, IRON], [0, 0.085, IRON]], 9, [Math.sin(a) * r * 0.66, 0, Math.cos(a) * r * 0.66], -0.14, a) }
+  for (let k = 0; k < 14; k++) { const a = k / 14 * Math.PI * 2; set(out, ball(0.0075, GILT, 1, 4), 6, [Math.sin(a) * r * 0.988, 0.182, Math.cos(a) * r * 0.988]) }
+  for (const side of [-1, 1]) { set(out, ball(0.02, GILT, 1, 5), 9, [side * (r + 0.004), 0.155, 0]); hoop(out, [side * (r + 0.018), 0.118, 0], 0.034, 0.006, WORN, Math.PI / 2) }
+  for (const [a, size, far] of [[0.9, 0.034, 0.95], [1.15, 0.022, 1.06], [0.72, 0.02, 1.04], [3.6, 0.03, 0.98], [3.9, 0.02, 1.07], [5.2, 0.026, 1.0]] as const) set(out, ball(size, MOSS, 0.55), 9, [Math.sin(a) * r * far, size * 0.45, Math.cos(a) * r * far])
+  for (const [a, size, far] of [[1.02, 0.05, 1.12], [1.24, 0.036, 1.16], [3.74, 0.042, 1.15]] as const) set(out, [[0, 0, WAX], [size * 0.17, 0, WAX], [size * 0.13, size * 0.55, WAX], [size * 0.48, size * 0.58, CAP], [size * 0.40, size * 0.86, CAP], [size * 0.2, size * 1.0, CAP], [0, size * 1.04, CAP]], 10, [Math.sin(a) * r * far, 0, Math.cos(a) * r * far], 0.14, a)
+  for (const [x, y, z, size] of HOME_CANDLES) { const h = size * 2.6; set(out, [[0, -h - 0.012, GILT], [size * 0.9, -h - 0.006, GILT], [size * 1.05, -h + 0.004, GILT], [size * 0.55, -h + 0.002, WAX], [size * 0.52, -size * 0.35, WAX], [size * 0.42, -size * 0.22, WAX], [0, -size * 0.28, WAX]], 12, [x, y, z]) }
+  return out
+}
+/** A round board with a brass edge, for where there is no table. */
+export const trayShape = (radius: number) => turned(empty(), [[0, -0.05, OAK], [radius * 0.5, -0.045, OAK], [radius * 0.94, -0.03, OAK], [radius, -0.026, GILT], [radius + 0.004, -0.012, GILT], [radius, 0, GILT], [radius - 0.02, 0, OAK], [0, 0, OAK]], 40)
+/** What holds the open book together: a leather cover with brass corners and the leaves below the ones that show. It lies behind z = 0. */
+export function bindingShape(w: number, h: number): Shape {
+  const out = empty(), box = (x0: number, x1: number, y0: number, y1: number, z0: number, z1: number, color: RGBA) => {
+    const p = (x: number, y: number, z: number) => [x ? x1 : x0, y ? y1 : y0, z ? z1 : z0], faces: [number[], number[][]][] = [[[0, 0, -1], [p(0, 0, 0), p(0, 1, 0), p(1, 1, 0), p(1, 0, 0)]], [[0, 0, 1], [p(1, 0, 1), p(1, 1, 1), p(0, 1, 1), p(0, 0, 1)]], [[-1, 0, 0], [p(0, 0, 1), p(0, 1, 1), p(0, 1, 0), p(0, 0, 0)]], [[1, 0, 0], [p(1, 0, 0), p(1, 1, 0), p(1, 1, 1), p(1, 0, 1)]], [[0, 1, 0], [p(0, 1, 0), p(0, 1, 1), p(1, 1, 1), p(1, 1, 0)]], [[0, -1, 0], [p(0, 0, 1), p(0, 0, 0), p(1, 0, 0), p(1, 0, 1)]]]
+    for (const [n, q] of faces) { const f = out.positions.length / 3; for (const v of q) { out.positions.push(...v); out.normals.push(...n); out.uvs.push(0, 0); out.colors.push(...color) } out.indices.push(f, f + 2, f + 1, f, f + 3, f + 2) }
+  }
+  const x = w / 2, y = h / 2; box(-x - 0.022, x + 0.022, -y - 0.022, y + 0.022, 0.024, 0.036, LEATHER); box(-x - 0.004, x + 0.004, -y - 0.004, y + 0.004, 0.002, 0.024, PAPER_); box(-0.02, 0.02, -y - 0.022, y + 0.022, 0.036, 0.05, LEATHER)
+  for (const sx of [-1, 1]) for (const sy of [-1, 1]) { const cx = sx * (x + 0.004), cy = sy * (y + 0.004); box(cx - 0.022, cx + 0.022, cy - 0.022, cy + 0.022, 0.022, 0.039, GILT) }
+  return out
 }

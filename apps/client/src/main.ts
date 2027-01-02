@@ -1453,7 +1453,7 @@ export async function start(onFirstFrame: () => void) {
     active: () => portableCauldron.active,
     toggle: () => { const view = scene.activeCamera; if (view && zone !== 'alchemy-lab') portableCauldron.toggle(view, zone, portableAlchemyMode()) },
   })
-  floors.push(alchemy.floor)
+  if (alchemy.floor) floors.push(alchemy.floor)
   const LAB_GATE = hubGateReturn('alchemy-lab')
   function goLab() { if (zone === 'alchemy-lab') return; alchemy.enter(); alchemy.toPot() }
   function leaveLab() { standAt(LAB_GATE.position, LAB_GATE.target); if (immersive) faceTo(Math.atan2(LAB_GATE.target[0] - LAB_GATE.position[0], LAB_GATE.target[2] - LAB_GATE.position[2])) }
