@@ -15,7 +15,7 @@ const ACROSS = 4, DOWN = 4, TOP = 252
 /** As many parts as the page has room for. */
 export const AR_ROOM_PARTS = ACROSS * DOWN
 export const arRoomLabel = ({ phase, parts }: Pick<ArRoomControl, 'phase' | 'parts'>) =>
-  phase === 'off' ? 'Find my room' : phase === 'looking' ? 'Looking for your room · tap to stop' : phase === 'found' ? `Use all ${parts.length} for toys` : 'Stop using my room'
+  phase === 'off' ? 'Use detected room for toys' : phase === 'looking' ? 'Looking for your room · tap to stop' : phase === 'found' ? `Use all ${parts.length} for toys` : 'Stop using my room'
 /** What the button that leads here says. */
 export const arRoomEntry = ({ phase, parts }: Pick<ArRoomControl, 'phase' | 'parts'>) => phase === 'on' ? `Room: ${parts.filter(part => part.on).length} on ▸` : 'Room for toys ▸'
 export function arRoomSpots(state: ArRoomControl): ArRoomSpot[] {

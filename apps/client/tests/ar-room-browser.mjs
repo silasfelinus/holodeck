@@ -25,7 +25,7 @@ try {
     const request = navigator.xr.requestSession.bind(navigator.xr)
     navigator.xr.requestSession = async (mode, options) => { const session = await request(mode, options); if (mode === 'immersive-ar') window.toySession = window.__holodeckTestSession = session; 
       if (mode === 'immersive-ar') {
-        // Walls, a door, a window, a ceiling, a table and a couch round wherever they stand when it begins; off until asked for.
+        // Walls, a door, a window, a ceiling, a table and a couch round wherever they stand when it begins; delivered asynchronously.
         const P = { floor: [1,0,0, 0,1,0, 0,0,1], down: [1,0,0, 0,-1,0, 0,0,-1], north: [1,0,0, 0,0,1, 0,-1,0], south: [-1,0,0, 0,0,-1, 0,-1,0], east: [0,0,1, -1,0,0, 0,-1,0], west: [0,0,-1, 1,0,0, 0,-1,0] }
         const things = [['floor',0,0,0,'floor',5,4],['ceiling',0,2.4,0,'down',5,4],['wall',0,1.2,-2,'north',5,2.4],['wall',0,1.2,2,'south',5,2.4],['wall',2.5,1.2,0,'east',4,2.4],['wall',-2.5,1.2,0,'west',4,2.4],['door',1.6,1,-2,'north',.9,2],['window',-1.4,1.5,-2,'north',1.1,1],['table',0,.75,-1.1,'floor',1.3,.7],['couch',-1.8,.42,.3,'floor',.9,1.8]]
         const planes = things.map(([semanticLabel,x,y,z,pose,w,h]) => ({ planeSpace: { at: [x,y,z], m: P[pose] }, semanticLabel, lastChangedTime: 0, polygon: [[-1,-1],[1,-1],[1,1],[-1,1]].map(([a,b]) => ({ x: a*w/2, y: 0, z: b*h/2 })) }))
@@ -70,16 +70,12 @@ try {
   const rect = (x, y, width, height) => ({ x, y, width, height }), MAIN = rect(32, 150, 704, 58)
   const room = (what, test) => page.waitForFunction(test, null, { polling: 60, timeout: 30000 }).catch(async error => { console.error('Waiting for', what, await page.locator('#world').getAttribute('data-ar-room'), await page.locator('#world').getAttribute('data-ar-toy-contact')); throw error })
   const arRoom = () => page.evaluate(() => JSON.parse(document.querySelector('#world').dataset.arRoom ?? '{}'))
-  await tap(await openTab(page, 'comfort')); await tap(rect(32, 462, 704, 42)); await tap(rect(32, 455, 210, 47))
-  await tap(MAIN); await room('no room yet', () => JSON.parse(document.querySelector('#world').dataset.arRoom).nothing === true)
+  await room('tracked floor with no planes', () => JSON.parse(document.querySelector('#world').dataset.arRoom).nothing === true)
   await page.evaluate(() => { window.testRoom = true })
-  await room('the whole room', () => JSON.parse(document.querySelector('#world').dataset.arRoom).phase === 'found')
+  await room('asynchronous room contact without opening Settings', () => document.querySelector('#world').dataset.arToyContact === 'floor-and-room')
   assert.deepEqual((await arRoom()).parts, ['Wall 1', 'Wall 2', 'Wall 3', 'Wall 4', 'Ceiling', 'Table', 'Couch'])
-  assert.equal(await page.locator('#world').getAttribute('data-ar-toy-contact'), 'floor-only', 'nothing counts before the yes')
-  await look(-0.35); await frames(6); await picture('room-found')
-  await tap(MAIN); await room('the yes', () => document.querySelector('#world').dataset.arToyContact === 'floor-and-room')
-  await frames(6); await picture('room-on')
-  console.log('PASS one look finds four walls, the ceiling, a table and a couch, and one press makes them count')
+  await look(-0.35); await frames(6); await picture('room-on')
+  console.log('PASS AR acquires walls and furniture without manual room setup')
   await tap(await openTab(page, 'items')); await key('shelf-toys'); await key('right')
   await move(0, 0.83, -1.1); await key('item-juggling-club'); await until('a club in the hand', () => JSON.parse(document.querySelector('#world').dataset.toys ?? '{}').right === 'juggling-club'); await frames(8)
   await button('squeeze', 1); await frames(3); await button('squeeze', 0)
@@ -89,6 +85,12 @@ try {
   console.log('PASS a club stands on the table')
   await key('item-superball'); await until('the launcher', () => JSON.parse(document.querySelector('#world').dataset.toys ?? '{}').right === 'superball'); await move(0.5, 1.5, -0.4); await frames(24)
   await button('trigger', 1); await frames(10); await picture('balls-in-the-room'); await button('trigger', 0)
+  await key('item-plunger')
+  await move(0.85, 1.25, -0.45); await frames(8)
+  await button('trigger', 1)
+  await until('a suction cup on the detected wall', () => JSON.parse(document.querySelector('#world').dataset.toys ?? '{}').plunger?.roomHits >= 1)
+  await button('trigger', 0)
+  console.log('PASS a suction cup hits the detected vertical wall')
   // Without its table it falls.
   await page.evaluate(() => { window.testRoom = false })
   await room('the floor alone', () => document.querySelector('#world').dataset.arToyContact === 'floor-only')
@@ -99,5 +101,5 @@ try {
   await frames(4); await picture('table-off')
   await tap(MAIN); await room('all of it off', () => JSON.parse(document.querySelector('#world').dataset.arRoom).phase === 'off' && document.querySelector('#world').dataset.arToyContact === 'floor-only')
   assert.deepEqual(errors, [])
-  console.log('PASS a lost room is gone at once, comes back with the yes, one part can be switched off, and all of it too')
+  console.log('PASS a lost room is gone at once, comes back automatically, one part can be switched off, and all of it too')
 } finally { await browser.close() }
