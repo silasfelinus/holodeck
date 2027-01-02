@@ -37,4 +37,16 @@ Open `/plumber.html`, then **Level designer → Edit layout**. Pick a piece, set
 - **Spring launcher:** catches whoever rolls or walks in, winds up, and throws them forward.
 - **Circus gate:** shut and solid until its trigger opens it.
 
+## What Debbie wears
+
+[`debbie-mess.ts`](../packages/hidden-worlds/debbie-mess.ts) is the one cosmetic state every piece shares: mud, slime, soap, water and blow-dried hair, each from 0 to 1. Nothing that moves, scores or stops her reads it.
+
+- Mud and slime build up in layers. Brushes loosen them; only water clears them.
+- Soap foams over the top and fades by itself.
+- Water clears dirt and leaves her wet. Any swim does this. For a goldfish bowl, `inBowlWater` counts the water and not the glass; no act puts Debbie in a bowl yet.
+- Time dries her quietly. A blow dryer does it with enormous hair.
+- Reset clears everything. Reduced effects keeps the coats and the hair, and drops the loose bubbles, drips and wobble.
+
+Try it under **Make a mess of Debbie** in Movement Studio. `messLook.ts` paints the coats in her own material, so they bend with her; while she is clean that code is compiled out.
+
 These are simple shapes in a virtual room, tested in a desktop browser. Nothing here has been tried on a headset.
