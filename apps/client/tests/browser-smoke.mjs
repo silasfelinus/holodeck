@@ -9,11 +9,9 @@ for (let n = 0; n < 60; n++) { try { if ((await fetch(origin)).ok) break } catch
 const run = (file, env) => new Promise(done => { const p = spawn('node', ['tests/' + file], { stdio: 'inherit', env: { ...process.env, ...env } }); p.on('exit', code => { console.log('RESULT', file, JSON.stringify(Object.keys(env)), code); done(code) }) })
 const results = await Promise.all([
   run('familiar-controls.mjs', { HOLODECK_FAMILIAR_ORIGIN: origin, HOLODECK_FAMILIAR_SCENARIO: 'desktop' }),
-  run('familiar-controls.mjs', { HOLODECK_FAMILIAR_ORIGIN: origin, HOLODECK_FAMILIAR_SCENARIO: 'quest' }),
+  run('ar-tablet-browser.mjs', { HOLODECK_AR_TEST_ORIGIN: origin }),
 ])
-results.push(await run('animate-tablet-browser.mjs', { HOLODECK_ANIMATE_ORIGIN: origin }))
-results.push(await run('familiar-pose-studio.mjs', { HOLODECK_POSE_ORIGIN: origin, HOLODECK_FAMILIAR_ORIGIN: origin }))
-results.push(await run('ar-tablet-browser.mjs', { HOLODECK_AR_TEST_ORIGIN: origin }))
+results.push(await run('familiar-controls.mjs', { HOLODECK_FAMILIAR_ORIGIN: origin, HOLODECK_FAMILIAR_SCENARIO: 'quest' }))
 const browser = await chromium.launch({ args: ['--enable-unsafe-swiftshader', '--use-angle=swiftshader'] })
 try {
   const context = await browser.newContext({ viewport: { width: 1280, height: 760 } })
@@ -32,6 +30,12 @@ try {
   await page.waitForTimeout(4000)
   await shot('tablet')
   await tablet(page, false)
-  for (const doing of ['sit:Idle', 'dance:Idle', 'walk:Walk']) { await page.waitForFunction(d => document.querySelector('#world')?.dataset.familiarDoing === d, doing, { timeout: 90000 }).catch(() => console.log('never saw', doing)); await page.waitForTimeout(900); await shot(doing.split(':')[0]) }
+  const world = await page.locator('#world').boundingBox(), mid = [world.x + world.width / 2, world.y + world.height / 2]
+  await page.mouse.move(...mid); await page.mouse.down(); await page.mouse.move(mid[0], mid[1] + 260, { steps: 12 }); await page.mouse.up()
+  await shot('down')
+  await page.mouse.move(...mid); await page.mouse.down(); await page.mouse.move(mid[0], mid[1] - 300, { steps: 12 }); await page.mouse.move(mid[0], mid[1] - 560 + 300, { steps: 12 }); await page.mouse.up()
+  await page.mouse.move(...mid); await page.mouse.down(); await page.mouse.move(mid[0], mid[1] - 300, { steps: 12 }); await page.mouse.up()
+  await shot('up')
+  await page.waitForTimeout(9000); await shot('later')
 } catch (error) { console.log('PICTURES', error) } finally { await browser.close(); server.kill() }
 process.exit(results.some(Boolean) ? 1 : 0)

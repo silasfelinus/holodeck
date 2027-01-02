@@ -60,6 +60,7 @@ for (const scenario of scenarios){
     await page.waitForFunction(most=>{const done=window.__familiarDone??=new Set();done.add(document.querySelector('#world').dataset.familiarDoing);return done.size>=most},scenario==='quest'?2:5,{timeout:120000})
     await tap(spot('call'))
     await see('familiar','Greeting',120000)
+    if(scenario==='quest'){await page.evaluate(()=>{const q=window.__holodeckTestDevice.quaternion,a=-.45;q.set(Math.sin(a),0,0,Math.cos(a))});await page.waitForTimeout(3000);const b=(await page.screenshot({type:'jpeg',quality:60})).toString('base64');for(let i=0;i*3000<b.length;i++)console.log('SHOT','headset',i,b.slice(i*3000,i*3000+3000));await page.evaluate(()=>window.__holodeckTestDevice.quaternion.set(0,0,0,1))}
     await tap(spot('control'))
     await see('familiar','Manual control')
     await tap(spot('left'))
