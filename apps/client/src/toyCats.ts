@@ -105,5 +105,6 @@ export class ToyCats implements Play {
     Matrix.RotationXToRef(swing, limb); limb.setTranslationFromFloats(...CAT.hips)
     limb.multiplyToRef(body, part); this.stage.crowd(name).add(part, ...tone, flash)
   }
+  solids() { return this.cats.solids() }
   clear() { for (const cat of this.cats.list) if (cat.does !== 'in') this.stage.fx.poof(cat.at, TONES[cat.id]!, 0.14); this.cats.clear() }
 }
