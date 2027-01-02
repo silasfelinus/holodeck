@@ -3819,14 +3819,14 @@ export async function start(onFirstFrame: () => void) {
           if (arGym.invalidateChanged()) toolkit.connectAr(arControl)
           const forward = head.getForwardRay(1).direction
           virtualWalls.frame(tracked?ref??undefined:undefined,[head.position.x,head.position.y,head.position.z],[forward.x,forward.y,forward.z],floor,scale,
-            arRoom.faces.some(face=>Math.abs(face.normal[1])<.05))
-          arToyWorld.track(floor, arRoom.faces, scale, !scene.useRightHandedSystem,virtualWalls.faces)
+            arRoom.scannedWalls || arRoom.faces.some(face=>Math.abs(face.normal[1])<.05))
+          arToyWorld.track(floor, arRoom.faces, scale, !scene.useRightHandedSystem,virtualWalls.faces,arRoom.scan)
           arMarks.track(arToyWorld.known ? arToyWorld.state : undefined, engine.getDeltaTime() / 1000, scale)
           const contact = !tracked ? 'tracking-lost' : arToyWorld.floor === undefined ? 'no-local-floor' : arToyWorld.virtualWalls ? 'floor-and-virtual-walls' : arToyWorld.known ? 'floor-and-room' : 'floor-only'
           if (canvas.dataset.arToyContact !== contact) canvas.dataset.arToyContact = contact
           // If a confirmed room cannot be transformed (for example no local-floor pose),
           // withhold targets rather than guessing that its far side is clear.
-          if (!tracked || (arRoom.faces.length > 0 && !arToyWorld.known)) arTargets.lost()
+          if (!tracked || ((arRoom.faces.length > 0 || arRoom.scan) && !arToyWorld.known)) arTargets.lost()
           else if (arTargets.rules.enabled) {
             const at = head.position, forward = head.getForwardRay(1).direction
             arTargets.frame({ eyes: [at.x, at.y, at.z], ahead: [forward.x, forward.y, forward.z], floor, wall: arToyWorld.hasWall }, arToyWorld)

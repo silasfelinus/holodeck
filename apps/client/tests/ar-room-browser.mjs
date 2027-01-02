@@ -33,6 +33,12 @@ try {
         session.requestAnimationFrame = callback => raf((time, frame) => {
           const real = frame.getPose.bind(frame)
           Object.defineProperty(frame, 'detectedPlanes', { configurable: true, value: window.testRoom ? planes : undefined })
+          Object.defineProperty(frame, 'detectedMeshes', { configurable: true, value: window.testMesh ? [{
+            meshSpace: {at:[0,0,-1.8],m:P.floor},
+            semanticLabel: window.testMesh,
+            vertices: new Float32Array([-1,0,0, 1,0,0, 1,2,0, -1,2,0]),
+            indices: new Uint32Array([0,1,2, 0,2,3]),
+          }] : undefined })
           frame.getPose = (space, ref) => {
             if (!space?.at) return real(space, ref)
             const view = frame.getViewerPose(ref); if (!view) return null
@@ -71,6 +77,14 @@ try {
   const room = (what, test) => page.waitForFunction(test, null, { polling: 60, timeout: 30000 }).catch(async error => { console.error('Waiting for', what, await page.locator('#world').getAttribute('data-ar-room'), await page.locator('#world').getAttribute('data-ar-toy-contact')); throw error })
   const arRoom = () => page.evaluate(() => JSON.parse(document.querySelector('#world').dataset.arRoom ?? '{}'))
   await room('tracked floor with no planes', () => JSON.parse(document.querySelector('#world').dataset.arRoom).nothing === true)
+  await page.evaluate(() => { window.testMesh = 'global mesh' })
+  await frames(20)
+  assert.equal(await page.locator('#world').getAttribute('data-ar-toy-contact'), 'floor-only')
+  await page.evaluate(() => { window.testMesh = 'wall' })
+  await room('late mesh wall without opening Settings', () => JSON.parse(document.querySelector('#world').dataset.arRoom).scan && document.querySelector('#world').dataset.arToyContact === 'floor-and-room')
+  await page.evaluate(() => { window.testMesh = false })
+  await room('tracked floor after losing mesh', () => document.querySelector('#world').dataset.arToyContact === 'floor-only')
+  console.log('PASS labeled mesh-only room arrives automatically, global mesh ignored, and losing its pose restores tracked floor')
   await page.evaluate(() => { window.testRoom = true })
   await room('asynchronous room contact without opening Settings', () => document.querySelector('#world').dataset.arToyContact === 'floor-and-room')
   assert.deepEqual((await arRoom()).parts, ['Wall 1', 'Wall 2', 'Wall 3', 'Wall 4', 'Ceiling', 'Table', 'Couch'])

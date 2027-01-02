@@ -9,6 +9,7 @@ hidden-worlds/t-073). They then bounce off them, roll along them and rest on the
    Without usable room planes, toys only use a tracked floor when available. The optional four-distance virtual walls still
    require you to preview and confirm them; the app does not make up room boundaries.
 
+- If wall planes are absent, a bounded set of correctly aligned triangles from explicitly labeled wall or floor meshes can also count. Unlabeled/global meshes are never turned into walls. Losing geometry removes the contacts; nothing is filled in between triangles.
 - **Doors and windows stay open.** They are cut out of the wall they are in, so a ball thrown at one leaves.
 - **It is gone the moment the headset loses the room.** What lay on a table falls to the floor. When the headset knows the
   room again it counts again without another yes, and what was switched off stays off, until AR ends.

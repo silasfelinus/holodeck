@@ -8,6 +8,8 @@ import { createRoomModel } from './room-model.ts'
 import type { RoomPlane, RoomSurface } from './room-model.ts'
 import { QuestRoomPlaneReader } from './quest-room-planes.ts'
 import type { QuestPlaneFrame } from './quest-room-planes.ts'
+import type { ScanFrame } from './room-scan-preview.ts'
+import { roomMeshContacts, sameRoomMesh, type RoomMeshContacts } from './room-mesh-contacts.ts'
 
 export type RoomPart = { id: string; /** What to call it on a button: "Wall 2". */ name: string; kind: string; /** All of it, for its outline. */ whole: RoomPlane; /** What is solid of it. */ solid: RoomPlane[]; on: boolean }
 
@@ -79,6 +81,7 @@ export class ToyRoom<S, R> {
   solid: readonly RoomSurface[] = NONE
   /** The headset gives no room at all: none set up, or not allowed. */
   nothing = false
+  mesh?: RoomMeshContacts
   private gymCache?: { seen: readonly RoomPlane[]; parts: readonly RoomPart[]; wanted: boolean; value: {floor: RoomPlane; obstacles: RoomPlane[]} | null }
   /** The finite floor offered for gym confirmation, and only obstacles already explicitly confirmed. */
   gymInventory() {
@@ -90,7 +93,7 @@ export class ToyRoom<S, R> {
     this.gymCache = {seen:this.seen,parts:this.parts,wanted:this.wanted,value}
     return value
   }
-  get phase(): ToyRoomPhase { return this.wanted && this.parts.length ? 'on' : this.parts.length ? 'found' : this.searching || this.wanted ? 'looking' : 'off' }
+  get phase(): ToyRoomPhase { return this.wanted && (this.parts.length || this.mesh) ? 'on' : this.parts.length ? 'found' : this.searching || this.wanted ? 'looking' : 'off' }
 
   /** Use room planes as soon as the already-authorized XR session provides them. */
   enable() { this.wanted = true; this.until = -Infinity; this.settle() }
@@ -109,14 +112,19 @@ export class ToyRoom<S, R> {
   }
   clear() { this.wanted = this.searching = this.nothing = false; this.off = []; this.lost() }
   /** Tracking, or the room's place, is gone: none of it is there until it has been read again. */
-  lost() { this.gymCache=undefined; this.reader.reset(); this.seen = []; this.parts = []; this.solid = NONE; this.until = -Infinity }
-  frame(frame: QuestPlaneFrame<S, R>, reference: R, floor: number, now: number) {
+  lost() { this.gymCache=undefined; this.mesh=undefined; this.reader.reset(); this.seen = []; this.parts = []; this.solid = NONE; this.until = -Infinity }
+  frame(frame: QuestPlaneFrame<S, R> & Pick<ScanFrame<S,R>, 'detectedMeshes'>, reference: R, floor: number, now: number) {
     if (!this.searching && !this.wanted) return
     if (now < this.until && now > this.until - 2 * EVERY) return
     this.until = now + EVERY
     const { status } = this.reader.read(frame, reference)
-    this.nothing = status === 'unavailable' || status === 'no-planes'
-    if (this.nothing || status === 'tracking-lost') { if (this.seen.length) this.lost(); return }
+    if (status === 'tracking-lost') { this.lost(); return }
+    // Prefer the plane model when walls exist, even if the user switches one
+    // off. Otherwise a scan could fill a plane's doorway or undo a toggle.
+    const supplied = this.wanted && !this.reader.seen.some(p => opening(p) || upright(p) && (p.label==='wall'||p.label==='unclassified'))
+      ? roomMeshContacts(frame, reference, floor) : undefined
+    if (!sameRoomMesh(this.mesh,supplied)) this.mesh=supplied
+    this.nothing = !this.mesh && (status === 'unavailable' || status === 'no-planes')
     if (alike(this.seen, this.reader.seen)) return
     this.seen = this.reader.seen
     this.parts = roomParts(this.seen, floor).map(part => ({ ...part, on: !this.off.some(one => again(part, one)) }))
