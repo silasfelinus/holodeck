@@ -40,7 +40,7 @@ for (const ball of [true, false]) test(`a bumper throws her away${ball ? ' in th
   assert.equal(run.parts[2]!.state.phase, 'active')
   assert.ok(Math.hypot(...run.body!.v) < 2.4)
   assert.deepEqual(run.earned(), ['bumper-bounce'])
-  assert.deepEqual(run.splashed().map(s => s.coat), ['mud'])
+  assert.deepEqual(run.splashed().map(s => s.what), ['mud'])
 })
 
 test('two bumpers cannot juggle her for good', () => {

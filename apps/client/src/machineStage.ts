@@ -43,7 +43,7 @@ export class MachineStage {
     if (!run.body) walker.position = run.walk(walker.position, walker.yaw, dt)
     run.step(input, dt)
     this.tally.take(run)
-    for (const { coat, amount } of run.splashed()) this.mess.add(coat, amount)
+    for (const splash of run.splashed()) this.mess.take(splash)
     const cues = run.hear()
     if (cues.length) this.heard(cues)
     const up = run.standing

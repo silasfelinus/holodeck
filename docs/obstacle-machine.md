@@ -47,6 +47,8 @@ Open `/plumber.html`, then **Level designer → Edit layout**. Pick a piece, set
 - **Target:** lights once and stays lit until reset, or for as long as its setting says.
 - **Soft return belt:** catches her without a bounce and carries her along. Set to start with the targets, it takes her back the way she came until they are all lit.
 
+- **Spinning brushes, soap bubbles, water jets and blow dryers:** four separate arches that snap end to end, in any order, each with a soft belt that carries her through on foot, tumbling or in the clear ball. Brushes loosen dirt, soap foams, water clears it and the dryer finishes with enormous hair, so skipping a stage shows on her. Steering back in the brushes earns exactly one more pass.
+
 Machine tricks score through the existing trick engine (`machine-score.ts`): a launch, a bumper, a flipper shot and a target. A target pays once.
 
 Nothing can trap a rider. A body that stalls inside a machine wriggles free, harder each time, and after three tries is carried back to the ball's stand. One that keeps moving but gets nowhere, such as between two bumpers, counts as stalled.
