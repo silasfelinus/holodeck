@@ -8,6 +8,7 @@
   },
   "scripts": {
     "test": "node --test",
+    "toys": "node tools/toy-count.mjs",
     "up": "node tools/holodeck-up.mjs --media D:/holodeck-media"
   }
 }

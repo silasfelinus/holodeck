@@ -4,6 +4,7 @@
 // Rules and motion only. Whoever draws it hands over places, so it stands in any room.
 import { CAULDRON, LAB, PLAN, SOLID, alcoveAt, nearestSide } from './plan.ts'
 import type { Place, Vec3 } from './plan.ts'
+import type { Pot } from './stage.ts'
 
 export type Side = 'left' | 'right'
 /** x, y, z, w. */
@@ -22,7 +23,15 @@ export type News =
   | { kind: 'break'; element: string; at: Vec3; v: Vec3 }
   | { kind: 'splash'; element: string; at: Vec3 }
 /** What a room is to a globe: how far down there is something to lie on, and what stands in its way. */
-export type Ground = { floor(at: Vec3): number; wall(at: Vec3, radius: number): Vec3 | null }
+export type Ground = {
+  floor(at: Vec3): number; wall(at: Vec3, radius: number): Vec3 | null
+  /** Cushions: what lands here does not break. */
+  soft?(at: Vec3): boolean
+  /** Further off than anybody throws: back it goes. */
+  out?(at: Vec3): boolean
+  /** What is put down here stays put down. */
+  stays?: boolean
+}
 export type Hand = { side: Side; at: Vec3; turn: Turn; grip: boolean; busy: boolean }
 
 const G = 7.4, R = PLAN.globe.glass, STEP = 1 / 120
@@ -57,7 +66,9 @@ export const TOWER: Ground = {
   },
 }
 /** Whether something here, going down, goes into the pot. */
-export const overPot = ([x, y, z]: Vec3, reach = CAULDRON.inner) => Math.hypot(x, z) < reach && y < CAULDRON.top + 0.05 && y > CAULDRON.brew - 0.2
+export const overPot = ([x, y, z]: Vec3, pot: Pot = CAULDRON) => Math.hypot(x, z) < pot.inner && y < pot.top + 0.05 && y > pot.brew - 0.2
+/** Out of every room there is. */
+const LOST = ([x, y, z]: Vec3) => y < -1 || Math.hypot(x, z) > LAB.corner + 1
 
 export class Globes {
   readonly loose: Loose[] = []
@@ -67,13 +78,15 @@ export class Globes {
   /** 0: nothing there. 1: grown. */
   readonly grown: Float32Array
   private readonly waits: Float32Array
-  readonly places: readonly Place[]
-  private readonly ground: Ground; private next = 1; private readonly held = new Map<Side, { grip: boolean; past: { at: Vec3; turn: Turn; t: number }[] }>(); private time = 0
+  places: readonly Place[]
+  private ground: Ground; private pot: Pot; private next = 1; private readonly held = new Map<Side, { grip: boolean; past: { at: Vec3; turn: Turn; t: number }[] }>(); private time = 0
   /** Turned off, a globe that would break rolls home instead. */
   breaks = true
 
-  constructor(places: readonly Place[], ground: Ground = TOWER) { this.places = places; this.ground = ground; this.standing = places.map(() => null); this.grown = new Float32Array(places.length); this.waits = new Float32Array(places.length) }
+  constructor(places: readonly Place[], ground: Ground = TOWER, pot: Pot = CAULDRON) { this.places = places; this.ground = ground; this.pot = pot; this.standing = places.map(() => null); this.grown = new Float32Array(places.length); this.waits = new Float32Array(places.length) }
 
+  /** The same globes in another room, or in this one set out afresh. There have to be as many places as before. */
+  move(places: readonly Place[], ground: Ground, pot: Pot) { this.settle(); this.places = places; this.ground = ground; this.pot = pot }
   /** Says what belongs in a place. It grows there unless `grown`, and stays away while its last one is about. */
   stand(place: number, element: string | null, grown = false) {
     if (this.standing[place] === element) return
@@ -114,7 +127,7 @@ export class Globes {
   /** One that nobody has to fetch from anywhere. */
   sendNew(element: string, at: Vec3) { return this.make(element, 'fly', [...at], [0, 0, 0, 1], null, null) }
   /** What the cauldron made, on its way up. `place` is where it will live. */
-  rise(element: string, place: number | null): Loose { const globe = this.make(element, 'rise', [0, CAULDRON.brew - 0.1, 0], yawTurn(Math.PI), null, place); if (place !== null) { this.grown[place] = 0; this.waits[place] = 0 } return globe }
+  rise(element: string, place: number | null): Loose { const globe = this.make(element, 'rise', [0, this.pot.brew - 0.1, 0], yawTurn(Math.PI), null, place); if (place !== null) { this.grown[place] = 0; this.waits[place] = 0 } return globe }
   smash(globe: Loose) { this.news.push({ kind: 'break', element: globe.element, at: add(globe.at, [0, PLAN.globe.middle, 0]), v: globe.v }); this.end(globe) }
   letGo(side: Side) {
     const globe = this.heldBy(side), past = this.held.get(side)?.past ?? []
@@ -126,7 +139,7 @@ export class Globes {
       const q = turnBy(last.turn, [-before.turn[0], -before.turn[1], -before.turn[2], before.turn[3]]), s = q[3] < 0 ? -1 : 1; globe.spin = [q[0], q[1], q[2]].map(v => Math.max(-14, Math.min(14, 2 * v * s / dt))) as Vec3
     } else { globe.v = [0, 0, 0]; globe.spin = [0, 0, 0] }
     // Held out over the pot and simply let go of, it goes in.
-    if (length(globe.v) < 0.9 && Math.hypot(globe.at[0], globe.at[2]) < CAULDRON.rim + 0.06 && globe.at[1] > CAULDRON.brew - 0.1) { this.send(globe, 'fly'); return }
+    if (length(globe.v) < 0.9 && Math.hypot(globe.at[0], globe.at[2]) < this.pot.rim + 0.06 && globe.at[1] > this.pot.brew - 0.1) { this.send(globe, 'fly'); return }
     this.news.push({ kind: 'drop', element: globe.element, at: globe.at, side })
     if (length(globe.v) < 1.1 && this.nearPlace(globe) !== null) this.send(globe, 'home')
   }
@@ -157,7 +170,7 @@ export class Globes {
       else if (globe.going === 'home') this.homing(globe)
       else if (globe.going === 'rise') this.rising(globe, seconds)
       else if (globe.going === 'fall') { for (let left = Math.min(seconds, 0.1); left > 1e-6 && globe.going === 'fall' && this.loose.includes(globe); left -= STEP) this.falling(globe, Math.min(STEP, left)) }
-      else if (globe.t > 7) this.send(globe, 'home')
+      else if (globe.t > 7 && !this.ground.stays) this.send(globe, 'home')
     }
   }
   private carry(globe: Loose, hand: Hand, seconds: number) {
@@ -175,7 +188,7 @@ export class Globes {
     }
   }
   private flying(globe: Loose) {
-    const to: Vec3 = [0, CAULDRON.brew, 0], long = 0.45 + Math.min(0.5, far(globe.begin, to) * 0.13), k = Math.min(1, globe.t / long), over = Math.max(CAULDRON.top + 0.42, globe.begin[1] + 0.12)
+    const { pot } = this, to: Vec3 = [0, pot.brew, 0], long = 0.45 + Math.min(0.5, far(globe.begin, to) * 0.13), k = Math.min(1, globe.t / long), over = Math.max(pot.top + 0.42, globe.begin[1] + 0.12)
     // Up and over the rim, whatever it came from.
     globe.at = [0, 1, 2].map(i => globe.begin[i]! + (to[i]! - globe.begin[i]!) * soft(Math.min(1, k * 1.12))) as Vec3; const p = 1 - k; globe.at[1] = p * p * globe.begin[1] + 2 * p * k * (over * 1.35) + k * k * to[1]
     globe.turn = turnBy(globe.turn, [0.03, 0.02, 0.01, Math.sqrt(1 - 0.0014)])
@@ -189,12 +202,12 @@ export class Globes {
     if (from !== null) { this.waits[from] = 0; this.grown[from] = 1 }
   }
   private rising(globe: Loose, seconds: number) {
-    const k = soft(Math.min(1, globe.t / 1.1)); globe.at = [0, CAULDRON.brew - 0.1 + k * 0.62 + Math.sin(globe.t * 1.7) * 0.012 * k, 0]; const a = Math.max(0.35, 5 * (1 - globe.t / 1.1)) * seconds / 2; globe.turn = turnBy([0, Math.sin(a), 0, Math.cos(a)], globe.turn)
+    const k = soft(Math.min(1, globe.t / 1.1)); globe.at = [0, this.pot.brew - 0.1 + k * this.pot.rise + Math.sin(globe.t * 1.7) * 0.012 * k, 0]; const a = Math.max(0.35, 5 * (1 - globe.t / 1.1)) * seconds / 2; globe.turn = turnBy([0, Math.sin(a), 0, Math.cos(a)], globe.turn)
   }
   private falling(globe: Loose, dt: number) {
     const { v } = globe, was = globe.at[1]; v[1] -= G * dt; globe.at = add(globe.at, v, dt)
     const s = length(globe.spin); if (s > 0.01) { const a = s * dt / 2, k = Math.sin(a) / s; globe.turn = turnBy([globe.spin[0] * k, globe.spin[1] * k, globe.spin[2] * k, Math.cos(a)], globe.turn); const l = Math.hypot(...globe.turn); globe.turn = globe.turn.map(q => q / l) as Turn }
-    if (v[1] < 0 && overPot(globe.at) && was >= CAULDRON.brew) { this.news.push({ kind: 'splash', element: globe.element, at: [globe.at[0], CAULDRON.brew, globe.at[2]] }); this.end(globe); return }
+    if (v[1] < 0 && overPot(globe.at, this.pot) && was >= this.pot.brew) { this.news.push({ kind: 'splash', element: globe.element, at: [globe.at[0], this.pot.brew, globe.at[2]] }); this.end(globe); return }
     const wall = this.ground.wall(add(globe.at, [0, PLAN.globe.middle, 0]), R)
     if (wall) {
       const into = -(v[0] * wall[0] + v[1] * wall[1] + v[2] * wall[2])
@@ -208,8 +221,7 @@ export class Globes {
       if (into < 0.5) { globe.going = 'rest'; globe.t = 0; globe.v = [0, 0, 0]; globe.spin = [0, 0, 0]; this.news.push({ kind: 'rest', element: globe.element, at: globe.at, side: null }); const yaw = 2 * Math.atan2(globe.turn[1], globe.turn[3]); globe.turn = yawTurn(yaw); return }
       globe.v = [v[0] * 0.6, into * 0.32, v[2] * 0.6]
     }
-    // Out of every room there is: back it goes.
-    if (globe.at[1] < -1 || Math.hypot(globe.at[0], globe.at[2]) > LAB.corner + 1) this.send(globe, 'home')
+    if ((this.ground.out ?? LOST)(globe.at)) this.send(globe, 'home')
   }
-  private hit(globe: Loose, speed: number): boolean { if (speed < BREAKS) return false; if (!this.breaks) { this.send(globe, 'home'); return true } this.smash(globe); return true }
+  private hit(globe: Loose, speed: number): boolean { if (speed < (this.ground.soft?.(globe.at) ? BREAKS * 3 : BREAKS)) return false; if (!this.breaks) { this.send(globe, 'home'); return true } this.smash(globe); return true }
 }
