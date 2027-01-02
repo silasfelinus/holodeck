@@ -286,6 +286,7 @@ export class ToyBox implements Stage {
   }
   private resetMagic() {
     this.surprises?.clear()
+    this.hat?.clear()
     for (const side of SIDES) if (isMagicToy(this.hands[side]?.id ?? '') || this.hands[side]?.gift) {
       this.unhand(side); this.hands[side] = null
     }
@@ -539,19 +540,23 @@ export class ToyBox implements Stage {
     this.inHeadset = true
     for (const side of SIDES) {
       const hand = hands.find(one => one.side === side)
-      if (!hand) { if (this.hands[side]?.id === 'boomerang') this.vanish(side); delete this.seen[side]; this.swings[side].clear(); this.cards.lost(side); continue }
+      if (!hand) { this.hat?.cancelGrasp(side); if (this.hands[side]?.id === 'boomerang') this.vanish(side); delete this.seen[side]; this.swings[side].clear(); this.cards.lost(side); continue }
       this.seen[side] = hand; this.swings[side].add(vec(hand.at), this.now)
-      if (!this.away && this.cards.hand(hand, this.swings[side].v, this.hands[side]?.id ?? null)) { this.grasps[side].forget(hand.closed); continue }
+      if (!hand.closed || this.away || hand.tablet || this.hands[side]) this.hat?.cancelGrasp(side)
+      if (!this.away && this.cards.hand(hand, this.swings[side].v, this.hands[side]?.id ?? null)) { this.hat?.cancelGrasp(side); this.grasps[side].forget(hand.closed); continue }
       if (this.away || hand.tablet) { this.grasps[side].forget(hand.closed); continue }
       const act = this.grasps[side].step(hand.closed, this.now, !!this.hands[side])
       if (act === 'take') this.take(side, hand)
       else if (act === 'drop') this.drop(side)
+      if (hand.closed && !this.hands[side]) {
+        const gift = this.hat?.withdraw(side, hand.at)
+        if (gift) { this.receive(side, gift); this.grasps[side].forget(true); this.haptic(side, 0.5) }
+      }
     }
   }
   leave(keepProps = false) { this.resetDeck(true); this.resetMagic(); this.resetJuggling(); for (const side of SIDES) if (this.hands[side]?.id === 'plunger') this.vanish(side); if (!keepProps) { this.resetBubbleToys(); this.resetBoomerang() } this.inHeadset = false; for (const side of SIDES) { delete this.seen[side]; this.grasps[side].forget(); this.pressed[side] = false; this.unhand(side) } }
   private take(side: Side, hand: ToyHand) {
-    const mouth = this.hat?.reached(hand.at)
-    if (mouth) { const gift = this.hat!.pull(mouth); if (gift) { this.receive(side, gift); this.haptic(side, 0.5) } return }
+    if (this.hat?.grasp(side, hand.at)) return
     const one = this.nearest(hand), other = one ? null : this.nearestGift(hand)
     if (other) { const { at } = other.body; if (other.body.rest < 1) this.surprises!.caught = true; this.receive(side, this.surprises!.take(other, vec(hand.at)), 2); this.sound.thud([...at], 0.25); this.haptic(side, 0.6); return }
     if (!one) return
@@ -761,7 +766,7 @@ export class ToyBox implements Stage {
         const on = turn && held.cool <= 0
         if (on) { this.shotAt = this.now; held.help = Math.min(held.help, 2) }
         kit!.plays[held.id].hold?.(this.grip(side, held), dt, on, turn)
-      } else if (turn && held.cool <= 0 && ((held.id !== 'bubble-gun' && held.id !== 'plunger' && !isMagicToy(held.id) && !held.gift) || held.triggerReady)) {
+      } else if (turn && !(this.inHeadset && held.id === 'magic-hat') && held.cool <= 0 && ((held.id !== 'bubble-gun' && held.id !== 'plunger' && !isMagicToy(held.id) && !held.gift) || held.triggerReady)) {
         held.cool = item.every; this.shotAt = this.now; held.kick = item.plain ? 0 : Math.max(held.kick, 0.75); held.warm = Math.min(1, held.warm + 0.09); held.help = Math.min(held.help, 2)
         if (isMagicToy(held.id) || held.gift) held.triggerReady = false
         if (held.gift) this.surprises!.show(side, held.gift, held.frame)
@@ -869,7 +874,9 @@ export class ToyBox implements Stage {
       size.copyFromFloats(1 + 0.25 * flat, 1 - 0.4 * flat, 1 + 0.25 * flat); place.copyFromFloats(one.at[0], one.at[1] - (prop ? 0 : hat ? 0.105 : cards ? one.radius - 0.0005 : 0.05), one.at[2])
       Matrix.ComposeToRef(size, one.turn, place, matrix)
       const wanted = SIDES.some(side => { const hand = this.seen[side]; return !!hand && !this.hands[side] && !hand.tablet && this.nearest(hand) === one })
-      kit.plays[one.id].draw(matrix, 0, 0, false, wanted ? 0.22 + 0.12 * Math.sin(this.now * 8) : 0, one.pad, one.open)
+      const tone = wanted ? 0.22 + 0.12 * Math.sin(this.now * 8) : 0
+      if (hat) this.hat?.draw(matrix, 0, 0, false, tone, one)
+      else kit.plays[one.id].draw(matrix, 0, 0, false, tone, one.pad, one.open)
       if (wanted) kit.fx.air.draw('ring', kit.fx.local(one.at), 0.26, [1, 0.85, 0.35], 1, null, false, this.now, 0.3)
     }
   }
@@ -883,7 +890,7 @@ export class ToyBox implements Stage {
       name: item.name, color: item.color, special: held && !item.plain ? { name: item.special.name, charge: held.charge } : null,
       horde: rules.on ? { hearts: rules.hearts, most: HORDE.hearts, wave: rules.wave, score: rules.score, combo: rules.combo } : null,
       over: over && this.verdict(over),
-      help: !rules.on && held && held.help > 0 ? held.id === 'deck' ? (this.inHeadset ? ['Trigger: deal one where you point · A or X: shuffle', 'Other hand at the deck: draw. Grip, or a pull of the trigger'] : ['Click the deck: draw · click the felt: deal · T: shuffle', 'Click a card: turn it over, or choose one in your hand']) : [`${this.inHeadset ? 'Trigger' : item.tap ? 'Click' : item.wand ? 'Hold and move' : 'Click'}: ${item.does}${item.plain ? '' : ` · ${this.inHeadset ? 'A or X' : 'T'}: ${item.special.name}`}`, id === 'trampoline' ? 'Then walk onto it, and take it up again' : id === 'dancefloor' ? 'Then dance on it, and take it up again' : id === 'boomerang' ? this.inHeadset ? 'Grip release: throw. Hold still to catch.' : 'It returns to your hand automatically.' : this.inHeadset ? 'Close and open your hand: drop or throw' : 'G: put it down or take it up'] : null,
+      help: !rules.on && held && held.help > 0 ? held.id === 'magic-hat' && this.inHeadset ? ['Reach in with your free hand', 'Hold grip and lift to pull out a surprise'] : held.id === 'deck' ? (this.inHeadset ? ['Trigger: deal one where you point · A or X: shuffle', 'Other hand at the deck: draw. Grip, or a pull of the trigger'] : ['Click the deck: draw · click the felt: deal · T: shuffle', 'Click a card: turn it over, or choose one in your hand']) : [`${this.inHeadset ? 'Trigger' : item.tap ? 'Click' : item.wand ? 'Hold and move' : 'Click'}: ${item.does}${item.plain ? '' : ` · ${this.inHeadset ? 'A or X' : 'T'}: ${item.special.name}`}`, id === 'trampoline' ? 'Then walk onto it, and take it up again' : id === 'dancefloor' ? 'Then dance on it, and take it up again' : id === 'boomerang' ? this.inHeadset ? 'Grip release: throw. Hold still to catch.' : 'It returns to your hand automatically.' : this.inHeadset ? 'Close and open your hand: drop or throw' : 'G: put it down or take it up'] : null,
     }
     if (!view.horde && !view.over && !view.help && !(held && !item.plain && held.charge < 1)) { kit.plate.show(null, place, null); return }
     if (this.inHeadset && held) {
