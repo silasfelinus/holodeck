@@ -1,4 +1,5 @@
 import { Color3, MeshBuilder, StandardMaterial, TransformNode } from '@babylonjs/core'
+import { STUDIO_WALL_DEFAULT } from '../../../packages/hidden-worlds/studio-preferences.ts'
 import type { Scene } from '@babylonjs/core'
 import { TRAPEZE_PIVOT } from '../../../packages/hidden-worlds/plumber-equipment.ts'
 import { CAT_APPARATUS, CAT_FLOOR_BRANCHES, CAT_STAGE_CEILING } from '../../../packages/hidden-worlds/cat-playground.ts'
@@ -13,7 +14,7 @@ export function catPlaygroundScenery(scene:Scene) {
     if (glow) m.emissiveColor = m.diffuseColor.scale(.43)
     return m
   }
-  const plaster=paint('cat-stage plaster','#60517a'), stripe=paint('cat-stage velvet','#85365a')
+  const plaster=paint('cat-stage plaster',STUDIO_WALL_DEFAULT), stripe=paint('cat-stage velvet','#85365a')
   const gold=paint('cat-stage brass','#e4bd64',true), ink=paint('cat-stage ink','#21203a')
   const glass=paint('cat-stage window','#62a6c9',true), rug=paint('cat-stage carpet','#31465f')
   const box=(name:string,x:number,y:number,z:number,w:number,h:number,d:number,material:StandardMaterial)=>{
@@ -86,5 +87,5 @@ export function catPlaygroundScenery(scene:Scene) {
   for(const x of [-.09,.09]) upper('trapeze support',trapX+x,(top+pulley)/2,trapZ,.025,top-pulley,.025,gold)
   loft.setEnabled(false)
   root.setEnabled(false)
-  return {setEnabled:(visible:boolean)=>root.setEnabled(visible),setLoft:(visible:boolean)=>loft.setEnabled(visible)}
+  return {setWallColor:(hex:string)=>{plaster.diffuseColor=Color3.FromHexString(hex)},setEnabled:(visible:boolean)=>root.setEnabled(visible),setLoft:(visible:boolean)=>loft.setEnabled(visible)}
 }

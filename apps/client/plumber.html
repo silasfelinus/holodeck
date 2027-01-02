@@ -116,6 +116,15 @@
         <p id="studio-motion-help">Reduces decorative motion and close-ups. Debbie’s moves and controls stay the same.</p>
         <label class="studio-check"><input type="checkbox" id="studio-text"> Larger text</label>
         <label class="studio-check"><input type="checkbox" id="studio-contrast"> High contrast</label>
+        <fieldset id="studio-wall-colors">
+          <legend>Cat Room wall color</legend>
+          <p id="studio-wall-help">Recolors the virtual plaster walls only. Choose before entering VR; the color carries into the headset.</p>
+          <div class="actions" id="studio-wall-swatches"></div>
+          <label for="studio-wall-color">Custom wall color</label>
+          <input id="studio-wall-color" type="color" value="#60517a" aria-describedby="studio-wall-help">
+          <output id="studio-wall-value" for="studio-wall-color">#60517A</output>
+          <button id="studio-wall-reset" type="button">Reset wall color</button>
+        </fieldset>
         <button id="studio-preferences-reset" type="button">Reset studio preferences</button>
         <p id="studio-preferences-status" role="status">Settings stay in this browser.</p>
       </details>
