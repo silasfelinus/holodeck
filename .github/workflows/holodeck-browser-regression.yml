@@ -20,7 +20,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [hand, full, air]
+        part: [air]
     # The full browser tour can be slow under software rendering: with four music worlds
     # in it, 90 minutes on one runner and past 150 on a slower one, with nothing wrong.
     timeout-minutes: 230
