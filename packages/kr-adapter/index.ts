@@ -1,3 +1,4 @@
+import { projectResourceCards, type ResourceCard, type ResourceKind } from '../toys/resource-decks.ts'
 import { createHash } from 'node:crypto'
 import { meshChoicesFromPublicCatalog, parseMeshReference, MAX_MESH_BYTES } from '../scene-protocol/mesh-catalog.ts'
 import type { MeshChoice } from '../scene-protocol/mesh-catalog.ts'
@@ -44,6 +45,7 @@ function refused(response: Response) {
 }
 /** Both access checks reject with NoAnswerError when Kind Robots gave no answer. */
 export interface IdentityAdapter {
+  resourceCards?(bearer: string, ownerId: number | null, kind: ResourceKind): Promise<ResourceCard[]>
   identify(bearer: string): Promise<Principal | null>
   authorize(bearer: string, ref: Reference): Promise<boolean>
   characterName?(bearer: string, characterId: number): Promise<string | null>
@@ -115,6 +117,29 @@ export function kindRobotsAdapter(base: string, request: typeof fetch = fetch): 
   }
   async function get(path: string, bearer: string) {
     try { return await check(path, bearer) } catch { return null }
+  }
+  async function resourceCards(bearer: string, ownerId: number | null, kind: ResourceKind): Promise<ResourceCard[]> {
+    const collected = new Map<string, ResourceCard>()
+    const size = 1000
+    const max = 4096
+    for (let skip = 0; skip < max; skip += size) {
+      const path = kind === 'character' ? '/api/characters' : '/api/facets/catalog?includeMature=false&take=' + size + '&skip=' + skip
+      try {
+        const reply = await request(new URL(path, origin), {
+          headers: { Accept: 'application/json', ...(bearer ? { Authorization: 'Bearer ' + bearer } : {}) },
+          credentials: 'omit', cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(15_000),
+        })
+        if (!reply.ok) throw new NoAnswerError()
+        const response = await reply.json()
+        const rows = response?.data
+        if (!Array.isArray(rows) || rows.length > (kind === 'character' ? max : size)) throw new NoAnswerError()
+        for (const card of projectResourceCards(response, kind, ownerId)) collected.set(card.id, card)
+        if (collected.size > max) throw new NoAnswerError()
+        if (kind === 'character' || rows.length < size) return [...collected.values()]
+      } catch { throw new NoAnswerError() }
+    }
+    // Do not quietly call a capped catalog "All Facets".
+    throw new NoAnswerError()
   }
   async function account(bearer: string, update?: AvatarUpdate): Promise<AvatarAccount> {
     if (!bearer || bearer.length > 8192 || bearer.split('.').length !== 3)
@@ -418,6 +443,7 @@ export function kindRobotsAdapter(base: string, request: typeof fetch = fetch): 
       })
       return readArtCollections(response)
     },
+    resourceCards,
     avatarAccount: bearer => account(bearer),
     saveAvatarAccount: (bearer, update) => account(bearer, update),
     async identify(bearer) {

@@ -77,6 +77,10 @@ export class RoomConnection {
       current: () => this.credentials === credentials && this.socket === socket &&
         this.generation === generation && this.revision > 0 && socket.readyState === WebSocket.OPEN }
   }
+  resourceScope(publicOnly: boolean) {
+    const scope = this.accountScope()
+    return scope ? { origin: scope.origin, bearer: publicOnly ? '' : scope.bearer } : null
+  }
   readonly avatarAccount = new AvatarAccountClient(() => this.accountScope())
   /** Serendipity and Sabrina's saved looks, over the same private transport. */
   readonly companions = new CompanionRoster(() => this.accountScope())

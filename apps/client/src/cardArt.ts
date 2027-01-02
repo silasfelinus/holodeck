@@ -287,15 +287,15 @@ export function deckPicture(c: C, x: number, y: number, high: number) {
   const card = (rank: string, suit: string, theme?: 'robots'): Card => ({ id: rank + suit, label: rank, rank, suit, red: suit === '♥' || suit === '♦', theme })
   one(-0.78, -0.3, () => paintBack(c, false)); one(-0.26, -0.1, () => paintFace(c, card('A', '♠'))); one(0.26, 0.08, () => paintFace(c, card('Q', '♥'))); one(0.78, 0.28, () => paintFace(c, card('K', '♦', 'robots')))
 }
-const small = new Map<string, HTMLCanvasElement>()
+const small = new WeakMap<Card, HTMLCanvasElement>()
 /** One card for the tablet, painted when it is first shown. */
 export function cardPicture(card: Card): HTMLCanvasElement {
-  let canvas = small.get(card.id)
+  let canvas = small.get(card)
   if (!canvas) {
     canvas = document.createElement('canvas'); canvas.width = FACE.w / 2; canvas.height = FACE.h / 2
     const c = canvas.getContext('2d')
     if (c) { c.scale(0.5, 0.5); paintFace(c, card) }
-    small.set(card.id, canvas)
+    small.set(card, canvas)
   }
   return canvas
 }

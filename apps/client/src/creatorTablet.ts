@@ -94,7 +94,7 @@ const COVERED: ReadonlySet<string> = new Set<TabletPage>(['guestbook', 'gallery-
 export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: string) => void,
     applyLook: (id: LookId) => void) {
   const state = new Toolkit()
-  const decks = new DeckTablet()
+  const decks = new DeckTablet(() => sync())
   let drawnDecks = '', decksCheck = 0
   const equipment = new EquipmentPaletteChoice()
   const equipmentSelect = document.querySelector<HTMLSelectElement>('#tool-equipment')!
@@ -2213,6 +2213,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     connectVault(controls: VaultTabletControls) { vault = controls; sync() },
     /** Whether the Steam shelf is open on the tablet now. */
     steamOpen() { return inUse() && (state.page === 'steam' || state.page === 'steam-search') },
+    connectResourceDecks(scope: { origin: string; bearer: string } | null) { decks.resourceScope(scope) },
     connectToys(controls: ToyControls) { toys = controls; decks.connect(controls.deck); sync() },
     connectAlchemyStation(controls: NonNullable<typeof alchemyStation>) { alchemyStation = controls; sync() },
     connectPlaces(controls: PlacesControls) { places = controls; placesPage(); sync() },
