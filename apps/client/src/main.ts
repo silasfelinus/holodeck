@@ -3548,7 +3548,6 @@ export async function start(onFirstFrame: () => void) {
         arEffects.clear()
         portableCauldron.close(false)
         arTargets.stop()
-        arRoom.clear()
         virtualWalls.clear()
         arRoomScan.clear()
         xrStatus.textContent = 'AR toy effects cleared. Held and placed toys stay in the room.'
@@ -3646,6 +3645,7 @@ export async function start(onFirstFrame: () => void) {
           await helper.exitXRAsync()
           throw new Error('Passthrough unavailable')
         }
+        arRoom.enable()
         offerArTablet = true
         showAr(activeAr(), arHelp())
         // From the laboratory into your own room: it comes along.

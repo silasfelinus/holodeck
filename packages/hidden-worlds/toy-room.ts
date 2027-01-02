@@ -66,7 +66,7 @@ const NONE: readonly RoomSurface[] = []
 /** How often the room is read, in seconds. That it is lost is known at once. */
 const EVERY = 0.25
 
-/** One look finds it all, one yes makes it count, and it counts for as long as the headset knows where it is. */
+/** Use permitted surfaces while the headset knows where they are. */
 export class ToyRoom<S, R> {
   private readonly reader = new QuestRoomPlaneReader<S, R>()
   private wanted = false
@@ -92,9 +92,12 @@ export class ToyRoom<S, R> {
   }
   get phase(): ToyRoomPhase { return this.wanted && this.parts.length ? 'on' : this.parts.length ? 'found' : this.searching || this.wanted ? 'looking' : 'off' }
 
-  /** The one button: find it, use it all, stop using it. */
+  /** Use room planes as soon as the already-authorized XR session provides them. */
+  enable() { this.wanted = true; this.until = -Infinity; this.settle() }
+
+  /** Legacy preview-first flow; live AR enables surfaces as part of session entry. */
   press() {
-    if (this.phase === 'off') { this.searching = true; this.until = -Infinity } else if (this.phase === 'found') { this.wanted = true; this.settle() } else this.clear()
+    if (this.phase === 'off') { this.searching = true; this.until = -Infinity } else if (this.phase === 'found') this.enable(); else this.clear()
   }
   /** One part on or off. */
   flip(id: string) {

@@ -34,6 +34,24 @@ function ready(room = ROOM) {
 /** A toy thrown there, and where it ends. */
 function drop(world: ArToyWorld, at: Vec3, v: Vec3 = [0, 0, 0], seconds = 4) { const ball = lie('juggling-ball', at, v, 0.057); for (let t = 0; t < seconds; t += DT) move(ball, DT, world); return ball }
 
+test('normal AR entry uses late room data without approval and stop is respected', () => {
+  const { toys, world, look, planes } = ready()
+  toys.enable(); look(null)
+  assert.equal(toys.phase, 'looking')
+  assert.equal(world.hasWall, false)
+  assert.equal(world.under(1, 0.8, 4), 0)
+  look(planes)
+  assert.equal(toys.phase, 'on')
+  assert.equal(world.trace([-1, 1, 0], [9, 1, 0], 0.05)?.real, true)
+  assert.equal(world.under(1, 0.8, 4), 0.75)
+  look(null)
+  assert.equal(world.hasWall, false)
+  look(planes)
+  assert.equal(world.hasWall, true)
+  toys.press(); look(planes)
+  assert.equal(toys.phase, 'off')
+  assert.equal(world.hasWall, false)
+})
 test('one look names it all, one press makes it count, and until then there is only the floor', () => {
   const { toys, world, look } = ready()
   look(); assert.deepEqual([toys.phase, toys.parts.length], ['off', 0])
