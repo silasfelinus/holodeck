@@ -249,7 +249,7 @@ export function createRoomService(options: Options) {
   const desk = new GuestDesk(options.root), hostGraceMs = options.hostGraceMs ?? 120_000
   const hostLeft = new Map<string, number>()
   let guestRequests = 0
-  let avatarAccountRequests = 0, messageRequests = 0
+  let avatarAccountRequests = 0, messageRequests = 0, resourceCardRequests = 0
   let publicCabinetRequests = 0
   let highDiveRequests = 0
   const playback = options.media ? new PlaybackSessions(options.media, options.mediaIdentity ?? options.identity, () => Date.now(), sharedPlaybackScope, options.audioConverter, options.videoStreamer, options.photoPreviews, options.depthPhotoConverter, options.depthMovieConverter) : undefined
@@ -1087,8 +1087,8 @@ export function createRoomService(options: Options) {
     // from presence can select another account. Kind Robots retains CAS authority.
     if (url === '/account/resource-cards' && !closing) {
       if (req.method !== 'POST') { respond(res, 405, { error: 'invalid' }); return }
-      if (avatarAccountRequests >= 4) { respond(res, 503, { error: 'busy' }); return }
-      avatarAccountRequests++
+      if (resourceCardRequests >= 2) { respond(res, 503, { error: 'busy' }); return }
+      resourceCardRequests++
       try {
         if (req.headers['content-type']?.split(';')[0]?.trim().toLowerCase() !== 'application/json')
           fail('invalid', 'Expected JSON')
@@ -1104,7 +1104,7 @@ export function createRoomService(options: Options) {
       } catch (error) {
         if (!res.destroyed && !res.headersSent) respond(res, httpStatus(error), { error: publicCode(error) })
         else if (!res.destroyed) res.destroy()
-      } finally { avatarAccountRequests-- }
+      } finally { resourceCardRequests-- }
       return
     }
     if (url === '/account/avatar' && !closing) {

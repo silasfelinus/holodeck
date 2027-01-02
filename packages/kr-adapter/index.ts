@@ -118,6 +118,20 @@ export function kindRobotsAdapter(base: string, request: typeof fetch = fetch): 
   async function get(path: string, bearer: string) {
     try { return await check(path, bearer) } catch { return null }
   }
+  async function resourceJson(reply: Response): Promise<{ success?: unknown; data?: unknown }> {
+    const limit = 4_000_000
+    if (!reply.body || Number(reply.headers.get('content-length')) > limit) throw new NoAnswerError()
+    const reader = reply.body.getReader(), decoder = new TextDecoder()
+    let bytes = 0, json = ''
+    try {
+      for (;;) {
+        const result = await reader.read()
+        if (result.done) return JSON.parse(json + decoder.decode())
+        if ((bytes += result.value.byteLength) > limit) throw new NoAnswerError()
+        json += decoder.decode(result.value, { stream: true })
+      }
+    } finally { await reader.cancel().catch(() => {}) }
+  }
   async function resourceCards(bearer: string, ownerId: number | null, kind: ResourceKind): Promise<ResourceCard[]> {
     const collected = new Map<string, ResourceCard>()
     const size = 1000
@@ -130,7 +144,7 @@ export function kindRobotsAdapter(base: string, request: typeof fetch = fetch): 
           credentials: 'omit', cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(15_000),
         })
         if (!reply.ok) throw new NoAnswerError()
-        const response = await reply.json()
+        const response = await resourceJson(reply)
         const rows = response?.data
         if (!Array.isArray(rows) || rows.length > (kind === 'character' ? max : size)) throw new NoAnswerError()
         for (const card of projectResourceCards(response, kind, ownerId)) collected.set(card.id, card)
