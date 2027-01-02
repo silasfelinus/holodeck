@@ -1,6 +1,6 @@
 import { Color3, MeshBuilder, SpotLight, StandardMaterial, TransformNode, Vector3 } from '@babylonjs/core'
 import type { Scene } from '@babylonjs/core'
-import { nearPortalMark, PortalRehearsal, portalAnchor, portalMark, WALL_PLATFORM } from '../../../packages/hidden-worlds/stunt-portals.ts'
+import { nearPortalMark, PortalRehearsal, portalAnchor, portalMark, FLOOR_HATCH, WALL_PLATFORM } from '../../../packages/hidden-worlds/stunt-portals.ts'
 import type { PortalKind } from '../../../packages/hidden-worlds/stunt-portals.ts'
 import type { V3 } from '../../../packages/hidden-worlds/plumber-motion.ts'
 
@@ -35,10 +35,17 @@ export function buildStudioPortals(scene: Scene, showMode: () => void, clearInpu
   const portalFloor = (width:number,depth:number,x:number,z:number) =>
     box('Stage deck',[width,.045,depth],[x,-.0225,z],wood,trap)
   // Four rectangles surround a real opening in the visible deck.
-  portalFloor(1.22,3.1,-.94,0); portalFloor(1.22,3.1,.94,0)
-  portalFloor(.66,1.48,0,-.81); portalFloor(.66,.96,0,1.07)
-  const lid=box('Trapdoor lid',[.64,.055,.64],[0,-.0275,.26],frame,trap)
-  box('Trapdoor shaft floor',[.65,.045,.65],[0,-.67,.26],dark,trap)
+  const {halfWidth,halfDepth,shaftDepth}=FLOOR_HATCH, centre=portalAnchor('floor').position[2]
+  const sideWidth=1.55-halfWidth
+  for(const side of [-1,1]) {
+    portalFloor(sideWidth,3.1,side*(halfWidth+sideWidth/2),0)
+    box('Hatch side grip',[.025,.028,halfDepth*2],[side*(halfWidth+.0125),-.014,centre],frame,trap)
+  }
+  const backEdge=centre-halfDepth, frontEdge=centre+halfDepth
+  portalFloor(halfWidth*2,backEdge+1.55,0,(backEdge-1.55)/2)
+  portalFloor(halfWidth*2,1.55-frontEdge,0,(frontEdge+1.55)/2)
+  const lid=box('Trapdoor lid',[halfWidth*2,.055,halfDepth*2],[0,-.0275,centre],frame,trap)
+  box('Trapdoor shaft floor',[halfWidth*2,.045,halfDepth*2],[0,-shaftDepth-.03,centre],dark,trap)
   const wallMark = portalMark(portalAnchor('wall')), floorMark = portalMark(portalAnchor('floor'))
   box('Entrance platform',[WALL_PLATFORM.halfWidth*2,WALL_PLATFORM.height,WALL_PLATFORM.depth],
     [0,WALL_PLATFORM.height/2,portalAnchor('wall').position[2]-WALL_PLATFORM.depth/2],wood,wall)
@@ -64,7 +71,8 @@ export function buildStudioPortals(scene: Scene, showMode: () => void, clearInpu
     refresh(position: V3, opening: number) {
       const name=route.anchor.kind==='wall' ? 'wall curtain' : 'trapdoor'
       const phase=route.phase
-      const label=phase==='backstage' ? 'Enter through '+name : 'Exit through '+name
+      const label=route.anchor.kind==='floor' ? (phase==='backstage'||phase==='entering' ? 'Climb out of trapdoor' : 'Geronimo into trapdoor')
+        : phase==='backstage' ? 'Enter through '+name : 'Exit through '+name
       const nearby=nearPortalMark(route.anchor,position)
       const message=phase==='backstage' ? 'Debbie is waiting backstage.'
         : phase==='stage' ? nearby ? 'On stage. Move around, or exit from this mark.' : 'Walk back onto the gold mark to exit.'
@@ -77,7 +85,7 @@ export function buildStudioPortals(scene: Scene, showMode: () => void, clearInpu
         panel.position.x=side*(.18+.24*opening)
         panel.scaling.x=1-.55*opening
       }
-      lid.position.x=.66*opening
+      lid.position.x=(halfWidth*2+.05)*opening
     },
     action,
   }

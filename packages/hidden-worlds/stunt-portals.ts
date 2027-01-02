@@ -1,6 +1,6 @@
 import { CLIPS, sampleMotion } from './plumber-motion.ts'
 import type { V3 } from './plumber-motion.ts'
-import type { Actor } from './plumber-controller.ts'
+import type { EquipmentActor } from './plumber-equipment.ts'
 
 export const PORTAL_MOTIONS = ['wallEnter','wallExit','floorEnter','floorExit'] as const
 
@@ -15,6 +15,7 @@ function at(anchor: PortalAnchor, depth: number, height = 0): V3 {
   const [x,z] = directions[anchor.turn]
   return [anchor.position[0]+x*depth, anchor.position[1]+height, anchor.position[2]+z*depth]
 }
+export const FLOOR_HATCH = { halfWidth:.21, halfDepth:.24, shaftDepth:.62 } as const
 export const WALL_PLATFORM = { halfWidth:.36, depth:.82, height:.055 } as const
 export const portalMark = (anchor: PortalAnchor) => at(anchor,.64,anchor.kind==='wall' ? WALL_PLATFORM.height : 0)
 export function portalPlatformTop(anchor: PortalAnchor, x: number, z: number, maxHeight: number): number {
@@ -50,7 +51,7 @@ export class PortalRehearsal {
 
   reset() { this.phase = 'backstage'; this.elapsed = 0 }
 
-  step(delta: number): { actor: Actor; opening: number; finished: boolean } | undefined {
+  step(delta: number): { actor: EquipmentActor; opening: number; finished: boolean } | undefined {
     if (this.phase !== 'entering' && this.phase !== 'exiting') return
     const entering = this.phase === 'entering'
     const motion: typeof PORTAL_MOTIONS[number] = this.anchor.kind === 'wall'
@@ -61,22 +62,25 @@ export class PortalRehearsal {
     const t = this.elapsed / total
     const progress = Math.max(0,Math.min(1,(t-.14)/.76))
     const u = progress*progress*(3-2*progress)
-    const back = this.anchor.kind === 'wall' ? at(this.anchor,-.45,WALL_PLATFORM.height) : at(this.anchor,0,-.60)
+    const back = this.anchor.kind === 'wall' ? at(this.anchor,-.45,WALL_PLATFORM.height) : at(this.anchor,0,-FLOOR_HATCH.shaftDepth)
     const mark = portalMark(this.anchor)
     const from = entering ? back : this.from
     const to = entering ? mark : back
     const mix = (a: V3,b: V3,f: number): V3 => a.map((n,i) => n+(b[i]-n)*f) as V3
-    // Climb vertically through the opening before stepping onto the stage.
     const across = at(this.anchor,0)
-    const split = entering ? .55 : .45
-    const position = u===0 ? from : u===1 ? to : this.anchor.kind === 'wall' ? mix(from,to,u)
-      : u <= split ? mix(from,across,u/split) : mix(across,to,(u-split)/(1-split))
+    const ease = (n:number) => { const f=Math.min(1,Math.max(0,n)); return f*f*(3-2*f) }
+    const position = this.anchor.kind==='wall' ? (u===0 ? from : u===1 ? to : mix(from,to,u)) : entering
+      ? t<.67 ? mix(back,across,ease((t-.13)/.54)) : mix(across,mark,ease((t-.67)/.29))
+      : t<.48 ? mix(from,across,ease((t-.14)/.34)) : mix(across,back,Math.min(1,((t-.48)/.39)**2))
+    const grip = this.anchor.kind==='floor' && entering && t<.70
+      ? {point:at(this.anchor,.015,.009),hand:'both' as const,weight:.72*ease((t-.18)/.12)*(1-ease((t-.55)/.15))}
+      : undefined
     const pose = sampleMotion(motion,this.elapsed)
     pose.offset = [0,0,0] // clip offsets are preview-only, never change the live route
     const yaw = portalYaw(this.anchor) + (entering ? 0 : Math.PI)
     const opening = Math.min(1,t/.14,(1-t)/.1)
     const finished = t===1
     if (finished) this.phase = entering ? 'stage' : 'backstage'
-    return {actor:{position,yaw,motion,pose},opening,finished}
+    return {actor:{position,yaw,motion,pose,grip},opening,finished}
   }
 }
