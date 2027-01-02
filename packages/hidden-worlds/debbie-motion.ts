@@ -11,8 +11,6 @@ const JUMP: Recipe = {clip:'RunningJump',range:[.02,.34]}
 const FLIP: Recipe = {clip:'Backflip',range:[.14,.66]}
 const FLOOR: Partial<Record<Motion,Recipe>> = {
   idle:IDLE, idleStretch:IDLE, wallEnter:WALK, wallExit:WALK,
-  floorEnter:{clip:'RopeClimb',range:[.04,.86]},
-  floorExit:{clip:'RopeClimb',range:[.86,.04]},
   skid:{clip:'Slide',range:[.55,.99]},
   slide:{clip:'Slide',range:[0,.99]},
   crouch:{clip:'Slide',still:.30},

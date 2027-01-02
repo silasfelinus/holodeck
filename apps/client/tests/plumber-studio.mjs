@@ -85,6 +85,49 @@ try {
       new MutationObserver(() => result.add(stage.dataset.avatarClip)).observe(stage,{attributes:true,attributeFilter:['data-avatar-clip']})
       return result
     })
+    const waitRig = clip => page.waitForFunction(expected => {
+      const { avatar, avatarClip } = document.querySelector('#stage').dataset
+      return avatar === 'debbie' && avatarClip === expected
+    }, clip)
+    const reloaded = []
+    page.on('request', req => {
+      if (req.url().includes('/assets/debbie-78411ad3.glb')) reloaded.push(req.url())
+    })
+    const feed = page.locator('#stage-feed-toggle')
+    if (await feed.getAttribute('aria-pressed') !== 'true') await feed.click()
+    await page.locator('#rope').click()
+    await waitRig('ropeIdle')
+    const frames = Number(await stage.getAttribute('data-stage-feed-frames'))
+    await page.waitForFunction(n => {
+      const data = document.querySelector('#stage').dataset
+      return data.stageFeed === 'live' && Number(data.stageFeedFrames) > n && data.stageFeedSubject === 'debbie'
+    }, frames)
+    await page.keyboard.down('ArrowRight')
+    await waitRig('ropeBalance')
+    await page.keyboard.up('ArrowRight')
+    await page.keyboard.down('Space')
+    await waitRig('ropeTransferFlip')
+    await page.keyboard.up('Space')
+    await waitRig('ropeIdle')
+    await page.locator('#trapeze').click()
+    await page.keyboard.down('Space')
+    await waitRig('trapezeGrab')
+    await page.keyboard.up('Space')
+    await waitRig('trapezeSwing')
+    await page.locator('#pole').click()
+    await page.keyboard.down('Space')
+    await waitRig('poleGrab')
+    await page.keyboard.up('Space')
+    await page.locator('#pool').click()
+    await waitRig('swim')
+    await page.locator('#free').click()
+    await waitRig('Idle')
+    await page.locator('#stage-feed-toggle').click()
+    assert.equal(reloaded.length, 0, 'practice modes must not reload the pinned Debbie model')
+    await page.locator('#gallery').click()
+    await page.waitForFunction(() => document.querySelector('#stage').dataset.avatar === 'stand-in')
+    await page.locator('#free').click()
+    await waitRig('Idle')
     await page.keyboard.down('KeyW')
     await page.waitForFunction(() => document.querySelector('#stage').dataset.avatarClip === 'Run')
     assert.equal(await seen.evaluate(x => x.has('Walk')),true)
@@ -177,7 +220,7 @@ try {
     page.on('request', log)
     await picker.setInputFiles(process.env.PLUMBER_DEBBIE_TEST_GLB)
     await page.waitForFunction(() => document.querySelector('#stage').dataset.avatarClip === 'Idle')
-    assert.match(await status.textContent(), /Other stations use the stand-in/)
+    assert.match(await status.textContent(), /Practice stations use poses on her rig/)
     // Cold Babylon material helpers may load same-origin JS chunks and decode
     // embedded textures through a page-local blob; neither sends GLB bytes.
     assert.deepEqual(requests.filter(({ url, method }) =>
@@ -195,7 +238,10 @@ try {
     await page.keyboard.up('Space')
     await page.keyboard.up('KeyW')
     await page.locator('#rope').click()
-    await page.waitForFunction(() => document.querySelector('#stage').dataset.avatar === 'stand-in')
+    await page.waitForFunction(() => {
+      const { avatar, avatarClip } = document.querySelector('#stage').dataset
+      return avatar === 'debbie' && avatarClip === 'ropeIdle'
+    })
     await page.locator('#free').click()
     await page.waitForFunction(() => document.querySelector('#stage').dataset.avatarClip === 'Idle')
     await page.locator('#debbie-remove').click()

@@ -1,7 +1,7 @@
 import type { DiveRotation } from '../../../packages/hidden-worlds/high-dive.ts'
 import { midnightLadder } from './midnightLadder.ts'
 import { HighDive, nearHighBoard } from '../../../packages/hidden-worlds/high-dive.ts'
-import { CAT_APPARATUS } from '../../../packages/hidden-worlds/cat-playground.ts'
+import { CAT_APPARATUS, CAT_STAGE_CEILING } from '../../../packages/hidden-worlds/cat-playground.ts'
 import { CAT_APPARATUS_LABELS, CatPlaygroundEquipment, nearCatApparatus } from '../../../packages/hidden-worlds/cat-playground-equipment.ts'
 import type { CatApparatus } from '../../../packages/hidden-worlds/cat-playground-equipment.ts'
 import { catPlaygroundScenery } from './catPlaygroundScenery.ts'
@@ -26,7 +26,7 @@ import type { RigBody } from './rigBody.ts'
 import { buildStuntEditor } from './stuntEditor.ts'
 import { CANNON_REVEAL_SECONDS, cannonPresentation } from '../../../packages/hidden-worlds/stunt-cannon-presentation.ts'
 import type { Piece } from '../../../packages/hidden-worlds/stunt-layout.ts'
-import { courseSurface, emptyLevel, isHighBoard } from '../../../packages/hidden-worlds/stunt-layout.ts'
+import { PIECES, courseSurface, emptyLevel, isHighBoard } from '../../../packages/hidden-worlds/stunt-layout.ts'
 import { DebbieAvatar } from './debbieAvatar.ts'
 import { buildStudioPortals } from './studioPortals.ts'
 import { buildStudioGliders } from './studioGliders.ts'
@@ -184,6 +184,22 @@ function start() {
     m.position.set(p.center[0]-p.normal[0]*.02,p.center[1],p.center[2]-p.normal[2]*.02);m.material=wallMat;return m
   })
   const feed = stageWallFeed(scene,canvas,wallPlanes[0]!.center[2],wallMeshes)
+  const noPieces:readonly Piece[]=[]
+  let mountedPieces:readonly Piece[]|undefined, mountedCat=false
+  const mountFeed=(pieces:readonly Piece[],cat:boolean)=>{
+    if(pieces===mountedPieces&&cat===mountedCat)return
+    mountedPieces=pieces;mountedCat=cat
+    const boards=pieces.filter(p=>isHighBoard(p.kind))
+    const highest=boards.reduce<Piece|undefined>((top,p)=>!top || p.y+PIECES[p.kind].size[1] > top.y+PIECES[top.kind].size[1] ? p : top,undefined)
+    if(!highest){feed.mountDisplay();camera.target.y=.32;return}
+    const equipmentTop=pieces.reduce((top,p)=>Math.max(top,p.y+PIECES[p.kind].size[1]),cat
+      ?Math.max(CAT_APPARATUS.trapeze.scale*(TRAPEZE_PIVOT[1]+.04),CAT_APPARATUS.pole.scale*POLE_HEIGHT)
+      :0)
+    feed.mountDisplay({equipmentTop,ceiling:CAT_STAGE_CEILING,boardX:highest.x})
+    // Use the existing Cat loft composition for custom high-board layouts
+    // too. The live-feed toggle never changes the spectator.
+    camera.target.y=1.10
+  }
   const feedButton = $<HTMLButtonElement>('stage-feed-toggle')
   let feedOn = !matchMedia('(prefers-reduced-motion: reduce)').matches
   const refreshFeedButton = () => {
@@ -413,7 +429,7 @@ function start() {
       const next = await DebbieAvatar.load(file, scene, () => epoch === avatarEpoch && !scene.isDisposed && !request.signal.aborted, signal)
       if (!next) return
       debbie = next
-      avatarStatus.textContent = 'Debbie is ready on Floor. Other stations use the stand-in.'
+      avatarStatus.textContent = 'Debbie is ready. Practice stations use poses on her rig; the transition gallery uses the stand-in.'
       if (file) {
         resetFloor()
         updateMode('free')
@@ -586,7 +602,9 @@ function start() {
     if (bowl.render(engine.getDeltaTime() / 1000)) return
     clockwork.update(mode==='free' && !document.hidden,engine.getDeltaTime()/1000)
     const cat=mode==='free' && designer.isCatPlayground()
-    showCat(cat,cat && authoredLevel.pieces.some(p=>p.kind==='ceilingBoard'))
+    const visiblePieces=mode==='free'?authoredLevel.pieces:noPieces
+    showCat(cat,cat && visiblePieces.some(p=>isHighBoard(p.kind)))
+    mountFeed(visiblePieces,cat)
     refreshCat()
     refreshDive()
     splash.setEnabled(false)
@@ -705,7 +723,9 @@ function start() {
       const renderPosition = staged?.position ?? actor.position
       const waitsOnTallBoard=diveFrame && highDive.piece?.kind==='ceilingBoard' && highDive.phase==='board' && actor.motion==='idle'
       const clip = waitsOnTallBoard ? debbie?.draw('idle',actor.pose,actor.position,actor.yaw,dt)
-        : catFrame || diveFrame ? debbie?.drawApparatus(actor.motion,actor.pose,actor.position,actor.yaw,actor.grip)
+        : catFrame || diveFrame || mode==='rope' || mode==='trapeze' || mode==='pole' || mode==='pool' ||
+          (portalFrame && portals.route.anchor.kind==='floor' && visible)
+          ? debbie?.drawApparatus(actor.motion,actor.pose,actor.position,actor.yaw,actor.grip)
         : visible && (mode==='free' || mode==='portal')
           ? debbie?.draw(actor.motion,renderPose,renderPosition,actor.yaw,dt,turn ? undefined : staged) : undefined
       const crop = !clip && staged?.crop ? Plane.FromPositionAndNormal(Vector3.FromArray(staged.crop.point),Vector3.FromArray(staged.crop.normal)) : null
@@ -729,6 +749,7 @@ function start() {
         updateBar(catFrame ? actor.bar.map((n,i)=>(n-anchor.origin[i])/anchor.scale) as V3 : actor.bar)
       }
       feed.update(feedOn&&!document.hidden&&visible ? renderPosition : undefined,dt,undefined,midnightShot)
+      feed.summarize(camera)
       report(actor.motion)
     } else {
       feed.update(undefined,0)
