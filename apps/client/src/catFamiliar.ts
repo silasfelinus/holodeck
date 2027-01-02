@@ -1,5 +1,6 @@
-// A cat from the owner's own 3D library, alive in this viewer's room and nowhere else.
-// The owner picks it on the tablet. Nothing about it is shared, uploaded or built in.
+// A cat, alive in this viewer's room and nowhere else: the one that comes with Holodeck,
+// or one from the owner's own 3D library, picked on the tablet. Nothing about a cat from a
+// library is shared, uploaded or built in, and only the keeper ever lets one in.
 import type { AbstractMesh, Ray, Scene, Vector3 } from '@babylonjs/core'
 import { FamiliarMind } from '../../../packages/hidden-worlds/familiar-mind.ts'
 import { CAT_TEMPER } from '../../../packages/hidden-worlds/familiar-clips.ts'
@@ -18,6 +19,11 @@ export const CAT_HEIGHTS=[.15,.21,.28,.36,.5,.7,1] as const
 const PACE={walk:.52,trot:1.05,run:2}
 const WORDS:Record<string,string>={trot:'trotting',stretch:'stretching',groom:'washing',stroke:'being stroked',meow:'a meow',pounce:'pouncing',turn:'turning',walk:'walking',run:'running',sit:'sitting',lie:'lying down',sleep:'sleeping',stand:'standing'}
 
+/** The cat that lives here. Anybody may call it, signed in or not. */
+export type HouseCat={name:string;sha256:string;bytes(signal:AbortSignal):Promise<Uint8Array<ArrayBuffer>|undefined>}
+type From='house'|'library'
+const FROM_KEY='holodeck.familiar.cat.from.v1'
+
 export class CatFamiliar implements FamiliarControls {
   hands:readonly Vector3[]=[]
   private readonly scene:Scene
@@ -34,45 +40,87 @@ export class CatFamiliar implements FamiliarControls {
   private heightNotice=''
   private shown=''
   private face?:ImageData
+  private readonly house?:HouseCat
+  private readonly store?:Pick<Storage,'getItem'|'setItem'>
+  /** Where the cat in the room came from. */
+  private from?:From
+  private wanted:From='house'
+  private coming?:AbortController
+  private houseNotice=''
 
   constructor(options:{scene:Scene;canvas:HTMLCanvasElement;floors:readonly AbstractMesh[];changed:()=>void
     pathClear:(place:string,from:V3,to:V3,height:number)=>boolean;access:()=>ModelAccess|undefined;allows:(library:string)=>boolean
-    others?:()=>readonly {at:V3;reach:number}[];store?:Pick<Storage,'getItem'|'setItem'>;fetcher?:typeof fetch}) {
+    others?:()=>readonly {at:V3;reach:number}[];store?:Pick<Storage,'getItem'|'setItem'>;fetcher?:typeof fetch;house?:HouseCat}) {
     this.scene=options.scene;this.canvas=options.canvas;this.changed=options.changed
+    this.house=options.house;this.store=options.store
+    try { if(options.store?.getItem(FROM_KEY)==='library')this.wanted='library' } catch { /* the one that lives here, then */ }
     this.ground=new FamiliarGround(options.scene,options.floors,options.pathClear,options.others)
     this.keeper=new CatKeeper({access:options.access,allows:options.allows,store:options.store,fetcher:options.fetcher,changed:options.changed,
-      body:{open:(bytes,sha256,live)=>this.open(bytes,sha256,live),close:()=>this.put()}})
+      body:{open:(bytes,sha256,live)=>this.open('library',bytes,sha256,live),close:()=>{if(this.from==='library')this.put()}}})
   }
 
   private get height(){return CAT_HEIGHTS[this.size]!}
-  private get state(){return this.keeper.state}
+  /** Which of them the card is about. Without a sign-in there is only the one that lives here. */
+  private get about():From{return this.from??(this.coming||this.house&&(this.wanted==='house'||!this.keeper.signed)?'house':'library')}
+  private get fetching(){return !!this.coming||this.keeper.looking||this.keeper.state==='loading'}
   get position(){return this.place}
   view():FamiliarView {
-    const {looking,signed,cat,notice}=this.keeper, out=this.state==='visible'||this.state==='loading'||looking
+    const {looking,signed,cat,notice}=this.keeper, here=!!this.animal, mine=this.about==='house'
     const lacks=this.animal?.life.missing??[]
-    return {name:cat?.label??'Your cat',out,available:signed&&!!this.frame,
-      status:looking?'Looking for your cats':this.state==='loading'?'On the way':this.state==='visible'?(this.place?(this.movement?.mode==='manual'?'Steered':this.movement?.word??''):this.ar?'Waiting for the floor':'Waiting for you'):
-        notice||(signed?'Tap to call':'Sign in first'),
-      manual:this.movement?.mode==='manual',canControl:this.state==='visible'&&!!this.place&&!this.ar,
+    return {name:mine?this.house!.name:cat?.label??'Your cat',out:here||this.fetching,available:(mine||signed)&&!!this.frame,
+      status:looking?'Looking for your cats':this.fetching?'On the way':here?(this.place?(this.movement?.mode==='manual'?'Steered':this.movement?.word??''):this.ar?'Waiting for the floor':'Waiting for you'):
+        (mine?this.houseNotice:notice)||(mine||signed?'Tap to call':'Sign in first'),
+      manual:this.movement?.mode==='manual',canControl:here&&!!this.place&&!this.ar,
       height:this.height,heightNotice:this.heightNotice,smaller:this.size>0,larger:this.size<CAT_HEIGHTS.length-1,
-      choose:this.keeper.several,
-      note:this.state!=='visible'?'A cat from your private 3D library. Only you can see it.':
+      choose:this.house?signed:this.keeper.several,
+      note:mine?(here&&signed&&notice?notice+'.':signed?'He lives here. The arrows bring cats from your own library.':'He lives here. Sign in to call cats from your own library too.'):
+        !here?'A cat from your private 3D library. Only you can see it.':
         lacks.length?'No clip of its own for '+list(lacks.map(({want})=>WORDS[want]??want))+'.':'It has a clip for everything.'}
   }
   portrait(){return this.face}
 
-  toggle(){this.keeper.toggle()}
-  choose(step:-1|1){this.keeper.choose(step)}
+  toggle() {
+    if(this.animal||this.fetching)this.home()
+    else if(this.about==='house')void this.bringHouse()
+    else this.keeper.toggle()
+  }
+  /** Around in a ring: the one that lives here, then those of the library. */
+  choose(step:-1|1) {
+    if(!this.house){this.keeper.choose(step);return}
+    if(this.fetching||!this.frame||!this.keeper.signed)return
+    if(this.about==='house')this.keeper.enter(step)
+    else if(this.keeper.atEnd(step))void this.bringHouse()
+    else this.keeper.choose(step)
+  }
+  private leave(){this.coming?.abort();this.coming=undefined;this.houseNotice='';if(this.from==='house')this.put()}
+  private home(){this.leave();this.keeper.home()}
   /** Gone, and nothing of it kept, when its owner signs out. */
-  clear(){this.keeper.clear()}
+  clear(){this.leave();this.keeper.clear()}
 
-  private async open(bytes:Uint8Array<ArrayBuffer>,sha256:string,live:()=>boolean) {
+  private async bringHouse() {
+    const house=this.house
+    if(!house||this.coming||!this.frame)return
+    const coming=this.coming=new AbortController(), live=()=>this.coming===coming
+    this.houseNotice='';this.changed()
+    let here=false
+    try { const bytes=await house.bytes(coming.signal);here=!!bytes&&live()&&await this.open('house',bytes,house.sha256,live) } catch { /* said below */ }
+    if(!live())return
+    this.coming=undefined
+    if(!here)this.houseNotice=house.name+' did not load'
+    this.changed()
+  }
+
+  private async open(from:From,bytes:Uint8Array<ArrayBuffer>,sha256:string,live:()=>boolean) {
     if(!await verifiedFamiliarBytes(bytes,sha256)||!live())return false
     const animal=await AnimalBody.load(bytes,this.scene,()=>live()&&!this.scene.isDisposed)
     if(!animal)return false
     if(!live()){animal.dispose();return false}
+    // The one before it stays until this one is ready. Only then does it go back where it came from.
+    if(from==='house')this.keeper.home()
+    this.put()
     animal.includeLayer(AR_LAYER)
-    this.animal=animal
+    this.animal=animal;this.from=this.wanted=from
+    if(this.house)try { this.store?.setItem(FROM_KEY,from) } catch { /* only for this visit, then */ }
     const natural=animal.natural>.1&&animal.natural<1.3?animal.natural:.28
     this.size=CAT_HEIGHTS.reduce<number>((best,height,i)=>Math.abs(height-natural)<Math.abs(CAT_HEIGHTS[best]!-natural)?i:best,2)
     this.movement=new FamiliarMotion(new FamiliarMind(CAT_TEMPER,animal.life.moves),PACE)
@@ -84,7 +132,7 @@ export class CatFamiliar implements FamiliarControls {
   }
   private put() {
     this.animal?.dispose()
-    this.animal=this.movement=this.place=this.face=undefined
+    this.animal=this.movement=this.place=this.face=this.from=undefined
     this.heightNotice='';this.size=2;this.ground.height=this.height
     delete this.canvas.dataset.familiarCat;delete this.canvas.dataset.familiarCatMissing
   }
@@ -119,7 +167,7 @@ export class CatFamiliar implements FamiliarControls {
     if(ar!==this.ar){this.ar=ar;this.movement?.reset()}
     this.keeper.tick(frame?.position)
     const animal=this.animal, movement=this.movement
-    if(this.state!=='visible'||!animal||!movement)return
+    if(!animal||!movement)return
     let word='away'
     if(!frame){movement.setMode('free');movement.reset();animal.hide();this.place=undefined}
     else {

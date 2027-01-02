@@ -72,6 +72,14 @@ export class CatKeeper {
     this.runtime.clear()
     void this.bring(step)
   }
+  /** In from outside the shelf: the first of them going forward, the last going back. */
+  enter(step:-1|1) {
+    if(this.looking||this.state==='loading'||!this.spot||!this.access())return
+    this.runtime.clear()
+    void this.bring(step,true)
+  }
+  /** One step further is off the shelf. */
+  atEnd(step:-1|1){return !this.mine()||(step>0?this.at>=this.shelf.length-1:this.at<=0)}
   home(){this.epoch++;this.looking=false;this.notice='';this.runtime.clear();this.changed()}
   /** Gone at once, and nothing of it kept. */
   clear(){this.visit=undefined;this.shelf=[];this.at=0;this.held=undefined;this.home()}
@@ -97,7 +105,7 @@ export class CatKeeper {
       spots:{avatar:undefined,cat:this.spot??[0,0,0]}}:undefined)
   }
 
-  private async bring(step:-1|0|1=0) {
+  private async bring(step:-1|0|1=0,enter=false) {
     const epoch=++this.epoch, now=this.access()
     if(!now)return
     const access={origin:now.origin,bearer:now.bearer}, live=()=>epoch===this.epoch&&sameAccess(this.access(),access)
@@ -116,7 +124,8 @@ export class CatKeeper {
       }
       const count=this.shelf.length
       if(!count){this.notice='No cats in your private library';return}
-      if(step)this.at=(this.at+step+count)%count
+      if(enter)this.at=step>0?0:count-1
+      else if(step)this.at=(this.at+step+count)%count
       // Anything without a skeleton is a statue; go on to the next one, a few times.
       for(let n=0;n<Math.min(6,count);n++) {
         this.place()

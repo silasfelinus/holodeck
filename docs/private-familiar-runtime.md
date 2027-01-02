@@ -1,6 +1,11 @@
 # Owner-local Familiar playback boundary
 
-The tablet's cat (`catFamiliar.ts`) is the first familiar behind this seam. Its
+Midnight is not behind this seam. His file is public and comes with the client
+(`midnight.ts` pins its size and SHA-256), so he needs no sign-in, no library and
+no grant. The tablet's arrows go from him to the owner's own cats and back, and a
+library cat still comes only through everything below.
+
+The library cat (`catFamiliar.ts`) is the first familiar behind this seam. Its
 resolver is the owner's own tap, kept by `catKeeper.ts`:
 
 - It captures the signed-in account once, and asks everything with that sign-in.
