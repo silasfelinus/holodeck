@@ -24,3 +24,9 @@ test('a cramped imported layout uses the opposite high side bay instead of clipp
     assert.ok(high.center[1]+high.scale*STAGE_FEED_FRAME.height/2<CAT_STAGE_CEILING)
   }
 })
+
+test('beside a tall obstacle machine the screen hangs level with its top, inside the room',()=>{
+  const {center:[x,y],scale}=stageFeedMount(1.5,{equipmentTop:2,ceiling:CAT_STAGE_CEILING,boardX:0,beside:true})
+  assert.ok(Math.abs(y+STAGE_FEED_FRAME.height*scale/2-2)<1e-9)
+  assert.ok(x+STAGE_FEED_FRAME.width*scale/2<=1.5 && x-STAGE_FEED_FRAME.width*scale/2>.5)
+})

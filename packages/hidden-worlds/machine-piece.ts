@@ -74,7 +74,7 @@ const fork = ([w]: V3) => w / 2 - BORE
 /** The four stages of a car wash share one shape and one belt; each does its own job. */
 const washStage = (label: string, color: string) => ({
   label, color, contact: 'machine',
-  size: [.56, .66, .34], min: [.54, .6, .24], max: [.9, 1, 1],
+  size: [.56, .66, .34], min: [.5, .6, .24], max: [.9, 1, 1],
   triggers: ['touch', 'always', 'targets'], tuning: { speed: .42, hold: .7 },
   range: { speed: [.15, 1.5], hold: [.1, 6] }, ports: through,
 }) as const satisfies MachineSpec

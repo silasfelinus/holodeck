@@ -1,7 +1,7 @@
 // Simple original shapes for obstacle-machine pieces. Each piece is one merged,
 // vertex-coloured mesh plus its moving parts, so a full run stays cheap in a headset.
 import { Color3, Color4, FresnelParameters, Mesh, MeshBuilder, Quaternion, StandardMaterial, TransformNode, VertexBuffer, Vector3 } from '@babylonjs/core'
-import type { Scene } from '@babylonjs/core'
+import type { InstancedMesh, Scene } from '@babylonjs/core'
 import { BALL_RADIUS, BORE, DECK_MOUTH, DECK_TOP, machineOf, tubeLines } from '../../../packages/hidden-worlds/machine-piece.ts'
 import type { Coat, Machine, MachineKind, PlacedMachine } from '../../../packages/hidden-worlds/machine-piece.ts'
 import { beltWay, deckFunnel, flipperArm, liftFloor } from '../../../packages/hidden-worlds/machine-run.ts'
@@ -433,6 +433,43 @@ function ballMesh(scene: Scene, name: string): Mesh {
   shell.parent = mesh; shell.isPickable = false
   return mesh
 }
+const BITS = 36
+/** One shared handful of paper for the good moments: a lit target, and the ball popping open. */
+export class Confetti {
+  private readonly source: Mesh
+  private readonly bits: InstancedMesh[]
+  private time = 9
+  private from: readonly [number, number, number] = [0, 0, 0]
+  constructor(scene: Scene) {
+    const mat = new StandardMaterial('confetti', scene)
+    mat.emissiveColor = new Color3(.25, .25, .25); mat.specularColor = Color3.Black()
+    this.source = MeshBuilder.CreateBox('confetti', { width: .03, height: .004, depth: .018 }, scene)
+    this.source.material = mat; this.source.isPickable = false; this.source.setEnabled(false)
+    this.source.registerInstancedBuffer('color', 4)
+    const colors = [RED, GOLD, CREAM, SKY, PINK].map(c => Color4.FromHexString(c + 'ff'))
+    this.source.instancedBuffers.color = colors[0]
+    this.bits = Array.from({ length: BITS }, (_, i) => {
+      const bit = this.source.createInstance('confetti ' + i)
+      bit.instancedBuffers.color = colors[i % colors.length]; bit.isPickable = false; bit.setEnabled(false)
+      return bit
+    })
+  }
+  throw(from: readonly [number, number, number]) { this.from = [from[0], from[1], from[2]]; this.time = 0 }
+  draw(dt: number, reduced: boolean) {
+    if (this.time > 1.8) return
+    this.time += dt
+    const t = this.time, [x, y, z] = this.from, shown = !reduced && t < 1.8
+    for (const [i, bit] of this.bits.entries()) {
+      bit.setEnabled(shown)
+      if (!shown) continue
+      const a = i * 2.4, out = .25 + (i % 7) * .09, up = 1.1 + (i % 5) * .22, drag = (1 - Math.exp(-2.2 * t)) / 2.2
+      bit.position.set(x + Math.cos(a) * out * drag * 2, Math.max(.01, y + up * drag * 1.6 - .42 * t * t), z + Math.sin(a) * out * drag * 2)
+      bit.rotation.set(t * (5 + i % 4), a, t * (3 + i % 3))
+      bit.scaling.setAll(Math.min(1, (1.8 - t) * 3))
+    }
+  }
+}
+
 const spinAxis = new Vector3(), spin = new Quaternion()
 /** Put each clear ball where the run has it, and roll the one in play. */
 export function drawBalls(looks: ReadonlyMap<string, MachineLook>, idle: readonly IdleBall[], body: Body | undefined, dt: number) {
