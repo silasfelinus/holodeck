@@ -6,6 +6,7 @@ import type { Event, Input } from '../packages/space-princess/flight.ts'
 import { SAYS } from '../packages/space-princess/lines.ts'
 import { BUTTONS, CREW, DESK, EYES, WINDOW_SIDE, archAt, buttonAt, crewPlace, deskHit, deskPoint, shellPoint, windowAt } from '../packages/space-princess/plan.ts'
 import type { V3 } from '../packages/space-princess/plan.ts'
+import { AtWork, readPilot } from '../packages/space-princess/pilots.ts'
 import * as pieces from '../packages/space-princess/pieces.ts'
 import { guided3dPoint, guided3dTangent } from '../packages/space-princess/rules/path.ts'
 import * as shapes from '../packages/space-princess/shapes.ts'
@@ -85,10 +86,11 @@ test('every model is whole, faces outward and costs what a Quest 2 can pay', () 
 
 // ---- The finished pieces (tools/space-princess-set, kept with Kind Robots)
 /** A .glb as the tool writes them: one triangle, in the game's own axes. */
-function written(change: (book: { accessors: { count: number }[]; images: { mimeType: string }[] }) => void = () => {}) {
-  const blobs = [new Float32Array([1, 2, 3, 4, 5, 6, 7, 8, 10]), new Float32Array([0, 1, 0, 0, 1, 0, 0, 1, 0]), new Float32Array([0, 0, 1, 0, 1, 1]), new Uint8Array([0, 51, 102, 255, 0, 0, 0, 0, 255, 255, 0, 0]), new Uint16Array([0, 1, 2]), new Uint8Array([1, 2, 3, 4, 5])].map(a => new Uint8Array(a.buffer)), views: { byteOffset: number; byteLength: number }[] = []; let at = 0
+type Book = { accessors: { count: number }[]; images: { mimeType: string }[]; meshes: { primitives: { attributes: Record<string, number> }[] }[]; extras?: unknown }
+function written(change: (book: Book) => void = () => {}) {
+  const blobs = [new Float32Array([1, 2, 3, 4, 5, 6, 7, 8, 10]), new Float32Array([0, 1, 0, 0, 1, 0, 0, 1, 0]), new Float32Array([0, 0, 1, 0, 1, 1]), new Uint8Array([0, 51, 102, 255, 0, 0, 0, 0, 255, 255, 0, 0]), new Uint16Array([0, 1, 2]), new Uint8Array([1, 2, 3, 4, 5]), new Uint8Array([0, 0, 0, 0, 9, 8, 0, 0, 5, 0, 0, 0]), new Uint8Array([255, 0, 0, 0, 204, 51, 0, 0, 255, 0, 0, 0])].map(a => new Uint8Array(a.buffer)), views: { byteOffset: number; byteLength: number }[] = []; let at = 0
   for (const b of blobs) { at += -at & 3; views.push({ byteOffset: at, byteLength: b.length }); at += b.length } const blob = new Uint8Array(at + (-at & 3)); blobs.forEach((b, i) => blob.set(b, views[i]!.byteOffset))
-  const book = { bufferViews: views, accessors: [[5126, 3, 'VEC3'], [5126, 3, 'VEC3'], [5126, 3, 'VEC2'], [5121, 3, 'VEC4'], [5123, 3, 'SCALAR']].map(([componentType, count, type], bufferView) => ({ bufferView, componentType, count: count as number, type })), images: [{ bufferView: 5, mimeType: 'image/webp' }], meshes: [{ primitives: [{ attributes: { POSITION: 0, NORMAL: 1, TEXCOORD_0: 2, COLOR_0: 3 }, indices: 4 }] }] }; change(book)
+  const book: Book & { bufferViews: unknown } = { bufferViews: views, accessors: [[5126, 3, 'VEC3', 0], [5126, 3, 'VEC3', 1], [5126, 3, 'VEC2', 2], [5121, 3, 'VEC4', 3], [5123, 3, 'SCALAR', 4], [5121, 3, 'VEC4', 6], [5121, 3, 'VEC4', 7]].map(([componentType, count, type, bufferView]) => ({ bufferView, componentType, count: count as number, type })), images: [{ bufferView: 5, mimeType: 'image/webp' }], meshes: [{ primitives: [{ attributes: { POSITION: 0, NORMAL: 1, TEXCOORD_0: 2, COLOR_0: 3 }, indices: 4 }] }] } as Book & { bufferViews: unknown }; change(book)
   let text = new TextEncoder().encode(JSON.stringify(book)); text = new Uint8Array([...text, ...Array<number>(-text.length & 3).fill(32)]); const out = new Uint8Array(28 + text.length + blob.length), head = new DataView(out.buffer); [0x46546c67, 2, out.length, text.length, 0x4e4f534a].forEach((v, i) => head.setUint32(i * 4, v, true)); out.set(text, 20); head.setUint32(20 + text.length, blob.length, true); head.setUint32(24 + text.length, 0x004e4942, true); out.set(blob, 28 + text.length); return out.buffer
 }
 test('a finished piece is read as it was made, and anything else is turned away', () => {
@@ -96,6 +98,27 @@ test('a finished piece is read as it was made, and anything else is turned away'
   assert.equal(pieces.readPiece(new ArrayBuffer(8)), null); assert.equal(pieces.readPiece(written().slice(0, -4)), null, 'cut short'); assert.equal(pieces.readPiece(written(b => { b.images[0]!.mimeType = 'text/html' })), null); assert.equal(pieces.readPiece(written(b => { b.accessors[0]!.count = 1e9 })), null); assert.equal(pieces.readPiece(written(b => { b.accessors[1]!.count = 2 })), null)
 })
 
+/** Where a rigged pilot's bones are, in metres: her left, up, ahead. */
+const STANDS = [[0, 0.92, -0.02], [0, 1.02, -0.02], [0, 1.12, -0.02], [0, 1.22, -0.02], [0, 1.27, -0.02], [0, 1.36, -0.02], [0.03, 1.23, -0.02], [0.15, 1.23, -0.04], [0.21, 1.02, -0.05], [0.28, 0.82, -0.01], [-0.03, 1.23, -0.02], [-0.15, 1.23, -0.04], [-0.21, 1.02, -0.05], [-0.28, 0.82, -0.01], [0.08, 0.83, -0.02], [0.11, 0.49, 0.01], [0.13, 0.14, -0.05], [0.16, 0.04, 0.05], [-0.08, 0.83, -0.02], [-0.11, 0.49, 0.01], [-0.13, 0.14, -0.05], [-0.16, 0.04, 0.05]]
+const manned = (change: (book: Book) => void = () => {}) => written(b => { Object.assign(b.meshes[0]!.primitives[0]!.attributes, { JOINTS_0: 5, WEIGHTS_0: 6 }); b.extras = { bones: STANDS }; change(b) })
+test('a pilot is read with the bones that hold each corner, and turned away without them', () => {
+  const p = readPilot(manned())!; assert.deepEqual([...p.joints], [0, 0, 0, 0, 9, 8, 0, 0, 5, 0, 0, 0], 'a bone is a place in a list, not a share'); assert.deepEqual([...p.weights.slice(4, 6)].map(v => Math.round(v * 10) / 10), [0.8, 0.2]); assert.equal(p.rest.length, 22); assert.equal(p.rest.find(b => b.name === 'LeftHand')!.parent, 'LeftForeArm')
+  assert.equal(readPilot(written()), null, 'a piece without bones'); assert.equal(readPilot(manned(b => { b.extras = { bones: STANDS.slice(1) } })), null)
+})
+test('each of the crew keeps her feet down, her hands on her own console, and one of them to talk with', () => {
+  const { rest } = readPilot(manned())!; const put = (w: AtWork, bone: number, p: readonly number[]) => [0, 1, 2].map(k => { const o = bone * 12 + k * 4; return w.rows[o]! * -p[0]! + w.rows[o + 1]! * p[1]! + w.rows[o + 2]! * p[2]! + w.rows[o + 3]! }) as V3, hand = (w: AtWork, side: number) => put(w, side ? 13 : 9, STANDS[side ? 13 : 9]!)
+  for (const c of CREW) {
+    const w = new AtWork(c.id, rest), reach = { far: 0, near: 9 }; let moved = 0, was = hand(w, 0)
+    for (let t = 0; t < 40; t += 1 / 36) {
+      w.update(t, 1 / 36); assert.ok(w.rows.every(Number.isFinite)); const left = hand(w, 0), right = hand(w, 1); assert.ok(left[0] < -0.1 && right[0] > 0.1, c.id + ': her left is on the left of whoever stands behind her'); if (t < 1) { was = left; continue }
+      for (const h of [left, right]) { assert.ok(h[1] > c.foot + 0.19 && h[1] < c.foot + 0.50, c.id + ' has a hand at ' + h[1]); reach.far = Math.max(reach.far, h[2]); reach.near = Math.min(reach.near, h[2]) } moved = Math.max(moved, Math.hypot(...minus(left, was)) * 36); was = left
+      for (const foot of [17, 21]) assert.ok(Math.abs(put(w, foot, STANDS[foot]!)[1] - 0.04) < 0.03, c.id + ' has lifted a foot')
+    }
+    assert.ok(reach.near > 0.08 && reach.far < 0.50, c.id + ' ' + JSON.stringify(reach)); assert.ok(moved < 1.6, c.id + ' snatches: ' + moved)
+    const before = [hand(w, 0)[1], hand(w, 1)[1]]; for (let t = 40; t < 43; t += 1 / 36) w.update(t, 1 / 36, true); const up = [hand(w, 0)[1] - before[0]!, hand(w, 1)[1] - before[1]!]; assert.ok(Math.max(...up) > 0.08 && Math.min(...up) < 0.08, c.id + ' talks with one hand: ' + up)
+    for (let t = 43; t < 46; t += 1 / 36) w.update(t, 1 / 36, false, true); const won = hand(w, 0)[1] + hand(w, 1)[1]; for (let t = 46; t < 52; t += 1 / 36) w.update(t, 1 / 36, false, true, true); assert.ok(won > hand(w, 0)[1] + hand(w, 1)[1], c.id + ' cheers, but not for somebody who wants it calm')
+  }
+})
 test('the way through the finished estuary is clear, and nothing stands in the foot of a road', () => {
   const path = (z: number) => guided3dPoint(z * 15), e = pieces.estuary(path); assert.ok(e.reef.length > 60 && e.kelp.length > 30 && e.buoys.length > 30)
   for (const kind of ['reef', 'kelp', 'buoys'] as const) for (const p of e[kind]) assert.ok(Math.abs(p.at[0] - path(p.at[2]).x) > 5.5, `${kind} at ${p.at}`)

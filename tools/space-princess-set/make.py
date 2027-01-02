@@ -5,7 +5,7 @@ import time
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
-BOOKS = ("seahorse", "creatures", "places", "ships", "bridge")
+BOOKS = ("seahorse", "creatures", "places", "ships", "bridge", "cats")
 
 
 def one(job):
