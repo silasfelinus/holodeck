@@ -6,6 +6,7 @@ import type { Camera, Mesh, Scene } from '@babylonjs/core'
 import { HOME_POT, UNIT, homeStage, pointPot, pointShelf, settle } from '../../../packages/alchemy-lab/home.ts'
 import type { Home, HomeStage, Hung, Spot } from '../../../packages/alchemy-lab/home.ts'
 import { Cauldron } from '../../../packages/alchemy-lab/brew.ts'
+import { far } from '../../../packages/alchemy-lab/globes.ts'
 import type { Side } from '../../../packages/alchemy-lab/globes.ts'
 import type { Keeper } from '../../../packages/alchemy-lab/keep.ts'
 import { boardAt } from '../../../packages/alchemy-lab/lab.ts'
@@ -14,7 +15,7 @@ import { elementOf } from '../../../packages/alchemy-lab/rules/engine.ts'
 import type { Familiar } from '../../../packages/alchemy-lab/rules/secrets.ts'
 import type { LabSounds } from '../../../packages/alchemy-lab/rules/sound.ts'
 import { createRoomModel } from '../../../packages/hidden-worlds/room-model.ts'
-import type { RoomModel, RoomPlane, RoomSurface } from '../../../packages/hidden-worlds/room-model.ts'
+import type { RoomModel, RoomPlane } from '../../../packages/hidden-worlds/room-model.ts'
 import type { Effect } from '../../../packages/hidden-worlds/effect-registry.ts'
 import { QuestRoomPlaneReader } from '../../../packages/hidden-worlds/quest-room-planes.ts'
 import type { QuestPlaneFrame } from '../../../packages/hidden-worlds/quest-room-planes.ts'
@@ -32,9 +33,9 @@ const PATIENCE = 0.7, LATE = 12, LOOK = 0.25
 type Moving = 'pot' | 'shelf'
 
 /** Flat surfaces as the reader has them, where the scene has them, on a floor that is there even when nobody marked it. */
-export function sceneRoom(surfaces: readonly RoomSurface[], scale: number, flip: boolean, floor: number | null, near: Vec3): RoomModel | null {
+export function sceneRoom(seen: readonly RoomPlane[], scale: number, flip: boolean, floor: number | null, near: Vec3): RoomModel | null {
   const turn = ([x, y, z]: Vec3, k: number): Vec3 => [x * k, y * k, z * k * (flip ? -1 : 1)]
-  const planes: RoomPlane[] = surfaces.map(s => { const [a, b] = s.vertices as [Vec3, Vec3]; return { id: s.id, label: s.label, center: turn(s.center, scale), normal: turn(s.normal, 1), width: s.width * scale, height: s.height * scale, u: turn([b[0] - a[0], b[1] - a[1], b[2] - a[2]], 1), tags: s.tags } })
+  const planes: RoomPlane[] = seen.map(p => ({ ...p, center: turn(p.center, scale), normal: turn(p.normal, 1), width: p.width * scale, height: p.height * scale, ...p.u ? { u: turn(p.u, 1) } : {} }))
   if (!planes.length) return null
   if (floor !== null && !planes.some(p => p.label === 'floor')) planes.push({ id: 'ground', label: 'floor', center: [near[0], floor, near[2]], normal: [0, 1, 0], width: 30, height: 30 })
   return createRoomModel({ planes })
@@ -47,6 +48,8 @@ export class HomeLab implements Around {
   private camera: Camera | null = null; private on = false; private joined = false; private since = 0; private looked = 0
   private room: RoomModel | null = null; private floor: number | null = null; private surfaces = ''; private laidWith: string | null = null; private home: Home | null = null; private stage: HomeStage | null = null
   private chosen: { pot: Spot | null; shelf: Hung | null } = { pot: null, shelf: null }; private moving: Moving | null = null
+  /** Where somebody was, and looked, when it was last set out for them. */
+  private from: { eyes: Vec3; look: number } = { eyes: [0, 0, 0], look: 0 }
   private clear = 1; private still = false; private readonly hidden = new Set<Familiar>()
   private plate: { mesh: Mesh; paint: DynamicTexture; told: string } | null = null
 
@@ -80,19 +83,24 @@ export class HomeLab implements Around {
     this.since += seconds; this.looked -= seconds
     if (this.looked > 0 || this.laidWith !== null && this.since > LATE && !this.moving) return
     this.looked = LOOK
-    const { room } = this.reader.read(frame as QuestPlaneFrame<XRSpace, XRReferenceSpace>, reference), eyes = this.eyes()
-    const found = room ? JSON.stringify(room.surfaces.map(s => [s.label, ...s.center.map(v => Math.round(v * 20)), Math.round(s.width * 20)])) : ''
-    if (found !== this.surfaces) { this.surfaces = found; this.room = room ? sceneRoom(room.surfaces, scale, !this.scene.useRightHandedSystem, this.floor, eyes) : null }
-    if (this.laidWith === null ? this.room !== null || this.since > PATIENCE : this.laidWith !== found && this.since < LATE && this.untouched) this.lay()
+    this.reader.read(frame as QuestPlaneFrame<XRSpace, XRReferenceSpace>, reference)
+    const { seen } = this.reader, eyes = this.eyes(), found = JSON.stringify(seen.map(s => [s.label, ...s.center.map(v => Math.round(v * 20)), Math.round(s.width * 20)]))
+    if (seen.length && found !== this.surfaces) { this.surfaces = found; this.room = sceneRoom(seen, scale, !this.scene.useRightHandedSystem, this.floor, eyes) }
+    if (this.laidWith === null) { if (this.room || this.since > PATIENCE) { this.from = { eyes, look: this.look() }; this.lay() } return }
+    // The room was late, or more of it has been recognised: everything moves once, unless it would hardly move or somebody has begun.
+    if (this.laidWith === this.surfaces || this.since > LATE || !this.untouched || !this.home) return
+    const { pot, shelf } = this.settled(); this.laidWith = this.surfaces
+    if (far(pot.at, this.home.pot.at) > 0.12 || far(shelf.at, this.home.shelf.at) > 0.12 || shelf.size !== this.home.shelf.size) this.lay()
   }
   /** Nobody has begun anything that a better place would spoil. */
   private get untouched() { const lab = this.lab?.lab; return !this.chosen.pot && !this.chosen.shelf && !this.moving && (!lab || lab.pot.now.stage === 'empty' && lab.globes.loose.length === 0) }
   private eyes(): Vec3 { const p = this.camera!.globalPosition; return [p.x, p.y, p.z] }
+  private settled() { return settle(this.room, this.from.eyes, this.from.look, this.ground(), this.chosen) }
   private look() { const f = this.camera!.getDirection(Vector3.Forward()); return Math.atan2(f.x, f.z) }
   private ground() { return this.floor ?? this.eyes()[1] - 1.25 }
   private lay() {
-    this.laidWith = this.surfaces; const eyes = this.home && (this.chosen.pot || this.chosen.shelf) ? this.home.eyes : this.eyes()
-    const home = this.home = settle(this.room, eyes, this.look(), this.ground(), this.chosen), newest = this.keeper.newest[0], stage = this.stage = homeStage(home, this.lab?.alcove ?? (newest ? elementOf(newest)!.alcove : 0)); stage.nook.hidden = this.hidden
+    this.laidWith = this.surfaces
+    const home = this.home = this.settled(), newest = this.keeper.newest[0], stage = this.stage = homeStage(home, this.lab?.alcove ?? (newest ? elementOf(newest)!.alcove : 0)); stage.nook.hidden = this.hidden
     this.lab ??= new LabRoom(this.scene, this.canvas, stage.origin, { leave: () => { this.box.close(false) }, haptic: (side, strength) => { this.acts.haptic(side, strength) }, stand: () => { /* nobody is moved about in their own room */ }, worn: () => true, store: null, calm: () => this.still || this.acts.calm() }, {
       keeper: this.keeper, sounds: this.sounds, laid: stage, quiet: () => this.acts.quiet(), aside: { aim: (from, way) => this.aim(from, way), press: (u, v, side) => { this.press(u, v, side) } },
     })
@@ -104,7 +112,7 @@ export class HomeLab implements Around {
   /** What the register of everything drawn knows of it: the laboratory itself and each of its animals. */
   private parts(): Effect[] {
     return [
-      { id: STATION_ID, kind: 'toy', cost: 30, apply: p => { this.clear = p.opacity; this.still = p.motionScale > 0 && p.motionScale < 1 }, remove: () => { this.joined = false; this.box.close(false) } },
+      { id: STATION_ID, kind: 'toy', cost: 30, apply: p => { this.clear = p.opacity; this.still = p.motionScale > 0 && p.motionScale < 1 }, remove: () => { this.joined = false; this.acts.part(IDS); this.box.close(false) } },
       ...PETS.map((pet): Effect => ({ id: 'alchemy-home-' + pet, kind: 'creature', cost: 1, apply: p => { if (p.opacity > 0) this.hidden.delete(pet); else if (this.clear > 0) this.hidden.add(pet) }, remove: () => { /* goes with the laboratory */ } })),
     ]
   }
@@ -146,7 +154,7 @@ export class HomeLab implements Around {
       put: (from, way) => {
         const at = where(from, way); if (!at) return false
         // Where somebody stands now is where they use it from.
-        if (this.home) this.home.eyes = this.eyes(); if ('size' in at) this.chosen.shelf = at; else this.chosen.pot = at
+        this.from = { eyes: this.eyes(), look: this.look() }; if ('size' in at) this.chosen.shelf = at; else this.chosen.pot = at
         this.chosen.pot ??= this.home?.pot ?? null; this.chosen.shelf ??= this.home?.shelf ?? null; this.moving = null; if (this.lab) this.lab.placing = null; this.lay(); return true
       },
     }

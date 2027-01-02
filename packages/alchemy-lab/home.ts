@@ -80,18 +80,33 @@ function* stretches(wall: Wall, piece: Piece): Generator<{ x: number; y: number;
     const w = piece.wide * size / 2, h = piece.high * size, far = wall.half - w - 0.02; if (far < 0) continue
     const n = Math.max(1, Math.ceil(far * 2 / 0.1))
     for (let i = 0; i <= n; i++) {
-      const x = -far + 2 * far * i / n, near = wall.blocked.filter(b => b.x1 > x - w && b.x0 < x + w), feet = piece.foot === undefined ? [wall.low, ...near.map(b => b.y1)].sort((a, b) => a - b) : [piece.foot]
-      const y = feet.find(y0 => y0 >= wall.low - 1e-6 && y0 + h <= wall.high - 0.01 && near.every(b => b.y1 <= y0 + 1e-6 || b.y0 >= y0 + h)); if (y !== undefined) yield { x, y, size }
+      const x = -far + 2 * far * i / n, near = wall.blocked.filter(b => b.x1 > x - w && b.x0 < x + w), feet = (piece.foot === undefined ? [wall.low, ...near.map(b => b.y1)].sort((a, b) => a - b) : [piece.foot]).filter(y0 => y0 >= wall.low - 1e-6 && y0 + h <= wall.high - 0.01 && near.every(b => b.y1 <= y0 + 1e-6 || b.y0 >= y0 + h)), y = feet[0]
+      if (y === undefined) continue
+      yield { x, y, size }; const high = wall.high - 0.02 - h; if (piece.foot === undefined && high > y + 0.1 && near.every(b => b.y1 <= high || b.y0 >= high + h)) yield { x, y: high, size }
     }
   }
 }
 const onWall = (wall: Wall, { x, y, size }: { x: number; y: number; size: number }): Hung => { const at = add(wall.center, wall.right, x); return { at: [at[0], y, at[2]], yaw: wall.yaw, size, on: 'wall', id: wall.id } }
-/** The best free stretch: large, in front of them and not across the house. */
-function hang(walls: readonly Wall[], piece: Piece, eyes: Vec3, look: number): Hung | null {
+/** The book to the left of the cauldron and the box to the right, in metres from its foot, both turned to whoever reads them. */
+function beside({ at, yaw }: Spot, eyes: Vec3) {
+  const place = (r: number, y: number) => { const p = add(add([0, y, 0], aside(yaw), r), ahead(yaw + Math.PI), 0.14); return { at: p, yaw: wayTo(sub(eyes, at), p) } }
+  return { leaf: place(-0.66, 0.4), box: place(0.64, 0.4) }
+}
+/** How much of the shelves somebody at the cauldron could not see for the cauldron, the book and the box, 0 to 1. */
+function hidden(hung: Hung, pot: Spot, eyes: Vec3): number {
+  const { leaf, box } = beside(pot, eyes), boards = ([[leaf, 0.3, 0.24], [box, 0.33, 0.36]] as const).map(([b, w, h]) => ({ at: add(b.at, pot.at), right: aside(b.yaw), into: ahead(b.yaw), w, h })), heart = add(pot.at, [0, HOME_POT.top * 0.6, 0]), right = aside(hung.yaw); let n = 0
+  for (const y of [0.45, 0.8, 1.15, 1.5, 1.9]) for (const x of [-0.65, 0, 0.65]) {
+    const way = sub(add(add(hung.at, [0, y * hung.size, 0]), right, x * hung.size), eyes), far = Math.hypot(...way), to = unit(way), o = sub(heart, eyes), along = dot(o, to)
+    if (along > 0 && along < far && Math.hypot(...sub(o, add([0, 0, 0], to, along))) < HOME_POT.body + 0.03 || boards.some(b => { const d = dot(to, b.into); if (Math.abs(d) < 1e-3) return false; const t = dot(sub(b.at, eyes), b.into) / d; if (t <= 0 || t >= far) return false; const hit = sub(add(eyes, to, t), b.at); return Math.abs(dot(hit, b.right)) < b.w && Math.abs(hit[1]) < b.h })) n++
+  }
+  return n / 15
+}
+/** The best free stretch: large, in front of them, in plain sight and not across the house. */
+function hang(walls: readonly Wall[], piece: Piece, eyes: Vec3, look: number, behind: (hung: Hung) => number = () => 0): Hung | null {
   let best: { hung: Hung; worth: number } | null = null
   for (const wall of walls) for (const s of stretches(wall, piece)) {
-    const hung = onWall(wall, s), far = Math.hypot(hung.at[0] - eyes[0], hung.at[2] - eyes[2]), worth = s.size * 3 - Math.abs(far - 1.8) * 0.45 - (far < 0.8 ? 2 : 0) - (1 - Math.cos(wayTo(eyes, hung.at) - look)) * 0.9 - (1 - Math.cos(wayTo(eyes, hung.at) - hung.yaw)) * 0.5
-    if (!best || worth > best.worth + 1e-9) best = { hung, worth }
+    const hung = onWall(wall, s), far = Math.hypot(hung.at[0] - eyes[0], hung.at[2] - eyes[2]), worth = s.size * 3 - Math.abs(far - 1.8) * 0.45 - (far < 0.8 ? 2 : 0) - (1 - Math.cos(wayTo(eyes, hung.at) - look)) * 0.9 - (1 - Math.cos(wayTo(eyes, hung.at) - hung.yaw)) * 0.5 - s.y * 0.05
+    if (!best || worth > best.worth + 1e-9 && worth - behind(hung) * 2 > best.worth + 1e-9) best = { hung, worth: worth - behind(hung) * 2 }
   }
   return best?.hung ?? null
 }
@@ -113,9 +128,9 @@ export function potSpot(room: RoomModel | null, eyes: Vec3, look: number, floor:
   return { at: [at[0], Math.max(floor + 0.35, at[1]), at[2]], yaw: look, on: 'air', id: null }
 }
 /** The shelves: on the clearest wall, or on the floor a few steps away where no wall is known. */
-export function shelfSpot(walls: readonly Wall[], eyes: Vec3, look: number, floor: number): Hung {
-  const hung = hang(walls, UNIT, eyes, look); if (hung) return hung
-  const at = add([eyes[0], floor, eyes[2]], ahead(look), 1.9); return { at, yaw: look, size: 1, on: 'air', id: null }
+export function shelfSpot(walls: readonly Wall[], eyes: Vec3, look: number, floor: number, pot: Spot): Hung {
+  const behind = (h: Hung) => hidden(h, pot, eyes), hung = hang(walls, UNIT, eyes, look, behind); if (hung) return hung
+  return [0, 0.5, -0.5, 0.9, -0.9, 1.3, -1.3].map((turn): { h: Hung; worth: number } => { const h: Hung = { at: add([eyes[0], floor, eyes[2]], ahead(look + turn), 2), yaw: look + turn, size: 1, on: 'air', id: null }; return { h, worth: -behind(h) * 2 - Math.abs(turn) * 0.5 } }).reduce((a, b) => b.worth > a.worth + 1e-9 ? b : a).h
 }
 /** What lies at hand: round the near side of the cauldron, then along whatever other tops there are. */
 function handy(home: Omit<Home, 'hand' | 'portrait'>): Place[] {
@@ -128,7 +143,7 @@ function handy(home: Omit<Home, 'hand' | 'portrait'>): Place[] {
 }
 /** The whole of it for somebody at `eyes` who looks along `look`. What they have chosen themselves is left where they put it. */
 export function settle(room: RoomModel | null, eyes: Vec3, look: number, floor: number, chosen: { pot?: Spot | null; shelf?: Hung | null } = {}): Home {
-  const walls = wallsOf(room, eyes, floor), pot = chosen.pot ?? potSpot(room, eyes, look, floor), shelf = chosen.shelf ?? shelfSpot(walls, eyes, look, floor)
+  const walls = wallsOf(room, eyes, floor), pot = chosen.pot ?? potSpot(room, eyes, look, floor), shelf = chosen.shelf ?? shelfSpot(walls, eyes, look, floor, pot)
   const free = walls.map(w => { if (w.id !== shelf.id) return w; const x = dot(sub(shelf.at, w.center), w.right), half = UNIT.wide * shelf.size / 2; return { ...w, blocked: [...w.blocked, { x0: x - half, x1: x + half, y0: shelf.at[1], y1: shelf.at[1] + UNIT.high * shelf.size }] } })
   const portrait = hang(free, { ...FRAME, wide: FRAME.wide + 0.1, sizes: [1], foot: clamp(eyes[1] - 0.05, floor + 1, floor + 1.5) }, eyes, look)
   const home = { floor, eyes, pot, shelf, room }; return { ...home, portrait, hand: handy(home) }
@@ -153,7 +168,7 @@ export function pointShelf(room: RoomModel | null, eyes: Vec3, floor: number, fr
   for (const w of walls) { const hit = meets(from, way, w.center, w.into); if (!hit || hit.far > far || dot(way, w.into) >= 0) continue; const along = dot(sub(hit.at, w.center), w.right); if (Math.abs(along) <= w.half && hit.at[1] >= w.low - 0.1 && hit.at[1] <= w.high + 0.1) { wall = w; x = along; y = hit.at[1]; far = hit.far } }
   if (wall) {
     let best: { s: { x: number; y: number; size: number }; off: number } | null = null
-    for (const s of stretches(wall, UNIT)) { const off = Math.max(0, Math.abs(s.x - x) - 0.06) * 2.2 - s.size; if (!best || off < best.off) best = { s, off } }
+    for (const s of stretches(wall, UNIT)) { const off = Math.max(0, Math.abs(s.x - x) - 0.06) * 2.2 - s.size + Math.abs(s.y + UNIT.high * s.size / 2 - y) * 0.15; if (!best || off < best.off) best = { s, off } }
     if (best && Math.abs(best.s.x - x) < 1.2) return onWall(wall, best.s)
     // It is their wall: where they point is where it goes, if it has to hang in front of something.
     const size = clamp(Math.min(0.6, wall.half * 2 / UNIT.wide, (wall.high - wall.low) / UNIT.high), 0.3, 1); return onWall(wall, { x: clamp(x, -Math.max(0, wall.half - UNIT.wide * size / 2), Math.max(0, wall.half - UNIT.wide * size / 2)), y: clamp(y - UNIT.high * size / 2, wall.low, Math.max(wall.low, wall.high - UNIT.high * size)), size })
@@ -171,9 +186,8 @@ export function homeStage(home: Home, alcove: number): HomeStage {
   const rack: Rack = { alcove, at: here(home.shelf.at), yaw: home.shelf.yaw, size: home.shelf.size }, low = floor - origin[1]
   const places: Place[] = ELEMENTS.map(({ slot }) => ({ at: rackPoint(rack, shelf.back, (slot % 6 - 2.5) * shelf.across, boardTop(Math.floor(slot % 30 / 6))), yaw: rack.yaw + Math.PI, size: rack.size }))
   for (let i = 0; i < HANDY; i++) { const p = home.hand[i]; places.push(p ? { ...p, at: here(p.at) } : { at: [0, -40, 0], yaw: 0 }) }
-  // The book to the left and the box to the right, both turned to whoever reads them.
-  const beside = (r: number, n: number, y: number): Vec3 => add(add([0, y, 0], right, r), near, n), leaf = beside(-0.66, 0.14, 0.4), leafYaw = wayTo(eyes, leaf), lean = 1.15, size = 0.8, sy = Math.sin(leafYaw), cy = Math.cos(leafYaw)
-  const page: Page = { at: leaf, right: [cy, 0, -sy], up: [sy * Math.cos(lean), Math.sin(lean), cy * Math.cos(lean)], yaw: leafYaw, lean, size }, boxAt = beside(0.64, 0.14, 0.42)
+  const { leaf: { at: leaf, yaw: leafYaw }, box } = beside(pot, home.eyes), lean = 1.15, size = 0.8, sy = Math.sin(leafYaw), cy = Math.cos(leafYaw)
+  const page: Page = { at: leaf, right: [cy, 0, -sy], up: [sy * Math.cos(lean), Math.sin(lean), cy * Math.cos(lean)], yaw: leafYaw, lean, size }
   const stage: Stage = { places, bench: home.hand.length, pot: HOME_POT, racks: [rack], page, ground: homeGround(home), door: false }
 
   // Who sits where.
@@ -200,7 +214,7 @@ export function homeStage(home: Home, alcove: number): HomeStage {
       return hit ? add(here(hit.point), hit.normal, 0.012) : null
     },
   }
-  return { origin, stage, nook, box: { at: boxAt, yaw: wayTo(eyes, boxAt) }, tray: pot.on === 'air' }
+  return { origin, stage, nook, box, tray: pot.on === 'air' }
 }
 /** What a globe meets here: tables, floor and cushions under it, walls around it, and the cauldron's own iron. */
 function homeGround({ room, pot, floor, eyes }: Home): Ground {

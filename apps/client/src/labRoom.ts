@@ -193,7 +193,8 @@ export class LabRoom {
       const mine = this.aims[h.side], at: Vec3 = [h.at.x, h.at.y, h.at.z], way: Vec3 = [h.ahead.x, h.ahead.y, h.ahead.z], held = this.lab.globes.heldBy(h.side)
       Quaternion.FromLookDirectionLHToRef(h.ahead, h.up, Q); out.push({ side: h.side, at, turn: [Q.x, Q.y, Q.z, Q.w], grip: h.grip, busy: h.busy })
       if (h.busy && !held) { mine.target = null; mine.key = null; mine.grip = h.grip; mine.trigger = h.trigger; continue }
-      if (this.placing && !held) {
+      // The keys beside the box still answer: the same one calls it off.
+      if (this.placing && !held && !this.home?.aside.aim([h.from.x, h.from.y, h.from.z], way)) {
         // The other hand may be resting: whichever presses decides, and the right one shows.
         const from: Vec3 = [h.from.x + this.origin[0], h.from.y + this.origin[1], h.from.z + this.origin[2]]; if (h.side === 'right' || this.hands.length === 1 || !this.marked) this.marked = this.placing.outline(from, way)
         mine.target = null; mine.key = null; mine.grip = h.grip; if (h.trigger && !mine.trigger) { mine.trigger = true; if (this.placing.put(from, way)) { this.sounds.play('set'); this.acts.haptic(h.side, 0.5) } else { this.sounds.play('nothing'); this.acts.haptic(h.side, 0.2) } return out } mine.trigger = h.trigger; continue

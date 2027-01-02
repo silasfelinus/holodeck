@@ -84,8 +84,12 @@ export class QuestRoomPlaneReader<S,R> {
   private reference: R | undefined
   private current=new Map<string,{plane:RoomPlane;updated:number}>()
   private approved=new Map<string,{plane:RoomPlane;updated:number}>()
+  /** Every rectangle of the last read, doors, windows and the walls they are in
+   *  included, for furniture that is set out around them. Not for what treats a
+   *  wall as solid all over: that is the read's own room. */
+  seen: readonly RoomPlane[] = []
 
-  reset() { this.ids=new WeakMap();this.current.clear();this.approved.clear();this.reference=undefined }
+  reset() { this.seen=[];this.ids=new WeakMap();this.current.clear();this.approved.clear();this.reference=undefined }
 
   confirmWall(id:string): boolean {
     const entry=this.current.get(id)
@@ -118,7 +122,8 @@ export class QuestRoomPlaneReader<S,R> {
       // The pilot does not cut holes into detected polygons. Exclude the
       // whole ambiguous face, not just its candidate badge, so the course
       // and wall-stick physics cannot treat a doorway as a solid wall.
-      const openings=[...next.values()].map(x=>x.plane).filter(opening)
+      this.seen=[...next.values()].map(x=>x.plane)
+      const openings=this.seen.filter(opening)
       for (const [id,{plane}] of next) {
         if (opening(plane) || (wall(plane) && openings.some(gap=>obscuredByOpening(plane,gap)))) next.delete(id)
       }

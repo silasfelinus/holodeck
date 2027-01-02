@@ -192,6 +192,7 @@ import { LabRoom } from './labRoom'
 import type { LabHand } from './labRoom'
 import { labSaves } from './labSaves'
 import { PortableCauldron } from './portableCauldron.ts'
+import { HomeLab } from './homeLab.ts'
 import { MidwifeWard } from './midwifeWard'
 import type { WardHand } from './midwifeWard'
 import { PrincessBridge } from './princessBridge'
@@ -1446,12 +1447,15 @@ export async function start(onFirstFrame: () => void) {
   let labHaptic: (side: 'left' | 'right', strength: number) => void = () => {}, labTook = false
   const labStand = ([x, y, z]: Vec3, yaw: number, down = 0.22) => { const [ox, oy, oz] = LAB_SPACE.origin, at: Vec3 = [ox + x, oy + y + 1.6, oz + z]; standAt(at, [at[0] + Math.sin(yaw), at[1] - down, at[2] + Math.cos(yaw)]); if (immersive) faceTo(yaw) }
   const alchemy = new LabRoom(scene, canvas, LAB_SPACE.origin, { leave: () => leaveLab(), haptic: (side, strength) => labHaptic(side, strength), stand: labStand, worn: () => immersive, store: storage() ?? null, calm: () => matchMedia('(prefers-reduced-motion: reduce)').matches })
-  const portableCauldron = new PortableCauldron(scene, canvas, alchemy.keeper)
+  const portableCauldron = new PortableCauldron(scene, canvas, alchemy.keeper, alchemy.sounds)
+  // In passthrough the same box brings the whole laboratory into somebody's own room (homeLab.ts); what is drawn of it signs in with the room's other effects.
+  let homeEffects: ArEffects | undefined
+  const homeLab = portableCauldron.around = new HomeLab(scene, canvas, alchemy.keeper, alchemy.sounds, portableCauldron, { haptic: (side, strength) => labHaptic(side, strength), calm: () => matchMedia('(prefers-reduced-motion: reduce)').matches, quiet: () => player.playing, join: parts => homeEffects?.join(parts) ?? false, part: ids => homeEffects?.part(ids) })
   const portableAlchemyMode = () => immersiveAr ? 'ar' as const : immersive ? 'vr' as const : 'desktop' as const
   toolkit.connectAlchemyStation({
-    available: () => zone !== 'alchemy-lab' && !!scene.activeCamera,
+    available: () => (immersiveAr || zone !== 'alchemy-lab') && !!scene.activeCamera,
     active: () => portableCauldron.active,
-    toggle: () => { const view = scene.activeCamera; if (view && zone !== 'alchemy-lab') portableCauldron.toggle(view, zone, portableAlchemyMode()) },
+    toggle: () => { const view = scene.activeCamera; if (view && (immersiveAr || zone !== 'alchemy-lab')) portableCauldron.toggle(view, zone, portableAlchemyMode()) },
   })
   if (alchemy.floor) floors.push(alchemy.floor)
   const LAB_GATE = hubGateReturn('alchemy-lab')
@@ -3254,7 +3258,7 @@ export async function start(onFirstFrame: () => void) {
     if (zone === 'hub' && here && Math.hypot(here.x - BRIDGE_GATE.position[0], here.z - BRIDGE_GATE.position[2]) < 3.4) bridge.prepare()
     bridge.update(zone === 'princess-bridge' && !cubeArena.active, scene.activeCamera, Math.min(engine.getDeltaTime(), 100) / 1000, immersive, !document.hidden && (!immersive || headsetAwake()))
     if (zone === 'hub' && here && Math.hypot(here.x - LAB_GATE.position[0], here.z - LAB_GATE.position[2]) < 3.4) void alchemy.prepare()
-    alchemy.update(zone === 'alchemy-lab' && !cubeArena.active, scene.activeCamera, Math.min(engine.getDeltaTime(), 100) / 1000, immersive, !document.hidden && (!immersive || headsetAwake()))
+    alchemy.update(zone === 'alchemy-lab' && !cubeArena.active && !immersiveAr, scene.activeCamera, Math.min(engine.getDeltaTime(), 100) / 1000, immersive, !document.hidden && (!immersive || headsetAwake()))
     // A place in the city that somebody asked for while they were elsewhere: once they stand in it.
     if (wanted !== null && zone === 'superfamous' && !ladder.riding && here && city.within(here)) { const id = wanted; wanted = null; city.goTo(id) }
     placesPanel.here(zone)
@@ -3353,7 +3357,7 @@ export async function start(onFirstFrame: () => void) {
     hunt.dispose()
     ward.dispose()
     bridge.dispose()
-    portableCauldron.dispose()
+    homeLab.dispose(); portableCauldron.dispose()
     alchemy.dispose()
     for (const { door } of huntDoors) door.dispose()
     games.dispose()
@@ -3427,7 +3431,7 @@ export async function start(onFirstFrame: () => void) {
       for (const eye of xrCamera.rigCameras) eye.layerMask = AR_LAYER
     })
     const arMarks = new ArWallMarks(scene, canvas)
-    const arEffects = new ArEffects(toys, matchMedia('(prefers-reduced-motion: reduce)').matches, arMarks)
+    const arEffects = homeEffects = new ArEffects(toys, matchMedia('(prefers-reduced-motion: reduce)').matches, arMarks)
     toys.onArRayImpact = (at, normal) => arMarks.show(arToyWorld.markLines(at, normal))
     const arWall = new ArWallPreview(scene, canvas, () => toolkit.connectAr(arControl))
     const arTargets = new ArPracticeTargets(scene, canvas)
@@ -3592,6 +3596,8 @@ export async function start(onFirstFrame: () => void) {
         }
         offerArTablet = true
         showAr(activeAr(), arHelp())
+        // From the laboratory into your own room: it comes along.
+        if (zone === 'alchemy-lab' && !portableCauldron.active && scene.activeCamera) portableCauldron.toggle(scene.activeCamera, zone, 'ar')
       } catch {
         const stillImmersive = Number(helper.state) === WebXRState.IN_XR
         if (!stillImmersive && Number(helper.state) === WebXRState.NOT_IN_XR) leaveArPresentation()
@@ -3719,6 +3725,7 @@ export async function start(onFirstFrame: () => void) {
           arTargets.lost()
           arWall.invalidate()
           arMarks.track(undefined, 0, 1)
+          homeLab.reset()
         })
       }).catch(() => {})
       const visibilityFx = () => {
@@ -3755,7 +3762,6 @@ export async function start(onFirstFrame: () => void) {
           }
           arToyTracked = tracked
           arEffects.track(engine.getDeltaTime() / 1000, tracked, [head.position.x, 0, head.position.z])
-          if (!tracked) portableCauldron.close(false)
           arWall.frame(frame, ref, head, scale, tracked)
           const face = arWall.confirmedFace()
           arToyWorld.track(floor, face, scale, !scene.useRightHandedSystem)
@@ -3770,6 +3776,7 @@ export async function start(onFirstFrame: () => void) {
             arTargets.frame({ eyes: [at.x, at.y, at.z], ahead: [forward.x, forward.y, forward.z], floor, wall: arToyWorld.hasWall }, arToyWorld)
           }
           arRoomScan.frame(frame, ref, scale, tracked)
+          homeLab.read(frame, ref, scale, tracked, floor, engine.getDeltaTime() / 1000)
         }
         const hands: ToyHand[] = []
         if (immersive && !cubeArena.active && session.visibilityState === 'visible') for (const controller of xr.input.controllers) {
@@ -4340,16 +4347,16 @@ export async function start(onFirstFrame: () => void) {
       labHaptic = (side, strength) => bandHaptic(side, strength)
       const labRay = new Ray(Vector3.Zero(), Vector3.Forward(), 20)
       const labFrame = manager.onXRFrameObservable.add(() => {
-        if (!immersive || cubeArena.active || zone !== 'alchemy-lab' || session.visibilityState !== 'visible') return
+        if (!immersive || cubeArena.active || (immersiveAr ? !homeLab.ready : zone !== 'alchemy-lab') || session.visibilityState !== 'visible') return
         const hands: LabHand[] = []
         for (const controller of xr.input.controllers) {
           const { handedness: side, targetRayMode } = controller.inputSource, pad = padOf(controller.inputSource)
           if ((side !== 'left' && side !== 'right') || targetRayMode !== 'tracked-pointer') continue
           controller.getWorldPointerRayToRef(labRay); labRay.length = 20
           const node = controller.grip ?? controller.pointer
-          hands.push({ side, at: node.absolutePosition.add(labRay.direction.scale(0.04)), from: labRay.origin.clone(), ahead: labRay.direction.clone(), up: controller.pointer.getDirection(Vector3.Up()), grip: pad?.buttons[1]?.pressed === true, trigger: pad?.buttons[0]?.pressed === true, busy: tablet.holding(controller) || !!tablet.owns(labRay) })
+          hands.push({ side, at: node.absolutePosition.add(labRay.direction.scale(0.04)), from: labRay.origin.clone(), ahead: labRay.direction.clone(), up: controller.pointer.getDirection(Vector3.Up()), grip: pad?.buttons[1]?.pressed === true, trigger: pad?.buttons[0]?.pressed === true, busy: tablet.holding(controller) || !!tablet.owns(labRay) || immersiveAr && !!toys.holds(side) })
         }
-        alchemy.headset(hands)
+        if (immersiveAr) homeLab.headset(hands); else alchemy.headset(hands)
       })
       rideInXR(spaceCouch, xr, session, () => immersive && !cubeArena.active && zone === 'space-couch', controller => tablet.holding(controller), side => libraryStick === side || tablet.hasStick(side))
       couchHaptic = (strength, ms) => { if (canvas.dataset.toolHaptics === 'true') for (const source of session.inputSources) try { void (source.gamepad as { hapticActuators?: readonly { pulse?: (strength: number, ms: number) => Promise<boolean> }[] } | undefined)?.hapticActuators?.[0]?.pulse?.(Math.min(1, strength), ms) } catch { /* no rumble on this controller */ } }
