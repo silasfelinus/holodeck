@@ -1073,6 +1073,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       controlsCheck = performance.now()
       if (drawnControls !== controlsPages.signature(controlsNow())) draw()
     }
+    decks.tick(performance.now())
     if (state.page === 'decks' && performance.now() - decksCheck > 250) {
       decksCheck = performance.now()
       if (drawnDecks !== decks.signature()) draw()
@@ -2224,6 +2225,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     connectVault(controls: VaultTabletControls) { vault = controls; sync() },
     /** Whether the Steam shelf is open on the tablet now. */
     steamOpen() { return inUse() && (state.page === 'steam' || state.page === 'steam-search') },
+    connectTarot(origin:()=>string) { decks.setTarotOrigin(origin) },
     connectToys(controls: ToyControls) { toys = controls; decks.connect(controls.deck); sync() },
     connectAlchemyStation(controls: NonNullable<typeof alchemyStation>) { alchemyStation = controls; sync() },
     connectPlaces(controls: PlacesControls) { places = controls; placesPage(); sync() },
