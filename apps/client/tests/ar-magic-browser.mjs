@@ -86,23 +86,44 @@ try {
   await move('left',-.28,1.16,-.44);await frames(3)
   await button('left','squeeze',1);await frames(2);await button('left','squeeze',0)
   await still('hat',0)
-  await move('left',.27,1.195,-.542);await frames(3)
-  await button('left','squeeze',1)
-  await still('hat',1)
-  await expect('d=>d.left==="hat-surprise" && d.magic.hat.held.length===1')
+  const reach = async () => { await move('left',.27,1.195,-.542); await frames(3) }
+  const lift = async () => { await move('left',.27,1.37,-.542); await frames(3) }
+  await reach()
+  await still('hat',0)
+  await button('right','trigger',1);await frames(4);await button('right','trigger',0)
+  await still('hat',0)
+  // Release before withdrawing: nothing leaves the hat.
+  await button('left','squeeze',1);await frames(2)
+  await still('hat',0)
+  await button('left','squeeze',0);await frames(2);await lift()
+  await still('hat',0)
+  // Pulling sideways through the crown should cancel, not reveal a surprise from thin air.
+  await reach();await button('left','squeeze',1);await frames(2)
+  await move('left',-.25,1.195,-.542);await frames(3)
+  await lift();await still('hat',0);await button('left','squeeze',0);await frames(2)
+  const pull = async n => {
+    await reach()
+    await button('left','squeeze',1);await frames(2)
+    await still('hat',n-1)
+    await lift();await still('hat',n)
+    await expect('d=>d.left==="hat-surprise" && d.magic.hat.held.length===1')
+  }
+  await pull(1)
   await move('left',-.25,1.3,-.5);await frames(6)
   await expect('d=>d.magic.hat.held.length===1')
-  console.log('PASS empty-hand reach into the virtual hat, and what comes out stays in the hand')
-  // Its own trick, and then it is let go of and stays about.
+  console.log('PASS reach and trigger alone are inert; release cancels; grip plus lift attaches to the pulling hand')
   await button('left','trigger',1);await frames(3);await button('left','trigger',0);await frames(2)
   await button('left','squeeze',0)
   await expect('d=>d.left==="none" && d.magic.hat.held.length===0 && d.magic.hat.out.length===1')
-  await frames(12);await expect('d=>d.magic.hat.out.length===1')
-  // One press, one surprise; the seventh sends the first away.
-  await button('right','trigger',1);await still('hat',2);await frames(9);await still('hat',2);await button('right','trigger',0);await frames(4)
-  for(let n=3;n<=8;n++){await button('right','trigger',1);await still('hat',n);await button('right','trigger',0);await frames(4)}
-  await expect('d=>d.magic.hat.out.length<=6 && d.magic.hat.out.length>=5')
-  console.log('PASS surprises stay, and no more than six are out')
+  for(let n=2;n<=8;n++){
+    // Space the pulls apart for the existing hat cooldown; release well outside the brim.
+    await page.waitForTimeout(400)
+    await pull(n)
+    await move('left',-.25,1.3,-.5);await frames(2)
+    await button('left','squeeze',0);await expect('d=>d.left==="none"')
+  }
+  await expect('d=>d.magic.hat.out.length===6')
+  console.log('PASS manual releases stay, and no more than six surprises are out')
   // Put that toy away: what came out of it stays.
   await key('item-magic-hat')
   await expect('d=>d.right==="none" && d.magic.hat.out.length>=5')
@@ -111,9 +132,17 @@ try {
   await key('item-stage-puffer')
   await expect('d=>d.right==="none" && d.magic?.puffer?.clouds===0')
   await pick('magic-hat')
-  await button('right','trigger',1);await still('hat',9)
+  await page.waitForTimeout(400);await pull(9)
   await page.evaluate(()=>window.magicSession.end())
   await expect('d=>d.right==="none" && d.magic?.hat?.out?.length===0 && d.magic?.puffer?.clouds===0')
+  console.log('PASS virtual hat stow, one-shot stage cloud, and XR exit cleanup')
+  await pick('magic-hat')
+  const box = await page.locator('#world').boundingBox()
+  await page.mouse.move(box.x + box.width * .44, box.y + box.height * .43)
+  await page.mouse.down()
+  await still('hat',1)
+  await page.mouse.up()
+  await expect('d=>d.magic.hat.out.length===1')
   assert.deepEqual(errors,[])
-  console.log('PASS virtual hat trigger fallback and stow, one-shot stage cloud, and XR exit cleanup')
+  console.log('PASS a desktop click still produces a surprise without a tracked controller')
 } finally { await browser.close() }

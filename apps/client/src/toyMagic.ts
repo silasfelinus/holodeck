@@ -9,7 +9,7 @@ import { add, sub, unit, type Vec3 } from '../../../packages/toys/world.ts'
 import { out, type Grip, type Play, type Stage } from './toyStage'
 
 type Cloud = { side: Side; origin: Vec3; way: Vec3; at: number }
-type Mouth = { frame: Matrix; at: Vec3; up: Vec3; standing: boolean }
+type Mouth = { source: object; frame: Matrix; at: Vec3; up: Vec3; standing: boolean }
 const inv = new Matrix(), a = Vector3.Zero()
 
 export class ToyMagic implements Play {
@@ -18,6 +18,7 @@ export class ToyMagic implements Play {
   private drawn: Mouth[] = []
   /** Every hat there is to reach into, as it was last drawn. */
   mouths: readonly Mouth[] = []
+  private readonly reaching = new Map<Side, object>()
   puffs = 0
   /** `next` is whatever comes out now, and `show` lets go of it, with this speed. */
   constructor(private stage: Stage, private id: MagicToy, private motion: () => number, private next?: () => Gift, private show?: (gift: Gift, at: Vec3, v: Vec3) => void) {}
@@ -26,8 +27,25 @@ export class ToyMagic implements Play {
   reached(at: Vector3): Mouth | null {
     return this.mouths.find(({ frame }) => { frame.invertToRef(inv); Vector3.TransformCoordinatesToRef(at, inv, a); return reachesHat([a.x, a.y, a.z]) }) ?? null
   }
-  /** What a hand in there closes on, or null when it was too quick for the hat. */
-  pull(mouth: Mouth): Gift | null {
+  /** Close on a hidden surprise. Nothing is revealed until the closed hand clears the rim. */
+  grasp(side: Side, at: Vector3): boolean {
+    const mouth = this.reached(at)
+    if (!mouth) return false
+    this.reaching.set(side, mouth.source)
+    return true
+  }
+  cancelGrasp(side: Side) { this.reaching.delete(side) }
+  withdraw(side: Side, at: Vector3): Gift | null {
+    const source = this.reaching.get(side)
+    if (!source) return null
+    const mouth = this.mouths.find(mouth => mouth.source === source)
+    if (!mouth) { this.cancelGrasp(side); return null }
+    const x = at.x - mouth.at[0], y = at.y - mouth.at[1], z = at.z - mouth.at[2]
+    const rise = x * mouth.up[0] + y * mouth.up[1] + z * mouth.up[2]
+    // A sideways sweep leaves the hat through the side instead of its opening.
+    if (x * x + y * y + z * z - rise * rise > .22 ** 2) { this.cancelGrasp(side); return null }
+    if (rise < .08) return null
+    this.cancelGrasp(side)
     if (this.stage.now - this.last < .32) return null
     this.last = this.stage.now
     this.stage.sound.plop(mouth.at)
@@ -55,17 +73,17 @@ export class ToyMagic implements Play {
   }
   special(){return false}
   rest(side: Side){ this.clouds=this.clouds.filter(item=>item.side!==side) }
-  clear(){ this.clouds.length=0; this.last=-Infinity }
+  clear(){ this.clouds.length=0; this.last=-Infinity; this.reaching.clear(); this.drawn=[]; this.mouths=[] }
   step(){
     this.mouths=this.drawn; this.drawn=[]
     this.clouds=this.clouds.filter(cloud=>this.stage.now-cloud.at<.64)
   }
-  draw(frame: Matrix,_kick:number,_warm:number,_ready:boolean,tone:number,loose?:unknown){
+  draw(frame: Matrix,_kick:number,_warm:number,_ready:boolean,tone:number,loose?:object|null){
     this.stage.crowd(this.id).add(frame,1,1,1,tone)
     if(this.id!=='magic-hat') return
     const at=out(HAT_OPENING,frame), up=unit(sub(out([HAT_OPENING[0],HAT_OPENING[1]+1,HAT_OPENING[2]],frame),at))
     // One that lies on its side, or is still in the air, is no use to anybody.
-    if(loose===undefined || up[1]>.9) this.drawn.push({frame:frame.clone(),at,up,standing:loose!==undefined})
+    if(loose==null || up[1]>.9) this.drawn.push({source:loose??frame,frame:frame.clone(),at,up,standing:loose!=null})
   }
   drawAll(){
     const motion=this.motion(), air=this.stage.fx.air
