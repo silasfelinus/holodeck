@@ -2,9 +2,9 @@
 // vertex-coloured mesh plus its moving parts, so a full run stays cheap in a headset.
 import { Color3, Color4, FresnelParameters, Mesh, MeshBuilder, Quaternion, StandardMaterial, TransformNode, VertexBuffer, Vector3 } from '@babylonjs/core'
 import type { Scene } from '@babylonjs/core'
-import { BALL_RADIUS, BORE, machineOf, tubeLines } from '../../../packages/hidden-worlds/machine-piece.ts'
-import type { Machine, MachineKind, PlacedMachine } from '../../../packages/hidden-worlds/machine-piece.ts'
-import { liftFloor } from '../../../packages/hidden-worlds/machine-run.ts'
+import { BALL_RADIUS, BORE, DECK_MOUTH, DECK_TOP, machineOf, tubeLines } from '../../../packages/hidden-worlds/machine-piece.ts'
+import type { Coat, Machine, MachineKind, PlacedMachine } from '../../../packages/hidden-worlds/machine-piece.ts'
+import { beltWay, deckFunnel, flipperArm, liftFloor } from '../../../packages/hidden-worlds/machine-run.ts'
 import type { Body, IdleBall, PieceState } from '../../../packages/hidden-worlds/machine-run.ts'
 
 export type MachineLook = {
@@ -15,7 +15,8 @@ export type MachineLook = {
   ball?: Mesh
 }
 export const MACHINE_REST: PieceState = { phase: 'rest', time: 0, amount: 0 }
-export const INK = '#2b2038', CREAM = '#fff2d8', RED = '#e8554f', GOLD = '#f2b53c', TEAL = '#3cb7a5'
+export const INK = '#2b2038', CREAM = '#fff2d8', RED = '#e8554f', GOLD = '#f2b53c', TEAL = '#3cb7a5', PLUM = '#3a2f7d'
+const GOO: Record<Coat, string> = { mud: '#6b4527', slime: '#7fd13b', soap: '#eef9ff', water: '#7fd0f2' }
 
 type Spot = { at?: [number, number, number]; turn?: [number, number, number]; color: string }
 /** One material for every painted part in the stage; colour lives in the vertices. */
@@ -96,7 +97,111 @@ function pipe(scene: Scene, { id, kind }: PlacedMachine, m: Machine): Mesh {
 const plainPipe: Build = (scene, piece, m) => ({ mesh: pipe(scene, piece, m), draw() {} })
 
 type Build = (scene: Scene, piece: PlacedMachine, m: Machine) => MachineLook
+/** A painted part that can light up. Each one has its own material, so it glows alone. */
+function lamp(scene: Scene, name: string, color: string, parts: Mesh[], parent: TransformNode) {
+  const mesh = weld(name, parts, scene, parent), mat = new StandardMaterial(name, scene), glow = Color3.FromHexString(color)
+  mat.specularColor = new Color3(.1, .1, .1)
+  mesh.material = mat
+  mesh.onDisposeObservable.addOnce(() => mat.dispose())
+  return { mesh, light(level: number) { glow.scaleToRef(level, mat.emissiveColor) } }
+}
+
 const BUILD: Record<MachineKind, Build> = {
+  deck(scene, { id }, m) {
+    const { size: [w, rail, d] } = m, lip = -d / 2 + DECK_MOUTH.hole, half = Math.min(DECK_MOUTH.half, w / 2), side = w / 2 - half
+    const diamonds: Mesh[] = []
+    for (let row = 0; row < 5; row++) for (const s of [-1, 0, 1]) {
+      const u = s * w * .28 + (row % 2 ? w * .14 : 0), v = lip + .16 + row * (d / 2 - lip - .2) / 5
+      if (Math.abs(u) < w / 2 - .12) diamonds.push(box(scene, .1, .003, .1, { at: [u, DECK_TOP + .001, v], turn: [0, Math.PI / 4, 0], color: row % 2 ? '#7565d0' : '#4d3fa3' }))
+    }
+    const parts = [
+      box(scene, w, DECK_TOP, d / 2 - lip, { at: [0, DECK_TOP / 2, (d / 2 + lip) / 2], color: PLUM }), ...diamonds,
+      ...side > .02 ? [-1, 1].map(s => box(scene, side, DECK_TOP, DECK_MOUTH.hole, { at: [s * (half + side / 2), DECK_TOP / 2, -d / 2 + DECK_MOUTH.hole / 2], color: PLUM })) : [],
+      ...[-1, 1].map(s => box(scene, .04, rail, d + .08, { at: [s * (w / 2 + .02), rail / 2, 0], color: RED })),
+      box(scene, w, rail, .04, { at: [0, rail / 2, d / 2 + .02], color: RED }),
+      // The front board stands low and padded: it is what every lost ball meets.
+      box(scene, w, rail * .72, .05, { at: [0, rail * .36, -d / 2 - .02], color: GOLD }),
+      ...[-2, -1, 0, 1, 2].map(i => ball(scene, .05, { at: [i * w * .2, rail * .36, -d / 2 - .045], color: CREAM }, 6)),
+      ...deckFunnel({ m }).map(([a, b]) => {
+        const dx = b[0] - a[0], dz = b[2] - a[2]
+        return box(scene, .04, rail * .7, Math.hypot(dx, dz), { at: [(a[0] + b[0]) / 2, DECK_TOP + rail * .35, (a[2] + b[2]) / 2], turn: [0, Math.atan2(dx, dz), 0], color: GOLD })
+      }),
+    ]
+    return { mesh: weld(id, parts, scene), draw() {} }
+  },
+  bumper(scene, { id }, { size: [w, h], coat }) {
+    const goo = coat ? GOO[coat] : RED
+    const mesh = weld(id, [rod(scene, h * .8, w * .62, { at: [0, h * .4, 0], color: CREAM }, 18), rod(scene, .02, w * 1.06, { at: [0, .012, 0], color: INK }, 20)], scene)
+    const cap = new TransformNode(id + ' cap', scene)
+    cap.parent = mesh; cap.position.y = h * .82
+    const lit = lamp(scene, id + ' hat', goo, [
+      dab(MeshBuilder.CreateSphere('dome', { diameter: w * 1.25, segments: 12, slice: .5 }, scene), { color: goo }),
+      ring(scene, w * 1.15, w * .16, { at: [0, .005, 0], color: coat ? goo : GOLD }),
+      // Something is dripping, so you know what you are in for.
+      ...coat ? [0, 1, 2, 3, 4].map(i => dab(MeshBuilder.CreateSphere('drip', { diameter: w * .2, segments: 6 }, scene), { at: [Math.cos(i * 1.257) * w * .58, -.025 - (i % 3) * .018, Math.sin(i * 1.257) * w * .58], color: goo })) : [],
+    ], cap)
+    return { mesh, draw(state, _, reduced) {
+      const t = state.amount
+      lit.light(.12 + t * .7)
+      const fat = reduced ? 1 : 1 + t * .32
+      cap.scaling.set(fat, reduced ? 1 : 1 - t * .35, fat)
+    } }
+  },
+  flipper(scene, { id }, m) {
+    const { size: [w, h, thick] } = m, { pivot } = flipperArm({ m, state: MACHINE_REST }), long = w - .06
+    const mesh = weld(id, [rod(scene, h * .7, thick * 1.9, { at: [pivot[0], h * .35, 0], color: INK }, 18), rod(scene, .02, thick * 1.3, { at: [pivot[0], h * .72, 0], color: GOLD }, 18)], scene)
+    const arm = new TransformNode(id + ' arm', scene)
+    arm.parent = mesh; arm.position.set(pivot[0], h * .36, 0)
+    weld(id + ' paddle', [
+      box(scene, long, h * .5, thick, { at: [m.dir * long / 2, 0, 0], color: RED }), box(scene, long * .8, h * .52, thick * .4, { at: [m.dir * long * .48, 0, 0], color: CREAM }),
+      rod(scene, h * .5, thick, { at: [m.dir * long, 0, 0], color: RED }, 14),
+    ], scene, arm)
+    return { mesh, draw(state) { arm.rotation.y = -m.dir * flipperArm({ m, state }).lean } }
+  },
+  target(scene, { id }, { size: [w, h, d] }) {
+    const mesh = weld(id, [-1, 1].map(s => rod(scene, h * .5, .02, { at: [s * w * .3, h * .25, d * .3], color: INK }, 8)), scene)
+    const face = { turn: [Math.PI / 2, 0, 0] as [number, number, number] }, up = h * .56
+    const lit = lamp(scene, id + ' face', GOLD, [
+      ...[[1, RED], [.72, CREAM], [.42, RED]].map(([s, color], i) => rod(scene, d * (.5 + i * .12), Math.min(w, h) * 1.12 * (s as number), { ...face, at: [0, up, -d * .08 * i], color: color as string }, 28)),
+    ], mesh)
+    const star = new TransformNode(id + ' star', scene)
+    star.parent = mesh; star.position.set(0, up, -d * .5)
+    const won = weld(id + ' lit', [0, 1, 2].map(i => box(scene, w * .46, w * .1, .012, { turn: [0, 0, i * Math.PI / 3], color: GOLD })), scene, star)
+    return { mesh, draw(state, seconds, reduced) {
+      const t = state.amount, on = state.phase === 'active'
+      lit.light(on ? reduced ? .5 : .42 + .16 * Math.sin(seconds * 7) : .05)
+      // Shape as well as light: a star pops out of a target that has been hit.
+      won.setEnabled(t > .05)
+      star.scaling.setAll(.4 + t * .8)
+      if (!reduced) star.rotation.z = seconds * 1.4
+    } }
+  },
+  lane(scene, { id }, m) {
+    const { size: [w, h, d], speed } = m
+    const mesh = weld(id, [
+      box(scene, w - .06, .016, d, { at: [0, .008, 0], color: INK }),
+      ...[-1, 1].flatMap(s => [box(scene, .03, h * .6, d, { at: [s * (w / 2 - .015), h * .3, 0], color: PLUM }), dab(MeshBuilder.CreateCylinder('pad', { height: d, diameter: .05, tessellation: 12 }, scene), { at: [s * (w / 2 - .015), h * .66, 0], turn: [Math.PI / 2, 0, 0], color: '#b79cf0' })]),
+    ], scene)
+    // Chevrons slide along and turn round with the belt.
+    const count = Math.max(2, Math.round(d / .22)), gap = d / count
+    const marks = Array.from({ length: count }, (_, i) => {
+      const node = new TransformNode(id + ' chevron', scene)
+      node.parent = mesh
+      weld(id + ' mark', [-1, 1].map(s => box(scene, .15, .006, .035, { at: [s * .05, .02, 0], turn: [0, s * .7, 0], color: GOLD })), scene, node)
+      return { node, at: i * gap }
+    })
+    let slide = 0, last = 0
+    return { mesh, draw(state, seconds, reduced) {
+      const way = beltWay({ state }), dt = Math.min(.1, Math.max(0, seconds - last))
+      last = seconds
+      if (!reduced) slide = (slide + way * speed * dt + d) % d
+      for (const { node, at } of marks) {
+        node.position.z = (at + slide) % d - d / 2
+        node.scaling.z = way
+        node.setEnabled(Math.abs(node.position.z) < d / 2 - .05)
+      }
+    } }
+  },
   tube: plainPipe, slope: plainPipe, bend: plainPipe,
   fork(scene, piece, m) {
     const mesh = pipe(scene, piece, m), { size: [, h, d] } = m

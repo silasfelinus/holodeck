@@ -10,6 +10,7 @@ export const STUNT_MOVES = {
   'pole-grab': 'pole', 'pole-climb': 'pole', 'pole-slide': 'pole', 'pole-dismount': 'pole',
   'swim': 'water', 'dive': 'water', 'resurface': 'water',
   'spring-rebound': 'pad', 'cannon-launch': 'cannon',
+  'machine-launch': 'machine', 'bumper-bounce': 'machine', 'flipper-shot': 'machine', 'target-hit': 'machine',
 } as const
 
 export type StuntMove = keyof typeof STUNT_MOVES

@@ -1,7 +1,7 @@
 /** Read XR Standard controls only. No head/body locomotion and no ordinary gamepad guessing. */
 type Pad = { readonly mapping: string; readonly axes: readonly number[]; readonly buttons: readonly { readonly pressed: boolean }[] }
 type Hand = { readonly handedness: string; readonly targetRayMode: string; readonly gamepad?: Pad }
-const neutral = { x: 0, z: 0, jump: false, jumpEdge: false, slide: false, crouch: false, use: false, reset: false, exit: false }
+const neutral = { x: 0, z: 0, jump: false, jumpEdge: false, slide: false, crouch: false, use: false, useHeld: false, reset: false, exit: false }
 const dead = (value = 0) => !Number.isFinite(value) || Math.abs(value) <= .18 ? 0 : Math.min(1, Math.max(-1, value))
 
 /** Adopt held buttons silently at entry/reconnection; tracking loss cannot trigger an action. */
@@ -19,7 +19,7 @@ export class StudioXRControls {
       jump: pressed(right ?? left, 0) || pressed(right, 4),
       slide: pressed(right ?? left, 1), crouch: !!right && pressed(left, 1),
       use: (!!right && pressed(left, 0)) || pressed(right ?? left, 5),
-      reset: pressed(left, 4), exit: !!right && pressed(left, 5),
+      useHeld: (!!right && pressed(left, 0)) || pressed(right ?? left, 5), reset: pressed(left, 4), exit: !!right && pressed(left, 5),
     }
     const previous = left === this.hands[0] && right === this.hands[1] ? this.previous : undefined
     if (!previous) this.jumpReleased = !input.jump
