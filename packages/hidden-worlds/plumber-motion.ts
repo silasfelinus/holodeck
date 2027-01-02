@@ -243,9 +243,9 @@ export const CLIPS = {
   ] },
   floorExit: { seconds: .95, loop: false, keys: [
     k(0, {}), k(.24, {...gait(.65),chest:a(12)}),
-    k(.4, {...crouch,rightArm:a(-112,0,13),rightForearm:a(-126),leftArm:a(-30,0,-70),head:a(12)}),
-    k(.57, {rightArm:a(-106,0,12),rightForearm:a(-127),leftArm:a(-10,0,-75),head:a(12),leftLeg:a(-12),rightShin:a(17)}),
-    k(1, {rightArm:a(-106,0,12),rightForearm:a(-127),leftArm:a(-14,0,-47),head:a(12)},a(0,-.75)),
+    k(.4, {...crouch,rightArm:a(-102,88,-46),rightForearm:a(-79,-28,41),leftArm:a(-30,0,-70),head:a(12)}),
+    k(.57, {rightArm:a(-102,88,-46),rightForearm:a(-79,-28,41),leftArm:a(-10,0,-75),head:a(12),leftLeg:a(-12),rightShin:a(17)}),
+    k(1, {rightArm:a(-102,88,-46),rightForearm:a(-79,-28,41),leftArm:a(-14,0,-47),head:a(12)},a(0,-.75)),
   ] },
   ceilingEnter: { seconds: 1.2, loop: false, keys: [
     k(0, reach, a(0, .72)), k(.28, reach, a(0, .27)),

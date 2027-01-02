@@ -15,7 +15,7 @@ function at(anchor: PortalAnchor, depth: number, height = 0): V3 {
   const [x,z] = directions[anchor.turn]
   return [anchor.position[0]+x*depth, anchor.position[1]+height, anchor.position[2]+z*depth]
 }
-export const FLOOR_HATCH = { halfWidth:.21, halfDepth:.24, shaftDepth:.62 } as const
+export const FLOOR_HATCH = { halfWidth:.185, gripHalfWidth:.135, gripDepth:.015, halfDepth:.24, shaftDepth:.62 } as const
 export const WALL_PLATFORM = { halfWidth:.36, depth:.82, height:.055 } as const
 export const portalMark = (anchor: PortalAnchor) => at(anchor,.64,anchor.kind==='wall' ? WALL_PLATFORM.height : 0)
 export function portalPlatformTop(anchor: PortalAnchor, x: number, z: number, maxHeight: number): number {
@@ -73,7 +73,7 @@ export class PortalRehearsal {
       ? t<.67 ? mix(back,across,ease((t-.13)/.54)) : mix(across,mark,ease((t-.67)/.29))
       : t<.48 ? mix(from,across,ease((t-.14)/.34)) : mix(across,back,Math.min(1,((t-.48)/.39)**2))
     const grip = this.anchor.kind==='floor' && entering && t<.70
-      ? {point:at(this.anchor,.015,.009),hand:'both' as const,weight:.72*ease((t-.18)/.12)*(1-ease((t-.55)/.15))}
+      ? {point:at(this.anchor,FLOOR_HATCH.gripDepth,.009),hand:'both' as const,weight:ease((t-.18)/.12)*(1-ease((t-.52)/.18))}
       : undefined
     const pose = sampleMotion(motion,this.elapsed)
     pose.offset = [0,0,0] // clip offsets are preview-only, never change the live route

@@ -35,11 +35,13 @@ export function buildStudioPortals(scene: Scene, showMode: () => void, clearInpu
   const portalFloor = (width:number,depth:number,x:number,z:number) =>
     box('Stage deck',[width,.045,depth],[x,-.0225,z],wood,trap)
   // Four rectangles surround a real opening in the visible deck.
-  const {halfWidth,halfDepth,shaftDepth}=FLOOR_HATCH, centre=portalAnchor('floor').position[2]
+  const {halfWidth,gripHalfWidth,gripDepth,halfDepth,shaftDepth}=FLOOR_HATCH, centre=portalAnchor('floor').position[2]
   const sideWidth=1.55-halfWidth
   for(const side of [-1,1]) {
     portalFloor(sideWidth,3.1,side*(halfWidth+sideWidth/2),0)
-    box('Hatch side grip',[.025,.028,halfDepth*2],[side*(halfWidth+.0125),-.014,centre],frame,trap)
+    // Short inward grip tabs leave the rest of the aperture open for Debbie’s shoulders.
+    const lip=halfWidth-gripHalfWidth+.018
+    box('Hatch side grip',[lip,.025,.074],[side*(gripHalfWidth+lip/2),-.0125,centre+gripDepth],frame,trap)
   }
   const backEdge=centre-halfDepth, frontEdge=centre+halfDepth
   portalFloor(halfWidth*2,backEdge+1.55,0,(backEdge-1.55)/2)

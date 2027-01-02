@@ -54,7 +54,7 @@ test('trapdoor climbs vertically inside the mouth, returns on cue, blocks unsafe
   assert.equal(route.start([mark[0],.2,mark[2]],()=>true),false)
   assert.ok(route.start(mark,()=>true))
   const down=frames(route)
-  assert.ok(down.some(f=>f.actor.position[1]<-.04 && f.actor.pose.angles.rightForearm[0]<-100 && f.actor.pose.angles.leftArm[2]<-45))
+  assert.ok(down.some(f=>f.actor.position[1]<-.04 && f.actor.pose.angles.rightForearm[0]<-70 && f.actor.pose.angles.leftArm[2]<-45))
   assert.ok(down.every(f=>!f.actor.grip && (f.actor.position[1]>=0 || f.actor.position[2]===anchor.position[2])))
   assert.equal(down.at(-1)?.actor.position[1],-FLOOR_HATCH.shaftDepth)
   assert.ok(route.start(mark,()=>true))
