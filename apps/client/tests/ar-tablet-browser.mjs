@@ -134,7 +134,7 @@ try {
         }
         await pressXRTablet(await openTab(page,'comfort'))
         await pressXRTablet({x:32,y:462,width:704,height:42})
-        const wallButton={x:32,y:455,width:210,height:47}
+        const roomPage={x:32,y:455,width:210,height:47}, roomButton={x:32,y:150,width:704,height:58}, roomBack={x:32,y:456,width:704,height:46}
         const scanButton={x:250,y:455,width:264,height:47}
         const saveButton={x:522,y:455,width:214,height:47}
         const seeScan = state => page.waitForFunction(s => document.querySelector('#world')?.dataset.arRoomScan === s, state, {timeout:25000}).catch(async error => { console.error('Scan:', state, await page.locator('#world').getAttribute('data-ar-room-scan'), errors); throw error })
@@ -161,7 +161,7 @@ try {
           await context.close()
           continue
         }
-        const seeWall = state => page.waitForFunction(s => document.querySelector('#world')?.dataset.arWall === s, state, {timeout:15000})
+        const seeRoom = (phase, nothing = false) => page.waitForFunction(([phase, nothing]) => { const room = JSON.parse(document.querySelector('#world')?.dataset.arRoom ?? '{}'); return room.phase === phase && !!room.nothing === nothing }, [phase, nothing], {timeout:15000}).catch(async error => { console.error('Room:', phase, await page.locator('#world').getAttribute('data-ar-room'), errors); throw error })
         if (scenario === 'wall-marks') {
           const findToySpot = key => {
             const spot = toySpots({ shelves: SHELVES, cards: shelfOf('toys', true).map(id => ({ id })), out: 1 }, false)
@@ -181,10 +181,10 @@ try {
           const hasMarks = async on => page.waitForFunction(on =>
             !!document.querySelector('#world')?.dataset.arSurfaceMarks === on, on)
           const confirmWall = async () => {
-            await pressXRTablet(wallButton)
-            await seeWall('Confirm outlined wall')
-            await pressXRTablet(wallButton)
-            await seeContact('floor-and-wall')
+            await pressXRTablet(roomButton)
+            await seeRoom('found')
+            await pressXRTablet(roomButton)
+            await seeContact('floor-and-room')
           }
           await trigger(1)
           await page.waitForFunction(() => JSON.parse(document.querySelector('#world')?.dataset.toys ?? '{}').shot)
@@ -193,10 +193,11 @@ try {
           await pressXRTablet(await openTab(page,'comfort'))
           await pressXRTablet({x:32,y:462,width:704,height:42})
           await page.evaluate(() => window.testPlanes = true)
+          await pressXRTablet(roomPage)
           await confirmWall()
           await trigger(1); await hasMarks(true); await trigger(0)
           await pressXRTablet(DESKTOP_TABLET_ENTRY)
-          await seeWall('off'); await hasMarks(false)
+          await seeRoom('off'); await hasMarks(false)
           await confirmWall()
           await trigger(1); await hasMarks(true); await trigger(0)
           await page.evaluate(() => window.testPlanes = false)
@@ -206,18 +207,20 @@ try {
           await context.close()
           continue
         }
-        await pressXRTablet(wallButton)
-        await seeWall('No room data · use virtual practice')
+        await pressXRTablet(roomPage)
+        await pressXRTablet(roomButton)
+        await seeRoom('looking', true)
         await page.evaluate(() => window.testPlanes = true)
-        await seeWall('Confirm outlined wall')
-        await pressXRTablet(wallButton)
-        await seeWall('Wall confirmed · visual marks only')
-        await seeContact('floor-and-wall')
+        await seeRoom('found')
+        await pressXRTablet(roomButton)
+        await seeRoom('on')
+        await seeContact('floor-and-room')
         await page.evaluate(() => window.testPlanes = false)
-        await seeWall('No room data · use virtual practice')
+        await seeRoom('looking', true)
         await seeContact('floor-only')
         await pressXRTablet(DESKTOP_TABLET_ENTRY)
-        await seeWall('off')
+        await seeRoom('off')
+        await pressXRTablet(roomBack)
         await page.locator('#xr-status').filter({ hasText: 'AR toy effects cleared.' }).waitFor({ state: 'attached' })
         await see('active')
         await pressXRTablet(scanButton)

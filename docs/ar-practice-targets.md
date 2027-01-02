@@ -7,9 +7,9 @@ the next one. There are no points, rounds or countdown.
 
 The boomerang, superballs, virtual cat toys and laser use their existing virtual
 contacts. Target positions are local to the current AR session; no scan is
-required or saved for this activity. A confirmed usable wall blocks placements
-behind its finite face. If a confirmed wall cannot be located, no target
-appears until its location is usable or the confirmation is cleared. Never use
+required or saved for this activity. Once the room counts
+for toys ([how](ar-room.md)), its walls and furniture block placements behind
+them. Never use
 the target as a physical obstacle or boundary indicator.
 
 Turn Targets off, use Clear AR FX, or exit AR to stop. Invalid tracking removes

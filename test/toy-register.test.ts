@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { PRACTICE_STYLES } from '../packages/hidden-worlds/practice-targets.ts'
-import { GROUPS, ITEM_ORDER, REGISTER, TOY_IDS, counted, placeOf, shelfOf, toyCount } from '../packages/toys/items.ts'
+import { GROUPS, ITEMS, ITEM_ORDER, REGISTER, TOY_IDS, counted, placeOf, shelfOf, toyCount } from '../packages/toys/items.ts'
 import type { ToyId } from '../packages/toys/items.ts'
 
 test('no toy is missing from the register, and what it says agrees with the shelves', () => {
@@ -9,7 +9,7 @@ test('no toy is missing from the register, and what it says agrees with the shel
   for (const style of PRACTICE_STYLES) assert.ok(REGISTER[('target-' + style) as ToyId], style)
   for (const id of TOY_IDS) assert.ok(placeOf(id), id + ' can be found somewhere')
   const ar = new Set([...shelfOf('toys', true), ...shelfOf('party', true)]), page = new Set([...shelfOf('toys'), ...shelfOf('party')])
-  for (const id of ITEM_ORDER) {
+  for (const id of ITEM_ORDER.filter(id => !ITEMS[id].hidden)) {
     assert.equal(REGISTER[id].works.includes('ar'), ar.has(id), id + ' in AR')
     assert.equal(REGISTER[id].works.includes('flat'), page.has(id), id + ' on the page')
   }

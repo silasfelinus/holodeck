@@ -1,46 +1,49 @@
+// The magic top hat and the stage puffer. Whatever comes out of the hat is its own
+// business from then on (toySurprises.ts); the hat knows where its opening is, in a hand or
+// standing about, and who is reaching into it.
 import { Matrix, Vector3 } from '@babylonjs/core'
-import { HAT_OPENING, MagicDeck, PUFF_TIP, reachesHat, type Gift, type MagicToy } from '../../../packages/toys/magicProps.ts'
+import { HAT_OPENING, PUFF_TIP, reachesHat, type MagicToy } from '../../../packages/toys/magicProps.ts'
+import type { Gift } from '../../../packages/toys/hatLives.ts'
 import type { Side } from '../../../packages/toys/items.ts'
-import { add, type Vec3 } from '../../../packages/toys/world.ts'
+import { add, sub, unit, type Vec3 } from '../../../packages/toys/world.ts'
 import { out, type Grip, type Play, type Stage } from './toyStage'
 
-type Reward = { id: Gift; owner: Side; born: number; origin: Vec3; up: Vec3; pull?: Side; at: Vec3 }
 type Cloud = { side: Side; origin: Vec3; way: Vec3; at: number }
-export type MagicPalm = { side: Side; at: Vector3; closed: boolean; tablet: boolean }
-const inv = new Matrix(), mat = new Matrix(), a = Vector3.Zero()
-const LIMIT = 3
+type Mouth = { frame: Matrix; at: Vec3; up: Vec3; standing: boolean }
+const inv = new Matrix(), a = Vector3.Zero()
 
 export class ToyMagic implements Play {
-  private deck = new MagicDeck()
-  private rewards: Reward[] = []
   private clouds: Cloud[] = []
   private last = -Infinity
-  pulls = 0
+  private drawn: Mouth[] = []
+  /** Every hat there is to reach into, as it was last drawn. */
+  mouths: readonly Mouth[] = []
   puffs = 0
-  constructor(private stage: Stage, private id: MagicToy, private palm: (side: Side) => MagicPalm | undefined, private motion: () => number) {}
-  get busy() { return this.rewards.length + this.clouds.length > 0 }
-  canReach(frame: Matrix, at: Vector3) {
-    frame.invertToRef(inv)
-    Vector3.TransformCoordinatesToRef(at,inv,a)
-    return reachesHat([a.x,a.y,a.z])
+  /** `next` is whatever comes out now, and `show` lets go of it, with this speed. */
+  constructor(private stage: Stage, private id: MagicToy, private motion: () => number, private next?: () => Gift, private show?: (gift: Gift, at: Vec3, v: Vec3) => void) {}
+  get busy() { return this.clouds.length > 0 }
+  /** The hat that this hand is in, if it is in one. */
+  reached(at: Vector3): Mouth | null {
+    return this.mouths.find(({ frame }) => { frame.invertToRef(inv); Vector3.TransformCoordinatesToRef(at, inv, a); return reachesHat([a.x, a.y, a.z]) }) ?? null
   }
-  pull(grip: Grip, hand: MagicPalm) {
-    if (grip.side === hand.side || hand.tablet || !this.canReach(grip.frame, hand.at)) return false
-    this.reveal(grip, hand.side)
-    return true
-  }
-  private reveal(grip: Grip, pull?: Side) {
-    if (this.stage.now-this.last < .32) return
-    this.last=this.stage.now
-    const origin=out(HAT_OPENING,grip.frame), raised=out([HAT_OPENING[0],HAT_OPENING[1]+.24,HAT_OPENING[2]],grip.frame)
-    this.rewards.push({id:this.deck.draw(),owner:grip.side,born:this.stage.now,origin,up:[raised[0]-origin[0],raised[1]-origin[1],raised[2]-origin[2]],pull,at:origin})
-    if(this.rewards.length>LIMIT) this.rewards.shift()
-    this.pulls++
-    this.stage.sound.plop(origin)
-    this.stage.haptic(pull ?? grip.side,.28)
+  /** What a hand in there closes on, or null when it was too quick for the hat. */
+  pull(mouth: Mouth): Gift | null {
+    if (this.stage.now - this.last < .32) return null
+    this.last = this.stage.now
+    this.stage.sound.plop(mouth.at)
+    return this.next!()
   }
   fire(grip: Grip) {
-    if(this.id==='magic-hat') { this.reveal(grip);return }
+    if (this.id === 'magic-hat') {
+      if (this.stage.now - this.last < .32) return
+      this.last = this.stage.now
+      const at = out(HAT_OPENING, grip.frame), up = unit(sub(out([HAT_OPENING[0], HAT_OPENING[1] + 1, HAT_OPENING[2]], grip.frame), at)), gift = this.next!()
+      // Up out of it, ahead and toward the middle, never twice to the same place.
+      const { m } = grip.frame, wide = Math.hypot(m[0]!, m[2]!) || 1, aside = (grip.side === 'right' ? -1 : 1) * (.1 + Math.random() * 1) / wide, far = .9 + Math.random() * .8
+      this.show!(gift, add(at, up, .09), [up[0] * 2.3 + grip.way[0] * far + m[0]! * aside, up[1] * 2.3, up[2] * 2.3 + grip.way[2] * far + m[2]! * aside])
+      this.stage.sound.plop(at); this.stage.haptic(grip.side, .28)
+      return
+    }
     const origin=out(PUFF_TIP,grip.frame), way=grip.way, end=add(origin,way,.26)
     // Only a transient cartoon cloud, with no force, target hit, ignition, or room change.
     const hit=this.stage.world.trace(origin,end,.025)
@@ -51,31 +54,21 @@ export class ToyMagic implements Play {
     this.stage.sound.plop(origin)
   }
   special(){return false}
-  rest(side: Side){
-    this.rewards=this.rewards.filter(item=>item.owner!==side && item.pull!==side)
-    this.clouds=this.clouds.filter(item=>item.side!==side)
-  }
-  clear(){this.rewards.length=this.clouds.length=0;this.last=-Infinity}
+  rest(side: Side){ this.clouds=this.clouds.filter(item=>item.side!==side) }
+  clear(){ this.clouds.length=0; this.last=-Infinity }
   step(){
-    this.rewards=this.rewards.filter(reward=>this.stage.now-reward.born<4)
+    this.mouths=this.drawn; this.drawn=[]
     this.clouds=this.clouds.filter(cloud=>this.stage.now-cloud.at<.64)
   }
-  draw(frame: Matrix,_kick:number,_warm:number,_ready:boolean,tone:number){this.stage.crowd(this.id).add(frame,1,1,1,tone)}
+  draw(frame: Matrix,_kick:number,_warm:number,_ready:boolean,tone:number,loose?:unknown){
+    this.stage.crowd(this.id).add(frame,1,1,1,tone)
+    if(this.id!=='magic-hat') return
+    const at=out(HAT_OPENING,frame), up=unit(sub(out([HAT_OPENING[0],HAT_OPENING[1]+1,HAT_OPENING[2]],frame),at))
+    // One that lies on its side, or is still in the air, is no use to anybody.
+    if(loose===undefined || up[1]>.9) this.drawn.push({frame:frame.clone(),at,up,standing:loose!==undefined})
+  }
   drawAll(){
-    const motion=this.motion()
-    for(const item of this.rewards){
-      const t=this.stage.now-item.born, q=Math.min(1,t/.24)
-      const palm=item.pull && this.palm(item.pull)
-      let goal:Vec3=add(item.origin,item.up,1)
-      if(palm && palm.closed && !palm.tablet) goal=[palm.at.x,palm.at.y+.043,palm.at.z]
-      else if(item.pull){item.pull=undefined; item.origin=item.at; item.up=[0,.03,0];goal=add(item.origin,item.up,1)}
-      item.at=[item.origin[0]+(goal[0]-item.origin[0])*q,item.origin[1]+(goal[1]-item.origin[1])*q,item.origin[2]+(goal[2]-item.origin[2])*q]
-      const scale=Math.max(.02,Math.min(1,t/.15,(4-t)/.24))
-      Matrix.ScalingToRef(scale,scale,scale,mat)
-      mat.setTranslationFromFloats(...item.at)
-      this.stage.crowd(item.id).add(mat)
-    }
-    const air=this.stage.fx.air
+    const motion=this.motion(), air=this.stage.fx.air
     for(const cloud of this.clouds){
       const age=(this.stage.now-cloud.at)/.64, fade=Math.sin(age*Math.PI)
       const at=this.stage.fx.local(add(cloud.origin,cloud.way,.035+.16*age*motion))
@@ -83,5 +76,5 @@ export class ToyMagic implements Play {
       air.draw('glow',at,.08+.07*age,[1,.71,.38],fade*.42,null,false,0,age)
     }
   }
-  state(){return {reveals:this.pulls,live:this.rewards.map(item=>item.id),puffs:this.puffs,clouds:this.clouds.length}}
+  state(){return {puffs:this.puffs,clouds:this.clouds.length}}
 }

@@ -1,4 +1,5 @@
 import { AR_TARGETS_CONTROLS, AR_TARGETS_ENTRY, arTargetButtons, arTargetsHit } from './arTargetsTablet.ts'
+import { AR_ROOM_LINE, arRoomAt, arRoomEntry, arRoomSpots } from './arRoomTablet.ts'
 import { AR_BUTTON, arButtonHit, arButtonLabel, isActiveAR, type ArControls } from './arControl.ts'
 import { createTabletShell, nearTablet, TABLET_SCREEN_Z } from './tabletShell'
 import type { GuestbookTablet } from './guestbookTablet'
@@ -829,7 +830,8 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       button('← Settings', 32, 400, targets ? 430 : 704, 46)
       if (targets) button('Targets ▸', AR_TARGETS_ENTRY.x, AR_TARGETS_ENTRY.y, AR_TARGETS_ENTRY.width, AR_TARGETS_ENTRY.height, targets.enabled)
       if (ar && isActiveAR(ar.state())) {
-        if (ar.wall) button(ar.wall().label, 32, 455, 210, 47, true, false, 17)
+        const room = ar.room?.()
+        if (room) button(arRoomEntry(room), 32, 455, 210, 47, room.phase === 'on', false, 19)
         const scan = ar.scan?.()
         if (scan) {
           button(scan.label, 250, 455, 264, 47, true, false, 17)
@@ -843,6 +845,13 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         context.fillStyle = '#a6c5d8'; context.textAlign = 'left'; context.font = '20px system-ui'
         context.fillText('Pick a shape. Look at a clear spot to see your target.', 32, 393, 704)
       } else button('← Room comfort', 32, 438, 704, 48)
+    } else if (state.page === 'ar-room') {
+      const room = ar && isActiveAR(ar.state()) ? ar.room?.() : undefined
+      if (room) {
+        for (const spot of arRoomSpots(room)) button(spot.label, spot.x, spot.y, spot.width, spot.height, spot.active, false, spot.small ? 19 : 24)
+        context.fillStyle = '#a6c5d8'; context.textAlign = 'left'; context.font = '20px system-ui'
+        context.fillText(room.line, AR_ROOM_LINE.x, AR_ROOM_LINE.y, 704)
+      } else button('← Room comfort', 32, 456, 704, 46)
     } else if (state.page === 'asset-transform') {
       context.fillStyle = '#a6c5d8'; context.font = '24px sans-serif'
       context.fillText(state.selectedObject || 'Select a room asset', 32, 185, 704)
@@ -1363,8 +1372,15 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       if (chosen === 'back') state.page = 'ar-comfort'
       else if (chosen === 'toggle') arTargets?.toggle()
       else if (chosen) arTargets?.choose(chosen)
-      if (chosen) { sync(); felt() }
-      return
+      if (chosen) { sync(); felt(); return }
+    }
+    if (state.page === 'ar-room') {
+      const room = ar && isActiveAR(ar.state()) ? ar.room?.() : undefined, press = room ? arRoomAt(room, x, y) : y >= 456 ? { kind: 'back' as const } : null
+      if (press?.kind === 'back') state.page = 'ar-comfort'
+      else if (press?.kind === 'main') room!.press()
+      else if (press?.kind === 'part') room!.flip(press.id)
+      // The tabs over it are everybody's.
+      if (press) { sync(); felt(); return }
     }
     if (state.page === 'decks' && decks.press(x, y, () => { state.page = 'items' })) { sync(); felt(); return }
     const action = tabletActionAt(state.page, x, y, { sorter: drawnSorter, artwork: artwork.available, mesh: hasSelectedMesh(), admin: messages?.admin, vaultReview: state.page === 'vault' && !!vault?.snapshot().review })
@@ -1396,8 +1412,8 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       if (ar && isActiveAR(ar.state()) && scan?.canSave) { scan.save(); felt() }
       sync(); return
     }
-    if (action === 'ar-wall') {
-      if (ar?.wall && isActiveAR(ar.state())) { ar.wall().press(); felt() }
+    if (action === 'ar-room') {
+      if (ar?.room && isActiveAR(ar.state())) { state.page = 'ar-room'; felt() }
       sync(); return
     }
     if (action === 'ar-reduced' || action === 'ar-density' || action === 'ar-horror' || action === 'ar-flashes') {
@@ -1516,6 +1532,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
   }
 
   function sync() {
+    ar?.roomOpen?.(state.page === 'ar-room' && inUse())
     if ((state.page!=='animate'||!inUse()) && (familiar?.animate.actor||familiar?.animate.mode)) familiar.stopAnimate(true)
     if (state.page !== 'artwork' || !inUse()) {
       if (state.page === 'artwork') closeArtwork()

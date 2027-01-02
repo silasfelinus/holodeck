@@ -95,13 +95,16 @@ Reduced flashing and Reduced effects slow and thin all of it. Paint, sparks, bub
 live in rings of a fixed size (`ribbons.ts`, `partyFx.ts`), so the oldest goes first and a room
 never fills up. What a Quest really makes of them has not been measured.
 
-## Passthrough floor and wall
+## Your own floor, walls and tables in AR
 
-The tracked headset floor supports new drops and rebounds without a room scan. For an additional
-wall, open **Settings**, use **Find a wall**, and confirm the visible outline. Toys trace only that
-current, finite wall face; a lost or reset reading removes it. A trampoline opens on the floor
-and bounces virtual toys, never the player's camera. Mesh-only captures do not supply walls or
-furniture collision in this pass. AR does not change the headset boundary or room geometry.
+The tracked floor supports drops and rebounds by itself. Walls, tables, the couch and the ceiling join in after one press on the
+tablet: see [Your own room counts for toys](ar-room.md). A trampoline opens on the floor and bounces virtual toys, never the
+player's camera. AR does not change the headset boundary or room geometry.
+
+## They knock into each other
+
+Loose toys, clubs, balls, cats, the boomerang and what a hand holds push and bounce off one another, each with its own weight.
+A club set down gently on its foot stands. See [Toys that knock into each other](toy-contact.md), also for how a new toy joins in.
 
 ## Horde mode
 
@@ -149,11 +152,11 @@ are no model files.
 
 ### Cartoon wall marks in AR
 
-After **Find a wall** and **Confirm outlined wall**, a direct hit from the
+Once the room counts ([how](ar-room.md)), a direct hit on any of it from the
 virtual Laser gun can leave a small, lavender cartoon crack. The tablet labels
 the effect as visual only. The drawing stays within the confirmed outline, lasts
 six seconds, and never covers, cuts, or changes collision with the physical
-surface. The floor, unconfirmed planes, and hits too close to the edge leave no
+surface. The bare floor, parts that are switched off, and hits too close to the edge leave no
 mark. Only ten can be visible at a time. Reduced motion skips the fade animation;
 Clear all FX, tracking or confirmation loss, and exiting AR remove the marks.
 They are never saved, shared, or added to room capture.
