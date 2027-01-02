@@ -102,3 +102,18 @@ test('cartoon wall marks register with the same opacity, motion and clear policy
   effect.stop()
   assert.equal(clears, 2)
 })
+
+test('a larger thing signs in with all its parts, fades with everything else and goes with Clear all', () => {
+  const { effect } = fixture(), said = {}, gone = []
+  const part = (id, kind = 'toy', cost = 1) => ({ id, kind, cost, apply: p => { said[id] = p }, remove: () => gone.push(id) })
+  assert.equal(effect.join([part('early')]), false, 'nothing is drawn in a room before there is one')
+  effect.start(); effect.track(.25, true)
+  assert.equal(effect.join([part('lab', 'toy', 30), part('cat', 'creature'), part('frog', 'creature')]), true)
+  assert.equal(effect.join([part('other'), part('lab', 'toy', 30)]), false); assert.deepEqual(gone, ['other'], 'all of it or none')
+  effect.track(.25, true); assert.equal(said.lab.opacity, 1); assert.equal(said.cat.opacity, 1)
+  effect.setSettings({ creatureDensity: 0 }); effect.track(.25, true); assert.equal(said.lab.opacity, 1); assert.equal(said.cat.opacity, 0)
+  effect.track(.25, false); assert.equal(said.lab.opacity, 0)
+  gone.length = 0; effect.clear(); assert.deepEqual(gone.sort(), ['cat', 'frog', 'lab'])
+  assert.equal(effect.join([part('lab', 'toy', 30)]), true); gone.length = 0; effect.part(['lab', 'never']); assert.deepEqual(gone, ['lab'])
+  effect.stop()
+})
