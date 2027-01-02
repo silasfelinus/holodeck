@@ -94,6 +94,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     applyLook: (id: LookId) => void) {
   const state = new Toolkit()
   const decks = new DeckTablet()
+  let drawnDecks = '', decksCheck = 0
   const equipment = new EquipmentPaletteChoice()
   const equipmentSelect = document.querySelector<HTMLSelectElement>('#tool-equipment')!
   for (const choice of equipment.choices) equipmentSelect.add(new Option(choice.label, choice.id))
@@ -661,7 +662,9 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       }
     }
     if (state.page === 'decks') {
+      drawnDecks = decks.signature()
       decks.draw(surface, button)
+      spots.push(...decks.cells())
       canvas.dataset.cardsDeck = JSON.stringify([decks.table.deck.id, decks.table.left, decks.table.hand.length, decks.table.table.length])
     } else delete canvas.dataset.cardsDeck
     if (state.page === 'friends' && friends) drawFriends(context as unknown as CanvasRenderingContext2D, friends.view(), button)
@@ -1060,6 +1063,10 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     if (state.page === 'controls' && performance.now() - controlsCheck > 250) {
       controlsCheck = performance.now()
       if (drawnControls !== controlsPages.signature(controlsNow())) draw()
+    }
+    if (state.page === 'decks' && performance.now() - decksCheck > 250) {
+      decksCheck = performance.now()
+      if (drawnDecks !== decks.signature()) draw()
     }
     if (state.page === 'items' && performance.now() - toysCheck > 250) {
       toysCheck = performance.now()
@@ -2204,7 +2211,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     connectVault(controls: VaultTabletControls) { vault = controls; sync() },
     /** Whether the Steam shelf is open on the tablet now. */
     steamOpen() { return inUse() && (state.page === 'steam' || state.page === 'steam-search') },
-    connectToys(controls: ToyControls) { toys = controls; sync() },
+    connectToys(controls: ToyControls) { toys = controls; decks.connect(controls.deck); sync() },
     connectAlchemyStation(controls: NonNullable<typeof alchemyStation>) { alchemyStation = controls; sync() },
     connectPlaces(controls: PlacesControls) { places = controls; placesPage(); sync() },
     connectMessages(value: Messages, pictures: MessageFaces) { messages = value; faces = pictures; sync() },

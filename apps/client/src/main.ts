@@ -3659,7 +3659,7 @@ export async function start(onFirstFrame: () => void) {
     xr.baseExperience.sessionManager.onXRSessionInit.add(session => {
       const toyPress = (event: XRInputSourceEvent) => {
         const controller = xr.input.controllers.find(input => input.inputSource === event.inputSource), side = event.inputSource.handedness
-        if (!controller || !(toys.holds(side) || (event.type === 'squeezestart' && toys.reaches(side)))) return
+        if (!controller || !(toys.holds(side) || (event.type === 'squeezestart' ? toys.reaches(side) : toys.pinches(side)))) return
         const ray = new Ray(Vector3.Zero(), Vector3.Forward(), 20)
         controller.getWorldPointerRayToRef(ray)
         if (event.type === 'squeezestart' ? !toolTablet.within(controller) : !toolTablet.owns(ray)) event.stopImmediatePropagation()

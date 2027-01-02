@@ -27,6 +27,7 @@ export const CAT = { weight: 3.5, springs: 0.35 }
 const MADE: Partial<Record<string, Partial<Stuff>>> = {
   superball: { weight: 1.4 }, laser: { weight: 1.1, voice: 'metal' }, cat: { weight: 2.6, voice: 'metal' },
   trampoline: { weight: 4, springs: 0.6 }, dancefloor: { weight: 2.2 }, plunger: { weight: 0.6 },
+  deck: { weight: 0.1, springs: 0.12, voice: 'soft' },
   'juggling-ball': { weight: 0.16, springs: 0.42, grip: 3, holds: 0.03, still: 0.07, voice: 'soft', rolls: true },
   'juggling-club': { weight: 0.24, springs: 0.5, grip: 2.4, holds: 0.3, still: 0.1, voice: 'wood' },
   'juggling-torch': { weight: 0.3, springs: 0.4, grip: 2.8, holds: 0.35, still: 0.1, voice: 'metal' },

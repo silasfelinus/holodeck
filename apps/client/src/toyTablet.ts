@@ -7,6 +7,7 @@ import { BUBBLE_WIND_DIRECTIONS, BUBBLE_WIND_STRENGTHS } from '../../../packages
 import type { ItemId, Shelf, Side } from '../../../packages/toys/items.ts'
 import type { Row } from '../../../packages/toys/scores.ts'
 import { itemPicture } from './toyPicture.ts'
+import type { CardControls } from './toyDeck.ts'
 
 export type ToyView = {
   /** AR Fire poi equips both hands, then stows the tablet. */
@@ -33,7 +34,7 @@ export type ToyView = {
   out: number
 }
 export type ToyAction = ItemId | Side | Shelf | 'horde' | 'away' | 'limit' | 'brush-color' | 'brush-erase' | 'brush-clear' | 'brush-save' | 'brush-open' | 'wind-direction' | 'wind-strength' | { letter: number }
-export type ToyControls = { view(): ToyView; press(action: ToyAction): void }
+export type ToyControls = { view(): ToyView; press(action: ToyAction): void; /** The deck of cards, for its own page. */ readonly deck?: CardControls }
 export type ToyPicture = (id: ItemId) => CanvasImageSource & { width: number; height: number } | null
 type Rect = { x: number; y: number; width: number; height: number }
 type Spot = Rect & { key: string; action: ToyAction | 'models' }

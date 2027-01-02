@@ -8,7 +8,7 @@ import type { JugglingId } from './jugglingKit.ts'
 // here, a shape in shapes.ts and what its trigger does, named in toyBox.ts; holding,
 // dropping, throwing, the special's bar and, for a weapon, the horde then come with it.
 
-export type ItemId = 'butterfly' | 'superball' | 'laser' | 'cat' | 'trampoline' | 'sparkler' | 'rainbow' | 'poi' | 'confetti' | 'bubbles' | 'dancefloor' | 'bubble-machine' | 'bubble-gun' | 'boomerang' | 'plunger' | JugglingId | MagicToy | 'hat-surprise'
+export type ItemId = 'butterfly' | 'superball' | 'laser' | 'cat' | 'trampoline' | 'sparkler' | 'rainbow' | 'poi' | 'confetti' | 'bubbles' | 'dancefloor' | 'bubble-machine' | 'bubble-gun' | 'boomerang' | 'plunger' | 'deck' | JugglingId | MagicToy | 'hat-surprise'
 export type Shelf = 'toys' | 'party'
 export type Item = {
   name: string
@@ -43,6 +43,7 @@ export const ITEMS: Readonly<Record<ItemId, Item>> = {
   plunger: { name: 'Suction-cup gun', line: 'Stick to walls or a practice panel.', color: '#ff5954', shelf: 'toys', weapon: false, board: null, every: 0.3, plain: true, does: 'pop a plunger', tips: ['AR only. Glowing frame = practice panel.', 'Use Targets separately if you want them.', 'Put away clears this toy and its plungers.'], special: { name: '', line: '' } },
   trampoline: { name: 'Trampoline', line: 'Higher every bounce, up to the roofs.', color: '#e02a77', shelf: 'toys', weapon: false, board: 'height', every: 0.6, does: 'throw it down', special: { name: 'To the moon', line: 'The next bounce clears everything.' } },
   boomerang: { name: 'Boomerang', line: 'The little arc that comes back to you.', color: '#ffb23e', shelf: 'toys', weapon: false, board: null, every: 0.25, plain: true, does: 'throw or recall', wand: true, tap: true, tips: ['In VR, close your grip and let go to throw.', 'Trigger or click: gentle throw or recall.', 'Keep your hand nearby for a gentle catch.'], special: { name: '', line: '' } },
+  deck: { name: 'Deck of cards', line: 'Hold it, draw, fan, flip and deal.', color: '#1f6f78', shelf: 'toys', weapon: false, board: null, every: 0.3, plain: true, tap: true, does: 'deal a card', tips: ['Other hand, or a click on the deck: draw.', 'Trigger or click on a card: turn it over.', 'Open a hand of cards to lay them down.', 'Card decks, below, sets which cards it has.'], special: { name: '', line: '' } },
   'juggling-ball': { name: 'Juggling ball', line: 'A stitched circus beanbag.', color: '#e75586', shelf: 'toys', weapon: false, board: null, every: 0.7, plain: true, does: 'gentle toss', tips: ['Grip and release to throw.', 'Grip near a prop to catch or pick it up.', 'Summon again after a toss for more props.'], special: { name: '', line: '' } },
   'juggling-club': { name: 'Juggling club', line: 'A striped club with a slim grip.', color: '#23a79f', shelf: 'toys', weapon: false, board: null, every: 0.7, plain: true, does: 'gentle toss', tips: ['Grip and release to throw.', 'Grip near a prop to catch or pick it up.', 'Summon again after a toss for more props.'], special: { name: '', line: '' } },
   'juggling-torch': { name: 'Juggling torch', line: 'A stage prop with a fixed cloth flame.', color: '#eb7042', shelf: 'toys', weapon: false, board: null, every: 0.7, plain: true, does: 'gentle toss', tips: ['Grip and release to throw.', 'Grip near a prop to catch or pick it up.', 'Summon again after a toss for more props.'], special: { name: '', line: '' } },
@@ -106,6 +107,7 @@ export const REGISTER: Readonly<Record<ToyId, Standing>> = {
   plunger: { works: AR, group: 'build', body: 'code', tried: null },
   trampoline: { works: ALL, group: 'build', body: 'code', tried: FIRST_AR },
   boomerang: { works: ALL, group: 'build', body: 'code', tried: FIRST_AR },
+  deck: { works: ALL, group: 'tabletop', body: 'plain', tried: null },
   'juggling-ball': { works: ALL, group: 'circus', body: 'plain', tried: null },
   'juggling-club': { works: ALL, group: 'circus', body: 'code', tried: null },
   'juggling-torch': { works: ALL, group: 'circus', body: 'code', tried: null },
@@ -122,7 +124,7 @@ export const REGISTER: Readonly<Record<ToyId, Standing>> = {
   'bubble-machine': { works: ALL, group: 'extra', body: 'code', tried: FIRST_AR },
   'bubble-gun': { works: ['vr', 'flat'], group: 'games', body: 'code', tried: null, sameAs: 'bubbles' },
   cauldron: { works: ALL, group: 'magic', body: 'code', tried: null },
-  'card-decks': { works: ALL, group: 'tabletop', body: 'plain', tried: null, missing: 'on the tablet only: no card to hold' },
+  'card-decks': { works: ALL, group: 'tabletop', body: 'plain', tried: null, sameAs: 'deck' },
   'target-bullseye': { works: AR, group: 'games', body: 'code', tried: null },
   'target-mosquito': { works: AR, group: 'games', body: 'code', tried: null },
   'target-balloon': { works: AR, group: 'games', body: 'code', tried: null },

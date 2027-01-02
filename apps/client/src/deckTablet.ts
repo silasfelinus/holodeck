@@ -1,72 +1,93 @@
 import { DeckTable, PLAYING_DECKS, customDeck } from '../../../packages/toys/decks.ts'
-import type { Card } from '../../../packages/toys/decks.ts'
+import type { Card, Deck } from '../../../packages/toys/decks.ts'
+import { cardPicture } from './cardArt'
+import type { CardControls } from './toyDeck'
 import { FRONT, tabletSurface } from './tabletFront'
 
 type Button = (label: string, x: number, y: number, w: number, h: number, active?: boolean, disabled?: boolean, size?: number) => void
 type Control = { label: string; x: number; y: number; w: number; h: number; action: () => void; active?: boolean; disabled?: boolean }
-const PAGE_SIZE = 12
+type Mode = 'hand' | 'table' | 'build'
+const ACROSS = 12, PAGE_SIZE = ACROSS * 2
 export const DECK_ENTRY = { x: 578, y: 456, w: 158, h: 46 } // Beside the existing Models shortcut.
+/** Into a hand, or away again. */
+export const HOLD = { x: 560, y: 200, w: 176, h: 40 }
 
+/**
+ * The tablet's Card decks page: which cards the deck has, and everything a hand can do with it, for
+ * whoever has one hand, a phone or a chair. It works on the deck that is in the room (toyDeck.ts).
+ */
 export class DeckTablet {
-  table = new DeckTable()
+  /** The cards on their own, until there is a room to hold them in. */
+  #own = new DeckTable()
+  #room: CardControls | undefined
   #page = 0
-  #mode: 'hand' | 'table' | 'build' = 'hand'
+  #mode: Mode = 'hand'
   #selected = new Set<string>()
   #pool = PLAYING_DECKS.flatMap(deck => deck.cards)
+  get table() { return this.#room?.table ?? this.#own }
+  connect(room: CardControls | undefined) { this.#room = room }
+  /** Everything that the page shows of the deck, which the room can change as well. */
+  signature() { const { table } = this, room = this.#room; return [table.deals, table.left, table.hand.length, table.table.length, room?.where, room?.faceUp].join() }
 
+  #showing(): readonly Card[] { return this.#mode === 'build' ? this.#pool : this.#mode === 'hand' ? this.table.hand : this.table.table }
+  #last(showing: readonly Card[]) { return Math.max(0, Math.ceil(showing.length / PAGE_SIZE) - 1) }
   #controls(back: () => void): Control[] {
-    const table = this.table, custom = customDeck(this.#pool, this.#selected)
-    const showing = this.#mode === 'build' ? this.#pool : this.#mode === 'hand' ? table.hand : table.table
-    const max = Math.max(0, Math.ceil(showing.length / PAGE_SIZE) - 1)
-    const mode = (m: 'hand' | 'table' | 'build') => { this.#mode = m; this.#page = 0 }
-    const deal = (deck: typeof table.deck) => { table.deal(deck); mode('hand') }
+    const table = this.table, room = this.#room, custom = customDeck(this.#pool, this.#selected), showing = this.#showing(), max = this.#last(showing), building = this.#mode === 'build'
+    this.#page = Math.min(this.#page, max)
+    const mode = (m: Mode) => { this.#mode = m; this.#page = 0 }
+    const deal = (deck: Deck) => { if (room) room.deal(deck); else table.deal(deck); mode('hand') }
     return [
       { label: '‹ Assets', x: 32, y: 154, w: 120, h: 42, action: back },
-      { label: 'Classic', x: 160, y: 154, w: 130, h: 42, action: () => deal(PLAYING_DECKS[0]!), active: this.#mode !== 'build' && table.deck.id === 'classic' },
-      { label: 'Kind Robots', x: 298, y: 154, w: 150, h: 42, action: () => deal(PLAYING_DECKS[1]!), active: this.#mode !== 'build' && table.deck.id === 'robots' },
-      { label: this.#mode === 'build' ? 'Use selected' : 'Build a deck', x: 456, y: 154, w: 170, h: 42, active: this.#mode === 'build', disabled: this.#mode === 'build' && !custom, action: () => { if (this.#mode === 'build') { if (custom) deal(custom) } else mode('build') } },
-      ...(this.#mode === 'build' ? [
+      { label: 'Classic', x: 160, y: 154, w: 130, h: 42, action: () => deal(PLAYING_DECKS[0]!), active: !building && table.deck.id === 'classic' },
+      { label: 'Kind Robots', x: 298, y: 154, w: 150, h: 42, action: () => deal(PLAYING_DECKS[1]!), active: !building && table.deck.id === 'robots' },
+      { label: building ? 'Use selected' : 'Build a deck', x: 456, y: 154, w: 170, h: 42, active: building || table.deck.id === 'custom', disabled: building && !custom, action: () => { if (!building) mode('build'); else if (custom) deal(custom) } },
+      ...(building ? [
         { label: 'Cancel', x: 634, y: 154, w: 102, h: 42, action: () => mode('hand') },
-        ...showing.slice(this.#page * PAGE_SIZE, (this.#page + 1) * PAGE_SIZE).map((card, i) => ({
-          label: (this.#selected.has(card.id) ? '✓ ' : '') + card.rank + ' ' + card.suit + (card.theme ? ' · KR' : ''),
-          ...this.#cardRect(i), active: this.#selected.has(card.id),
-          action: () => { if (!this.#selected.delete(card.id)) this.#selected.add(card.id) },
-        })),
+        ...showing.slice(this.#page * PAGE_SIZE, (this.#page + 1) * PAGE_SIZE).map((card, i) => ({ label: '', ...this.#cardRect(i), action: () => { if (!this.#selected.delete(card.id)) this.#selected.add(card.id) } })),
       ] : [
         { label: 'Reset', x: 634, y: 154, w: 102, h: 42, action: () => deal(table.deck) },
-        ...[
-          ['Draw random', () => { table.draw(); mode('hand'); this.#page = Math.max(0, Math.ceil(table.hand.length / PAGE_SIZE) - 1) }, table.left === 0],
+        ...(room ? [{ label: room.where === 'away' ? 'Hold the deck' : room.where === 'lying' ? 'Pick it up' : 'Put it away', ...HOLD, active: room.where === 'left' || room.where === 'right', action: () => room.hold() }] : []),
+        ...([
+          ['Draw random', () => { table.draw(); mode('hand'); this.#page = this.#last(table.hand) }, table.left === 0],
           ['Take all', () => { table.takeAll(); mode('hand') }, table.left === 0],
           ['Lay all out', () => { table.layOut(); mode('table') }, !table.left && !table.hand.length],
           ['Hand (' + table.hand.length + ')', () => mode('hand'), false],
           ['Table (' + table.table.length + ')', () => mode('table'), false],
-        ].map(([label, action, disabled], i) => ({ label: label as string, action: action as () => void, disabled: disabled as boolean, x: 32 + i * 142, y: 244, w: 136, h: 42, active: i === (this.#mode === 'hand' ? 3 : 4) })),
+        ] as [string, () => void, boolean][]).map(([label, action, disabled], i) => ({ label, action, disabled, x: 32 + i * 142, y: 244, w: 136, h: 42, active: i === (this.#mode === 'hand' ? 3 : 4) })),
+        { label: 'Shuffle', x: 250, y: 458, w: 116, h: 42, disabled: table.left < 2, action: () => room ? room.shuffle() : table.shuffle() },
+        ...(room ? [{ label: room.faceUp ? 'Deals face up' : 'Deals face down', x: 374, y: 458, w: 176, h: 42, active: room.faceUp, action: () => { room.faceUp = !room.faceUp } }] : []),
       ]),
-      { label: '‹ Previous', x: 32, y: 458, w: 136, h: 42, disabled: this.#page === 0, action: () => { this.#page-- } },
-      { label: 'Next ›', x: 600, y: 458, w: 136, h: 42, disabled: this.#page >= max, action: () => { this.#page++ } },
+      { label: '‹ Previous', x: 32, y: 458, w: 124, h: 42, disabled: this.#page === 0, action: () => { this.#page-- } },
+      { label: 'Next ›', x: 612, y: 458, w: 124, h: 42, disabled: this.#page >= max, action: () => { this.#page++ } },
     ]
   }
 
-  #cardRect(i: number) { return { x: 32 + (i % 6) * 118, y: 293 + Math.floor(i / 6) * 81, w: 112, h: 74 } }
+  #cardRect(i: number) { return { x: 32 + (i % ACROSS) * 59, y: 293 + Math.floor(i / ACROSS) * 81, w: 55, h: 76 } }
 
   draw(c: CanvasRenderingContext2D, button: Button) {
-    for (const item of this.#controls(() => {})) button(item.label, item.x, item.y, item.w, item.h, item.active, item.disabled, 19)
-    const showing = this.#mode === 'build' ? this.#pool : this.#mode === 'hand' ? this.table.hand : this.table.table
+    const controls = this.#controls(() => {}), showing = this.#showing(), building = this.#mode === 'build', { table } = this
+    for (const item of controls) if (item.label) button(item.label, item.x, item.y, item.w, item.h, item.active, item.disabled, 19)
     c.fillStyle = FRONT.ink; c.font = 'bold 21px system-ui'
-    c.fillText(this.#mode === 'build' ? this.#selected.size + ' selected • choose cards, then Use selected' : this.table.deck.name + '  /  ' + this.table.left + ' in the deck', 32, 226, 704)
-    if (this.#mode !== 'build') {
-      for (const [i, card] of showing.slice(this.#page * PAGE_SIZE, (this.#page + 1) * PAGE_SIZE).entries()) {
-        const { x, y, w, h } = this.#cardRect(i)
-        tabletSurface(c, x, y, w, h, card.theme ? '#17292a' : '#fcf3e1', card.theme ? '#ecbf73' : '#d6b889', 10)
-        c.fillStyle = card.theme ? (card.red ? '#ffab98' : '#f6d38d') : card.red ? '#8b2020' : '#20202b'
-        c.font = 'bold 24px system-ui'; c.fillText(card.rank + ' ' + card.suit, x + 9, y + 28, w - 18)
-        c.font = '600 12px system-ui'; c.fillText(card.label, x + 9, y + 54, w - 18)
-      }
-      if (!showing.length) { c.fillStyle = FRONT.ink; c.font = '18px system-ui'; c.fillText(this.#mode === 'hand' ? 'Your hand is empty. Draw one or take the rest.' : 'No cards on the table yet.', 32, 337) }
+    c.fillText(building ? this.#selected.size + ' selected • choose cards, then Use selected' : table.deck.name + '  /  ' + table.left + ' in the deck', 32, 226, building ? 704 : 510)
+    for (const [i, card] of showing.slice(this.#page * PAGE_SIZE, (this.#page + 1) * PAGE_SIZE).entries()) {
+      const { x, y, w, h } = this.#cardRect(i), chosen = building && this.#selected.has(card.id)
+      c.save(); c.beginPath(); c.roundRect(x, y, w, h, 5); c.clip(); c.drawImage(cardPicture(card), x, y, w, h)
+      if (building && !chosen) { c.fillStyle = 'rgba(10, 16, 24, 0.42)'; c.fillRect(x, y, w, h) }
+      c.restore()
+      if (chosen) { c.strokeStyle = '#65e6cf'; c.lineWidth = 4; c.beginPath(); c.roundRect(x, y, w, h, 5); c.stroke() }
+    }
+    if (!showing.length) {
+      tabletSurface(c, 32, 293, 704, 157, 'rgba(20, 30, 42, 0.45)', '#56708a', 12)
+      c.fillStyle = '#ffffff'; c.font = '18px system-ui'
+      c.fillText(this.#mode === 'hand' ? 'Your hand is empty. Draw one or take the rest.' : 'No cards on the table yet.', 52, 337, 660)
+      if (this.#room) c.fillText(this.#room.where === 'away' ? 'Hold the deck to play with the cards where you are.' : 'What you do with the cards in your hands shows here as well.', 52, 367, 660)
     }
     c.fillStyle = FRONT.ink; c.font = '18px system-ui'
-    c.fillText('Page ' + (this.#page + 1) + ' of ' + Math.max(1, Math.ceil(showing.length / PAGE_SIZE)), 334, 485)
+    c.fillText('Page ' + (this.#page + 1) + '/' + (this.#last(showing) + 1), 164, 485, 80)
   }
+
+  /** What can be pressed beside the buttons. */
+  cells() { return this.#mode === 'build' ? this.#showing().slice(this.#page * PAGE_SIZE, (this.#page + 1) * PAGE_SIZE).map((card, i) => { const { x, y, w, h } = this.#cardRect(i); return { x, y, width: w, height: h, key: 'card-' + card.id } }) : [] }
 
   press(x: number, y: number, back: () => void) {
     const hit = this.#controls(back).find(b => !b.disabled && x >= b.x && x < b.x + b.w && y >= b.y && y < b.y + b.h)
