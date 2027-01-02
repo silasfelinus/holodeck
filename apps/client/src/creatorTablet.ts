@@ -89,6 +89,7 @@ import type { Point, Rect, Side, Spot, Tip, Way } from './tabletInput'
 /** Pages with the whole face to themselves, corner and all. */
 import { FamiliarPage, type FamiliarControls } from './familiarTablet.ts'
 
+const CARD_TABLE_ENTRY = { x: 655, y: 456, w: 81, h: 46 }
 const COVERED: ReadonlySet<string> = new Set<TabletPage>(['guestbook', 'gallery-tablet', 'desktop-keys'])
 
 export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: string) => void,
@@ -261,7 +262,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
   let toys: ToyControls | undefined
   const itemPictures = new PowerPictures<ItemId>('/kr-item/')
   let drawnToys = '', toysCheck = 0
-  const toysNow = () => JSON.stringify([toys?.view(), meshAuthorized, itemPictures.revision, alchemyStation?.active()])
+  const toysNow = () => JSON.stringify([toys?.view(), meshAuthorized, itemPictures.revision, alchemyStation?.active(), toys?.cardTableState])
   let sorter: { available(): boolean; launch(): void } | undefined
   // The Infinite Gallery (t-032): there and back, and its own pages of controls.
   let gallery: { inside(): boolean; go(): void; controls: GalleryTablet } | undefined
@@ -656,7 +657,13 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       drawToys(context as unknown as CanvasRenderingContext2D, view, meshAuthorized, itemPictures.get)
       spots.push(...toySpots(view, meshAuthorized))
       const { x, y, w, h } = DECK_ENTRY
-      button('Card decks', x, y, w, h, false, false, 20)
+      const hasTable=!!toys.toggleCardTable
+      button('Card decks', x, y, hasTable ? 74 : w, h, false, false, hasTable ? 14 : 20)
+      if(hasTable){
+        const r=CARD_TABLE_ENTRY, placed=toys.cardTableState==='placed'
+        button(placed ? 'Stow table' : 'Card table',r.x,r.y,r.w,r.h,placed,false,14)
+        if(toys.cardTableState==='blocked') button('Find a clear spot in VR or desktop',r.x-209,r.y-37,290,31,false,false,14)
+      }
       if (alchemyStation?.available() && view.shelves.some(shelf => shelf.id === 'party' && shelf.open)) {
         const r = PORTABLE_LAB_ENTRY
         button(alchemyStation.active() ? 'Stow cauldron' : 'Alchemy cauldron', r.x, r.y, r.width, r.height, alchemyStation.active(), false, 19)
@@ -1353,6 +1360,10 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     if (state.page === 'items' && toys) {
       if (alchemyStation?.available() && portableLabEntryAt(x, y) && toys.view().shelves.some(shelf => shelf.id === 'party' && shelf.open)) {
         alchemyStation.toggle(); sync(); felt(); return
+      }
+      const r=CARD_TABLE_ENTRY
+      if(toys.toggleCardTable && x>=r.x && x<r.x+r.w && y>=r.y && y<r.y+r.h){
+        toys.toggleCardTable(); sync(); felt(); return
       }
       const entry = DECK_ENTRY
       if (x >= entry.x && x < entry.x + entry.w && y >= entry.y && y < entry.y + entry.h) {

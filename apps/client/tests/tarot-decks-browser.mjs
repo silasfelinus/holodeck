@@ -31,7 +31,7 @@ try {
   await page.goto(new URL('/?start=hall',origin).href)
   await page.waitForFunction(()=>+document.querySelector('#world').dataset.renderedFrames>=10)
   await tablet(page,true);await press(page,await openTab(page,'items'))
-  await press(page,{x:578,y:456,width:158,height:46})
+  await press(page,{x:578,y:456,width:74,height:46})
   const choice={x:32,y:200,width:110,height:40}
   const shows=(id,count)=>page.waitForFunction(([id,pile])=>{
     const canvas=[...document.querySelectorAll('canvas')].find(c=>c.dataset.cardsDeck)
