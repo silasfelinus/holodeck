@@ -1,3 +1,4 @@
+import type { ArRoomControl } from './arRoomTablet.ts'
 import type { ArTargetsControl } from './arTargetsTablet.ts'
 
 /** Primary tablet mode control. Starting an immersive session always needs its own gesture. */
@@ -9,7 +10,9 @@ export type ArControls = {
   state(): ArButtonState
   press(): void
   clearEffects?(): void
-  wall?(): { label: string; press(): void }
+  room?(): ArRoomControl
+  /** Whether the tablet shows the room's page just now. */
+  roomOpen?(open: boolean): void
   scan?(): { label: string; press(): void; canSave: boolean; save(): void }
   targets?(): ArTargetsControl
   comfort?(): ArComfort

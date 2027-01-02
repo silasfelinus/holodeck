@@ -51,15 +51,15 @@ test('the shelf lists this account\'s own cats, skeletons first, and asks with i
   const fetcher=(async(url:string,init:RequestInit)=>{
     const at=new URL(url);asked.push(at.pathname+at.search)
     assert.equal((init.headers as Record<string,string>).Authorization,'Bearer mine')
-    const body=at.pathname==='/media/libraries'?{actorId:7,libraries:[{id:'vault',kinds:['model']},{id:'films',kinds:['video']},{id:'after-dark',kinds:['model'],mature:true},{id:'refused',kinds:['model']}]}
+    const body=at.pathname==='/media/libraries'?{actorId:7,libraries:[{id:'vault',kinds:['model'],adminOnly:true},{id:'films',kinds:['video'],adminOnly:true},{id:'everybodys',kinds:['model']},{id:'after-dark',kinds:['model'],adminOnly:true,mature:true},{id:'refused',kinds:['model'],adminOnly:true}]}
       :at.searchParams.get('folderId')?{tiles:[item(4,'Ginger.glb'),item(5,'Collar.png','image')]}
       :at.searchParams.get('query')==='cat'?{tiles:[{type:'folder',id:id(9),name:'House Cats'},item(1,'SM_Cat_Statue.glb'),item(2,'SK_Cat_10.glb'),item(3,'SK_Cat_2.glb'),item(6,'SK_Catapult.glb'),item(7,'SK_Cat.fbx')]}
       :{tiles:[item(2,'SK_Cat_10.glb'),item(8,'SK_Kitten.glb')]}
     return new Response(JSON.stringify(body))
   }) as typeof fetch
-  const found=await cats(()=>({origin:'https://room.example.test',bearer:'mine'}),library=>library!=='refused',fetcher)
+  const found=await cats({origin:'https://room.example.test',bearer:'mine'},()=>true,library=>library!=='refused',fetcher)
   assert.equal(found.owner,'7')
   assert.deepEqual(found.cats.map(cat=>cat.name),['SK_Cat_2.glb','SK_Cat_10.glb','SK_Kitten.glb','Ginger.glb','SM_Cat_Statue.glb'])
-  assert.ok(!asked.some(path=>/films|after-dark|refused/.test(path)))
-  await assert.rejects(cats(()=>undefined,()=>true,fetcher))
+  assert.ok(!asked.some(path=>/films|everybodys|after-dark|refused/.test(path)))
+  await assert.rejects(cats({origin:'https://room.example.test',bearer:'mine'},()=>false,()=>true,fetcher))
 })

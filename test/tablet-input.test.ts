@@ -148,7 +148,7 @@ test('Media shelves share the main tabs and Settings no longer repeats Gallery d
   assert.equal(tabletActionAt('ar-comfort', 40, 290), 'ar-horror')
   assert.equal(tabletActionAt('ar-comfort', 40, 350), 'ar-flashes')
   assert.equal(tabletActionAt('ar-comfort', 40, 420), 'comfort')
-  assert.equal(tabletActionAt('ar-comfort', 40, 476), 'ar-wall')
+  assert.equal(tabletActionAt('ar-comfort', 40, 476), 'ar-room')
   assert.equal(tabletActionAt('comfort', 40, 508, { sorter: true, artwork: true }), null)
   assert.equal(tabletActionAt('gallery-menu', 40, 271, { artwork: true }), 'artwork')
   assert.equal(tabletActionAt('gallery-menu', 40, 361, { sorter: true }), 'art-sorter')

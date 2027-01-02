@@ -29,10 +29,11 @@ poses over them; `debbieMoves.ts` is Debbie's list. A new familiar needs a list 
 
 ## A cat from your own 3D library
 
-The second card is a cat from the signed-in account's own 3D library. The first tap looks for models with cat or kitten
-in their name or folder, skips the ones without a skeleton, and brings out the first that can walk. **◀ ▶** change
-to another cat, and the one you chose is remembered for that account in that browser. The page says which things it has no
-clip for; it then uses the nearest one it has. Only you can see it. See [the private familiar boundary](private-familiar-runtime.md).
+The second card is a cat from a 3D library that is private to the signed-in account. The first tap looks there for models
+with cat or kitten in their name or folder, skips the ones without a skeleton, and brings out the first that can walk.
+Libraries shared with others are not searched. **◀ ▶** change to another cat, and the one you chose is remembered for
+that account in that browser. The page says which things it has no clip for; it then uses the nearest one it has. Only you
+can see it, and it goes the moment you sign out. See [the private familiar boundary](private-familiar-runtime.md).
 
 For full stunt controls, start **Break a Leg! Movement Studio**. This tablet controls the companion only.
 
