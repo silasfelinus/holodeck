@@ -4,7 +4,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { BAND, Band, DANCE_BONES, DanceRig, GUITAR, HAND, HAND_MIC, KEYBOARD, LEFT, LOWERS, RIGHT, SIGNATURES, STAND_MIC, UPPERS, WAYS, buildOf, memberStyle } from '../packages/choreography/index.ts'
+import { BAND, Band, DANCE_BONES, DanceRig, GUITAR, HAND, HAND_MIC, KEYBOARD, LEFT, LOWERS, RIGHT, SIGNATURES, STAND_MIC, UPPERS, WAYS, atEase, buildOf, memberStyle } from '../packages/choreography/index.ts'
 import type { Booking, Job, Performer } from '../packages/choreography/index.ts'
 import { turned, leaning } from '../packages/choreography/quat.ts'
 import type { RestBone } from '../packages/choreography/rig.ts'
@@ -81,7 +81,7 @@ test('hands are where the instrument is, on both builds', () => {
     const rig = rigFor(i), band = new Band([{ who: 'siobhan', job, build: buildOf(rig) } satisfies Booking], 5), [p] = band.performers as [Performer]
     perform(band, 60, t => {
       if (t < 5 || p.dancer.marking(band.clock.count)) return
-      rig.solve(p.pose, p.hands); check(rig, p)
+      rig.solve(p.pose, p.hands, p.build.narrow); check(rig, p)
       for (const side of job.busy) {
         // The wrist is as far from the thing as the grip says: nothing was out of reach.
         const hold = p.hands[side], wrist = at(rig, side === LEFT ? 'LeftHand' : 'RightHand')
@@ -96,7 +96,7 @@ test('nobody jerks, goes through the floor or puts a hand through her own head',
   for (const [i, who] of BAND.entries()) for (const bpm of [84, 138]) {
     const rig = rigFor(i), band = new Band([{ who, build: buildOf(rig) }], i + bpm), [p] = band.performers as [Performer], last: Record<string, number[]> = {}
     perform(band, 50, t => {
-      rig.solve(p.pose, p.hands)
+      rig.solve(p.pose, p.hands, p.build.narrow)
       for (const bone of ['Hips', 'Head', 'LeftHand', 'RightHand', 'LeftFoot', 'RightFoot'] as const) {
         const here = [...at(rig, bone)], most = bone.endsWith('Hand') ? 9.8 : bone.endsWith('Foot') ? 4.5 : 2.8
         if (last[bone] && t > 4) { const speed = apart(here, last[bone]!) * 72; assert.ok(speed < most, `${who} at ${bpm}: ${bone} ${speed.toFixed(1)} m/s at ${t.toFixed(2)} in ${now(p).moment ?? now(p).upper}`) }
@@ -107,6 +107,17 @@ test('nobody jerks, goes through the floor or puts a hand through her own head',
       const head = at(rig, 'Head')
       for (const hand of ['LeftHand', 'RightHand'] as const) assert.ok(apart(at(rig, hand), [head[0], head[1] + 0.1, head[2] + 0.03]) > 0.12, `${who}: ${hand} in her head at ${t.toFixed(2)} in ${now(p).moment ?? now(p).upper}`)
     }, { bpm, intensity: t => t < 15 ? 0.3 : 0.95, events: [[16, 'drop'], [27, 'section'], [36, 'drop']] })
+  }
+})
+
+test('someone made with her feet together does not stand with her legs crossed', () => {
+  // Draculina's legs as Meshy made them: both start from nearly the middle.
+  const slim = RIGS.sabrina.map(b => b.name === 'LeftUpLeg' || b.name === 'RightUpLeg' ? { ...b, position: [b.position[0] * 0.3, b.position[1], b.position[2]] as [number, number, number] } : b)
+  for (const [bones, narrow] of [[RIGS.serendipity, 0.09], [RIGS.sabrina, 0.09], [slim, null]] as const) {
+    const rig = DanceRig.read(bones, 0.01)!, build = buildOf(rig)
+    if (narrow !== null) assert.equal(build.narrow, narrow, 'the sisters stand as they always did')
+    rig.solve(atEase(), [], build.narrow)
+    assert.ok(at(rig, 'LeftFoot')[0] - at(rig, 'RightFoot')[0] > 0.15, 'feet ' + (at(rig, 'LeftFoot')[0] - at(rig, 'RightFoot')[0]).toFixed(2) + ' m apart')
   }
 })
 
