@@ -32,3 +32,13 @@ export function jugglingShapes() {
   torch.add(ball(8, 5), '#f7c358', { at: [.024,.132,0], size: [.010,.022,.013] })
   return { 'juggling-ball': beanbag.lump, 'juggling-club': club.lump, 'juggling-torch': torch.lump }
 }
+
+/** Track the speed of a point on the prop above the palm. Subtracting the palm's
+ * velocity removes the throw's translation, leaving its wrist-driven tumble. */
+export const WRIST_ARM = 0.15
+export function wristTumble(up: Vec3, palm: Vec3, above: Vec3): Vec3 {
+  const [x, y, z] = above.map((v, i) => (v - palm[i]!) / WRIST_ARM) as Vec3
+  const turning: Vec3 = [up[1] * z - up[2] * y, up[2] * x - up[0] * z, up[0] * y - up[1] * x]
+  const k = Math.min(1, 24 / (Math.hypot(...turning) || 1))
+  return turning.map(v => v * k) as Vec3
+}

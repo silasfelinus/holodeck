@@ -1371,7 +1371,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       }
       const pressed = toyAt(toys.view(), meshAuthorized, x, y)
       if (pressed) {
-        if (pressed === 'models') { state.page = 'assets'; void refreshMeshes() } else toys.press(pressed)
+        if (pressed === 'models') { state.page = 'assets'; void refreshMeshes() } else if (!immersed() || !toys.inspect?.(pressed)) toys.press(pressed)
         sync()
         felt()
         return
@@ -1650,6 +1650,12 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       const uv = pullRay.intersectsMesh(screen).getTextureCoordinates()
       return uv ? { x: uv.x * 768, y: (1 - uv.y) * 512 } : undefined
     }
+    const gripAsset = (controller: WebXRInputSource) => {
+      if (state.page !== 'items' || !toys?.grab || state.equipped !== 'tablet') return null
+      const at = screenPoint(controller)
+      const action = at && toyAt(toys.view(), meshAuthorized, at.x, at.y)
+      return action && action !== 'models' && toys.gripItem?.(action) ? action : null
+    }
     // ----- worked by hand while it is open (tabletInput.ts) -----
     const shares = { left: new HandShare(), right: new HandShare() }, steps = { left: new Steps(), right: new Steps() }, touches = { left: new Touch(), right: new Touch() }
     const SIDES = ['left', 'right'] as const
@@ -1925,6 +1931,8 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         try {
           if (!event.frame.getPose(source.gripSpace, manager.referenceSpace)) return
         } catch { return }
+        const asset = gripAsset(closing)
+        if (asset) { toys?.grab?.(asset, hand); sync(); return }
         if (!within(closing)) { takesHold(closing); return }
         heldHand = hand
         facingChecked = false
@@ -2052,6 +2060,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       hasStick(side: Side) { return shares[side].hasStick },
       /** Whether this hand is at the tablet, where closing it takes the tablet across. */
       within,
+      gripAsset,
       /** Where the first fingertips are, a glove's or a bare hand's, each frame. */
       connectFingers(read: typeof fingertips) { fingertips = read },
       /** Whether this ray points at the tablet, so that a trigger is a press on it. */

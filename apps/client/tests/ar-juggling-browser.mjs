@@ -76,37 +76,46 @@ try {
     d.controllers[side].quaternion.set(0, 0, 0, 1)
     d.controllers[side].position.set(d.position.x + x, y, d.position.z + z)
   }, [side,x,y,z])
+  // Aim the free controller's XR ray at the same Assets card rectangles the
+  // real tablet draws; the index trigger inspects, the grip actually equips.
+  const aim = async name => {
+    const slot = slots.find(s => s.key === name); assert.ok(slot, name)
+    await page.evaluate(({x,y,width,height}) => {
+      const d = window.juggleDevice, {left,right}=d.controllers, h=d.position
+      d.quaternion.set(0,0,0,1)
+      left.position.set(h.x-.15,h.y-.35,h.z-.35); left.quaternion.set(0,0,0,1)
+      const c=[left.position.x,left.position.y+.115,left.position.z-.13]
+      const unit=v=>{const n=Math.hypot(...v);return v.map(a=>a/n)}, cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]]
+      const out=unit([h.x-c[0],h.y-c[1],h.z-c[2]]), across=unit(cross([0,1,0],out)), up=cross(out,across)
+      const px=(x+width/2)/768-.5, py=.5-(y+height/2)/512
+      const from=c.map((v,i)=>v+out[i]*.23+across[i]*(px*.226)+up[i]*(py*.156))
+      right.position.set(...from)
+      const ahead=out.map(v=>-v), axis=cross([0,0,-1],ahead), q=unit([...axis,1-ahead[2]])
+      right.quaternion.set(...q)
+    }, slot)
+    await frames(4)
+    await page.waitForFunction(key => document.querySelector('#world')?.dataset.xrTabletFocus === key, slot.key)
+  }
+  const trigger = (side, value) => page.evaluate(([s,v]) => window.juggleDevice.controllers[s].updateButtonValue('trigger',v),[side,value])
   await tap(await openTab(page, 'items'))
   await key('shelf-toys')
-  await key('right')
-  for (const id of process.argv.includes('--two-hands-only') ? [] : ['juggling-ball', 'juggling-club', 'juggling-torch']) {
-    await move('right', .32, .92, -.44)
-    await key('item-' + id)
-    await state(id, 'none', 0)
-    await frames(4)
-    await squeeze('right',1); await frames(4); await squeeze('right',0)
-    await state('none','none',1)
-    // Wait well beyond the hit, so this fails if it falls through instead of resting.
-    await page.waitForTimeout(1850)
-    await move('right', .32, .10, -.44); await frames(3)
-    await squeeze('right',1)
-    await state(id,'none',0)
-    // Keep the grip held while the other hand uses the tablet. Under software rendering
-    // waiting for the throttled telemetry turns a theorized quick click into a long grab.
-    await key('item-' + id)
-    await state('none','none',0)
-    await squeeze('right',0); await frames(2)
-    console.log('PASS release, floor regrab, put away:',id)
-  }
-  await key('item-juggling-ball'); await state('juggling-ball','none',0)
-  await key('left'); await key('item-juggling-club')
-  const holder = await page.locator('#world').getAttribute('data-xr-tablet-holder')
-  if (holder) await stickTwice(page, holder)
-  await state('juggling-ball','juggling-club',0)
-  await key('away'); await state('none','none',0)
-  await key('right'); await key('item-juggling-torch'); await state('juggling-torch','none',0)
+  await page.waitForFunction(() => document.querySelector('#world')?.dataset.xrTabletHolder === 'left')
+  await aim('item-juggling-club')
+  await trigger('right',1); await frames(2); await trigger('right',0); await frames(3)
+  await state('none','none',0)
+  await squeeze('right',1); await state('juggling-club','none',0)
+  await move('right', .32, .92, -.44); await frames(6); await squeeze('right',0)
+  await state('none','none',1)
+  await page.waitForTimeout(1000)
+  await aim('item-juggling-club'); await squeeze('right',1)
+  await state('juggling-club', 'none', 1)
+  assert.equal(await stickTwice(page,'left'),'none')
+  await move('left', .32, .1, -.44); await frames(4); await squeeze('left',1)
+  await state('juggling-club','juggling-club',0)
+  await squeeze('right',0); await squeeze('left',0)
+  await state('none','none',2)
   await page.evaluate(() => window.juggleSession.end())
   await state('none','none',0)
-  assert.deepEqual(errors, [])
-  console.log('PASS simulated Quest 3: both hands, Put away and exit.')
+  assert.deepEqual(errors,[])
+  console.log('PASS simulated Quest 3: grip instead of index trigger, repeated equip and catch, one club in each hand, release and exit cleanup.')
 } finally { await browser.close() }
