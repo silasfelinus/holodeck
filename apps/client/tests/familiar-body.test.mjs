@@ -147,3 +147,77 @@ test('a cat from the library comes out for its owner alone, lives, answers and g
   assert.equal(cat.view().name, 'Cat 3')
   cat.clear()
 })
+
+test('the cat that lives here comes first, and shares the arrows with a library of one\'s own', { skip: !ready && 'client packages are not installed' }, async () => {
+  const { NullEngine, Scene, FreeCamera, Vector3, MeshBuilder } = await import('@babylonjs/core')
+  const { CatFamiliar } = await import('../src/catFamiliar.ts')
+  const { familiarDigest } = await import('../src/privateFamiliar.ts')
+  const { madeUpCat } = await import('./made-up-cat.ts')
+  const scene = new Scene(new NullEngine())
+  new FreeCamera('eye', Vector3.Zero(), scene)
+  const floor = MeshBuilder.CreateGround('floor', { width: 7, height: 7 }, scene)
+  const id = n => n.toString(16).padStart(64, '0')
+  let shelf = [1, 2], access, file = madeUpCat(), here = true
+  const mine = { origin: 'https://room.example.test', bearer: 'mine' }
+  const files = { [id(1)]: madeUpCat(['Trot']), [id(2)]: madeUpCat(['Stretch']) }, asked = []
+  const fetcher = async (url, init) => {
+    const at = new URL(url), item = /items\/([0-9a-f]{64})\/content$/.exec(at.pathname)?.[1]
+    asked.push(at.pathname)
+    assert.equal(init.headers.Authorization, 'Bearer mine')
+    if (item) return new Response(files[item], { status: 200, headers: { 'Content-Type': 'model/gltf-binary' } })
+    if (at.pathname === '/media/libraries') return Response.json({ actorId: 7, libraries: [{ id: 'vault', kinds: ['model'], adminOnly: true }] })
+    return Response.json({ tiles: shelf.map(n => ({ type: 'item', item: { id: id(n), name: `SK_Cat_${n}.glb`, kind: 'model', bytes: files[id(n)].length } })) })
+  }
+  const kept = new Map(), store = { getItem: key => kept.get(key) ?? null, setItem: (key, value) => kept.set(key, value) }
+  const house = { name: 'Housecat', sha256: await familiarDigest(file), bytes: async who => { assert.equal(who.bearer, 'mine'); return here ? file : undefined } }
+  const make = () => new CatFamiliar({ scene, canvas: { dataset: {} }, floors: [floor], changed() {}, pathClear: () => true, access: () => access, allows: () => true, store, fetcher, house })
+  const frame = { place: 'room', position: [0, 0, 0], yaw: 0 }
+  let cat = make()
+  const settle = async () => { for (let n = 0; n < 400; n++) { cat.update(frame, false, 16); await new Promise(resolve => setTimeout(resolve, 5)); if (n > 3 && !/^(Looking for your cats|On the way|Waiting for you)$/.test(cat.view().status)) return } }
+
+  // Without a sign-in there is nobody to ask for his file.
+  cat.update(frame, false, 16)
+  assert.deepEqual([cat.view().name, cat.view().status, cat.view().available, cat.view().choose], ['Housecat', 'Sign in first', false, false])
+  cat.toggle(); await settle()
+  assert.equal(cat.view().out, false)
+  access = mine
+  cat.update(frame, false, 16)
+  assert.deepEqual([cat.view().status, cat.view().available, cat.view().choose], ['Tap to call', true, true])
+  cat.toggle(); await settle()
+  assert.ok(cat.position)
+  assert.equal(cat.view().name, 'Housecat')
+  assert.deepEqual(asked, [], 'the library of one\'s own is not opened for him')
+
+  // The arrows go around: here, one, two, here, and back the other way.
+  const names = []
+  for (const step of [1, 1, 1, -1, -1, -1]) { cat.choose(step); await settle(); names.push(cat.view().name); assert.equal(scene.skeletons.length, 1, 'one cat at a time') }
+  assert.deepEqual(names, ['Cat 1', 'Cat 2', 'Housecat', 'Cat 2', 'Cat 1', 'Housecat'])
+
+  // A library cat goes with its owner's connection. The last choice is waiting next time.
+  cat.choose(1); await settle()
+  assert.equal(cat.view().name, 'Cat 1')
+  access = undefined; cat.update(frame, false, 16)
+  assert.deepEqual([cat.position, scene.skeletons.length, cat.view().name], [undefined, 0, 'Housecat'])
+  cat.clear()
+  access = mine
+  cat = make(); cat.update(frame, false, 16); assert.equal(cat.view().name, 'Your cat')
+  cat.toggle(); await settle(); assert.equal(cat.view().name, 'Cat 1')
+  cat.clear()
+  assert.equal(scene.skeletons.length, 0)
+
+  // With nothing in the library he stays, and the card says why.
+  shelf = []; kept.clear()
+  cat = make(); cat.update(frame, false, 16); cat.toggle(); await settle(); cat.choose(1); await settle()
+  assert.equal(cat.view().name, 'Housecat'); assert.ok(cat.position)
+  assert.match(cat.view().note, /No cats/)
+  // Sent home while on the way, he stays home. Another file under his name is refused.
+  cat.toggle(); cat.toggle(); cat.toggle(); await settle()
+  assert.equal(cat.view().out, false)
+  file = madeUpCat(['Walk'])
+  cat.toggle(); await settle()
+  assert.match(cat.view().status, /not Housecat's own file/)
+  here = false
+  cat.toggle(); await settle()
+  assert.match(cat.view().status, /not in your 3D assets/)
+  assert.equal(cat.view().out, false)
+})

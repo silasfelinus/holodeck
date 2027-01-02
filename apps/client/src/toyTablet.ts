@@ -3,6 +3,7 @@
 // something, pressed to have it in the chosen hand, and beside them what the open one
 // does, its horde and its leaderboard. The room's 3D models are behind a button at the
 // foot. Layout, drawing and hit test only; toyBox.ts does what is asked.
+import { isJuggling } from '../../../packages/toys/jugglingKit.ts'
 import { BUBBLE_WIND_DIRECTIONS, BUBBLE_WIND_STRENGTHS } from '../../../packages/toys/bubbleToys.ts'
 import type { ItemId, Shelf, Side } from '../../../packages/toys/items.ts'
 import type { Row } from '../../../packages/toys/scores.ts'
@@ -34,7 +35,7 @@ export type ToyView = {
   out: number
 }
 export type ToyAction = ItemId | Side | Shelf | 'horde' | 'away' | 'limit' | 'brush-color' | 'brush-erase' | 'brush-clear' | 'brush-save' | 'brush-open' | 'wind-direction' | 'wind-strength' | { letter: number }
-export type ToyControls = { view(): ToyView; press(action: ToyAction): void; readonly cardTableState?: 'away' | 'placed' | 'blocked'; toggleCardTable?(): void; /** The deck of cards, for its own page. */ readonly deck?: CardControls }
+export type ToyControls = { view(): ToyView; press(action: ToyAction): void; inspect?(action: ToyAction): boolean; gripItem?(action: ToyAction): boolean; grab?(action: ToyAction, hand: Side): void; readonly cardTableState?: 'away' | 'placed' | 'blocked'; toggleCardTable?(): void; /** The deck of cards, for its own page. */ readonly deck?: CardControls }
 export type ToyPicture = (id: ItemId) => CanvasImageSource & { width: number; height: number } | null
 type Rect = { x: number; y: number; width: number; height: number }
 type Spot = Rect & { key: string; action: ToyAction | 'models' }
@@ -85,6 +86,7 @@ export function toyLine(view: ToyView): string {
   if (view.machine === 'Blocked') return 'Face a clear spot and try again.'
   if (view.machine) return view.machine === 'Not placed' ? 'Press to place and start.' : view.machine === 'Running' ? 'Running · press to stop.' : 'Off · press to start.'
   const card = view.cards.find(one => one.chosen)
+  if (view.headset && card && isJuggling(card.id)) return card.hands.length > 1 ? 'One in each hand. Release grip to toss.' : 'Aim at the picture and squeeze grip to take one.'
   if (view.pairOnSelect && (card?.hands.length ?? 0) < 2) return 'Equip both and stow the tablet.'
   if (!card?.hands.length) return `Press the picture to have it in your ${view.side} hand.`
   return card.hands.length > 1 ? 'One in each hand.' : `In your ${card.hands[0]} hand.` + (view.headset ? ' It shows once the tablet is away.' : view.tap ? ' Click once in the picture.' : view.wand ? ' Hold the button in the picture and move.' : ' Click in the picture: ' + view.does + '.')

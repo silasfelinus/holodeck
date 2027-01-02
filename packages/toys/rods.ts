@@ -11,7 +11,7 @@ import type { Stuff } from './stuff.ts'
 /** Where its two ends are along it, from its middle, how thick each is, and how much of its weight the upper one has. */
 export type Long = { foot: number; head: number; thin: number; thick: number; share: number }
 export const LONG: Partial<Record<string, Long>> = {
-  'juggling-club': { foot: -0.138, head: 0.06, thin: 0.026, thick: 0.053, share: 0.66 },
+  'juggling-club': { foot: -0.138, head: 0.097, thin: 0.026, thick: 0.057, share: 0.66 },
   'juggling-torch': { foot: -0.122, head: 0.1, thin: 0.024, thick: 0.042, share: 0.55 },
 }
 export type Rod = { ends: [End, End]; form: Long; rest: number; /** On its foot, as far as it knows. */ stands: boolean; squash: number; /** How level what each end is on is, and for how many more frames that counts: a touch comes and goes. */ on: [number, number]; for: [number, number] }

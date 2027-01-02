@@ -2,6 +2,7 @@
 // library is opened, every later step is checked against that account, and nothing outlives
 // it: no list, no file, no picture, no cat. Free of Babylon, so that this can be tested.
 import { cats, ownShelves, type LibraryCat } from './catShelf.ts'
+import { MIDNIGHT } from './midnight.ts'
 import { readModelBytes, type ModelAccess } from './modelFormat.ts'
 import { MAX_FAMILIAR_BYTES, PrivateFamiliarRuntime, familiarDigest, type FamiliarGrant, type FamiliarPoint } from './privateFamiliar.ts'
 
@@ -72,6 +73,14 @@ export class CatKeeper {
     this.runtime.clear()
     void this.bring(step)
   }
+  /** In from outside the shelf: the first of them going forward, the last going back. */
+  enter(step:-1|1) {
+    if(this.looking||this.state==='loading'||!this.spot||!this.access())return
+    this.runtime.clear()
+    void this.bring(step,true)
+  }
+  /** One step further is off the shelf. */
+  atEnd(step:-1|1){return !this.mine()||(step>0?this.at>=this.shelf.length-1:this.at<=0)}
   home(){this.epoch++;this.looking=false;this.notice='';this.runtime.clear();this.changed()}
   /** Gone at once, and nothing of it kept. */
   clear(){this.visit=undefined;this.shelf=[];this.at=0;this.held=undefined;this.home()}
@@ -97,7 +106,7 @@ export class CatKeeper {
       spots:{avatar:undefined,cat:this.spot??[0,0,0]}}:undefined)
   }
 
-  private async bring(step:-1|0|1=0) {
+  private async bring(step:-1|0|1=0,enter=false) {
     const epoch=++this.epoch, now=this.access()
     if(!now)return
     const access={origin:now.origin,bearer:now.bearer}, live=()=>epoch===this.epoch&&sameAccess(this.access(),access)
@@ -110,13 +119,15 @@ export class CatKeeper {
         const found=await cats(access,live,this.allows,this.fetcher)
         if(!live())return
         this.visit={id:'visit-'+ ++this.visits,owner:found.owner,access}
-        this.shelf=found.cats
+        // Midnight has a place of his own on the card, ahead of these.
+        this.shelf=found.cats.filter(cat=>cat.name!==MIDNIGHT.file||cat.bytes!==MIDNIGHT.bytes)
         const before=this.chosen()
         this.at=Math.max(0,this.shelf.findIndex(cat=>cat.library===before?.library&&cat.item===before.item))
       }
       const count=this.shelf.length
       if(!count){this.notice='No cats in your private library';return}
-      if(step)this.at=(this.at+step+count)%count
+      if(enter)this.at=step>0?0:count-1
+      else if(step)this.at=(this.at+step+count)%count
       // Anything without a skeleton is a statue; go on to the next one, a few times.
       for(let n=0;n<Math.min(6,count);n++) {
         this.place()

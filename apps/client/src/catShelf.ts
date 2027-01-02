@@ -20,9 +20,13 @@ const asker=(access:ModelAccess,current:()=>boolean,fetcher:typeof fetch)=>async
   return body
 }
 
+/** The 3D assets library, where finished models are installed (Conductor's MODEL-INSTALLS.md). */
+const INSTALLS='models'
+
 /**
  * The 3D libraries the server calls private to this account, and who that account is. Being
- * able to read a shared library does not make what is in it one's own.
+ * able to read a shared library does not make what is in it one's own. The one exception is 3D
+ * assets, for an account that has a private library here: its owner installs cats there.
  */
 export async function ownShelves(access:ModelAccess,current:()=>boolean,allows:(library:string)=>boolean,fetcher:typeof fetch=fetch):Promise<{owner:string;shelves:string[]}> {
   let all
@@ -32,8 +36,11 @@ export async function ownShelves(access:ModelAccess,current:()=>boolean,allows:(
     throw error
   }
   if(!Number.isSafeInteger(all?.actorId)||all.actorId<=0)throw new Error('No account')
-  const shelves=(Array.isArray(all.libraries)?all.libraries:[]).filter((row:{id?:unknown;kinds?:unknown;mature?:unknown;adminOnly?:unknown})=>
-    typeof row?.id==='string'&&slug.test(row.id)&&row.adminOnly===true&&Array.isArray(row.kinds)&&row.kinds.includes('model')&&row.mature!==true&&allows(row.id)).slice(0,8)
+  type Row={id?:unknown;kinds?:unknown;mature?:unknown;adminOnly?:unknown}
+  const models=(Array.isArray(all.libraries)?all.libraries:[]).filter((row:Row)=>
+    typeof row?.id==='string'&&slug.test(row.id)&&Array.isArray(row.kinds)&&row.kinds.includes('model')&&row.mature!==true&&allows(row.id))
+  const shelves=models.filter((row:Row)=>row.adminOnly===true).slice(0,8)
+  if(shelves.length)shelves.push(...models.filter((row:Row)=>row.id===INSTALLS&&row.adminOnly!==true).slice(0,1))
   return {owner:String(all.actorId),shelves:shelves.map((row:{id:string})=>row.id)}
 }
 
@@ -64,4 +71,29 @@ export async function cats(access:ModelAccess,current:()=>boolean,allows:(librar
   const rank=(cat:LibraryCat)=>/^sm_/i.test(cat.name)?2:/^sk/i.test(cat.name)?0:1
   const order=new Intl.Collator('en',{numeric:true,sensitivity:'base'})
   return {owner,cats:[...found.values()].sort((a,b)=>rank(a)-rank(b)||order.compare(a.name,b.name))}
+}
+
+/**
+ * One known file, by its exact name and size, in any 3D library this account can read. Shared
+ * ones count: this is for a cat that is the same for everybody, never for one of one's own.
+ */
+export async function namedFile(access:ModelAccess,current:()=>boolean,allows:(library:string)=>boolean,name:string,bytes:number,fetcher:typeof fetch=fetch):Promise<LibraryCat|undefined> {
+  const get=asker(access,current,fetcher), all=await get('/media/libraries')
+  const shelves=(Array.isArray(all?.libraries)?all.libraries:[]).filter((row:{id?:unknown;kinds?:unknown;mature?:unknown})=>
+    typeof row?.id==='string'&&slug.test(row.id)&&Array.isArray(row.kinds)&&row.kinds.includes('model')&&row.mature!==true&&allows(row.id)).slice(0,8).map((row:{id:string})=>row.id) as string[]
+  // The 3D assets library is where files are put by hand, so it is asked first.
+  shelves.sort((a,b)=>Number(b===INSTALLS)-Number(a===INSTALLS))
+  let silent=false
+  for(const id of shelves) {
+    try {
+      const page=await get('/media/libraries/'+id+'/gallery?'+new URLSearchParams({offset:'0',limit:'200',show:'model',query:name.replace(/\.glb$/i,'')}))
+      for(const tile of Array.isArray(page.tiles)?page.tiles:[]) {
+        const item=tile?.item
+        if(item?.kind==='model'&&typeof item.id==='string'&&opaque.test(item.id)&&typeof item.name==='string'&&item.name.toLowerCase()===name.toLowerCase()&&item.bytes===bytes)
+          return {library:id,item:item.id,name:item.name,label:catLabel(item.name),bytes}
+      }
+    } catch(error) { if(error instanceof Refused)throw error;silent=true }
+  }
+  if(silent)throw new Error('Library unavailable')
+  return
 }
