@@ -235,12 +235,17 @@ export const CLIPS = {
   wallExit: { seconds: 1, loop: false, keys: [
     k(0, {}), k(.5, gait(1), a(0, 0, -.16)), k(1, gait(-1), a(0, 0, -.4)),
   ] },
-  floorEnter: { seconds: 1.25, loop: false, keys: [
-    k(0, reach, a(0, -.75)), k(.4, climb(1), a(0, -.35)),
-    k(.7, crouch, a(0, -.08)), k(1, {}),
+  floorEnter: { seconds: 1.38, loop: false, keys: [
+    k(0, {leftArm:a(145,0,-35),rightArm:a(145,0,35)},a(0,-.75)),
+    k(.33, {leftArm:a(75,0,-44),rightArm:a(75,0,44),chest:a(18)},a(0,-.42)),
+    k(.61, {...crouch,leftArm:a(-10,0,-42),rightArm:a(-10,0,42),leftForearm:a(-28),rightForearm:a(-28)},a(0,-.13)),
+    k(.78, {...gait(.7),chest:a(20),leftLeg:a(-50),leftShin:a(59)}), k(1, {}),
   ] },
-  floorExit: { seconds: .88, loop: false, keys: [
-    k(0, {}), k(.3, crouch, a(0, -.12)), k(.65, reach, a(0, -.45)), k(1, reach, a(0, -.75)),
+  floorExit: { seconds: .95, loop: false, keys: [
+    k(0, {}), k(.24, {...gait(.65),chest:a(12)}),
+    k(.4, {...crouch,rightArm:a(-102,88,-46),rightForearm:a(-79,-28,41),leftArm:a(-30,0,-70),head:a(12)}),
+    k(.57, {rightArm:a(-102,88,-46),rightForearm:a(-79,-28,41),leftArm:a(-10,0,-75),head:a(12),leftLeg:a(-12),rightShin:a(17)}),
+    k(1, {rightArm:a(-102,88,-46),rightForearm:a(-79,-28,41),leftArm:a(-14,0,-47),head:a(12)},a(0,-.75)),
   ] },
   ceilingEnter: { seconds: 1.2, loop: false, keys: [
     k(0, reach, a(0, .72)), k(.28, reach, a(0, .27)),
