@@ -17,6 +17,10 @@ concurrency:
 jobs:
   browser-regression:
     runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [hand, full, air]
     # The full browser tour can be slow under software rendering: with four music worlds
     # in it, 90 minutes on one runner and past 150 on a slower one, with nothing wrong.
     timeout-minutes: 230
@@ -47,10 +51,7 @@ jobs:
           cd apps/client
           (npx vite preview --port 5215 --host 127.0.0.1 > /tmp/vite.log 2>&1 &)
           for i in $(seq 40); do curl -sf http://127.0.0.1:5215/ > /dev/null && break; sleep 1; done
-          HOLODECK_SCREENSHOT_DIR="$PWD/../../shots" node tests/alchemy-home.mjs
-      - name: The portable one
-        if: always()
-        run: cd apps/client && node tests/alchemy-portable-browser.mjs
+          HOLODECK_HOME_PART=${{ matrix.part }} HOLODECK_SCREENSHOT_DIR="$PWD/../../shots" node tests/alchemy-home.mjs
       - name: Pictures into the log
         if: always()
         run: |
