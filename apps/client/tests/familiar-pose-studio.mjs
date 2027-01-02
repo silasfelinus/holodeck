@@ -2,7 +2,8 @@ import assert from 'node:assert/strict'
 import { chromium } from 'playwright'
 import { readFile } from 'node:fs/promises'
 import { stickTwice } from './stick-twice.mjs'
-import { press, openTab, tablet, tabletAway } from './page-tools.mjs'
+import { FAMILIAR_CARDS } from '../src/familiarTablet.ts'
+import { press, openTab, tablet, tabletAway, familiarRoams, familiarSpot } from './page-tools.mjs'
 import { POSE_STUDIO_ENTRY, PoseStudio } from '../src/poseStudioTablet.ts'
 
 const origin=new URL(process.env.HOLODECK_FAMILIAR_ORIGIN??'http://127.0.0.1:5197')
@@ -49,8 +50,8 @@ for(const mode of modes){
       }
       await tap(await openTab(page,'familiar'))
       await see('xrTabletPage','familiar')
-      await tap({x:32,y:211,width:704,height:62})
-      await see('familiar','Following')
+      await tap(familiarSpot(FAMILIAR_CARDS.debbie))
+      await familiarRoams(page)
       await tap(box(POSE_STUDIO_ENTRY))
       await see('xrTabletPage','pose-studio')
       await see('familiarPose','12')

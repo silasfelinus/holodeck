@@ -322,7 +322,7 @@ test('an admin-only library lists and serves only to allowed Kind Robots admins'
     const catalog = await PrivateMediaCatalog.create({ ...f.options, roots: [...f.options.roots,
       { id: 'unreal-vault', label: '3D assets · Unreal vault', root: vault, enabled: true, allowedUserIds: [1, 2],
         classification: 'reviewed-general' as const, kinds: ['model' as const], adminOnly: true }] })
-    assert.ok((await catalog.libraries('1')).some(x => x.id === 'unreal-vault'))
+    assert.deepEqual((await catalog.libraries('1')).filter(x => x.adminOnly).map(x => x.id), ['unreal-vault'], 'and says that it is private')
     assert.equal((await catalog.libraries('2')).some(x => x.id === 'unreal-vault'), false)
     await assert.rejects(catalog.browse('2', 'unreal-vault'), /Media unavailable/)
     const page = await catalog.browse('1', 'unreal-vault')

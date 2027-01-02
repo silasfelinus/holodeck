@@ -290,3 +290,8 @@ export async function layoutOfThePage(page, shots) {
   await settle(page, 6)
   console.log('PASS the page at iPad, phone and computer size: a bar of five, sign-in on the tablet\'s first screen, everything else on the tablet, full screen, and a tap to walk')
 }
+
+/** What the Familiar page says while one is out and doing as it likes. */
+export const FAMILIAR_WORDS = ['Exploring', 'Curious', 'Resting', 'Playing', 'Performing', 'Following', 'Coming', 'Greeting', 'Happy', 'Dodging']
+export const familiarRoams = (page, field = 'familiar') => page.waitForFunction(([key, words]) => words.includes(document.querySelector('#world')?.dataset[key]), [field, FAMILIAR_WORDS], { timeout: 45000 })
+export const familiarSpot = ({ x, y, w, h }) => ({ x, y, width: w, height: h })

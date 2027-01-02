@@ -1,16 +1,20 @@
 import { TabletAnimation, type AnimateAction } from './animateTablet.ts'
-import { Ray, Vector3, type AbstractMesh, type Scene } from '@babylonjs/core'
+import type { AbstractMesh, Ray, Scene, Vector3 } from '@babylonjs/core'
 import { FamiliarMotion, type FamiliarDirection, type FamiliarPlayer } from '../../../packages/hidden-worlds/familiar-motion.ts'
-import { sampleMotion, type V3 } from '../../../packages/hidden-worlds/plumber-motion.ts'
-import { FAMILIAR_DEFAULT_SIZE, FAMILIAR_HEIGHTS, familiarBody, familiarPathFits } from '../../../packages/hidden-worlds/familiar-clearance.ts'
+import { FamiliarMind } from '../../../packages/hidden-worlds/familiar-mind.ts'
+import { HERO_HEIGHT, sampleMotion, type V3 } from '../../../packages/hidden-worlds/plumber-motion.ts'
+import { FAMILIAR_DEFAULT_SIZE, FAMILIAR_HEIGHTS } from '../../../packages/hidden-worlds/familiar-clearance.ts'
 import { catRoomRoam } from '../../../packages/hidden-worlds/cat-room-starter.ts'
 import { PoseStudio } from './poseStudioTablet.ts'
 import { DebbieAvatar } from './debbieAvatar.ts'
+import { DEBBIE_MOVES, DEBBIE_TEMPER } from './debbieMoves.ts'
+import { FamiliarGround, pressed, touches } from './familiarGround.ts'
+import type { FamiliarControls } from './familiarTablet.ts'
 import { AR_LAYER } from './arControl.ts'
 
 export const AR_FAMILIAR_PLACE = 'ar-floor-preview'
 
-export class DebbieFamiliar {
+export class DebbieFamiliar implements FamiliarControls {
   private avatar?: DebbieAvatar
   private request?: AbortController
   private portraitImage?: ImageData
@@ -23,16 +27,20 @@ export class DebbieFamiliar {
   private enabled=false
   private opted=false
   private ar=false
-  private arPose?: {position:V3;yaw:number;motion:'idle'}
   private surfaceFrame?: FamiliarPlayer
   private elapsed=0
   private roamed=0
   private size=FAMILIAR_DEFAULT_SIZE
   private heightNotice=''
-  private readonly movement=new FamiliarMotion()
-  private readonly floorRay=new Ray(Vector3.Zero(),Vector3.Down(),1.3)
-  private readonly wallRay=new Ray(Vector3.Zero(),Vector3.Forward(),1)
-  constructor(private scene:Scene, private canvas:HTMLCanvasElement, private floors:readonly AbstractMesh[],private changed:()=>void, private pathClear:(place:string,from:V3,to:V3,height:number)=>boolean) {}
+  private readonly movement=new FamiliarMotion(new FamiliarMind(DEBBIE_TEMPER,DEBBIE_MOVES))
+  private readonly ground:FamiliarGround
+  /** The player's hands this frame, in a headset. */
+  hands:readonly Vector3[]=[]
+  constructor(private scene:Scene, private canvas:HTMLCanvasElement, floors:readonly AbstractMesh[],private changed:()=>void, pathClear:(place:string,from:V3,to:V3,height:number)=>boolean, others?:()=>readonly {at:V3;reach:number}[]) {
+    this.ground=new FamiliarGround(scene,floors,pathClear,others)
+    // A flip needs headroom. Without a map of the room there is none to be sure of.
+    this.movement.allowed=(move,at)=>move.id!=='backflip'||!this.ar&&this.ground.fits(at,at,this.height*1.7)
+  }
 
   private present(status:string){
     if(this.status===status)return
@@ -40,8 +48,11 @@ export class DebbieFamiliar {
     this.canvas.dataset.familiar=status
     this.changed()
   }
-  view(){return {enabled:this.enabled,manual:this.movement.mode==='manual',status:this.status,available:!!this.surfaceFrame||this.ar,ar:this.ar,canControl:!!this.surfaceFrame&&!this.ar,height:this.height,heightNotice:this.heightNotice,
-    smaller:this.size>0,larger:this.size<FAMILIAR_HEIGHTS.length-1}}
+  view(){return {enabled:this.enabled,ar:this.ar,name:'Debbie Danger',out:this.enabled,status:this.enabled?this.status:'Tap to call',
+    available:!!this.surfaceFrame||this.ar,manual:this.movement.mode==='manual',canControl:this.enabled&&!!this.surfaceFrame&&!this.ar,
+    height:this.height,heightNotice:this.heightNotice,smaller:this.size>0,larger:this.size<FAMILIAR_HEIGHTS.length-1,pose:this.canPose(),
+    note:!this.surfaceFrame&&!this.ar?'Familiars wait outside while you are in here.':this.ar?'In your own room she keeps to one spot for now.':
+      this.movement.mode==='manual'?'You steer. She stops at walls.':'She goes where she likes and comes when you call.'}}
   setAr(active:boolean){
     if(active===this.ar)return
     this.stopAnimate(true)
@@ -49,6 +60,7 @@ export class DebbieFamiliar {
     this.update(undefined,false,0)
     this.changed()
   }
+  get out(){return this.enabled}
   canPose(){return !!(this.enabled&&this.surfaceFrame&&this.avatar&&this.position)}
   bubbleContact(){
     if(!this.enabled||!this.position||!this.avatar)return undefined
@@ -60,12 +72,13 @@ export class DebbieFamiliar {
     const next=this.size+step, height=FAMILIAR_HEIGHTS[next]
     if(height===undefined)return
     const position=this.movement.position
-    if(position&&this.surfaceFrame&&!this.ar&&step>0&&!this.fits(position,position,height)){
+    if(position&&this.surfaceFrame&&!this.ar&&step>0&&!this.ground.fits(position,position,height)){
       this.heightNotice='Not enough room to grow here'
       this.changed()
       return
     }
     this.size=next
+    this.ground.height=height;this.movement.size=height/HERO_HEIGHT
     this.canvas.dataset.familiarHeight=String(Math.round(height/.0254))
     this.heightNotice=''
     this.avatar?.setHeight(height)
@@ -76,62 +89,50 @@ export class DebbieFamiliar {
     this.opted=true
     this.enabled=!this.enabled
     if(this.enabled)this.failed=false
-    this.movement.setMode(this.enabled?'follow':'off')
-    if(!this.enabled){this.stopAnimate(true);this.arPose=undefined;this.poseStudio.close();this.avatar?.hide();this.present('Off')}
-    else this.present(!this.surfaceFrame&&this.ar?'Waiting for tracked floor':this.avatar?'Following':'Loading Debbie')
+    this.movement.setMode(this.enabled?'free':'off')
+    if(!this.enabled){this.stopAnimate(true);this.poseStudio.close();this.avatar?.hide();this.present('Off')}
+    else this.present(!this.surfaceFrame&&this.ar?'Waiting for tracked floor':this.avatar?this.movement.word:'Loading Debbie')
     this.changed()
   }
   control(){
     if(!this.enabled||!this.surfaceFrame||this.ar||!this.movement.position)return
-    this.movement.setMode(this.movement.mode==='manual'?'follow':'manual')
-    this.present(this.movement.mode==='manual'?'Manual control':'Following')
+    this.movement.setMode(this.movement.mode==='manual'?'free':'manual')
+    this.present(this.movement.mode==='manual'?'Manual control':this.movement.word)
+  }
+  /** She comes, whatever she was doing. In passthrough she takes her place beside you again. */
+  call(){
+    if(!this.enabled||!this.surfaceFrame)return
+    this.stopAnimate();this.poseStudio.close()
+    if(this.ar)this.stand(this.surfaceFrame)
+    this.movement.call()
+    this.changed()
+  }
+  /** True when a pointer on the page was pressed on her. */
+  touch(ray:Ray,wall=Infinity){
+    if(!this.enabled||!this.position||!pressed(this.position.position,this.height,ray,wall))return false
+    this.movement.stroke()
+    return true
   }
   step(direction:FamiliarDirection){
-    if(this.surfaceFrame&&!this.ar)this.movement.command(direction,this.surfaceFrame,this.surface)
+    if(this.surfaceFrame&&!this.ar)this.movement.command(direction,this.surfaceFrame,this.ground.surface)
   }
   clear(){
     this.stopAnimate(true)
-    this.poseStudio.close();this.position=undefined;this.arPose=undefined
+    this.poseStudio.close();this.position=undefined
     delete this.canvas.dataset.familiarPose
     this.enabled=false;this.opted=true
-    this.size=FAMILIAR_DEFAULT_SIZE;this.heightNotice='';this.avatar?.setHeight(this.height)
+    this.size=FAMILIAR_DEFAULT_SIZE;this.ground.height=this.height;this.movement.size=1;this.heightNotice='';this.avatar?.setHeight(this.height)
     delete this.canvas.dataset.familiarHeight
     this.movement.setMode('off')
     this.avatar?.hide()
     this.present('Off')
   }
 
-  private fits(from:V3,to:V3,height:number) {
-    return familiarPathFits(from,to,height,(a,b)=>{
-      const dx=b[0]-a[0],dy=b[1]-a[1],dz=b[2]-a[2],length=Math.hypot(dx,dy,dz)
-      if(length<1e-6)return true
-      this.wallRay.origin.copyFromFloats(...a)
-      this.wallRay.direction.copyFromFloats(dx/length,dy/length,dz/length)
-      this.wallRay.length=length
-      return !this.scene.pickWithRay(this.wallRay,m=>m.isEnabled()&&
-        (this.floors.includes(m)?dy>0:m.checkCollisions),true)?.hit
-    })&&(!this.surfaceFrame||this.pathClear(this.surfaceFrame.place,from,to,height))
-  }
-
-  // Use actual virtual walkable meshes. The headset boundary is never consulted.
-  private readonly surface=(x:number,z:number,from?:V3):V3|null=>{
-    const base=from??this.surfaceFrame?.position
-    if(!base)return null
-    const y=base[1], step=familiarBody(this.height).step
-    this.floorRay.origin.copyFromFloats(x,y+step+.005,z)
-    this.floorRay.length=step*2+.01
-    const floor=this.scene.pickWithRay(this.floorRay,m=>m.isEnabled()&&this.floors.includes(m))
-    if(!floor?.hit||!floor.pickedPoint)return null
-    const target:V3=[x,floor.pickedPoint.y,z]
-    return this.fits(base,target,this.height)?target:null
-  }
-
-  // local-floor supplies elevation, not a walkable polygon. Show a stationary
-  // companion preview; never route her through unregistered furniture or walls.
-  private arPlacement(frame:FamiliarPlayer){
-    if(this.arPose)return this.arPose
+  // local-floor supplies elevation, not a walkable polygon. She keeps to one spot of
+  // it and never walks through unregistered furniture or walls.
+  private stand(frame:FamiliarPlayer){
     const [x,y,z]=frame.position, sin=Math.sin(frame.yaw), cos=Math.cos(frame.yaw)
-    return this.arPose={position:[x+1.25*sin+.4*cos,y,z+1.25*cos-.4*sin],yaw:frame.yaw+Math.PI,motion:'idle'}
+    this.movement.set([x+1.25*sin+.4*cos,y,z+1.25*cos-.4*sin],frame.yaw+Math.PI,frame.place)
   }
 
   animatePress(action: AnimateAction) {
@@ -180,7 +181,7 @@ export class DebbieFamiliar {
 
   update(frame:FamiliarPlayer|undefined, showCat:boolean, delta:number){
     const old=this.surfaceFrame
-    this.surfaceFrame=frame
+    this.surfaceFrame=this.ground.frame=frame
     if(old?.place!==frame?.place||!frame&&this.animate.mode)this.stopAnimate(true)
     if(old?.place!==frame?.place&&this.poseStudio.active){
       this.poseStudio.close();this.position=undefined;this.changed()
@@ -188,15 +189,16 @@ export class DebbieFamiliar {
     if(!!old!==!!frame)this.changed()
     const preview=!!frame&&showCat&&!this.opted
     if(!frame||(!this.enabled&&!preview)){
-      this.position=undefined;this.arPose=undefined
+      this.position=undefined
       const hadStudio=this.poseStudio.active
       this.poseStudio.close()
       if(hadStudio)this.changed()
       delete this.canvas.dataset.familiarPose
-      if(!frame&&this.enabled){this.movement.setMode('follow');this.movement.reset();this.present(this.ar?'Waiting for tracked floor':'Paused here')}
+      if(!frame&&this.enabled){this.movement.setMode('free');this.movement.reset();this.present(this.ar?'Waiting for tracked floor':'Paused here')}
       this.avatar?.hide()
       delete this.canvas.dataset.catResident
       delete this.canvas.dataset.familiarMotion
+      delete this.canvas.dataset.familiarDoing
       return
     }
     if(!this.avatar){
@@ -234,15 +236,25 @@ export class DebbieFamiliar {
     delete this.canvas.dataset.familiarPose
     this.elapsed+=dt
     if(preview)this.roamed+=dt
-    const state=this.ar?this.arPlacement(frame):preview?catRoomRoam(this.roamed):this.movement.advance(frame,this.surface,dt)
+    if(preview) {
+      const roam=catRoomRoam(this.roamed)
+      this.position={position:roam.position,yaw:roam.yaw}
+      this.avatar.setHeight(FAMILIAR_HEIGHTS[FAMILIAR_DEFAULT_SIZE])
+      this.canvas.dataset.catResident=this.avatar.draw(roam.motion,sampleMotion(roam.motion,this.elapsed),roam.position,roam.yaw,dt)??''
+      this.canvas.dataset.familiarMotion=roam.motion
+      return
+    }
+    if(this.ar&&!this.movement.position)this.stand(frame)
+    if(this.position&&touches(this.position.position,this.height,this.hands))this.movement.stroke()
+    const state=this.movement.advance(frame,this.ar?null:this.ground.surface,dt)
     if(!state){this.position=undefined;this.avatar.hide();this.present('Waiting for clear floor');return}
     this.position={position:[...state.position],yaw:state.yaw}
-    this.avatar.setHeight(preview?FAMILIAR_HEIGHTS[FAMILIAR_DEFAULT_SIZE]:this.height)
-    const clip=this.avatar.draw(state.motion,sampleMotion(state.motion,this.elapsed),state.position,state.yaw,dt)
-    if(this.enabled)this.present(this.ar?'On tracked floor':this.movement.mode==='manual'?'Manual control':'Following')
+    const clip=this.avatar.drawLife(state,dt,this.height)
+    this.present(this.movement.mode==='manual'?'Manual control':this.movement.word)
     if(showCat&&clip)this.canvas.dataset.catResident=clip
     else delete this.canvas.dataset.catResident
     // Test/diagnostic indicates motion and place, never a viewer position or account ID.
-    this.canvas.dataset.familiarMotion=state.motion
+    this.canvas.dataset.familiarMotion=state.gait==='still'?'idle':'run'
+    if(this.canvas.dataset.familiarDoing!==clip)this.canvas.dataset.familiarDoing=clip
   }
 }

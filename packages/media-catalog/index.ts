@@ -78,7 +78,9 @@ type RootConfig = {
   // Which front-page category this library opens under; worked out when absent.
   category?: CategoryId
 }
-type Library = { id: string; label: string; kinds: Kind[]; layout: 'files' | 'films' | 'series'; posters: boolean; category: CategoryId; mature?: true }
+type Library = { id: string; label: string; kinds: Kind[]; layout: 'files' | 'films' | 'series'; posters: boolean; category: CategoryId; mature?: true
+  /** A private library: only an administrator whose own account is on its list ever sees this row. */
+  adminOnly?: true }
 export type Item = { id: string; kind: Kind; name: string; folder: string; bytes: number; metadata?: MusicMetadata; video?: VideoMetadata; comic?: ComicMetadata; book?: BookMetadata;
   document?: DocumentInfo
   /** The picture saved beside a 3D model, video, track or book: the item ID of `<name>_preview.<image>`, `<name>-poster.<image>` or `<name>.<image>`. */
@@ -266,7 +268,7 @@ function publicRoot(root: Root): Library {
   const layout = root.arr ? ({ radarr: 'films', sonarr: 'series', kapowarr: 'files', audiobookshelf: 'files' } as const)[root.arr.service] : 'files' as const
   return { id: root.id, label: root.label, kinds: [...root.kinds], layout, posters: !!root.arr,
     category: libraryCategory({ id: root.id, label: root.label, kinds: root.kinds, layout, mature: root.mature, category: root.category }),
-    ...(matureLibrary(root) ? { mature: true as const } : {}) }
+    ...(matureLibrary(root) ? { mature: true as const } : {}), ...(root.adminOnly === true ? { adminOnly: true as const } : {}) }
 }
 // How long Kind Robots' answer on mature content is reused for one account.
 const MATURE_TTL = 10_000

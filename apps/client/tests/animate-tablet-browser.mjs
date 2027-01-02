@@ -3,7 +3,8 @@ import { chromium } from 'playwright'
 import { readFile } from 'node:fs/promises'
 import { AR_BUTTON } from '../src/arControl.ts'
 import { TabletAnimation } from '../src/animateTablet.ts'
-import { openTab, press, tablet, tabletAway } from './page-tools.mjs'
+import { FAMILIAR_CARDS } from '../src/familiarTablet.ts'
+import { openTab, press, tablet, tabletAway, familiarRoams, familiarSpot } from './page-tools.mjs'
 import { stickTwice } from './stick-twice.mjs'
 
 const origin=new URL(process.env.HOLODECK_ANIMATE_ORIGIN??'http://127.0.0.1:5226')
@@ -65,8 +66,8 @@ for(const mode of modes){
     await tap(box('preview'))
     await see('familiarAnimateClip',null)
     await open('familiar')
-    await tap({x:32,y:211,width:704,height:62})
-    await see('familiar',mode==='ar'?'On tracked floor':'Following')
+    await tap(familiarSpot(FAMILIAR_CARDS.debbie))
+    await familiarRoams(page)
     await open('animate')
     await tap(box('actor'))
     await tap(box('Walk'))

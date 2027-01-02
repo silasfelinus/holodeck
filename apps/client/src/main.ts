@@ -156,6 +156,7 @@ import type { PlayerAppearance } from '../../../packages/scene-protocol/player-a
 import { boundedCharacterStep } from './characterStepTarget'
 import { placeCatalogProp } from './catalogProp'
 import { AR_FAMILIAR_PLACE, DebbieFamiliar } from './debbieFamiliar.ts'
+import { CatFamiliar } from './catFamiliar.ts'
 import { CatRoomEditor } from './catRoomEditor.ts'
 import { CatRoomStarter } from './catRoomStarter.ts'
 import { CAT_ARRIVAL } from '../../../packages/hidden-worlds/cat-room-starter.ts'
@@ -336,8 +337,12 @@ export async function start(onFirstFrame: () => void) {
   const hub = new LaunchHub(scene, destination => { void enterHubDestination(destination) })
   const floors = hub.floors
   const catStarter = new CatRoomStarter(scene)
-  const familiar = new DebbieFamiliar(scene, canvas, floors, () => toolkit.refreshFamiliar(), (place,from,to,height) =>
-    place !== 'superfamous' || city.familiarPathClear(from,to,height))
+  const familiarPath = (place: string, from: Vec3, to: Vec3, height: number) => place !== 'superfamous' || city.familiarPathClear(from,to,height)
+  const familiar: DebbieFamiliar = new DebbieFamiliar(scene, canvas, floors, () => toolkit.refreshFamiliar(), familiarPath, () => cat.position ? [{ at: cat.position, reach: .2 }] : [])
+  // A cat from the owner's private 3D library, for this viewer alone.
+  const cat: CatFamiliar = new CatFamiliar({ scene, canvas, floors, changed: () => toolkit.refreshFamiliar(), pathClear: familiarPath, store: storage(),
+    access: () => sharedMedia.catalogAccess(), allows: library => !maturity.isMature(library),
+    others: () => { const debbie = familiar.bubbleContact(); return debbie ? [{ at: debbie.at, reach: .2 }] : [] } })
   // Cube World's studio, in the wing east of the hall.
   const cubeRoom = new CubeRoom(scene, canvas)
   // The Band Stage, in the wing south of the hall (owner direction 2026-12-21).
@@ -2254,6 +2259,12 @@ export async function start(onFirstFrame: () => void) {
     // The pick comes before the tap of the same click, and is only kept from everybody else.
     if (info.type === PointerEventTypes.POINTERTAP ? pressSpeedCard(ray) : speedCard.press(ray)) state.skipNextObservers = true
   }, PointerEventTypes.POINTERTAP | PointerEventTypes.POINTERPICK, true)
+  // A click on a familiar strokes it, and presses nothing behind it.
+  scene.onPointerObservable.add((info, state) => {
+    if (immersive || immersiveAr || cubeArena.active || toyClick || (info.event as PointerEvent).button !== 0 || (!familiar.out && !cat.position)) return
+    const ray = scene.createPickingRay(scene.pointerX, scene.pointerY, null, scene.activeCamera), wall = scene.pick(scene.pointerX, scene.pointerY)?.distance ?? Infinity
+    if ([familiar, cat].some(one => one.touch(ray, wall))) state.skipNextObservers = true
+  }, PointerEventTypes.POINTERTAP | PointerEventTypes.POINTERPICK, true)
   // Talking with the sisters from inside the room: the card beside them, or
   // a trigger pull on either sister. Speech becomes words on this headset.
   const talkCard = createCompanionTalkCard(scene, action => void companionTalk.press(action))
@@ -2684,7 +2695,7 @@ export async function start(onFirstFrame: () => void) {
   function askWho() { toAsk = !tabletOut() || immersive; if (!toAsk) sidePanels.show('account-panel') }
   element<HTMLButtonElement>('look-round').addEventListener('click', () => { sidePanels.close(); canvas.focus({ preventScroll: true }) })
   const signOut = element<HTMLButtonElement>('kr-sign-out')
-  toolkit.connectFamiliar(familiar)
+  toolkit.connectFamiliar(familiar, cat)
   const catEditor=new CatRoomEditor(scene,()=>window.localStorage,()=>{
     const p=scene.activeCamera?.globalPosition??camera.position;return [p.x,p.y,p.z]
   },(status,count)=>{
@@ -2809,7 +2820,7 @@ export async function start(onFirstFrame: () => void) {
     finally { retryingRoom = false; showRoomRetry() }
   })
   signOut.addEventListener('click', () => {
-    familiar.clear()
+    familiar.clear(); cat.clear()
     signInAttempt++
     clearRoomPicker()
     roomAccessCheck = 'out'
@@ -2990,10 +3001,11 @@ export async function start(onFirstFrame: () => void) {
     steam.tick()
     play.step(engine.getDeltaTime() / 1000, immersive || document.hidden)
     toolkitKeys.update(!immersive && (play.used === 'keys' || play.used === 'pad'))
-    if (cubeArena.active) { portableCauldron.close(false); familiar.update(undefined,false,0); voice.updateListener(null); cubeArena.render(engine.getDeltaTime()); return }
+    if (cubeArena.active) { portableCauldron.close(false); familiar.update(undefined,false,0); cat.update(undefined,false,0); voice.updateListener(null); cubeArena.render(engine.getDeltaTime()); return }
     portableCauldron.update(engine.getDeltaTime() / 1000, zone, portableAlchemyMode(), !document.hidden && (!immersive || headset?.session?.visibilityState === 'visible'))
     if (immersiveAr && scene.activeCamera && scene.activeCamera !== camera) {
       familiar.update(arFamiliarFrame,false,engine.getDeltaTime())
+      cat.update(arFamiliarFrame,true,engine.getDeltaTime())
       // No world portals, collisions that move the viewer, recenter operations, or avatar pose uploads in AR.
       updateToys(scene.activeCamera.position, engine.getDeltaTime() / 1000)
       for (const root of [...handsAndTools(), ...meshes, ...placedMeshContainers.flatMap(container => container.rootNodes)]) {
@@ -3142,8 +3154,10 @@ export async function start(onFirstFrame: () => void) {
     const canFollow = here && !document.hidden && !visiting && !games.inPlay && !wiz.inPlay &&
       (zone === 'cat-room-starter' || zone === 'hub' || zone === 'media-room' || zone === 'cube-world' || zone === 'band-stage' || zone === 'slime-city' || (zone === 'superfamous' && city.isBuilt && !city.away && !city.inPlay))
     const familiarAhead = scene.activeCamera?.getForwardRay(1).direction
-    familiar.update(canFollow && familiarAhead ? {place:zone,position:[here.x,here.y-(immersive?eyeHeight():1.65),here.z],
-      yaw:Math.atan2(familiarAhead.x,familiarAhead.z)} : undefined, zone === 'cat-room-starter' && startAt === 'cat-room', engine.getDeltaTime())
+    const familiarFrame = canFollow && familiarAhead ? {place:zone,position:[here.x,here.y-(immersive?eyeHeight():1.65),here.z] as Vec3,
+      yaw:Math.atan2(familiarAhead.x,familiarAhead.z)} : undefined
+    familiar.update(familiarFrame, zone === 'cat-room-starter' && startAt === 'cat-room', engine.getDeltaTime())
+    cat.update(familiarFrame, false, engine.getDeltaTime())
     hub.update(here, true, engine.getDeltaTime())
     cubeRoom.update(zone === 'cube-world', engine.getDeltaTime())
     // The arena is built while somebody is still in the studio.
@@ -3719,7 +3733,7 @@ export async function start(onFirstFrame: () => void) {
         physicalFloor = space
         space.addEventListener('reset', () => {
           arFamiliarFrame = undefined
-          familiar.update(undefined,false,0)
+          familiar.update(undefined,false,0); cat.update(undefined,true,0)
           arToyTracked = false
           arToyWorld.track(undefined)
           arTargets.lost()
@@ -3789,6 +3803,7 @@ export async function start(onFirstFrame: () => void) {
           if (shown && holds && !toyPads.has(shown)) { shown.setEnabled(false); toyPads.add(shown) } else if (shown && !holds && toyPads.delete(shown)) shown.setEnabled(true)
         }
         toys.headset(hands)
+        familiar.hands = cat.hands = hands.map(hand => hand.at)
       })
       /** The walking stick now. The one that also turns goes only forward and back. */
       const walkStick = () => { const { x, y } = moves.walk ? tablet.yours(moves.walk) : { x: 0, y: 0 }; return { x: moves.turns ? 0 : x, y } }
@@ -4458,6 +4473,7 @@ export async function start(onFirstFrame: () => void) {
         bandPutDownHeld = a
       })
       session.addEventListener('end', () => {
+        familiar.hands = cat.hands = []
         session.removeEventListener('visibilitychange', visibilityFx)
         manager.onXRFrameObservable.remove(voiceFrame); headsetHands = null
         clicked = { left: false, right: false }; helpAsked = cityBigTap = false
