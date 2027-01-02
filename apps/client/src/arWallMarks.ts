@@ -1,19 +1,19 @@
 import { Color3, MeshBuilder, Vector3, type LinesMesh, type Scene } from '@babylonjs/core'
 import type { Vec3 } from '../../../packages/toys/world.ts'
-import type { RoomSurface } from '../../../packages/hidden-worlds/room-model.ts'
 import { AR_LAYER } from './arControl.ts'
 
 const LIMIT = 10, LIFE = 6, OPACITY = .56
 /** Non-pickable cartoon line overlays. They own no wall mesh, geometry capture, or gameplay state. */
 export class ArWallMarks {
-  private frame?: RoomSurface
+  /** The state of the room that the marks are on: with another one they go. */
+  private frame?: object
   private scale = 1
   private opacity = 0
   private still = false
   private marks: { mesh: LinesMesh; remaining: number }[] = []
   constructor(private scene: Scene, private canvas: HTMLCanvasElement) {}
 
-  track(frame: RoomSurface | undefined, seconds: number, scale: number) {
+  track(frame: object | undefined, seconds: number, scale: number) {
     if (frame !== this.frame || scale !== this.scale || !frame) this.clear()
     this.frame = frame
     this.scale = scale

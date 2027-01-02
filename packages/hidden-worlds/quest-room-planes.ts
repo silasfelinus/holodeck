@@ -26,9 +26,20 @@ const MAX_PLANES = 64
 const movementTolerance = .025
 const rectangleTolerance = .004
 const openingClearance = .10
-const allowedLabels = new Set(['wall','floor','ceiling','table','couch','chair','seat','door','window','cabinet','shelf','screen','desk'])
+const allowedLabels = new Set(['wall','floor','ceiling','table','couch','chair','seat','door','window','cabinet','shelf','screen','desk','bed','storage'])
 const angleOk = (a: Vec3, b: Vec3) => dot(a,b)>.9995
 
+/** Some headsets close the outline by naming its first corner twice. */
+function open(polygon: readonly Point[]) {
+  const a=polygon[0], b=polygon[polygon.length-1]
+  return polygon.length===5 && a && b && Math.hypot(a.x-b.x,a.y-b.y,a.z-b.z)<1e-4 ? polygon.slice(0,4) : polygon
+}
+/** A ceiling is over everybody's head whatever its shape: the rectangle round it will do. */
+function around(polygon: readonly Point[]) {
+  if (polygon.length<3 || polygon.length>64 || !polygon.every(p=>[p.x,p.y,p.z].every(Number.isFinite) && Math.abs(p.y)<rectangleTolerance)) return null
+  const xs=polygon.map(p=>p.x), zs=polygon.map(p=>p.z), x0=Math.min(...xs),x1=Math.max(...xs),z0=Math.min(...zs),z1=Math.max(...zs)
+  return x1-x0<.04 || z1-z0<.04 || x1-x0>20 || z1-z0>20 ? null : {width:x1-x0,height:z1-z0,x:(x0+x1)/2,z:(z0+z1)/2}
+}
 function rectangle(polygon: readonly Point[]) {
   if (polygon.length !== 4 || !polygon.every(p => [p.x,p.y,p.z].every(Number.isFinite) && Math.abs(p.y)<rectangleTolerance)) return null
   const xs=polygon.map(p=>p.x), zs=polygon.map(p=>p.z)
@@ -45,17 +56,17 @@ function rectangle(polygon: readonly Point[]) {
 }
 
 function project<S>(plane: XRDetectedPlane<S>, m: ArrayLike<number>, id: string): RoomPlane | null {
-  const rect=rectangle(plane.polygon)
+  const label=plane.semanticLabel?.toLowerCase()??'', outline=open(plane.polygon)
+  const rect=rectangle(outline) ?? (label==='ceiling' ? around(outline) : null)
   if (!rect || m.length!==16 || !Array.from(m).every(Number.isFinite)) return null
   const x:Vec3=[m[0]!,m[1]!,m[2]!], y:Vec3=[m[4]!,m[5]!,m[6]!], z:Vec3=[m[8]!,m[9]!,m[10]!]
   if ([x,y,z].some(a=>Math.abs(long(a)-1)>.005) || [dot(x,y),dot(x,z),dot(y,z)].some(n=>Math.abs(n)>.005)) return null
   const pos:Vec3=[m[12]!,m[13]!,m[14]!]
   const center=add(add(pos,x,rect.x),z,rect.z)
   if (center.some(a=>Math.abs(a)>100)) return null
-  const label=plane.semanticLabel?.toLowerCase()??''
   const tagged=label === '' ? 'unclassified' : allowedLabels.has(label) ? label : 'other'
   let normal=unit(y)
-  if (['floor','table','seat','desk','couch','chair'].includes(tagged) && normal[1]<0) normal=add([0,0,0],normal,-1)
+  if (['floor','table','seat','desk','couch','chair','bed'].includes(tagged) && normal[1]<0) normal=add([0,0,0],normal,-1)
   return {id,label:tagged,center,normal,width:rect.width,height:rect.height,u:unit(x)}
 }
 

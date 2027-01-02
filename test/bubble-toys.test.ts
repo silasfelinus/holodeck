@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { Bubbles } from '../packages/toys/bubbles.ts'
 import { BubbleToys, BUBBLE_TOYS } from '../packages/toys/bubbleToys.ts'
 import { ITEMS } from '../packages/toys/items.ts'
 import { shape } from '../packages/toys/shapes.ts'
@@ -106,11 +107,9 @@ test('stationary bubbles rebound from a toy-world wall and pop once on a nearby 
   const bubble = toys.bubbles.list[0]!
   bubble.at = [0.3, 0.7, 0]
   bubble.v = [4, 0, 0]
-  const wall = new ArToyWorld()
-  const face = createRoomModel({ planes: [{ id: 'confirmed', label: 'wall',
+  const wall = createRoomModel({ planes: [{ id: 'virtual', label: 'wall',
     center: [0.5, 0.7, 0], normal: [-1, 0, 0], u: [0, 0, 1], width: 1, height: 1,
-  }] }).surfaces[0]!
-  wall.track(0, face)
+  }] })
   let bounced = false
   for (let i = 0; i < 4; i++) {
     assert.deepEqual(toys.step(0.05, false, wall, null, () => 0, []), [])
@@ -123,6 +122,17 @@ test('stationary bubbles rebound from a toy-world wall and pop once on a nearby 
   assert.deepEqual(toys.step(0.05, false, wall, null, () => 0, [], [character]), [])
 })
 
+
+test('a bubble that meets a surface of the real room bursts there, and the bare floor is as before', () => {
+  const face = createRoomModel({ planes: [{ id: 'table', label: 'table', center: [0, 0.7, 0], normal: [0, 1, 0], u: [1, 0, 0], width: 1, height: 1 }] }).surfaces
+  for (const [surfaces, bursts] of [[face, true], [[], false]] as const) {
+    const room = new ArToyWorld(), bubbles = new Bubbles(2); room.track(0, surfaces)
+    const bubble = bubbles.blow([0, 0.9, 0], [0, -1, 0], 3); bubble.at = [0, 0.9, 0]; bubble.v = [0, -3, 0]
+    const popped = Array.from({ length: 8 }, () => bubbles.step(1 / 72, room, [])).flat()
+    assert.deepEqual(popped.map(event => event.touched), bursts ? [true] : [])
+    if (bursts) assert.ok(Math.abs(bubble.at[1] - 0.7 - bubble.radius) < 0.02)
+  }
+})
 
 test('both stationary machine wind controls have matching tablet touch targets', () => {
   const view = { shelves: [{ id: 'party', name: 'Party', open: true }], cards: [], limit: null,

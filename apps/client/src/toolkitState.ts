@@ -53,7 +53,7 @@ export const MAKEOVER_ROW = [
   { action: 'avatar-hair-back', x: 32, width: 48 }, { action: 'avatar-head-hairstyle', x: 84, width: 196 }, { action: 'avatar-makeup', x: 286, width: 168 },
   { action: 'avatar-extra-freckles', x: 460, width: 92 }, { action: 'avatar-extra-tattoo', x: 556, width: 84 }, { action: 'avatar-extra-jewelry', x: 644, width: 92 },
 ] as const
-export type TabletPage = 'powers' | 'places' | 'account' | 'sheet' | 'items' | 'decks' | 'messages' | 'guestbook' | 'friends' | 'desktop' | 'desktop-keys' | 'steam' | 'steam-search' | 'comfort' | 'ar-comfort' | 'ar-targets' | 'library' | 'looks' | 'media-3d' | 'artwork' | 'library-player' | 'avatar-wardrobe' | 'avatar-pieces' | 'avatar-head' | 'avatar-makeover' | 'sky' | EffectsPage | 'assets' | 'asset-transform' | 'fit' | 'vault' | 'vault-search' | 'gallery-tablet' | 'gallery-menu' | 'familiar' | 'animate' | 'pose-studio' | 'cat-edit'
+export type TabletPage = 'powers' | 'places' | 'account' | 'sheet' | 'items' | 'decks' | 'messages' | 'guestbook' | 'friends' | 'desktop' | 'desktop-keys' | 'steam' | 'steam-search' | 'comfort' | 'ar-comfort' | 'ar-targets' | 'ar-room' | 'library' | 'looks' | 'media-3d' | 'artwork' | 'library-player' | 'avatar-wardrobe' | 'avatar-pieces' | 'avatar-head' | 'avatar-makeover' | 'sky' | EffectsPage | 'assets' | 'asset-transform' | 'fit' | 'vault' | 'vault-search' | 'gallery-tablet' | 'gallery-menu' | 'familiar' | 'animate' | 'pose-studio' | 'cat-edit'
 // The Holodeck Media library on the tablet: the same libraries as the desktop
 // browser, as pictures (libraryTablet.ts). These are the presses beside them.
 export type LibraryTabletAction = 'lib-up' | TransportAction | 'lib-mature' | 'lib-pin' | `lib-pin-key-${MaturePinKey}` |
@@ -147,7 +147,7 @@ export function tabOf(page: TabletPage | 'controls'): TabletTab | undefined {
   if (page === 'pose-studio') return 'familiar'
   if (page === 'assets' || page === 'decks' || page === 'asset-transform' || page === 'vault' || page === 'vault-search') return 'items'
   if (page === 'media-3d' || page === 'friends' || page === 'library') return 'library-player'
-  if (page === 'fit' || page === 'ar-comfort' || page === 'ar-targets') return 'comfort'
+  if (page === 'fit' || page === 'ar-comfort' || page === 'ar-targets' || page === 'ar-room') return 'comfort'
   if (page === 'avatar-pieces' || page === 'avatar-head' || page === 'avatar-makeover') return 'avatar-wardrobe'
   if (isEffectsPage(page) || page === 'sky' || page === 'looks') return 'comfort'
   if (page === 'gallery-tablet' || page === 'artwork') return 'gallery-menu'
@@ -210,7 +210,7 @@ export type VaultTabletControls = {
   editSearch(key: MediaSearchKey): void
   searchDraft(): string
 }
-export type TabletAction = 'controls' | MeshTransformAction | DesktopTabletAction | SteamTabletAction | VaultTabletAction | AvatarAction | MediaSearchAction | TabletPage | 'snap' | 'tablet-size' | 'haptics' | 'tablet-hand' | 'grip-placement' | MediaTabletAction | LibraryTabletAction | 'art-sorter' | 'gallery' | 'equipment-style' | 'station-style' | SkyTabletAction | FitTabletAction | 'art-refresh' | 'art-previous' | 'art-next' | 'art-select' | 'art-clear' | 'asset-library' | 'asset-refresh' | 'asset-prev' | 'asset-next' | 'asset-card-0' | 'asset-card-1' | 'asset-place' | LookId | 'ar-reduced' | 'ar-density' | 'ar-horror' | 'ar-flashes' | 'ar-wall' | 'ar-scan' | 'ar-save-room'
+export type TabletAction = 'controls' | MeshTransformAction | DesktopTabletAction | SteamTabletAction | VaultTabletAction | AvatarAction | MediaSearchAction | TabletPage | 'snap' | 'tablet-size' | 'haptics' | 'tablet-hand' | 'grip-placement' | MediaTabletAction | LibraryTabletAction | 'art-sorter' | 'gallery' | 'equipment-style' | 'station-style' | SkyTabletAction | FitTabletAction | 'art-refresh' | 'art-previous' | 'art-next' | 'art-select' | 'art-clear' | 'asset-library' | 'asset-refresh' | 'asset-prev' | 'asset-next' | 'asset-card-0' | 'asset-card-1' | 'asset-place' | LookId | 'ar-reduced' | 'ar-density' | 'ar-horror' | 'ar-flashes' | 'ar-scan' | 'ar-save-room'
 
 // Coordinates match the 768 x 512 texture. No actions in blank margins.
 export function tabletActionAt(page: TabletPage | 'controls', x: number, y: number,
@@ -397,7 +397,7 @@ export function tabletActionAt(page: TabletPage | 'controls', x: number, y: numb
     if (inside(32, 274, 704, 50)) return 'ar-horror'
     if (inside(32, 332, 704, 50)) return 'ar-flashes'
     if (inside(32, 400, 704, 46)) return 'comfort'
-    if (inside(32, 455, 210, 47)) return 'ar-wall'
+    if (inside(32, 455, 210, 47)) return 'ar-room'
     if (inside(250, 455, 264, 47)) return 'ar-scan'
     if (inside(522, 455, 214, 47)) return 'ar-save-room'
     return null

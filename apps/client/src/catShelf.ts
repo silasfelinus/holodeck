@@ -8,28 +8,46 @@ const words=(text:string)=>text.replace(/([a-z])([A-Z])/g,'$1 $2').replace(/([A-
 export const isCat=(text:string)=>words(text).some(word=>CAT.test(word))
 export const catLabel=(name:string)=>words(name.replace(/\.glb$/i,'')).filter(word=>!/^(?:sk|sm|skm|mesh|low|poly|lowpoly)$/.test(word)).map(word=>word[0]!.toUpperCase()+word.slice(1)).join(' ').slice(0,24)||'Cat'
 
+class Refused extends Error {}
+// One sign-in, captured by the caller, asks everything. If it is no longer the one in use
+// before a question or after its answer, the answer belongs to nobody.
+const asker=(access:ModelAccess,current:()=>boolean,fetcher:typeof fetch)=>async(path:string)=>{
+  if(!current())throw new Refused('Account changed')
+  const res=await fetcher(access.origin+path,{headers:{Authorization:'Bearer '+access.bearer},credentials:'omit',cache:'no-store',redirect:'error',signal:AbortSignal.timeout(20000)})
+  const body=res.ok?await res.json():undefined
+  if(!current())throw new Refused('Account changed')
+  if(!res.ok)throw Object.assign(new Error('Library unavailable'),{status:res.status})
+  return body
+}
+
 /**
- * The cats in the 3D libraries this account may open, asked of the room service the same
- * way the media page asks. Names and ids stay in this page's memory.
+ * The 3D libraries the server calls private to this account, and who that account is. Being
+ * able to read a shared library does not make what is in it one's own.
  */
-export async function cats(access:()=>ModelAccess|undefined,allows:(library:string)=>boolean,fetcher:typeof fetch=fetch):Promise<{owner:string;cats:LibraryCat[]}> {
-  const get=async(path:string)=>{
-    const now=access()
-    if(!now)throw Error('No session')
-    const res=await fetcher(now.origin+path,{headers:{Authorization:'Bearer '+now.bearer},credentials:'omit',cache:'no-store',redirect:'error',signal:AbortSignal.timeout(20000)})
-    if(!res.ok)throw Error('Library unavailable')
-    return res.json()
+export async function ownShelves(access:ModelAccess,current:()=>boolean,allows:(library:string)=>boolean,fetcher:typeof fetch=fetch):Promise<{owner:string;shelves:string[]}> {
+  let all
+  try { all=await asker(access,current,fetcher)('/media/libraries') } catch(error) {
+    // Turned away is an answer: this account has nothing here.
+    if([401,403].includes((error as {status?:number}).status??0))return {owner:'',shelves:[]}
+    throw error
   }
-  const all=await get('/media/libraries'), found=new Map<string,LibraryCat>()
+  if(!Number.isSafeInteger(all?.actorId)||all.actorId<=0)throw new Error('No account')
+  const shelves=(Array.isArray(all.libraries)?all.libraries:[]).filter((row:{id?:unknown;kinds?:unknown;mature?:unknown;adminOnly?:unknown})=>
+    typeof row?.id==='string'&&slug.test(row.id)&&row.adminOnly===true&&Array.isArray(row.kinds)&&row.kinds.includes('model')&&row.mature!==true&&allows(row.id)).slice(0,8)
+  return {owner:String(all.actorId),shelves:shelves.map((row:{id:string})=>row.id)}
+}
+
+/** The cats in them, asked of the room service the same way the media page asks. Names and ids stay in this page's memory. */
+export async function cats(access:ModelAccess,current:()=>boolean,allows:(library:string)=>boolean,fetcher:typeof fetch=fetch):Promise<{owner:string;cats:LibraryCat[]}> {
+  const get=asker(access,current,fetcher), {owner,shelves}=await ownShelves(access,current,allows,fetcher), found=new Map<string,LibraryCat>()
+  if(!owner)throw new Error('Library unavailable')
   const take=(library:string,raw:unknown,inCats:boolean)=>{
     const item=(raw as {item?:Record<string,unknown>})?.item
     if(!item||item.kind!=='model'||typeof item.id!=='string'||!opaque.test(item.id)||typeof item.name!=='string'||!/\.glb$/i.test(item.name)||!Number.isSafeInteger(item.bytes))return
     if(inCats||isCat(item.name))found.set(library+item.id,{library,item:item.id,name:item.name,label:catLabel(item.name),bytes:item.bytes as number})
   }
-  const shelves=(Array.isArray(all.libraries)?all.libraries:[]).filter((row:{id?:unknown;kinds?:unknown;mature?:unknown})=>
-    typeof row?.id==='string'&&slug.test(row.id)&&Array.isArray(row.kinds)&&row.kinds.includes('model')&&row.mature!==true&&allows(row.id)).slice(0,8) as {id:string}[]
   let answered=0
-  for(const {id} of shelves)for(const query of ['cat','kitten']) {
+  for(const id of shelves)for(const query of ['cat','kitten']) {
     try {
       const page=await get('/media/libraries/'+id+'/gallery?'+new URLSearchParams({offset:'0',limit:'200',show:'model',query}))
       answered++
@@ -39,11 +57,11 @@ export async function cats(access:()=>ModelAccess|undefined,allows:(library:stri
           for(const each of Array.isArray(inside.tiles)?inside.tiles:[])take(id,each,true)
         } else take(id,tile,false)
       }
-    } catch { /* one shelf that is still being read does not hide the others */ }
+    } catch(error) { if(error instanceof Refused)throw error /* else one shelf that is still being read does not hide the others */ }
   }
-  if(shelves.length&&!answered)throw Error('Library unavailable')
+  if(shelves.length&&!answered)throw new Error('Library unavailable')
   // Skeletons first: SK_ is how the converter's packs name a body that can move.
   const rank=(cat:LibraryCat)=>/^sm_/i.test(cat.name)?2:/^sk/i.test(cat.name)?0:1
   const order=new Intl.Collator('en',{numeric:true,sensitivity:'base'})
-  return {owner:String(all.actorId??''),cats:[...found.values()].sort((a,b)=>rank(a)-rank(b)||order.compare(a.name,b.name))}
+  return {owner,cats:[...found.values()].sort((a,b)=>rank(a)-rank(b)||order.compare(a.name,b.name))}
 }

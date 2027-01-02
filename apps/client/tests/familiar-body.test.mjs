@@ -75,7 +75,7 @@ test('a cat from the library comes out for its owner alone, lives, answers and g
     const at = new URL(url), item = /items\/([0-9a-f]{64})\/content$/.exec(at.pathname)?.[1]
     if (init.headers.Authorization !== 'Bearer mine') return new Response(null, { status: 403 })
     if (item) { const [, from, to] = /(\d+)-(\d+)/.exec(init.headers.Range); return new Response(files[item].slice(+from, +to + 1), { status: 206, headers: { 'Content-Type': 'model/gltf-binary' } }) }
-    if (at.pathname === '/media/libraries') return Response.json({ actorId: 7, libraries: [{ id: 'vault', kinds: ['model'] }] })
+    if (at.pathname === '/media/libraries') return Response.json({ actorId: 7, libraries: [{ id: 'vault', kinds: ['model'], adminOnly: true }] })
     return Response.json({ tiles: [3, 1, 2].map((n, i) => ({ type: 'item', item: { id: id(n), name: `SK_Cat_${i + 1}.glb`, kind: 'model', bytes: files[id(n)].length } })) })
   }
   const canvas = { dataset: {} }
@@ -126,8 +126,9 @@ test('a cat from the library comes out for its owner alone, lives, answers and g
   assert.equal(cat.view().name, 'Cat 3')
   assert.match(cat.view().note, /trotting/)
   access = undefined
-  await live(1)
-  assert.ok(cat.position, 'a dropped connection is not goodbye')
+  await live(0.02)
+  assert.equal(cat.position, undefined, 'without its owner there is no cat')
+  assert.equal(scene.skeletons.length, 0)
   cat.clear()
   assert.equal(cat.view().status, 'Sign in first')
   assert.equal(scene.skeletons.length, 0)
