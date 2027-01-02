@@ -1,15 +1,40 @@
-# Debbie on the Familiar tablet
+# Familiars on the tablet
 
-The **Familiar** tab is the same in immersive VR and the browser tablet.
+The **Familiar** tab is the same in immersive VR, in passthrough and on the page. Each familiar has a card with its
+picture, its name and one word for what it is doing.
 
-- **Enable Debbie** turns on one local instance of the existing Debbie. It follows the player through supported Holodeck walkable areas, including the cat room, old hall and Slime City, without adding a character to a saved room.
-- **Control Debbie** pauses her follow behavior. Left, Forward, Back and Right move Debbie a short step relative to the player's view, not the viewer. She can't step into a wall or beyond her current play area. **Return to follow** hands back control without replacing her.
-- **Disable Debbie** stops and hides her. The cat-room starter continues its previous roaming demonstration until the player explicitly uses the Familiar controls.
-- No familiar movement in passthrough or unsupported gameplay spaces in this first build; when back on a supported floor she can follow again. The toggle lives for the current player session and clears on sign-out. Account saves, prop reactions and AR registration are separate follow-ups.
+- **Tap a card** to call that familiar out, or to choose which one the buttons speak to.
+- Left alone it **does as it likes**: it explores, looks about, rests, plays and shows off, follows when you leave, and
+  steps out of your way. It never repeats the same idle twice running.
+- **Come here** brings it to your side, whatever it was doing. If there is no way to walk there, it turns up beside you.
+- **Steer** lets Left, Forward, Back and Right move it a short step, as you see it. It stops at walls. **Let it roam**
+  hands it back where it stands.
+- **Stroke it**: put a hand on it in a headset, or click it on the page.
+- **Send home** puts it away. Signing out sends everybody home.
+- **Shorter / Taller** change its size: Debbie from 10 to 48 inches, a cat from 6 to 39. It cannot grow where it does not fit.
+
+In your own room (passthrough) a familiar keeps to one spot of tracked floor, because nothing there is known to be
+clear. It still idles, plays, turns to you and answers. Walking there is Conductor holodeck-residents t-023.
+In games and other places without a floor for it, it waits outside.
+
+## How it decides
+
+`packages/hidden-worlds/familiar-mind.ts` keeps five needs (energy, curiosity, company, mood and fun), a temper, and a
+list of moves the body has. `familiar-motion.ts` owns its feet: where it goes, the call, the hand, and keeping clear of
+the player. `familiar-route.ts` finds a way round furniture a few checks a frame, and a route is checked again step by
+step as it is walked. None of them knows which body it is. `apps/client/src/familiarBody.ts` plays the clips and lays
+poses over them; `debbieMoves.ts` is Debbie's list. A new familiar needs a list of moves and a rig, nothing else.
+
+`test/familiar-life.test.ts` holds Debbie to her promise: in three minutes alone, at least four places and six different things.
+
+## A cat from your own 3D library
+
+The second card is a cat from the signed-in account's own 3D library. The first tap looks for models with cat or kitten
+in their name or folder, skips the ones without a skeleton, and brings out the first that can walk. **◀ ▶** change
+to another cat, and the one you chose is remembered for that account in that browser. The page says which things it has no
+clip for; it then uses the nearest one it has. Only you can see it. See [the private familiar boundary](private-familiar-runtime.md).
 
 For full stunt controls, start **Break a Leg! Movement Studio**. This tablet controls the companion only.
-
-**Shorter / Taller** adjust Debbie from 10 to 48 inches (18 inches by default). Follow and manual movement check the resized body against virtual room geometry. If she cannot grow at her current spot, she stays at the last size. The choice lasts until sign-out or reload; it does not change Break a Leg! or enable registered AR geometry.
 
 ## Animate tab
 

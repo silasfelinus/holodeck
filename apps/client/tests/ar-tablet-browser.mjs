@@ -5,7 +5,8 @@ import { SHELVES, shelfOf } from '../../../packages/toys/items.ts'
 import { toySpots } from '../src/toyTablet.ts'
 import { AR_BUTTON } from '../src/arControl.ts'
 import { DESKTOP_TABLET_ENTRY } from '../src/desktopLayout.ts'
-import { openTab, press, tablet, tabletAway } from './page-tools.mjs'
+import { FAMILIAR_CARDS, FAMILIAR_SPOTS } from '../src/familiarTablet.ts'
+import { openTab, press, tablet, tabletAway, familiarRoams, familiarSpot } from './page-tools.mjs'
 
 const origin = new URL(process.env.HOLODECK_AR_TEST_ORIGIN ?? 'http://127.0.0.1:5195')
 assert.ok(['127.0.0.1', 'localhost'].includes(origin.hostname))
@@ -121,14 +122,14 @@ try {
           // is the pinned Debbie build artifact, not a fixture standing in for her.
           await pressXRTablet(await openTab(page,'familiar'))
           await page.waitForFunction(() => document.querySelector('#world')?.dataset.familiarPortrait === 'debbie', null, {timeout:45000})
-          const enable = {x:32,y:211,width:704,height:62}
+          const enable = familiarSpot(FAMILIAR_CARDS.debbie)
           const world = page.locator('#world')
           const familiarStatus = status => page.waitForFunction(s =>
             document.querySelector('#world')?.dataset.familiar === s, status, {timeout:30000})
           await pressXRTablet(enable)
-          await familiarStatus('On tracked floor')
-          assert.equal(await world.getAttribute('data-familiar-motion'),'idle')
-          await pressXRTablet(enable)
+          await familiarRoams(page)
+          assert.equal(await world.getAttribute('data-familiar-motion'),'idle', 'no walking on a floor nobody has mapped')
+          await pressXRTablet(familiarSpot(FAMILIAR_SPOTS.home))
           await familiarStatus('Off')
           await page.waitForFunction(() => !document.querySelector('#world')?.dataset.familiarMotion)
         }

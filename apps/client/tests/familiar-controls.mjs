@@ -2,7 +2,8 @@ import assert from 'node:assert/strict'
 import { chromium } from 'playwright'
 import { readFile } from 'node:fs/promises'
 import { stickTwice } from './stick-twice.mjs'
-import { press, openTab, tablet, tabletAway } from './page-tools.mjs'
+import { FAMILIAR_CARDS, FAMILIAR_SPOTS } from '../src/familiarTablet.ts'
+import { press, openTab, tablet, tabletAway, familiarRoams, familiarSpot } from './page-tools.mjs'
 import { placeGroups } from '../src/placesList.ts'
 import { placesLayout, placesPages } from '../src/placesTablet.ts'
 
@@ -45,31 +46,35 @@ for (const scenario of scenarios){
         for(const type of ['pointerdown','pointerup'])face.dispatchEvent(new PointerEvent(type,event))
       },{x,y,width,height})
     }
-    const enable={x:32,y:211,width:704,height:62}, control={x:32,y:285,width:704,height:62}
+    const spot=name=>familiarSpot(FAMILIAR_SPOTS[name])
     await tap(await openTab(page,'familiar'))
     await see('xrTabletPage','familiar')
     await see('familiarPortrait','debbie')
-    await tap(enable)
-    await see('familiar','Following')
-    await tap({x:572,y:454,width:164,height:49})
+    await tap(familiarSpot(FAMILIAR_CARDS.debbie))
+    await familiarRoams(page)
+    await tap(spot('larger'))
     await see('familiarHeight','24')
-    await tap({x:32,y:454,width:165,height:49})
+    await tap(spot('smaller'))
     await see('familiarHeight','18')
-    await tap(control)
-    await see('familiar','Manual control')
-    await tap({x:32,y:373,width:165,height:62})
+    // Left alone she walks somewhere by herself, and does more than one thing.
     await see('familiarMotion','run')
-    await tap(control)
-    await see('familiar','Following')
+    await page.waitForFunction(()=>{const done=window.__familiarDone??=new Set();done.add(document.querySelector('#world').dataset.familiarDoing);return done.size>=5},null,{timeout:120000})
+    await tap(spot('call'))
+    await see('familiar','Greeting')
+    await tap(spot('control'))
+    await see('familiar','Manual control')
+    await tap(spot('left'))
+    await see('familiarMotion','run')
+    await tap(spot('control'))
+    await familiarRoams(page)
     await tap(await openTab(page,'places'))
     const hall=placesLayout(placesPages(placeGroups(false,true))[0].places).find(({place})=>place.id==='hall')
     assert.ok(hall)
     await tap(hall.rect)
     await see('zone','hub')
-    await see('familiar','Following')
-    await see('familiarMotion','idle')
+    await familiarRoams(page)
     await tap(await openTab(page,'familiar'))
-    await tap(enable)
+    await tap(spot('home'))
     await see('familiar','Off')
     assert.deepEqual(errors,[])
     console.log('PASS Familiar tablet:',scenario)

@@ -1,5 +1,5 @@
 import type { AnimateClip } from './animateTablet.ts'
-import { Color4, FreeCamera, Plane, Quaternion, RenderTargetTexture, TransformNode, Vector3 } from '@babylonjs/core'
+import { Plane, Quaternion, TransformNode, Vector3 } from '@babylonjs/core'
 import type { AnimationGroup, AssetContainer, Scene } from '@babylonjs/core'
 import { LoadAssetContainerAsync } from '@babylonjs/core/Loading/sceneLoader'
 import '@babylonjs/loaders/glTF/2.0'
@@ -10,6 +10,10 @@ import { DEBBIE_FLOOR_CLIPS, DebbieMotion, debbiePelvisOffset } from '../../../p
 import type { Grip } from '../../../packages/hidden-worlds/plumber-equipment.ts'
 import type { CannonPresentation } from '../../../packages/hidden-worlds/stunt-cannon-presentation.ts'
 
+import { familiarPortrait } from './familiarPortrait.ts'
+import { FamiliarBody } from './familiarBody.ts'
+import { DEBBIE_PLAN } from './debbieMoves.ts'
+import type { FamiliarState } from '../../../packages/hidden-worlds/familiar-motion.ts'
 import { POSE_IDS, boundPose, type FamiliarPose, type PoseJoint } from '../../../packages/hidden-worlds/familiar-poses.ts'
 
 const familiarNeutral = sampleMotion('idle',0)
@@ -75,6 +79,8 @@ export class DebbieAvatar {
   private readonly familiarBones: StuntBone<PoseJoint>[]
   private inStunt = false
   private stuntExit?: { rotation: Vector3; position: Vector3; elapsed:number }
+  private readonly body: FamiliarBody
+  private living = false
   private readonly neutral: Map<TransformNode, { rotation: Quaternion | null; position: Vector3 }>
   private constructor(private bank: AssetContainer, private anchor: TransformNode, private stuntPivot: TransformNode) {
     this.bones = [...new Set(bank.animationGroups.flatMap(group =>
@@ -89,6 +95,7 @@ export class DebbieAvatar {
     }
     this.stuntBones = Object.entries(stuntBones).flatMap(([joint,name])=>link(joint as Joint,name))
     this.familiarBones = POSE_IDS.flatMap(joint=>link(joint,joint))
+    this.body = new FamiliarBody(bank,anchor,stuntPivot,DEBBIE_PLAN)
   }
   static async load(file: File | undefined, scene: Scene, isCurrent: () => boolean, signal: AbortSignal) {
     const bytes = await debbieBytes(file ?? await bundledDebbie(signal))
@@ -134,62 +141,8 @@ export class DebbieAvatar {
     for (const mesh of this.bank.meshes) mesh.layerMask |= mask
   }
   /** The real pinned character only; no room, players, or device camera pixels. */
-  async familiarPortrait(): Promise<ImageData | null> {
-    const scene = this.anchor.getScene(), side = 48
-    const camera = new FreeCamera('Debbie card camera', Vector3.Zero(), scene, false)
-    const target = new RenderTargetTexture('Debbie card', side, scene, false)
-    try {
-      target.activeCamera = camera
-      target.clearColor = new Color4(.14,.23,.30,1)
-      target.renderParticles = target.renderSprites = false
-      target.renderList = this.bank.meshes
-      const deadline = performance.now() + 10000
-      while (!scene.isDisposed && performance.now() < deadline) {
-        const frame = await new Promise<{pixels:ArrayBufferView|null}|null>((resolve,reject)=>{
-          // WebXR framebuffer state is only valid inside the actual render frame.
-          // Keep the avatar-only pass and framebuffer read in that same callback.
-          const observer = scene.onAfterRenderObservable.addOnce(()=>{
-            clearTimeout(timer)
-            const enabled = this.anchor.isEnabled()
-            try {
-              this.anchor.setEnabled(true)
-              const height = DEBBIE_HEIGHT * this.anchor.scaling.y
-              const center = this.anchor.position.add(new Vector3(0, height * .89, 0))
-              const yaw = this.anchor.rotation.y, distance = height * 2
-              camera.position.copyFrom(center).addInPlaceFromFloats(Math.sin(yaw)*distance, .025*height, Math.cos(yaw)*distance)
-              camera.setTarget(center)
-              camera.fov = .18
-              camera.minZ = .01
-              camera.maxZ = 12
-              camera.layerMask = 0xffffffff
-              if (!target.isReadyForRendering()) { resolve(null); return }
-              target.render()
-              const reading=target.readPixels()
-              if (reading) void reading.then(pixels=>resolve({pixels}),reject)
-              else resolve(null)
-            } catch (error) { reject(error) }
-            finally { this.anchor.setEnabled(enabled) }
-          })
-          const timer = setTimeout(()=>{ scene.onAfterRenderObservable.remove(observer); resolve(null) },1000)
-        })
-        if (frame) {
-          const { pixels } = frame
-          if (!pixels) return null
-          const raw = new Uint8Array(pixels.buffer,pixels.byteOffset,side*side*4)
-          const portrait = new ImageData(side,side)
-          let changed = 0
-          for (let y=0;y<side;y++) {
-            const strip=raw.subarray(y*side*4,(y+1)*side*4)
-            portrait.data.set(strip,(side-1-y)*side*4)
-            for (let x=0;x<strip.length;x+=4)
-              if (Math.abs(strip[x]!-raw[0]!)+Math.abs(strip[x+1]!-raw[1]!)+Math.abs(strip[x+2]!-raw[2]!)>32) changed++
-          }
-          if(changed > side) return portrait
-        }
-        await new Promise(resolve => setTimeout(resolve,40))
-      }
-      return null
-    } finally { target.dispose(); camera.dispose() }
+  familiarPortrait(): Promise<ImageData | null> {
+    return familiarPortrait(this.anchor.getScene(),this.anchor,this.bank.meshes,() => ({ height:DEBBIE_HEIGHT*this.anchor.scaling.y, face:.89, near:2 }))
   }
   setHeight(height: number) { this.anchor.scaling.setAll(height / DEBBIE_HEIGHT) }
   private resetStunt() {
@@ -226,8 +179,19 @@ export class DebbieAvatar {
     }
     return motion
   }
+  /** As a familiar with a will of her own. Anything else drawn here ends it cleanly. */
+  drawLife(state: FamiliarState, dt: number, height: number) {
+    if (!this.living) { this.hide(); this.living = true }
+    return this.body.draw(state,dt,height)
+  }
+  private endLife() {
+    if (!this.living) return
+    this.living = false
+    this.body.release()
+  }
   /** Render a local Familiar pose. This never writes animation groups or moves collision state. */
   drawFamiliarPose(pose: FamiliarPose, position: V3, yaw: number) {
+    this.endLife()
     this.setCannonCrop(undefined)
     this.drawStunt('idle',familiarNeutral,position,yaw)
     for (const {joint,node,rest,axes} of this.familiarBones) {
@@ -289,6 +253,7 @@ export class DebbieAvatar {
     for (const material of this.bank.materials) material.clipPlane = plane
   }
   draw(motion: Motion, pose: Pose, position: V3, yaw: number, dt: number, cannon?: CannonPresentation) {
+    this.endLife()
     this.setCannonCrop(cannon?.crop)
     if (cannon) {
       this.drawStunt(motion,cannon.pose,cannon.position,yaw)
@@ -346,6 +311,7 @@ export class DebbieAvatar {
     return playback.clip
   }
   hide() {
+    this.endLife()
     this.stopApprovedClip()
     this.setCannonCrop(undefined)
     this.stuntExit = undefined

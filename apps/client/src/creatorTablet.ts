@@ -85,7 +85,7 @@ import type { Point, Rect, Side, Spot, Tip, Way } from './tabletInput'
 // The same state and comfort control are available in desktop and XR.
 // Private tool visuals are never serialized into the room snapshot.
 /** Pages with the whole face to themselves, corner and all. */
-import { POSE_STUDIO_ENTRY } from './poseStudioTablet.ts'
+import { FamiliarPage, type FamiliarControls } from './familiarTablet.ts'
 
 const COVERED: ReadonlySet<string> = new Set<TabletPage>(['guestbook', 'gallery-tablet', 'desktop-keys'])
 
@@ -100,7 +100,8 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
   let alchemyStation: { available(): boolean; active(): boolean; toggle(): void } | undefined
   let catEditor: { controller: CatRoomEditor; available(): boolean } | undefined
   const catEditBack=()=>{state.page='places';catEditor?.controller.show(false)}
-  let familiar: Pick<import('./debbieFamiliar.ts').DebbieFamiliar,'view'|'toggle'|'control'|'step'|'changeHeight'|'poseStudio'|'canPose'|'portrait'|'preparePortrait'|'animate'|'animatePress'|'stopAnimate'> | undefined
+  let familiar: FamiliarControls & Pick<import('./debbieFamiliar.ts').DebbieFamiliar,'view'|'poseStudio'|'canPose'|'preparePortrait'|'animate'|'animatePress'|'stopAnimate'> | undefined
+  const familiarPage = new FamiliarPage()
   let guestbook: GuestbookTablet | undefined
   // Friends (docs/invites.md): the link they come by, and who is here.
   let friends: Friends | undefined
@@ -757,47 +758,36 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       context.fillText((fitKept ? 'Saved on this headset as you go' : 'Could not save here; kept until you leave') +
         (fit.walk === 'off' ? ' · both sticks teleport' : ' · ' + (fit.walk === 'left' ? 'right' : 'left') + ' stick teleports and turns'), 32, 468, 704)
     } else if (state.page === 'familiar') {
-      const f=familiar?.view()
-      context.fillStyle=FRONT.ink;context.font='25px sans-serif'
-      context.fillText('Debbie Danger  /  '+(f?.status??'Unavailable'),32,188,704)
-      const portrait=familiar?.portrait()
-      button('',32,211,704,62,!!f?.enabled,!f?.available&&!f?.enabled)
-      context.fillStyle='#1b3041'
-      context.fillRect(43,218,48,48)
-      if (portrait) context.putImageData(portrait,43,218)
-      else {
-        context.fillStyle=FRONT.ink;context.font='bold 23px sans-serif'
-        context.fillText('D',57,249)
+      const view=familiarPage.current?.view(), buttons=familiarPage.buttons()
+      for(const {key,x,y,on,portrait,view:card} of familiarPage.cards()) {
+        const spot=buttons.find(b=>b.id==='card-'+key)!
+        button('',spot.x,spot.y,spot.w,spot.h,on,spot.disabled)
+        context.fillStyle='#1b3041'
+        context.fillRect(x+12,y+17,48,48)
+        if(portrait)context.putImageData(portrait,x+12,y+17)
+        else { context.fillStyle=FRONT.ink;context.font='bold 23px sans-serif';context.fillText(card.name[0]??'',x+27,y+49) }
+        context.fillStyle=FRONT.ink;context.font='bold 24px sans-serif'
+        context.fillText(card.name,x+74,y+36,260)
+        context.fillStyle=card.out?'#9be7c4':'#a6c5d8';context.font='21px sans-serif'
+        context.fillText(card.status,x+74,y+64,260)
       }
-      if (portrait) canvas.dataset.familiarPortrait='debbie'
-      context.fillStyle=FRONT.ink;context.font='bold 29px sans-serif'
-      context.fillText(f?.enabled?'Disable Debbie':'Enable Debbie',106,252,610)
-
-      button(f?.manual?'Return to follow':'Control Debbie',32,285,704,62,!!f?.manual,!f?.canControl||!f?.enabled)
-      context.fillStyle='#a6c5d8';context.font='19px sans-serif'
-      context.fillText('Not available here: Trashcan Dancers · Basil · Midnight',32,365,704)
-
-      if(f?.manual) {
-        button('Left',32,373,165,62)
-        button('Forward',212,373,165,62)
-        button('Back',392,373,165,62)
-        button('Right',572,373,164,62)
-      } else {
+      if(familiar?.portrait()) canvas.dataset.familiarPortrait='debbie'
+      for(const b of buttons)if(!b.id.startsWith('card-'))button(b.label,b.x,b.y,b.w,b.h,!!b.on,b.disabled,b.id==='pose'?23:undefined)
+      if(view) {
         context.fillStyle=FRONT.ink;context.font='22px sans-serif'
-        context.fillText(f?.ar?'AR preview · movement needs confirmed room surfaces.':f?.available?'She follows you on supported virtual floors.':'Familiar movement is paused in this mode.',32,399,704)
-      }
-      if(f) {
-        button('Shorter',32,454,165,49,false,!f.smaller)
-        button('Taller',572,454,164,49,false,!f.larger)
-        context.fillStyle=FRONT.ink;context.font='22px sans-serif'
-        context.fillText(f.heightNotice || 'Height: '+Math.round(f.height/.0254)+' in',212,485,168)
-        const p=POSE_STUDIO_ENTRY
-        button('Pose Studio',p.x,p.y,p.w,p.h,false,!familiar?.canPose(),23)
+        if(!view.manual&&view.choose){context.textAlign='center';context.fillText(view.name,384,360,460);context.textAlign='left'}
+        context.fillText(view.heightNotice || 'Height: '+Math.round(view.height/.0254)+' in',212,485,view.pose===undefined?340:168)
+        context.fillStyle='#a6c5d8';context.font='20px sans-serif'
+        let line='', y=412
+        for(const word of view.note.split(' ')) {
+          if(line&&context.measureText(line+' '+word).width>700&&y<430){context.fillText(line,32,y,704);line=word;y+=25} else line=line?line+' '+word:word
+        }
+        context.fillText(line,32,y,704)
       }
     } else if (state.page === 'animate') {
       const view = familiar?.view(), available=!!familiar?.canPose()
       context.fillStyle=FRONT.ink;context.font='23px sans-serif'
-      context.fillText(!view?.enabled?'Enable Debbie in Familiar to animate her.':!available?'Debbie needs a loaded model and a clear, tracked floor.':'Approved clips · Debbie stays in place.',32,184,704)
+      context.fillText(!view?.out?'Enable Debbie in Familiar to animate her.':!available?'Debbie needs a loaded model and a clear, tracked floor.':'Approved clips · Debbie stays in place.',32,184,704)
       for(const b of familiar?.animate.buttons(available)??[])button(b.label,b.x,b.y,b.w,b.h,b.on,b.disabled,23)
       context.font='20px sans-serif'
       context.fillText('Other actors need an approved compatible rig and clip.',32,432,704)
@@ -1178,11 +1168,11 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       if(out==='exit')state.page='familiar'
       if(out){sync();felt();return}
     }
-    if(state.page==='familiar'&&familiar?.canPose()){
-      const p=POSE_STUDIO_ENTRY
-      if(x>=p.x&&x<p.x+p.w&&y>=p.y&&y<p.y+p.h){
-        familiar.poseStudio.open();state.page='pose-studio';sync();felt();return
-      }
+    if(state.page==='familiar'){
+      const id=familiarPage.hit(x,y)
+      if(id==='pose'){familiar?.poseStudio.open();state.page='pose-studio'}
+      else if(id)familiarPage.press(id)
+      if(id){sync();felt();return}
     }
     if (state.page === 'guestbook') {
       if (x >= 32 && x < 220 && y >= 18 && y < 72) { guestbook?.close(); state.page = 'library-player' }
@@ -1363,19 +1353,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     const action = tabletActionAt(state.page, x, y, { sorter: drawnSorter, artwork: artwork.available, mesh: hasSelectedMesh(), admin: messages?.admin, vaultReview: state.page === 'vault' && !!vault?.snapshot().review })
     if (action === 'animate') { openTab('animate'); sync(); felt(); return }
     if (action === 'cat-edit' || action === 'pose-studio' || action === 'ar-targets') return
-    if (action === 'familiar' || action === 'familiar-enable' || action === 'familiar-control' ||
-        action === 'familiar-left' || action === 'familiar-forward' || action === 'familiar-back' || action === 'familiar-right' || action === 'familiar-smaller' || action === 'familiar-larger') {
-      if(action==='familiar') openTab('familiar')
-      else if(action==='familiar-enable') familiar?.toggle()
-      else if(action==='familiar-control') familiar?.control()
-      else if(action==='familiar-left') familiar?.step('left')
-      else if(action==='familiar-forward') familiar?.step('forward')
-      else if(action==='familiar-back') familiar?.step('back')
-      else if(action==='familiar-right') familiar?.step('right')
-      else if(action==='familiar-smaller') familiar?.changeHeight(-1)
-      else if(action==='familiar-larger') familiar?.changeHeight(1)
-      sync();felt();return
-    }
+    if (action === 'familiar') { openTab('familiar'); sync();felt();return }
     if (action === 'ar-comfort') {
       if (ar?.comfort && isActiveAR(ar.state())) { state.page = 'ar-comfort'; felt() }
       sync(); return
@@ -2207,7 +2185,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     refreshFamiliar() { if(state.page==='pose-studio'&&!familiar?.poseStudio.active)state.page='familiar'; if(state.page==='familiar'||state.page==='pose-studio'||state.page==='animate')sync() },
     connectCatEditor(controller:CatRoomEditor,available:()=>boolean) {catEditor={controller,available};sync()},
     refreshCatEditor(){if(!catEditor?.available()&&state.page==='cat-edit')catEditBack();if(state.page==='places'||state.page==='cat-edit')sync()},
-    connectFamiliar(controls: NonNullable<typeof familiar>) { familiar=controls; sync() },
+    connectFamiliar(debbie: NonNullable<typeof familiar>, cat?: FamiliarControls) { familiar=debbie; familiarPage.connect({debbie,...(cat?{cat}:{})}); sync() },
     connectAr(controls: ArControls) { ar = controls; sync() },
     connectPowers(controls: PowersControls) { powers = controls; sync() },
     connectAccount(controls: AccountControls) { account = controls; sync() },
