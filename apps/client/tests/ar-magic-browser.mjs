@@ -78,7 +78,7 @@ try {
     await tap(await openTab(page,'items')); await key('shelf-toys');await key('right');await key('item-'+id)
     await expect('(d,[id])=>d.right===id',[id])
   }
-  const still=(name,count)=>expect('(d,[kind,count])=>(kind==="hat"?d.magic?.hat?.reveals:d.magic?.puffer?.puffs)===count',[name,count])
+  const still=(name,count)=>expect('(d,[kind,count])=>(kind==="hat"?d.magic?.hat?.pulls:d.magic?.puffer?.puffs)===count',[name,count])
   await pick('magic-hat')
   const holder=await page.locator('#world').getAttribute('data-xr-tablet-holder')
   if(holder) await stickTwice(page,holder)
@@ -89,21 +89,31 @@ try {
   await move('left',.27,1.195,-.542);await frames(3)
   await button('left','squeeze',1)
   await still('hat',1)
-  await move('left',.27,1.39,-.52);await frames(2);await button('left','squeeze',0)
-  console.log('PASS empty-hand reach and grip inside the virtual hat')
-  await button('right','trigger',1);await still('hat',2);await frames(9);await still('hat',2);await button('right','trigger',0);await frames(3)
-  await button('right','trigger',1);await still('hat',3);await button('right','trigger',0)
-  // Put that toy away while another reveal is active.
+  await expect('d=>d.left==="hat-surprise" && d.magic.hat.held.length===1')
+  await move('left',-.25,1.3,-.5);await frames(6)
+  await expect('d=>d.magic.hat.held.length===1')
+  console.log('PASS empty-hand reach into the virtual hat, and what comes out stays in the hand')
+  // Its own trick, and then it is let go of and stays about.
+  await button('left','trigger',1);await frames(3);await button('left','trigger',0);await frames(2)
+  await button('left','squeeze',0)
+  await expect('d=>d.left==="none" && d.magic.hat.held.length===0 && d.magic.hat.out.length===1')
+  await frames(12);await expect('d=>d.magic.hat.out.length===1')
+  // One press, one surprise; the seventh sends the first away.
+  await button('right','trigger',1);await still('hat',2);await frames(9);await still('hat',2);await button('right','trigger',0);await frames(4)
+  for(let n=3;n<=8;n++){await button('right','trigger',1);await still('hat',n);await button('right','trigger',0);await frames(4)}
+  await expect('d=>d.magic.hat.out.length<=6 && d.magic.hat.out.length>=5')
+  console.log('PASS surprises stay, and no more than six are out')
+  // Put that toy away: what came out of it stays.
   await key('item-magic-hat')
-  await expect('d=>d.right==="none" && d.magic?.hat?.live?.length===0')
+  await expect('d=>d.right==="none" && d.magic.hat.out.length>=5')
   await pick('stage-puffer')
   await button('right','trigger',1);await still('stage-puffer',1);await frames(9);await still('stage-puffer',1);await button('right','trigger',0);await frames(4)
   await key('item-stage-puffer')
   await expect('d=>d.right==="none" && d.magic?.puffer?.clouds===0')
   await pick('magic-hat')
-  await button('right','trigger',1);await still('hat',4)
+  await button('right','trigger',1);await still('hat',9)
   await page.evaluate(()=>window.magicSession.end())
-  await expect('d=>d.right==="none" && d.magic?.hat?.live?.length===0 && d.magic?.puffer?.clouds===0')
+  await expect('d=>d.right==="none" && d.magic?.hat?.out?.length===0 && d.magic?.puffer?.clouds===0')
   assert.deepEqual(errors,[])
   console.log('PASS virtual hat trigger fallback and stow, one-shot stage cloud, and XR exit cleanup')
 } finally { await browser.close() }

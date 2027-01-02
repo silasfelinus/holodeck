@@ -8,7 +8,7 @@ import type { JugglingId } from './jugglingKit.ts'
 // here, a shape in shapes.ts and what its trigger does, named in toyBox.ts; holding,
 // dropping, throwing, the special's bar and, for a weapon, the horde then come with it.
 
-export type ItemId = 'butterfly' | 'superball' | 'laser' | 'cat' | 'trampoline' | 'sparkler' | 'rainbow' | 'poi' | 'confetti' | 'bubbles' | 'dancefloor' | 'bubble-machine' | 'bubble-gun' | 'boomerang' | 'plunger' | JugglingId | MagicToy
+export type ItemId = 'butterfly' | 'superball' | 'laser' | 'cat' | 'trampoline' | 'sparkler' | 'rainbow' | 'poi' | 'confetti' | 'bubbles' | 'dancefloor' | 'bubble-machine' | 'bubble-gun' | 'boomerang' | 'plunger' | JugglingId | MagicToy | 'hat-surprise'
 export type Shelf = 'toys' | 'party'
 export type Item = {
   name: string
@@ -30,6 +30,8 @@ export type Item = {
   wand?: true
   /** A single press toggles the action; moving or holding the pointer is not required. */
   tap?: true
+  /** Nothing to call up: it comes out of something else, and is on no shelf. */
+  hidden?: true
   /** What else to know of it, for the tablet, where others have their leaderboard. */
   tips?: readonly string[]
   special: { name: string; line: string }
@@ -44,7 +46,8 @@ export const ITEMS: Readonly<Record<ItemId, Item>> = {
   'juggling-ball': { name: 'Juggling ball', line: 'A stitched circus beanbag.', color: '#e75586', shelf: 'toys', weapon: false, board: null, every: 0.7, plain: true, does: 'gentle toss', tips: ['Grip and release to throw.', 'Grip near a prop to catch or pick it up.', 'Summon again after a toss for more props.'], special: { name: '', line: '' } },
   'juggling-club': { name: 'Juggling club', line: 'A striped club with a slim grip.', color: '#23a79f', shelf: 'toys', weapon: false, board: null, every: 0.7, plain: true, does: 'gentle toss', tips: ['Grip and release to throw.', 'Grip near a prop to catch or pick it up.', 'Summon again after a toss for more props.'], special: { name: '', line: '' } },
   'juggling-torch': { name: 'Juggling torch', line: 'A stage prop with a fixed cloth flame.', color: '#eb7042', shelf: 'toys', weapon: false, board: null, every: 0.7, plain: true, does: 'gentle toss', tips: ['Grip and release to throw.', 'Grip near a prop to catch or pick it up.', 'Summon again after a toss for more props.'], special: { name: '', line: '' } },
-  'magic-hat': { name: 'Magic top hat', line: 'Reach in for a circus surprise.', color: '#dd76ba', shelf: 'toys', weapon: false, board: null, every: 0.46, plain: true, tap: true, does: 'reveal a surprise', tips: ['Grip inside with your empty hand.', 'Tap trigger or click for a one-hand reveal.'], special: { name: '', line: '' } },
+  'magic-hat': { name: 'Magic top hat', line: 'Reach in. It is deeper than it looks.', color: '#dd76ba', shelf: 'toys', weapon: false, board: null, every: 0.46, plain: true, tap: true, does: 'reveal a surprise', tips: ['Reach in and close your empty hand.', 'Trigger or click: something climbs out.', 'Set it down and it still works.', 'Throw a thing back in to put it away.'], special: { name: '', line: '' } },
+  'hat-surprise': { name: 'Out of the hat', line: 'Whatever it is, it is out now.', color: '#dd76ba', shelf: 'toys', weapon: false, board: null, every: 0.3, plain: true, tap: true, hidden: true, does: 'see what it does', tips: ['Trigger or click: its own trick.'], special: { name: '', line: '' } },
   'stage-puffer': { name: 'Stage puffer', line: 'A little theatrical cloud of color.', color: '#ff9e51', shelf: 'toys', weapon: false, board: null, every: 0.8, plain: true, tap: true, does: 'make a stage puff', tips: ['Tap trigger or click for one cartoon puff.', 'Light and color only. No microphone.'], special: { name: '', line: '' } },
   butterfly: { name: 'Rainbow butterfly', line: 'Enamel robot with a charging perch.', color: '#a957d7', shelf: 'party', weapon: false, board: null, every: 0.25, does: 'release or recall', wand: true, tap: true, tips: ['Tap once: it flies. Tap again: it comes back.', 'It returns by itself after a short flight.', 'Put away packs up the robot and its perch.'], special: { name: 'Come home', line: 'Call it back when charged.' } },
   sparkler: { name: 'Sparkler', line: 'Hold the trigger and write with light.', color: '#ffb02e', shelf: 'party', weapon: false, board: null, every: 0.1, does: 'write with light', wand: true, tips: ['Cymbals make it spit.', 'One in each hand: touch the tips together.'], special: { name: 'Fountain', line: 'Sparks from the floor, as high as the bass.' } },
@@ -59,7 +62,7 @@ export const ITEMS: Readonly<Record<ItemId, Item>> = {
 export const ITEM_ORDER = Object.keys(ITEMS) as ItemId[]
 export const SHELVES: readonly { id: Shelf; name: string }[] = [{ id: 'toys', name: 'Toys' }, { id: 'party', name: 'Party' }]
 export const shelfOf = (shelf: Shelf, inAr = false) =>
-  ITEM_ORDER.filter(id => (id !== 'plunger' || inAr) && ITEMS[id].shelf === shelf && (!inAr || id !== 'bubble-gun'))
+  ITEM_ORDER.filter(id => !ITEMS[id].hidden && (id !== 'plunger' || inAr) && ITEMS[id].shelf === shelf && (!inAr || id !== 'bubble-gun'))
 export const isItem = (id: unknown): id is ItemId => typeof id === 'string' && Object.hasOwn(ITEMS, id)
 
 /** What fills a weapon's special: a little by waiting, more by hitting. */
@@ -107,6 +110,7 @@ export const REGISTER: Readonly<Record<ToyId, Standing>> = {
   'juggling-club': { works: ALL, group: 'circus', body: 'code', tried: null },
   'juggling-torch': { works: ALL, group: 'circus', body: 'code', tried: null },
   'magic-hat': { works: ALL, group: 'magic', body: 'code', tried: null },
+  'hat-surprise': { works: ALL, group: 'magic', body: 'code', tried: null, sameAs: 'magic-hat' },
   'stage-puffer': { works: ALL, group: 'circus', body: 'code', tried: null },
   butterfly: { works: ALL, group: 'extra', body: 'code', tried: null },
   sparkler: { works: ALL, group: 'extra', body: 'code', tried: null },
