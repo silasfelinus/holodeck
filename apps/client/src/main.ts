@@ -25,10 +25,13 @@ import type { AccountState } from './tabletCorner'
 import { ARRIVED, Friends, paintArrived } from './friends'
 import { GuestDoor } from './guestDoor'
 import type { Entry } from './guestDoor'
+import { BuiltCast } from './builtCast'
+import { CastTablet } from './castTablet'
 import { GuestbookTablet } from './guestbookTablet'
 import { GuestbookPanel } from './guestbookPanel'
 import { LoadAssetContainerAsync } from '@babylonjs/core/Loading/sceneLoader'
 import type { AssetContainer } from '@babylonjs/core'
+import { parseBuiltReference } from '../../../packages/scene-protocol/built-character'
 import { parseMeshReference } from '../../../packages/scene-protocol/mesh-catalog'
 import { AvatarWardrobe } from './avatarWardrobe'
 import { wireAvatarWardrobe } from './avatarWardrobeView'
@@ -807,7 +810,15 @@ export async function start(onFirstFrame: () => void) {
       placedMeshContainers.push(container)
     } catch { /* Fail closed: keep the honest room proxy. */ }
   }
+  const builtCast = new BuiltCast(scene, (id, revision) => connection.readRoomMesh(id, revision), () => { canvas.dataset.builtCharacters = String(builtCast.shown) })
+  const castTablet = new CastTablet({ list: () => connection.listCharacters(), send: command => connection.cast(command), spot: () => {
+    const at = modelSpot(), eye = scene.activeCamera?.globalPosition
+    return at && eye && { position: at.asArray() as Vec3, yaw: Math.atan2(eye.x - at.x, eye.z - at.z) }
+  } })
+  toolkit.connectCast(castTablet)
   function renderShared(snapshot: Snapshot | null) {
+    builtCast.show(visiting ? null : snapshot)
+    castTablet.room(snapshot)
     // A guest sees the room; its owner's art, layouts and models are not theirs to go through.
     const revision = visiting ? 0 : snapshot?.revision ?? 0
     manifestationPanel?.setRoom(revision)
@@ -864,6 +875,7 @@ export async function start(onFirstFrame: () => void) {
       lights.push(point)
     }
     for (const obj of data.objects) {
+      if (parseBuiltReference(obj.asset)) continue // builtCast has them
       // Keep a pickable proxy until the exact authorized runtime mesh loads.
       const mesh = obj.kind === 'character'
         ? MeshBuilder.CreateCapsule('placeholder-' + obj.id, { height: 1.6, radius: 0.3 }, scene)
@@ -3184,6 +3196,7 @@ export async function start(onFirstFrame: () => void) {
       yaw:Math.atan2(familiarAhead.x,familiarAhead.z)} : undefined
     familiar.update(familiarFrame, zone === 'cat-room-starter' && startAt === 'cat-room', engine.getDeltaTime())
     cat.update(familiarFrame, false, engine.getDeltaTime())
+    builtCast.update(engine.getDeltaTime())
     hub.update(here, true, engine.getDeltaTime())
     cubeRoom.update(zone === 'cube-world', engine.getDeltaTime())
     // The arena is built while somebody is still in the studio.

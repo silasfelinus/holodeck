@@ -1,3 +1,5 @@
+import { parseBuiltCharacters } from '../../../packages/scene-protocol/built-character'
+import type { BuiltCharacter, CastCommand } from '../../../packages/scene-protocol/built-character'
 import { parseMeshChoices, MAX_MESH_BYTES } from '../../../packages/scene-protocol/mesh-catalog'
 import type { MeshChoice, MeshTransformAction } from '../../../packages/scene-protocol/mesh-catalog'
 import { parseArtCollectionChoices } from './artCollectionState'
@@ -203,6 +205,14 @@ export class RoomConnection {
   async transformMesh(objectId: string, action: MeshTransformAction) {
     await this.meshRequest('mesh-transform', { objectId, action })
   }
+  /** The signed-in maker's own characters that can stand here. */
+  async listCharacters(): Promise<BuiltCharacter[]> {
+    const data = await (await this.meshRequest('cast', { action: 'list' })).json() as { characters?: unknown }
+    return parseBuiltCharacters(data.characters)
+  }
+  async cast(command: Exclude<CastCommand, { action: 'list' }>) {
+    await this.meshRequest('cast', command)
+  }
   async readRoomMesh(objectId: string, revision: number) {
     const response = await this.meshRequest('mesh-model', { objectId }, revision)
     const size = Number(response.headers.get('content-length'))
@@ -211,7 +221,7 @@ export class RoomConnection {
     if (bytes.byteLength !== size || this.revision !== revision) throw Error('Mesh changed')
     return bytes
   }
-  private async meshRequest(path: 'mesh-model' | 'mesh-place' | 'mesh-transform', body: object, revision = this.revision) {
+  private async meshRequest(path: 'mesh-model' | 'mesh-place' | 'mesh-transform' | 'cast', body: object, revision = this.revision) {
     const credentials = this.credentials, generation = this.generation, socket = this.socket
     if (!credentials || !revision || revision !== this.revision || socket?.readyState !== WebSocket.OPEN) throw Error('Room disconnected')
     const response = await fetch(credentials.origin + '/rooms/' + credentials.room + '/' + path, {

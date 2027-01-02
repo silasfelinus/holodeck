@@ -53,7 +53,7 @@ export const MAKEOVER_ROW = [
   { action: 'avatar-hair-back', x: 32, width: 48 }, { action: 'avatar-head-hairstyle', x: 84, width: 196 }, { action: 'avatar-makeup', x: 286, width: 168 },
   { action: 'avatar-extra-freckles', x: 460, width: 92 }, { action: 'avatar-extra-tattoo', x: 556, width: 84 }, { action: 'avatar-extra-jewelry', x: 644, width: 92 },
 ] as const
-export type TabletPage = 'powers' | 'places' | 'account' | 'sheet' | 'items' | 'decks' | 'messages' | 'guestbook' | 'friends' | 'desktop' | 'desktop-keys' | 'steam' | 'steam-search' | 'comfort' | 'ar-comfort' | 'ar-targets' | 'ar-room' | 'ar-gym' | 'library' | 'looks' | 'media-3d' | 'artwork' | 'library-player' | 'avatar-wardrobe' | 'avatar-pieces' | 'avatar-head' | 'avatar-makeover' | 'sky' | EffectsPage | 'assets' | 'asset-transform' | 'fit' | 'vault' | 'vault-search' | 'gallery-tablet' | 'gallery-menu' | 'familiar' | 'animate' | 'pose-studio' | 'cat-edit'
+export type TabletPage = 'powers' | 'places' | 'account' | 'sheet' | 'items' | 'decks' | 'messages' | 'guestbook' | 'friends' | 'desktop' | 'desktop-keys' | 'steam' | 'steam-search' | 'comfort' | 'ar-comfort' | 'ar-targets' | 'ar-room' | 'ar-gym' | 'library' | 'looks' | 'media-3d' | 'artwork' | 'library-player' | 'avatar-wardrobe' | 'avatar-pieces' | 'avatar-head' | 'avatar-makeover' | 'sky' | EffectsPage | 'assets' | 'asset-transform' | 'cast' | 'fit' | 'vault' | 'vault-search' | 'gallery-tablet' | 'gallery-menu' | 'familiar' | 'animate' | 'pose-studio' | 'cat-edit'
 // The Holodeck Media library on the tablet: the same libraries as the desktop
 // browser, as pictures (libraryTablet.ts). These are the presses beside them.
 export type LibraryTabletAction = 'lib-up' | TransportAction | 'lib-mature' | 'lib-pin' | `lib-pin-key-${MaturePinKey}` |
@@ -145,7 +145,7 @@ export function tabOf(page: TabletPage | 'controls'): TabletTab | undefined {
   if (page === 'controls') return 'comfort'
   if (page === 'cat-edit') return 'places'
   if (page === 'pose-studio') return 'familiar'
-  if (page === 'assets' || page === 'decks' || page === 'asset-transform' || page === 'vault' || page === 'vault-search') return 'items'
+  if (page === 'assets' || page === 'decks' || page === 'asset-transform' || page === 'cast' || page === 'vault' || page === 'vault-search') return 'items'
   if (page === 'media-3d' || page === 'friends' || page === 'library') return 'library-player'
   if (page === 'fit' || page === 'ar-comfort' || page === 'ar-targets' || page === 'ar-room' || page === 'ar-gym') return 'comfort'
   if (page === 'avatar-pieces' || page === 'avatar-head' || page === 'avatar-makeover') return 'avatar-wardrobe'
@@ -255,10 +255,13 @@ export function tabletActionAt(page: TabletPage | 'controls', x: number, y: numb
     if (inside(392, 286, 280, 60)) return 'asset-card-1'
     if (inside(680, 286, 56, 60)) return 'asset-next'
     if (inside(32, 356, 704, 60)) return 'asset-place'
-    if (inside(32, 435, 344, 42)) return 'items'
-    if (selectedMesh && inside(392, 435, 344, 42)) return 'asset-transform'
+    if (inside(32, 435, 224, 42)) return 'items'
+    if (inside(272, 435, 224, 42)) return 'cast'
+    if (selectedMesh && inside(512, 435, 224, 42)) return 'asset-transform'
     return null
   }
+  // The Characters page knows its own buttons (castTablet.ts), but for the way back.
+  if (page === 'cast') return inside(32, 435, 224, 42) ? 'assets' : null
   if (page === 'artwork') {
     if (inside(32, 220, 704, 56)) return 'art-refresh'
     if (inside(32, 286, 344, 60)) return 'art-previous'

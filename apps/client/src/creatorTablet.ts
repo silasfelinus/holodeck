@@ -3,6 +3,7 @@ import { drawGymMap, GYM_ENTRY, inGymRect } from './arGymSetup.ts'
 import { AR_ROOM_LINE, arRoomAt, arRoomEntry, arRoomSpots } from './arRoomTablet.ts'
 import { AR_BUTTON, arButtonHit, arButtonLabel, isActiveAR, type ArControls } from './arControl.ts'
 import { createTabletShell, nearTablet, TABLET_SCREEN_Z } from './tabletShell'
+import type { CastTablet } from './castTablet'
 import type { GuestbookTablet } from './guestbookTablet'
 import { FRIENDS_BACK, drawFriends } from './friends'
 import type { Friends } from './friends'
@@ -107,6 +108,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
   let familiar: FamiliarControls & Pick<import('./debbieFamiliar.ts').DebbieFamiliar,'view'|'poseStudio'|'canPose'|'preparePortrait'|'animate'|'animatePress'|'stopAnimate'> | undefined
   const familiarPage = new FamiliarPage()
   let guestbook: GuestbookTablet | undefined
+  let cast: CastTablet | undefined
   // Friends (docs/invites.md): the link they come by, and who is here.
   let friends: Friends | undefined
   let inCity = () => false
@@ -134,7 +136,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     meshRoom = revision
     meshAbort?.abort()
     meshAuthorized = false; meshBusy = false; meshItems = []; meshIndex = 0; meshOffset = 0; meshNext = null
-    if (!revision) { if (state.page === 'assets' || state.page === 'asset-transform' || state.page === 'vault' || state.page === 'vault-search') state.page = 'items'; updateXR(); return }
+    if (!revision) { if (state.page === 'assets' || state.page === 'asset-transform' || state.page === 'cast' || state.page === 'vault' || state.page === 'vault-search') state.page = 'items'; updateXR(); return }
     void refreshMeshes()
   }
   async function refreshMeshes(append = false) {
@@ -156,7 +158,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     } catch {
       if (request.signal.aborted) return
       meshAuthorized = false; meshItems = []; meshNext = null; meshStatus = 'Asset catalogue unavailable'
-      if (state.page === 'assets' || state.page === 'vault' || state.page === 'vault-search') state.page = 'items'
+      if (state.page === 'assets' || state.page === 'cast' || state.page === 'vault' || state.page === 'vault-search') state.page = 'items'
     } finally { if (!request.signal.aborted) { meshBusy = false; updateXR() } }
   }
   function scrollMeshes(by: 1 | -1) {
@@ -885,8 +887,12 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         if (asset) button(asset.title, 96 + 296 * card, 286, 280, 60, meshOffset + card === meshIndex, meshBusy)
       }
       button('Download & place', 32, 356, 704, 60, false, meshBusy || !item)
-      button('← Items', 32, 435, 344, 42)
-      if (hasSelectedMesh()) button('Turn or resize ▸', 392, 435, 344, 42)
+      button('← Items', 32, 435, 224, 42)
+      button('Characters ▸', 272, 435, 224, 42, false, !cast)
+      if (hasSelectedMesh()) button('Turn or resize ▸', 512, 435, 224, 42)
+    } else if (state.page === 'cast') {
+      cast?.draw(context, button)
+      button('← 3D models', 32, 435, 224, 42)
     } else if (state.page === 'artwork') {
       const art = artwork.snapshot
       context.fillStyle = '#a6c5d8'
@@ -1210,6 +1216,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       else if(id)familiarPage.press(id)
       if(id){sync();felt();return}
     }
+    if (state.page === 'cast' && cast?.press(x, y)) { sync(); felt(); return }
     if (state.page === 'guestbook') {
       if (x >= 32 && x < 220 && y >= 18 && y < 72) { guestbook?.close(); state.page = 'library-player' }
       else guestbook?.press(x, y)
@@ -1486,6 +1493,8 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       wardrobe?.activate(action)
     } else if (action === 'vault') {
       if (vault && meshAuthorized) { state.page = 'vault'; vault.open() }
+    } else if (action === 'cast') {
+      if (cast && meshAuthorized) { state.page = 'cast'; void cast.open() }
     } else if (isVaultTabletAction(action)) {
       if (action === 'vault-search') { if (vault?.snapshot().available) state.page = 'vault-search' }
       else vault?.activate(action)
@@ -2190,6 +2199,10 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     connectGuestbook(controls: GuestbookTablet, city: () => boolean) {
       guestbook = controls; inCity = city
       controls.connect(() => { if (state.page === 'guestbook' && inUse()) updateXR() })
+    },
+    connectCast(controls: CastTablet) {
+      cast = controls
+      controls.connect(() => { if (state.page === 'cast' && inUse()) updateXR() })
     },
     connectFriends(controls: Friends) { friends = controls; sync() },
     /** Something about friends has changed. */
