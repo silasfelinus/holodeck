@@ -29,6 +29,8 @@ import type { Piece } from '../../../packages/hidden-worlds/stunt-layout.ts'
 import { PIECES, courseSurface, emptyLevel, isHighBoard } from '../../../packages/hidden-worlds/stunt-layout.ts'
 import { DebbieAvatar } from './debbieAvatar.ts'
 import { studioXR } from './studioXR.ts'
+import { STUDIO_DEFAULTS, loadStudioPreferences, saveStudioPreferences, studioLevel, studioPreferencesFrom, studioReduced } from '../../../packages/hidden-worlds/studio-preferences.ts'
+import type { StudioPreferences } from '../../../packages/hidden-worlds/studio-preferences.ts'
 import { buildStudioPortals } from './studioPortals.ts'
 import { buildStudioGliders } from './studioGliders.ts'
 import { GLIDE_MODES } from '../../../packages/hidden-worlds/debbie-glide.ts'
@@ -71,6 +73,11 @@ function applyGrip(body: RigBody, grip: Grip) {
 function start() {
   $<HTMLAnchorElement>('return-to-holodeck').href = breakALegReturn(location.href).href
   const canvas = $<HTMLCanvasElement>('stage')
+  const reducedQuery=matchMedia('(prefers-reduced-motion: reduce)')
+  let store: Storage | undefined
+  try { store=window.localStorage } catch { /* this session remains usable */ }
+  let preferences=loadStudioPreferences(store)
+  const reduced=()=>studioReduced(preferences,reducedQuery.matches)
   const engine = new Engine(canvas, true)
   const scene = new Scene(engine)
   scene.clearColor = new Color4(.09, .16, .24, 1)
@@ -202,7 +209,7 @@ function start() {
     camera.target.y=1.10
   }
   const feedButton = $<HTMLButtonElement>('stage-feed-toggle')
-  let feedOn = !matchMedia('(prefers-reduced-motion: reduce)').matches
+  let feedOn = !reduced()
   const refreshFeedButton = () => {
     feedButton.setAttribute('aria-pressed',String(feedOn))
     feedButton.textContent=feedOn?'Stage Cam: on':'Stage Cam: off'
@@ -247,13 +254,10 @@ function start() {
   const stuntSound = new StuntSound(), soundInputs = new AbortController()
   const midnight=midnightLadder(scene,canvas,$<HTMLInputElement>('midnight-files'),$('midnight-status'),stuntSound)
   const mute = $<HTMLButtonElement>('stunt-mute'), volume = $<HTMLInputElement>('stunt-volume')
-  let muted = false
-  const mix = () => stuntSound.mix(volume.valueAsNumber / 100, muted)
-  volume.addEventListener('input', mix)
-  mute.addEventListener('click', () => {
-    muted = !muted; mute.setAttribute('aria-pressed',String(muted)); mix()
-    if (!muted) stuntSound.unlock()
-  })
+  const mix = () => {
+    stuntSound.mix(preferences.volume / 100, preferences.muted)
+    clockwork.setPreferences(studioLevel(preferences),reduced())
+  }
   const unlockAudio = (e:Event) => { if (e.isTrusted) stuntSound.unlock() }
   const gesture = { capture:true, signal:soundInputs.signal }
   window.addEventListener('keydown', unlockAudio, gesture)
@@ -283,7 +287,8 @@ function start() {
   const bowl = bowlRehearsal(engine, canvas, {
     clearInput: () => { clearInput(); stuntSound.silence() },
     quietStage: () => { clockwork.update(false, 0); feed.update(undefined, 0) },
-    soundLevel: () => muted ? 0 : volume.valueAsNumber / 100,
+    soundLevel: () => studioLevel(preferences),
+    reduced,
   })
   let editingLayout = false
   const playing = () => mode !== 'clip' && mode !== 'gallery'
@@ -579,7 +584,6 @@ function start() {
   splash.material=splashMaterial
   splash.isPickable=false
   splash.setEnabled(false)
-  const diveReduce=window.matchMedia('(prefers-reduced-motion: reduce)')
   const refreshDive=()=>{
     const present=mode==='free' && catScenery && !editingLayout && authoredLevel.pieces.some(p=>isHighBoard(p.kind))
     diveControls.hidden=!present
@@ -603,6 +607,42 @@ function start() {
     clearInput()
     if(active && !playing())updateMode('free')
   },()=>!designer.editing() && $('bowl-playback').hidden === true)
+  const motionSetting=$<HTMLSelectElement>('studio-motion'), textSetting=$<HTMLInputElement>('studio-text')
+  const contrastSetting=$<HTMLInputElement>('studio-contrast'), prefsStatus=$('studio-preferences-status')
+  let lastReduced = reduced()
+  const applyPreferences=()=>{
+    document.documentElement.dataset.studioText=preferences.largerText?'large':'standard'
+    document.documentElement.dataset.studioContrast=preferences.highContrast?'high':'standard'
+    document.documentElement.dataset.studioMotion=reduced()?'reduced':'standard'
+    volume.value=String(preferences.volume)
+    mute.setAttribute('aria-pressed',String(preferences.muted))
+    motionSetting.value=preferences.motion
+    textSetting.checked=preferences.largerText
+    contrastSetting.checked=preferences.highContrast
+    mix()
+    xr.appearance(preferences.largerText,preferences.highContrast)
+    if (reduced() !== lastReduced) {
+      lastReduced=reduced()
+      feedOn=!lastReduced
+      if(!feedOn) feed.update(undefined,0)
+      refreshFeedButton()
+      bowl.motionChanged()
+    }
+  }
+  const updatePreferences=(patch:Partial<StudioPreferences>)=>{
+    preferences=studioPreferencesFrom({...preferences,...patch})
+    applyPreferences()
+    prefsStatus.textContent=saveStudioPreferences(store,preferences)
+      ? 'Settings saved in this browser.' : 'Settings apply only while this page is open.'
+  }
+  volume.addEventListener('input',()=>updatePreferences({volume:volume.valueAsNumber}))
+  mute.onclick=()=>{ updatePreferences({muted:!preferences.muted}); if (!preferences.muted) stuntSound.unlock() }
+  motionSetting.onchange=()=>updatePreferences({motion:motionSetting.value as StudioPreferences['motion']})
+  textSetting.onchange=()=>updatePreferences({largerText:textSetting.checked})
+  contrastSetting.onchange=()=>updatePreferences({highContrast:contrastSetting.checked})
+  $('studio-preferences-reset').onclick=()=>updatePreferences(STUDIO_DEFAULTS)
+  reducedQuery.addEventListener('change',applyPreferences,{signal:soundInputs.signal})
+  applyPreferences()
   engine.runRenderLoop(() => {
     if (bowl.render(engine.getDeltaTime() / 1000)) return
     clockwork.update(mode==='free' && !document.hidden,engine.getDeltaTime()/1000)
@@ -672,7 +712,7 @@ function start() {
       catActionHeld=catPressed
       const beforeMount=highDive.phase==='mount'
       const diveFrame=catScenery ? highDive.step(dt) : undefined
-      const catReactionAllowed=catScenery && feedOn && !diveReduce.matches && !document.hidden && highDive.phase==='board'
+      const catReactionAllowed=catScenery && feedOn && !reduced() && !document.hidden && highDive.phase==='board'
       if(beforeMount && catReactionAllowed)midnight.start(highDive.piece)
       const midnightShot=midnight.step(dt,catReactionAllowed)
 
@@ -684,7 +724,7 @@ function start() {
         splash.setEnabled(true)
         splash.position.set(position[0],position[1]+.01,position[2])
         const extent=outcome==='clean'?.16:.31
-        splash.scaling.setAll(extent*(diveReduce.matches?1:1+elapsed*3))
+        splash.scaling.setAll(extent*(reduced()?1:1+elapsed*3))
         splashMaterial.alpha=Math.max(.17,.88-elapsed)
       }
       if(diveFrame?.entry){
