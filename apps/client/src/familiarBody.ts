@@ -17,8 +17,13 @@ export type BodyClip = Readonly<{
 }>
 /** Turns in degrees about the body's own right, up and ahead, from arms hanging and legs straight. */
 export type BodyPose = { turns?:Partial<Record<string,V3>>; lift?:number; tip?:V3 }
+type RotationReference = Readonly<{
+  phase:number; weight:number; bones:readonly string[]
+}>
 export type BodyMove = Readonly<{
   clip:BodyClip
+  /** Soften selected native rotations toward a known quiet frame of this same clip. */
+  quiet?:RotationReference
   /** Laid over the clip. `t` is in seconds, `part` from 0 to 1. */
   pose?:(t:number,part:number)=>BodyPose
   /** Leaps this high, in body heights. */
@@ -56,6 +61,10 @@ export class FamiliarBody {
   private readonly necks:TransformNode[]
   private readonly rest:Kept
   private readonly groups=new Map<string,AnimationGroup>()
+  private readonly quietRotations=new Map<RotationReference,readonly [TransformNode,Matrix][]>()
+  private readonly quietWorld=new Matrix()
+  private readonly quietLocal=new Matrix()
+  private readonly quietRotation=Quaternion.Identity()
   private playing?:AnimationGroup
   private key=''
   private seconds=Infinity
@@ -84,6 +93,29 @@ export class FamiliarBody {
       .map(({target})=>target).filter((target):target is TransformNode=>target instanceof TransformNode)))]
     this.rest=this.keep()
     for(const group of bank.animationGroups)if(group.to>group.from&&group.targetedAnimations.length&&!this.groups.has(group.name))this.groups.set(group.name,group)
+    for(const move of Object.values(plan.moves)){
+      const reference=move.quiet,group=this.groups.get(move.clip.name)
+      if(!reference||!group||this.quietRotations.has(reference))continue
+      const frame=group.from+(group.to-group.from)*clamp(reference.phase,0,1)
+      const targets:TransformNode[]=[]
+      try {
+        // Sample the native chain's orientation relative to the actor, not
+        // to its twisting Idle spine. The hidden rig returns to rest below.
+        for(const {target,animation} of group.targetedAnimations){
+          if(!(target instanceof TransformNode)||!target.rotationQuaternion||animation.targetProperty!=='rotationQuaternion')continue
+          const sample:unknown=animation.evaluate(frame)
+          if(!(sample instanceof Quaternion))continue
+          target.rotationQuaternion.copyFrom(sample)
+          if(reference.bones.some(name=>target.name===name||target.name.endsWith(':'+name)))targets.push(target)
+        }
+        const back=anchor.computeWorldMatrix(true).clone().invert()
+        const depth=(node:TransformNode)=>{let n=0;for(let parent=node.parent;parent;parent=parent.parent)n++;return n}
+        targets.sort((a,b)=>depth(a)-depth(b))
+        this.quietRotations.set(reference,targets.map(node=>[node,node.computeWorldMatrix(true).multiply(back)]))
+      } finally {
+        for(const [node,kept] of this.rest)if(kept.turn)node.rotationQuaternion?.copyFrom(kept.turn)
+      }
+    }
     const named=(name:string)=>this.bones.find(bone=>bone.name===name)??this.bones.find(bone=>bone.name.toLowerCase().endsWith(name.toLowerCase()))
     for(const [joint,name] of Object.entries(plan.joints)) {
       const node=named(name)
@@ -169,6 +201,20 @@ export class FamiliarBody {
         part=this.phase
       } else part=Math.min(1,t/lasts)
       this.show(main,a+(b-a)*part)
+    }
+    if(move.quiet&&main&&this.playing===main){
+      const weight=clamp(move.quiet.weight,0,1), anchor=this.anchor.computeWorldMatrix(true)
+      for(const [node,reference] of this.quietRotations.get(move.quiet)??[]){
+        const over=node.parent
+        if(!(over instanceof TransformNode)||!node.rotationQuaternion)continue
+        // Keep the bones' lengths, local positions and weights untouched.
+        // Decomposing back in parent space also handles the mirrored glTF root.
+        over.computeWorldMatrix(true).invertToRef(this.parent)
+        reference.multiplyToRef(anchor,this.quietWorld)
+        this.quietWorld.multiplyToRef(this.parent,this.quietLocal)
+        if(this.quietLocal.decompose(undefined,this.quietRotation))
+          Quaternion.SlerpToRef(node.rotationQuaternion,this.quietRotation,weight,node.rotationQuaternion)
+      }
     }
     this.showing=key+':'+(this.playing?.name??'')
     const pose=move.pose?.(state.seconds,part)
