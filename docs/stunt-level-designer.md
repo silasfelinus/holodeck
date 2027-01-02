@@ -62,3 +62,12 @@ The paint and recessed room landmarks are scenery, not physical room bounds. Gol
 ### Cat Room high diving board
 
 In Cat Room Playground, walk to the blue ladder at the splash pool. Choose **Climb ladder**, then **Small bounce**, **Big bounce**, **Straight dive**, or **Belly flop**. The two water entries have different posture and splash, then hand control to the existing swim and climb-out system. **Retry course** starts over. A **High diving board** can be placed, edited, and saved like other pieces; swimming is only available in Cat Room layouts, and the board activates only if its launch faces the pool. The board-local underside contacts are available for a later hanging route. Tuck, pike, and selectable rotations are not part of this first pass.
+
+### Seated VR in the authored Cat Room Playground
+
+Open **Cat Room → Cat Room Playground**, then choose **Enter VR** on the Movement Studio page in a WebXR browser. A headset menu can always end the session; in the browser, choose **Back to Holodeck** to return to the Cat Room. When immersive VR is unavailable, the same free-play layout still works with keyboard, touch and standard gamepad. This is an authored virtual gym, not the Home scan or a passthrough mode, and does not require you to walk or act out the stunts.
+
+- Right stick moves Debbie. Right trigger or **A** jumps, lets go of the trapeze, dismounts the pole, or dives from the high board; the same button dives or surfaces in the pool. Right grip slides, left grip crouches.
+- Left trigger or **B** uses nearby equipment, including climbing the high-board ladder, entering/launching the cartoon cannon, or climbing out of the pool. The right stick aims while Debbie is loaded in the cannon.
+- **X** retries the current layout; **Y** exits with both controllers connected. With one tracked controller, its stick and trigger move/jump, its grip slides and its secondary face button uses equipment. Use the headset menu to leave if no left **Y** is available.
+- Gold rings identify equipment entrances. On the trapeze, up/down pumps the swing; on the pole, up climbs and down slides; in the pool, steer to swim and use equipment to climb out. The gym is free play: you can take a different route or retry at any time.
