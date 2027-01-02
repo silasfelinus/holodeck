@@ -1,7 +1,7 @@
 // Every place the page's Places list and the tablet's Places tab can put somebody down in: the rooms first,
 // then the rest of the city street by street, as packages/superfamous/town.ts has
 // them. A place added to the city is on the list without another word here.
-import { AVENUES, PLACES } from '../../../packages/superfamous/town.ts'
+import { AVENUES, BREAK_A_LEG_ART, PLACES } from '../../../packages/superfamous/town.ts'
 import type { Avenue } from '../../../packages/superfamous/town.ts'
 import { CONSTELLATION_GARDEN } from '../../../packages/resonance/studioWorld.ts'
 
@@ -11,7 +11,7 @@ export type PlaceGroup = { title: string; places: readonly ListedPlace[] }
 /** Places the city's own list does not have. */
 const CITY: ListedPlace = { id: 'city', name: 'Slime City', line: 'The middle of the crossing', color: '#d5ff22', art: 'welcome-tour/slime-city' }
 const CAT_STARTER: ListedPlace = { id: 'cat-room-starter', name: 'Cat Room', line: 'Starter room · Debbie and a corner couch', color: '#a897c0' }
-const CAT_PLAYGROUND: ListedPlace = { id: 'cat-room-playground', name: 'Cat Room Playground', line: 'Play Break a Leg! in the browser', color: '#ff829b', art: 'channels/arcade/break-a-leg' }
+const CAT_PLAYGROUND: ListedPlace = { id: 'cat-room-playground', name: 'Cat Room Playground', line: 'Play Break a Leg! in the browser', color: '#ff829b', art: BREAK_A_LEG_ART }
 const HALL: ListedPlace = { id: 'hall', name: 'The old hall', line: 'A doorway to every room', color: '#4fd8c8', art: 'welcome-tour/holodeck' }
 const HUNT: ListedPlace = { id: 'finders-keepers', name: 'Finders Keepers', line: 'Something is lost in the hay', color: '#f2bd2e' }
 const WARD: ListedPlace = { id: 'alien-midwife', name: 'Alien Midwife', line: 'Your first delivery', color: '#ff9c7a', art: 'alien-midwife/alien-midwife-highlight' }
