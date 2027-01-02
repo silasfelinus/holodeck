@@ -106,7 +106,127 @@ function lamp(scene: Scene, name: string, color: string, parts: Mesh[], parent: 
   return { mesh, light(level: number) { glow.scaleToRef(level, mat.emissiveColor) } }
 }
 
+const SKY = '#58b7e8', PINK = '#f4b6d2'
+/** The arch every wash stage hangs its works from. */
+function arch(scene: Scene, { id }: PlacedMachine, { size: [w, h, d] }: Machine, color: string, extra: Mesh[] = []): Mesh {
+  const x = w / 2 - .012
+  return weld(id, [
+    box(scene, w - .05, .014, d, { at: [0, .007, 0], color: INK }),
+    ...[-1, 1].flatMap(s => [box(scene, .024, h, .05, { at: [s * x, h / 2, d / 2 - .03], color }), box(scene, .024, h, .05, { at: [s * x, h / 2, -d / 2 + .03], color })]),
+    box(scene, w, .05, d, { at: [0, h - .02, 0], color }),
+    ...[-1, 0, 1].map(i => ball(scene, .04, { at: [i * w * .3, h - .02, -d / 2 - .012], color: CREAM }, 6)),
+    // A big-top awning: scallops down both sides, and a cream stripe over the roof.
+    box(scene, w + .004, .012, d / 3, { at: [0, h + .006, 0], color: CREAM }),
+    ...[-1, 1].flatMap(s => [0, 1, 2].map(i => rod(scene, .012, d / 3, { at: [s * (w / 2 + .004), h + .004 - d / 6, (i - 1) * d / 3], turn: [0, 0, Math.PI / 2], color: i === 1 ? CREAM : color }, 14))),
+    ...extra,
+  ], scene)
+}
+/** Loose drops or bubbles for one stage: one shared mesh, drawn many times. */
+function shower(scene: Scene, id: string, color: string, alpha: number, count: number, parent: Mesh) {
+  const source = MeshBuilder.CreateIcoSphere(id + ' drop', { radius: .5, subdivisions: 2, flat: false }, scene), mat = new StandardMaterial(id + ' drop', scene)
+  mat.diffuseColor = Color3.FromHexString(color); mat.emissiveColor = mat.diffuseColor.scale(.35); mat.alpha = alpha
+  source.material = mat; source.parent = parent; source.isPickable = false; source.setEnabled(false)
+  source.onDisposeObservable.addOnce(() => mat.dispose())
+  const drops = Array.from({ length: count }, (_, i) => { const drop = source.createInstance(id + ' drop ' + i); drop.parent = parent; drop.isPickable = false; return drop })
+  return { show(level: number, place: (i: number) => [x: number, y: number, z: number, size: number]) {
+    const shown = Math.round(level * count)
+    for (const [i, drop] of drops.entries()) {
+      drop.setEnabled(i < shown)
+      if (i >= shown) continue
+      const [x, y, z, size] = place(i)
+      drop.position.set(x, y, z); drop.scaling.setAll(size)
+    }
+  } }
+}
+const scatter = (n: number) => { const s = Math.sin(n * 91.7) * 43758.5; return s - Math.floor(s) }
+
 const BUILD: Record<MachineKind, Build> = {
+  brush(scene, piece, m) {
+    const { size: [w, h, d] } = m, mesh = arch(scene, piece, m, RED), colors = [GOLD, SKY, CREAM]
+    const roller = (long: number, wide: number) => [
+      rod(scene, long, .03, { color: INK }, 8),
+      ...Array.from({ length: Math.round(long / .036) }, (_, i) => dab(MeshBuilder.CreateCylinder('bristles', { height: .03, diameterTop: wide, diameterBottom: wide * .8, tessellation: 7 }, scene), { at: [0, (i + .5) * .036 - long / 2, 0], turn: [0, i * .45, 0], color: colors[i % 3]! })),
+    ]
+    const spins = [-1, 1].map(s => {
+      const node = new TransformNode(piece.id + ' roller', scene)
+      node.parent = mesh; node.position.set(s * (w / 2 - .05), h * .45, 0)
+      weld(piece.id + ' upright', roller(h * .78, Math.min(.16, d * .5)), scene, node)
+      return { node, s }
+    })
+    const top = new TransformNode(piece.id + ' top', scene), lie = new TransformNode(piece.id + ' lie', scene)
+    top.parent = mesh; top.position.set(0, h - .1, 0); top.rotation.z = Math.PI / 2
+    lie.parent = top
+    weld(piece.id + ' crown', roller(w * .66, Math.min(.15, d * .45)), scene, lie)
+    let turn = 0, last = 0
+    return { mesh, draw(state, seconds, reduced) {
+      const dt = Math.min(.1, Math.max(0, seconds - last)); last = seconds
+      turn += dt * state.amount * (reduced ? 3 : 13) * ((state.again ?? 0) > 0 ? -1 : 1)
+      for (const { node, s } of spins) node.rotation.y = s * turn
+      lie.rotation.y = turn
+      top.position.y = h - .1 - state.amount * .03
+    } }
+  },
+  soaper(scene, piece, m) {
+    const { size: [w, h, d] } = m
+    const mesh = arch(scene, piece, m, PINK, [
+      rod(scene, w * .8, .13, { at: [0, h + .05, 0], turn: [0, 0, Math.PI / 2], color: CREAM }, 18), ...[-1, 1].map(s => rod(scene, .03, .15, { at: [s * w * .3, h + .05, 0], turn: [0, 0, Math.PI / 2], color: PINK }, 18)),
+      // Foam already hangs from the spout, so it says soap before it starts.
+      ...Array.from({ length: 13 }, (_, i) => ball(scene, .05 + .035 * scatter(i), { at: [(i / 12 - .5) * w * .8, h - .07 - .03 * scatter(i + 5), (scatter(i + 9) - .5) * d * .6], color: '#ffffff' }, 6)),
+    ])
+    const foam = shower(scene, piece.id, '#f2fbff', .8, 18, mesh)
+    return { mesh, draw(state, seconds, reduced) {
+      foam.show(state.amount, i => {
+        const t = reduced ? scatter(i) : (seconds * (.7 + .5 * scatter(i)) + scatter(i + 3)) % 1
+        return [(scatter(i + 11) - .5) * w * .76 + (reduced ? 0 : .02 * Math.sin(seconds * 3 + i)), (h - .1) * (1 - t * t) + .03, (scatter(i + 21) - .5) * d * .9, .03 + .05 * scatter(i + 31)]
+      })
+    } }
+  },
+  rinse(scene, piece, m) {
+    const { size: [w, h, d] } = m
+    const nozzles = [-1, 1].flatMap(s => [.25, .5, .75].map(t => [s * (w / 2 - .03), h * t, 0, s] as const))
+    const mesh = arch(scene, piece, m, SKY, [
+      ...[-1, 1].map(s => rod(scene, h * .8, .03, { at: [s * (w / 2 - .035), h * .45, 0], color: GOLD }, 10)),
+      ...nozzles.map(([x, y, z, s]) => dab(MeshBuilder.CreateCylinder('nozzle', { height: .04, diameterTop: .045, diameterBottom: .02, tessellation: 10 }, scene), { at: [x - s * .03, y, z], turn: [0, 0, s * Math.PI / 2], color: GOLD })),
+      rod(scene, w * .7, .035, { at: [0, h - .07, 0], turn: [0, 0, Math.PI / 2], color: GOLD }, 10),
+    ])
+    const water = shower(scene, piece.id, '#9fe0fb', .7, 26, mesh)
+    return { mesh, draw(state, seconds, reduced) {
+      water.show(state.amount, i => {
+        const t = reduced ? scatter(i) : (seconds * 2.1 + scatter(i)) % 1
+        if (i % 3 === 0) return [(scatter(i + 7) - .5) * w * .66, (h - .09) * (1 - t) + .02, (scatter(i + 17) - .5) * d * .5, .022]
+        const [x, y, , s] = nozzles[i % nozzles.length]!
+        return [x - s * (.05 + t * w * .55), y - t * t * .16, (scatter(i + 27) - .5) * d * .55 * t, .02 + .012 * (1 - t)]
+      })
+    } }
+  },
+  dryer(scene, piece, m) {
+    const { size: [w, h, d] } = m
+    const mesh = arch(scene, piece, m, GOLD)
+    const horns = [-1, 1].map(s => {
+      const horn = new TransformNode(piece.id + ' horn', scene)
+      horn.parent = mesh; horn.position.set(s * (w / 2 - .01), h * .8, 0); horn.rotation.z = s * (Math.PI / 2 + .75); horn.scaling.setAll(.8)
+      weld(piece.id + ' blower', [
+        dab(MeshBuilder.CreateCylinder('horn', { height: .17, diameterTop: .2, diameterBottom: .09, tessellation: 18 }, scene), { at: [0, 0, 0], color: RED }),
+        ring(scene, .2, .022, { at: [0, .085, 0], color: CREAM }), ball(scene, .13, { at: [0, -.1, 0], color: RED }, 8), rod(scene, .012, .17, { at: [0, .07, 0], color: INK }, 6),
+      ], scene, horn)
+      return horn
+    })
+    // Rings of air: shape shows the wind, not just color.
+    const air = MeshBuilder.CreateTorus(piece.id + ' air', { diameter: 1, thickness: .07, tessellation: 18 }, scene), mat = new StandardMaterial(piece.id + ' air', scene)
+    mat.diffuseColor = Color3.White(); mat.emissiveColor = new Color3(.6, .6, .55); mat.alpha = .34
+    air.material = mat; air.parent = mesh; air.isPickable = false; air.setEnabled(false); air.onDisposeObservable.addOnce(() => mat.dispose())
+    const puffs = Array.from({ length: 6 }, (_, i) => { const puff = air.createInstance(piece.id + ' puff ' + i); puff.parent = horns[i % 2]!; puff.isPickable = false; return puff })
+    return { mesh, draw(state, seconds, reduced) {
+      for (const [i, puff] of puffs.entries()) {
+        const t = reduced ? (i >> 1) / 3 : (seconds * 1.9 + (i >> 1) / 3) % 1
+        puff.setEnabled(state.amount > .2)
+        puff.position.y = .1 + t * w * .42
+        puff.scaling.setAll((.08 + t * .13) * state.amount)
+      }
+      const shake = reduced ? 0 : state.amount * .03 * Math.sin(seconds * 47)
+      horns[0]!.rotation.x = shake; horns[1]!.rotation.x = -shake
+    } }
+  },
   deck(scene, { id }, m) {
     const { size: [w, rail, d] } = m, lip = -d / 2 + DECK_MOUTH.hole, half = Math.min(DECK_MOUTH.half, w / 2), side = w / 2 - half
     const diamonds: Mesh[] = []

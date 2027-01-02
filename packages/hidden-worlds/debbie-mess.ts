@@ -32,6 +32,12 @@ export class DebbieMess {
     m[coat] = clamp(m[coat] + n)
     if (coat === 'soap') m.puff = clamp(m.puff - n)
   }
+  /** Whatever a machine just did to her. */
+  take({ what, amount }: { what: Coat | 'scrub' | 'dry'; amount: number }) {
+    if (what === 'scrub') this.scrub(amount)
+    else if (what === 'dry') this.dry(amount)
+    else this.add(what, amount)
+  }
   /** Brushes loosen dirt but never finish the job: that takes water. */
   scrub(amount: number) {
     const n = amountOf(amount)

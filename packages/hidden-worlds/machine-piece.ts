@@ -71,6 +71,13 @@ export const BORE_INSIDE = .232
 export const BALL_RADIUS = .2
 /** How far a fork's two exits sit from its middle. */
 const fork = ([w]: V3) => w / 2 - BORE
+/** The four stages of a car wash share one shape and one belt; each does its own job. */
+const washStage = (label: string, color: string) => ({
+  label, color, contact: 'machine',
+  size: [.56, .66, .34], min: [.54, .6, .24], max: [.9, 1, 1],
+  triggers: ['touch', 'always', 'targets'], tuning: { speed: .42, hold: .7 },
+  range: { speed: [.15, 1.5], hold: [.1, 6] }, ports: through,
+}) as const satisfies MachineSpec
 
 export const MACHINES = {
   launcher: {
@@ -161,7 +168,18 @@ export const MACHINES = {
     triggers: ['always', 'targets'], tuning: { speed: .9 },
     range: { speed: [.2, 2] }, ports: through,
   },
+  brush: washStage('Scrubbing brushes', '#e8554f'),
+  soaper: washStage('Soap arch', '#f4b6d2'),
+  rinse: washStage('Rinse arch', '#58b7e8'),
+  dryer: washStage('Blow dryer', '#f2b53c'),
 } as const satisfies Record<string, MachineSpec>
+
+/** What each wash stage does to her costume, per second under it. */
+export const WASH = {
+  brush: { what: 'scrub', rate: 1.5 }, soaper: { what: 'soap', rate: 1.2 },
+  rinse: { what: 'water', rate: 1.7 }, dryer: { what: 'dry', rate: 1.9 },
+} as const satisfies Partial<Record<MachineKind, { what: Coat | 'scrub' | 'dry'; rate: number }>>
+export const isWash = (kind: MachineKind): kind is keyof typeof WASH => Object.hasOwn(WASH, kind)
 
 export type MachineKind = keyof typeof MACHINES
 export type PlacedMachine = { id: string; kind: MachineKind; x: number; y: number; z: number; turn: number; set?: MachineSettings }

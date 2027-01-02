@@ -1,7 +1,7 @@
 // One body, many pieces. A fixed-step, repeatable simulation of whoever is
 // riding an obstacle machine: Debbie in the clear ball, or Debbie on her own.
 // It reads only the shared contract, so a piece works in any layout.
-import { BALL_RADIUS, BORE, BORE_INSIDE, DECK_MOUTH, DECK_TOP, frameOf, machineOf, MAX_SPEED, STAGE_HALF, toLocal, tubeLines, toWorld, turnIn, turnOut } from './machine-piece.ts'
+import { BALL_RADIUS, BORE, BORE_INSIDE, DECK_MOUTH, DECK_TOP, frameOf, isWash, machineOf, MAX_SPEED, STAGE_HALF, toLocal, tubeLines, WASH, toWorld, turnIn, turnOut } from './machine-piece.ts'
 import type { Coat, Frame, Machine, MachineKind, PlacedMachine } from './machine-piece.ts'
 import type { StuntMove } from './stunt-events.ts'
 import type { V3 } from './plumber-motion.ts'
@@ -14,9 +14,11 @@ const WALKER = .1
 /** `use` is the one button; `left` and `right` are for a pair of flippers. */
 export type MachineInput = { x: number; z: number; use?: boolean; left?: boolean; right?: boolean }
 export type MachineMove = Extract<StuntMove, 'machine-launch' | 'bumper-bounce' | 'flipper-shot' | 'target-hit'>
-export type MachineCue = 'windup' | 'launch' | 'gate' | 'bump' | 'lift' | 'pop' | 'bumper' | 'flipper' | 'target' | 'cleared'
+export type MachineCue = 'windup' | 'launch' | 'gate' | 'bump' | 'lift' | 'pop' | 'bumper' | 'flipper' | 'target' | 'cleared' | 'wash'
 /** `amount` is the 0 to 1 travel of the moving part, for drawing and for contact. */
-export type PieceState = { phase: 'rest' | 'windup' | 'active'; time: number; amount: number; /** Which way a fork is set: -1 left, 1 right. */ side?: -1 | 1; /** Recent knocks, so a tired bumper lets go. */ heat?: number }
+export type PieceState = { phase: 'rest' | 'windup' | 'active'; time: number; amount: number; /** Which way a fork is set: -1 left, 1 right. */ side?: -1 | 1; /** Recent knocks, so a tired bumper lets go. */ heat?: number; /** Seconds left of a brush's extra pass; spent once it has run out. */ again?: number }
+/** Something for her costume. The run reports it and never reads it back. */
+export type Splash = { what: Coat | 'scrub' | 'dry'; amount: number }
 export type Body = {
   p: V3; v: V3; r: number
   /** Heading and how far the body has turned over, for drawing only. */
@@ -85,7 +87,7 @@ export function along(line: readonly V3[], p: V3): { at: V3; way: V3; t: number;
   return best
 }
 
-type Ctx = { part: Part; b: Local; body: Body; dt: number; steer: V3; /** Inside this piece a moment ago. */ was: boolean; cue: (cue: MachineCue) => void; move: (move: MachineMove) => void; coat: (coat: Coat | undefined, amount: number) => void }
+type Ctx = { part: Part; b: Local; body: Body; dt: number; steer: V3; /** Inside this piece a moment ago. */ was: boolean; cue: (cue: MachineCue) => void; move: (move: MachineMove) => void; coat: (coat: Splash['what'] | undefined, amount: number) => void }
 type Rules = {
   /** Is the body where this piece's touch trigger listens? */
   touch?: (part: Part, b: Local) => boolean
@@ -185,7 +187,30 @@ function meetTube({ part, b, body, dt, steer, was }: Ctx): V3 | void {
 }
 const tube: Rules = { meet: meetTube }
 
+const underArch = ({ m: { size: [w, h, d] } }: Part, { p, r }: Local, slack = 0) =>
+  Math.abs(p[0]) < w / 2 + r * .5 && Math.abs(p[2]) < d / 2 + slack && p[1] < h && p[1] > 0
+/** A wash stage's belt: always on through, except when the brushes want another go, and never back out. */
+const washPace = ({ m, state }: Part, z: number) => (state.again ?? 0) > 0 && z > -m.size[2] * .3 ? -m.speed : m.speed
+const wash: Rules = {
+  touch: (part, b) => underArch(part, b, .06),
+  act: ({ cue }) => cue('wash'),
+  meet({ part, b, body, dt, steer, coat }) {
+    const { m: { size: [w, h, d] }, state, kind } = part
+    if (!underArch(part, b, b.r)) return
+    for (const s of [-1, 1]) pushBox(b, [s > 0 ? w / 2 - .02 : -w / 2, 0, -d / 2], [s > 0 ? w / 2 : -w / 2 + .02, h, d / 2], 0)
+    if (!underArch(part, b)) return
+    // Fighting the brushes earns exactly one more pass.
+    if (kind === 'brush' && state.again === undefined && steer[2] < -.5 && b.p[2] > d * .1) state.again = .8
+    const grip = Math.min(1, 6 * dt)
+    b.v[0] += (-b.p[0] * 2.5 - b.v[0]) * grip
+    b.v[2] += (washPace(part, b.p[2]) - b.v[2]) * grip
+    body.flow = turnOut(part.f, [0, 0, 1])
+    if (isWash(kind)) coat(WASH[kind].what, WASH[kind].rate * dt)
+  },
+}
+
 const RULES: Record<MachineKind, Rules> = {
+  brush: wash, soaper: wash, rinse: wash, dryer: wash,
   deck: {
     meet({ part, b, body }) {
       const { size: [w, rail, d] } = part.m, out = b.r + .05
@@ -327,7 +352,7 @@ export class MachineRun {
   private gone: { id: string; time: number }[] = []
   private heard: MachineCue[] = []
   private moves: MachineMove[] = []
-  private coats: { coat: Coat; amount: number }[] = []
+  private coats: Splash[] = []
   private anchor: V3 = [0, 0, 0]
   private around = 0
   private wasCleared = false
@@ -404,7 +429,7 @@ export class MachineRun {
 
   /** Tricks earned since the last call, and what got on her costume. Neither changes the run. */
   earned(): MachineMove[] { const moves = this.moves; this.moves = []; return moves }
-  splashed(): { coat: Coat; amount: number }[] { const coats = this.coats; this.coats = []; return coats }
+  splashed(): Splash[] { const coats = this.coats; this.coats = []; return coats }
 
   /** Advance in fixed steps, so a replay of the same inputs is the same run. */
   step(input: MachineInput, seconds: number) {
@@ -435,6 +460,12 @@ export class MachineRun {
       if (part.kind === 'lane' && dt > 0 && Math.abs(b.p[0]) < part.m.size[0] / 2 && Math.abs(b.p[2]) < part.m.size[2] / 2 && b.p[1] < .3) {
         const [x, , z] = turnOut(part.f, [0, 0, beltWay(part) * part.m.speed * dt])
         at[0] += x; at[2] += z
+      }
+      if (isWash(part.kind) && dt > 0 && underArch(part, b)) {
+        part.touched = true
+        const [x, , z] = turnOut(part.f, [0, 0, part.m.speed * .6 * dt])
+        at[0] += x; at[2] += z
+        this.tell.coat(WASH[part.kind].what, WASH[part.kind].rate * dt)
       }
       const solid = RULES[part.kind].block?.(part)
       if (!solid) continue
@@ -580,12 +611,18 @@ export class MachineRun {
   private readonly tell = {
     cue: this.cue,
     move: (move: MachineMove) => { if (this.moves.length < 24) this.moves.push(move) },
-    coat: (coat: Coat | undefined, amount: number) => { if (coat && this.coats.length < 24) this.coats.push({ coat, amount }) },
+    coat: (what: Splash['what'] | undefined, amount: number) => {
+      const last = this.coats[this.coats.length - 1]
+      if (last && last.what === what) last.amount += amount
+      else if (what && this.coats.length < 24) this.coats.push({ what, amount })
+    },
   }
 
   /** Rest, wind up, act, hold, return. The same life for every piece. */
   private runPart(part: Part, input: MachineInput, dt: number) {
     const { state, m } = part, rules = RULES[part.kind], body = this.body
+    if (state.again) state.again = Math.max(0, state.again - dt)
+    if (state.phase === 'rest') state.again = undefined
     if (state.heat) state.heat = Math.max(0, state.heat - KNOCK_COOL * dt)
     if (rules.held && m.trigger === 'use') {
       // A held part follows the button exactly: no wind-up, no timer.
@@ -602,6 +639,8 @@ export class MachineRun {
     part.touched = false
     // `hold` counts from the end of the stroke, however slow the stroke is.
     if (state.phase !== 'active' || state.amount === 1) state.time += dt
+    // A wash stage stays on for as long as she is under it, and `hold` counts once she has left.
+    if (isWash(part.kind) && near && state.phase === 'active') state.time = 0
     if (state.phase === 'rest' && asked) {
       state.phase = 'windup'; state.time = 0
       if (m.delay > .15) this.cue('windup')
