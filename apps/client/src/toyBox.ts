@@ -773,7 +773,8 @@ export class ToyBox implements Stage {
     this.solids = all
     const heard = this.contacts.step(dt, all, this.world).filter(touch => touch.fresh).sort((a, b) => b.hard - a.hard)
     this.knocks += heard.length
-    for (const { a, b, at, normal, hard } of heard.slice(0, 4)) {
+    // In a storm of them nobody hears more than the two hardest at once, and each sound costs more than the knock.
+    for (const { a, b, at, normal, hard } of heard.slice(0, 2)) {
       this.sound.knock(at, a.voice, b.voice, hard)
       for (const { side } of [a, b]) if (side) this.haptic(side, Math.min(0.9, 0.18 + hard * 0.07))
       if (hard > 2.5) kit.fx.air.ring(kit.fx.local(at), [1, 0.92, 0.7], 0.1 + 0.02 * Math.min(10, hard), 0.18, normal)
