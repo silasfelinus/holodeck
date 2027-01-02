@@ -3,6 +3,7 @@
 // no device poses or room coordinates enter saved/exported levels.
 import type { Vec3 } from '../toys/world.ts'
 import type { RoomModel } from './room-model.ts'
+import { isMachine, machineOf } from './machine-piece.ts'
 import { parseLevel, PIECES } from './stunt-layout.ts'
 import type { Level, Piece } from './stunt-layout.ts'
 
@@ -59,7 +60,8 @@ export function bindTabletopStage(room: RoomModel, confirmedSurfaceId: string): 
   return {
     surfaceId: support.id, origin: [...origin], scale, yaw, toWorld, toLocal,
     projectPiece: piece => {
-      const [x, y, z] = PIECES[piece.kind].size
+      const { kind, set } = piece
+      const [x, y, z] = isMachine(kind) ? machineOf({ kind, set }).size : PIECES[kind].size
       return { position: toWorld([piece.x, piece.y, piece.z]), yaw: yaw + piece.turn * Math.PI / 2,
         size: [x * scale, y * scale, z * scale] }
     },

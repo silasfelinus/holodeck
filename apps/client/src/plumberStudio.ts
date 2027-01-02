@@ -9,6 +9,7 @@ import { clockworkRehearsal } from './clockworkRehearsal.ts'
 import { bowlRehearsal } from './bowlRehearsal.ts'
 import { stageWallFeed } from './stageWallFeed.ts'
 import { breakALegReturn } from './flatGame'
+import { MachineStage } from './machineStage.ts'
 import { StuntSound } from './stuntSound.ts'
 import { ArcRotateCamera, Color3, Color4, Engine, HemisphericLight, MeshBuilder, Plane, Scene, StandardMaterial, TransformNode, Vector3 } from '@babylonjs/core'
 import type { Mesh } from '@babylonjs/core'
@@ -227,11 +228,13 @@ function start() {
   const diveDemo=new URLSearchParams(location.search).get('rehearsal')==='high-dive'
   let absorbCatJump = false
   const controller = new PlumberController(createRoomModel({planes:wallPlanes}), support)
+  const machines = new MachineStage(cues => { if (!document.hidden) stuntSound.play(cues) })
   let previousFloorHeight = 0, launched = false, lastDive:string|undefined
   let glideReady=false, absorbGlideJump=false
   let activeCannon: Piece | undefined, cannonTime = 0
   const resetFloor = () => {
     bowl.reset()
+    machines.reset()
     controller.reset()
     catEquipment.reset(); highDive.reset(); midnight.reset(); absorbCatJump=false
     lastDive=undefined; delete canvas.dataset.diveOutcome
@@ -541,7 +544,7 @@ function start() {
     if(!cannonEnter.disabled)cannonEnter.focus({preventScroll:true})
     else canvas.focus({preventScroll:true})
   }
-  const designer = buildStuntEditor(scene, floor, level => { authoredLevel = level; resetFloor() }, next => {
+  const designer = buildStuntEditor(scene, floor, level => { authoredLevel = level; machines.mount(level.pieces); resetFloor() }, next => {
     editingLayout = next
     clearInput()
     resetFloor()
@@ -759,7 +762,11 @@ function start() {
         glideReady=false
         absorbGlideJump=input.jump
       }
-      const floorActor: Actor | undefined = mode === 'free' && !catFrame && !diveFrame
+      const ridden = mode === 'free' && !catFrame && !diveFrame && !controller.cannonPhase
+        ? machines.step({x,z,use:!!input.jump || catPressed || !!immersiveInput?.use},dt,controller) : undefined
+      if (mode === 'free') machines.draw(designer.looks(),reduced())
+      if (ridden) { canvas.dataset.machine = 'riding'; absorbCatJump = true } else delete canvas.dataset.machine
+      const floorActor: Actor | undefined = mode === 'free' && !catFrame && !diveFrame && !ridden
         ? glideReady
           ? {position:[...controller.position],yaw:controller.yaw,motion:'idle',pose:sampleMotion('idle',0)}
           : controller.step(absorbCatJump || absorbGlideJump ? {...input,jump:false} : input,dt)
@@ -774,7 +781,7 @@ function start() {
       }
       if (mode==='portal') portals.refresh(portalController.position,portalFrame?.opening ?? 0)
       const visible = mode!=='portal' || portals.route.phase!=='backstage'
-      const actor: EquipmentActor = diveFrame?.actor ?? catFrame?.actor ?? floorActor ?? (mode==='portal'
+      const actor: EquipmentActor = diveFrame?.actor ?? catFrame?.actor ?? (ridden && {...ridden,motion:'fall' as const}) ?? floorActor ?? (mode==='portal'
         ? portalFrame?.actor ?? portalController.step(visible ? input : {x:0,z:0,jump:false,slide:false},dt)
         : (mode === 'rope' ? rope : mode === 'trapeze' ? trapeze : mode === 'pole' ? pole : pool).step(input,dt))
       if (floorActor) {
@@ -807,7 +814,7 @@ function start() {
       const renderPosition = staged?.position ?? actor.position
       const waitsOnTallBoard=diveFrame && highDive.piece?.kind==='ceilingBoard' && highDive.phase==='board' && actor.motion==='idle'
       const clip = waitsOnTallBoard ? debbie?.draw('idle',actor.pose,actor.position,actor.yaw,dt)
-        : catFrame || diveFrame || mode==='rope' || mode==='trapeze' || mode==='pole' || mode==='pool' ||
+        : catFrame || diveFrame || ridden || mode==='rope' || mode==='trapeze' || mode==='pole' || mode==='pool' ||
           (portalFrame && portals.route.anchor.kind==='floor' && visible)
           ? debbie?.drawApparatus(actor.motion,actor.pose,actor.position,actor.yaw,actor.grip)
         : visible && (mode==='free' || mode==='portal')

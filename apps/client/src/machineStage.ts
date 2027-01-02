@@ -1,0 +1,46 @@
+// Joins an obstacle-machine run to the studio: who has Debbie, and what to draw.
+import { machinesIn } from '../../../packages/hidden-worlds/stunt-layout.ts'
+import type { Piece } from '../../../packages/hidden-worlds/stunt-layout.ts'
+import { MachineRun } from '../../../packages/hidden-worlds/machine-run.ts'
+import type { MachineCue, MachineInput } from '../../../packages/hidden-worlds/machine-run.ts'
+import { machinePose } from '../../../packages/hidden-worlds/machine-pose.ts'
+import type { Pose, V3 } from '../../../packages/hidden-worlds/plumber-motion.ts'
+import type { MachineLook } from './stuntMachines.ts'
+
+type Walker = { position: V3; yaw: number; reset: () => void }
+
+export class MachineStage {
+  run = new MachineRun([])
+  private seconds = 0
+  private readonly heard: (cues: readonly MachineCue[]) => void
+  constructor(heard: (cues: readonly MachineCue[]) => void) { this.heard = heard }
+
+  mount(pieces: readonly Piece[]) { this.run = new MachineRun(machinesIn(pieces)) }
+  reset() { this.run.reset() }
+  get active() { return this.run.parts.length > 0 }
+
+  /**
+   * One frame of play. Returns Debbie's pose while a machine has her; otherwise
+   * the floor controller keeps her, and is only nudged out of solid parts.
+   */
+  step(input: MachineInput, dt: number, walker: Walker): { position: V3; yaw: number; pose: Pose } | undefined {
+    if (!this.active) return
+    this.seconds += dt
+    const { run } = this
+    if (!run.body) walker.position = run.walk(walker.position, walker.yaw)
+    run.step(input, dt)
+    const cues = run.hear()
+    if (cues.length) this.heard(cues)
+    const up = run.standing
+    if (up) {
+      run.body = undefined
+      walker.reset()
+      walker.position = up.position; walker.yaw = up.yaw
+    }
+    return run.body && machinePose(run.body, this.seconds)
+  }
+
+  draw(looks: ReadonlyMap<string, MachineLook>, reduced: boolean) {
+    for (const part of this.run.parts) looks.get(part.id)?.draw(part.state, this.seconds, reduced)
+  }
+}
