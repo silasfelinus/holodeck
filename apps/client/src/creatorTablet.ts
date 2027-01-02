@@ -1365,16 +1365,15 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       if (chosen === 'back') state.page = 'ar-comfort'
       else if (chosen === 'toggle') arTargets?.toggle()
       else if (chosen) arTargets?.choose(chosen)
-      if (chosen) { sync(); felt() }
-      return
+      if (chosen) { sync(); felt(); return }
     }
     if (state.page === 'ar-room') {
       const room = ar && isActiveAR(ar.state()) ? ar.room?.() : undefined, press = room ? arRoomAt(room, x, y) : y >= 456 ? { kind: 'back' as const } : null
       if (press?.kind === 'back') state.page = 'ar-comfort'
       else if (press?.kind === 'main') room!.press()
       else if (press?.kind === 'part') room!.flip(press.id)
-      if (press) { sync(); felt() }
-      return
+      // The tabs over it are everybody's.
+      if (press) { sync(); felt(); return }
     }
     if (state.page === 'decks' && decks.press(x, y, () => { state.page = 'items' })) { sync(); felt(); return }
     const action = tabletActionAt(state.page, x, y, { sorter: drawnSorter, artwork: artwork.available, mesh: hasSelectedMesh(), admin: messages?.admin, vaultReview: state.page === 'vault' && !!vault?.snapshot().review })
