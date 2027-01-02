@@ -78,6 +78,7 @@ import { ManifestationPanel } from './manifestationPanel'
 import { AR_LAYER, arIntent, hasPassthrough, isActiveAR, type ArButtonState } from './arControl.ts'
 import { ArEffects } from './arEffects.ts'
 import { ArPracticeTargets } from './arPracticeTargets.ts'
+import { ArVirtualWalls } from './arVirtualWalls.ts'
 import { ArRoomToys } from './arRoomToys.ts'
 import { ArWallMarks } from './arWallMarks.ts'
 import { ArToyWorld } from '../../../packages/hidden-worlds/ar-toy-world.ts'
@@ -3448,6 +3449,7 @@ export async function start(onFirstFrame: () => void) {
     const arEffects = homeEffects = new ArEffects(toys, matchMedia('(prefers-reduced-motion: reduce)').matches, arMarks)
     toys.onArRayImpact = (at, normal) => arMarks.show(arToyWorld.markLines(at, normal))
     const arRoom = new ArRoomToys(scene, canvas, () => toolkit.connectAr(arControl))
+    const virtualWalls = new ArVirtualWalls(scene, canvas, () => toolkit.connectAr(arControl))
     const arTargets = new ArPracticeTargets(scene, canvas)
     toys.connectPractice(arTargets)
     const capturePanel = element('room-capture-export')
@@ -3486,6 +3488,7 @@ export async function start(onFirstFrame: () => void) {
       if (!immersiveAr) return
       arTargets.stop()
       arRoom.clear()
+      virtualWalls.clear(true)
       arRoomScan.clear()
       portableCauldron.close(false)
       arToyTracked = false
@@ -3513,6 +3516,7 @@ export async function start(onFirstFrame: () => void) {
         portableCauldron.close(false)
         arTargets.stop()
         arRoom.clear()
+        virtualWalls.clear()
         arRoomScan.clear()
         xrStatus.textContent = 'AR toy effects cleared. Held and placed toys stay in the room.'
       },
@@ -3521,7 +3525,7 @@ export async function start(onFirstFrame: () => void) {
         toggle: () => { if (immersiveAr && isActiveAR(arState)) arTargets.toggle() },
         choose: (style: Parameters<typeof arTargets.choose>[0]) => { if (immersiveAr && isActiveAR(arState)) arTargets.choose(style) },
       }),
-      room: () => arRoom.control(), roomOpen: (open: boolean) => arRoom.open(open),
+      room: () => ({...arRoom.control(),practice:virtualWalls.control()}), roomOpen: (open: boolean) => arRoom.open(open),
       scan: () => arRoomScan.control(),
       comfort: () => arEffects.settings(),
       setComfort: (value: Parameters<typeof arEffects.setSettings>[0]) => { arEffects.setSettings(value) },
@@ -3738,6 +3742,7 @@ export async function start(onFirstFrame: () => void) {
           arToyWorld.track(undefined)
           arTargets.lost()
           arRoom.invalidate()
+          virtualWalls.invalidate()
           arMarks.track(undefined, 0, 1)
           homeLab.reset()
         })
@@ -3748,7 +3753,7 @@ export async function start(onFirstFrame: () => void) {
           arToyTracked = false; arToyWorld.track(undefined)
           canvas.dataset.arToyContact = 'tracking-lost'
           arTargets.lost()
-          arEffects.track(.25, false); arRoom.invalidate(); arMarks.track(undefined, 0, 1); arRoomScan.invalidate()
+          arEffects.track(.25, false); arRoom.invalidate(); virtualWalls.invalidate(); arMarks.track(undefined, 0, 1); arRoomScan.invalidate()
         }
       }
       if (immersiveAr) session.addEventListener('visibilitychange', visibilityFx)
@@ -3777,9 +3782,12 @@ export async function start(onFirstFrame: () => void) {
           arToyTracked = tracked
           arEffects.track(engine.getDeltaTime() / 1000, tracked, [head.position.x, 0, head.position.z])
           arRoom.frame(frame, ref ?? undefined, head, (floor ?? 0) / scale, scale, tracked)
-          arToyWorld.track(floor, arRoom.faces, scale, !scene.useRightHandedSystem)
+          const forward = head.getForwardRay(1).direction
+          virtualWalls.frame(tracked?ref??undefined:undefined,[head.position.x,head.position.y,head.position.z],[forward.x,forward.y,forward.z],floor,scale,
+            arRoom.faces.some(face=>Math.abs(face.normal[1])<.05))
+          arToyWorld.track(floor, arRoom.faces, scale, !scene.useRightHandedSystem,virtualWalls.faces)
           arMarks.track(arToyWorld.known ? arToyWorld.state : undefined, engine.getDeltaTime() / 1000, scale)
-          const contact = !tracked ? 'tracking-lost' : arToyWorld.floor === undefined ? 'no-local-floor' : arToyWorld.known ? 'floor-and-room' : 'floor-only'
+          const contact = !tracked ? 'tracking-lost' : arToyWorld.floor === undefined ? 'no-local-floor' : arToyWorld.virtualWalls ? 'floor-and-virtual-walls' : arToyWorld.known ? 'floor-and-room' : 'floor-only'
           if (canvas.dataset.arToyContact !== contact) canvas.dataset.arToyContact = contact
           // If a confirmed room cannot be transformed (for example no local-floor pose),
           // withhold targets rather than guessing that its far side is clear.

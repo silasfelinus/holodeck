@@ -13,7 +13,7 @@ export class ToyPlunger implements Play {
   private readonly size = new Vector3()
   private readonly rotation = new Quaternion()
   constructor(private readonly stage: Stage & { practiceSweep?(a:Vec3,b:Vec3,r:number):void }, private readonly frame: () => Frame | undefined) {}
-  state() { const view=this.game?.snapshot(); return { active: !!view?.active, panel: !!view?.panel, shots: view?.shots.length ?? 0 } }
+  state() { const view=this.game?.snapshot(); return { active: !!view?.active, panel: !!view?.panel, shots: view?.shots.length ?? 0, virtualHits:view?.shots.filter(s=>s.stuck?.kind==='virtual-panel' && s.stuck.surfaceId.startsWith('virtual-practice-')).length??0 } }
   get busy() { return !!this.game?.snapshot().active }
   arm() {
     const frame = this.frame()

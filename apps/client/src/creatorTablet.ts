@@ -840,7 +840,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       if (room) {
         for (const spot of arRoomSpots(room)) button(spot.label, spot.x, spot.y, spot.width, spot.height, spot.active, false, spot.small ? 19 : 24)
         context.fillStyle = '#a6c5d8'; context.textAlign = 'left'; context.font = '20px system-ui'
-        context.fillText(room.line, AR_ROOM_LINE.x, AR_ROOM_LINE.y, 704)
+        context.fillText(room.practice?.page ? room.practice.line : room.line, AR_ROOM_LINE.x, AR_ROOM_LINE.y, 704)
       } else button('← Room comfort', 32, 456, 704, 46)
     } else if (state.page === 'asset-transform') {
       context.fillStyle = '#a6c5d8'; context.font = '24px sans-serif'
@@ -1369,6 +1369,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       if (press?.kind === 'back') state.page = 'ar-comfort'
       else if (press?.kind === 'main') room!.press()
       else if (press?.kind === 'part') room!.flip(press.id)
+      else if (press?.kind === 'virtual') room!.practice?.act(press.action)
       // The tabs over it are everybody's.
       if (press) { sync(); felt(); return }
     }

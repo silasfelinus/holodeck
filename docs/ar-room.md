@@ -34,3 +34,15 @@ Anything that takes a `World` gets the room with it: `trace` for what is in the 
 stand on, a real table included. A `trace` that meets a real surface says so with `real`.
 
 Tested with a made-up room in Node and in an emulated Quest 3 (`apps/client/tests/ar-room-browser.mjs`). Not tried in a real one.
+
+## No recognized wall: make a virtual practice rectangle
+
+In AR, open **Settings → Room comfort → Room for toys → Virtual walls**. Face what you want to call **Front**, stay in one
+comfortable place, and choose **Preview from here**. This captures your current floor position and horizontal direction once.
+Front, Back, Left and Right are four separate distances **in metres** from that point. Adjust them in quarter-metre steps.
+The outlined rectangle is only a preview until you choose **Use virtual walls**. The resulting magenta outline is virtual
+and affects toys only. It is not a Quest boundary, a measurement of your actual walls, or a safe place to walk.
+
+Changing a number switches back to a non-colliding preview. **Remove virtual walls** clears the rectangle. Losing tracking,
+resetting the spatial reference, leaving AR, **Clear all FX**, or confirming a recognized physical wall removes it too;
+use a new preview when you want to place it again. Nothing is saved or sent.

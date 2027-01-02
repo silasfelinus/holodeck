@@ -1,6 +1,7 @@
 // A session-local collision world for virtual toys, not player locomotion.
 import { add, dot, sub, unit, type Struck, type Vec3, type World } from '../toys/world.ts'
-import { createRoomModel, type RoomSurface } from './room-model.ts'
+import { VIRTUAL_WALL_TAG } from './virtual-toy-room.ts'
+import { createRoomModel, type RoomPlane, type RoomSurface } from './room-model.ts'
 
 const floorOnly = createRoomModel()
 const upright = (s: RoomSurface) => Math.abs(s.normal[1]) < .05
@@ -9,6 +10,8 @@ const upright = (s: RoomSurface) => Math.abs(s.normal[1]) < .05
 export class ArToyWorld implements World {
   private room = floorOnly
   private faces?: readonly RoomSurface[]
+  private fallback?: readonly RoomPlane[]
+  private readonly virtualIds=new Set<string>()
   private scale = 1
   private flipZ = false
   floor: number | undefined
@@ -16,7 +19,8 @@ export class ArToyWorld implements World {
   changes = 0
 
   /** The local-floor collision model and the walls in it. */
-  plungerSurfaces() { return { room: this.room, walls: this.room.surfaces.filter(upright).map(s => s.id) } }
+  plungerSurfaces() { return { room: this.room, walls: this.room.surfaces.filter(s=>upright(s)&&!this.virtualIds.has(s.id)).map(s => s.id), virtual: [...this.virtualIds] } }
+  get virtualWalls(){return this.virtualIds.size}
 
   get hasWall() { return this.room.surfaces.some(upright) }
   /** How much of the room counts, and a name for this state of it. */
@@ -24,20 +28,21 @@ export class ArToyWorld implements World {
   get state(): object { return this.room }
 
   /** Each frame. `faces` has to be the same array while nothing about them changes. */
-  track(floor: number | undefined, faces?: RoomSurface | readonly RoomSurface[], scale = 1, flipZ = false) {
+  track(floor: number | undefined, faces?: RoomSurface | readonly RoomSurface[], scale = 1, flipZ = false, fallback?:readonly RoomPlane[]) {
     if (floor === undefined || !Number.isFinite(floor) || !Number.isFinite(scale) || scale <= 0) {
       if (this.room !== floorOnly) this.changes++
-      this.floor = this.faces = undefined
+      this.floor = this.faces = this.fallback = undefined
+      this.virtualIds.clear()
       this.room = floorOnly
       return
     }
     const given = faces === undefined ? undefined : 'id' in faces ? this.faces?.[0] === faces && this.faces.length === 1 ? this.faces : [faces] : faces
-    const same = given === this.faces && scale === this.scale && flipZ === this.flipZ
+    const same = given === this.faces && scale === this.scale && flipZ === this.flipZ && fallback === this.fallback
     // With more than a floor, a millimetre of drift is not worth another room.
     if (this.floor !== undefined && same && Math.abs(floor - this.floor) < (given?.length ? .008 : .001)) return
-    if (given?.length || this.room !== floorOnly) this.changes++
+    if (fallback?.length || given?.length || this.room !== floorOnly) this.changes++
     this.floor = floor
-    this.faces = given
+    this.faces = given; this.fallback=fallback; this.virtualIds.clear()
     this.scale = scale
     this.flipZ = flipZ
     this.room = floorOnly
@@ -50,7 +55,10 @@ export class ArToyWorld implements World {
       return { id: s.id, label: s.label === 'unclassified' && upright(s) ? 'wall' : s.label, center, normal: change(s.normal, 1),
         width: s.width*scale, height: s.height*scale, u: change(sub(s.vertices[1]!, s.vertices[0]!), 1) }
     })
-    if (planes.length) this.room = createRoomModel({ planes })
+    const realWalls=planes.some(p=>Math.abs(p.normal[1])<.05)
+    const manual=realWalls?[]:(fallback??[]).filter(p=>p.tags?.includes(VIRTUAL_WALL_TAG)).slice(0,4).map(p=>({...p,center:[p.center[0],p.center[1]-floor,p.center[2]] as Vec3}))
+    if (planes.length||manual.length) this.room = createRoomModel({ planes:[...planes,...manual] })
+    for(const face of this.room.surfaces)if(face.tags.includes(VIRTUAL_WALL_TAG))this.virtualIds.add(face.id)
   }
 
   trace(from: Vec3, to: Vec3, radius: number): Struck | null {
@@ -60,13 +68,13 @@ export class ArToyWorld implements World {
     const hit = this.room.traceContact(local(from), local(to), radius)
     if (!hit) return null
     const [x,y,z] = hit.point, ground = hit.surfaceId === null
-    return { at: hit.at, normal: hit.normal, point: [x, floor + (ground ? Math.max(y, radius) : y), z], ...(ground ? {} : { real: true as const }) }
+    return { at: hit.at, normal: hit.normal, point: [x, floor + (ground ? Math.max(y, radius) : y), z], ...(ground || this.virtualIds.has(hit.surfaceId!) ? {} : { real: true as const }) }
   }
 
   /** A small projected cartoon mark. Reject the whole motif at the edge, rather than spill past it. */
   markLines(at: Vec3, normal: Vec3): Vec3[][] | undefined {
     if (!at.every(Number.isFinite) || !normal.every(Number.isFinite)) return
-    for (const face of this.room.surfaces) { const lines = this.markOn(face, at, normal); if (lines) return lines }
+    for (const face of this.room.surfaces) { if(this.virtualIds.has(face.id))continue; const lines = this.markOn(face, at, normal); if (lines) return lines }
   }
   private markOn(wall: RoomSurface, at: Vec3, normal: Vec3): Vec3[][] | undefined {
     const center = add(wall.center, [0,1,0], this.floor!)
