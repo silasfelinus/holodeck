@@ -12,8 +12,10 @@ resolver is the owner's own tap, kept by `catKeeper.ts`:
 
 - It captures the signed-in account once, and asks everything with that sign-in.
   An answer that arrives after the sign-in changed belongs to nobody.
-- It looks only in 3D libraries the server marks `adminOnly` for that account.
-  Being able to read a shared library is not enough.
+- It looks in 3D libraries the server marks `adminOnly` for that account. Being
+  able to read a shared library is not enough. An account that has such a
+  library here also gets the cats in 3D assets, where its owner installs models
+  ([model installs](https://github.com/silasfelinus/conductor/blob/main/ops/home-server/MODEL-INSTALLS.md)).
 - The file's SHA-256 is pinned on the first tap, per account, in that browser. A
   file that changed later stays away until the owner taps again.
 - The library is asked again once the file is here, and every minute while the
