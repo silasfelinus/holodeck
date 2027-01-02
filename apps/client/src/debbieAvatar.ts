@@ -221,6 +221,8 @@ export class DebbieAvatar {
     return this.familiarBones.length
   }
 
+  familiarPoseBones(){return this.familiarBones}
+
   private approvedGroup(clip: AnimateClip) {
     const groups = this.bank.animationGroups.filter(g=>g.name===clip&&g.to>g.from&&g.targetedAnimations.length)
     return groups.length===1?groups[0]:undefined
