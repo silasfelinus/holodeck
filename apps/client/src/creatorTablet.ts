@@ -1,4 +1,5 @@
 import { AR_TARGETS_CONTROLS, AR_TARGETS_ENTRY, arTargetButtons, arTargetsHit } from './arTargetsTablet.ts'
+import { drawGymMap, GYM_ENTRY, inGymRect } from './arGymSetup.ts'
 import { AR_ROOM_LINE, arRoomAt, arRoomEntry, arRoomSpots } from './arRoomTablet.ts'
 import { AR_BUTTON, arButtonHit, arButtonLabel, isActiveAR, type ArControls } from './arControl.ts'
 import { createTabletShell, nearTablet, TABLET_SCREEN_Z } from './tabletShell'
@@ -815,7 +816,9 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       button('Reduced motion: ' + (room?.reducedMotion ? 'on' : 'off'), 32, 158, 704, 50, !!room?.reducedMotion, !room)
       button('Creatures: ' + Math.round((room?.creatureDensity ?? 1) * 100) + '%', 32, 216, 704, 50, false, !room)
       button('Horror: ' + (room?.horror ?? 'off'), 32, 274, 704, 50, room?.horror !== 'off', !room)
-      button('Flashes: ' + (room?.flashes === false ? 'off' : 'on'), 32, 332, 704, 50, room?.flashes !== false, !room)
+      const gym = ar && isActiveAR(ar.state()) ? ar.gym : undefined
+      button('Flashes: ' + (room?.flashes === false ? 'off' : 'on'), 32, 332, gym ? 344 : 704, 50, room?.flashes !== false, !room)
+      if (gym) button('Gym preview ›', GYM_ENTRY.x, GYM_ENTRY.y, GYM_ENTRY.width, GYM_ENTRY.height)
       const targets = ar && isActiveAR(ar.state()) ? ar.targets?.() : undefined
       button('← Settings', 32, 400, targets ? 430 : 704, 46)
       if (targets) button('Targets ▸', AR_TARGETS_ENTRY.x, AR_TARGETS_ENTRY.y, AR_TARGETS_ENTRY.width, AR_TARGETS_ENTRY.height, targets.enabled)
@@ -828,6 +831,15 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
           button('Save Room', 522, 455, 214, 47, scan.canSave, !scan.canSave, 18)
         }
       }
+    } else if (state.page === 'ar-gym') {
+      const gym = ar && isActiveAR(ar.state()) ? ar.gym?.view() : undefined
+      if (gym) {
+        for (const spot of gym.buttons) button(spot.label, spot.x, spot.y, spot.width, spot.height, spot.on, spot.disabled, 18)
+        drawGymMap(context,gym)
+        context.fillStyle='#e0f2ff'; context.font='18px system-ui'; context.textAlign='left'
+        context.fillText(gym.subtitle,32,434,700)
+        context.fillText(gym.hint,404,467,320)
+      } else button('← Room comfort', 32, 450, 344, 44)
     } else if (state.page === 'ar-targets') {
       const targets = ar && isActiveAR(ar.state()) ? ar.targets?.() : undefined
       if (targets) {
@@ -1353,6 +1365,16 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         return
       }
     }
+    const gym = ar && isActiveAR(ar.state()) ? ar.gym : undefined
+    if (state.page === 'ar-comfort' && gym && inGymRect(GYM_ENTRY,x,y)) {
+      state.page = 'ar-gym'; sync(); felt(); return
+    }
+    if (state.page === 'ar-gym') {
+      const chosen = gym?.press(x,y) ?? (y >= 450 && x < 376 ? 'back' : false)
+      if (chosen === 'back') state.page = 'ar-comfort'
+      else if (chosen === 'find') state.page = 'ar-room'
+      if (chosen) { sync(); felt(); return }
+    }
     const arTargets = ar && isActiveAR(ar.state()) ? ar.targets?.() : undefined
     if (state.page === 'ar-comfort' && arTargets && arTargetsHit(AR_TARGETS_ENTRY, x, y)) {
       state.page = 'ar-targets'; sync(); felt(); return
@@ -1376,7 +1398,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     if (state.page === 'decks' && decks.press(x, y, () => { state.page = 'items' })) { sync(); felt(); return }
     const action = tabletActionAt(state.page, x, y, { sorter: drawnSorter, artwork: artwork.available, mesh: hasSelectedMesh(), admin: messages?.admin, vaultReview: state.page === 'vault' && !!vault?.snapshot().review })
     if (action === 'animate') { openTab('animate'); sync(); felt(); return }
-    if (action === 'cat-edit' || action === 'pose-studio' || action === 'ar-targets') return
+    if (action === 'cat-edit' || action === 'pose-studio' || action === 'ar-targets' || action === 'ar-gym') return
     if (action === 'familiar') { openTab('familiar'); sync();felt();return }
     if (action === 'ar-comfort') {
       if (ar?.comfort && isActiveAR(ar.state())) { state.page = 'ar-comfort'; felt() }
@@ -1512,6 +1534,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
 
   function sync() {
     ar?.roomOpen?.(state.page === 'ar-room' && inUse())
+    ar?.gym?.open(state.page === 'ar-gym' && isActiveAR(ar.state()) && inUse())
     if ((state.page!=='animate'||!inUse()) && (familiar?.animate.actor||familiar?.animate.mode)) familiar.stopAnimate(true)
     if (state.page !== 'artwork' || !inUse()) {
       if (state.page === 'artwork') closeArtwork()

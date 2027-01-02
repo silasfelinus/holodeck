@@ -79,6 +79,7 @@ import { AR_LAYER, arIntent, hasPassthrough, isActiveAR, type ArButtonState } fr
 import { ArEffects } from './arEffects.ts'
 import { ArPracticeTargets } from './arPracticeTargets.ts'
 import { ArVirtualWalls } from './arVirtualWalls.ts'
+import { ArGymSetup } from './arGymSetup.ts'
 import { ArRoomToys } from './arRoomToys.ts'
 import { ArWallMarks } from './arWallMarks.ts'
 import { ArToyWorld } from '../../../packages/hidden-worlds/ar-toy-world.ts'
@@ -3449,6 +3450,10 @@ export async function start(onFirstFrame: () => void) {
     const arEffects = homeEffects = new ArEffects(toys, matchMedia('(prefers-reduced-motion: reduce)').matches, arMarks)
     toys.onArRayImpact = (at, normal) => arMarks.show(arToyWorld.markLines(at, normal))
     const arRoom = new ArRoomToys(scene, canvas, () => toolkit.connectAr(arControl))
+    const arGym = new ArGymSetup(() => arRoom.gymInventory(), summary => {
+      if (summary) canvas.dataset.arGymPreview = summary
+      else delete canvas.dataset.arGymPreview
+    })
     const virtualWalls = new ArVirtualWalls(scene, canvas, () => toolkit.connectAr(arControl))
     const arTargets = new ArPracticeTargets(scene, canvas)
     toys.connectPractice(arTargets)
@@ -3488,6 +3493,7 @@ export async function start(onFirstFrame: () => void) {
       if (!immersiveAr) return
       arTargets.stop()
       arRoom.clear()
+      arGym.open(false)
       virtualWalls.clear(true)
       arRoomScan.clear()
       portableCauldron.close(false)
@@ -3527,6 +3533,7 @@ export async function start(onFirstFrame: () => void) {
       }),
       room: () => ({...arRoom.control(),practice:virtualWalls.control()}), roomOpen: (open: boolean) => arRoom.open(open),
       scan: () => arRoomScan.control(),
+      gym: arGym,
       comfort: () => arEffects.settings(),
       setComfort: (value: Parameters<typeof arEffects.setSettings>[0]) => { arEffects.setSettings(value) },
     }
@@ -3782,6 +3789,7 @@ export async function start(onFirstFrame: () => void) {
           arToyTracked = tracked
           arEffects.track(engine.getDeltaTime() / 1000, tracked, [head.position.x, 0, head.position.z])
           arRoom.frame(frame, ref ?? undefined, head, (floor ?? 0) / scale, scale, tracked)
+          if (arGym.invalidateChanged()) toolkit.connectAr(arControl)
           const forward = head.getForwardRay(1).direction
           virtualWalls.frame(tracked?ref??undefined:undefined,[head.position.x,head.position.y,head.position.z],[forward.x,forward.y,forward.z],floor,scale,
             arRoom.faces.some(face=>Math.abs(face.normal[1])<.05))
