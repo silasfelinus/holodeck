@@ -19,6 +19,22 @@ export const PERCHES: Readonly<Record<Familiar, { at: Vec3; yaw: number; reach: 
   bat: { at: [1.18, 2.47, 0.32], yaw: Math.PI + 0.7, reach: 0.15 },
   bird: { at: [PAGE.at[0] + PAGE.up[0] * 0.285, PAGE.at[1] + PAGE.up[1] * 0.285, PAGE.at[2] + PAGE.up[2] * 0.285], yaw: -0.98 + Math.PI, reach: 0.1 },
 }
+/** Where all of this is in one room. Somebody's own room may have nowhere to hang a portrait. */
+export type Nook = {
+  portrait: { at: Vec3; /** The way somebody looks who faces it. */ yaw: number; wide: number; high: number } | null
+  perches: Readonly<Record<Familiar, { at: Vec3; yaw: number; reach: number }>>
+  /** The round that the light makes, and the floor below it. */
+  light: { out: number; floor: number }
+  /** A point of a figure overhead, by its own right and up, from -1 to 1; the tower's ceiling unless it is said. */
+  sky?(figure: number, x: number, y: number): Vec3
+  /** How far about it snows, from where, and down to what. */
+  snow?: { out: number; top: number; floor: number }
+  /** Where one of the spots from a ball of mirrors falls just now, in a room whose own walls nobody paints. */
+  mirror?(spot: number, time: number): Vec3 | null
+  /** Who is not to be seen just now. */
+  hidden?: ReadonlySet<Familiar>
+}
+export const TOWER_NOOK: Nook = { portrait: { at: PORTRAIT.at, yaw: Math.PI, wide: PORTRAIT.wide, high: PORTRAIT.high }, perches: PERCHES, light: { out: 1.75, floor: 0 } }
 /** Twelve figures on the twelve sides of the ceiling, and two nearer its crown. */
 export const SKY: readonly { figure: Figure; side: number; out: number; size: number }[] = FIGURES.map((figure, i) => i < 12 ? { figure, side: i, out: 2.3, size: 0.33 } : { figure, side: i === 12 ? 0 : 6, out: 1.42, size: 0.2 })
 
@@ -40,34 +56,35 @@ export class Wonders {
   happy: { pet: Familiar; t: number } | null = null
   private opened = 0; private unseen = 0; private remembered: number | null = null; private next: number | null = null
   private readonly greeted = new Set<Familiar>(); private readonly cast = new Map<Spell, number>(); private shaken = 0; private stirs = 0
+  nook: Nook
   private readonly lab: Laboratory; private readonly chance: () => number
   /** What the room has seen: nothing that the cauldron is still about to show. */
   private readonly known: ReadonlySet<string>
 
-  constructor(lab: Laboratory, chance: () => number = Math.random) { this.lab = lab; this.chance = chance; this.known = { has: (id: string) => lab.known(id) } as ReadonlySet<string> }
+  constructor(lab: Laboratory, chance: () => number = Math.random, nook: Nook = TOWER_NOOK) { this.lab = lab; this.nook = nook; this.chance = chance; this.known = { has: (id: string) => lab.known(id) } as ReadonlySet<string> }
   private get keeper() { return this.lab.keeper }
-  get company(): Familiar[] { return familiarsOf(this.known) }
+  get company(): Familiar[] { const { hidden } = this.nook, all = familiarsOf(this.known); return hidden?.size ? all.filter(pet => !hidden.has(pet)) : all }
   get sky(): string[] { return FIGURES.filter(f => this.known.has(f.id)).map(f => f.id) }
   private find(id: string) { const secret = secretOf(id); if (secret && this.keeper.secret(id)) this.news.push({ kind: 'page', id, name: secret.name }, { kind: 'sound', sound: 'secret' }) }
   private say(line: string, more = '') { this.news.push({ kind: 'say', line, more }) }
 
   /** Where the light is just now: half way round the room, over their heads and back down. */
-  lightAt(t = this.light): Vec3 | null { if (t === null || t < 0) return null; const a = -1.9 + t * 3.8; return [Math.sin(a) * 1.75, 1.55 + 0.28 * Math.sin(t * 17) + 0.5 * Math.sin(t * Math.PI), Math.cos(a) * 1.75] }
+  lightAt(t = this.light): Vec3 | null { if (t === null || t < 0) return null; const a = -1.9 + t * 3.8, { out, floor } = this.nook.light; return [Math.sin(a) * out, floor + 1.55 + 0.28 * Math.sin(t * 17) + 0.5 * Math.sin(t * Math.PI), Math.cos(a) * out] }
 
   // ---- What can be pointed at
   aim(from: Vec3, way: Vec3): { target: Curio; far: number } | null {
     let best: { target: Curio; far: number } | null = null
     const see = (far: number | null, target: Curio) => { if (far !== null && far < (best?.far ?? 12)) best = { target, far } }
     const light = this.lightAt(); if (light) see(ballAt(from, way, light, 0.24), { kind: 'wisp' })
-    for (const pet of this.company) { const { at, reach } = PERCHES[pet]; see(ballAt(from, way, [at[0], at[1] + (pet === 'bat' ? -reach * 0.7 : reach * 0.8), at[2]], reach), { kind: 'pet', pet }) }
-    const board = boardAt(from, way, PORTRAIT.at, [-1, 0, 0], [0, 1, 0]); if (board && Math.abs(board.x) < PORTRAIT.wide / 2 + 0.03 && Math.abs(board.y) < PORTRAIT.high / 2 + 0.03) see(board.far, { kind: 'portrait' })
+    for (const pet of this.company) { const { at, reach } = this.nook.perches[pet]; see(ballAt(from, way, [at[0], at[1] + (pet === 'bat' ? -reach * 0.7 : reach * 0.8), at[2]], reach), { kind: 'pet', pet }) }
+    const { portrait } = this.nook, board = portrait && boardAt(from, way, portrait.at, [Math.cos(portrait.yaw), 0, -Math.sin(portrait.yaw)], [0, 1, 0]); if (portrait && board && Math.abs(board.x) < portrait.wide / 2 + 0.03 && Math.abs(board.y) < portrait.high / 2 + 0.03) see(board.far, { kind: 'portrait' })
     return best
   }
   /** Near enough to a hand to be stroked or caught. */
   near(at: Vec3): Curio | null {
     const light = this.lightAt(), far = (to: Vec3) => Math.hypot(at[0] - to[0], at[1] - to[1], at[2] - to[2])
     if (light && far(light) < 0.2) return { kind: 'wisp' }
-    for (const pet of this.company) { const { at: seat, reach } = PERCHES[pet]; if (far([seat[0], seat[1] + (pet === 'bat' ? -reach * 0.7 : reach * 0.8), seat[2]]) < reach + 0.04) return { kind: 'pet', pet } }
+    for (const pet of this.company) { const { at: seat, reach } = this.nook.perches[pet]; if (far([seat[0], seat[1] + (pet === 'bat' ? -reach * 0.7 : reach * 0.8), seat[2]]) < reach + 0.04) return { kind: 'pet', pet } }
     return null
   }
   /** What a hand or a pointer is told about it before it is touched. */
@@ -93,7 +110,7 @@ export class Wonders {
   /** Everything here that can be touched just now, by name, for the book and for a keyboard. */
   around(): { curio: Curio; id: string; label: string }[] {
     const light = this.light === null ? [] : [{ curio: { kind: 'wisp' } as Curio, id: 'wisp', label: 'Greet the small light' }]
-    return [{ curio: { kind: 'portrait' }, id: 'portrait', label: this.knows('portrait') ? 'Look behind the portrait' : 'Look at the portrait' }, ...this.company.map(pet => ({ curio: { kind: 'pet', pet } as Curio, id: pet, label: 'Say hello to the ' + pet })), ...light]
+    return [...this.nook.portrait ? [{ curio: { kind: 'portrait' } as Curio, id: 'portrait', label: this.knows('portrait') ? 'Look behind the portrait' : 'Look at the portrait' }] : [], ...this.company.map(pet => ({ curio: { kind: 'pet', pet } as Curio, id: pet, label: 'Say hello to the ' + pet })), ...light]
   }
   /** For whoever would rather press a key than wave a globe about. */
   shake(element: string) { if (SPELLS[element]?.by === 'shake' && this.known.has(element)) this.begin(element); else this.say('It sloshes.') }
@@ -106,7 +123,7 @@ export class Wonders {
     for (const due of secretsDue(this.known)) if (!this.knows(due)) this.find(due)
     if (this.happy && (this.happy.t += seconds) > 0.9) this.happy = null
     // The portrait moves only while it is well out of sight.
-    const to: Vec3 = [PORTRAIT.at[0] - at[0], PORTRAIT.at[1] - at[1], PORTRAIT.at[2] - at[2]], l = Math.hypot(...to) || 1, seen = (to[0] * ahead[0] + to[1] * ahead[1] + to[2] * ahead[2]) / l / (Math.hypot(...ahead) || 1) > 0.2
+    const hangs = this.nook.portrait?.at ?? at, to: Vec3 = [hangs[0] - at[0], hangs[1] - at[1], hangs[2] - at[2]], l = Math.hypot(...to) || 1, seen = (to[0] * ahead[0] + to[1] * ahead[1] + to[2] * ahead[2]) / l / (Math.hypot(...ahead) || 1) > 0.2
     if (seen || this.open > 0) this.unseen = 0; else if ((this.unseen += seconds) > UNSEEN) { this.unseen = -12 - this.chance() * 20; this.pose = (this.pose + 1 + Math.floor(this.chance() * (POSES.length - 1))) % POSES.length }
     if (this.opened) this.opened = Math.max(0, this.opened - seconds)
     this.open = this.opened > 0 ? Math.min(1, this.open + seconds / 1.4) : Math.max(0, this.open - seconds / 1.8)
