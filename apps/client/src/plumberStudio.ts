@@ -723,7 +723,8 @@ function start() {
       const renderPosition = staged?.position ?? actor.position
       const waitsOnTallBoard=diveFrame && highDive.piece?.kind==='ceilingBoard' && highDive.phase==='board' && actor.motion==='idle'
       const clip = waitsOnTallBoard ? debbie?.draw('idle',actor.pose,actor.position,actor.yaw,dt)
-        : catFrame || diveFrame || mode==='rope' || mode==='trapeze' || mode==='pole' || mode==='pool'
+        : catFrame || diveFrame || mode==='rope' || mode==='trapeze' || mode==='pole' || mode==='pool' ||
+          (portalFrame && portals.route.anchor.kind==='floor' && visible)
           ? debbie?.drawApparatus(actor.motion,actor.pose,actor.position,actor.yaw,actor.grip)
         : visible && (mode==='free' || mode==='portal')
           ? debbie?.draw(actor.motion,renderPose,renderPosition,actor.yaw,dt,turn ? undefined : staged) : undefined

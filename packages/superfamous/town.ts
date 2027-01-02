@@ -47,6 +47,7 @@ export type TownPlace = {
 }
 
 const N = 0, E = Math.PI / 2, S = Math.PI, W = -Math.PI / 2
+export const BREAK_A_LEG_ART = 'arcade/break-a-leg'
 const channel = (tab: string) => `images/channels/arcade/${tab}`, title = (tab: string) => `title-art/arcade-${tab}`
 
 export const PLACES: readonly TownPlace[] = [
@@ -88,7 +89,7 @@ export const PLACES: readonly TownPlace[] = [
   { id: 'wood', name: 'Overflow Wood', line: 'Where the drain comes out, things grow', avenue: 'south', color: '#4fe0b0', door: { kind: 'edge' }, at: [-42, -111], yaw: N, width: 7 },
 
   // West, where the lamps get further apart.
-  { id: 'break-a-leg', name: 'Break a Leg!', line: 'Debbie Danger’s Movement Studio', avenue: 'west', color: '#ff829b', door: { kind: 'studio', game: 'break-a-leg' }, at: [-17.5, 11.94], yaw: S, width: 8.4, art: channel('break-a-leg') },
+  { id: 'break-a-leg', name: 'Break a Leg!', line: 'Debbie Danger’s Movement Studio', avenue: 'west', color: '#ff829b', door: { kind: 'studio', game: 'break-a-leg' }, at: [-17.5, 11.94], yaw: S, width: 8.4, art: BREAK_A_LEG_ART },
   { id: 'tarot', name: 'Kind Tarot', line: 'The cards already know you came', avenue: 'west', color: '#9b6bff', door: { kind: 'game', game: 'tarot' }, at: [-17.5, -11.9], yaw: N, width: 8.4, art: 'images/channels/projects/tarot', title: 'title-art/projects-tarot' },
   { id: 'crystal-street', name: 'Crystal Street', line: 'Halloween week, 1986', avenue: 'west', color: '#8fb0ff', door: { kind: 'game', game: 'crystal-street' }, at: [-28.5, -11.9], yaw: N, width: 8.4, art: 'crystal-street/link-preview', title: title('crystal-street') },
   { id: 'monstrique', name: 'Monstrique', line: 'The last call was for you', avenue: 'west', color: '#ff6fae', door: { kind: 'game', game: 'monstrique' }, at: [-51.3, -11.3], yaw: N, width: 6.9, art: 'monstrique/front/hero', title: title('monstrique') },

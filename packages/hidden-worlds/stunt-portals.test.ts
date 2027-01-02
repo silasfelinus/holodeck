@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { nearPortalMark, portalAnchor, portalMark, portalPlatformTop, PortalRehearsal, WALL_PLATFORM } from './stunt-portals.ts'
+import { nearPortalMark, portalAnchor, portalMark, portalPlatformTop, PortalRehearsal, FLOOR_HATCH, WALL_PLATFORM } from './stunt-portals.ts'
 import type { PortalAnchor } from './stunt-portals.ts'
 
 const frames = (route: PortalRehearsal) => {
@@ -45,14 +45,18 @@ test('trapdoor climbs vertically inside the mouth, returns on cue, blocks unsafe
   const mark=portalMark(anchor)
   assert.equal(route.start(mark,()=>false),false)
   assert.ok(route.start(mark,at=>nearPortalMark(anchor,at)))
-  assert.equal(route.step(Number.NaN)?.actor.position[1],-.6)
+  assert.equal(route.step(Number.NaN)?.actor.position[1],-FLOOR_HATCH.shaftDepth)
   const entry=frames(route)
   assert.ok(entry.some(({actor})=>actor.position[1]<-.1&&actor.position[2]===anchor.position[2]))
   assert.ok(entry.every(({actor})=>actor.position[1]>=0 || actor.position[2]===anchor.position[2]))
+  assert.ok(entry.some(f=>f.actor.grip?.hand==='both' && f.actor.grip.weight>.5 && f.opening===1))
   assert.deepEqual(entry.at(-1)?.actor.position,mark)
   assert.equal(route.start([mark[0],.2,mark[2]],()=>true),false)
   assert.ok(route.start(mark,()=>true))
-  assert.equal(frames(route).at(-1)?.actor.position[1],-.6)
+  const down=frames(route)
+  assert.ok(down.some(f=>f.actor.position[1]<-.04 && f.actor.pose.angles.rightForearm[0]<-70 && f.actor.pose.angles.leftArm[2]<-45))
+  assert.ok(down.every(f=>!f.actor.grip && (f.actor.position[1]>=0 || f.actor.position[2]===anchor.position[2])))
+  assert.equal(down.at(-1)?.actor.position[1],-FLOOR_HATCH.shaftDepth)
   assert.ok(route.start(mark,()=>true))
   route.step(.05)
   route.reset()
