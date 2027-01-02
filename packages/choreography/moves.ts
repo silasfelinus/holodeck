@@ -7,7 +7,7 @@
 // move is eight counts, is home on its first count, and never travels more than
 // a small step, so any move can follow any other.
 import { LEFT, RIGHT, arm, body, foot } from './pose.ts'
-import type { Pose, Triple } from './pose.ts'
+import type { Pose, Side, Triple } from './pose.ts'
 
 export type Slug = 'serendipity' | 'sabrina'
 /** How a sister moves between two held poses. */
@@ -307,7 +307,11 @@ function mixed(a: Triple, b: Triple, t: number): Triple { return [a[0] + (b[0] -
 
 // ---- What happens once ----
 /** A few counts that mark a moment. `at` runs 0 to 1 over its `counts`; the answer is how much of her it takes. */
-export type Moment = { id: string; counts: number; likes: Record<Slug, number>; draw: (pose: Pose, at: number, c: Counts) => number }
+export type Moment = { id: string; counts: number; likes: Record<Slug, number>; draw: (pose: Pose, at: number, c: Counts) => number
+  /** Hands it needs for itself, whatever they were playing or holding. */
+  frees?: readonly Side[]
+  /** Never danced in a mirror: one of her hands has something to hold. */
+  handed?: true }
 const rise = (at: number, from: number, to: number) => { const t = Math.max(0, Math.min(1, (at - from) / (to - from))); return t * t * (3 - 2 * t) }
 const held = (at: number, up: number, off: number) => rise(at, 0, up) * (1 - rise(at, off, 1))
 const leapt = (at: number, from: number, to: number) => at <= from || at >= to ? 0 : Math.sin(Math.PI * (at - from) / (to - from))

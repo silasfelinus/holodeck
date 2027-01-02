@@ -21,7 +21,13 @@ type Limb = { root: number; upper: number; lower: number; end: number; a: number
 
 /** A fingertip kept on something that stands still, such as a control on a desk, whatever the rest of her does: its place in metres from
  *  where she stands (her left, up, ahead), the way the fingers point, and how much of the hand is there, 0 to 1. The palm looks down. */
-export type Held = { at: Vec; along: Vec; much: number }
+export type Held = { at: Vec; along: Vec; much: number
+  /** What it goes along with instead of standing still, such as a microphone with her head; `at`, `along` and `palm` are then against that, as she was made. */
+  on?: 'Head' | 'Spine' | 'Hips'
+  /** Which way the palm looks. */
+  palm?: Vec
+  /** How far from the wrist the thing is, in metres: the fingertips (HAND) for a button, nearer for something in the fist. */
+  grip?: number }
 /** From the wrist to the fingertips, in metres. */
 export const HAND = 0.155
 
@@ -137,12 +143,15 @@ export class DanceRig {
       const lift = clamp(get('shrug') + 0.42 * Math.max(0, get('hy') + 0.1), -0.25, 0.75), ahead = clamp(0.28 * Math.max(0, get('hz') - 0.25), 0, 0.3)
       this.set(limb.root, times(chest, times(about([0, 0, 1], sign * lift), about(UP, -sign * ahead))))
       const free = add(add(this.places[3]!, turned(chest, sub(this.bones[limb.upper]!.place, this.bones[3]!.place))), turned(chest, out)), hold = held[side], much = hold?.much ?? 0
-      const target = much > 0 ? add(scale(free, 1 - much), scale(sub(hold!.at, scale(hold!.along, HAND)), much)) : free
+      const on = hold?.on ? n(hold.on) : -1, goes = hold?.on === 'Head' ? head : hold?.on === 'Hips' ? pelvis : chest
+      const way = on < 0 ? hold?.along : turned(goes, hold!.along), palm = on < 0 ? hold?.palm : turned(goes, hold!.palm ?? [0, -1, 0])
+      const spot = on < 0 ? hold?.at : add(this.places[on]!, turned(goes, hold!.at))
+      const target = much > 0 ? add(scale(free, 1 - much), scale(sub(spot!, scale(way!, hold!.grip ?? HAND)), much)) : free
       const { lower, hinge, along } = this.reach(limb, target, turned(chest, [sign * get('ex'), get('ey'), get('ez')]))
       const twist = about(along, sign * get('twist'))
       this.set(limb.lower, times(about(along, sign * get('twist') * 0.5), lower))
       const loose = times(about(hinge, -get('wrist')), times(twist, lower))
-      this.set(limb.end, much > 0 ? between(loose, flat(limb.f, sign, hold!.along), much) : loose)
+      this.set(limb.end, much > 0 ? between(loose, flat(limb.f, sign, way!, palm), much) : loose)
 
       const leg = this.legs[side], step = feet[side]!
       const knee = turned(facing, [sign * Math.sin(step.yaw + 0.1), 0, Math.cos(step.yaw + 0.1)])
@@ -170,7 +179,7 @@ export class DanceRig {
   }
 }
 /** The turn that lays a hand flat, fingers `along`. The rigs were made with their arms out and down and the palms toward the body. */
-function flat(rest: Vec, sign: number, along: Vec): Quat {
-  const palm = unitVec(scale(cross(rest, [0, 0, 1]), sign)), down = unitVec(sub([0, -1, 0], scale(along, -along[1])))
+function flat(rest: Vec, sign: number, along: Vec, looks: Vec = [0, -1, 0]): Quat {
+  const palm = unitVec(scale(cross(rest, [0, 0, 1]), sign)), down = unitVec(sub(looks, scale(along, dot(looks, along))))
   return carry(rest, palm, along, down)
 }
