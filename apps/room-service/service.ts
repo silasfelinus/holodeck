@@ -1090,15 +1090,15 @@ export function createRoomService(options: Options) {
       if (resourceCardRequests >= 2) { respond(res, 503, { error: 'busy' }); return }
       resourceCardRequests++
       try {
+        // No authorization means public catalog. A malformed or expired token
+        // is not silently downgraded, and callers cannot select a viewer ID.
+        const bearer = req.headers.authorization === undefined ? '' : bearerOf(req)
+        const actor = bearer ? await authenticate(bearer) : null
         if (req.headers['content-type']?.split(';')[0]?.trim().toLowerCase() !== 'application/json')
           fail('invalid', 'Expected JSON')
         const body = exact(await readBody(req), ['kind'])
         const kind = body.kind
         if (kind !== 'character' && kind !== 'facet') return fail('invalid', 'Unknown resource kind')
-        // No authorization means public catalog. A malformed or expired token
-        // is not silently downgraded, and callers cannot select a viewer ID.
-        const bearer = req.headers.authorization === undefined ? '' : bearerOf(req)
-        const actor = bearer ? await authenticate(bearer) : null
         if (!options.identity.resourceCards) return fail('unavailable', 'Resource catalog unavailable')
         respond(res, 200, { actorId: actor?.id ?? null, cards: await options.identity.resourceCards(bearer, actor?.id ?? null, kind) })
       } catch (error) {
