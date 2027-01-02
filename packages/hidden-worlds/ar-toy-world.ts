@@ -1,62 +1,75 @@
 // A session-local collision world for virtual toys, not player locomotion.
-import { add, dot, sub, unit, type Vec3, type World } from '../toys/world.ts'
+import { add, dot, sub, unit, type Struck, type Vec3, type World } from '../toys/world.ts'
 import { createRoomModel, type RoomSurface } from './room-model.ts'
 
 const floorOnly = createRoomModel()
+const upright = (s: RoomSurface) => Math.abs(s.normal[1]) < .05
 
+/** The tracked floor, and whatever of the room somebody has said yes to (toy-room.ts). */
 export class ArToyWorld implements World {
   private room = floorOnly
-  private wall?: RoomSurface
+  private faces?: readonly RoomSurface[]
   private scale = 1
   private flipZ = false
   floor: number | undefined
+  /** Goes up whenever there is another room to lie on, or none. */
+  changes = 0
 
-  /** The local-floor collision model and only the current confirmed face. */
-  plungerSurfaces() { return { room: this.room, wall: this.room.surfaces[0]?.id } }
+  /** The local-floor collision model and the walls in it. */
+  plungerSurfaces() { return { room: this.room, walls: this.room.surfaces.filter(upright).map(s => s.id) } }
 
-  get hasWall() { return this.room.surfaces.length > 0 }
+  get hasWall() { return this.room.surfaces.some(upright) }
+  /** How much of the room counts, and a name for this state of it. */
+  get known() { return this.room.surfaces.length }
+  get state(): object { return this.room }
 
-  track(floor: number | undefined, wall?: RoomSurface, scale = 1, flipZ = false) {
+  /** Each frame. `faces` has to be the same array while nothing about them changes. */
+  track(floor: number | undefined, faces?: RoomSurface | readonly RoomSurface[], scale = 1, flipZ = false) {
     if (floor === undefined || !Number.isFinite(floor) || !Number.isFinite(scale) || scale <= 0) {
-      this.floor = this.wall = undefined
+      if (this.room !== floorOnly) this.changes++
+      this.floor = this.faces = undefined
       this.room = floorOnly
       return
     }
-    if (this.floor !== undefined && Math.abs(floor - this.floor) < .001 &&
-      wall === this.wall && scale === this.scale && flipZ === this.flipZ) return
+    const given = faces === undefined ? undefined : 'id' in faces ? this.faces?.[0] === faces && this.faces.length === 1 ? this.faces : [faces] : faces
+    const same = given === this.faces && scale === this.scale && flipZ === this.flipZ
+    // With more than a floor, a millimetre of drift is not worth another room.
+    if (this.floor !== undefined && same && Math.abs(floor - this.floor) < (given?.length ? .008 : .001)) return
+    if (given?.length || this.room !== floorOnly) this.changes++
     this.floor = floor
-    this.wall = wall
+    this.faces = given
     this.scale = scale
     this.flipZ = flipZ
-    // This face comes only from the current explicit tablet confirmation.
-    // Preserve its finite edges and the same handedness/scale as its outline.
     this.room = floorOnly
-    if (wall?.source !== 'plane' || wall.vertices.length !== 4 || Math.abs(wall.normal[1]) > .01) return
+    // These faces come only from the current explicit yes on the tablet.
+    // Preserve their finite edges and the same handedness/scale as their outline.
     const change = ([x,y,z]: Vec3, k: number): Vec3 => [x*k, y*k, z*k*(flipZ ? -1 : 1)]
-    const center = change(wall.center, scale)
-    center[1] -= floor
-    this.room = createRoomModel({ planes: [{
-      id: wall.id, label: 'wall', center,
-      normal: change(wall.normal, 1), width: wall.width*scale, height: wall.height*scale,
-      u: change(sub(wall.vertices[1]!, wall.vertices[0]!), 1),
-    }] })
+    const planes = (given ?? []).filter(s => s.source === 'plane' && s.vertices.length === 4).map(s => {
+      const center = change(s.center, scale)
+      center[1] -= floor
+      return { id: s.id, label: s.label === 'unclassified' && upright(s) ? 'wall' : s.label, center, normal: change(s.normal, 1),
+        width: s.width*scale, height: s.height*scale, u: change(sub(s.vertices[1]!, s.vertices[0]!), 1) }
+    })
+    if (planes.length) this.room = createRoomModel({ planes })
   }
 
-  trace(from: Vec3, to: Vec3, radius: number) {
+  trace(from: Vec3, to: Vec3, radius: number): Struck | null {
     const floor = this.floor
     if (floor === undefined) return null
     const local = ([x,y,z]: Vec3): Vec3 => [x, y-floor, z]
     const hit = this.room.traceContact(local(from), local(to), radius)
     if (!hit) return null
-    const [x,y,z] = hit.point
-    return { at: hit.at, normal: hit.normal, point: [x, floor + (hit.surfaceId === null ? Math.max(y, radius) : y), z] as Vec3 }
+    const [x,y,z] = hit.point, ground = hit.surfaceId === null
+    return { at: hit.at, normal: hit.normal, point: [x, floor + (ground ? Math.max(y, radius) : y), z], ...(ground ? {} : { real: true as const }) }
   }
 
   /** A small projected cartoon mark. Reject the whole motif at the edge, rather than spill past it. */
   markLines(at: Vec3, normal: Vec3): Vec3[][] | undefined {
-    const wall = this.room.surfaces[0], floor = this.floor
-    if (!wall || floor === undefined || !at.every(Number.isFinite) || !normal.every(Number.isFinite)) return
-    const center = add(wall.center, [0,1,0], floor)
+    if (!at.every(Number.isFinite) || !normal.every(Number.isFinite)) return
+    for (const face of this.room.surfaces) { const lines = this.markOn(face, at, normal); if (lines) return lines }
+  }
+  private markOn(wall: RoomSurface, at: Vec3, normal: Vec3): Vec3[][] | undefined {
+    const center = add(wall.center, [0,1,0], this.floor!)
     const relative = sub(at, center), depth = dot(relative, wall.normal)
     const side = dot(normal, wall.normal)
     // A direct toy impact must be on the wall's face, not the floor, side, or swept edge.
@@ -77,5 +90,6 @@ export class ArToyWorld implements World {
     return shape.map(path => path.map(([x,y]) => add(add(base, u, x!*r), v, y!*r)))
   }
 
-  under() { return this.floor ?? NaN }
+  /** The highest thing to stand on: a table of theirs, or the floor. */
+  under(x: number, z: number, y: number) { return this.floor === undefined ? NaN : this.floor + this.room.under(x, z, y - this.floor) }
 }
