@@ -39,7 +39,7 @@ try {
   }, rect)
   const slots = toySpots({ shelves: SHELVES, cards: shelfOf('toys', true).map(id => ({ id })), out: 1 }, false), key = name => { const slot = slots.find(s => s.key === name); assert.ok(slot, name); return tap(slot) }
   const told = () => page.evaluate(() => JSON.parse(document.querySelector('#world').dataset.toys ?? '{}'))
-  const until = (what, test) => page.waitForFunction(test, null, { polling: 60 }).catch(async error => { console.error('Waiting for', what, await told()); throw error })
+  const until = (what, test) => page.waitForFunction(test, null, { polling: 60, timeout: 30000 }).catch(async error => { console.error('Waiting for', what, await told()); throw error })
   const frames = n => page.evaluate(async n => { for (let i = 0; i < n; i++) await new Promise(resolve => window.toySession.requestAnimationFrame(resolve)) }, n)
   const button = (name, value) => page.evaluate(([name, value]) => window.toyDevice.controllers.right.updateButtonValue(name, value), [name, value])
   const move = (x, y, z) => page.evaluate(([x, y, z]) => { const d = window.toyDevice, c = d.controllers.right; c.quaternion.set(0, 0, 0, 1); c.position.set(d.position.x + x, y, d.position.z + z) }, [x, y, z])
@@ -56,7 +56,7 @@ try {
   console.log('PASS three clubs set down on their feet stand there')
   await look(-0.62); await frames(4); await picture('clubs-stand')
   const before = (await told()).knocks
-  await move(-0.05, 0.2, -0.35); await key('item-superball'); await until('the launcher', () => JSON.parse(document.querySelector('#world').dataset.toys).right === 'superball'); await frames(24)
+  await move(0, 0.07, -0.5); await key('item-superball'); await until('the launcher', () => JSON.parse(document.querySelector('#world').dataset.toys).right === 'superball'); await frames(24)
   await button('trigger', 1); await frames(2); await button('trigger', 0)
   await until('a club to fall', () => JSON.parse(document.querySelector('#world').dataset.toys).standing < 3)
   await frames(6); await picture('clubs-fall')
