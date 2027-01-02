@@ -13,7 +13,7 @@ const results = await Promise.all([
 ])
 results.push(await run('animate-tablet-browser.mjs', { HOLODECK_ANIMATE_ORIGIN: origin }))
 results.push(await run('familiar-pose-studio.mjs', { HOLODECK_POSE_ORIGIN: origin, HOLODECK_FAMILIAR_ORIGIN: origin }))
-results.push(await run('ar-tablet-browser.mjs', { HOLODECK_AR_ORIGIN: origin, HOLODECK_AR_TABLET_ORIGIN: origin }))
+results.push(await run('ar-tablet-browser.mjs', { HOLODECK_AR_TEST_ORIGIN: origin }))
 const browser = await chromium.launch({ args: ['--enable-unsafe-swiftshader', '--use-angle=swiftshader'] })
 try {
   const context = await browser.newContext({ viewport: { width: 1280, height: 760 } })
