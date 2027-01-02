@@ -29,12 +29,14 @@ export class ArRoomToys {
 
   /** What the toys meet: the same array until something about it changes. */
   get faces() { return this.room.solid }
+  get scan() { return this.room.mesh?.scan }
+  get scannedWalls() { return !!this.room.mesh?.walls }
   gymInventory() { return this.room.gymInventory() }
   control(): ArRoomControl {
     const { room } = this, { phase } = room
     return {
       phase, parts: room.parts.map(({ id, name, on }) => ({ id, name, on, seen: id === this.seen })),
-      line: phase === 'off' ? 'Toys then bounce off your walls and rest on your tables.' : phase === 'looking' ? room.nothing ? 'Your headset has no room to show. Set one up in its settings.' : 'Look around your room.' : phase === 'found' ? roomSaid(room.parts) + '. Look at one to see which it is.' : roomSaid(room.parts.filter(part => part.on)) || 'All switched off.',
+      line: phase === 'off' ? 'Toys then bounce off your walls and rest on your tables.' : phase === 'looking' ? room.nothing ? 'Your headset has no room to show. Set one up in its settings.' : 'Look around your room.' : phase === 'found' ? roomSaid(room.parts) + '. Look at one to see which it is.' : [roomSaid(room.parts.filter(part => part.on)), room.mesh ? 'Headset mesh surfaces' : ''].filter(Boolean).join(' · ') || 'All switched off.',
       press: () => { if (phase === 'off') room.enable(); else room.press(); this.shown(); this.tell() }, flip: id => { room.flip(id); this.shown(); this.tell() },
     }
   }
@@ -44,7 +46,7 @@ export class ArRoomToys {
   private shown() { this.until = performance.now() / 1000 + STAYS }
   /** For the tablet, and for whoever looks from outside, as the browser check does. */
   private tell() {
-    const { phase, parts, nothing } = this.room, now = JSON.stringify({ phase, parts: parts.map(({ name, on }) => name + (on ? '' : ' off')), seen: parts.find(part => part.id === this.seen)?.name ?? null, ...(nothing ? { nothing } : {}) })
+    const { phase, parts, nothing } = this.room, now = JSON.stringify({ phase, parts: parts.map(({ name, on }) => name + (on ? '' : ' off')), seen: parts.find(part => part.id === this.seen)?.name ?? null, ...(nothing ? { nothing } : {}), ...(this.scan ? { scan: true } : {}) })
     if (now === this.told) return
     this.told = this.canvas.dataset.arRoom = now; this.refresh()
   }
@@ -74,7 +76,7 @@ export class ArRoomToys {
   /** `floor` is the floor's height as the headset counts, in metres. */
   frame(frame: XRFrame, ref: XRReferenceSpace | undefined, camera: Camera, floor: number, scale: number, visible: boolean) {
     if (this.room.phase === 'off') { if (this.stamp) this.draw(0); return }
-    if (!visible || !ref) { if (this.room.parts.length) this.invalidate(); return }
+    if (!visible || !ref) { if (this.room.parts.length || this.room.mesh) this.invalidate(); return }
     if (ref !== this.reference) { this.reference?.removeEventListener('reset', this.restart); if (this.reference) this.room.lost(); this.reference = ref; ref.addEventListener('reset', this.restart) }
     const now = performance.now() / 1000, had = this.room.solid
     this.scale = scale

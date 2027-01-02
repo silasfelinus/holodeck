@@ -36,9 +36,8 @@ function intersectTarget(from:Vec3,delta:Vec3,t:PopTarget):number {
 
 function confirmedWalls(binding:PopRoom|null):Map<string,Vec3> {
   if(!binding)return new Map()
-  const asked=new Set(binding.confirmedWallIds.slice(0,48))
-  return new Map(binding.room.surfaces.filter(s=>asked.has(s.id)&&s.source==='plane'&&
-    (s.label==='wall'||s.label==='unclassified')&&Math.abs(s.normal[1])<.01).map(s=>[s.id,[...s.normal]]))
+  const asked=new Set(binding.confirmedWallIds.slice(0,432))
+  return new Map(binding.room.surfaces.filter(s=>asked.has(s.id)&&(s.source==='scan'||s.source==='plane'&&(s.label==='wall'||s.label==='unclassified'))&&Math.abs(s.normal[1])<.01).map(s=>[s.id,[...s.normal]]))
 }
 
 export class PlungerPop {
