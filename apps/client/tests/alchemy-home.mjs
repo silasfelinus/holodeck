@@ -31,11 +31,11 @@ const waits = async (page, run, what, given, timeout = 60000) => {
 }
 const stage = (page, want) => waits(page, (room, want) => room.lab.pot.now.stage === want, 'the cauldron to be ' + want, want)
 
-async function visit({ room, full = false, start = 'hall' }) {
+async function visit({ room, full = false, start = 'hall', yaw = 0 }) {
   const context = await browser.newContext({ viewport: { width: 1280, height: 800 } }); await tabletAway(context)
   await context.route('**/*', r => { const url = new URL(r.request().url()); return url.origin === home.origin && !url.pathname.startsWith('/api/') ? r.continue() : r.abort() })
   await context.addInitScript({ content: await readFile(process.env.HOLODECK_IWER_BUNDLE, 'utf8') + `;(() => {
-    const ROOM = ${JSON.stringify(room)}, device = new IWER.XRDevice(IWER.metaQuest3); device.stereoEnabled = false; device.installRuntime({ forceInstall: true }); window.__device = device; device.position.set(${SEAT.join(',')})
+    const ROOM = ${JSON.stringify(room)}, device = new IWER.XRDevice(IWER.metaQuest3); device.stereoEnabled = false; device.installRuntime({ forceInstall: true }); window.__device = device; device.position.set(${SEAT.join(',')}); device.quaternion.set(0, ${Math.sin(yaw / 2)}, 0, ${Math.cos(yaw / 2)})
     const request = navigator.xr.requestSession.bind(navigator.xr), spin = { 0: [0, 0, 1], 1: [1, 0, 0], 2: [0, 0, -1], 3: [-1, 0, 0] }
     // Columns: the surface's own x along its width, y out of it, z along its height.
     const planes = ROOM.map(r => { const [x, y, z] = r.at, [nx, , nz] = spin[r.turn ?? 0], flat = r.turn === undefined, k = r.down ? -1 : 1, [w, h] = r.size.map(v => v / 2)
@@ -136,8 +136,8 @@ try {
     }
     console.log('The laboratory at home with all three hundred: at most ' + JSON.stringify(most)); assert.ok(most.draws <= 40 && most.triangles < 120000, JSON.stringify(most)); assert.deepEqual(errors, []); await context.close()
   }
-  if (part('air')) { // ---- No room to speak of, and from the laboratory itself
-    const { page, errors, context, laid } = await visit({ room: ROOM.slice(0, 1), start: 'lab' }); assert.deepEqual([laid.pot, laid.shelf], ['air', 'air']); await paint(page); if (shots) { await page.waitForTimeout(1000); await page.screenshot({ path: shots + '/alchemy-home-air.png' }) }
+  if (part('air')) { // ---- No room to speak of, looking somewhere else, and from the laboratory itself
+    const { page, errors, context, laid } = await visit({ room: ROOM.slice(0, 1), start: 'lab', yaw: 0.8 }); assert.deepEqual([laid.pot, laid.shelf], ['air', 'air']); await paint(page); if (shots) { await page.waitForTimeout(1000); await page.screenshot({ path: shots + '/alchemy-home-air.png' }) }
     await look(page, room => { room.lab.brewByName('earth') }); await stage(page, 'one'); await page.evaluate(() => window.__session.end()); await frames(page, () => !document.querySelector('#world').dataset.homeLab && document.querySelector('#world').dataset.zone === 'alchemy-lab'); await settle(page, 10); assert.deepEqual(errors, []); await context.close()
     console.log('PASS the laboratory in the air, straight from the tower and back to it')
   }

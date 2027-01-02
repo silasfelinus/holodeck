@@ -370,7 +370,9 @@ export class LabRoom {
   private pointed() { return this.worn ? [this.aims.left.target, this.aims.right.target] : [this.mouse?.target ?? null] }
   private steam(dt: number, calm: boolean) {
     const { dabs } = this, { pot, racks } = this.lab.stage, k = pot.inner / 0.37; dabs.begin();
-    (this.home ? HOME_CANDLES : CANDLES).forEach(([x, y, z, size], i) => { placed([x, y, z], EMPTY, 1); dabs.add(OUT, 0, [size, 0, i * 1.7, 0.95 + (calm ? 0 : 0.05 * Math.sin(this.time * 11 + i * 2))], [1, 0.8, 0.45, 1]) })
+    // At home the candles turn with the cauldron they hang about.
+    const s = Math.sin(this.facing), c = Math.cos(this.facing);
+    (this.home ? HOME_CANDLES : CANDLES).forEach(([x, y, z, size], i) => { placed([c * x + s * z, y, c * z - s * x], EMPTY, 1); dabs.add(OUT, 0, [size, 0, i * 1.7, 0.95 + (calm ? 0 : 0.05 * Math.sin(this.time * 11 + i * 2))], [1, 0.8, 0.45, 1]) })
     const heat = this.lab.pot.heat, n = calm ? 4 : 9; for (let i = 0; i < n; i++) { const t = (this.time * (0.13 + heat * 0.25) + i / n) % 1, a = i * 2.4 + this.time * 0.15; placed([Math.cos(a) * (0.10 + t * 0.14) * k, pot.brew + 0.05 + t * 0.62 * k, Math.sin(a) * (0.10 + t * 0.14) * k], EMPTY, 1); dabs.add(OUT, 0, [(0.20 + t * 0.34) * k, 1, i * 3.1, (0.12 + heat * 0.16) * Math.sin(t * Math.PI)], [...mixed(this.bright, [1, 1, 1], 0.45), 1]) }
     for (const s of this.sparks) { placed(s.at, EMPTY, 1); dabs.add(OUT, 0, [s.size * 2.4, 2, 0, Math.min(1, s.left / s.all * 1.6)], [...s.tint, 1]) }
     if (this.marked) { const { lights, fits } = this.marked; for (const at of lights.slice(0, GHOST)) { placed([at[0] - this.origin[0], at[1] - this.origin[1], at[2] - this.origin[2]], EMPTY, 1); dabs.add(OUT, 0, [0.075, 2, 0, 0.9], fits ? [1, 0.82, 0.42, 1] : [0.95, 0.3, 0.25, 1]) } }
