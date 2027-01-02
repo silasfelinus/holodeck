@@ -31,6 +31,8 @@ test('what is missing falls back to the nearest thing and is listed',()=>{
   assert.equal(life.clips.trot?.name,'Run_F')
   assert.equal(life.clips.pounce?.name,'Jump_Forward')
   assert.ok(!life.moves.some(m=>m.id==='stretch'),'a stretch nobody can see is not chosen')
+  assert.equal(catLife(named('Walk_RM','Walk_IP','Idle')).clips.walk?.name,'Walk_IP','in place first, but one that walks off will do')
+  assert.equal(catLife(named('Walk_RM','Idle')).clips.walk?.name,'Walk_RM')
   const bare=catLife(named('Walk'))
   assert.equal(bare.clips.stand?.name,'Walk')
   assert.equal(bare.clips.sleep,undefined)

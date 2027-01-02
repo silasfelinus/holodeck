@@ -89,7 +89,7 @@ export class AnimalBody {
   get turnsHead(){return this.body.plan.head.length>0}
   get showing(){return this.body.showing}
   draw(state:FamiliarState,dt:number,height:number){return this.body.draw(state,dt,height)}
-  hide(){this.body.release();this.anchor.setEnabled(false)}
+  hide(){if(!this.anchor.isEnabled())return;this.body.release();this.anchor.setEnabled(false)}
   includeLayer(mask:number){for(const mesh of this.bank.meshes)mesh.layerMask|=mask}
   portrait(){return familiarPortrait(this.anchor.getScene(),this.anchor,this.bank.meshes as AbstractMesh[],()=>({height:this.natural*this.anchor.scaling.y,face:this.headAt,near:3.4}))}
   dispose(){this.body?.release();this.bank.dispose();this.anchor.dispose(false,false)}

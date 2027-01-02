@@ -33,7 +33,7 @@ export function clipWords(name:string) {
 type Ask={need:readonly string[];ban?:readonly string[]}
 // Nothing here ever plays at somebody being hurt.
 const NEVER=['death','die','dead','dying','hit','damage','hurt','stun','ragdoll','additive','add','pose','tpose','apose']
-const STILL=['start','end','left','right','back','up','down','attack','swim','fall','eat','drink','turn','root','rm']
+const STILL=['start','end','left','right','back','up','down','attack','swim','fall','eat','drink','turn']
 const GAIT=[...STILL,'crouch','jump','hide','idle','sit','lie','to']
 const has=(words:readonly string[],need:readonly string[])=>need.every(n=>words.includes(n))
 
