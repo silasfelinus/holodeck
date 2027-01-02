@@ -1,3 +1,4 @@
+import type { ArGymSetup } from './arGymSetup.ts'
 import type { ArRoomControl } from './arRoomTablet.ts'
 import type { ArTargetsControl } from './arTargetsTablet.ts'
 
@@ -13,6 +14,7 @@ export type ArControls = {
   room?(): ArRoomControl
   /** Whether the tablet shows the room's page just now. */
   roomOpen?(open: boolean): void
+  gym?: Pick<ArGymSetup, 'open' | 'press' | 'view'>
   scan?(): { label: string; press(): void; canSave: boolean; save(): void }
   targets?(): ArTargetsControl
   comfort?(): ArComfort

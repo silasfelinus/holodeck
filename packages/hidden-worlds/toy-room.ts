@@ -79,6 +79,17 @@ export class ToyRoom<S, R> {
   solid: readonly RoomSurface[] = NONE
   /** The headset gives no room at all: none set up, or not allowed. */
   nothing = false
+  private gymCache?: { seen: readonly RoomPlane[]; parts: readonly RoomPart[]; wanted: boolean; value: {floor: RoomPlane; obstacles: RoomPlane[]} | null }
+  /** The finite floor offered for gym confirmation, and only obstacles already explicitly confirmed. */
+  gymInventory() {
+    if (!this.seen.length) { this.gymCache=undefined; return null }
+    if (this.gymCache?.seen === this.seen && this.gymCache.parts === this.parts && this.gymCache.wanted === this.wanted) return this.gymCache.value
+    const floor = this.seen.filter(p=>p.label==='floor' && p.normal[1]>.999999)
+      .sort((a,b)=>b.width*b.height-a.width*a.height)[0]
+    const value = floor ? { floor, obstacles:this.wanted ? this.parts.filter(part=>part.on).flatMap(part=>part.solid) : [] } : null
+    this.gymCache = {seen:this.seen,parts:this.parts,wanted:this.wanted,value}
+    return value
+  }
   get phase(): ToyRoomPhase { return this.wanted && this.parts.length ? 'on' : this.parts.length ? 'found' : this.searching || this.wanted ? 'looking' : 'off' }
 
   /** The one button: find it, use it all, stop using it. */
@@ -95,7 +106,7 @@ export class ToyRoom<S, R> {
   }
   clear() { this.wanted = this.searching = this.nothing = false; this.off = []; this.lost() }
   /** Tracking, or the room's place, is gone: none of it is there until it has been read again. */
-  lost() { this.reader.reset(); this.seen = []; this.parts = []; this.solid = NONE; this.until = -Infinity }
+  lost() { this.gymCache=undefined; this.reader.reset(); this.seen = []; this.parts = []; this.solid = NONE; this.until = -Infinity }
   frame(frame: QuestPlaneFrame<S, R>, reference: R, floor: number, now: number) {
     if (!this.searching && !this.wanted) return
     if (now < this.until && now > this.until - 2 * EVERY) return

@@ -29,6 +29,7 @@ export class ArRoomToys {
 
   /** What the toys meet: the same array until something about it changes. */
   get faces() { return this.room.solid }
+  gymInventory() { return this.room.gymInventory() }
   control(): ArRoomControl {
     const { room } = this, { phase } = room
     return {

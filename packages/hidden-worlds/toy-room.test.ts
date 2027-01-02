@@ -116,3 +116,16 @@ test('a cat lands on the couch and gets down again on its way home', () => {
   for (let t = 0; t < 12 && !home; t += DT) { home = cats.step(DT, world, [], [1.5, 0.6, -1], 0).some(event => event.kind === 'home'); const cat = cats.list[0]!; if (cat.does === 'land') high = cat.at[1] }
   assert.ok(Math.abs(high - 0.42) < 0.02, 'landed at ' + high); assert.ok(home)
 })
+
+test('gym can offer a detected floor before anything counts for toys', () => {
+  const { toys, world, look } = ready()
+  assert.equal(toys.gymInventory(),null)
+  toys.press(); look()
+  assert.equal(toys.gymInventory()?.floor.label,'floor')
+  assert.deepEqual(toys.gymInventory()?.obstacles,[])
+  assert.equal(world.known,0)
+  toys.press(); look()
+  assert.ok(toys.gymInventory()?.obstacles.length)
+  toys.lost()
+  assert.equal(toys.gymInventory(),null)
+})
