@@ -32,7 +32,7 @@ export class Bubbles {
       const to = add(bubble.at, bubble.v, dt), wall = world.trace(bubble.at, to, bubble.radius)
       if (wall) { bubble.at = add(wall.point, wall.normal, 0.004); if (dot(bubble.v, wall.normal) < -0.5) bubble.squash = 0.6; bubble.v = reflect(bubble.v, wall.normal, 0.7) } else bubble.at = to
       // One that has just left the fish is safe from the hand that has it.
-      const touched = bubble.age > 0.45 && (points.some(({ at, reach }) => long(sub(at, bubble.at)) < bubble.radius + reach) || environment?.near(bubble) || (!!ray && bubble.age > 1.2 && this.meets(bubble, ray)))
+      const touched = !!wall?.real || bubble.age > 0.45 && (points.some(({ at, reach }) => long(sub(at, bubble.at)) < bubble.radius + reach) || environment?.near(bubble) || (!!ray && bubble.age > 1.2 && this.meets(bubble, ray)))
       if (touched || bubble.age > bubble.lives) { gone.push(bubble); events.push({ kind: 'pop', bubble, touched }) }
     }
     for (const bubble of gone) this.list.splice(this.list.indexOf(bubble), 1)

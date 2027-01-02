@@ -21,7 +21,7 @@ export type Stuff = {
 }
 export const PLAIN: Stuff = { weight: 1, springs: 0.46, grip: 7, holds: 1.34, still: 0.35, voice: 'plastic' }
 /** Superballs are always on their way somewhere; balls.ts has the rest of them. */
-export const RUBBER = { weight: 0.06, springs: 0.92, big: 5 }
+export const RUBBER = { weight: 0.045, springs: 0.92, big: 5 }
 export const CAT = { weight: 3.5, springs: 0.35 }
 
 const MADE: Partial<Record<string, Partial<Stuff>>> = {
