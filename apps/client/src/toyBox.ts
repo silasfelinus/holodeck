@@ -155,7 +155,11 @@ export class ToyBox implements Stage {
   private turnOf: Side = 'right'
   private shotAt = -9
   pointer: ToyPointer = null
-  firing = false
+  private fires = false
+  /** How often the page's button went down: a tap may be over before the next frame looks. */
+  private clicks = 0
+  get firing() { return this.fires }
+  set firing(on: boolean) { if (on && !this.fires) this.clicks++; this.fires = on }
 
   /** The deck of cards, which the tablet's own page of cards works on too, whether it is out or not. */
   private readonly cards: ToyDeck
@@ -163,7 +167,7 @@ export class ToyBox implements Stage {
     this.scores = new ToyScores(store)
     const box = this
     this.cards = new ToyDeck(this, scene, {
-      get headset() { return box.inHeadset }, get ar() { return !!box.scenery?.ar }, get view() { return box.scenery }, get pointer() { return box.pointer }, get firing() { return box.firing },
+      get headset() { return box.inHeadset }, get ar() { return !!box.scenery?.ar }, get view() { return box.scenery }, get pointer() { return box.pointer }, get clicks() { return box.clicks },
       get holder() { return SIDES.find(side => box.hands[side]?.id === 'deck') ?? null }, get side() { return box.side },
     }, still)
     try { this.savedDrawing = readPortableDrawing(store?.getItem(DRAWING_KEY) ?? null) } catch { /* unavailable local storage */ }

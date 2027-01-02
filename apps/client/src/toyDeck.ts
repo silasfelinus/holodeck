@@ -39,7 +39,8 @@ export type CardHost = {
   readonly headset: boolean; readonly ar: boolean
   readonly view: { eyes: Vector3; way: Vector3; tall: number; camera: Camera | null } | null
   readonly pointer: { from: Vector3; way: Vector3 } | null
-  readonly firing: boolean
+  /** How often the page's button has gone down. */
+  readonly clicks: number
   /** The hand that the deck is in, and the one that it would be called to. */
   readonly holder: Side | null; readonly side: Side
 }
@@ -88,7 +89,7 @@ export class ToyDeck implements Play {
   private readonly seen: Partial<Record<Side, CardHand>> = {}
   private readonly felt: Flat & { wide: number; long: number; shown: boolean } = { ...flat(), wide: 0.5, long: 0.36, shown: false }
   private chosen: Body | null = null
-  private clicked = false
+  private clicked = 0
   private headset = false
   private idle = 0
   drawn = 0; dealtOut = 0; flips = 0; shuffles = 0
@@ -416,7 +417,7 @@ export class ToyDeck implements Play {
     if (now - this.pileSeen > 0.25) this.pile = null
     if (this.out) this.idle = 0
     else {
-      this.felt.shown = false; this.clicked = host.firing
+      this.felt.shown = false; this.clicked = host.clicks
       // Put away for a while: its sheet of faces is a lot for a headset to keep.
       if (this.mesh && (this.idle += seconds) > 20) { this.dispose(); this.deals = -1 }
       return
@@ -434,9 +435,8 @@ export class ToyDeck implements Play {
       }
     } else if (camera) this.place(camera)
     this.sync()
-    const firing = !this.headset && host.firing
-    if (firing && !this.clicked) this.click()
-    this.clicked = firing
+    if (!this.headset && host.clicks !== this.clicked) this.click()
+    this.clicked = host.clicks
     // What is being shuffled is felt in the hand.
     const t = (now - this.riffled) / (this.still ? 0.4 : 1), tick = Math.floor((t - 0.2) / 0.06)
     if (host.holder && tick > this.ticks && tick <= 9) { this.ticks = tick; stage.haptic(host.holder, 0.16) }

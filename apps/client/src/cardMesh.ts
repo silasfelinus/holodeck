@@ -7,6 +7,7 @@ import '@babylonjs/core/Shaders/ShadersInclude/instancesDeclaration.js'
 import '@babylonjs/core/Shaders/ShadersInclude/instancesVertex.js'
 import { CARD } from '../../../packages/toys/cards.ts'
 import type { Deck } from '../../../packages/toys/decks.ts'
+import { AR_LAYER } from './arControl'
 import { paintSheet, planSheet } from './cardArt'
 import type { Sheet } from './cardArt'
 
@@ -92,7 +93,7 @@ export class CardMesh {
     this.material.backFaceCulling = false
     mesh.setVerticesData(VertexBuffer.PositionKind, positions); mesh.setVerticesData(VertexBuffer.NormalKind, normals); mesh.setIndices(indices)
     mesh.thinInstanceSetBuffer('matrix', this.matrices, 16, false); mesh.thinInstanceSetBuffer('look', this.looks, 4, false)
-    mesh.thinInstanceCount = 0; mesh.material = this.material; mesh.isPickable = false; mesh.hasVertexAlpha = false; mesh.alwaysSelectAsActiveMesh = true; mesh.setEnabled(false)
+    mesh.thinInstanceCount = 0; mesh.material = this.material; mesh.isPickable = false; mesh.hasVertexAlpha = false; mesh.alwaysSelectAsActiveMesh = true; mesh.layerMask |= AR_LAYER; mesh.setEnabled(false)
     this.sheet = planSheet(deck); this.texture = this.show(deck)
   }
   /** Other cards: a new sheet, and the old one off the graphics card. */
