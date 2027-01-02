@@ -1,4 +1,4 @@
-import { resourceDeck, type ResourceCard, type ResourceKind } from '../../../packages/toys/resource-decks.ts'
+import { resourceDeck, RESOURCE_NAMES, type ResourceCard, type ResourceKind } from '../../../packages/toys/resource-decks.ts'
 import { ResourceCatalog } from './resourceCatalog'
 import { PUBLIC_TAROT_PATH, tarotDeckReply } from '../../../packages/toys/tarot-decks.ts'
 import { DeckTable, PLAYING_DECKS, customDeck } from '../../../packages/toys/decks.ts'
@@ -80,16 +80,20 @@ export class DeckTablet {
     const taxonomies = [...new Set(this.#resources.map(card => card.resource.taxonomy).filter((name): name is string => !!name))]
     const choices = [undefined, ...taxonomies]
     const selection = resourceDeck(this.#resources, this.#kind, this.#filter, this.#volume)
+    const sourceButton = (kind: ResourceKind, x: number, y: number) => button(RESOURCE_NAMES[kind], x, y, () => this.#load(kind), this.#kind === kind)
     return [
       button('‹ Card decks', 32, 154, () => { this.#browse = false; this.#resources = []; this.#request++ }),
-      button('Characters', 210, 154, () => this.#load('character'), this.#kind === 'character'),
-      button('Facets', 388, 154, () => this.#load('facet'), this.#kind === 'facet'),
+      sourceButton('character', 210, 154),
+      sourceButton('facet', 388, 154),
+      sourceButton('bot', 566, 154),
+      sourceButton('dream-location', 32, 201),
+      sourceButton('scenario', 210, 201),
       ...(this.#kind === 'facet' && this.#resources.length ? choices.slice(this.#catalogPage * 12, (this.#catalogPage + 1) * 12).map((taxonomy, i) =>
-        button(taxonomy?.toLowerCase().replaceAll('_', ' ').replace(/^./, c => c.toUpperCase()) ?? 'All Facets', 32 + (i % 4) * 178, 246 + Math.floor(i / 4) * 47,
+        button(taxonomy?.toLowerCase().replaceAll('_', ' ').replace(/^./, c => c.toUpperCase()) ?? 'All Facets', 32 + (i % 4) * 178, 276 + Math.floor(i / 4) * 43,
           () => { this.#filter = taxonomy; this.#volume = 0 }, this.#filter === taxonomy)) : []),
       ...(this.#kind === 'facet' && choices.length > 12 ? [
-        button('‹ Types', 32, 392, () => { this.#catalogPage-- }, false, this.#catalogPage === 0),
-        button('Types ›', 210, 392, () => { this.#catalogPage++ }, false, (this.#catalogPage + 1) * 12 >= choices.length),
+        button('‹ Types', 32, 409, () => { this.#catalogPage-- }, false, this.#catalogPage === 0),
+        button('Types ›', 210, 409, () => { this.#catalogPage++ }, false, (this.#catalogPage + 1) * 12 >= choices.length),
       ] : []),
       button('‹ Volume', 32, 458, () => { this.#volume-- }, false, this.#volume === 0),
       button('Volume ›', 210, 458, () => { this.#volume++ }, false, !resourceDeck(this.#resources, this.#kind, this.#filter, this.#volume + 1)),
@@ -188,7 +192,7 @@ export class DeckTablet {
     for (const item of controls) if (item.label) button(item.label, item.x, item.y, item.w, item.h, item.active, item.disabled, 19)
     c.fillStyle = FRONT.ink; c.font = 'bold 21px system-ui'
     if (this.#browse) {
-      c.fillText(this.#message || (resourceDeck(this.#resources, this.#kind, this.#filter, this.#volume)?.name ?? 'Choose a source'), 32, 226, 704)
+      c.fillText(this.#message || (resourceDeck(this.#resources, this.#kind, this.#filter, this.#volume)?.name ?? 'Choose a source'), 32, 265, 704)
       return
     }
     if(this.#mode==='choose'){c.fillText(this.#note || 'Checking the current public decks…',32,226,704);return}

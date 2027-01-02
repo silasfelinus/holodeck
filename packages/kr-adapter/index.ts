@@ -1,4 +1,4 @@
-import { projectResourceCards, type ResourceCard, type ResourceKind } from '../toys/resource-decks.ts'
+import { isNarrowResourceKind, NARROW_RESOURCE_TOPICS, projectNarrowPage, projectResourceCards, type ResourceCard, type ResourceKind, type NarrowResourceKind } from '../toys/resource-decks.ts'
 import { createHash } from 'node:crypto'
 import { meshChoicesFromPublicCatalog, parseMeshReference, MAX_MESH_BYTES } from '../scene-protocol/mesh-catalog.ts'
 import type { MeshChoice } from '../scene-protocol/mesh-catalog.ts'
@@ -118,8 +118,7 @@ export function kindRobotsAdapter(base: string, request: typeof fetch = fetch): 
   async function get(path: string, bearer: string) {
     try { return await check(path, bearer) } catch { return null }
   }
-  async function resourceJson(reply: Response): Promise<{ success?: unknown; data?: unknown }> {
-    const limit = 4_000_000
+  async function resourceJson(reply: Response, limit = 4_000_000): Promise<{ success?: unknown; data?: unknown }> {
     if (!reply.body || Number(reply.headers.get('content-length')) > limit) throw new NoAnswerError()
     const reader = reply.body.getReader(), decoder = new TextDecoder()
     let bytes = 0, json = ''
@@ -132,7 +131,31 @@ export function kindRobotsAdapter(base: string, request: typeof fetch = fetch): 
       }
     } finally { await reader.cancel().catch(() => {}) }
   }
+  async function narrowResourceCards(bearer: string, actorId: number | null, kind: NarrowResourceKind): Promise<ResourceCard[]> {
+    const cards: ResourceCard[] = []
+    let after = 0
+    const totalDeadline = AbortSignal.timeout(35_000)
+    try {
+      for (let page = 0; page < 33; page++) {
+        const url = new URL('/api/holodeck/deck-catalog', origin)
+        url.searchParams.set('source', NARROW_RESOURCE_TOPICS[kind])
+        url.searchParams.set('after', String(after))
+        const reply = await request(url, {
+          headers: { Accept: 'application/json', ...(bearer ? { Authorization: 'Bearer ' + bearer } : {}) },
+          credentials: 'omit', cache: 'no-store', redirect: 'error', signal: AbortSignal.any([totalDeadline, AbortSignal.timeout(8000)]),
+        })
+        if (!reply.ok) throw new NoAnswerError()
+        const receipt = projectNarrowPage(await resourceJson(reply, 64_000), kind, actorId, after)
+        cards.push(...receipt.cards)
+        if (cards.length > 4096) throw new NoAnswerError()
+        if (receipt.next === null) return cards
+        after = receipt.next
+      }
+    } catch { throw new NoAnswerError() }
+    throw new NoAnswerError()
+  }
   async function resourceCards(bearer: string, ownerId: number | null, kind: ResourceKind): Promise<ResourceCard[]> {
+    if (isNarrowResourceKind(kind)) return narrowResourceCards(bearer, ownerId, kind)
     const collected = new Map<string, ResourceCard>()
     const size = 1000
     const max = 4096

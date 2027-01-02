@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { kindRobotsAdapter } from '../packages/kr-adapter/index.ts'
-import { projectResourceCards, resourceDeck } from '../packages/toys/resource-decks.ts'
+import { projectNarrowPage, projectResourceCards, resourceDeck } from '../packages/toys/resource-decks.ts'
 import { DeckTable, MAX_CARDS } from '../packages/toys/decks.ts'
 const row = { id: 1, name: 'Character', title: 'Harbor', taxonomy: 'SETTING', isPublic: true, isMature: false, isActive: true }
 test('even an admin listing is narrowed to public and the exact viewer, omitting inactive and mature', () => {
@@ -52,4 +52,43 @@ test('a late response from the previous viewer cannot repopulate the client', as
   const next = catalog.load('character')
   finish(Response.json({ actorId: 1, cards: [] }))
   await assert.rejects(next, /unavailable/, 'a guest never accepts a signed-in receipt')
+})
+
+
+test('narrow canonical receipts cannot substitute another viewer, catalog, or nonadvancing cursor', () => {
+  const valid = { success: true, data: { source: 'scenarios', actorId: 9, next: 20,
+    cards: [{ id: 11, label: 'Private fixture', prompt: 'never sent to the deck' }],
+  } }
+  assert.deepEqual(projectNarrowPage(valid, 'scenario', 9, 10), {
+    next: 20, cards: [{ id: 'kind-robots:scenario:11', label: 'Private fixture', resource: { kind: 'scenario', sourceId: 11 } }],
+  })
+  assert.throws(() => projectNarrowPage(valid, 'scenario', null, 10))
+  assert.throws(() => projectNarrowPage(valid, 'scenario', 8, 10))
+  assert.throws(() => projectNarrowPage(valid, 'bot', 9, 10))
+  assert.throws(() => projectNarrowPage({ ...valid, data: { ...valid.data, next: 10 } }, 'scenario', 9, 10))
+  assert.throws(() => projectNarrowPage({ ...valid, data: { ...valid.data, cards: [{ id: 11, label: 'One' }, { id: 11, label: 'Two' }] } }, 'scenario', 9, 10))
+})
+
+test('Bots, Dream Locations and Scenarios paginate only through the fixed compact KR route', async () => {
+  const seen: string[] = []
+  const adapter = kindRobotsAdapter('https://example.test', async (target, init) => {
+    const url = new URL(String(target))
+    assert.equal(url.origin + url.pathname, 'https://example.test/api/holodeck/deck-catalog')
+    assert.equal(init?.cache, 'no-store'); assert.equal(init?.redirect, 'error')
+    const bearer = new Headers(init?.headers).get('authorization')
+    const actorId = bearer === 'Bearer caller.jwt.test' ? 42 : null
+    const source = url.searchParams.get('source')
+    const after = Number(url.searchParams.get('after'))
+    seen.push(source + ':' + after + ':' + (bearer ?? 'guest'))
+    return Response.json({ success: true, data: { source, actorId, next: after === 0 ? 20 : null, cards: [{ id: after + 1, label: 'Fixture' }] } })
+  })
+  assert.deepEqual((await adapter.resourceCards!('', null, 'bot')).map(card => card.id), ['kind-robots:bot:1', 'kind-robots:bot:21'])
+  assert.deepEqual((await adapter.resourceCards!('caller.jwt.test', 42, 'dream-location')).map(card => card.id), ['kind-robots:dream-location:1', 'kind-robots:dream-location:21'])
+  assert.deepEqual((await adapter.resourceCards!('caller.jwt.test', 42, 'scenario')).map(card => card.id), ['kind-robots:scenario:1', 'kind-robots:scenario:21'])
+  assert.deepEqual(seen, [
+    'bots:0:guest', 'bots:20:guest',
+    'dream-locations:0:Bearer caller.jwt.test', 'dream-locations:20:Bearer caller.jwt.test',
+    'scenarios:0:Bearer caller.jwt.test', 'scenarios:20:Bearer caller.jwt.test',
+  ])
+  await assert.rejects(adapter.resourceCards!('other.jwt.test', 42, 'scenario'))
 })

@@ -36,7 +36,7 @@ export class ResourceCatalog {
         !receipt.cards.every(card => card?.resource?.kind === kind && Number.isSafeInteger(card.resource.sourceId) &&
           card.resource.sourceId >= 1 && card.id === 'kind-robots:' + kind + ':' + card.resource.sourceId &&
           typeof card.label === 'string' && card.label.length > 0 && card.label.length <= 100 &&
-          (kind === 'character' ? card.resource.taxonomy === undefined : typeof card.resource.taxonomy === 'string' &&
+          (kind !== 'facet' ? card.resource.taxonomy === undefined : typeof card.resource.taxonomy === 'string' &&
             /^[A-Z][A-Z_]{0,47}$/.test(card.resource.taxonomy))))
         throw new Error('Resource catalog unavailable')
       // Only copy display data. No art links, callable actions or recipe state.
