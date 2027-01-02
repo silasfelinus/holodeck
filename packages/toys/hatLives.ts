@@ -265,7 +265,7 @@ const LIVES: Readonly<Record<SurpriseId, Life>> = {
   },
   silks: {
     loose(one, body, sense) {
-      if (one.mode === 'new') { silks(one, SILK.first, body.at); for (let i = 1; i < one.line.length; i++) one.line[i] = add(one.line[i]!, body.v, 0.004 * i); one.mode = 'free' }
+      if (one.mode === 'new') { silks(one, SILK.first, body.at); for (let i = 1; i < one.line.length; i++) { const a = i * 1.1 + one.seed * TAU, out: Vec3 = [Math.sin(a), 0, Math.cos(a)]; one.line[i] = add(add(one.line[i]!, body.v, 0.004 * i), out, 0.03 * i); one.was[i] = add(one.was[i]!, out, 0.03 * i) } one.mode = 'free' }
       if (one.mode === 'pull') one.mode = 'free'
       if (body.rest >= 1 && one.t > 3) return
       if (body.rest < 1) { if (fall(body, sense.dt, sense.world, SURPRISES.silks.radius)) one.t = 0 }
@@ -488,7 +488,7 @@ const LIVES: Readonly<Record<SurpriseId, Life>> = {
       const { dt, eyes, way, say, floor } = sense, r = SURPRISES.star.radius
       one.yaw += dt * (one.mode === 'fall' ? 7 : 1.3)
       if (one.mode === 'rise') { body.v[1] -= 4.5 * dt; drift(body, sense, r, 0.2); if (body.v[1] < 0.1) { now(one, 'hang'); say('twinkle', body.at) } return }
-      if (one.mode === 'hang') { body.v = [0, 0, 0]; if (one.t > 0.8) now(one, 'fall'); return }
+      if (one.mode === 'hang') { body.v = [0, 0, 0]; if (one.t > 0.8) { now(one, 'fall'); one.cool = 0 } return }
       const l = Math.hypot(way[0], way[2]) || 1, lap: Vec3 = [eyes[0] + way[0] / l * 0.55, eyes[1] - 0.35, eyes[2] + way[2] / l * 0.55]
       if (one.mode === 'fall') {
         // Down it comes, to wherever somebody might catch it.

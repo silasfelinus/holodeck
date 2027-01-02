@@ -3,6 +3,7 @@
 // out only at night, and two wait for something else to have happened first. Nothing on the
 // tablet says which; that is for whoever reaches in to find out. Pure: what each of them
 // does is in hatLives.ts, and what they look like in hatShapes.ts.
+import type { Voice } from './stuff.ts'
 import { odds, RARITY } from '../resonance/rarity.ts'
 import type { Rarity } from '../resonance/rarity.ts'
 
@@ -24,33 +25,43 @@ export type Surprise = {
   tall: number
   /** The middle of it, from the hand that holds it. */
   grip: readonly [number, number, number]
+  /** Kilograms, how much of a knock comes back, and what it sounds like when another toy runs into it. */
+  weight: number; springs?: number; voice?: Voice
+  /** An approved public model in Kind Robots' catalog, and how far round it has to be turned to look ahead. One that is approved later with the key `hat-` and the name here goes before it, and before the shapes in hatShapes.ts. */
+  model?: { id: number; sha256: string; turn: number }
 }
 const WINTER = [12, 1, 2], SPRING = [3, 4, 5], SUMMER = [6, 7, 8], AUTUMN = [9, 10, 11]
 const all = {
-  rabbit: { name: 'The rabbit', does: 'somersault', color: '#f9ead4', when: 'always', body: 'code', radius: 0.11, tall: 0.27, grip: [0, 0.1, 0.02] },
-  moon: { name: 'The moon', does: 'next phase', color: '#f4dc8c', when: 'always', body: 'plain', radius: 0.085, tall: 0.17, grip: [0, 0.07, 0.07] },
-  flowers: { name: 'Flowers for somebody', does: 'sniff', color: '#ef78a1', when: 'always', body: 'code', radius: 0.09, tall: 0.3, grip: [0, 0.07, 0] },
-  silks: { name: 'The last silk', does: 'one more', color: '#ff5d8f', when: 'always', body: 'plain', radius: 0.03, tall: 0.1, grip: [0, 0, 0.03] },
-  duck: { name: 'Rubber duck', does: 'quack', color: '#ffc629', when: 'always', body: 'mesh', radius: 0.075, tall: 0.15, grip: [0, 0.07, 0.06] },
-  chicken: { name: 'Rubber chicken', does: 'squeeze', color: '#f6c33a', when: 'always', body: 'code', radius: 0.06, tall: 0.42, grip: [0, -0.02, 0.02] },
-  teeth: { name: 'Chattering teeth', does: 'wind them up', color: '#e8455a', when: 'always', body: 'code', radius: 0.06, tall: 0.12, grip: [0, 0.05, 0.05] },
-  cloud: { name: 'Your own weather', does: 'grumble', color: '#8fb7d9', when: 'always', body: 'plain', radius: 0.14, tall: 0.2, grip: [0, 0.13, 0.08] },
-  dog: { name: 'Invisible dog', does: 'speak', color: '#d64b3c', when: 'always', body: 'plain', radius: 0.05, tall: 0.3, grip: [0, 0, 0] },
-  'pointed-hat': { name: 'Another hat', does: 'look under it', color: '#8b4bb0', when: 'always', body: 'mesh', radius: 0.07, tall: 0.14, grip: [0, 0.06, 0.07] },
-  gloves: { name: 'Your audience', does: 'take a bow', color: '#ffffff', when: 'always', body: 'code', radius: 0.09, tall: 0.18, grip: [0, 0.1, 0.03] },
-  card: { name: 'Is this your card?', does: 'change it', color: '#f4f1e8', when: 'always', body: 'plain', radius: 0.012, tall: 0.2, grip: [0, 0.08, 0.02] },
-  whale: { name: 'A very small whale', does: 'thar she blows', color: '#4f86b8', when: 'rare', body: 'mesh', radius: 0.1, tall: 0.14, grip: [0, 0.05, 0.1] },
-  bear: { name: 'Bear, professional', does: 'one more ball', color: '#a86b3c', when: 'rare', body: 'mesh', radius: 0.19, tall: 0.38, grip: [0, 0.12, 0.05] },
-  hole: { name: 'A hole', does: 'shake it out', color: '#2a1638', when: 'rare', body: 'plain', radius: 0.02, tall: 0.5, grip: [0, 0.02, 0.1] },
-  star: { name: 'A fallen star', does: 'twinkle', color: '#ffe67a', when: 'rare', body: 'plain', radius: 0.07, tall: 0.14, grip: [0, 0.06, 0.05] },
-  snowball: { name: 'Snowball', does: 'make it snow', color: '#e8f6ff', when: { months: WINTER }, body: 'plain', radius: 0.05, tall: 0.1, grip: [0, 0.02, 0.05] },
-  umbrella: { name: 'Umbrella', does: 'open or close', color: '#e0529c', when: { months: SPRING }, body: 'code', radius: 0.05, tall: 0.6, grip: [0, 0, 0] },
-  beachball: { name: 'Beach ball', does: 'serve', color: '#ff7a59', when: { months: SUMMER }, body: 'plain', radius: 0.19, tall: 0.38, grip: [0, 0.04, 0.2] },
-  pumpkin: { name: 'Hungry pumpkin', does: 'burp', color: '#ff8a1f', when: { months: AUTUMN }, body: 'code', radius: 0.12, tall: 0.24, grip: [0, 0.1, 0.07] },
-  fireflies: { name: 'Fireflies', does: 'all together now', color: '#c9ff6b', when: 'night', body: 'plain', radius: 0.05, tall: 0.3, grip: [0, 0.12, 0.08] },
-  owl: { name: 'The owl', does: 'ask it something', color: '#a9825a', when: 'night', body: 'code', radius: 0.12, tall: 0.25, grip: [0, 0.14, 0.04] },
-  chest: { name: 'Chest, no key', does: 'knock', color: '#3b6ad0', when: { after: 'rabbit-home' }, body: 'mesh', radius: 0.09, tall: 0.18, grip: [0, 0.07, 0.1] },
-  robot: { name: 'Small tidy robot', does: 'beep', color: '#8fd6c0', when: { after: 'crowded' }, body: 'mesh', radius: 0.13, tall: 0.26, grip: [0, 0.08, 0.05] },
+  rabbit: { name: 'The rabbit', does: 'somersault', color: '#f9ead4', when: 'always', body: 'code', radius: 0.11, tall: 0.27, grip: [0, 0.1, 0.02], weight: 0.5, voice: 'soft' },
+  moon: { name: 'The moon', does: 'next phase', color: '#f4dc8c', when: 'always', body: 'plain', radius: 0.085, tall: 0.17, grip: [0, 0.07, 0.07], weight: 0.3, springs: 0.5, voice: 'metal' },
+  flowers: { name: 'Flowers for somebody', does: 'sniff', color: '#ef78a1', when: 'always', body: 'code', radius: 0.09, tall: 0.3, grip: [0, 0.07, 0], weight: 0.1, springs: 0.1, voice: 'soft' },
+  silks: { name: 'The last silk', does: 'one more', color: '#ff5d8f', when: 'always', body: 'plain', radius: 0.03, tall: 0.1, grip: [0, 0, 0.03], weight: 0.05, springs: 0, voice: 'soft' },
+  duck: { name: 'Rubber duck', does: 'quack', color: '#ffc629', when: 'always', body: 'mesh', radius: 0.075, tall: 0.15, grip: [0, 0.07, 0.06], weight: 0.12, springs: 0.6, voice: 'rubber',
+    model: { id: 85731, sha256: '43b335051a036e14160445515e0dbae4bb2aee7b75d8959930bb79199784ec34', turn: 0 } },
+  chicken: { name: 'Rubber chicken', does: 'squeeze', color: '#f6c33a', when: 'always', body: 'code', radius: 0.06, tall: 0.42, grip: [0, -0.02, 0.02], weight: 0.2, springs: 0.6, voice: 'rubber' },
+  teeth: { name: 'Chattering teeth', does: 'wind them up', color: '#e8455a', when: 'always', body: 'code', radius: 0.06, tall: 0.12, grip: [0, 0.05, 0.05], weight: 0.25, springs: 0.5 },
+  cloud: { name: 'Your own weather', does: 'grumble', color: '#8fb7d9', when: 'always', body: 'plain', radius: 0.14, tall: 0.2, grip: [0, 0.13, 0.08], weight: 0.01, springs: 0, voice: 'soft' },
+  dog: { name: 'Invisible dog', does: 'speak', color: '#d64b3c', when: 'always', body: 'plain', radius: 0.05, tall: 0.3, grip: [0, 0, 0], weight: 0.1, springs: 0, voice: 'soft' },
+  'pointed-hat': { name: 'Another hat', does: 'look under it', color: '#8b4bb0', when: 'always', body: 'mesh', radius: 0.07, tall: 0.14, grip: [0, 0.06, 0.07], weight: 0.12, springs: 0.2, voice: 'soft',
+    model: { id: 85737, sha256: '0aba20c2e5d11da943ea4eb1019c13fed49284146aced9c6943096e3f0180ace', turn: Math.PI / 2 } },
+  gloves: { name: 'Your audience', does: 'take a bow', color: '#ffffff', when: 'always', body: 'code', radius: 0.09, tall: 0.18, grip: [0, 0.1, 0.03], weight: 0.1, springs: 0.3, voice: 'soft' },
+  card: { name: 'Is this your card?', does: 'change it', color: '#f4f1e8', when: 'always', body: 'plain', radius: 0.012, tall: 0.2, grip: [0, 0.08, 0.02], weight: 0.01, springs: 0.1, voice: 'soft' },
+  whale: { name: 'A very small whale', does: 'thar she blows', color: '#4f86b8', when: 'rare', body: 'mesh', radius: 0.1, tall: 0.14, grip: [0, 0.05, 0.1], weight: 0.6, springs: 0.4, voice: 'rubber',
+    model: { id: 85123, sha256: 'd0c26e7d059c7825f8497b35d196ac05b29af3919383a4750fa4484d00a61ec6', turn: Math.PI / 2 } },
+  bear: { name: 'Bear, professional', does: 'one more ball', color: '#a86b3c', when: 'rare', body: 'mesh', radius: 0.19, tall: 0.38, grip: [0, 0.12, 0.05], weight: 1.5, springs: 0.2, voice: 'soft',
+    model: { id: 85121, sha256: 'c53ba567380377c4cfb40836e5cddb335d90c9332c90c2ab45ac91b975ebde26', turn: 0 } },
+  hole: { name: 'A hole', does: 'shake it out', color: '#2a1638', when: 'rare', body: 'plain', radius: 0.02, tall: 0.5, grip: [0, 0.02, 0.1], weight: 0.01, springs: 0, voice: 'soft' },
+  star: { name: 'A fallen star', does: 'twinkle', color: '#ffe67a', when: 'rare', body: 'plain', radius: 0.07, tall: 0.14, grip: [0, 0.06, 0.05], weight: 0.2, springs: 0.6, voice: 'metal' },
+  snowball: { name: 'Snowball', does: 'make it snow', color: '#e8f6ff', when: { months: WINTER }, body: 'plain', radius: 0.05, tall: 0.1, grip: [0, 0.02, 0.05], weight: 0.3, springs: 0.2, voice: 'soft' },
+  umbrella: { name: 'Umbrella', does: 'open or close', color: '#e0529c', when: { months: SPRING }, body: 'code', radius: 0.05, tall: 0.6, grip: [0, 0, 0], weight: 0.3, springs: 0.3, voice: 'wood' },
+  beachball: { name: 'Beach ball', does: 'serve', color: '#ff7a59', when: { months: SUMMER }, body: 'plain', radius: 0.19, tall: 0.38, grip: [0, 0.04, 0.2], weight: 0.09, springs: 0.85, voice: 'rubber' },
+  pumpkin: { name: 'Hungry pumpkin', does: 'burp', color: '#ff8a1f', when: { months: AUTUMN }, body: 'code', radius: 0.12, tall: 0.24, grip: [0, 0.1, 0.07], weight: 1.6, springs: 0.2, voice: 'wood' },
+  fireflies: { name: 'Fireflies', does: 'all together now', color: '#c9ff6b', when: 'night', body: 'plain', radius: 0.05, tall: 0.3, grip: [0, 0.12, 0.08], weight: 0.01, springs: 0, voice: 'soft' },
+  owl: { name: 'The owl', does: 'ask it something', color: '#a9825a', when: 'night', body: 'code', radius: 0.12, tall: 0.25, grip: [0, 0.14, 0.04], weight: 0.6, springs: 0.2, voice: 'soft' },
+  chest: { name: 'Chest, no key', does: 'knock', color: '#3b6ad0', when: { after: 'rabbit-home' }, body: 'mesh', radius: 0.09, tall: 0.18, grip: [0, 0.07, 0.1], weight: 1.4, springs: 0.25, voice: 'wood',
+    model: { id: 85735, sha256: 'b3acc59f52c9b6bf1efcfe9d180a998ad651514e207333b420129bd28f32c677', turn: 0 } },
+  robot: { name: 'Small tidy robot', does: 'beep', color: '#8fd6c0', when: { after: 'crowded' }, body: 'mesh', radius: 0.13, tall: 0.26, grip: [0, 0.08, 0.05], weight: 1, springs: 0.3, voice: 'metal',
+    model: { id: 85740, sha256: 'c68338a93f680a2b36a68194d88c94046c665d0509dbbc062682a02a8f4ec16c', turn: 0 } },
 } as const satisfies Record<string, Surprise>
 export type SurpriseId = keyof typeof all
 export const SURPRISES: Readonly<Record<SurpriseId, Surprise>> = all

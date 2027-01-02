@@ -59,8 +59,8 @@ function flowers() {
     c.add(ball(9, 6), heart, { at: [x, y + 0.011, z], size: [0.0125, 0.0085, 0.0125] })
     c.add(ball(7, 4), '#3fb36f', { at: [x * 0.55 + 0.014, 0.01, z * 0.5], size: [0.02, 0.004, 0.009], turn: [0, x * 20, 0.5] })
   }
-  // Brown paper, and a bow that took three goes.
-  c.add(pot([[0.006, -0.1], [0.024, -0.06], [0.046, 0.0], [0.066, 0.04], [0.061, 0.038], [0.042, 0.0], [0.018, -0.06]], 9), '#c89b6a', { turn: UP })
+  // Paper, and a bow that took three goes.
+  c.add(pot([[0.006, -0.1], [0.024, -0.06], [0.046, 0.0], [0.066, 0.04], [0.061, 0.038], [0.042, 0.0], [0.018, -0.06]], 9), '#f8e9cf', { turn: UP })
   c.add(pot([[0.03, -0.052], [0.036, -0.047], [0.036, -0.037], [0.031, -0.032]], 14), RED, { turn: UP, look: 'shine' })
   for (const s of [-1, 1]) c.add(ball(8, 6), RED, { at: [s * 0.021, -0.041, 0.039], size: [0.02, 0.011, 0.008], turn: [0, 0, s * 0.4], look: 'shine' })
   return c.lump
@@ -277,14 +277,27 @@ function robot() {
   return c.lump
 }
 
-export type HatShape = 'hat-rabbit' | 'hat-moon' | 'hat-flowers' | 'hat-silk' | 'hat-duck' | 'hat-chicken' | 'hat-cloud' | 'hat-loop' | 'hat-line' | 'hat-collar' | 'hat-pointed-hat' | 'hat-glove' |
+/** The same thing in a mirror. */
+function mirrored({ positions, normals, colors, indices }: Lump): Lump {
+  const other = (list: readonly number[]) => list.map((v, i) => i % 3 ? v : -v), turned: number[] = []
+  for (let i = 0; i < indices.length; i += 3) turned.push(indices[i]!, indices[i + 2]!, indices[i + 1]!)
+  return { positions: other(positions), normals: other(normals), colors: [...colors], indices: turned }
+}
+function heart() {
+  const c = new Clay()
+  for (const s of [-1, 1]) c.add(ball(9, 7), '#ff4f7b', { at: [s * 0.36, 0.28, 0], size: [0.5, 0.5, 0.32], look: 'shine' }).add(ball(9, 7), '#ff4f7b', { at: [s * 0.2, -0.22, 0], size: [0.36, 0.72, 0.28], turn: [0, 0, s * -0.64], look: 'shine' })
+  return c.lump
+}
+function note() { const c = new Clay(); c.add(ball(9, 6), '#2a1d33', { at: [-0.3, -0.6, 0], size: [0.4, 0.3, 0.2], turn: [0, 0, 0.35] }).add(rod([[0.04, -0.5, 0], [0.04, 0.7, 0]], 0.08, 6), '#2a1d33').add(rod([[0.04, 0.7, 0], [0.3, 0.45, 0], [0.48, 0.1, 0]], [0.13, 0.11, 0.03], 6), '#2a1d33'); return c.lump }
+
+export type HatShape = 'hat-rabbit' | 'hat-moon' | 'hat-flowers' | 'hat-silk' | 'hat-duck' | 'hat-chicken' | 'hat-cloud' | 'hat-loop' | 'hat-line' | 'hat-collar' | 'hat-pointed-hat' | 'hat-glove' | 'hat-glove-left' | 'hat-heart' | 'hat-note' |
   'hat-card-heart' | 'hat-card-spade' | 'hat-card-club' | 'hat-card-diamond' | 'hat-card-joker' | 'hat-whale' | 'hat-bear' | 'hat-hole' | 'hat-star' | 'hat-snowball' | 'hat-umbrella' | 'hat-umbrella-open' | 'hat-beachball' |
   'hat-pumpkin' | 'hat-pumpkin-foot' | 'hat-owl' | 'hat-owl-head' | 'hat-chest' | 'hat-robot'
 export function hatShapes(): Record<HatShape, Lump> {
-  const dog = lead(), shade = umbrella(), mouth = pumpkin(), bird = owl()
+  const dog = lead(), shade = umbrella(), mouth = pumpkin(), bird = owl(), hand = glove()
   return {
     'hat-rabbit': rabbit(), 'hat-moon': moon(), 'hat-flowers': flowers(), 'hat-silk': silk(), 'hat-duck': duck(), 'hat-chicken': chicken(), 'hat-cloud': cloud(), 'hat-loop': dog.loop, 'hat-line': dog.line, 'hat-collar': dog.collar,
-    'hat-pointed-hat': pointedHat(), 'hat-glove': glove(), 'hat-card-heart': card('heart'), 'hat-card-spade': card('spade'), 'hat-card-club': card('club'), 'hat-card-diamond': card('diamond'), 'hat-card-joker': card('joker'),
+    'hat-pointed-hat': pointedHat(), 'hat-glove': hand, 'hat-glove-left': mirrored(hand), 'hat-heart': heart(), 'hat-note': note(), 'hat-card-heart': card('heart'), 'hat-card-spade': card('spade'), 'hat-card-club': card('club'), 'hat-card-diamond': card('diamond'), 'hat-card-joker': card('joker'),
     'hat-whale': whale(), 'hat-bear': bear(), 'hat-hole': hole(), 'hat-star': star(), 'hat-snowball': snowball(), 'hat-umbrella': shade.shut, 'hat-umbrella-open': shade.open, 'hat-beachball': beachball(),
     'hat-pumpkin': mouth.top, 'hat-pumpkin-foot': mouth.foot, 'hat-owl': bird.body, 'hat-owl-head': bird.head, 'hat-chest': chest(), 'hat-robot': robot(),
   }
