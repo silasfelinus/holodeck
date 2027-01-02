@@ -14,14 +14,18 @@ import type { DanceRig, Held } from './rig.ts'
 import { DANCE_BONES } from './rig.ts'
 
 /** What a job has to know of her, in metres: the height of her hips, where the joint at the base of her skull is, where her lips are from it,
- *  and how far her front stands out from her spine, which a guitar hangs in front of. */
-export type Build = { hips: number; skull: number; ahead: number; lips: Vec; front: number }
-export const BUILD: Build = { hips: 1, skull: 1.5, ahead: 0, lips: [0, 0.035, 0.1], front: 0.17 }
+ *  how far her front stands out from her spine, which a guitar hangs in front of, and how far in from the way she was made each foot stands,
+ *  for DanceRig.solve. */
+export type Build = { hips: number; skull: number; ahead: number; lips: Vec; front: number; narrow: number }
+export const BUILD: Build = { hips: 1, skull: 1.5, ahead: 0, lips: [0, 0.035, 0.1], front: 0.17, narrow: 0.09 }
+/** How far from her middle a foot stands at ease, for hips a metre up. Most of the band were made with their feet about there; the sisters, with
+ *  their feet far apart, keep the most that `solve` was written to bring them in. */
+const STANCE = 0.095
 /** Hers, read from her own rig. `lips` is further out on a muzzle, and both are measured on her model. */
 export function buildOf(rig: DanceRig, lips: Vec = BUILD.lips, front = BUILD.front): Build {
-  rig.solve(atEase())
-  const head = rig.places[DANCE_BONES.indexOf('Head')]!
-  return { hips: rig.size, skull: head[1], ahead: head[2], lips, front }
+  rig.solve(atEase(), [], 0)
+  const at = (bone: typeof DANCE_BONES[number]) => rig.places[DANCE_BONES.indexOf(bone)]!, head = at('Head'), feet = (at('LeftFoot')[0] - at('RightFoot')[0]) / 2 / rig.size
+  return { hips: rig.size, skull: head[1], ahead: head[2], lips, front, narrow: Math.min(BUILD.narrow, feet - STANCE) }
 }
 
 /** A prop's place and how it is turned: `along` is its long side (a mic's head, a guitar's neck), `front` its face. */
@@ -63,7 +67,8 @@ export const HAND_MIC: Job = {
 
 // ---- A microphone on a stand ----
 const STAND_AHEAD = 0.1
-const standMic = (b: Build): Vec => [0, b.skull + b.lips[1] - 0.02, b.ahead + b.lips[2] + STAND_AHEAD]
+/** Just under her lips, so that they can be seen. */
+const standMic = (b: Build): Vec => [0, b.skull + b.lips[1] - 0.055, b.ahead + b.lips[2] + STAND_AHEAD]
 export const STAND_MIC: Job = {
   id: 'stand-mic', busy: [RIGHT], rooted: true,
   play(hands, c, b) {
