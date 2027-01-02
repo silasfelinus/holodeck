@@ -186,20 +186,20 @@ export function packsNamed(packs, name) {
 export function planPack(inventoryPath, ledger, source, kind = 'static') {
   const bytes = readFileSync(inventoryPath)
   const reasons = new Map()
-  let exportable = 0, held = 0, offset = 0
+  let exportable = 0, held = 0, untextured = 0, offset = 0
   while (offset !== null) {
     let plan
     try { plan = prepareBatch(bytes, ledger, source, { offset, limit: 25, kind }) }
     catch (error) { reasons.set(error.message, (reasons.get(error.message) ?? 0) + 1); break }
-    exportable += plan.requests.length; held += plan.held.length
+    exportable += plan.requests.length; untextured += plan.requests.filter(row => row.missingTextures).length; held += plan.held.length
     for (const row of plan.held) for (const reason of row.reasons) reasons.set(reason, (reasons.get(reason) ?? 0) + 1)
     offset = plan.nextOffset
   }
   const heldReasons = [...reasons].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 20)
     .map(([reason, objects]) => ({ reason: reason.slice(0, 300), objects }))
-  if (kind !== 'characters') return { exportable, held, heldReasons }
+  if (kind !== 'characters') return { exportable, held, untextured, heldReasons }
   const { meshes, clips } = clipsBySkeleton(JSON.parse(bytes.toString('utf8')))
-  return { exportable, held, heldReasons: meshes.size ? heldReasons : [], animals: meshes.size, clipsFound: clips }
+  return { exportable, held, untextured, heldReasons: meshes.size ? heldReasons : [], animals: meshes.size, clipsFound: clips }
 }
 
 // The inventory tool leaves a full package copy beside its report. Only the
@@ -366,6 +366,8 @@ function runVaultUnlocked(vaultInventory, workspace, editor, ledgerPath, private
   }
   const failed = (job, error) => {
     job.reason = String(error.message).slice(0, 500)
+    // One pack too big for the limit must not keep the rest of the vault waiting.
+    if (/Pack larger than scratch limit/.test(job.reason)) { job.attempts--; job.status = 'pending'; progress(job.reason); return }
     if (/scratch budget exceeded|Not enough space/i.test(job.reason)) { job.attempts--; job.status = 'pending'; stop = 'scratch-budget: ' + job.reason; return }
     if (!reachable()) { job.attempts--; job.status = 'pending'; stop = 'private-root-unreachable'; return }
     job.status = job.attempts >= MAX_ATTEMPTS ? 'gave-up' : 'failed'
@@ -377,7 +379,9 @@ function runVaultUnlocked(vaultInventory, workspace, editor, ledgerPath, private
     if (!['done', 'blocked-dependencies', 'gave-up'].includes(record.status)) return
     const source = sourceOf(pack)
     if (classifyPackLicense(ledgerRows.get(key(source))) !== 'eligible-private-candidate') return
-    const kinds = record.status === 'done' && !record.engineContentPolicy && record.held > 0 ? ['characters', 'engine-textures'] : ['characters']
+    const revisit = record.status === 'done' && record.held > 0
+    const kinds = ['characters', ...(revisit && !record.engineContentPolicy ? ['engine-textures'] : []),
+      ...(revisit && !record.missingTexturePolicy ? ['missing-textures'] : [])]
     for (const kind of kinds) {
       const passes = record.passes ??= {}
       const pass = passes[kind] ??= { status: 'pending', attempts: 0, nextOffset: 0, delivered: 0 }
@@ -390,13 +394,13 @@ function runVaultUnlocked(vaultInventory, workspace, editor, ledgerPath, private
       if (!mayWork()) continue
       worked++
       progress('Converting ' + pack.pack + (kind === 'characters' ? ': ' + pass.exportable + ' animals or characters'
-        : ': ' + pass.exportable + ' models that use built-in textures'))
+        : ': ' + pass.exportable + (kind === 'missing-textures' ? ' models that lack a texture' : ' models that use built-in textures')))
       pass.status = 'running'; pass.attempts++; pass.reason = null; save()
       convert(pack, record, pass, source, { kind, ...(kind === 'characters' ? { limit: 5 } : {}) })
       progress(pack.pack + ': ' + pass.status + ', ' + pass.delivered + ' delivered' +
         (pass.clips ? ' with ' + pass.clips + ' clips' : '') + (pass.status === 'done' || !pass.reason ? '' : ' (' + pass.reason.slice(0, 200) + ')'))
       if (pass.status === 'done' && kind === 'characters' && pass.delivered && record.status === 'blocked-dependencies' &&
-          record.exportable === 0 && !record.held) { record.status = 'done'; record.reason = null; record.engineContentPolicy = true }
+          record.exportable === 0 && !record.held) { record.status = 'done'; record.reason = null; record.engineContentPolicy = record.missingTexturePolicy = true }
       save()
     }
   }
@@ -434,14 +438,14 @@ function runVaultUnlocked(vaultInventory, workspace, editor, ledgerPath, private
         record.reason = record.heldReasons[0]?.reason ?? 'no static mesh candidates'
         return
       }
-      if (record.status === 'blocked-dependencies') { record.status = 'pending'; record.nextOffset = 0; record.engineContentPolicy = true }
+      if (record.status === 'blocked-dependencies') { record.status = 'pending'; record.nextOffset = 0; record.engineContentPolicy = record.missingTexturePolicy = true }
     }
     if (!mayWork()) return
     worked++
     progress('Converting ' + pack.pack + (record.exportable ? ' (' + record.exportable + ' models)' : ''))
     record.status = 'running'; record.attempts++; record.reason = null
     // From the start of the pack, so its built-in-texture models are included.
-    if (record.nextOffset === 0 && !record.delivered) record.engineContentPolicy = true
+    if (record.nextOffset === 0 && !record.delivered) record.engineContentPolicy = record.missingTexturePolicy = true
     save()
     try {
       if (!record.inventory || !existsSync(record.inventory)) {
@@ -551,6 +555,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
       console.log(JSON.stringify(queueVaultPacks(args[1], args[2], args.slice(3))))
       process.exit(0)
     }
+    if (args[0] === 'watch') process.env.HOLODECK_SCRATCH_MAX_GIB ??= '40'
     if (args[0] === 'watch' && (args.length === 6 || args.length === 8)) {
       const controller = new AbortController()
       process.once('SIGINT', () => controller.abort())
@@ -577,6 +582,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
       console.log(JSON.stringify(counts, null, 2))
       console.table(packs.filter(r => r.inventory).map(r => ({ status: r.status, pack: r.pack.slice(0, 50),
         exportable: r.exportable ?? '', held: r.held ?? '', delivered: r.delivered ?? 0, skipped: r.skipped?.length ?? 0,
+        'lacks texture': (r.untextured ?? 0) + Object.values(r.passes ?? {}).reduce((n, p) => n + (p.untextured ?? 0), 0) || '',
         animals: r.passes?.characters?.exportable || '', 'animals in': r.passes?.characters?.delivered || '', clips: r.passes?.characters?.clips || '',
         reason: r.status === 'failed' || r.status === 'gave-up' || /^animated only/.test(r.reason ?? '') ? String(r.reason ?? '').slice(0, 160) : '' })))
       const waiting = packs.flatMap(r => Object.entries(r.passes ?? {}).filter(([, p]) => !['done', 'nothing-to-convert'].includes(p.status))
@@ -592,6 +598,8 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     }
     check(args.length === 5 || args.length === 7,
       'Usage: node tools/unreal-vault.mjs [queued|watch|pack NAME] VAULT_INVENTORY WORKSPACE EDITOR LEDGER PRIVATE_ROOT [MAX_PACKS MAX_HOURS] | list VAULT_INVENTORY WORKSPACE | unimported WORKSPACE [SEARCH] | queue VAULT_INVENTORY WORKSPACE PACK_ID | report WORKSPACE  (VAULT_INVENTORY may be "latest")')
+    // Same limit as tools/vault-bring-in.mjs; 30 GiB always stays free on the drive.
+    process.env.HOLODECK_SCRATCH_MAX_GIB ??= '40'
     const result = runVault(...args.slice(0, 5), args.length === 7
       ? { maxPacks: Number(args[5]), maxHours: Number(args[6]), queuedOnly, only, waitForGpu: !queuedOnly } : { queuedOnly, only, waitForGpu: !queuedOnly },
     { progress: line => console.error(new Date().toLocaleTimeString() + '  ' + line) })

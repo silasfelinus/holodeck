@@ -426,7 +426,9 @@ scratch it made itself: after each inventory it keeps the report under
 `vault-inventories\` and removes that staged package copy, and each batch is
 removed by the archive tool's verified reclaim once its models and archive are
 in private storage. A full scratch budget stops the run as `scratch-budget`
-without costing the pack an attempt.
+without costing the pack an attempt. This command allows 40 GiB of scratch
+unless `HOLODECK_SCRATCH_MAX_GIB` says otherwise, and always leaves 30 GiB free.
+A single pack larger than the limit is left pending and the run moves on.
 
 One unusable model no longer blocks its batch: the usable ones are delivered,
 the bad one is listed as skipped in `report`, and its error is kept under
@@ -483,7 +485,18 @@ refuses automated reading. Each such model carries
 `publicRelease: "needs-licence-check"` in its delivery receipt and must be
 checked against the current terms before any public release. Packs finished
 earlier get one extra visit for the models that were held for this reason.
-Engine meshes, plugins and files missing from a pack stay held.
+Engine meshes, plugins and missing files other than textures stay held.
+
+### Models that lack a texture
+
+Owner decision 2027-01-02: a texture the download never included no longer holds
+a model. This applies only when a material asks for it and its name or folder
+says it is a picture (`T_...`, `..._BaseColor`, a `Textures` folder). Each such
+model lists `missingTextures` in its delivery receipt, and the report counts them
+under `lacks texture`. It may look plain or grey, so look before using it.
+Finished packs get one extra visit for models held for this reason. Missing
+meshes, materials and skeletons still hold a model, and so does any missing file
+in a folder copied out of the CinemAI project, because the owner may have it.
 
 
 ## Pack ledger from one owner attestation (t-088)
