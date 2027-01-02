@@ -54,12 +54,13 @@ for (const scenario of scenarios){
     await see('familiarHeight','24')
     await tap(spot('smaller'))
     await see('familiarHeight','18')
-    // Left alone she walks somewhere by herself, and does more than one thing. A headset drawn without
-    // a graphics card runs in slow motion, so less of her afternoon fits into the same wait there.
-    await see('familiarMotion','run')
-    await page.waitForFunction(most=>{const done=window.__familiarDone??=new Set();done.add(document.querySelector('#world').dataset.familiarDoing);return done.size>=most},scenario==='quest'?2:5,{timeout:120000})
+    // Left alone she walks somewhere by herself, and does more than one thing. She may sit or dance for
+    // half a minute first, and a headset drawn without a graphics card runs in slow motion besides.
+    const patient=scenario==='quest'?240000:90000
+    await see('familiarMotion','run',patient)
+    await page.waitForFunction(most=>{const done=window.__familiarDone??=new Set();done.add(document.querySelector('#world').dataset.familiarDoing);return done.size>=most},scenario==='quest'?2:5,{timeout:patient})
     await tap(spot('call'))
-    await see('familiar','Greeting',120000)
+    await see('familiar','Greeting',patient)
     await tap(spot('control'))
     await see('familiar','Manual control')
     await tap(spot('left'))
