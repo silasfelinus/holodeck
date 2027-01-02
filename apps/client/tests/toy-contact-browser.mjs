@@ -48,23 +48,23 @@ try {
   await tap(await openTab(page, 'items')); await key('shelf-toys'); await key('right')
   // Three clubs, set down on their feet.
   for (const [i, x] of [-0.16, 0, 0.16].entries()) {
-    await move(x, 0.075, -1.5); await key('item-juggling-club'); await until('a club in the hand', () => JSON.parse(document.querySelector('#world').dataset.toys).right === 'juggling-club'); await frames(8)
+    await move(x, 0.075, -1.5); await key('item-juggling-club'); await until('a club in the hand', () => JSON.parse(document.querySelector('#world').dataset.toys ?? '{}').right === 'juggling-club'); await frames(8)
     await button('squeeze', 1); await frames(3); await button('squeeze', 0)
-    await page.waitForFunction(n => JSON.parse(document.querySelector('#world').dataset.toys).standing === n, i + 1, { polling: 60 }).catch(async error => { console.error('standing', await told()); throw error })
+    await page.waitForFunction(n => JSON.parse(document.querySelector('#world').dataset.toys ?? '{}').standing === n, i + 1, { polling: 60 }).catch(async error => { console.error('standing', await told()); throw error })
     await move(x, 1, -0.4); await frames(3)
   }
   console.log('PASS three clubs set down on their feet stand there')
   await look(-0.62); await frames(4); await picture('clubs-stand')
   const before = (await told()).knocks
-  await move(0, 0.07, -0.5); await key('item-superball'); await until('the launcher', () => JSON.parse(document.querySelector('#world').dataset.toys).right === 'superball'); await frames(24)
+  await move(0, 0.07, -0.5); await key('item-superball'); await until('the launcher', () => JSON.parse(document.querySelector('#world').dataset.toys ?? '{}').right === 'superball'); await frames(24)
   await button('trigger', 1); await frames(2); await button('trigger', 0)
-  await until('a club to fall', () => JSON.parse(document.querySelector('#world').dataset.toys).standing < 3)
+  await until('a club to fall', () => JSON.parse(document.querySelector('#world').dataset.toys ?? '{}').standing < 3)
   await frames(6); await picture('clubs-fall')
   const after = await told()
   assert.ok(after.knocks > before, 'heard'); assert.equal(after.loose, 3)
   await move(0.25, 1, -0.3); await frames(40); await picture('clubs-down')
   console.log('PASS one superball knocks a club down', JSON.stringify({ knocks: after.knocks - before, standing: after.standing }))
-  await key('away'); await until('nothing about', () => { const t = JSON.parse(document.querySelector('#world').dataset.toys); return t.loose === 0 && t.right === 'none' })
+  await key('away'); await until('nothing about', () => { const t = JSON.parse(document.querySelector('#world').dataset.toys ?? '{}'); return t.loose === 0 && t.right === 'none' })
   assert.deepEqual(errors, [])
   console.log('PASS Put away clears them, and nothing went wrong on the way')
 } finally { await browser.close() }

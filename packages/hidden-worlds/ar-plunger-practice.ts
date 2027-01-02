@@ -8,16 +8,14 @@ export class ArPlungerPractice {
   private readonly game = new PlungerPop(false)
   private floor: number | undefined
   private room?: RoomModel
-  private wall?: string
   private readonly world: ArToyWorld
   constructor(world: ArToyWorld) { this.world = world }
   private local([x,y,z]: Vec3): Vec3 { return [x,y-this.floor!,z] }
   private stage([x,y,z]: Vec3): Vec3 { return [x,y+this.floor!,z] }
   private bind() {
-    const { room, wall } = this.world.plungerSurfaces()
+    const { room, walls } = this.world.plungerSurfaces()
     this.room = room
-    this.wall = wall
-    return { room, confirmedWallIds: wall ? [wall] : [] }
+    return { room, confirmedWallIds: walls }
   }
   equip(view: PopView) {
     this.drop()
@@ -30,8 +28,7 @@ export class ArPlungerPractice {
       this.drop()
       return false
     }
-    const { room, wall } = this.world.plungerSurfaces()
-    if (room !== this.room || wall !== this.wall) this.game.updateRoom(this.bind())
+    if (this.world.plungerSurfaces().room !== this.room) this.game.updateRoom(this.bind())
     return true
   }
   shoot(from: Vec3, direction: Vec3) { return this.sync() ? this.game.shoot(this.local(from), direction) : null }
@@ -40,7 +37,7 @@ export class ArPlungerPractice {
       practiceSweep(this.stage(from),this.stage(to),radius))) : []
   }
   clearShots() { this.game.clearShots() }
-  drop() { this.game.drop(); this.floor = this.room = this.wall = undefined }
+  drop() { this.game.drop(); this.floor = this.room = undefined }
   snapshot() {
     const active = this.sync()
     const panel = active ? this.game.practicePanel : null
