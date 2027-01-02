@@ -5,6 +5,7 @@
 import { PICTURED, shape } from '../../../packages/toys/shapes.ts'
 import { ITEMS } from '../../../packages/toys/items.ts'
 import type { ItemId } from '../../../packages/toys/items.ts'
+import { deckPicture } from './cardArt.ts'
 
 const WIDE = 348, HIGH = 150, TURN = -0.95, TILT = 0.42
 const painted = new Map<ItemId, HTMLCanvasElement | null>()
@@ -13,8 +14,13 @@ export function itemPicture(id: ItemId): HTMLCanvasElement | null {
   if (kept !== undefined) return kept
   const canvas = document.createElement('canvas'), c = canvas.getContext('2d'), parts = PICTURED[id]
   painted.set(id, null)
-  if (!c || !parts) return null
+  if (!c || (!parts && id !== 'deck')) return null
   canvas.width = WIDE; canvas.height = HIGH
+  if (!parts) {
+    const ground = c.createRadialGradient(WIDE * 0.5, HIGH * 0.42, 10, WIDE * 0.5, HIGH * 0.5, WIDE * 0.62); ground.addColorStop(0, ITEMS[id].color); ground.addColorStop(1, '#1b1130'); c.fillStyle = ground; c.fillRect(0, 0, WIDE, HIGH)
+    deckPicture(c, WIDE / 2, HIGH * 0.42, HIGH * 0.76); painted.set(id, canvas)
+    return canvas
+  }
   const [cy, sy, cx, sx] = [Math.cos(TURN), Math.sin(TURN), Math.cos(TILT), Math.sin(TILT)], turn = (x: number, y: number, z: number) => { const u = x * cy + z * sy, w = -x * sy + z * cy; return [u, y * cx + w * sx, w * cx - y * sx] as const }
   const faces: { p: number[]; deep: number; ink: string }[] = []
   let left = Infinity, right = -Infinity, low = Infinity, high = -Infinity
