@@ -5,6 +5,7 @@ import { MachineRun } from '../../../packages/hidden-worlds/machine-run.ts'
 import type { MachineCue, MachineInput } from '../../../packages/hidden-worlds/machine-run.ts'
 import { machinePose } from '../../../packages/hidden-worlds/machine-pose.ts'
 import type { Pose, V3 } from '../../../packages/hidden-worlds/plumber-motion.ts'
+import { drawBalls } from './stuntMachines.ts'
 import type { MachineLook } from './stuntMachines.ts'
 
 type Walker = { position: V3; yaw: number; reset: () => void }
@@ -18,6 +19,14 @@ export class MachineStage {
   mount(pieces: readonly Piece[]) { this.run = new MachineRun(machinesIn(pieces)) }
   reset() { this.run.reset() }
   get active() { return this.run.parts.length > 0 }
+
+  /** What the use button would do right now, if anything. */
+  offer(walker: Pick<Walker, 'position'>): 'in' | 'out' | undefined {
+    return this.run.canClimbOut ? 'out' : this.run.ballNear(walker.position) ? 'in' : undefined
+  }
+  climb(walker: Pick<Walker, 'position' | 'yaw'>): boolean {
+    return this.run.body ? this.run.climbOut() : this.run.climbIn(walker.position, walker.yaw)
+  }
 
   /**
    * One frame of play. Returns Debbie's pose while a machine has her; otherwise
@@ -33,14 +42,15 @@ export class MachineStage {
     if (cues.length) this.heard(cues)
     const up = run.standing
     if (up) {
-      run.body = undefined
+      run.release()
       walker.reset()
       walker.position = up.position; walker.yaw = up.yaw
     }
     return run.body && machinePose(run.body, this.seconds)
   }
 
-  draw(looks: ReadonlyMap<string, MachineLook>, reduced: boolean) {
+  draw(looks: ReadonlyMap<string, MachineLook>, dt: number, reduced: boolean) {
+    drawBalls(looks, this.run.idle, this.run.body, dt)
     for (const part of this.run.parts) looks.get(part.id)?.draw(part.state, this.seconds, reduced)
   }
 }

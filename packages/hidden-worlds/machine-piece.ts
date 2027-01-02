@@ -66,6 +66,11 @@ const cup = ([w, , d]: V3): Port[] => [
   port('right', 'in', [w / 2, BORE, 0], [1, 0, 0]),
   port('out', 'out', [0, BORE, d / 2], [0, 0, 1]),
 ]
+/** Inside of a tube, and the one clear ball that fits every piece. */
+export const BORE_INSIDE = .232
+export const BALL_RADIUS = .2
+/** How far a fork's two exits sit from its middle. */
+const fork = ([w]: V3) => w / 2 - BORE
 
 export const MACHINES = {
   launcher: {
@@ -82,6 +87,50 @@ export const MACHINES = {
     range: { delay: [0, 4], hold: [0, 10] },
     ports: through,
   },
+  ball: {
+    label: 'Clear hamster ball', color: '#bfeaf7', contact: 'machine',
+    size: [.4, .4, .4], min: [.4, .4, .4], max: [.4, .4, .4],
+    triggers: ['use'], tuning: {}, range: {}, ports: () => [],
+  },
+  lift: {
+    label: 'Ball lift', color: '#3cb7a5', contact: 'machine',
+    size: [.52, 1.6, .52], min: [.52, .9, .52], max: [.6, 2.4, .6],
+    triggers: ['touch', 'use'], tuning: { speed: 1.1, delay: .4, hold: .5 },
+    range: { speed: [.3, 2.5], delay: [0, 4], hold: [.2, 4] },
+    ports: size => [...cup(size).filter(p => p.role === 'in'),
+      port('back', 'in', [0, BORE, -size[2] / 2], [0, 0, -1]),
+      port('out', 'out', [0, size[1] - BORE, size[2] / 2], [0, 0, 1])],
+  },
+  tube: {
+    label: 'Clear tube', color: '#bfeaf7', contact: 'machine',
+    size: [.48, .48, .6], min: [.48, .48, .2], max: [.48, .48, 2.4],
+    triggers: ['always'], tuning: {}, range: {}, ports: through,
+  },
+  slope: {
+    label: 'Sloped tube', color: '#bfeaf7', contact: 'machine',
+    size: [.48, .78, .8], min: [.48, .5, .3], max: [.48, 1.6, 2.4],
+    triggers: ['always'], tuning: {}, range: {},
+    ports: ([, h, d]) => [port('in', 'in', [0, h - BORE, -d / 2], [0, 0, -1]), port('out', 'out', [0, BORE, d / 2], [0, 0, 1])],
+  },
+  bend: {
+    label: 'Curved tube', color: '#bfeaf7', contact: 'machine',
+    size: [.5, .48, .5], min: [.49, .48, .49], max: [1.2, .48, 1.2],
+    triggers: ['always'], tuning: {}, range: {}, reversible: true,
+    ports: ([w, , d], dir) => [
+      port('in', 'in', [-dir * (w / 2 - BORE), BORE, -d / 2], [0, 0, -1]),
+      port('out', 'out', [dir * w / 2, BORE, d / 2 - BORE], [dir, 0, 0]),
+    ],
+  },
+  fork: {
+    label: 'Forked tube', color: '#bfeaf7', contact: 'machine',
+    size: [1.2, .74, .6], min: [.98, .5, .45], max: [2, 1.4, 1.4],
+    triggers: ['always'], tuning: {}, range: {}, reversible: true,
+    ports: size => [
+      port('in', 'in', [0, size[1] - BORE, -size[2] / 2], [0, 0, -1]),
+      port('left', 'out', [-fork(size), BORE, size[2] / 2], [0, 0, 1]),
+      port('right', 'out', [fork(size), BORE, size[2] / 2], [0, 0, 1]),
+    ],
+  },
 } as const satisfies Record<string, MachineSpec>
 
 export type MachineKind = keyof typeof MACHINES
@@ -96,6 +145,22 @@ export function machineOf(piece: Pick<PlacedMachine, 'kind' | 'set'>): Machine {
     speed: 0, dir: 1, delay: 0, hold: 0, angle: 0, pitch: 0, trigger: spec.triggers[0],
     ...spec.tuning, ...piece.set, size: [...(piece.set?.size ?? spec.size)],
   }
+}
+
+/** Centre lines of a tube piece, entry first. A fork has two: left, then right. */
+export function tubeLines(kind: MachineKind, { size: [w, h, d], dir }: Pick<Machine, 'size' | 'dir'>): V3[][] {
+  const steps = 20, ease = (t: number) => t * t * (3 - 2 * t)
+  const line = (at: (t: number) => V3) => [Array.from({ length: steps + 1 }, (_, i) => at(i / steps))]
+  const down = (t: number) => h - BORE - (h - 2 * BORE) * ease(t)
+  if (kind === 'tube') return line(t => [0, BORE, (t - .5) * d])
+  if (kind === 'slope') return line(t => [0, down(t), (t - .5) * d])
+  if (kind === 'bend') {
+    // A quarter ellipse: in facing forward, out facing sideways.
+    const across = w - BORE, along = d - BORE
+    return line(t => [dir * (BORE - w / 2 + across * (1 - Math.cos(t * Math.PI / 2))), BORE, -d / 2 + along * Math.sin(t * Math.PI / 2)])
+  }
+  if (kind === 'fork') return [-1, 1].flatMap(side => line(t => [side * (w / 2 - BORE) * ease(t), down(t), (t - .5) * d]))
+  return []
 }
 
 const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v)
