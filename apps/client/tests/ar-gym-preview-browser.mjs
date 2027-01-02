@@ -84,7 +84,7 @@ try {
   await page.evaluate(() => { window.testRoom = true })
   await tap(rect(32,150,704,58))
   await page.waitForFunction(() => JSON.parse(document.querySelector('#world').dataset.arRoom ?? '{}').phase==='found')
-  await tap(rect(32,456,704,46))
+  await tap(rect(32,456,346,46))
   await tap(rect(392,332,344,50)); await until('none','setup')
   await tap(rect(32,158,344,44)); await tap(rect(32,314,344,44))
   await until('floor','preview')
