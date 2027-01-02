@@ -2542,7 +2542,7 @@ export async function start(onFirstFrame: () => void) {
       ? trackedFloor === undefined ? { trace: () => null, under: () => floor } : arToyWorld
       : toyWorld(here, floor)
     if (!immersive) { const ray = scene.createPickingRay(scene.pointerX, scene.pointerY, null, eyes); toys.pointer = { from: ray.origin, way: ray.direction }; reserveWebButton(inCity, toys.waves) }
-    toys.update(seconds, { eyes: here, way: toyWay, right: toyRight, tall, floor, world, camera: eyes, immersive, ar: immersiveAr, dancing: !!effects.world.screens, placeKey: zone,
+    toys.update(seconds, { eyes: here, way: toyWay, right: toyRight, tall, floor, world, camera: eyes, immersive, ar: immersiveAr, dancing: !!effects.world.screens, rare: effects.settings().rare, placeKey: zone,
       bubbleNeighbors: () => {
         const debbie = familiar.bubbleContact()
         const herePlayers = immersiveAr ? [] : [...avatars.values()].flatMap(avatar => [
