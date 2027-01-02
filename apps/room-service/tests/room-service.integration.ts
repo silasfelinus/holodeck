@@ -40,6 +40,8 @@ const runtimeBytes = Buffer.from('verified runtime fixture')
 const runtimeSha = createHash('sha256').update(runtimeBytes).digest('hex')
 // While set, Kind Robots does not answer the accounts it returns a fault for.
 let silence: ((actor: number) => Response | Error | undefined) | undefined
+const BUILT = 'a1b2c3d4e5f60718'
+let builtHere = true
 const mockFetch: typeof fetch = async (input, init) => {
   const url = new URL(String(input))
   assert.equal(url.origin, 'https://kr.example.test')
@@ -74,6 +76,8 @@ const mockFetch: typeof fetch = async (input, init) => {
     ] })
   }
   if (!active.has(actor)) return Response.json({ success: false }, { status: 401 })
+  if (url.pathname === '/api/animator-characters') return Response.json({ success: true, data: builtHere ? [{ id: BUILT, name: 'Dot', readable: true, holodeck: 'in' }] : [] })
+  if (url.pathname === '/api/holodeck/characters/1-' + BUILT && builtHere) return new Response(runtimeBytes, { headers: { 'Content-Type': 'model/gltf-binary', ETag: '"' + runtimeSha + '"' } })
   if (url.pathname === '/api/art/collection') {
     assert.equal(url.searchParams.get('counts'), 'false')
     assert.equal(url.searchParams.get('includeImages'), 'false')
@@ -1587,6 +1591,41 @@ test('admin tablet mesh catalog persists a pinned prop; family can view but not 
       assert.deepEqual(resized.scene.objects[0].transform.scale, [1.25, 1.25, 1.25])
     } finally { viewer.ws.close() }
   } finally { await run.service.close(); await rm(root, { recursive: true, force: true }) }
+})
+
+test('a built character stands in a room for its members, moves, and leaves the room open when its maker takes it out', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'holodeck-cast-'))
+  const run = await launch(root), path = '/rooms/' + ROOM + '/'
+  const cast = (actor: number, baseRoomRevision: number, command: object) => run.post(path + 'cast', actor, { baseRoomRevision, ...command })
+  const spot = { position: [1, 0, 2], yaw: Math.PI }
+  try {
+    assert.equal((await run.post('/rooms', 1, draft())).status, 201)
+    assert.deepEqual((await (await cast(1, 1, { action: 'list' })).json()).characters, [{ id: BUILT, name: 'Dot' }])
+    for (const command of [{ action: 'list' }, { action: 'place', id: BUILT, spot }]) for (const actor of [2, 3]) assert.equal((await cast(actor, 1, command)).status, 403)
+    assert.equal((await cast(1, 1, { action: 'place', id: 'f'.repeat(16), spot })).status, 404)
+    assert.equal((await cast(1, 1, { action: 'place', id: BUILT, spot: { ...spot, yaw: 'x' } })).status, 400)
+    const viewer = await run.connect(await run.ticket(3))
+    try {
+      const placed = await cast(1, 1, { action: 'place', id: BUILT, spot })
+      assert.equal(placed.status, 200)
+      const { objectId } = await placed.json()
+      assert.equal((await cast(1, 1, { action: 'place', id: BUILT, spot })).status, 409)
+      const [object] = (await until(() => revision(viewer, 2), 'the character arrives')).scene.objects
+      assert.deepEqual([object.id, object.asset.id, object.transform.position], [objectId, 'built-1-' + BUILT, [1, 0, 2]])
+      const model = await run.post(path + 'mesh-model', 3, { baseRoomRevision: 2, objectId })
+      assert.deepEqual(Buffer.from(await model.arrayBuffer()), runtimeBytes)
+      assert.equal((await run.post(path + 'mesh-model', 4, { baseRoomRevision: 2, objectId })).status, 403)
+      assert.equal((await cast(2, 2, { action: 'remove', objectId })).status, 403)
+      assert.equal((await cast(1, 2, { action: 'move', objectId, spot: { position: [0, 0, 5], yaw: 0 } })).status, 200)
+      assert.deepEqual((await until(() => revision(viewer, 3), 'it moves')).scene.objects[0].transform, { position: [0, 0, 5], rotation: [0, 0, 0, 1], scale: [1, 1, 1] })
+      builtHere = false
+      assert.equal((await run.post(path + 'mesh-model', 3, { baseRoomRevision: 3, objectId })).status, 404)
+      const late = await run.connect(await run.ticket(3))
+      try { assert.ok(await until(() => revision(late, 3), 'the room still opens')) } finally { late.ws.close() }
+      assert.equal((await cast(1, 3, { action: 'remove', objectId })).status, 200)
+      assert.deepEqual((await until(() => revision(viewer, 4), 'it leaves')).scene.objects, draft().scene.objects)
+    } finally { viewer.ws.close() }
+  } finally { builtHere = true; await run.service.close(); await rm(root, { recursive: true, force: true }) }
 })
 
 test('virtual desktop: admin-only tickets on the tailnet origin, explicit view-only sharing, and it ends when the owner leaves', async () => {

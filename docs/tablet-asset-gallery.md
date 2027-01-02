@@ -6,3 +6,4 @@ This initial catalogue is intentionally limited to the existing public runtime e
 
 Remaining acceptance: server-side external import and persistent approved asset delivery; catalog pagination, visual thumbnails/preview and search; tablet deletion and desktop parity; Quest 2 end-to-end verification. The initial model download is for placement, not a persistent local export or source asset acquisition.
 
+The same page leads to the characters made in Animator Studio ([built characters](built-characters.md)).

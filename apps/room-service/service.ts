@@ -4,6 +4,7 @@ import type { DepthPhotoConverter } from './depth-photo.ts'
 import { Guestbooks, guestbookPlace } from './guestbook.ts'
 import { ToyBoards } from './toyScores.ts'
 import type { PhotoPreviewCache } from '../../packages/media-catalog/photo-previews.ts'
+import { MAX_CAST, builtReference, parseBuiltReference, parseCastCommand, spotRotation } from '../../packages/scene-protocol/built-character.ts'
 import { meshReference, parseMeshReference, editMeshTransform, isMeshTransformAction } from '../../packages/scene-protocol/mesh-catalog.ts'
 import { MediaAccessError } from '../../packages/media-catalog/delivery.ts'
 import { randomBytes, randomUUID } from 'node:crypto'
@@ -1802,7 +1803,7 @@ export function createRoomService(options: Options) {
       } finally { guestRequests-- }
       return
     }
-    const match = /^\/rooms\/([0-9a-f-]+)\/(ticket|art-sorter|cube-world|sprint-start|sprint-submit|sprint-best|sprint-cancel|sprint-leaderboard|sprint-withdraw|manifestation-read|manifestation-publish|manifestation-list|manifestation-preview|manifestation-ticket|art-collections|mesh-catalog|mesh-place|mesh-transform|mesh-model|character-identity|desktop-ticket|steam-library|steam-status|steam-cover|steam-launch|steam-quit|vault-list|vault-queue|vault-queue-batch|guestbook|toy-scores)$/.exec(url)
+    const match = /^\/rooms\/([0-9a-f-]+)\/(ticket|art-sorter|cube-world|sprint-start|sprint-submit|sprint-best|sprint-cancel|sprint-leaderboard|sprint-withdraw|manifestation-read|manifestation-publish|manifestation-list|manifestation-preview|manifestation-ticket|art-collections|mesh-catalog|mesh-place|mesh-transform|mesh-model|cast|character-identity|desktop-ticket|steam-library|steam-status|steam-cover|steam-launch|steam-quit|vault-list|vault-queue|vault-queue-batch|guestbook|toy-scores)$/.exec(url)
     if (url !== '/rooms' && !match) { respond(res, 404, { error: 'not-found' }); return }
     if (requests >= 32) { respond(res, 503, { error: 'busy' }); return }
     requests++
@@ -2055,6 +2056,40 @@ export function createRoomService(options: Options) {
         respond(res, 200, { objectId: cmd.objectId })
         return
       }
+      // Characters made in Animator Studio, standing in this room for everybody in the household.
+      if (match![2] === 'cast') {
+        const { baseRoomRevision, ...asked } = body ?? {}
+        let command: ReturnType<typeof parseCastCommand>
+        try { command = parseCastCommand(asked) } catch { return fail('invalid', 'Unknown character request') }
+        const open = async () => {
+          const db = await refresh(session), current = await db.read(roomId, actor.id)
+          if (!session.actor.admin || roomRole(current.access, actor.id) === 'viewer') fail('forbidden', 'Admin editor required')
+          if (current.revision !== baseRoomRevision) fail('conflict', 'Room revision changed')
+          return { db, current }
+        }
+        await serialize(roomId, open)
+        const mine = command.action === 'list' || command.action === 'place' ? await options.identity.builtCharacters?.(bearer) ?? [] : []
+        if (command.action === 'list') { respond(res, 200, { roomRevision: baseRoomRevision, characters: mine }); return }
+        if (command.action === 'place' && !mine.some(({ id }) => id === command.id)) return fail('not-found', 'Character unavailable')
+        const objectId = command.action === 'place' ? 'built-' + randomUUID() : command.objectId
+        await serialize(roomId, async () => {
+          const { db, current } = await open()
+          let objects = current.scene.objects
+          const standing = objects.find(o => o.id === objectId && parseBuiltReference(o.asset))
+          if (command.action === 'place') {
+            if (objects.filter(o => parseBuiltReference(o.asset)).length >= MAX_CAST) fail('invalid', 'This room holds as many characters as a headset can draw')
+            objects = [...objects, { id: objectId, kind: 'prop', asset: builtReference(actor.id, command.id), characterId: null, collision: false, interaction: 'move',
+              transform: { position: command.spot.position, rotation: spotRotation(command.spot.yaw), scale: [1, 1, 1] } }]
+          } else if (!standing) fail('not-found', 'Character is not here')
+          else if (command.action === 'remove') objects = objects.filter(o => o !== standing)
+          else objects = objects.map(o => o === standing ? { ...o, transform: { ...o.transform, position: command.spot.position, rotation: spotRotation(command.spot.yaw) } } : o)
+          await db.commit(roomId, { baseRevision: current.revision, name: current.name, access: current.access, scene: { ...current.scene, objects } }, actor.id)
+          leases.invalidate(roomId)
+          await distribute(roomId)
+        })
+        respond(res, 200, { objectId })
+        return
+      }
       if (match![2] === 'mesh-model') {
         const cmd = exact(body, ['baseRoomRevision', 'objectId'])
         const find = async () => serialize(roomId, async () => {
@@ -2062,12 +2097,12 @@ export function createRoomService(options: Options) {
           const current = await db.read(roomId, actor.id)
           if (current.revision !== cmd.baseRoomRevision) fail('conflict', 'Room revision changed')
           const ref = current.scene.objects.find(o => o.id === cmd.objectId)?.asset
-          if (!ref || !parseMeshReference(ref)) return fail('not-found', 'Mesh unavailable')
+          if (!ref || !(parseMeshReference(ref) || parseBuiltReference(ref))) return fail('not-found', 'Mesh unavailable')
           return ref
         })
         const ref = await find()
-        if (!options.identity.meshBytes) fail('unavailable', 'Mesh unavailable')
-        const bytes = await options.identity.meshBytes!(ref)
+        const bytes = parseBuiltReference(ref) ? await options.identity.builtCharacter?.(bearer, ref) : await options.identity.meshBytes?.(ref)
+        if (!bytes) return fail('not-found', 'Mesh unavailable')
         await find()
         res.writeHead(200, { 'Content-Type': 'model/gltf-binary', 'Content-Length': bytes.byteLength, 'Cache-Control': 'no-store' })
         res.end(bytes)

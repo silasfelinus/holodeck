@@ -1,10 +1,12 @@
 import { projectResourceCards, type ResourceCard, type ResourceKind } from '../toys/resource-decks.ts'
 import { createHash } from 'node:crypto'
+import { MAX_BUILT_BYTES, parseBuiltReference, sentCharacters } from '../scene-protocol/built-character.ts'
+import type { BuiltCharacter } from '../scene-protocol/built-character.ts'
 import { meshChoicesFromPublicCatalog, parseMeshReference, MAX_MESH_BYTES } from '../scene-protocol/mesh-catalog.ts'
 import type { MeshChoice } from '../scene-protocol/mesh-catalog.ts'
 import { ART_COLLECTION_PATH, readArtCollections } from './art-collections.ts'
 import type { ArtCollectionChoice } from './art-collections.ts'
-import type { Reference } from '../scene-protocol/index.ts'
+import type { AssetRef, Reference } from '../scene-protocol/index.ts'
 import { parseAccountAppearance, parseAvatarAccount, parseAvatarUpdate } from '../scene-protocol/player-appearance.ts'
 import type { AvatarAccount, AvatarUpdate, PlayerAppearance } from '../scene-protocol/player-appearance.ts'
 import { parseCompanionAccount, parseCompanionList } from '../scene-protocol/companion-appearance.ts'
@@ -86,6 +88,10 @@ export interface IdentityAdapter {
   messages?(bearer: string, command: MessagesCommand): Promise<MessagesReplies[keyof MessagesReplies]>
   /** This account's own Alchemy Lab shelves: what a device has found goes in, everything the account holds comes back. */
   labProgress?(bearer: string, found: LabProgress | null): Promise<LabProgress>
+  /** The characters this account made in Animator Studio and sent to Holodeck. */
+  builtCharacters?(bearer: string): Promise<BuiltCharacter[]>
+  /** One of them as it stands in a room, for any household account; null once its maker took it out. */
+  builtCharacter?(bearer: string, ref: AssetRef): Promise<Uint8Array | null>
   /** First active, non-mature Kind Robots location a new room may be anchored to. */
   defaultLocation?(bearer: string): Promise<number | null>
 }
@@ -332,6 +338,21 @@ export function kindRobotsAdapter(base: string, request: typeof fetch = fetch): 
       }
     }
   }
+  async function whole(response: Response, most: number): Promise<Buffer> {
+    const reader = response.body?.getReader()
+    if (!reader) throw Error('Nothing came')
+    const chunks: Uint8Array[] = []
+    let total = 0
+    try {
+      for (;;) {
+        const { value, done } = await reader.read()
+        if (done) return Buffer.concat(chunks, total)
+        total += value.byteLength
+        if (total > most) throw Error('Too large')
+        chunks.push(value)
+      }
+    } finally { await reader.cancel() }
+  }
   const checked = <T>(parse: () => T): T => {
     try { return parse() } catch { throw new AvatarAccountError('invalid') }
   }
@@ -364,21 +385,27 @@ export function kindRobotsAdapter(base: string, request: typeof fetch = fetch): 
     },
     async meshBytes(ref) {
       const { response, mesh } = await runtimeResponse(ref)
-      const reader = response.body?.getReader()
-      if (!reader) throw Error('Mesh missing')
-      const chunks: Uint8Array[] = []
-      let total = 0
-      try {
-        for (;;) {
-          const { value, done } = await reader.read()
-          if (done) break
-          total += value.byteLength
-          if (total > MAX_MESH_BYTES) throw Error('Mesh exceeds budget')
-          chunks.push(value)
-        }
-      } finally { await reader.cancel() }
-      const bytes = Buffer.concat(chunks, total)
+      const bytes = await whole(response, MAX_MESH_BYTES)
       if (createHash('sha256').update(bytes).digest('hex') !== mesh.sha256) throw Error('Mesh digest mismatch')
+      return bytes
+    },
+    async builtCharacters(bearer) {
+      const data = await texts(bearer, 'GET', '/api/animator-characters')
+      return read(() => sentCharacters(data))
+    },
+    async builtCharacter(bearer, ref) {
+      const built = parseBuiltReference(ref)
+      if (!built) return null
+      const response = await request(new URL(`/api/holodeck/characters/${built.owner}-${built.id}`, origin), {
+        headers: { Authorization: 'Bearer ' + bearer }, redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(15000),
+      })
+      if (!response.ok || response.headers.get('content-type')?.split(';')[0] !== 'model/gltf-binary') {
+        await response.body?.cancel()
+        if (refused(response)) return null
+        throw new NoAnswerError()
+      }
+      const bytes = await whole(response, MAX_BUILT_BYTES)
+      if (response.headers.get('etag') !== '"' + createHash('sha256').update(bytes).digest('hex') + '"') throw Error('Character digest mismatch')
       return bytes
     },
     // One fixed route. Kind Robots puts the two records together; the same save twice changes nothing.
@@ -498,6 +525,9 @@ export function kindRobotsAdapter(base: string, request: typeof fetch = fetch): 
     },
     async authorize(bearer, ref) {
       if (ref.kind === 'asset') {
+        // Its maker may take a character out at any time. That must empty one spot, never close the room,
+        // so the room's scene may always name one, and only `builtCharacter` decides who is shown it.
+        if (parseBuiltReference(ref)) return true
         try {
           const { response } = await runtimeResponse(ref)
           await response.body?.cancel()
