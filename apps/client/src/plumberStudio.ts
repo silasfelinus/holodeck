@@ -238,7 +238,7 @@ function start() {
   const diveDemo=new URLSearchParams(location.search).get('rehearsal')==='high-dive'
   let absorbCatJump = false
   const controller = new PlumberController(createRoomModel({planes:wallPlanes}), support)
-  const machines = new MachineStage(cues => { if (!document.hidden) stuntSound.play(cues) })
+  const machines = new MachineStage(mess, cues => { if (!document.hidden) stuntSound.play(cues) })
   let previousFloorHeight = 0, launched = false, lastDive:string|undefined
   let glideReady=false, absorbGlideJump=false
   let activeCannon: Piece | undefined, cannonTime = 0
@@ -293,6 +293,7 @@ function start() {
   let queuedStunt: GroundStunt | undefined
   let queuedTurn: -1 | 1 | undefined
   let queuedGlide: GlideMode | undefined
+  let queuedUse = false
   const glideKeys = {squirrel:'KeyG',umbrella:'KeyH',parachute:'KeyJ'} as const
   const gliders = buildStudioGliders(scene)
   for (const gear of GLIDE_MODES) $('glide-'+gear).onclick = () => {
@@ -308,7 +309,7 @@ function start() {
     glideReady=true
     canvas.focus({preventScroll:true})
   }
-  const clearInput = () => { keys.clear(); held.clear(); queuedStunt = undefined; queuedTurn = undefined; queuedGlide = undefined }
+  const clearInput = () => { keys.clear(); held.clear(); queuedStunt = undefined; queuedTurn = undefined; queuedGlide = undefined; queuedUse = false }
   const bowl = bowlRehearsal(engine, canvas, {
     clearInput: () => { clearInput(); stuntSound.silence() },
     quietStage: () => { clockwork.update(false, 0); feed.update(undefined, 0) },
@@ -392,6 +393,8 @@ function start() {
   window.addEventListener('keydown', e => {
     if (editingLayout || !playing() || !movementKeys.has(e.code) || e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement || (e.target instanceof HTMLButtonElement && e.code === 'Space')) return
     e.preventDefault(); keys.add(e.code)
+    // A quick tap can start and end between two frames on a slow device.
+    if (e.code==='KeyF' && !e.repeat) queuedUse=true
     if (mode==='free' && !e.repeat) queuedGlide=GLIDE_MODES.find(gear=>glideKeys[gear]===e.code) ?? queuedGlide
   })
   window.addEventListener('keyup', e => keys.delete(e.code))
@@ -578,7 +581,7 @@ function start() {
   })
   // Obstacle machines: one button to get in and out of the clear ball, and a
   // camera for the flat screen that rides along. A headset view is never moved.
-  const machineControls=$('machine-controls'), machineStatus=$('machine-status')
+  const machineControls=$('machine-controls'), machineStatus=$('machine-status'), machineScore=$('machine-score')
   const machineClimb=$<HTMLButtonElement>('machine-climb'), machineFollow=$<HTMLButtonElement>('machine-follow')
   let follow=!reduced(), following=0
   const showFollow=()=>{machineFollow.setAttribute('aria-pressed',String(follow));machineFollow.textContent=follow?'Ride-along camera: on':'Ride-along camera: off'}
@@ -593,9 +596,14 @@ function start() {
     machineClimb.disabled=!offer
     const label=offer==='out'?'Climb out of the ball':'Climb in the ball'
     if(machineClimb.textContent!==label)machineClimb.textContent=label
+    const {score}=machines.tally.snapshot(), flippers=machines.run.parts.some(p=>p.kind==='flipper')
+    machineScore.hidden=!score
+    const points='Score '+score.toLocaleString()
+    if(score && machineScore.textContent!==points)machineScore.textContent=points
     const message=offer==='in'?'The clear ball is right here. Climb in.'
       : offer==='out'?'The ball has nearly stopped. Climb out, or keep rolling.'
       : body?.held?'Hold on.'
+      : body && flippers && body.p[1]>.5 && !body.inside?machines.run.cleared?'Target lit! Let her drop through.':'Flip: Space for both, Q left, E right.'
       : body?'Steer with your movement controls. At a fork, hold left or right.'
       : machines.run.idle.length?'Walk to the clear ball, or straight into a machine.':'Walk into a machine to start it.'
     if(machineStatus.textContent!==message)machineStatus.textContent=message
@@ -606,7 +614,9 @@ function start() {
     if(!body && following===0)return
     if(body)for(const i of [0,1,2] as const)lastRide[i]=body.p[i]
     following=Math.max(0,Math.min(1,following+(body?1.6:-1.6)*dt))
-    const t=following*following*(3-2*following), near=following===0?1:Math.min(1,dt*6), rest=stageHeight(), far=fitRadius()
+    // On a pinball table the whole table matters, not just her.
+    const wide=!!body && body.p[1]>.5 && !body.inside && !body.held && machines.run.parts.some(p=>p.kind==='deck')
+    const t=following*following*(3-2*following)*(wide?.55:1), near=following===0?1:Math.min(1,dt*6), rest=stageHeight(), far=fitRadius()
     camera.target.x+=(lastRide[0]*t-camera.target.x)*near
     camera.target.y+=(rest+(lastRide[1]+.1-rest)*t-camera.target.y)*near
     camera.target.z+=(lastRide[2]*t-camera.target.z)*near
@@ -790,9 +800,10 @@ function start() {
       const glide=mode==='free' ? queuedGlide : undefined
       queuedGlide=undefined
       const input = { x, z, stunt, wallRun, airTurn, glide, jump: pressed('jump','Space') || !!pad?.buttons[0]?.pressed || (!atBoard && !!immersiveInput?.jump), slide: pressed('slide','ShiftLeft','ShiftRight') || !!pad?.buttons[1]?.pressed || !!immersiveInput?.slide, crouch: pressed('crouch','KeyC') || !!pad?.buttons[2]?.pressed || !!immersiveInput?.crouch }
-      const catPressed = keys.has('KeyF') || !!pad?.buttons[10]?.pressed
+      const catPressed = queuedUse || keys.has('KeyF') || !!pad?.buttons[10]?.pressed
       if (catPressed && !catActionHeld && !climbMachine() && !climbDive()) activateCat()
       catActionHeld=catPressed
+      queuedUse=false
       const beforeMount=highDive.phase==='mount'
       const diveFrame=catScenery ? highDive.step(dt) : undefined
       const catReactionAllowed=catScenery && feedOn && !reduced() && !document.hidden && highDive.phase==='board'
@@ -825,7 +836,8 @@ function start() {
         absorbGlideJump=input.jump
       }
       const ridden = mode === 'free' && !catFrame && !diveFrame && !controller.cannonPhase
-        ? machines.step({x,z,use:!!input.jump},dt,controller) : undefined
+        ? machines.step({x,z,use:!!input.jump,
+          left:leftTurn || !!immersiveInput?.useHeld,right:rightTurn},dt,controller) : undefined
       rideAlong(dt)
       if (mode === 'free') machines.draw(designer.looks(),dt,reduced())
       if (ridden) { canvas.dataset.machine = 'riding'; absorbCatJump = true } else delete canvas.dataset.machine
@@ -914,7 +926,8 @@ function start() {
         : !diveControls.hidden && !diveClimb.disabled ? 'Use equipment to climb the ladder'
         : !cannonControls.hidden && !cannonEnter.disabled ? 'Use equipment to enter the cannon'
         : 'Walk to a gold ring or roam the gym.')
-      report(actor.motion)
+      if (ridden) { const text=machines.run.body?.ball?'In the ball':'Tumbling'; if($('motion').textContent!==text)$('motion').textContent=text }
+      else report(actor.motion)
     } else {
       feed.update(undefined,0)
       for (const material of body.materials) material.clipPlane=null

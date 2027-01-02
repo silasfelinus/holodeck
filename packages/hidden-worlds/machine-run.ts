@@ -1,8 +1,9 @@
 // One body, many pieces. A fixed-step, repeatable simulation of whoever is
 // riding an obstacle machine: Debbie in the clear ball, or Debbie on her own.
 // It reads only the shared contract, so a piece works in any layout.
-import { BALL_RADIUS, BORE, BORE_INSIDE, frameOf, machineOf, MAX_SPEED, STAGE_HALF, toLocal, tubeLines, toWorld, turnIn, turnOut } from './machine-piece.ts'
-import type { Frame, Machine, MachineKind, PlacedMachine } from './machine-piece.ts'
+import { BALL_RADIUS, BORE, BORE_INSIDE, DECK_MOUTH, DECK_TOP, frameOf, machineOf, MAX_SPEED, STAGE_HALF, toLocal, tubeLines, toWorld, turnIn, turnOut } from './machine-piece.ts'
+import type { Coat, Frame, Machine, MachineKind, PlacedMachine } from './machine-piece.ts'
+import type { StuntMove } from './stunt-events.ts'
 import type { V3 } from './plumber-motion.ts'
 
 export const MACHINE_STEP = 1 / 120
@@ -10,10 +11,12 @@ export const LOOSE_RADIUS = .15
 const GRAVITY = 6
 const WALKER = .1
 
-export type MachineInput = { x: number; z: number; use?: boolean }
-export type MachineCue = 'windup' | 'launch' | 'gate' | 'bump' | 'lift' | 'pop'
+/** `use` is the one button; `left` and `right` are for a pair of flippers. */
+export type MachineInput = { x: number; z: number; use?: boolean; left?: boolean; right?: boolean }
+export type MachineMove = Extract<StuntMove, 'machine-launch' | 'bumper-bounce' | 'flipper-shot' | 'target-hit'>
+export type MachineCue = 'windup' | 'launch' | 'gate' | 'bump' | 'lift' | 'pop' | 'bumper' | 'flipper' | 'target' | 'cleared'
 /** `amount` is the 0 to 1 travel of the moving part, for drawing and for contact. */
-export type PieceState = { phase: 'rest' | 'windup' | 'active'; time: number; amount: number; /** Which way a fork is set: -1 left, 1 right. */ side?: -1 | 1 }
+export type PieceState = { phase: 'rest' | 'windup' | 'active'; time: number; amount: number; /** Which way a fork is set: -1 left, 1 right. */ side?: -1 | 1; /** Recent knocks, so a tired bumper lets go. */ heat?: number }
 export type Body = {
   p: V3; v: V3; r: number
   /** Heading and how far the body has turned over, for drawing only. */
@@ -27,6 +30,10 @@ export type Body = {
   inside?: string
   /** Which way this spot leads, for freeing a stalled body. */
   flow?: V3
+  /** Seconds left of squeezing past bumpers after being stuck among them. */
+  slip?: number
+  /** On a pinball table, where steering is only a nudge. */
+  tabled?: boolean
 }
 /** A clear ball nobody is in. */
 export type IdleBall = { id: string; at: V3 }
@@ -78,7 +85,7 @@ export function along(line: readonly V3[], p: V3): { at: V3; way: V3; t: number;
   return best
 }
 
-type Ctx = { part: Part; b: Local; body: Body; dt: number; steer: V3; /** Inside this piece a moment ago. */ was: boolean; cue: (cue: MachineCue) => void }
+type Ctx = { part: Part; b: Local; body: Body; dt: number; steer: V3; /** Inside this piece a moment ago. */ was: boolean; cue: (cue: MachineCue) => void; move: (move: MachineMove) => void; coat: (coat: Coat | undefined, amount: number) => void }
 type Rules = {
   /** Is the body where this piece's touch trigger listens? */
   touch?: (part: Part, b: Local) => boolean
@@ -88,6 +95,8 @@ type Rules = {
   meet?: (ctx: Ctx) => V3 | void
   /** Solid to somebody on foot, as a box in the piece's own space. */
   block?: (part: Part) => [low: V3, high: V3] | undefined
+  /** Runs only while this is held down, instead of being set off once. */
+  held?: (part: Part, input: MachineInput) => boolean
   /** Travel of the moving part, in full strokes per second: out, then back. */
   stroke?: (part: Part) => [out: number, back: number]
 }
@@ -96,10 +105,37 @@ const inCup = ({ m: { size: [w, , d] } }: Part, { p, r }: Local) =>
   Math.abs(p[0]) < w / 2 - .06 && Math.abs(p[2]) < d / 2 - .06 && p[1] < r + .16 && p[1] > -.05
 const gateDoor = ({ m: { size: [w, h, d] } }: Part): [V3, V3] => [[-w / 2, 0, -d / 2], [w / 2, h, d / 2]]
 
+/** Separate a body from an upright wall or post, seen from above. `n` points at the body. */
+function pushPost(b: Local, from: V3, to: V3, radius: number, tall: number): V3 | undefined {
+  if (b.p[1] > tall + b.r || b.p[1] < -b.r) return
+  const way: V3 = [to[0] - from[0], 0, to[2] - from[2]], long = way[0] ** 2 + way[2] ** 2
+  const u = long ? clamp(((b.p[0] - from[0]) * way[0] + (b.p[2] - from[2]) * way[2]) / long, 0, 1) : 0
+  const dx = b.p[0] - from[0] - way[0] * u, dz = b.p[2] - from[2] - way[2] * u, far = Math.hypot(dx, dz), gap = b.r + radius
+  if (far >= gap || far < 1e-9) return
+  const n: V3 = [dx / far, 0, dz / far]
+  b.p[0] += n[0] * (gap - far); b.p[2] += n[2] * (gap - far)
+  return n
+}
+/** A flipper's pivot and tip, in its own space. Rests drooping, swings up the table. */
+export function flipperArm({ m: { size: [w], dir, angle }, state }: Pick<Part, 'm' | 'state'>): { pivot: V3; tip: V3; lean: number } {
+  const lean = (state.amount - .5) * angle * Math.PI / 180, long = w - .06
+  const pivot: V3 = [-dir * long / 2, 0, 0]
+  return { pivot, tip: [pivot[0] + dir * Math.cos(lean) * long, 0, Math.sin(lean) * long], lean }
+}
+/** The two walls that funnel a ball down to the flippers. */
+export function deckFunnel({ m: { size: [w, , d] } }: Pick<Part, 'm'>): [from: V3, to: V3][] {
+  const end = -d / 2 + DECK_MOUTH.up, half = Math.min(DECK_MOUTH.half, w / 2)
+  return [-1, 1].map(s => [[s * w / 2, 0, end + (w / 2 - half) * .62], [s * half, 0, end]])
+}
+const KNOCK_COOL = 1.4
+/** 1 carries forward to the belt's exit, -1 back to its entry. */
+export const beltWay = ({ state }: Pick<Part, 'state'>): 1 | -1 => state.phase === 'active' ? 1 : -1
+
 const inCage = ({ m: { size: [w, , d] } }: Part, { p }: Local) => Math.abs(p[0]) < w / 2 - .04 && Math.abs(p[2]) < d / 2 - .04
 /** Height of a lift's floor: just above the stage, up to its exit. */
 export const liftFloor = (part: Pick<Part, 'm' | 'state'>) => .02 + (part.m.size[1] - BORE - BORE_INSIDE - .02) * part.state.amount
 
+const TUBE_PACE = 1.5
 /** Hold a body inside a tube, or keep it outside. Forks take one branch and stay with it. */
 function meetTube({ part, b, body, dt, steer, was }: Ctx): V3 | void {
   const { state, lines } = part
@@ -108,6 +144,14 @@ function meetTube({ part, b, body, dt, steer, was }: Ctx): V3 | void {
   const before = dot([b.p[0] - first[0], b.p[1] - first[1], b.p[2] - first[2]], [0, 0, 1]) < 0
   const end = pick[pick.length - 2]!, lead: V3 = [last[0] - end[0], last[1] - end[1], last[2] - end[2]]
   const beyond = dot([b.p[0] - last[0], b.p[1] - last[1], b.p[2] - last[2]], lead) > 0
+  if (beyond && body.ball) {
+    // A soft flap on every exit: the ball comes out, and bounces off on the way back.
+    for (const line of lines) {
+      const a = line[line.length - 2]!, z = line[line.length - 1]!, way: V3 = [z[0] - a[0], z[1] - a[1], z[2] - a[2]], long = size(way)
+      const out: V3 = [way[0] / long, way[1] / long, way[2] / long], off: V3 = [b.p[0] - z[0], b.p[1] - z[1], b.p[2] - z[2]], deep = dot(off, out)
+      if (deep > 0 && deep < b.r && size([off[0] - out[0] * deep, off[1] - out[1] * deep, off[2] - out[2] * deep]) < BORE + .1 && dot(b.v, out) < 0) { rebound(b, out, .35); return }
+    }
+  }
   if ((before && near.t < .5) || (beyond && near.t > .5)) return
   const mouth = near.t < .3 || near.t > .7
   if (near.far < BORE + .05 && (was || mouth || near.far < BORE - b.r)) {
@@ -119,8 +163,10 @@ function meetTube({ part, b, body, dt, steer, was }: Ctx): V3 | void {
       if (Math.abs(pull) > .2 && pace * Math.sign(pull) < .6) for (let i = 0; i < 3; i++) b.v[i]! += near.way[i]! * Math.sign(pull) * 5 * dt
     }
     // The bore is smooth: sideways motion dies out instead of corkscrewing.
-    const calm = Math.exp(-3 * dt), pace = dot(b.v, near.way)
-    for (let i = 0; i < 3; i++) b.v[i] = near.way[i]! * pace + (b.v[i]! - near.way[i]! * pace) * calm
+    // Padding keeps long drops to a readable speed.
+    const calm = Math.exp(-3 * dt), pace = dot(b.v, near.way), brisk = Math.abs(pace) - TUBE_PACE
+    const kept = brisk > 0 ? Math.sign(pace) * (TUBE_PACE + brisk * Math.exp(-4 * dt)) : pace
+    for (let i = 0; i < 3; i++) b.v[i] = near.way[i]! * kept + (b.v[i]! - near.way[i]! * pace) * calm
     const room = Math.max(.01, BORE_INSIDE - b.r)
     if (near.far <= room) return
     const n = near.away.map(v => -v / near.far) as V3, fix = Math.min(near.far - room, .02)
@@ -140,6 +186,81 @@ function meetTube({ part, b, body, dt, steer, was }: Ctx): V3 | void {
 const tube: Rules = { meet: meetTube }
 
 const RULES: Record<MachineKind, Rules> = {
+  deck: {
+    meet({ part, b, body }) {
+      const { size: [w, rail, d] } = part.m, out = b.r + .05
+      if (Math.abs(b.p[0]) > w / 2 + out || Math.abs(b.p[2]) > d / 2 + out || b.p[1] < -out || b.p[1] > rail + b.r + .3) return
+      const lip = -d / 2 + DECK_MOUTH.hole, half = Math.min(DECK_MOUTH.half, w / 2)
+      let floor = pushBox(b, [-w / 2, 0, lip], [w / 2, DECK_TOP, d / 2], .1)
+      for (const s of [-1, 1]) floor = pushBox(b, [s > 0 ? half : -w / 2, 0, -d / 2], [s > 0 ? w / 2 : -half, DECK_TOP, lip], .1) ?? floor
+      pushBox(b, [-w / 2, 0, -d / 2 - .04], [w / 2, rail + .2, -d / 2], 0)
+      for (const s of [-1, 1]) pushBox(b, [s > 0 ? w / 2 : -w / 2 - .04, 0, -d / 2], [s > 0 ? w / 2 + .04 : -w / 2, rail + .2, d / 2], .45)
+      pushBox(b, [-w / 2, 0, d / 2], [w / 2, rail + .2, d / 2 + .04], .45)
+      for (const [from, to] of deckFunnel(part)) {
+        const n = pushPost(b, from, to, .02, rail)
+        if (n) rebound(b, n, .35)
+      }
+      if (floor) { body.flow = turnOut(part.f, [0, 0, -1]); body.tabled = true }
+      return floor
+    },
+  },
+  bumper: {
+    stroke: () => [30, 7],
+    touch: (part, b) => Math.hypot(b.p[0], b.p[2]) < part.m.size[0] / 2 + b.r + .012 && b.p[1] < part.m.size[1] + b.r && b.p[1] > -b.r,
+    meet({ part, b, body, cue, move, coat }) {
+      if (body.slip) return
+      const n = pushPost(b, [0, 0, 0], [0, 0, 0], part.m.size[0] / 2, part.m.size[1])
+      if (!n || dot(b.v, n) > .05) return
+      // Every quick repeat is weaker, so two bumpers can never juggle her for good.
+      const heat = part.state.heat ?? 0, kick = part.m.speed * Math.max(.15, 1 - heat * .17)
+      rebound(b, n, 0)
+      for (const i of [0, 2] as const) b.v[i] += n[i] * kick
+      part.state.heat = heat + 1
+      cue('bumper')
+      if (heat < 5) { move('bumper-bounce'); coat(part.m.coat, .24) }
+    },
+    block: ({ m: { size: [w, h] } }) => [[-w / 2, 0, -w / 2], [w / 2, h, w / 2]],
+  },
+  flipper: {
+    stroke: () => [13, 7],
+    held: ({ m }, input) => !!(input.use || (m.dir === 1 ? input.left : input.right)),
+    touch: (part, b) => Math.hypot(b.p[0], b.p[2]) < part.m.size[0] && b.p[1] < part.m.size[1] + b.r + .05 && b.p[2] < .22,
+    act: ({ cue }) => cue('flipper'),
+    meet({ part, b, move }) {
+      const { pivot, tip } = flipperArm(part), { m, state } = part
+      const n = pushPost(b, pivot, tip, m.size[2] / 2, m.size[1] + .1)
+      if (!n) return
+      // The arm adds its own speed where it touches: most at the tip.
+      const reach = Math.hypot(b.p[0] - pivot[0], b.p[2] - pivot[2]) / (m.size[0] - .06)
+      const swing = state.phase === 'active' && state.amount < 1 ? m.speed * clamp(reach, .25, 1) : 0
+      const into = dot(b.v, n) - Math.max(0, n[2]) * swing
+      if (into >= 0) return
+      for (let i = 0; i < 3; i++) b.v[i]! -= n[i]! * into * (swing || into < -.5 ? 1.2 : 1)
+      if (swing) move('flipper-shot')
+    },
+  },
+  target: {
+    stroke: () => [9, 3],
+    touch: (part, b) => Math.abs(b.p[0]) < part.m.size[0] / 2 + b.r * .7 && Math.abs(b.p[2]) < part.m.size[2] / 2 + b.r + .012 && b.p[1] < part.m.size[1] + b.r && b.p[1] > -b.r,
+    act({ part, cue, move, coat }) { cue('target'); move('target-hit'); coat(part.m.coat, .3) },
+    meet({ part: { m: { size: [w, h, d] } }, b }) { pushBox(b, [-w / 2, -.02, -d / 2], [w / 2, h, d / 2], .55) },
+    block: ({ m: { size: [w, h, d] } }) => [[-w / 2, 0, -d / 2], [w / 2, h, d / 2]],
+  },
+  lane: {
+    stroke: () => [3, 3],
+    meet({ part, b, body, dt }) {
+      const { size: [w, h, d], speed } = part.m
+      if (Math.abs(b.p[0]) > w / 2 + b.r || Math.abs(b.p[2]) > d / 2 || b.p[1] < 0 || b.p[1] > h + b.r + .1) return
+      for (const s of [-1, 1]) pushBox(b, [s > 0 ? w / 2 - .02 : -w / 2, 0, -d / 2], [s > 0 ? w / 2 : -w / 2 + .02, h, d / 2], 0)
+      if (b.p[1] > b.r + .04 || Math.abs(b.p[0]) > w / 2) return
+      // Thick felt: no bounce, and the belt takes over within a moment.
+      const way = beltWay(part), grip = Math.min(1, 7 * dt)
+      b.p[1] = Math.max(b.p[1], b.r + .02)
+      b.v = [b.v[0] * (1 - grip) - b.p[0] * 2 * grip, Math.max(0, b.v[1]), b.v[2] + (way * speed - b.v[2]) * grip]
+      body.flow = turnOut(part.f, [0, 0, way])
+      return [0, 1, 0]
+    },
+  },
   ball: {}, tube, slope: tube, bend: tube, fork: tube,
   lift: {
     stroke: ({ m }) => { const rise = Math.max(.1, m.size[1] - .5); return [m.speed / rise, 1.6 / rise] },
@@ -161,10 +282,10 @@ const RULES: Record<MachineKind, Rules> = {
   launcher: {
     stroke: () => [14, 3.2],
     touch: inCup,
-    act({ part, b, cue }) {
+    act({ part, b, cue, move }) {
       if (!inCup(part, b)) return
       b.v = [0, 0, part.m.speed]
-      cue('launch')
+      cue('launch'); move('machine-launch')
     },
     meet({ part, b, body, dt }) {
       if (part.state.phase === 'active' || !inCup(part, b)) return
@@ -192,6 +313,7 @@ const RULES: Record<MachineKind, Rules> = {
 /** Everything a layout's machine pieces do, independent of drawing and input devices. */
 export class MachineRun {
   readonly parts: readonly Part[]
+  private readonly order: readonly Part[]
   body?: Body
   /** Balls nobody is in, where they were left. */
   idle: IdleBall[] = []
@@ -204,6 +326,11 @@ export class MachineRun {
   private tries = 0
   private gone: { id: string; time: number }[] = []
   private heard: MachineCue[] = []
+  private moves: MachineMove[] = []
+  private coats: { coat: Coat; amount: number }[] = []
+  private anchor: V3 = [0, 0, 0]
+  private around = 0
+  private wasCleared = false
   private pressed = false
   private used = false
 
@@ -213,6 +340,7 @@ export class MachineRun {
       const lines = tubeLines(piece.kind, m)
       return { id: piece.id, kind: piece.kind, m, f: frameOf(piece, m.pitch), state: this.fresh(m, lines), touched: false, lines }
     })
+    this.order = [...this.parts].sort((a, b) => Number(!a.lines.length) - Number(!b.lines.length))
     this.idle = this.homes()
   }
 
@@ -226,8 +354,10 @@ export class MachineRun {
     this.idle = this.homes()
     this.gone = []
     this.steps = this.spare = this.still = this.stuck = this.tries = 0
-    this.heard = []
-    this.pressed = this.used = false
+    this.heard = []; this.moves = []; this.coats = []
+    this.around = 0
+    this.pressed = this.used = this.wasCleared = this.freed = false
+    this.justLeft = undefined
   }
 
   /** Debbie leaves her feet: thrown, caught, or diving in on purpose. */
@@ -259,9 +389,11 @@ export class MachineRun {
     if (!b || !this.canClimbOut) return false
     this.idle = [...this.idle, { id: b.ball!, at: [b.p[0], b.p[1], b.p[2]] }]
     this.freed = true
+    this.justLeft = b.ball
     return true
   }
   private freed = false
+  private justLeft?: string
 
   /** Cues since the last call, in order. */
   hear(): MachineCue[] {
@@ -269,6 +401,10 @@ export class MachineRun {
     this.heard = []
     return heard
   }
+
+  /** Tricks earned since the last call, and what got on her costume. Neither changes the run. */
+  earned(): MachineMove[] { const moves = this.moves; this.moves = []; return moves }
+  splashed(): { coat: Coat; amount: number }[] { const coats = this.coats; this.coats = []; return coats }
 
   /** Advance in fixed steps, so a replay of the same inputs is the same run. */
   step(input: MachineInput, seconds: number) {
@@ -283,17 +419,37 @@ export class MachineRun {
   }
 
   /** On foot: keep her out of solid parts, and let a cup or a kick take her. */
-  walk(position: V3, yaw: number): V3 {
+  walk(position: V3, yaw: number, dt = 0): V3 {
     const at: V3 = [...position]
     if (this.body) return at
+    // Walking right into a clear ball gets her in, unless she has only just climbed out of it.
+    const beside = this.ballNear(at)
+    if (!beside) this.justLeft = undefined
+    else if (beside.id !== this.justLeft && Math.hypot(beside.at[0] - at[0], beside.at[2] - at[2]) < BALL_RADIUS) { this.climbIn(at, yaw); return at }
     for (const part of this.parts) {
       const b: Local = { p: toLocal(part.f, [at[0], at[1] + WALKER, at[2]]), v: [0, 0, 0], r: WALKER }
       if (part.kind === 'launcher' && Math.hypot(b.p[0], b.p[2]) < .13 && b.p[1] < .3) {
         this.tumble([at[0], at[1] + LOOSE_RADIUS, at[2]], [0, 0, 0], yaw)
         return at
       }
+      if (part.kind === 'lane' && dt > 0 && Math.abs(b.p[0]) < part.m.size[0] / 2 && Math.abs(b.p[2]) < part.m.size[2] / 2 && b.p[1] < .3) {
+        const [x, , z] = turnOut(part.f, [0, 0, beltWay(part) * part.m.speed * dt])
+        at[0] += x; at[2] += z
+      }
       const solid = RULES[part.kind].block?.(part)
       if (!solid) continue
+      if (part.kind === 'bumper' && b.p[1] < part.m.size[1]) {
+        // On foot a bumper sends her flying, same as in the ball.
+        const far = Math.hypot(b.p[0], b.p[2])
+        if (far < part.m.size[0] / 2 + WALKER) {
+          const [x, , z] = turnOut(part.f, far > 1e-6 ? [b.p[0] / far, 0, b.p[2] / far] : [0, 0, -1]), kick = part.m.speed
+          part.touched = true
+          this.cue('bumper'); this.tell.move('bumper-bounce'); this.tell.coat(part.m.coat, .24)
+          this.tumble([at[0] + x * .08, at[1] + LOOSE_RADIUS, at[2] + z * .08], [x * kick, .9, z * kick], yaw)
+          return at
+        }
+        continue
+      }
       if (RULES[part.kind].touch?.(part, b)) part.touched = true
       const before = b.p[1]
       if (!pushBox(b, solid[0], solid[1])) continue
@@ -318,7 +474,8 @@ export class MachineRun {
     this.steps++
     const body = this.body
     if (body) this.move(body, input, dt)
-    for (const part of this.parts) this.runPart(part, dt)
+    for (const part of this.parts) this.runPart(part, input, dt)
+    if (this.cleared !== this.wasCleared) { this.wasCleared = this.cleared; if (this.cleared) this.cue('cleared') }
     if (!body) return
     this.unstick(body, dt)
     const speed = size(body.v)
@@ -328,15 +485,20 @@ export class MachineRun {
 
   /** Nothing can trap her: a wriggle, then a harder one, then the stagehands carry her to a ball's home. */
   private unstick(body: Body, dt: number) {
-    const loose = !body.held && size(body.v) < .07 && (body.inside || body.p[1] > body.r + .05)
+    const caught = !body.held && (!!body.inside || body.p[1] > body.r + .05), loose = caught && size(body.v) < .07
     this.stuck = loose ? this.stuck + dt : Math.max(0, this.stuck - dt * 2)
-    if (size(body.v) > .6) this.tries = Math.max(0, this.tries - dt)
-    if (this.stuck < 1.6) return
-    this.stuck = 0
+    if (size(body.v) > .6) this.tries = Math.max(0, this.tries - dt * .25)
+    // Busy but going nowhere, like a ball juggled between two bumpers, counts as stuck too.
+    if (!caught || size([body.p[0] - this.anchor[0], body.p[1] - this.anchor[1], body.p[2] - this.anchor[2]]) > .42) {
+      this.anchor = [...body.p]; this.around = 0
+    } else this.around += dt
+    if (this.stuck < 1.6 && this.around < 4) return
+    this.stuck = this.around = 0
     if (++this.tries <= 3) {
       const way = body.flow ?? [0, 0, -1], kick = .7 + .5 * this.tries
       for (let i = 0; i < 3; i++) body.v[i]! += way[i]! * kick
       body.v[1] += .5
+      body.slip = .7
       this.cue('bump')
       return
     }
@@ -349,18 +511,27 @@ export class MachineRun {
 
   private move(body: Body, input: MachineInput, dt: number) {
     // In a tube the ball mostly follows the slope, so leaning for a fork never rolls it back out.
-    const push = !body.grounded ? .5 : !body.ball ? 2.2 : body.inside ? .45 : 1.7, steer: V3 = [axis(input.x), 0, axis(input.z)]
-    body.v[0] += steer[0] * push * dt
-    body.v[2] += steer[2] * push * dt
+    const push = !body.grounded ? .5 : body.tabled ? .9 : !body.ball ? 2.2 : body.inside ? .45 : 1.7, steer: V3 = [axis(input.x), 0, axis(input.z)]
+    let [sx, , sz] = steer
+    if (body.ball && body.inside && body.flow) {
+      const back = sx * body.flow[0] + sz * body.flow[2]
+      if (back < 0) { sx -= back * body.flow[0]; sz -= back * body.flow[2] }
+    }
+    body.v[0] += sx * push * dt
+    body.v[2] += sz * push * dt
     body.v[1] -= GRAVITY * dt
     const speed = size(body.v)
     if (speed > MAX_SPEED) body.v = body.v.map(n => n * MAX_SPEED / speed) as V3
     for (let i = 0; i < 3; i++) body.p[i]! += body.v[i]! * dt
+    if (body.slip) body.slip = Math.max(0, body.slip - dt)
     body.grounded = false
     body.held = undefined
+    body.tabled = false
     const inside = body.inside
     body.inside = undefined
-    for (const part of this.parts) {
+    // A tube keeps the rest of the machine out, so tubes are met first.
+    for (const part of this.order) {
+      if (body.inside && !part.lines.length) break
       // A fork can be set any time before she is committed to a branch.
       if (part.kind === 'fork') {
         const lean = dot(steer, part.f.x), at = inside === part.id ? along(part.lines[1]!, toLocal(part.f, body.p)).t : 0
@@ -369,7 +540,7 @@ export class MachineRun {
       const meet = RULES[part.kind].meet
       if (!meet) continue
       const b = this.local(part, body)
-      const n = meet({ part, b, body, dt, steer: turnIn(part.f, steer), was: inside === part.id, cue: this.cue })
+      const n = meet({ part, b, body, dt, steer: turnIn(part.f, steer), was: inside === part.id, ...this.tell })
       this.world(part, b, body)
       if (n && turnOut(part.f, n)[1] > .5) body.grounded = true
     }
@@ -406,10 +577,25 @@ export class MachineRun {
     body.p = toWorld(part.f, b.p); body.v = turnOut(part.f, b.v)
   }
   private cue = (cue: MachineCue) => { if (this.heard.length < 12) this.heard.push(cue) }
+  private readonly tell = {
+    cue: this.cue,
+    move: (move: MachineMove) => { if (this.moves.length < 24) this.moves.push(move) },
+    coat: (coat: Coat | undefined, amount: number) => { if (coat && this.coats.length < 24) this.coats.push({ coat, amount }) },
+  }
 
   /** Rest, wind up, act, hold, return. The same life for every piece. */
-  private runPart(part: Part, dt: number) {
+  private runPart(part: Part, input: MachineInput, dt: number) {
     const { state, m } = part, rules = RULES[part.kind], body = this.body
+    if (state.heat) state.heat = Math.max(0, state.heat - KNOCK_COOL * dt)
+    if (rules.held && m.trigger === 'use') {
+      // A held part follows the button exactly: no wind-up, no timer.
+      const down = rules.held(part, input)
+      if (down && state.phase !== 'active') this.cue('flipper')
+      state.phase = down ? 'active' : 'rest'
+      const [out, back] = rules.stroke!(part)
+      state.amount = clamp(state.amount + (down ? out : -back) * dt, 0, 1)
+      return
+    }
     const near = body && rules.touch?.(part, this.local(part, body))
     const asked = m.trigger === 'always' || (m.trigger === 'touch' && (near || part.touched)) ||
       (m.trigger === 'use' && this.used) || (m.trigger === 'targets' && this.cleared)
@@ -423,7 +609,7 @@ export class MachineRun {
     if (state.phase === 'windup' && state.time >= m.delay) {
       state.phase = 'active'; state.time = 0
       const b: Local = body ? this.local(part, body) : { p: [9, 9, 9], v: [0, 0, 0], r: 0 }
-      rules.act?.({ part, b, body: body!, dt, steer: [0, 0, 0], was: false, cue: this.cue })
+      rules.act?.({ part, b, body: body!, dt, steer: [0, 0, 0], was: false, ...this.tell })
       if (body) this.world(part, b, body)
     } else if (state.phase === 'active' && m.hold > 0 && state.time >= m.hold) { state.phase = 'rest'; state.time = 0 }
     const [out, back] = rules.stroke?.(part) ?? [4, 4]
@@ -431,5 +617,8 @@ export class MachineRun {
   }
 
   /** At least one target, and all of them lit. */
-  get cleared() { return false }
+  get cleared() {
+    const targets = this.parts.filter(p => p.kind === 'target')
+    return targets.length > 0 && targets.every(p => p.state.phase === 'active')
+  }
 }

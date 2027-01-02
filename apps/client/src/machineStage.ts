@@ -3,6 +3,8 @@ import { machinesIn } from '../../../packages/hidden-worlds/stunt-layout.ts'
 import type { Piece } from '../../../packages/hidden-worlds/stunt-layout.ts'
 import { MachineRun } from '../../../packages/hidden-worlds/machine-run.ts'
 import type { MachineCue, MachineInput } from '../../../packages/hidden-worlds/machine-run.ts'
+import { MachineTally } from '../../../packages/hidden-worlds/machine-score.ts'
+import type { DebbieMess } from '../../../packages/hidden-worlds/debbie-mess.ts'
 import { machinePose } from '../../../packages/hidden-worlds/machine-pose.ts'
 import type { Pose, V3 } from '../../../packages/hidden-worlds/plumber-motion.ts'
 import { drawBalls } from './stuntMachines.ts'
@@ -14,10 +16,12 @@ export class MachineStage {
   run = new MachineRun([])
   private seconds = 0
   private readonly heard: (cues: readonly MachineCue[]) => void
-  constructor(heard: (cues: readonly MachineCue[]) => void) { this.heard = heard }
+  readonly tally = new MachineTally()
+  private readonly mess: DebbieMess
+  constructor(mess: DebbieMess, heard: (cues: readonly MachineCue[]) => void) { this.mess = mess; this.heard = heard }
 
-  mount(pieces: readonly Piece[]) { this.run = new MachineRun(machinesIn(pieces)) }
-  reset() { this.run.reset() }
+  mount(pieces: readonly Piece[]) { this.run = new MachineRun(machinesIn(pieces)); this.tally.reset() }
+  reset() { this.run.reset(); this.tally.reset() }
   get active() { return this.run.parts.length > 0 }
 
   /** What the use button would do right now, if anything. */
@@ -36,8 +40,10 @@ export class MachineStage {
     if (!this.active) return
     this.seconds += dt
     const { run } = this
-    if (!run.body) walker.position = run.walk(walker.position, walker.yaw)
+    if (!run.body) walker.position = run.walk(walker.position, walker.yaw, dt)
     run.step(input, dt)
+    this.tally.take(run)
+    for (const { coat, amount } of run.splashed()) this.mess.add(coat, amount)
     const cues = run.hear()
     if (cues.length) this.heard(cues)
     const up = run.standing

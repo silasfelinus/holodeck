@@ -41,7 +41,15 @@ Open `/plumber.html`, then **Level designer → Edit layout**. Pick a piece, set
 - **Clear, sloped and curved tubes:** for the ball, or for Debbie on her own. Without the ball she slides down and can crawl back up.
 - **Forked tube:** hold left or right before the split to choose; the signpost shows which way it is set. With no choice it goes the way its direction setting says.
 
-Nothing can trap a rider. A body that stalls inside a machine wriggles free, harder each time, and after three tries is carried back to the ball's stand.
+- **Pinball table:** a tilted table with side walls that lead down to a padded drain. Flippers, bumpers and targets placed over it stand on it and tilt to match. On a table steering is only a nudge.
+- **Bumper:** throws her away. Set how hard, how big, and what it leaves on her. Quick repeats get weaker.
+- **Flipper:** Space or A swings every flipper; Q or LB the left ones and E or RB the right ones. In VR the left and right triggers. Early flips send her across the table, late ones straight up.
+- **Target:** lights once and stays lit until reset, or for as long as its setting says.
+- **Soft return belt:** catches her without a bounce and carries her along. Set to start with the targets, it takes her back the way she came until they are all lit.
+
+Machine tricks score through the existing trick engine (`machine-score.ts`): a launch, a bumper, a flipper shot and a target. A target pays once.
+
+Nothing can trap a rider. A body that stalls inside a machine wriggles free, harder each time, and after three tries is carried back to the ball's stand. One that keeps moving but gets nowhere, such as between two bumpers, counts as stalled.
 
 On a flat screen a ride-along camera follows through the clear walls. It can be turned off, starts off with reduced effects, and never touches a headset view.
 

@@ -131,6 +131,36 @@ export const MACHINES = {
       port('right', 'out', [fork(size), BORE, size[2] / 2], [0, 0, 1]),
     ],
   },
+  deck: {
+    label: 'Pinball table', color: '#5b4bb0', contact: 'machine',
+    size: [2.1, .2, 1.9], min: [1.5, .16, 1.3], max: [3, .3, 2.6],
+    triggers: ['always'], tuning: {}, range: { pitch: [4, 32] }, ports: () => [],
+  },
+  bumper: {
+    label: 'Bumper', color: '#e8554f', contact: 'machine',
+    size: [.2, .24, .2], min: [.12, .16, .12], max: [.4, .4, .4],
+    triggers: ['touch'], tuning: { speed: 1.7, hold: .16 },
+    range: { speed: [.3, 4], pitch: [0, 32] }, coats: true, ports: () => [],
+  },
+  flipper: {
+    label: 'Flipper', color: '#f2b53c', contact: 'machine',
+    size: [.4, .16, .07], min: [.24, .12, .05], max: [.7, .3, .12],
+    triggers: ['use', 'touch'], tuning: { speed: 3, angle: 56, hold: .12 },
+    range: { speed: [.5, 4.5], angle: [20, 90], pitch: [0, 32] }, reversible: true, ports: () => [],
+  },
+  target: {
+    label: 'Target', color: '#3cb7a5', contact: 'machine',
+    size: [.28, .28, .06], min: [.16, .2, .04], max: [.6, .5, .12],
+    triggers: ['touch'], tuning: { hold: 0 },
+    range: { hold: [0, 20], pitch: [0, 32] }, coats: true, ports: () => [],
+  },
+  lane: {
+    label: 'Soft return belt', color: '#9876de', contact: 'machine',
+    size: [.5, .2, 1], min: [.48, .1, .4], max: [.8, .4, 2.8],
+    // Until it is triggered it carries everything back the way it came.
+    triggers: ['always', 'targets'], tuning: { speed: .9 },
+    range: { speed: [.2, 2] }, ports: through,
+  },
 } as const satisfies Record<string, MachineSpec>
 
 export type MachineKind = keyof typeof MACHINES
@@ -249,6 +279,29 @@ export function connections(pieces: readonly PlacedMachine[], reach = .015): { f
   const ports = pieces.flatMap(portsOf)
   return ports.filter(p => p.role === 'out').flatMap(from =>
     ports.filter(to => meets(from, to, reach)).map(to => ({ from, to })))
+}
+
+/** Top of a pinball table's playing surface, in its own space. */
+export const DECK_TOP = .04
+/**
+ * The drain: half its width, and how far it reaches up from the low edge. A
+ * ball that gets past the flippers meets the padded front board and drops
+ * straight down, never off into the room. `up` is where the side walls end.
+ */
+export const DECK_MOUTH = { half: .6, hole: .46, up: .52 } as const
+/** Stand a piece on whichever table is under it, tilted to match. */
+export function standOnDeck(piece: PlacedMachine, others: readonly PlacedMachine[]): PlacedMachine {
+  if (!specOf(piece.kind).range.pitch || piece.kind === 'deck' || piece.kind === 'launcher') return piece
+  for (const deck of others) {
+    if (deck.kind !== 'deck' || deck.id === piece.id) continue
+    const m = machineOf(deck), f = frameOf(deck, m.pitch), flat = frameOf(deck)
+    const [u, , along] = toLocal({ ...flat, origin: toWorld(f, [0, DECK_TOP, 0]) }, [piece.x, 0, piece.z])
+    const v = along / Math.cos(m.pitch * Math.PI / 180)
+    if (Math.abs(u) > m.size[0] / 2 || Math.abs(v) > m.size[2] / 2) continue
+    const [x, y, z] = toWorld(f, [u, DECK_TOP, v])
+    return { ...piece, x: tidy(x), y: tidy(y), z: tidy(z), turn: deck.turn, set: { ...piece.set, pitch: m.pitch } }
+  }
+  return piece
 }
 
 const tidy = (n: number) => Math.round(n * 1e4) / 1e4 || 0
