@@ -103,6 +103,12 @@ has no board and says its `tips` instead. A `Play` may also have `hold` (every f
 `rest` (when it leaves one) and `tips` (the ends of it that can touch something). Its picture is asked for at `/kr-item/<id>.webp`; a party item's
 is painted from its own shape (`toyPicture.ts`).
 
+It also needs a line in `REGISTER`, at the foot of `items.ts`: where it works, its group of the
+hundred, whether its body is a custom mesh, and its last try on a real headset. The cauldron, the
+cards, the targets and the familiars have theirs there too. `npm run toys` prints how many of the
+hundred work. `sameAs` marks another look at a toy and `missing` one that is half there; neither
+counts. An emulator is never written down as a headset try.
+
 `packages/toys` is rules and shapes only and is tested without a browser (`test/toys.test.ts`,
 `test/toy-shapes.test.ts`). Every shape is made in code when the first item is called up: there
 are no model files.

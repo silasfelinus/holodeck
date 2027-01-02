@@ -67,3 +67,72 @@ export const SPECIAL = { waits: 14, hit: 0.07, kill: 0.12 }
 
 export type Side = 'left' | 'right'
 export const SIDES = ['left', 'right'] as const
+
+// ----- the register (Conductor holodeck/t-240): what is real -----
+// Every toy there is, whether a hand can hold it or not, and what is true of it today. An item
+// above without a line here does not compile. Nothing else counts toy experiences.
+
+/** The nine groups of the hundred that the owner asked for, and how many each is to have. */
+export const GROUPS = { circus: 14, magic: 14, build: 14, music: 10, paint: 10, games: 12, tabletop: 8, curiosities: 6, familiars: 12 } as const
+export type Group = keyof typeof GROUPS
+/** What can be played with and is not an item for a hand. A familiar, a target or a set of cards is one line each. */
+export type BesideId = 'cauldron' | 'card-decks' | 'target-bullseye' | 'target-mosquito' | 'target-balloon' | 'familiar-debbie'
+export type ToyId = ItemId | BesideId
+export type Mode = 'vr' | 'flat' | 'ar'
+export type Standing = {
+  /** Where it can be played with today. */
+  works: readonly Mode[]
+  /** Its group of the hundred, or `extra`: liked, and on no list. */
+  group: Group | 'extra'
+  /** `mesh`: a custom model. `code`: a stand-in shaped here, which is never finished. `plain`: shaped here for good, as a ball, a card or a bubble may be. */
+  body: 'mesh' | 'code' | 'plain'
+  /** The last time somebody tried it with a real headset on their head, or null. An emulator, a browser and a test are not one. `changed`: it has been worked on since. */
+  tried: { on: string; device: string; mode: 'vr' | 'ar'; changed?: true } | null
+  /** It is another look at this one, and no experience of its own. */
+  sameAs?: ToyId
+  /** Not all there yet: what is missing. It is not counted until this line goes. */
+  missing?: string
+}
+const ALL: readonly Mode[] = ['vr', 'flat', 'ar'], AR: readonly Mode[] = ['ar']
+// The owner's first AR playtest. Its notes give no more than this: a Quest, and no later than that day.
+const FIRST_AR = { on: '2027-01-01', device: 'Quest', mode: 'ar', changed: true } as const
+export const REGISTER: Readonly<Record<ToyId, Standing>> = {
+  superball: { works: ALL, group: 'build', body: 'code', tried: FIRST_AR },
+  laser: { works: ALL, group: 'extra', body: 'code', tried: null },
+  cat: { works: ALL, group: 'extra', body: 'code', tried: null },
+  plunger: { works: AR, group: 'build', body: 'code', tried: null },
+  trampoline: { works: ALL, group: 'build', body: 'code', tried: FIRST_AR },
+  boomerang: { works: ALL, group: 'build', body: 'code', tried: FIRST_AR },
+  'juggling-ball': { works: ALL, group: 'circus', body: 'plain', tried: null },
+  'juggling-club': { works: ALL, group: 'circus', body: 'code', tried: null },
+  'juggling-torch': { works: ALL, group: 'circus', body: 'code', tried: null },
+  'magic-hat': { works: ALL, group: 'magic', body: 'code', tried: null },
+  'stage-puffer': { works: ALL, group: 'circus', body: 'code', tried: null },
+  butterfly: { works: ALL, group: 'extra', body: 'code', tried: null },
+  sparkler: { works: ALL, group: 'extra', body: 'code', tried: null },
+  rainbow: { works: ALL, group: 'paint', body: 'code', tried: FIRST_AR },
+  poi: { works: ALL, group: 'circus', body: 'code', tried: FIRST_AR },
+  confetti: { works: ALL, group: 'extra', body: 'code', tried: null },
+  bubbles: { works: ALL, group: 'games', body: 'code', tried: null },
+  dancefloor: { works: ALL, group: 'extra', body: 'code', tried: null },
+  'bubble-machine': { works: ALL, group: 'extra', body: 'code', tried: FIRST_AR },
+  'bubble-gun': { works: ['vr', 'flat'], group: 'games', body: 'code', tried: null, sameAs: 'bubbles' },
+  cauldron: { works: ALL, group: 'magic', body: 'code', tried: null },
+  'card-decks': { works: ALL, group: 'tabletop', body: 'plain', tried: null, missing: 'on the tablet only: no card to hold' },
+  'target-bullseye': { works: AR, group: 'games', body: 'code', tried: null },
+  'target-mosquito': { works: AR, group: 'games', body: 'code', tried: null },
+  'target-balloon': { works: AR, group: 'games', body: 'code', tried: null },
+  'familiar-debbie': { works: ALL, group: 'familiars', body: 'mesh', tried: null },
+}
+export const TOY_IDS = Object.keys(REGISTER) as ToyId[]
+/** Where the tablet keeps those that are on no shelf. */
+const BESIDE: Readonly<Record<BesideId, string>> = { cauldron: 'Assets, Alchemy Lab', 'card-decks': 'Assets, Card decks', 'target-bullseye': 'Settings, Targets', 'target-mosquito': 'Settings, Targets', 'target-balloon': 'Settings, Targets', 'familiar-debbie': 'Familiar' }
+/** Its shelf, or the page of the tablet that it is called from. */
+export const placeOf = (id: ToyId): string => isItem(id) ? ITEMS[id].shelf : BESIDE[id]
+/** One of the hundred that can be played with today, whatever its body looks like. */
+export const counted = (id: ToyId) => { const one = REGISTER[id]; return one.group !== 'extra' && !one.sameAs && !one.missing && one.works.length > 0 }
+/** How far along the hundred is, group by group. */
+export function toyCount() {
+  const here = TOY_IDS.filter(counted), groups = (Object.keys(GROUPS) as Group[]).map(group => ({ group, want: GROUPS[group], have: here.filter(id => REGISTER[id].group === group) }))
+  return { have: here.length, want: groups.reduce((sum, one) => sum + one.want, 0), groups, extra: TOY_IDS.filter(id => REGISTER[id].group === 'extra'), bodies: TOY_IDS.filter(id => REGISTER[id].body === 'code'), tried: TOY_IDS.filter(id => REGISTER[id].tried) }
+}
