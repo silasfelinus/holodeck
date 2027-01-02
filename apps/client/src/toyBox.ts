@@ -41,6 +41,8 @@ import type { ArPracticeTargets } from './arPracticeTargets.ts'
 import { ToyButterfly } from './toyButterfly'
 import { ToyCats } from './toyCats'
 import { ToyDeck } from './toyDeck'
+import { CARD_TABLE_PARK, findCardTable, tablePoint } from '../../../packages/toys/card-table.ts'
+import { drawCardTable } from './cardTableProp.ts'
 import type { CardControls } from './toyDeck'
 import { Crowd, ToyPaint } from './toyClay'
 import { ToyFx, rgb } from './toyFx'
@@ -254,7 +256,27 @@ export class ToyBox implements Stage {
   /** What the tablet's Card decks page does, done in the room as well. */
   get deck(): CardControls {
     const { cards } = this
-    return { table: cards.table, get where() { return cards.where }, get faceUp() { return cards.faceUp }, set faceUp(up) { cards.faceUp = up }, deal: deck => cards.deal(deck), hold: () => this.call('deck'), shuffle: () => cards.shuffle() }
+    return { table: cards.table, get where() { return cards.where }, get hasRoomTable() { return !!cards.tablePose }, layNine: () => { if(cards.tablePose && !cards.table.table.length && cards.table.left >= 9) for (let i=0;i<9;i++) cards.table.top('table') }, get faceUp() { return cards.faceUp }, set faceUp(up) { cards.faceUp = up }, deal: deck => cards.deal(deck), hold: () => this.call('deck'), shuffle: () => cards.shuffle() }
+  }
+  private cardTableProp: ReturnType<typeof drawCardTable> | null = null
+  cardTableState: 'away' | 'placed' | 'blocked' = 'away'
+  toggleCardTable() {
+    if(this.cardTableProp){ this.removeCardTable();return }
+    const place=this.scenery
+    const pose=place?.world && !place.ar ? findCardTable(place.world,vec(place.eyes),place.floor,Math.atan2(place.way.x,place.way.z)) : null
+    if(!pose){this.cardTableState='blocked';return}
+    this.resetDeck()
+    this.cards.tablePose=pose
+    this.cardTableProp=drawCardTable(this.scene,pose)
+    this.cardTableState='placed'
+  }
+  private removeCardTable() {
+    if(this.cardTableProp) {
+      this.cardTableProp.dispose();this.cardTableProp=null
+      this.cards.tablePose=null
+      this.resetDeck()
+    }
+    this.cardTableState='away'
   }
   /** Another place: the cards that were lying about are back in the deck. */
   private resetDeck(hands = false) {
@@ -563,8 +585,11 @@ export class ToyBox implements Stage {
     const at = offset
       ? place.copyFromFloats(offset[0], offset[1], offset[2]).applyRotationQuaternionInPlace(held.turn).addInPlace(held.at)
       : held.at
-    if (held.id === 'deck') this.cards.setDown(vec(at), v)
-    const one = this.letGo(held, vec(at), v)
+    const park=held.id==='deck' && !this.inHeadset ? this.cards.tablePose : null
+    const drop = park ? tablePoint(park,...CARD_TABLE_PARK) : vec(at)
+    if(park){drop[1]+=.012;held.turn.copyFrom(Quaternion.RotationAxis(Vector3.Up(),park.yaw))}
+    if (held.id === 'deck') this.cards.setDown(drop, park ? [0,0,0] : v)
+    const one = this.letGo(held, drop, park ? [0,0,0] : v)
     this.loose.push(one)
     // Set down on its foot, and not dropped: a club stands.
     const way = wayOf(one), form = LONG[held.id]
@@ -612,6 +637,7 @@ export class ToyBox implements Stage {
   // ----- each frame -----
   update(seconds: number, scenery: ToyScene) {
     const dt = Math.min(0.1, Math.max(0, seconds))
+    if (this.scenery?.placeKey !== scenery.placeKey || this.scenery?.ar !== scenery.ar || !scenery.world) this.removeCardTable()
     if (this.scenery?.placeKey !== scenery.placeKey) { this.resetBubbleToys(); this.resetBoomerang(); this.resetJuggling(); this.resetMagic(); this.resetDeck() }
     if (scenery.ar && !this.scenery?.ar) { this.resetDeck(); this.putAwayBubbleGun(); this.resetJuggling(); this.resetMagic() }
     if (scenery.ar && !Number.isFinite(scenery.world?.under(scenery.eyes.x, scenery.eyes.z, Infinity))) { this.resetJuggling(); this.resetMagic() }
@@ -890,7 +916,7 @@ export class ToyBox implements Stage {
     if (this.now - this.toldAt < 0.2) return
     this.toldAt = this.now
     const rules = this.kit!.horde.rules, name = (side: Side) => this.hands[side] ? this.hands[side]!.id + (this.hands[side]!.shown ? '' : ' waits') : 'none'
-    const now = JSON.stringify({ left: name('left'), right: name('right'), cards: this.cards.state(), magic: {hat:this.surprises!.state(), puffer:(this.kit!.plays['stage-puffer'] as ToyMagic).state()}, shot: this.shot, plunger: (this.kit!.plays.plunger as ToyPlunger).state(), butterfly: (this.kit!.plays.butterfly as ToyButterfly).state(), boomerang: this.boomerang!.state(), loose: this.loose.length, knocks: this.knocks, standing: this.loose.filter(one => one.rod?.stands && one.rest >= 1).length, balls: this.kit!.balls.balls.list.length, horde: rules.on ? rules.wave : -1, foes: rules.foes.length, score: rules.score, seen: this.spotted(), cats: 9 - (this.kit!.plays.cat as ToyCats).cats.in, pads: this.pads.length, up: this.flight ? Math.round(this.flight.peak * 10) / 10 : 0, full: SIDES.some(side => (this.hands[side]?.charge ?? 0) >= 1), party: this.partied() })
+    const now = JSON.stringify({ left: name('left'), right: name('right'), cards: this.cards.state(), cardTable: this.cardTableState, magic: {hat:this.surprises!.state(), puffer:(this.kit!.plays['stage-puffer'] as ToyMagic).state()}, shot: this.shot, plunger: (this.kit!.plays.plunger as ToyPlunger).state(), butterfly: (this.kit!.plays.butterfly as ToyButterfly).state(), boomerang: this.boomerang!.state(), loose: this.loose.length, knocks: this.knocks, standing: this.loose.filter(one => one.rod?.stands && one.rest >= 1).length, balls: this.kit!.balls.balls.list.length, horde: rules.on ? rules.wave : -1, foes: rules.foes.length, score: rules.score, seen: this.spotted(), cats: 9 - (this.kit!.plays.cat as ToyCats).cats.in, pads: this.pads.length, up: this.flight ? Math.round(this.flight.peak * 10) / 10 : 0, full: SIDES.some(side => (this.hands[side]?.charge ?? 0) >= 1), party: this.partied() })
     if (now !== this.told) this.canvas.dataset.toys = this.told = now
   }
   /** Of the items for a party: what hangs in the air, and what has been done with it. */
@@ -901,6 +927,6 @@ export class ToyBox implements Stage {
   dispose() {
     for (const crowd of this.crowds.values()) crowd.dispose()
     if (this.kit) { this.surprises!.dispose(); this.kit.plate.dispose(); this.kit.party.dispose(); this.kit.fx.dispose(); this.kit.paint.dispose(); this.kit.root.dispose() }
-    this.cards.dispose(); this.sound.dispose()
+    this.removeCardTable(); this.cards.dispose(); this.sound.dispose()
   }
 }

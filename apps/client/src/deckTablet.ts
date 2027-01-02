@@ -27,7 +27,7 @@ export class DeckTablet {
   get table() { return this.#room?.table ?? this.#own }
   connect(room: CardControls | undefined) { this.#room = room }
   /** Everything that the page shows of the deck, which the room can change as well. */
-  signature() { const { table } = this, room = this.#room; return [table.deals, table.left, table.hand.length, table.table.length, room?.where, room?.faceUp].join() }
+  signature() { const { table } = this, room = this.#room; return [table.deals, table.left, table.hand.length, table.table.length, room?.where, room?.faceUp, room?.hasRoomTable].join() }
 
   #showing(): readonly Card[] { return this.#mode === 'build' ? this.#pool : this.#mode === 'hand' ? this.table.hand : this.table.table }
   #last(showing: readonly Card[]) { return Math.max(0, Math.ceil(showing.length / PAGE_SIZE) - 1) }
@@ -54,6 +54,7 @@ export class DeckTablet {
           ['Hand (' + table.hand.length + ')', () => mode('hand'), false],
           ['Table (' + table.table.length + ')', () => mode('table'), false],
         ] as [string, () => void, boolean][]).map(([label, action, disabled], i) => ({ label, action, disabled, x: 32 + i * 142, y: 244, w: 136, h: 42, active: i === (this.#mode === 'hand' ? 3 : 4) })),
+        ...(room?.hasRoomTable ? [{ label: 'Lay nine · 3 × 3', x: 560, y: 458, w: 176, h: 42, disabled: table.left<9 || table.table.length>0, action: () => {room.layNine?.(); mode('table')} }] : []),
         { label: 'Shuffle', x: 250, y: 458, w: 116, h: 42, disabled: table.left < 2, action: () => room ? room.shuffle() : table.shuffle() },
         ...(room ? [{ label: room.faceUp ? 'Deals face up' : 'Deals face down', x: 374, y: 458, w: 176, h: 42, active: room.faceUp, action: () => { room.faceUp = !room.faceUp } }] : []),
       ]),

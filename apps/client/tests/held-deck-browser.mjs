@@ -11,7 +11,7 @@ import { openTab, press, tablet, tabletAway } from './page-tools.mjs'
 const origin = new URL(process.env.HOLODECK_DECK_TEST_ORIGIN ?? 'http://127.0.0.1:5198'), shots = process.env.HOLODECK_SCREENSHOT_DIR
 assert.ok(['127.0.0.1', 'localhost'].includes(origin.hostname))
 const parts = (process.env.HOLODECK_DECK_PARTS ?? 'page,phone,vr,ar').split(',')
-const DECKS = { x: 578, y: 456, width: 158, height: 46 }, HOLD = { x: 560, y: 200, width: 176, height: 40 }, ROBOTS = { x: 298, y: 154, width: 150, height: 42 }, LAY = { x: 316, y: 244, width: 136, height: 42 }, RESET = { x: 634, y: 154, width: 102, height: 42 }
+const DECKS = { x: 578, y: 456, width: 74, height: 46 }, HOLD = { x: 560, y: 200, width: 176, height: 40 }, ROBOTS = { x: 298, y: 154, width: 150, height: 42 }, LAY = { x: 316, y: 244, width: 136, height: 42 }, RESET = { x: 634, y: 154, width: 102, height: 42 }
 const browser = await chromium.launch({ executablePath: process.env.HOLODECK_TEST_CHROMIUM, args: ['--enable-unsafe-swiftshader', '--use-angle=swiftshader', '--no-sandbox'] })
 const iwer = process.env.HOLODECK_IWER_BUNDLE ? await readFile(process.env.HOLODECK_IWER_BUNDLE, 'utf8') : null
 
