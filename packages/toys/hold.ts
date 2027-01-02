@@ -4,6 +4,8 @@
 // Pure numbers.
 import { add, dot, long, reflect } from './world.ts'
 import type { Vec3, World } from './world.ts'
+import { PLAIN } from './stuff.ts'
+import type { Stuff } from './stuff.ts'
 
 /** A grip shorter than this is a tap: it takes, and keeps. */
 export const TAP = 0.35
@@ -26,23 +28,29 @@ export class Grasp {
 
 export const LOOSE = { radius: 0.13, weight: 9.8, springs: 0.46, drag: 0.6, most: 12, fastest: 16, reach: 0.38, far: 4 }
 /** An item lying about, or on its way there. */
-export type Body = { at: Vec3; v: Vec3; /** Turns a second while it flies. */ spin: number; /** 0 in the air, 1 when it has come to rest. */ rest: number; squash: number }
+export type Body = { at: Vec3; v: Vec3; /** Turns a second while it flies. */ spin: number; /** 0 in the air, 1 when it has come to rest. */ rest: number; squash: number; /** On something just now, which turns what is round. */ low?: boolean }
 export const thrown = (at: Vec3, v: Vec3): Body => { const fast = long(v), k = fast > LOOSE.fastest ? LOOSE.fastest / fast : 1; return { at: [...at], v: [v[0] * k, v[1] * k, v[2] * k], spin: Math.min(3, fast * 0.35), rest: 0, squash: 0 } }
 /** True on the frame it lands hard enough to be heard. */
-export function fall(body: Body, seconds: number, world: World, radius = LOOSE.radius): boolean {
+export function fall(body: Body, seconds: number, world: World, radius = LOOSE.radius, stuff: Stuff = PLAIN): boolean {
   body.squash = Math.max(0, body.squash - seconds * 5)
   if (body.rest >= 1) return false
   let left = Math.min(0.05, seconds), landed = false
+  body.low = false
   body.v[1] -= LOOSE.weight * left
   for (let part = 0; part < 3 && left > 1e-5; part++) {
     const to = add(body.at, body.v, left), wall = world.trace(body.at, to, radius)
     if (!wall) { body.at = to; break }
     body.at = add(wall.point, wall.normal, 0.002); left *= 1 - wall.at
     const into = -dot(body.v, wall.normal)
-    body.v = reflect(body.v, wall.normal, into > 1.2 ? LOOSE.springs : 0)
+    body.v = reflect(body.v, wall.normal, into > 1.2 ? stuff.springs : 0)
     if (into > 1.2) { landed = true; body.squash = Math.min(1, into / 9); body.spin *= 0.6 }
-    // Lying on something: it slides to a stop.
-    if (wall.normal[1] > 0.6) { const rub = Math.max(0, 1 - 7 * Math.min(0.05, seconds)); body.v[0] *= rub; body.v[2] *= rub; if (long(body.v) < 0.35) { body.rest = Math.min(1, body.rest + seconds * 4 + 0.05); body.v = [0, 0, 0]; body.spin = 0 } }
+    // Lying on something: it slides to a stop, rolls to one, or goes on down what is too steep for it.
+    const up = wall.normal[1]
+    if (up > 0.6) {
+      const rub = Math.max(0, 1 - stuff.grip * Math.min(0.05, seconds))
+      body.low = true; body.v[0] *= rub; body.v[2] *= rub
+      if (long(body.v) < stuff.still && Math.sqrt(Math.max(0, 1 - up * up)) <= up * stuff.holds) { body.rest = Math.min(1, body.rest + seconds * 4 + 0.05); body.v = [0, 0, 0]; body.spin = 0 }
+    }
   }
   return landed
 }

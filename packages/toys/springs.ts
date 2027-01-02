@@ -45,5 +45,6 @@ export function sprung(world: World, pads: () => readonly Pad[], struck: (pad: P
       return best
     },
     under: (x, z, y) => world.under(x, z, y),
+    get changes() { return world.changes },
   }
 }
