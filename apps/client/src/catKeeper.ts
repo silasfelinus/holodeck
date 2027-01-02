@@ -2,6 +2,7 @@
 // library is opened, every later step is checked against that account, and nothing outlives
 // it: no list, no file, no picture, no cat. Free of Babylon, so that this can be tested.
 import { cats, ownShelves, type LibraryCat } from './catShelf.ts'
+import { MIDNIGHT } from './midnight.ts'
 import { readModelBytes, type ModelAccess } from './modelFormat.ts'
 import { MAX_FAMILIAR_BYTES, PrivateFamiliarRuntime, familiarDigest, type FamiliarGrant, type FamiliarPoint } from './privateFamiliar.ts'
 
@@ -118,7 +119,8 @@ export class CatKeeper {
         const found=await cats(access,live,this.allows,this.fetcher)
         if(!live())return
         this.visit={id:'visit-'+ ++this.visits,owner:found.owner,access}
-        this.shelf=found.cats
+        // Midnight has a place of his own on the card, ahead of these.
+        this.shelf=found.cats.filter(cat=>cat.name!==MIDNIGHT.file||cat.bytes!==MIDNIGHT.bytes)
         const before=this.chosen()
         this.at=Math.max(0,this.shelf.findIndex(cat=>cat.library===before?.library&&cat.item===before.item))
       }

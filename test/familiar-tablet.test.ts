@@ -63,3 +63,14 @@ test('the shelf lists this account\'s own cats, skeletons first, and asks with i
   assert.ok(!asked.some(path=>/films|everybodys|after-dark|refused/.test(path)))
   await assert.rejects(cats({origin:'https://room.example.test',bearer:'mine'},()=>false,()=>true,fetcher))
 })
+test('a cat installed in 3D assets counts for an account with a private library here, and for no other',async()=>{
+  for(const [adminOnly,expected] of [[true,['SK_Own_Cat.glb','Ginger Cat.glb']],[false,[]]] as const) {
+    const fetcher=(async(url:string)=>{
+      const library=new URL(url).pathname.split('/')[3], file={vault:[1,'SK_Own_Cat.glb'],models:[2,'Ginger Cat.glb'],shared:[3,'Their Cat.glb']}[library??''] as [number,string]|undefined
+      return Response.json(file?{tiles:[{type:'item',item:{id:id(file[0]),name:file[1],kind:'model',bytes:5000}}]}
+        :{actorId:7,libraries:[...adminOnly?[{id:'vault',kinds:['model'],adminOnly}]:[],{id:'shared',kinds:['model']},{id:'models',kinds:['model','image']}]})
+    }) as typeof fetch
+    const found=await cats({origin:'https://room.example.test',bearer:'mine'},()=>true,()=>true,fetcher)
+    assert.deepEqual(found.cats.map(cat=>cat.name),expected)
+  }
+})
