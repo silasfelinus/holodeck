@@ -1,6 +1,6 @@
 import type { Deck } from './decks.ts'
 
-export const PUBLIC_TAROT_PATH = '/card-decks/tarot'
+export const PUBLIC_TAROT_PATH = '/games/free-play/tarot'
 const variants = new Set(['superkate', 'kind-robots', 'zuzu'])
 const label = (v: unknown): v is string => typeof v === 'string' && v.length > 0 && v.length <= 120 && v.trim() === v && !/[\x00-\x1f\x7f]/.test(v)
 const record = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)

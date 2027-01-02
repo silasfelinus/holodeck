@@ -2409,7 +2409,7 @@ test('public Tarot bridge rechecks the anonymous authority and does not cache ro
   try {
     const address=await service.listen(0)
     assert.ok(address&&typeof address==='object')
-    const url='http://127.0.0.1:'+address.port+'/card-decks/tarot'
+    const url='http://127.0.0.1:'+address.port+'/games/free-play/tarot'
     assert.equal((await fetch(url,{headers:{Origin:'https://unauthorized.example'}})).status,403)
     assert.equal(calls,0)
     const fetchDeck=()=>fetch(url,{headers:{Origin:origin}})

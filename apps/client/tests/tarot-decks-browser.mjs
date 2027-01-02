@@ -9,9 +9,10 @@ try {
   let revoked=false, seen=0
   const keys=['superkate','kind-robots','zuzu']
   await tabletAway(context)
+  await context.addInitScript(value=>localStorage.setItem('holodeck:room-endpoint',value),origin.origin)
   await context.route('**/*',route=>{
     const url=new URL(route.request().url())
-    if(url.pathname==='/card-decks/tarot'){
+    if(url.pathname==='/games/free-play/tarot'){
       assert.equal(route.request().headers().authorization,undefined)
       assert.equal(route.request().headers().cookie,undefined)
       seen++
@@ -38,11 +39,9 @@ try {
     return values[0]===id&&values[1]===pile
   },[id,count])
   for(const [i,key] of keys.entries()) {
-    const before=seen
+    const loaded=page.waitForResponse(response=>new URL(response.url()).pathname==='/games/free-play/tarot'&&response.ok())
     await press(page,choice)
-    await page.waitForFunction(()=>!!document.querySelector('#world').dataset.renderedFrames)
-    for(let attempt=0;attempt<15&&seen===before;attempt++)await page.waitForTimeout(300)
-    assert.ok(seen>before,'the source is read at the selection entry')
+    await loaded
     await page.waitForTimeout(600)
     await press(page,{x:32,y:250+i*59,width:704,height:48})
     await shows('tarot:'+key,78)
@@ -58,6 +57,7 @@ try {
   await click(.4,.55);await expect('c=>c.up===1')
   revoked=true
   await expect('c=>c.deck==="classic" && c.pile===52 && c.felt===0')
+  assert.ok(seen>=4,'includes a new revocation check')
   assert.deepEqual(errors,[])
   console.log('Three canonical fixtures use the held deck; draw, deal, flip/inspect and public revocation passed.')
 } finally {await browser.close()}
