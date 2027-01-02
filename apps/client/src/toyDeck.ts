@@ -90,6 +90,7 @@ export class ToyDeck implements Play {
   private chosen: Body | null = null
   private clicked = false
   private headset = false
+  private idle = 0
   drawn = 0; dealtOut = 0; flips = 0; shuffles = 0
 
   constructor(private readonly stage: Stage, private readonly scene: Scene, private readonly host: CardHost, private readonly still: boolean) { this.table.shuffle() }
@@ -413,7 +414,13 @@ export class ToyDeck implements Play {
     const { host, stage } = this, { now } = stage
     if (host.headset !== this.headset) { this.headset = host.headset; this.reset() }
     if (now - this.pileSeen > 0.25) this.pile = null
-    if (!this.out) { this.felt.shown = false; this.clicked = host.firing; return }
+    if (this.out) this.idle = 0
+    else {
+      this.felt.shown = false; this.clicked = host.firing
+      // Put away for a while: its sheet of faces is a lot for a headset to keep.
+      if (this.mesh && (this.idle += seconds) > 20) { this.dispose(); this.deals = -1 }
+      return
+    }
     const camera = host.view?.camera
     if (this.headset) {
       this.felt.shown = false
