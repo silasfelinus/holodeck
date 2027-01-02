@@ -1,15 +1,18 @@
 // Simple original shapes for obstacle-machine pieces. Each piece is one merged,
 // vertex-coloured mesh plus its moving parts, so a full run stays cheap in a headset.
-import { Color3, Color4, Mesh, MeshBuilder, StandardMaterial, TransformNode, VertexBuffer, Vector3 } from '@babylonjs/core'
+import { Color3, Color4, FresnelParameters, Mesh, MeshBuilder, Quaternion, StandardMaterial, TransformNode, VertexBuffer, Vector3 } from '@babylonjs/core'
 import type { Scene } from '@babylonjs/core'
-import { machineOf } from '../../../packages/hidden-worlds/machine-piece.ts'
+import { BALL_RADIUS, BORE, machineOf, tubeLines } from '../../../packages/hidden-worlds/machine-piece.ts'
 import type { Machine, MachineKind, PlacedMachine } from '../../../packages/hidden-worlds/machine-piece.ts'
-import type { PieceState } from '../../../packages/hidden-worlds/machine-run.ts'
+import { liftFloor } from '../../../packages/hidden-worlds/machine-run.ts'
+import type { Body, IdleBall, PieceState } from '../../../packages/hidden-worlds/machine-run.ts'
 
 export type MachineLook = {
   /** The pickable body, named after the piece. */
   mesh: Mesh
   draw: (state: PieceState, seconds: number, reduced: boolean) => void
+  /** A clear ball's own mesh, which the run moves about. */
+  ball?: Mesh
 }
 export const MACHINE_REST: PieceState = { phase: 'rest', time: 0, amount: 0 }
 export const INK = '#2b2038', CREAM = '#fff2d8', RED = '#e8554f', GOLD = '#f2b53c', TEAL = '#3cb7a5'
@@ -22,6 +25,20 @@ export function paint(scene: Scene): StandardMaterial {
   const mat = new StandardMaterial('machine paint', scene)
   mat.specularColor = new Color3(.12, .12, .12)
   mat.specularPower = 32
+  return mat
+}
+/** Clear in the middle, bright at the edges, so whoever is inside stays readable. */
+function glass(scene: Scene, name: string, tint: string, clear: number, edge: number): StandardMaterial {
+  const known = scene.getMaterialByName(name) as StandardMaterial | null
+  if (known) return known
+  const mat = new StandardMaterial(name, scene)
+  mat.diffuseColor = Color3.FromHexString(tint)
+  mat.emissiveColor = Color3.FromHexString(tint).scale(.3)
+  mat.specularColor = new Color3(.7, .7, .7); mat.specularPower = 90
+  mat.alpha = clear
+  const rim = mat.opacityFresnelParameters = new FresnelParameters()
+  rim.leftColor = new Color3(edge, edge, edge); rim.rightColor = Color3.Black()
+  rim.power = 2.2
   return mat
 }
 export function dab(mesh: Mesh, { at, turn, color }: Spot): Mesh {
@@ -55,8 +72,76 @@ function post(scene: Scene, x: number, z: number, h: number, colors = [RED, CREA
   return Array.from({ length: bands }, (_, i) => rod(scene, tall, .06, { at: [x, (i + .5) * tall, z], color: colors[i % colors.length]! }, 10))
 }
 
+/** A clear pipe along one or two centre lines, with painted hoops at the ends and along the way. */
+function pipe(scene: Scene, { id, kind }: PlacedMachine, m: Machine): Mesh {
+  const lines = tubeLines(kind, m).map(line => line.map(p => new Vector3(...p))), hoops: Mesh[] = []
+  const shells = lines.map((path, branch) => {
+    for (let i = 0; i < path.length; i++) {
+      const end = i === 0 || i === path.length - 1, every = Math.max(2, Math.round(.3 / (Vector3.Distance(path[0]!, path[path.length - 1]!) / (path.length - 1))))
+      if (!end && (i % every || i > path.length - 3 || (branch && i < path.length / 2))) continue
+      const way = path[Math.min(path.length - 1, i + 1)]!.subtract(path[Math.max(0, i - 1)]!).normalize()
+      const hoop = ring(scene, BORE * 2 - .012, end ? .026 : .011, { color: end ? GOLD : CREAM }, 26)
+      hoop.rotationQuaternion = Quaternion.FromUnitVectorsToRef(Vector3.Up(), way, new Quaternion())
+      hoop.position.copyFrom(path[i]!)
+      hoops.push(hoop)
+    }
+    return MeshBuilder.CreateTube('shell', { path, radius: BORE - .004, tessellation: 22 }, scene)
+  })
+  const mesh = weld(id, hoops, scene)
+  const shell = Mesh.MergeMeshes(shells, true, true)!
+  shell.name = id + ' glass'; shell.parent = mesh; shell.isPickable = false
+  shell.material = glass(scene, 'tube glass', '#9fdcf0', .1, .42)
+  return mesh
+}
+const plainPipe: Build = (scene, piece, m) => ({ mesh: pipe(scene, piece, m), draw() {} })
+
 type Build = (scene: Scene, piece: PlacedMachine, m: Machine) => MachineLook
 const BUILD: Record<MachineKind, Build> = {
+  tube: plainPipe, slope: plainPipe, bend: plainPipe,
+  fork(scene, piece, m) {
+    const mesh = pipe(scene, piece, m), { size: [, h, d] } = m
+    // The signpost leans the way the fork is set, so nobody has to guess.
+    const post = new TransformNode(piece.id + ' pointer', scene)
+    post.parent = mesh
+    post.position.set(0, h + .03, -d * .5 + .05)
+    const arrow = dab(MeshBuilder.CreateCylinder('tip', { height: .13, diameterTop: 0, diameterBottom: .13, tessellation: 3 }, scene), { at: [.16, .06, 0], turn: [0, 0, -Math.PI / 2], color: RED })
+    weld(piece.id + ' arrow', [box(scene, .17, .05, .03, { at: [.03, .06, 0], color: RED }), arrow, ball(scene, .05, { color: GOLD }, 6)], scene, post)
+    let shown = m.dir as number
+    return { mesh, draw(state, _, reduced) {
+      const want = state.side ?? 1
+      shown = reduced ? want : shown + (want - shown) * .25
+      post.scaling.x = Math.abs(shown) < .08 ? .08 : shown
+    } }
+  },
+  ball(scene, { id }) {
+    // Only its stand: the ball itself goes wherever the run says it is.
+    const mesh = weld(id, [ring(scene, .3, .022, { at: [0, .01, 0], color: GOLD }), ring(scene, .2, .012, { at: [0, .008, 0], color: RED })], scene)
+    const rest = ballMesh(scene, id + ' ball')
+    rest.parent = mesh; rest.position.y = BALL_RADIUS
+    return { mesh, draw() {}, ball: rest }
+  },
+  lift(scene, { id }, m) {
+    const { size: [w, h, d] } = m, x = w / 2 - .025, z = d / 2 - .025
+    const posts = [[-x, -z], [x, -z], [-x, z], [x, z]].flatMap(([px, pz]) => post(scene, px!, pz!, h, [TEAL, CREAM]))
+    const mesh = weld(id, [
+      ...posts,
+      ...[-1, 1].flatMap(s => [box(scene, w, .04, .04, { at: [0, h, s * z], color: RED }), box(scene, .04, .04, d, { at: [s * x, h, 0], color: RED })]),
+      box(scene, .03, .03, d, { at: [0, h + .03, 0], color: GOLD }),
+    ], scene)
+    const floor = weld(id + ' floor', [
+      rod(scene, .03, w - .1, { at: [0, -.015, 0], color: RED }, 24), rod(scene, .034, w * .5, { at: [0, -.015, 0], color: CREAM }, 5),
+    ], scene, mesh)
+    const wheel = new TransformNode(id + ' wheel', scene)
+    wheel.parent = mesh; wheel.position.set(0, h + .06, 0)
+    weld(id + ' winch', [ring(scene, .2, .025, { turn: [0, 0, Math.PI / 2], color: GOLD }), box(scene, .02, .18, .03, { color: RED }), box(scene, .02, .03, .18, { color: RED })], scene, wheel)
+    const rope = weld(id + ' rope', [-1, 1].map(s => rod(scene, 1, .012, { at: [s * (w / 2 - .07), .5, 0], color: CREAM }, 6)), scene, mesh)
+    return { mesh, draw(state, seconds, reduced) {
+      const y = liftFloor({ m, state }), jolt = !reduced && state.phase === 'windup' ? .006 * Math.sin(seconds * 60) : 0
+      floor.position.y = y + jolt
+      wheel.rotation.x = state.amount * 14
+      rope.position.y = y; rope.scaling.y = Math.max(.01, h - y)
+    } }
+  },
   launcher(scene, { id }, { size: [w, h, d], delay }) {
     const back = -d / 2
     const parts = [
@@ -108,6 +193,39 @@ const BUILD: Record<MachineKind, Build> = {
       for (const { hinge, s } of doors) hinge.rotation.y = s * swing
     } }
   },
+}
+
+/** The clear ball: a shell with stripes, so you can see it turn. */
+function ballMesh(scene: Scene, name: string): Mesh {
+  const mesh = weld(name, [
+    ring(scene, BALL_RADIUS * 2 - .008, .012, { color: RED }, 40), ring(scene, BALL_RADIUS * 2 - .008, .012, { turn: [Math.PI / 2, 0, 0], color: GOLD }, 40),
+    ...[-1, 1].map(s => rod(scene, .01, .1, { at: [s * (BALL_RADIUS - .006), 0, 0], turn: [0, 0, Math.PI / 2], color: TEAL }, 16)),
+  ], scene)
+  mesh.rotationQuaternion = Quaternion.Identity()
+  mesh.isPickable = false
+  const shell = MeshBuilder.CreateSphere(name + ' shell', { diameter: BALL_RADIUS * 2, segments: 18 }, scene)
+  shell.material = glass(scene, 'ball glass', '#d5f4ff', .09, .5)
+  shell.parent = mesh; shell.isPickable = false
+  return mesh
+}
+const spinAxis = new Vector3(), spin = new Quaternion()
+/** Put each clear ball where the run has it, and roll the one in play. */
+export function drawBalls(looks: ReadonlyMap<string, MachineLook>, idle: readonly IdleBall[], body: Body | undefined, dt: number) {
+  for (const [id, { ball, mesh }] of looks) {
+    if (!ball) continue
+    const mine = body?.ball === id ? body : undefined, parked = idle.find(b => b.id === id)
+    ball.setEnabled(!!(mine || parked))
+    const at = mine?.p ?? parked?.at
+    if (!at) continue
+    if (ball.parent) { ball.parent = null; mesh.onDisposeObservable.addOnce(() => ball.dispose()) }
+    ball.position.set(...at)
+    if (!mine) continue
+    const [x, , z] = mine.v, pace = Math.hypot(x, z)
+    if (pace < .01) continue
+    spinAxis.set(z / pace, 0, -x / pace)
+    Quaternion.RotationAxisToRef(spinAxis, Math.hypot(...mine.v) / mine.r * dt, spin)
+    spin.multiplyToRef(ball.rotationQuaternion!, ball.rotationQuaternion!)
+  }
 }
 
 /** Build, place and pose one piece at rest. */

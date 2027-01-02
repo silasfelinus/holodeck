@@ -36,6 +36,14 @@ Open `/plumber.html`, then **Level designer → Edit layout**. Pick a piece, set
 
 - **Spring launcher:** catches whoever rolls or walks in, winds up, and throws them forward.
 - **Circus gate:** shut and solid until its trigger opens it.
+- **Clear hamster ball:** walk up and climb in (F, left stick click, or the left trigger in VR). Steer it with the movement controls; climb out once it has nearly stopped.
+- **Ball lift:** carries whoever rolls in up to its exit, then comes back down.
+- **Clear, sloped and curved tubes:** for the ball, or for Debbie on her own. Without the ball she slides down and can crawl back up.
+- **Forked tube:** hold left or right before the split to choose; the signpost shows which way it is set. With no choice it goes the way its direction setting says.
+
+Nothing can trap a rider. A body that stalls inside a machine wriggles free, harder each time, and after three tries is carried back to the ball's stand.
+
+On a flat screen a ride-along camera follows through the clear walls. It can be turned off, starts off with reduced effects, and never touches a headset view.
 
 ## What Debbie wears
 
