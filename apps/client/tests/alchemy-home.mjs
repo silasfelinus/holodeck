@@ -11,7 +11,7 @@ import { DESKTOP_TABLET_ENTRY } from '../src/desktopLayout.ts'
 import { goTo, openTab, press, settle, tablet, tabletAway } from './page-tools.mjs'
 
 const home = new URL(process.env.HOLODECK_ALCHEMY_PORTABLE_ORIGIN ?? 'http://127.0.0.1:5215'), shots = process.env.HOLODECK_SCREENSHOT_DIR
-assert.ok(['127.0.0.1', 'localhost'].includes(home.hostname)); assert.ok(process.env.HOLODECK_IWER_BUNDLE, 'HOLODECK_IWER_BUNDLE is the pinned emulator')
+assert.ok(['127.0.0.1', 'localhost'].includes(home.hostname)); const only = process.env.HOLODECK_HOME_PART, part = name => !only || only === name; assert.ok(process.env.HOLODECK_IWER_BUNDLE, 'HOLODECK_IWER_BUNDLE is the pinned emulator')
 const SEAT = [0, 1.18, 0], party = { x: 214, y: 158, width: 174, height: 42 }, entrance = { x: 214, y: 456, width: 174, height: 46 }
 /** An invented living room in the headset's own metres: you sit looking along -z. `turn` is where a wall faces, in quarter turns. */
 const ROOM = [
@@ -82,7 +82,7 @@ const cost = page => look(page, room => { const { scene } = room, own = mesh => 
 
 try {
   const everything = JSON.stringify(await (async () => { const { ELEMENTS } = await import('../../../packages/alchemy-lab/rules/catalog/index.ts'), { freshProgress } = await import('../../../packages/alchemy-lab/rules/progress.ts'), p = freshProgress(); for (const e of ELEMENTS) p.found[e.id] ??= { at: 5, by: e.recipes[0] ? [...e.recipes[0]].sort().join('+') : null }; return p })())
-  { // ---- Four globes, by hand
+  if (part('hand')) { // ---- Four globes, by hand
     const { page, errors, context, laid, bring, touch } = await visit({ room: ROOM }); assert.deepEqual([laid.pot, laid.shelf, laid.portrait], ['table', 'wall', true]); const room = await paint(page), table = room.find(r => r.label === 'table').at
     const at = await look(page, room => ({ pot: room.root.position.asArray(), box: room.scene.getMeshByName('portable-box-panel').getAbsolutePosition().asArray(), shelf: room.lab.stage.racks[0], alone: !room.scene.meshes.some(m => m.isEnabled() && (m.layerMask & 0x10000000) && /^alchemy-lab-(floor|dome|window)/.test(m.name)) }))
     assert.ok(Math.abs(at.pot[1] - table[1]) < 0.02, 'it stands on the table'); near([at.pot[0], 0, at.pot[2]], [table[0], 0, table[2]], 0.5, 'and not beside it'); assert.ok(at.alone, 'the tower is not in the room')
@@ -117,10 +117,10 @@ try {
     const smashes = () => look(page, room => Object.values(room.keeper.progress.counters).reduce((n, c) => n + c.smashes, 0)), before = await smashes(); await look(page, room => { const g = room.lab.globes; g.take(g.standing.indexOf('earth'), 'right') }); await button('squeeze', 1)
     await look(page, room => { const g = room.lab.globes.heldBy('right'); if (g) { const [x, , z] = room.lab.stage.racks[0].at, l = Math.hypot(x, z); g.going = 'fall'; g.side = null; g.v = [x / l * 6, 2, z / l * 6] } }); await button('squeeze', 0)
     for (let i = 0; i < 200 && await smashes() === before; i++) await page.waitForTimeout(100); assert.equal(await smashes(), before + 1); await picture('broken', -1.0, -0.2); await waits(page, room => room.lab.globes.has(room.lab.globes.standing.indexOf('earth')), 'it to grow back')
-    // Somewhere else: the shelves on the far wall, then the cauldron on the floor.
+    // Somewhere else: the shelves on the wall to the right, then the cauldron on the floor.
     const key = u => [panel.at[0] + panel.right[0] * (u - 0.5) * 0.605, panel.at[1] - 0.245 - 0.034 - 0.039, panel.at[2] + panel.right[2] * (u - 0.5) * 0.605]
-    const was = await look(page, room => room.lab.stage.racks[0].yaw); await point(reach, key(0.75)); await pull(); const wall = room.filter(r => r.label === 'wall')[0].at; await point(reach, wall.map((v, i) => v - at.pot[i])); await waits(page, room => room.marked?.fits && room.marked.lights.length > 30, 'an outline on the wall'); await picture('placing', 0.15, 0); await pull()
-    await waits(page, (room, was) => Math.abs(room.lab.stage.racks[0].yaw - was) > 1, 'the shelves on the other wall', was); await picture('moved', 0.15, -0.1)
+    const was = await look(page, room => room.lab.stage.racks[0].yaw); await point(reach, key(0.75)); await pull(); const wall = room.filter(r => r.label === 'wall')[2].at; await point(reach, wall.map((v, i) => v - at.pot[i])); await waits(page, room => room.marked?.fits && room.marked.lights.length > 30, 'an outline on the wall'); await picture('placing', -1.3, 0); await pull()
+    await waits(page, (room, was) => Math.abs(room.lab.stage.racks[0].yaw - was) > 1, 'the shelves on the other wall', was); await picture('moved', -1.15, -0.1)
     await point(reach, key(0.25)); await pull(); await point(reach, [-0.95, -table[1], -0.35]); await waits(page, room => room.marked?.fits, 'a place on the floor'); await pull(); await waits(page, (room, top) => room.root.position.y < top - 0.3, 'the cauldron on the floor', table[1]); await picture('floor', 0.5, -0.5)
     // Clear all takes it away, whatever it was doing, and it can come again.
     await look(page, room => { room.lab.brewByName('air') }); await touch(DESKTOP_TABLET_ENTRY); await frames(page, () => !document.querySelector('#world').dataset.homeLab); assert.equal(await look(page, room => room.root.isEnabled()), false)
@@ -129,14 +129,14 @@ try {
     const kept = await page.evaluate(() => JSON.stringify(Object.entries(localStorage).filter(([k]) => k.includes('alchemy')))); assert.ok(kept.includes('steam')); assert.ok(!/wall|couch|table|racks/.test(kept), 'the save knows nothing of the room'); assert.deepEqual(errors, []); await context.close()
     console.log('PASS the laboratory at home: on the table and the wall, by hand, by pointing and by its box, one broken and grown back, moved, cleared and left')
   }
-  { // ---- All three hundred
+  if (part('full')) { // ---- All three hundred
     const { page, errors, context } = await visit({ room: ROOM, full: everything }); await paint(page); await waits(page, room => room.lab.count() === 300 && room.wordsLeft === 0, 'every shelf to be full'); let most = { draws: 0, triangles: 0 }
     for (const [name, yaw, pitch] of [['full', 0, -0.2], ['full-right', -1.15, -0.1], ['full-left', 1.05, -0.1], ['full-up', 0.3, 0.9], ['full-down', 0.1, -0.85]]) {
       await page.evaluate(([y, p]) => { const q = window.__device.quaternion, [cy, sy, cp, sp] = [Math.cos(y / 2), Math.sin(y / 2), Math.cos(p / 2), Math.sin(p / 2)]; q.set(cy * sp, sy * cp, -sy * sp, cy * cp) }, [yaw, pitch]); await page.waitForTimeout(1200); const now = await cost(page); most = { draws: Math.max(most.draws, now.draws), triangles: Math.max(most.triangles, now.triangles) }; if (shots) await page.screenshot({ path: shots + '/alchemy-home-' + name + '.png' })
     }
     console.log('The laboratory at home with all three hundred: at most ' + JSON.stringify(most)); assert.ok(most.draws <= 40 && most.triangles < 120000, JSON.stringify(most)); assert.deepEqual(errors, []); await context.close()
   }
-  { // ---- No room to speak of, and from the laboratory itself
+  if (part('air')) { // ---- No room to speak of, and from the laboratory itself
     const { page, errors, context, laid } = await visit({ room: ROOM.slice(0, 1), start: 'lab' }); assert.deepEqual([laid.pot, laid.shelf], ['air', 'air']); await paint(page); if (shots) { await page.waitForTimeout(1000); await page.screenshot({ path: shots + '/alchemy-home-air.png' }) }
     await look(page, room => { room.lab.brewByName('earth') }); await stage(page, 'one'); await page.evaluate(() => window.__session.end()); await frames(page, () => !document.querySelector('#world').dataset.homeLab && document.querySelector('#world').dataset.zone === 'alchemy-lab'); await settle(page, 10); assert.deepEqual(errors, []); await context.close()
     console.log('PASS the laboratory in the air, straight from the tower and back to it')
