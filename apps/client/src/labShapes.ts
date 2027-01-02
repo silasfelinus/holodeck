@@ -115,6 +115,18 @@ export async function loadRoom(scene: Scene, fetcher?: typeof fetch, unpack = un
 const coming = new WeakMap<Scene, Promise<RoomSet | null>>()
 export function roomOf(scene: Scene): Promise<RoomSet | null> { let set = coming.get(scene); if (!set) { coming.set(scene, set = loadRoom(scene).catch(() => null)); void set.then(made => { if (!made) coming.delete(scene) }) } return set }
 
+/** One collection's shelves as a piece of furniture: without the tower's own wall, which goes on over the top of them and past both sides. */
+export function cabinetOf(shelves: Shape): Shape {
+  const out = empty(), behind = LAB.apothem - 0.045, half = PLAN.side / 2 - 0.058; type Corner = { p: number[]; uv: number[] }
+  const cut = (shape: Corner[], over: (c: Corner) => number) => shape.flatMap((a, i) => { const b = shape[(i + 1) % shape.length]!, da = over(a), db = over(b), k = da / (da - db), mid = (x: number[], y: number[]) => x.map((v, n) => v + (y[n]! - v) * k); return [...da <= 0 ? [a] : [], ...(da <= 0) !== (db <= 0) ? [{ p: mid(a.p, b.p), uv: mid(a.uv, b.uv) }] : []] })
+  const corner = (i: number): Corner => ({ p: shelves.positions.slice(i * 3, i * 3 + 3), uv: shelves.uvs.slice(i * 2, i * 2 + 2) }), kept = new Map<number, number>(), put = (c: Corner, from = -1) => { const was = kept.get(from); if (was !== undefined) return was; const at = out.positions.length / 3; out.positions.push(...c.p); out.uvs.push(...c.uv); if (from >= 0) kept.set(from, at); return at }
+  for (let i = 0; i < shelves.indices.length; i += 3) {
+    const from = shelves.indices.slice(i, i + 3), three = from.map(corner); let left = cut(three, c => c.p[1]! - 2.032); if (three.every(c => c.p[2]! > behind)) { left = cut(left, c => c.p[0]! - half); left = cut(left, c => -c.p[0]! - half) }
+    const whole = left.length === 3 && left.every((c, n) => c === three[n]), ids = left.map((c, n) => put(c, whole ? from[n] : -1)); for (let n = 2; n < ids.length; n++) out.indices.push(ids[0]!, ids[n - 1]!, ids[n]!)
+  }
+  return out
+}
+
 // ---- What stands on somebody's own table
 const IRON: RGBA = [0.175, 0.16, 0.18, 0.55], WORN: RGBA = [0.20, 0.18, 0.19, 0.75], SOOT: RGBA = [0.05, 0.045, 0.05, 0.1], GILT: RGBA = [0.80, 0.56, 0.22, 1], WAX: RGBA = [0.90, 0.80, 0.60, 0.05], MOSS: RGBA = [0.20, 0.34, 0.11, 0], CAP: RGBA = [0.62, 0.13, 0.10, 0.1], LEATHER: RGBA = [0.30, 0.10, 0.075, 0.12], PAPER_: RGBA = [0.78, 0.69, 0.50, 0], OAK: RGBA = [0.36, 0.20, 0.10, 0.05]
 type Spin = readonly (readonly [number, number, RGBA])[]
@@ -145,7 +157,7 @@ export function cauldronShape({ rim, inner, body, top, brew }: { rim: number; in
   for (const side of [-1, 1]) { set(out, ball(0.02, GILT, 1, 5), 9, [side * (r + 0.004), 0.155, 0]); hoop(out, [side * (r + 0.018), 0.118, 0], 0.034, 0.006, WORN, Math.PI / 2) }
   // Moss comes out from under the belly, and a few toadstools with it.
   for (const [a, size, far] of [[0.92, 0.05, 0.74], [1.2, 0.036, 0.82], [0.64, 0.034, 0.80], [1.42, 0.024, 0.86], [3.6, 0.046, 0.75], [3.92, 0.034, 0.83], [3.34, 0.026, 0.84], [5.2, 0.04, 0.76], [5.46, 0.024, 0.86]] as const) set(out, ball(size, MOSS, 0.62, 6), 12, [Math.sin(a) * r * far, size * 0.36, Math.cos(a) * r * far])
-  for (const [a, size, far] of [[0.84, 0.062, 1.0], [1.08, 0.044, 1.04], [3.76, 0.054, 1.0], [5.32, 0.042, 1.0]] as const) set(out, [[0, 0, WAX], [size * 0.18, 0, WAX], [size * 0.13, size * 0.3, WAX], [size * 0.14, size * 0.62, WAX], [size * 0.46, size * 0.6, CAP], [size * 0.48, size * 0.68, CAP], [size * 0.40, size * 0.88, CAP], [size * 0.22, size * 1.0, CAP], [0, size * 1.04, CAP]], 14, [Math.sin(a) * r * far, 0, Math.cos(a) * r * far], 0.2, a)
+  for (const [a, size, far] of [[1.02, 0.062, 1.0], [1.34, 0.044, 1.04], [3.76, 0.054, 1.0], [5.32, 0.042, 1.0]] as const) set(out, [[0, 0, WAX], [size * 0.18, 0, WAX], [size * 0.13, size * 0.3, WAX], [size * 0.14, size * 0.62, WAX], [size * 0.46, size * 0.6, CAP], [size * 0.48, size * 0.68, CAP], [size * 0.40, size * 0.88, CAP], [size * 0.22, size * 1.0, CAP], [0, size * 1.04, CAP]], 14, [Math.sin(a) * r * far, 0, Math.cos(a) * r * far], 0.2, a)
   for (const [x, y, z, size] of HOME_CANDLES) { const h = size * 2.6; set(out, [[0, -h - 0.012, GILT], [size * 0.9, -h - 0.006, GILT], [size * 1.05, -h + 0.004, GILT], [size * 0.55, -h + 0.002, WAX], [size * 0.52, -size * 0.35, WAX], [size * 0.42, -size * 0.22, WAX], [0, -size * 0.28, WAX]], 12, [x, y, z]) }
   return out
 }
