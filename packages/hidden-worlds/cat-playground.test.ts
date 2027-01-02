@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { CAT_APPARATUS, CAT_PLAYGROUND_ID, openCatPlayground } from './cat-playground.ts'
+import { CAT_APPARATUS, CAT_PLAYGROUND_ID, openCatPlayground, CAT_FLOOR_BRANCHES } from './cat-playground.ts'
 import { PlumberController } from './plumber-controller.ts'
 import { createRoomModel } from './room-model.ts'
 import { courseSurface, parseLevelJson } from './stunt-layout.ts'
@@ -92,4 +92,25 @@ test('ramp connects to loft; spring mat rebounds and the rope balances with the 
   assert.ok(actor.position[0]>x)
   assert.equal(actor.motion,'ropeBalance')
   assert.equal(actor.position[1],.24)
+})
+
+
+test('the balance branch lands on its east crash pad without filling the pool-side lane',()=>{
+  const {layout,support,actor}=open()
+  const rope=layout.pieces.find(piece=>piece.id==='cat-balance-rope')!
+  const pad=layout.pieces.find(piece=>piece.id==='cat-rope-pad')!
+  const [x,z]=CAT_FLOOR_BRANCHES.find(branch=>branch.id==='balance')!.points.at(-1)!
+  assert.deepEqual([pad.x,pad.z],[x,z])
+  assert.equal(support(x,z).contact,'crash')
+  assert.equal(support(.35,-.69).height,0)
+  actor.position=[rope.x,0,rope.z]
+  actor.step({...still,jump:true},1/60)
+  for(let i=0;i<75;i++)actor.step(still,1/60)
+  assert.equal(actor.motion,'ropeIdle')
+  let landing=false
+  for(let i=0;i<145;i++){
+    const f=actor.step(i<110?{...still,x:1}:still,1/60)
+    landing ||= f.cues?.includes('crashPad')??false
+  }
+  assert.ok(landing,'stepping off the east end catches the marked pad')
 })

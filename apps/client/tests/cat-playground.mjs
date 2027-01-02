@@ -6,7 +6,8 @@ assert.ok(['127.0.0.1','localhost'].includes(origin.hostname))
 const browser=await chromium.launch({executablePath:process.env.PLUMBER_CHROMIUM_PATH,
   args:['--enable-unsafe-swiftshader','--use-angle=swiftshader','--no-sandbox']})
 try {
-  const page=await browser.newPage({viewport:{width:1260,height:810}})
+  const page=await browser.newPage({viewport:{width:1260,height:810},reducedMotion:'reduce'})
+  page.setDefaultTimeout(90000)
   const errors=[]
   page.on('pageerror', e=>errors.push(e.message))
   await page.goto(new URL('/plumber.html?start=cat-room&course=cat-room-playground',origin).href,{waitUntil:'domcontentloaded'})
@@ -19,7 +20,6 @@ try {
   await page.locator('#cannon-enter').click()
   await page.locator('#cannon-launch').click()
   await page.waitForFunction(()=>document.querySelector('#maker-course-hint').textContent.includes('Crash pad landing!'))
-  await page.locator('#maker-retry').click()
   await ready()
   await page.evaluate(() => {
     const aim=[0,0]
@@ -60,7 +60,6 @@ try {
   await ready()
   assert.equal(await stage.getAttribute('data-apparatus'),null)
 
-  await page.locator('#maker-retry').click()
   await ready()
   await moveTo(.84,0); await moveTo(1.09,.46)
   await near('Climbing pole')
@@ -74,7 +73,6 @@ try {
   await page.keyboard.up('Space')
   await ready()
 
-  await page.locator('#maker-retry').click()
   await ready()
   await moveTo(.81,0); await moveTo(.81,-.35)
   await near('Splash pool')
@@ -84,6 +82,20 @@ try {
   await page.getByRole('button',{name:'Climb out'}).click()
   await ready()
   assert.equal(await stage.getAttribute('data-apparatus'),null)
+  // Dive from the same floor session, not the board-only shortcut URL.
+  await moveTo(.81,.27)
+  await page.locator('#high-dive-climb').click()
+  await page.waitForFunction(()=>document.querySelector('#stage').dataset.divePhase==='board')
+  assert.ok(Number(await stage.getAttribute('data-actor-height'))>2)
+  await page.locator('#high-dive-clean').click()
+  await page.waitForFunction(()=>document.querySelector('#stage').dataset.diveOutcome==='clean')
+  await page.getByRole('button',{name:'Climb out',exact:true}).click()
+  await ready()
+  assert.equal(await stage.getAttribute('data-apparatus'),null)
+  // One uninterrupted floor run accepts a return to the launch mark too.
+  await moveTo(-.31,-.32); await moveTo(-1.16,-.20); await moveTo(-1.19,0)
+  await page.locator('#cannon-enter').waitFor({state:'visible'})
+  assert.equal(await page.locator('#cannon-enter').isEnabled(),true)
   await page.locator('#stunt-designer summary').click()
   await page.locator('#maker-save').click()
   assert.match(await page.locator('#maker-status').innerText(),/Saved a copy/)
@@ -92,5 +104,5 @@ try {
   await ready()
   await page.locator('#cat-apparatus-controls').waitFor({state:'visible'})
   assert.deepEqual(errors,[])
-  console.log('Cat Room Playground: cannon run, skinned trapeze/pole/pool, same-room return, retry and saved theme passed.')
+  console.log('Cat Room Playground: cannon run, skinned trapeze/pole/pool/high dive, no-reset same-room return and saved theme passed.')
 } finally { await browser.close() }

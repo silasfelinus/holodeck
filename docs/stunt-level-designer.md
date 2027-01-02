@@ -48,6 +48,17 @@ Open **Across the Big Top** to rehearse without editing. With Debbie beside the 
 
 The score reducer uses 60 Hz integer simulation ticks. Record accepted completions before their landing receipt on the same tick. A new move family adds variety, repeating one move reduces its value, and airborne chains need a landing to bank. A wipeout or a timed-out chain discards unbanked points, not earned score. The reducer is not wired to the game HUD yet.
 
+### Cat Room Playground free play
+
+Open **Cat Room Playground** in Movement Studio. This fictional set has four optional branches, not a scored course or checkpoints:
+
+- **Loft (teal):** take the short ramp to the raised platform and return by the open middle.
+- **Balance (brass):** jump onto the low rope and balance east onto the crash pad; walk back around it on the dry side.
+- **Air (rose):** start at the performer cannon and cross to its crash pad, or take the floor directly to the climbing pole and trapeze.
+- **Water (blue):** enter the splash pool from the dry landing, or climb the blue ladder for the full high dive. Climb out to return to the floor.
+
+The paint and recessed room landmarks are scenery, not physical room bounds. Gold rings and the on-screen equipment prompts still identify the operating spots. Each apparatus returns Debbie to the same room without resetting the other routes. Saving makes a local copy of the authored pieces. The decorative ceiling support is not an extra climbable rope.
+
 ### Cat Room high diving board
 
 In Cat Room Playground, walk to the blue ladder at the splash pool. Choose **Climb ladder**, then **Small bounce**, **Big bounce**, **Straight dive**, or **Belly flop**. The two water entries have different posture and splash, then hand control to the existing swim and climb-out system. **Retry course** starts over. A **High diving board** can be placed, edited, and saved like other pieces; swimming is only available in Cat Room layouts, and the board activates only if its launch faces the pool. The board-local underside contacts are available for a later hanging route. Tuck, pike, and selectable rotations are not part of this first pass.
