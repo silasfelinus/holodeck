@@ -10,6 +10,8 @@ import { DEBBIE_FLOOR_CLIPS, DebbieMotion, debbiePelvisOffset } from '../../../p
 import type { Grip } from '../../../packages/hidden-worlds/plumber-equipment.ts'
 import type { CannonPresentation } from '../../../packages/hidden-worlds/stunt-cannon-presentation.ts'
 
+import { MessLook } from './messLook.ts'
+import type { MessState } from '../../../packages/hidden-worlds/debbie-mess.ts'
 import { familiarPortrait } from './familiarPortrait.ts'
 import { FamiliarBody } from './familiarBody.ts'
 import { DEBBIE_PLAN } from './debbieMoves.ts'
@@ -81,6 +83,8 @@ export class DebbieAvatar {
   private stuntExit?: { rotation: Vector3; position: Vector3; elapsed:number }
   private readonly body: FamiliarBody
   private living = false
+  private messy?: MessLook
+  private readonly crown?: TransformNode
   private readonly neutral: Map<TransformNode, { rotation: Quaternion | null; position: Vector3 }>
   private constructor(private bank: AssetContainer, private anchor: TransformNode, private stuntPivot: TransformNode) {
     this.bones = [...new Set(bank.animationGroups.flatMap(group =>
@@ -96,6 +100,21 @@ export class DebbieAvatar {
     this.stuntBones = Object.entries(stuntBones).flatMap(([joint,name])=>link(joint as Joint,name))
     this.familiarBones = POSE_IDS.flatMap(joint=>link(joint,joint))
     this.body = new FamiliarBody(bank,anchor,stuntPivot,DEBBIE_PLAN)
+    // Made in the bind pose, so anything worn on her head can be placed in her own metres.
+    const head = this.bones.find(bone => bone.name.toLowerCase().endsWith(':head'))
+    if (head) {
+      const crown = this.crown = new TransformNode('Debbie crown',anchor.getScene())
+      // setParent() loses the scale under a pivoted parent, so work the offset out here.
+      const local = anchor.computeWorldMatrix(true).multiply(head.computeWorldMatrix(true).clone().invert())
+      crown.rotationQuaternion = Quaternion.Identity()
+      local.decompose(crown.scaling,crown.rotationQuaternion,crown.position)
+      crown.parent = head
+    }
+  }
+  /** Costume mess. Only the Movement Studio asks for it, so a room familiar never pays for it. */
+  wear(mess: Readonly<MessState>, dt: number, reduced: boolean) {
+    this.messy ??= new MessLook(this.anchor.getScene(),{materials:this.bank.materials,height:DEBBIE_HEIGHT,head:this.crown,hair:'#2f2019'})
+    this.messy.draw(mess,dt,reduced)
   }
   static async load(file: File | undefined, scene: Scene, isCurrent: () => boolean, signal: AbortSignal) {
     const bytes = await debbieBytes(file ?? await bundledDebbie(signal))
@@ -328,6 +347,7 @@ export class DebbieAvatar {
   }
   dispose() {
     this.hide()
+    this.messy?.dispose()
     this.bank.dispose()
     this.anchor.dispose()
   }

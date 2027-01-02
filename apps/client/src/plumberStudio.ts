@@ -9,6 +9,8 @@ import { clockworkRehearsal } from './clockworkRehearsal.ts'
 import { bowlRehearsal } from './bowlRehearsal.ts'
 import { stageWallFeed } from './stageWallFeed.ts'
 import { breakALegReturn } from './flatGame'
+import { DebbieMess } from '../../../packages/hidden-worlds/debbie-mess.ts'
+import { MessLook, MessSpray } from './messLook.ts'
 import { MachineStage } from './machineStage.ts'
 import { StuntSound } from './stuntSound.ts'
 import { ArcRotateCamera, Color3, Color4, Engine, HemisphericLight, MeshBuilder, Plane, Scene, StandardMaterial, TransformNode, Vector3 } from '@babylonjs/core'
@@ -109,6 +111,9 @@ function start() {
     body: 'default', skin: '#B87959', hair: '#35223B', outfit: '#D95B59', gloves: '#F2CA76', head: { ...DEFAULT_HEAD_FEATURES, hairstyle: 'pigtails' },
   })
   body.root.scaling.setAll(scale)
+  // What she is wearing besides her costume. Nothing that moves or scores her reads it.
+  const mess = new DebbieMess(), spray = new MessSpray(scene)
+  const standInMess = new MessLook(scene, { materials: body.materials, height: 1.84, hair: '#35223B' })
   const ropeMaterial = new StandardMaterial('rope-material', scene)
   ropeMaterial.diffuseColor = Color3.FromHexString('#D9B46C')
   const ropeMeshes: Mesh[] = []
@@ -235,6 +240,7 @@ function start() {
   const resetFloor = () => {
     bowl.reset()
     machines.reset()
+    mess.reset()
     controller.reset()
     catEquipment.reset(); highDive.reset(); midnight.reset(); absorbCatJump=false
     lastDive=undefined; delete canvas.dataset.diveOutcome
@@ -248,6 +254,17 @@ function start() {
     if(diveDemo && !editingLayout && authoredLevel.theme==='cat-playground') {
       for(const piece of authoredLevel.pieces)if(highDive.rehearseMount(piece))break
     }
+  }
+  for (const coat of ['mud','slime','soap','water'] as const) $('mess-'+coat).onclick = () => mess.add(coat,coat==='water' ? .6 : .35)
+  $('mess-dry').onclick = () => mess.dry(.5)
+  $('mess-reset').onclick = () => mess.reset()
+  const wearMess = (at: V3 | undefined, dt: number, rig: boolean) => {
+    mess.step(dt)
+    if (rig) debbie?.wear(mess.state,dt,reduced())
+    else standInMess.draw(mess.state,dt,reduced())
+    spray.draw(mess,at,dt,reduced())
+    const words = mess.words.join(', ') || 'clean'
+    if (canvas.dataset.mess !== words) { canvas.dataset.mess = words; $('mess-status').textContent = 'Debbie is '+words.replace('enormous hair','sporting enormous hair')+'.' }
   }
   const trapeze = new TrapezePractice(), pole = new PolePractice(), pool = new PoolPractice()
   const rope = new RopePracticeController()
@@ -750,6 +767,7 @@ function start() {
         splashMaterial.alpha=Math.max(.17,.88-elapsed)
       }
       if(diveFrame?.entry){
+        mess.add('water',1)
         catEquipment.enterPoolFromDive(diveFrame.entry.position,diveFrame.entry.yaw)
         bowl.recordDive(diveFrame.entry.outcome)
         clearInput()
@@ -784,6 +802,8 @@ function start() {
       const actor: EquipmentActor = diveFrame?.actor ?? catFrame?.actor ?? (ridden && {...ridden,motion:'fall' as const}) ?? floorActor ?? (mode==='portal'
         ? portalFrame?.actor ?? portalController.step(visible ? input : {x:0,z:0,jump:false,slide:false},dt)
         : (mode === 'rope' ? rope : mode === 'trapeze' ? trapeze : mode === 'pole' ? pole : pool).step(input,dt))
+      // Any pool water rinses her, a stroke at a time.
+      if (mode==='pool' || (catFrame && catEquipment.active==='pool')) mess.add('water',dt*1.2)
       if (floorActor) {
         const [x,y,z] = actor.position
         const contact = support(x,z,y+.002)
@@ -826,6 +846,7 @@ function start() {
         applyPose(body, renderPose, renderPosition, actor.yaw)
         if(actor.grip)applyGrip(body,actor.grip)
       }
+      wearMess(visible ? renderPosition : undefined,dt,!!clip)
       const avatar = clip ? 'debbie' : visible ? 'stand-in' : 'backstage'
       if (canvas.dataset.avatar !== avatar) {
         canvas.dataset.avatar = avatar
