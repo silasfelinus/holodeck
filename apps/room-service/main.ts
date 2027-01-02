@@ -1,3 +1,4 @@
+import { tarotReader } from './tarot-decks.ts'
 import { localDepthMovie } from './depth-movie-local.ts'
 import { localDepthPhoto } from './depth-photo-local.ts'
 import { fileURLToPath } from 'node:url'
@@ -133,6 +134,7 @@ function depthMovieHost() {
   return converter
 }
 const service = createRoomService({
+  tarotReader: tarotReader(process.env.HOLODECK_KR_ORIGIN || 'https://kindrobots.org'),
   highDiveAssets: highDiveAssets(process.env.HOLODECK_MEDIA_CONFIG ? join(dirname(process.env.HOLODECK_MEDIA_CONFIG), 'high-dive-rehearsal-v1') : undefined),
   depthMovieConverter: depthMovieHost(),
   depthPhotoConverter: depthPhotoHost(),

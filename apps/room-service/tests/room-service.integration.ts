@@ -2396,3 +2396,32 @@ test('installed high-dive files require a trusted origin and an admin', async ()
     await rm(root, { recursive: true, force: true })
   }
 })
+
+test('public Tarot bridge rechecks the anonymous authority and does not cache rows or leak art',async()=>{
+  const root=await mkdtemp(join(tmpdir(),'room-tarot-'))
+  let state:'public'|'revoked'|'failed'='public', calls=0
+  const service=createRoomService({root,origins:[origin],identity:kindRobotsAdapter('https://kr.example.test',mockFetch),
+    tarotReader:async()=>{
+      calls++
+      if(state==='failed')throw Error('unavailable')
+      return {success:true,data:state==='public'?[{slug:'zuzu',title:'Zuzu Tarot',backUrl:'/private/back',cards:Array.from({length:78},(_,i)=>({key:'card-'+i,title:'Card '+i,imageUrl:'/private/art'}))}]:[]}
+    }})
+  try {
+    const address=await service.listen(0)
+    assert.ok(address&&typeof address==='object')
+    const url='http://127.0.0.1:'+address.port+'/games/free-play/tarot'
+    assert.equal((await fetch(url,{headers:{Origin:'https://unauthorized.example'}})).status,403)
+    assert.equal(calls,0)
+    const fetchDeck=()=>fetch(url,{headers:{Origin:origin}})
+    const first=await fetchDeck()
+    assert.match(first.headers.get('cache-control')??'',/no-store/)
+    const data=await first.json()
+    assert.equal(data.decks[0].cards.length,78)
+    assert.ok(!JSON.stringify(data).includes('/private/'))
+    state='revoked'
+    assert.deepEqual(await (await fetchDeck()).json(),{decks:[]})
+    state='failed'
+    assert.equal((await fetchDeck()).status,503)
+    assert.equal(calls,3)
+  } finally {await service.close();await rm(root,{force:true,recursive:true})}
+})
