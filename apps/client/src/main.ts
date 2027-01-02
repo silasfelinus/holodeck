@@ -3715,7 +3715,7 @@ export async function start(onFirstFrame: () => void) {
         if (!controller || !(toys.holds(side) || (event.type === 'squeezestart' ? toys.reaches(side) : toys.pinches(side)))) return
         const ray = new Ray(Vector3.Zero(), Vector3.Forward(), 20)
         controller.getWorldPointerRayToRef(ray)
-        if (event.type === 'squeezestart' ? !toolTablet.within(controller) : !toolTablet.owns(ray)) event.stopImmediatePropagation()
+        if (event.type === 'squeezestart' ? !toolTablet.within(controller) && !toolTablet.gripAsset(controller) : !toolTablet.owns(ray)) event.stopImmediatePropagation()
       }
       for (const kind of ['selectstart', 'select', 'selectend', 'squeezestart'] as const) session.addEventListener(kind, toyPress)
     })
@@ -3843,7 +3843,8 @@ export async function start(onFirstFrame: () => void) {
           toyRay.length = 20
           const { trigger, face } = toolTablet.yours(side), holds = toys.holds(side)
           controller.pointer.computeWorldMatrix(true)
-          hands.push({ side, at: (controller.grip ?? controller.pointer).absolutePosition, turn: controller.pointer.absoluteRotationQuaternion, way: toyRay.direction.clone(), closed: pad?.buttons[1]?.pressed === true, trigger: trigger && !toolTablet.owns(toyRay), face, tablet: toolTablet.holding(controller) })
+          controller.grip?.computeWorldMatrix(true)
+          hands.push({ side, at: (controller.grip ?? controller.pointer).absolutePosition, turn: controller.pointer.absoluteRotationQuaternion, gripTurn: controller.grip?.absoluteRotationQuaternion, way: toyRay.direction.clone(), closed: pad?.buttons[1]?.pressed === true, trigger: trigger && !toolTablet.owns(toyRay), face, tablet: toolTablet.holding(controller) })
           if (shown && holds && !toyPads.has(shown)) { shown.setEnabled(false); toyPads.add(shown) } else if (shown && !holds && toyPads.delete(shown)) shown.setEnabled(true)
         }
         toys.headset(hands)
