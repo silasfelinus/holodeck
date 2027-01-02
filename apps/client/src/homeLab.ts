@@ -28,8 +28,8 @@ type Acts = { haptic(side: Side, strength: number): void; calm(): boolean; quiet
 const PETS: readonly Familiar[] = ['cat', 'frog', 'bat', 'bird'], STATION_ID = 'alchemy-home', IDS = [STATION_ID, ...PETS.map(p => 'alchemy-home-' + p)]
 /** The box's face, and the keys on the plate below it, in metres. */
 const FACE = { wide: 0.605, high: 0.49, plate: 0.078, gap: 0.034 } as const, TALL = FACE.high + FACE.gap + FACE.plate
-/** How long to wait for a room before standing in the air, and how long a room that comes later is still taken up. */
-const PATIENCE = 0.7, LATE = 12, LOOK = 0.25
+/** How long to wait for a room before standing in the air, how long a room that comes later is still taken up, how often to look, and for how many frames the head has to have been followed: the first of a visit can still look where the page did. */
+const PATIENCE = 0.7, LATE = 12, LOOK = 0.25, HEAD = 12
 type Moving = 'pot' | 'shelf'
 
 /** Flat surfaces as the reader has them, where the scene has them, on a floor that is there even when nobody marked it. */
@@ -45,7 +45,7 @@ export class HomeLab implements Around {
   private readonly scene: Scene; private readonly canvas: HTMLCanvasElement; private readonly keeper: Keeper; private readonly sounds: LabSounds; private readonly box: PortableCauldron; private readonly acts: Acts
   private readonly reader = new QuestRoomPlaneReader<XRSpace, XRReferenceSpace>()
   lab: LabRoom | null = null
-  private camera: Camera | null = null; private on = false; private joined = false; private since = 0; private looked = 0
+  private camera: Camera | null = null; private on = false; private joined = false; private since = 0; private frames = 0; private looked = 0
   private room: RoomModel | null = null; private floor: number | null = null; private surfaces = ''; private laidWith: string | null = null; private home: Home | null = null; private stage: HomeStage | null = null
   private chosen: { pot: Spot | null; shelf: Hung | null } = { pot: null, shelf: null }; private moving: Moving | null = null
   /** Where somebody was, and looked, when it was last set out for them. */
@@ -62,7 +62,7 @@ export class HomeLab implements Around {
 
   // ---- Coming and going
   open(camera: Camera): boolean {
-    this.on = true; this.camera = camera; this.since = 0; this.looked = 0; this.laidWith = null; this.stage = null; this.home = null; this.moving = null; this.room = null; this.surfaces = ''; this.chosen = { pot: null, shelf: null }; this.reader.reset(); this.clear = 1
+    this.on = true; this.camera = camera; this.since = 0; this.frames = 0; this.looked = 0; this.laidWith = null; this.stage = null; this.home = null; this.moving = null; this.room = null; this.surfaces = ''; this.chosen = { pot: null, shelf: null }; this.reader.reset(); this.clear = 1
     this.canvas.dataset.homeLab = 'looking'; return true
   }
   close() {
@@ -73,20 +73,20 @@ export class HomeLab implements Around {
     for (const key of ['homeLab', 'homeLabFound', 'homeLabStage'] as const) delete this.canvas.dataset[key]
   }
   /** Where the headset counts from has changed: nothing of before is where it was. */
-  reset() { this.reader.reset(); this.room = null; this.surfaces = ''; if (this.on) { this.chosen = { pot: null, shelf: null }; this.since = 0; this.looked = 0; this.laidWith = null } }
+  reset() { this.reader.reset(); this.room = null; this.surfaces = ''; if (this.on) { this.chosen = { pot: null, shelf: null }; this.since = 0; this.frames = 0; this.looked = 0; this.laidWith = null } }
 
   // ---- The room
   /** Once a frame, with the floor where it is known. Looks at the room a few times a second while it still matters. */
   read(frame: XRFrame, reference: XRReferenceSpace | null, scale: number, tracked: boolean, floor: number | undefined, seconds: number) {
     if (!this.on || !tracked || !reference) return
     if (floor !== undefined) this.floor = floor
-    this.since += seconds; this.looked -= seconds
+    this.since += seconds; this.looked -= seconds; this.frames++
     if (this.looked > 0 || this.laidWith !== null && this.since > LATE && !this.moving) return
     this.looked = LOOK
     this.reader.read(frame as QuestPlaneFrame<XRSpace, XRReferenceSpace>, reference)
     const { seen } = this.reader, eyes = this.eyes(), found = JSON.stringify(seen.map(s => [s.label, ...s.center.map(v => Math.round(v * 20)), Math.round(s.width * 20)]))
     if (seen.length && found !== this.surfaces) { this.surfaces = found; this.room = sceneRoom(seen, scale, !this.scene.useRightHandedSystem, this.floor, eyes) }
-    if (this.laidWith === null) { if (this.room || this.since > PATIENCE) { this.from = { eyes, look: this.look() }; this.lay() } return }
+    if (this.laidWith === null) { if (this.frames > HEAD && this.since > LOOK && (this.room || this.since > PATIENCE)) { this.from = { eyes, look: this.look() }; this.lay() } return }
     // The room was late, or more of it has been recognised: everything moves once, unless it would hardly move or somebody has begun.
     if (this.laidWith === this.surfaces || this.since > LATE || !this.untouched || !this.home) return
     const { pot, shelf } = this.settled(); this.laidWith = this.surfaces
