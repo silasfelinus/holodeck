@@ -35,6 +35,8 @@ type Bit = { shape: Shape; at: Vec3; v: Vec3; born: number; life: number; size: 
 const FACES: readonly SurpriseId[] = ['rabbit', 'flowers', 'duck', 'chicken', 'teeth', 'gloves', 'card', 'bear', 'star', 'pumpkin', 'owl', 'chest', 'robot']
 /** These turn over and over in the air, and come down the right way up. */
 const TUMBLES: readonly SurpriseId[] = ['rabbit', 'flowers', 'chicken', 'teeth', 'pointed-hat', 'pumpkin', 'owl', 'chest', 'robot']
+/** These come apart as they move, so one whole model will not do (Conductor holodeck/t-247). */
+const PARTS: readonly SurpriseId[] = ['teeth', 'umbrella', 'pumpkin', 'owl']
 /** There is nothing there to run into. */
 const NOTHING: readonly SurpriseId[] = ['silks', 'cloud', 'dog', 'hole', 'fireflies', 'card']
 const SUITS = ['hat-card-heart', 'hat-card-spade', 'hat-card-club', 'hat-card-diamond', 'hat-card-joker'] as const
@@ -212,7 +214,7 @@ export class ToySurprises implements Play {
   begin() { for (const crowd of this.skins.values()) crowd.begin() }
   end() { for (const crowd of this.skins.values()) crowd.end() }
   private paintOne(gift: Gift, on: Matrix, lit: number) {
-    const { id } = gift, { stage } = this, { air } = stage.fx, now = stage.now, middle: Vec3 = [on.m[12]!, on.m[13]!, on.m[14]!], skin = SURPRISES[id].body === 'plain' ? null : this.worn(id)
+    const { id } = gift, { stage } = this, { air } = stage.fx, now = stage.now, middle: Vec3 = [on.m[12]!, on.m[13]!, on.m[14]!], skin = SURPRISES[id].body === 'plain' || PARTS.includes(id) ? null : this.worn(id)
     const glow = (at: Vec3, big: number, tone: Rgb, alpha: number) => air.draw('glow', stage.fx.local(at), big, tone, alpha, null, false, 0, 0.5)
     if (id === 'bear') {
       for (let i = 0; i < gift.n; i++) { const { x, y } = cascade(gift.n, i, gift.age); this.put('rubber', on, lit, [x * 1.15, 0.1 + y, 0.13], [0, now * 3 + i, 0], 0.025, RAINBOW[i % 7]!) }
