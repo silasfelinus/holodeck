@@ -4,12 +4,10 @@ In AR, every wall, table, couch and the ceiling that the headset's room setup kn
 hidden-worlds/t-073). They then bounce off them, roll along them and rest on them, and bubbles burst on them.
 
 1. Set the room up once in the headset's own settings, furniture too. On a Quest that is its Space Setup.
-2. In AR, open **Settings → Room comfort → Room for toys** and press **Find my room**. Everything it knows is outlined.
-3. Press **Use all … for toys**. The outlines turn green and go after eight seconds; they come back with that page.
-
-Each part has a button there, and the one you look at is marked with an eye and drawn white, so you can switch off the one
-that is in the wrong place. **Stop using my room** and **Clear all FX** turn all of it off. Without any of this, toys know the
-floor, as before.
+2. Enter AR normally. Once Quest grants access and delivers usable room planes, toys automatically use those surfaces.
+3. **Settings → Room comfort → Room for toys** lets you see and switch off individual surfaces or **Stop using my room**.
+   Without usable room planes, toys only use a tracked floor when available. The optional four-distance virtual walls still
+   require you to preview and confirm them; the app does not make up room boundaries.
 
 - **Doors and windows stay open.** They are cut out of the wall they are in, so a ball thrown at one leaves.
 - **It is gone the moment the headset loses the room.** What lay on a table falls to the floor. When the headset knows the

@@ -45,14 +45,21 @@ nothing has to be heard.
   pull, two companions for each picket (only the one that leads shoots), a seahorse that lasts, a moment to
   breathe after each hit, and who says what.
 - `plan.ts` where everything stands, `shapes.ts` every stand-in model as plain numbers, `pieces.ts` the finished
-  ones: how they are read and where the estuary's own things stand, `lines.ts` the words,
+  ones: how they are read and where the estuary's own things stand, `pilots.ts` the crew and how they move, `lines.ts` the words,
   `sound.ts` all the sound (made as it is needed), `flat.ts` the page's pointer and keys.
 - `apps/client/src/princessBridge.ts` puts it on screen, `princessSet.ts` gets the finished pieces ready,
   `princessShaders.ts` is its look, and `princessPaint.ts` draws the desk and the gate.
 
-The crew are pictures that stand at their consoles: Kind Robots' own portraits, cut out, each with its cat. They are
-the one part that is not yet modelled. Without the set they are the Fever Dream cards from
-`public/space-princess-vr/bridge`; without those the consoles stand empty and everything still works.
+The crew stand at their consoles in the round, each with her cat on the end of it. `pilots.ts` reads a pilot's file
+(one mesh, up to four bones to a corner, one picture) and moves her: hands from key to key, a look down at the work and
+up at the captain, one hand to talk with when the line on the desk is hers, and a cheer of her own. The bones are
+`packages/choreography`'s, so a hand on a console stays on it, and a small shader of their own bends them on the
+graphics card. They cost four draws and about 37,500 triangles, the cats one draw and 7,600, and two of the four are
+worked out each frame, only while somebody looks. Their mouths do not move. The models were made and rigged with Meshy
+on 2027-01-02 from front views drawn after Kind Robots' portraits; the cats are made in code like everything else.
+
+If a pilot or the cats do not come, all four are the portraits they were before, cut out. Without the set they are the
+Fever Dream cards from `public/space-princess-vr/bridge`; without those the consoles stand empty and everything still works.
 
 ## Comfort
 

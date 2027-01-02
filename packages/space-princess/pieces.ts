@@ -14,6 +14,8 @@ export const PIECES = ['bridge', 'deck', 'seat', 'posts', 'bow', 'stern', 'tail'
 export type PieceName = typeof PIECES[number]
 /** The crew, each as `crew-` and a name: cut out, and painted in the light of this bridge. */
 export const FACES = ['azure', 'maribel', 'solenne', 'vivi', 'lilt'] as const
+/** Each pilot's co-pilot, on the end of her console; comes with the pilots in the round (pilots.ts), or not at all. */
+export const CATS = 'cats.glb'
 /** All round, from straight up to this many degrees under the horizon; its middle is ahead. */
 export const SKY = { file: 'sky.webp', low: -12 } as const
 /** How big the finished ones are drawn, against the sizes the flight's own rules go by. */
@@ -21,17 +23,22 @@ export const SIZES = { picket: 0.62, pod: 0.84, station: 0.62, stationCollar: 2.
 /** More corners than any piece has. */
 const MOST = 40_000
 
-type Gltf = { accessors: { bufferView: number; componentType: number; count: number; type: string }[]; bufferViews: { byteOffset?: number; byteLength: number }[]; images: { bufferView: number; mimeType: string }[]; meshes: { primitives: { attributes: Record<string, number>; indices: number }[] }[] }
+type Gltf = { accessors: { bufferView: number; componentType: number; count: number; type: string }[]; bufferViews: { byteOffset?: number; byteLength: number }[]; images: { bufferView: number; mimeType: string }[]; meshes: { primitives: { attributes: Record<string, number>; indices: number }[] }[]; extras?: unknown }
 
+/** A file's own list of what is in it, and a way to read each. Throws at anything that is not one of these. */
+export function opened(data: ArrayBuffer) {
+  const head = new DataView(data), long = head.getUint32(12, true); if (head.getUint32(0, true) !== 0x46546c67 || head.getUint32(8, true) !== data.byteLength) throw Error('Not one of these')
+  const book = JSON.parse(new TextDecoder().decode(new Uint8Array(data, 20, long))) as Gltf, start = 28 + long, { attributes: has, indices } = book.meshes[0]!.primitives[0]!
+  const read = (index: number, type: string, wide: number, whole = false): Float32Array => {
+    const a = book.accessors[index]!, at = start + (book.bufferViews[a.bufferView]!.byteOffset ?? 0), n = a.count * wide, k = a.componentType; if (a.type !== type || a.count > MOST * 3) throw Error('Not one of these')
+    // Copied out, so that nothing leans on where the file happens to put it.
+    const part = (bytes: number) => data.slice(at, at + n * bytes); if (k === 5126) return new Float32Array(part(4)); if (k === 5121) return Float32Array.from(new Uint8Array(part(1)), v => whole ? v : v / 255); if (k === 5123) return Float32Array.from(new Uint16Array(part(2))); if (k === 5125) return Float32Array.from(new Uint32Array(part(4))); throw Error('Not one of these')
+  }
+  return { book, has, indices, read, start }
+}
 export function readPiece(data: ArrayBuffer): Piece | null {
   try {
-    const head = new DataView(data), long = head.getUint32(12, true); if (head.getUint32(0, true) !== 0x46546c67 || head.getUint32(8, true) !== data.byteLength) return null
-    const book = JSON.parse(new TextDecoder().decode(new Uint8Array(data, 20, long))) as Gltf, start = 28 + long, { attributes: has, indices } = book.meshes[0]!.primitives[0]!
-    const read = (index: number, type: string, wide: number): Float32Array => {
-      const a = book.accessors[index]!, at = start + (book.bufferViews[a.bufferView]!.byteOffset ?? 0), n = a.count * wide, k = a.componentType; if (a.type !== type || a.count > MOST * 3) throw Error('Not one of these')
-      // Copied out, so that nothing leans on where the file happens to put it.
-      const part = (bytes: number) => data.slice(at, at + n * bytes); if (k === 5126) return new Float32Array(part(4)); if (k === 5121) return Float32Array.from(new Uint8Array(part(1)), v => v / 255); if (k === 5123) return Float32Array.from(new Uint16Array(part(2))); if (k === 5125) return Float32Array.from(new Uint32Array(part(4))); throw Error('Not one of these')
-    }
+    const { book, has, indices, read, start } = opened(data)
     const positions = read(has.POSITION!, 'VEC3', 3), normals = read(has.NORMAL!, 'VEC3', 3), uvs = read(has.TEXCOORD_0!, 'VEC2', 2), ways = read(has.COLOR_0!, 'VEC4', 4), order = Uint32Array.from(read(indices, 'SCALAR', 1)), n = positions.length / 3
     if (!n || normals.length !== n * 3 || uvs.length !== n * 2 || ways.length !== n * 4 || order.length % 3 || order.some(i => i >= n) || !positions.every(Number.isFinite)) return null
     const image = book.images[0]!, view = book.bufferViews[image.bufferView]!, at = start + (view.byteOffset ?? 0); if (!/^image\/(webp|png|jpeg)$/.test(image.mimeType)) return null

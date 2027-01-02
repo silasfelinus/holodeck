@@ -65,3 +65,28 @@ export async function cats(access:ModelAccess,current:()=>boolean,allows:(librar
   const order=new Intl.Collator('en',{numeric:true,sensitivity:'base'})
   return {owner,cats:[...found.values()].sort((a,b)=>rank(a)-rank(b)||order.compare(a.name,b.name))}
 }
+
+/**
+ * One known file, by its exact name and size, in any 3D library this account can read. Shared
+ * ones count: this is for a cat that is the same for everybody, never for one of one's own.
+ */
+export async function namedFile(access:ModelAccess,current:()=>boolean,allows:(library:string)=>boolean,name:string,bytes:number,fetcher:typeof fetch=fetch):Promise<LibraryCat|undefined> {
+  const get=asker(access,current,fetcher), all=await get('/media/libraries')
+  const shelves=(Array.isArray(all?.libraries)?all.libraries:[]).filter((row:{id?:unknown;kinds?:unknown;mature?:unknown})=>
+    typeof row?.id==='string'&&slug.test(row.id)&&Array.isArray(row.kinds)&&row.kinds.includes('model')&&row.mature!==true&&allows(row.id)).slice(0,8).map((row:{id:string})=>row.id) as string[]
+  // The 3D assets library is where files are put by hand, so it is asked first.
+  shelves.sort((a,b)=>Number(b==='models')-Number(a==='models'))
+  let silent=false
+  for(const id of shelves) {
+    try {
+      const page=await get('/media/libraries/'+id+'/gallery?'+new URLSearchParams({offset:'0',limit:'200',show:'model',query:name.replace(/\.glb$/i,'')}))
+      for(const tile of Array.isArray(page.tiles)?page.tiles:[]) {
+        const item=tile?.item
+        if(item?.kind==='model'&&typeof item.id==='string'&&opaque.test(item.id)&&typeof item.name==='string'&&item.name.toLowerCase()===name.toLowerCase()&&item.bytes===bytes)
+          return {library:id,item:item.id,name:item.name,label:catLabel(item.name),bytes}
+      }
+    } catch(error) { if(error instanceof Refused)throw error;silent=true }
+  }
+  if(silent)throw new Error('Library unavailable')
+  return
+}

@@ -4,7 +4,7 @@
 //
 // The bridge never moves: the estuary comes to it. Whoever sits in it has nothing turning round
 // them but what swims.
-import { DynamicTexture, Matrix, Mesh, Quaternion, Texture, TransformNode, Vector3, Vector4, VertexData } from '@babylonjs/core'
+import { BoundingInfo, DynamicTexture, Matrix, Mesh, Quaternion, Texture, TransformNode, Vector3, Vector4, VertexData } from '@babylonjs/core'
 import type { Camera, Scene, ShaderMaterial } from '@babylonjs/core'
 import { FACES, MOON, SIZES, WING, estuary } from '../../../packages/space-princess/pieces.ts'
 import type { PieceName, Place } from '../../../packages/space-princess/pieces.ts'
@@ -13,6 +13,8 @@ import { Flight, LIVES, SHIELD_REST, TOUGH, betterSave, keepSave, recallSave } f
 import type { Event, Input } from '../../../packages/space-princess/flight.ts'
 import { SAYS } from '../../../packages/space-princess/lines.ts'
 import type { Line } from '../../../packages/space-princess/lines.ts'
+import { AtWork } from '../../../packages/space-princess/pilots.ts'
+import type { PilotId } from '../../../packages/space-princess/pilots.ts'
 import { CREW, DESK, EYE, EYES, LILT, PAWS, SCALE, WINDOW_SIDE, buttonAt, crewPlace, deskHit, deskPoint, shellPoint, windowAt } from '../../../packages/space-princess/plan.ts'
 import type { ButtonId, V3 } from '../../../packages/space-princess/plan.ts'
 import { guided3dPoint, offsetAlongRail } from '../../../packages/space-princess/rules/path.ts'
@@ -53,7 +55,7 @@ type Dab = { at: V3; go: V3; age: number; life: number; size: number; grow: numb
 type Friend = { at: V3; way: V3; joy: number; slot: number; age: number; awake: boolean }
 type Made = { [K in 'bridge' | 'hull' | 'tail' | 'desk' | 'sky' | 'water' | 'boss' | 'head' | 'jaw' | 'bossCollar' | 'pod' | 'station' | 'stationCollar']: Mesh } & { bossPupils: Mesh | null; pickets: Crowd; pupils: Crowd | null; hearts: Crowd; burrs: Crowd; dabs: Crowd; aim: Crowd; crew: Mesh[] }
 /** What only the finished bridge has (princessSet.ts). */
-type Fine = { far: Crowd; harness: Crowd; reef: Crowd[]; reefFar: Crowd; kelp: Crowd; buoys: Crowd; arches: Crowd; leviathan: Mesh; wing: { mesh: Mesh; at: V3 }[]; laid: number }
+type Fine = { far: Crowd; harness: Crowd; reef: Crowd[]; reefFar: Crowd; kelp: Crowd; buoys: Crowd; arches: Crowd; leviathan: Mesh; wing: { mesh: Mesh; at: V3 }[]; /** The crew in the round, if they came. */ pilots: { id: PilotId; mesh: Mesh; paint: ShaderMaterial; work: AtWork; last: number }[]; cats: Mesh | null; laid: number }
 /** What both of them have. */
 const KEPT = ['desk', 'azure', 'maribel', 'solenne', 'vivi', 'lilt', 'hearts', 'burrs', 'dabs', 'aim']
 const ESTUARY = estuary(z => guided3dPoint(z * 15))
@@ -62,7 +64,7 @@ export class PrincessBridge {
   readonly flight: Flight
   private readonly root: TransformNode; private readonly world: TransformNode; private readonly looks: PrincessLooks; private paints = new Map<string, ShaderMaterial>()
   private made: Made | null = null; private fine: Fine | null = null; private asked = false; private fitting: (() => void)[] = []; private finished: Finished | null = null; private gone = false; private stood: Mesh[] = []; private queue: (() => void)[] = []; private readonly textures: Texture[] = []; private readonly urls: string[] = []
-  private readonly flat: Flat; private inside = false; private worn = false; private time = 0; private frame = 0
+  private readonly flat: Flat; private inside = false; private worn = false; private time = 0; private frame = 0; private turn = 0
   private hands: BridgeHand[] = []; private settled = 0; private turned = false; private gun: 'left' | 'right' = 'right'; private held = { trigger: false }; private pressing = false; private deskOver: ButtonId | null = null
   private readonly dabs: Dab[] = []; private friends: Friend[] = []; private readonly ages = new Map<string, number>(); private readonly jolts = new Map<string, number>()
   private line: Line | null = null; private lineFor = 0; /** What is said next: the newest only, since an old word is no use in a fight. */
@@ -151,10 +153,19 @@ export class PrincessBridge {
       m.pod = piece('pod', 'painted', world); m.station = piece('tower', 'painted', world); m.station.scaling.setAll(SIZES.station); m.pickets = crowd('picket', 'paintedMany', 40); f.far = crowd('picket-far', 'paintedMany', 72); f.harness = crowd('harness', 'paintedMany', 72)
       f.wing = WING.map(w => ({ mesh: piece(w.name, 'painted', world), at: [...w.at] as V3 }))
     })
+    f.pilots = []; f.cats = null; if (set.crew) {
+      const { crew } = set; for (const c of CREW) fitting.push(() => {
+        const p = crew.pilots.get(c.id)!, at = crewPlace(c), mesh = new Mesh('princess-fine-' + c.id, this.scene), paint = this.looks.make('crewed', 'fine-' + c.id, true, set.pictures.get(c.id)!), work = new AtWork(c.id, p.rest); dressMesh(mesh, p); mesh.setVerticesData('joint', p.joints, false, 4); mesh.setVerticesData('much', p.weights, false, 4); mesh.parent = root; mesh.position.set(...at); mesh.rotation.y = Math.atan2(-at[0], -at[2]); mesh.setEnabled(false)
+        // Wherever her hands go.
+        mesh.setBoundingInfo(new BoundingInfo(new Vector3(-0.9, 0, -0.5), new Vector3(0.9, 2.3, 0.8))); paint.setFloat('fill', 0.8); paint.onBindObservable.add(() => paint.getEffect().setFloatArray4('bones', work.rows)); own(mesh, 'fine-' + c.id, paint); f.pilots!.push({ id: c.id, mesh, paint, work, last: 0 })
+      })
+      fitting.push(() => { const mesh = new Mesh('princess-fine-cats', this.scene); dressMesh(mesh, crew.cats); mesh.parent = root; mesh.setEnabled(false); f.cats = own(mesh, 'cats', this.looks.make('painted', 'fine-cats', true, set.pictures.get('cats')!).setFloat('fill', 0.8)) })
+    }
     let tries = 0; const wear = () => {
       if (!this.made) { this.ready() } if (++tries < 400 && !made.every(mesh => mesh.isReady(true))) { fitting.unshift(wear); return }
       for (const mesh of this.stood) mesh.dispose(); this.stood = []; for (const [name, paint] of this.paints) if (!KEPT.includes(name)) paint.dispose(); else paints.set(name, paint); this.paints = paints
-      for (const mesh of made) if (!mesh.hasThinInstances) mesh.setEnabled(true); this.made = { ...this.made!, ...m, bossPupils: null, pupils: null } as Made; this.fine = { ...f, laid: -1000 } as Fine; for (const id of FACES) { const mesh = this.made.crew.find(c => c.name === 'princess-' + id)!, face = set.pictures.get(id)!, { width, height } = face.getBaseSize(); (mesh.material as ShaderMaterial).setTexture('page', face); mesh.scaling.x = width / height; mesh.setEnabled(true) }
+      for (const mesh of made) if (!mesh.hasThinInstances) mesh.setEnabled(true); this.made = { ...this.made!, ...m, bossPupils: null, pupils: null } as Made; this.fine = { ...f, laid: -1000 } as Fine; if (f.pilots!.length) { for (const mesh of this.made.crew) if (!mesh.name.endsWith('lilt')) { paints.delete(mesh.name.slice(9)); mesh.dispose(false, true) } this.made.crew = this.made.crew.filter(mesh => !mesh.isDisposed()) }
+      for (const id of FACES) { const mesh = this.made.crew.find(c => c.name === 'princess-' + id); if (!mesh) continue; const face = set.pictures.get(id)!, { width, height } = face.getBaseSize(); (mesh.material as ShaderMaterial).setTexture('page', face); mesh.scaling.x = width / height; mesh.setEnabled(true) }
       this.looks.air.set(0.585, 0.398, 0.540); this.still()
     }; fitting.push(wear)
   }
@@ -341,7 +352,9 @@ export class PrincessBridge {
 
     // The crew, who cannot quite stand still.
     const speaker = this.line && this.lineFor < 4.5 ? this.line.who : null
-    m.crew.forEach((mesh, i) => { const id = CREW[i]?.id ?? 'lilt', own = time * 1.3 + i * 1.7, talks = speaker === id, hop = talks ? Math.abs(Math.sin(time * 7)) * 0.035 * Math.max(0, 1 - this.lineFor / 2.4) : 0, c = CREW[i], base = c ? crewPlace(c)[1] + c.foot : LILT.at[1]; mesh.position.y = base + hop + (c ? 0 : Math.sin(own) * 0.02); mesh.scaling.y = 1 + Math.sin(own) * 0.006; mesh.rotation.z = Math.sin(own * 0.5) * 0.012 + (won ? Math.sin(time * 3 + i) * 0.035 : 0); if (c) this.paints.get(id)!.setVector4('how', new Vector4(talks ? 1.1 : 0.97, 0, 1, 0)) })
+    m.crew.forEach(mesh => { const id = mesh.name.slice(9), i = CREW.findIndex(c => c.id === id), own = time * 1.3 + i * 1.7, talks = speaker === id, hop = talks ? Math.abs(Math.sin(time * 7)) * 0.035 * Math.max(0, 1 - this.lineFor / 2.4) : 0, c = i < 0 ? null : CREW[i]!, base = c ? crewPlace(c)[1] + c.foot : LILT.at[1]; mesh.position.y = base + hop + (c ? 0 : Math.sin(own) * 0.02); mesh.scaling.y = 1 + Math.sin(own) * 0.006; mesh.rotation.z = Math.sin(own * 0.5) * 0.012 + (won ? Math.sin(time * 3 + i) * 0.035 : 0); if (c) this.paints.get(id)!.setVector4('how', new Vector4(talks ? 1.1 : 0.97, 0, 1, 0)) })
+    // In the round, they are worked out two at a time, and only while somebody looks.
+    if (this.fine?.pilots.length) { const seen = this.scene.frustumPlanes; this.turn = 1 - this.turn; this.fine.pilots.forEach((p, i) => { if (i % 2 !== this.turn || seen && !p.mesh.isInFrustum(seen)) return; p.work.update(time, Math.min(0.1, time - p.last), speaker === p.id, won, this.kept.calm); p.last = time; p.paint.setFloat('fill', speaker === p.id ? 0.95 : 0.8) }); (this.fine.cats!.material as ShaderMaterial).setVector4('swim', new Vector4(this.kept.calm ? 0.008 : 0.03, 2, time, 0)) }
     this.write()
   }
   /** The squadron's other ships, holding station, and the great one that crosses the sky and is in no hurry. */

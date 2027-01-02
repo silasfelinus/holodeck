@@ -1,5 +1,5 @@
-// Shows somebody what the headset knows of their room, and lends it to the toys once they
-// have said yes: every wall, table, couch and the ceiling, outlined. What it is and when it
+// Shows somebody what the headset knows of their room, and lends it to the toys when WebXR
+// supplies permitted geometry: every wall, table, couch and the ceiling, outlined. What it is and when it
 // is gone is packages/hidden-worlds/toy-room.ts; nothing of it is kept or sent.
 import { Color3, Color4, MeshBuilder, Vector3 } from '@babylonjs/core'
 import type { Camera, LinesMesh, Scene } from '@babylonjs/core'
@@ -35,9 +35,10 @@ export class ArRoomToys {
     return {
       phase, parts: room.parts.map(({ id, name, on }) => ({ id, name, on, seen: id === this.seen })),
       line: phase === 'off' ? 'Toys then bounce off your walls and rest on your tables.' : phase === 'looking' ? room.nothing ? 'Your headset has no room to show. Set one up in its settings.' : 'Look around your room.' : phase === 'found' ? roomSaid(room.parts) + '. Look at one to see which it is.' : roomSaid(room.parts.filter(part => part.on)) || 'All switched off.',
-      press: () => { room.press(); this.shown(); this.tell() }, flip: id => { room.flip(id); this.shown(); this.tell() },
+      press: () => { if (phase === 'off') room.enable(); else room.press(); this.shown(); this.tell() }, flip: id => { room.flip(id); this.shown(); this.tell() },
     }
   }
+  enable() { this.room.enable(); this.tell() }
   /** The tablet has its page open: then the outlines are there to choose by. */
   open(page: boolean) { if (page !== this.page) { this.page = page; this.shown() } }
   private shown() { this.until = performance.now() / 1000 + STAYS }

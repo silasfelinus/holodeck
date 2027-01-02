@@ -52,6 +52,7 @@ import type { Cell, Ctx } from './streetArt'
 import { cityMovers } from './cityMovers'
 import { OUTSKIRTS_SHEET, outskirtCell, paintOutskirts, wheelParts, wispParts } from './outskirtsArt'
 import { drawnTiles, plainTiles } from './streetTiles'
+import { cityNoticePose } from './cityNoticePose'
 import { flameMaterial, glowMaterial, groundMaterial, paperMaterial, screenMaterial, skyMaterial, smogMaterial, wallMaterial } from './cityShaders'
 import { CityAudio } from './cityAudio'
 import { ACTS, BOUTS, CityActs, SPELL_TONES, stretch } from './cityActs'
@@ -1506,7 +1507,7 @@ export class SuperfamousCity {
   seeDesert(view: ImageBitmap | null) { this.rift?.look(view) }
   prepare() { this.set.start(this.plan); if (!this.built) { this.work ??= this.build(); if (this.work.next().done) this.work = undefined } }
   update(inside: boolean, eyes: Vector3 | undefined, look: Vector3 | undefined, camera: Node | null, deltaMs: number, immersive: boolean, covered = false, tabletOpen = false) {
-    // These camera-facing tips draw over the world, never over the player's active controls.
+    // The tablet always takes precedence over these temporary city notices.
     this.toast.isVisible = !tabletOpen
     const popupLayer = tabletOpen ? 'behind-tablet' : 'over-world'
     if (this.canvas.dataset.cityPopupLayer !== popupLayer) this.canvas.dataset.cityPopupLayer = popupLayer
@@ -1866,9 +1867,10 @@ export class SuperfamousCity {
   }
   private placeToast(eyes: Vector3, look: Vector3 | undefined) {
     if (this.seconds > this.toastUntil || !look) { this.toast.setEnabled(false); return }
-    const flat = Math.hypot(look.x, look.z) || 1, x = look.x / flat, z = look.z / flat
-    this.toast.position.set(eyes.x + x * 2.1, eyes.y - 0.52, eyes.z + z * 2.1)
-    this.toast.rotationQuaternion = Quaternion.RotationYawPitchRoll(Math.atan2(x, z), 0.2, 0)
+    const pose = cityNoticePose(look, this.immersive)
+    this.toast.renderingGroupId = pose.group
+    this.toast.position.set(eyes.x + pose.x, eyes.y + pose.y, eyes.z + pose.z)
+    this.toast.rotationQuaternion = Quaternion.RotationYawPitchRoll(pose.yaw, pose.pitch, 0)
   }
   private drawBoard() {
     const count = this.hunt.found.size, admin = this.travel.admin(), key = [count, this.vignette.enabled, admin, this.kit.all, this.immersive, this.picked, ...Object.values(this.loadout.picks), ...this.kit.found].join('|')
