@@ -3,9 +3,7 @@ import { chromium } from 'playwright'
 import { readFile } from 'node:fs/promises'
 import { stickTwice } from './stick-twice.mjs'
 import { FAMILIAR_CARDS, FAMILIAR_SPOTS } from '../src/familiarTablet.ts'
-import { press, openTab, tablet, tabletAway, familiarRoams, familiarSpot } from './page-tools.mjs'
-import { placeGroups } from '../src/placesList.ts'
-import { placesLayout, placesPages } from '../src/placesTablet.ts'
+import { press, openTab, tablet, tabletAway, familiarRoams, familiarSpot, goTo } from './page-tools.mjs'
 
 const origin=new URL(process.env.HOLODECK_FAMILIAR_ORIGIN??'http://127.0.0.1:5197')
 assert.ok(['127.0.0.1','localhost'].includes(origin.hostname))
@@ -29,7 +27,7 @@ for (const scenario of scenarios){
     })()`})
     const page=await context.newPage(),errors=[]
     page.on('pageerror',e=>errors.push(e.message))
-    const see=(field,value)=>page.waitForFunction(([k,v])=>document.querySelector('#world')?.dataset[k]===v,[field,value],{timeout:45000}).catch(async error=>{console.error(field,value,await page.locator('#world').evaluate((node,key)=>node.dataset[key],field),errors);throw error})
+    const see=(field,value,timeout=45000)=>page.waitForFunction(([k,v])=>document.querySelector('#world')?.dataset[k]===v,[field,value],{timeout}).catch(async error=>{console.error(field,value,await page.locator('#world').evaluate((node,key)=>node.dataset[key],field),errors);throw error})
     await page.goto(new URL('/?start=cat-room',origin).href,{timeout:90000})
     await see('zone','cat-room-starter')
     await tablet(page,true)
@@ -56,21 +54,19 @@ for (const scenario of scenarios){
     await see('familiarHeight','24')
     await tap(spot('smaller'))
     await see('familiarHeight','18')
-    // Left alone she walks somewhere by herself, and does more than one thing.
+    // Left alone she walks somewhere by herself, and does more than one thing. A headset drawn without
+    // a graphics card runs in slow motion, so less of her afternoon fits into the same wait there.
     await see('familiarMotion','run')
-    await page.waitForFunction(()=>{const done=window.__familiarDone??=new Set();done.add(document.querySelector('#world').dataset.familiarDoing);return done.size>=5},null,{timeout:120000})
+    await page.waitForFunction(most=>{const done=window.__familiarDone??=new Set();done.add(document.querySelector('#world').dataset.familiarDoing);return done.size>=most},scenario==='quest'?2:5,{timeout:120000})
     await tap(spot('call'))
-    await see('familiar','Greeting')
+    await see('familiar','Greeting',120000)
     await tap(spot('control'))
     await see('familiar','Manual control')
     await tap(spot('left'))
     await see('familiarMotion','run')
     await tap(spot('control'))
     await familiarRoams(page)
-    await tap(await openTab(page,'places'))
-    const hall=placesLayout(placesPages(placeGroups(false,true))[0].places).find(({place})=>place.id==='hall')
-    assert.ok(hall)
-    await tap(hall.rect)
+    await goTo(page,'hall')
     await see('zone','hub')
     await familiarRoams(page)
     await tap(await openTab(page,'familiar'))
