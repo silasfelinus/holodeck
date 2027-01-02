@@ -1,3 +1,4 @@
+import { StudioGalleryTablet, STUDIO_ENTRY, studioEntryAt } from './studioGallery'
 import { AR_TARGETS_CONTROLS, AR_TARGETS_ENTRY, arTargetButtons, arTargetsHit } from './arTargetsTablet.ts'
 import { drawGymMap, GYM_ENTRY, inGymRect } from './arGymSetup.ts'
 import { AR_ROOM_LINE, arRoomAt, arRoomEntry, arRoomSpots } from './arRoomTablet.ts'
@@ -46,7 +47,7 @@ import { Ray } from '@babylonjs/core'
 import type { Scene, WebXRDefaultExperience, WebXRInputSource } from '@babylonjs/core'
 import { CAT_EDIT_ENTRY, catEditEntryAt, drawCatRoomEditor, pressCatRoomEditor } from './catRoomEditorTablet.ts'
 import type { CatRoomEditor } from './catRoomEditor.ts'
-import { MAKEOVER_ROW, Toolkit, shapeSpot, tabletActionAt, TABLET_SCALE, GRIP_PLACEMENTS, tabOf, pulseToolkitFeedback, TABLET_RETURN, isTabletReturn, MEDIA_SEARCH_ROWS, isMediaSearchAction, isLibraryTabletAction, tabletTabAt, tabletTabs, tabWidth, TAB_X } from './toolkitState'
+import { MAKEOVER_ROW, Toolkit, editMediaSearch, shapeSpot, tabletActionAt, TABLET_SCALE, GRIP_PLACEMENTS, tabOf, pulseToolkitFeedback, TABLET_RETURN, isTabletReturn, MEDIA_SEARCH_ROWS, isMediaSearchAction, isLibraryTabletAction, tabletTabAt, tabletTabs, tabWidth, TAB_X } from './toolkitState'
 import { LibraryTablet } from './libraryTablet'
 import type { TabletTab, Hand, DesktopTabletControls, MediaTabletControls, MediaSearchKey, LibraryTabletControls, SkyTabletControls } from './toolkitState'
 import { isSkyTabletAction, isFitTabletAction, isEffectsPage, fitTurn, FIT_ROW_Y, FIT_STEP_X, FIT_STEP_WIDTH } from './toolkitState'
@@ -96,6 +97,8 @@ const COVERED: ReadonlySet<string> = new Set<TabletPage>(['guestbook', 'gallery-
 export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: string) => void,
     applyLook: (id: LookId) => void) {
   const state = new Toolkit()
+  const studioGallery = new StudioGalleryTablet(() => { if (state.page === 'studio-catalog') draw() })
+  const wantsStudioGallery = () => state.page === 'studio-catalog' || state.page === 'studio-catalog-search'
   const decks = new DeckTablet(() => sync())
   let drawnDecks = '', decksCheck = 0
   const equipment = new EquipmentPaletteChoice()
@@ -158,7 +161,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     } catch {
       if (request.signal.aborted) return
       meshAuthorized = false; meshItems = []; meshNext = null; meshStatus = 'Asset catalogue unavailable'
-      if (state.page === 'assets' || state.page === 'cast' || state.page === 'vault' || state.page === 'vault-search') state.page = 'items'
+      if ((state.page === 'assets' && !studioGallery.scope) || state.page === 'cast' || state.page === 'vault' || state.page === 'vault-search') state.page = 'items'
     } finally { if (!request.signal.aborted) { meshBusy = false; updateXR() } }
   }
   function scrollMeshes(by: 1 | -1) {
@@ -514,6 +517,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     if (state.page === 'messages' && !messages?.admin) state.page = 'powers'
     canvas.dataset.xrTabletPage = state.page
     const tabs = tabletTabs(messages?.admin === true)
+    if (!wantsStudioGallery()) delete canvas.dataset.standardGallery
     canvas.dataset.tabletTabs = tabs.map(([tab]) => tab).join(',')
     drawnMessages = messagesNow()
     spots = []
@@ -656,8 +660,8 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       const view = toys.view()
       if (inUse()) itemPictures.start(view.cards.map(card => card.id))
       drawnToys = toysNow()
-      drawToys(context as unknown as CanvasRenderingContext2D, view, meshAuthorized, itemPictures.get)
-      spots.push(...toySpots(view, meshAuthorized))
+      drawToys(context as unknown as CanvasRenderingContext2D, view, meshAuthorized || !!studioGallery.scope, itemPictures.get)
+      spots.push(...toySpots(view, meshAuthorized || !!studioGallery.scope))
       const { x, y, w, h } = DECK_ENTRY
       const hasTable=!!toys.toggleCardTable
       button('Card decks', x, y, hasTable ? 74 : w, h, false, false, hasTable ? 14 : 20)
@@ -871,10 +875,28 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       button('Smaller', 32, 315, 344, 72, false, meshBusy || !hasSelectedMesh())
       button('Larger', 392, 315, 344, 72, false, meshBusy || !hasSelectedMesh())
       button('← 3D models', 32, 435, 704, 42)
+    } else if (state.page === 'studio-catalog') {
+      studioGallery.draw(context as unknown as CanvasRenderingContext2D, button, spot)
+      canvas.dataset.standardGallery = JSON.stringify({source:studioGallery.source, status:studioGallery.status,
+        count:studioGallery.count, page:studioGallery.page + 1, pages:studioGallery.pages, query:studioGallery.query,
+        selected:studioGallery.selected, playing:studioGallery.playing})
+    } else if (state.page === 'studio-catalog-search') {
+      const disabled = studioGallery.status !== 'ready'
+      context.fillStyle = '#a6c5d8'; context.font = '23px sans-serif'
+      context.fillText(studioGallery.draft || 'Search name, category or tag', 32, 185, 510)
+      button('← Galleries', 560, 158, 176, 42)
+      MEDIA_SEARCH_ROWS.forEach((row, y) => Array.from(row).forEach((char, x) =>
+        button(char, 32 + 71 * x, 210 + 52 * y, 65, 46, false, disabled)))
+      button('Space', 32, 422, 168, 50, false, disabled)
+      button('Backspace', 208, 422, 168, 50, false, disabled)
+      button('Clear', 384, 422, 168, 50, false, disabled)
+      button('Search', 560, 422, 176, 50, false, disabled)
     } else if (state.page === 'assets') {
       const item = meshItems[meshIndex]
       context.fillStyle = '#a6c5d8'; context.font = '24px sans-serif'
-      context.fillText(meshStatus, 32, 177, 704)
+      context.fillText(meshStatus, 32, 177, 490)
+      const g = STUDIO_ENTRY
+      button('Browse galleries ▸', g.x, g.y, g.width, g.height, false, !studioGallery.scope, 20)
       context.fillStyle = '#ffffff'; context.font = 'bold 30px sans-serif'
       context.fillText(item ? (meshIndex + 1) + ' / ' + meshItems.length + ' · ' + item.title : 'No asset selected', 32, 208, 704)
       button('Refresh', 32, 220, 160, 56, false, meshBusy)
@@ -1059,6 +1081,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
 
   /** What changes by itself on the open page. `hand` lets a hand or a pointer move the library along first. */
   function watch(hand: (now: number) => void) {
+    if (wantsStudioGallery() && studioGallery.watch(performance.now())) draw()
     if (state.page === 'powers' && performance.now() - powersCheck > 250) {
       powersCheck = performance.now()
       if (drawnPowers !== powersNow()) draw()
@@ -1160,6 +1183,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     const listed = gallery?.controls.view().buttons.find(button => button.id === 'page|' + by && !button.disabled)
     if (state.page === 'places') { if (!scrollPlaces(by * PLACES_SCROLL_STEP)) return false }
     else if (state.page === 'assets') { if (!scrollMeshes(by)) return false }
+    else if (state.page === 'studio-catalog') { if (!studioGallery.turn(by)) return false }
     else if (state.page === 'messages' && messages?.scrolls) void messages.press((messages.view === 'thread') === by > 0 ? 'newer' : 'older')
     else if (state.page === 'controls') controlsPages.turn(controlsNow(), by)
     else if (state.page === 'steam' && (steam?.snapshot().pages ?? 0) > 1) steam!.activate(by > 0 ? 'steam-next' : 'steam-prev')
@@ -1198,6 +1222,20 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
   }
   /** A press at this point of the face; `felt` is the click in the hand. */
   function pressAt(x: number, y: number, felt: () => void) {
+    if (state.page === 'assets' && studioEntryAt(x,y)) {
+      if (studioGallery.scope) { state.page = 'studio-catalog'; void studioGallery.load(); sync(); felt() }
+      return
+    }
+    if (state.page === 'studio-catalog' && y >= 150) {
+      const next = studioGallery.press(x,y)
+      if (next === 'back') state.page = 'assets'
+      else if (next === 'search' && studioGallery.status === 'ready') state.page = 'studio-catalog-search'
+      sync(); felt(); return
+    }
+    if (state.page === 'studio-catalog-search' && x >= 560 && y >= 158 && y < 201) {
+      state.page = 'studio-catalog'; sync(); felt(); return
+    }
+
     if(state.page==='animate'&&familiar){
       const action=familiar.animate.hit(x,y,familiar.canPose())
       if(action==='pose'){
@@ -1376,7 +1414,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       if (x >= entry.x && x < entry.x + entry.w && y >= entry.y && y < entry.y + entry.h) {
         state.page = 'decks'; sync(); felt(); return
       }
-      const pressed = toyAt(toys.view(), meshAuthorized, x, y)
+      const pressed = toyAt(toys.view(), meshAuthorized || !!studioGallery.scope, x, y)
       if (pressed) {
         if (pressed === 'models') { state.page = 'assets'; void refreshMeshes() } else if (!immersed() || !toys.inspect?.(pressed)) toys.press(pressed)
         sync()
@@ -1474,7 +1512,10 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     else if (action === 'art-select') artwork.select()
     else if (action === 'art-clear') artwork.deselect()
     else if (isMediaSearchAction(action)) {
-      if (state.page === 'vault-search' && vault?.snapshot().available) {
+      if (state.page === 'studio-catalog-search' && studioGallery.status === 'ready') {
+        if (action === 'search-submit') { studioGallery.setSearch(studioGallery.draft); state.page = 'studio-catalog' }
+        else studioGallery.draft = editMediaSearch(studioGallery.draft, action.slice(7) as MediaSearchKey, 80)
+      } else if (state.page === 'vault-search' && vault?.snapshot().available) {
         vault.editSearch(action.slice(7) as MediaSearchKey)
         if (action === 'search-submit') state.page = 'vault'
       } else if (state.page === 'steam-search' && steam?.snapshot().available) {
@@ -1544,7 +1585,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     else if (action === 'tablet-hand') state.setHand(state.hand === 'left' ? 'right' : 'left')
     else if (action === 'art-sorter') { if (sorter?.available()) sorter.launch() }
     else if (action === 'gallery') gallery?.go()
-    else if (action && action !== 'friends' && action !== 'decks') media?.activate(action)
+    else if (action && action !== 'friends' && action !== 'decks' && action !== 'studio-catalog' && action !== 'studio-catalog-search') media?.activate(action)
     sync()
     if (action === 'snap' || action === 'tablet-size' || action === 'haptics' || action === 'tablet-hand' || action === 'grip-placement' || isFitTabletAction(action)) {
       felt()
@@ -1554,6 +1595,10 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
   }
 
   function sync() {
+    if ((!wantsStudioGallery() || !inUse()) && studioGallery.status !== 'off') {
+      studioGallery.close()
+      if (wantsStudioGallery()) state.page = 'assets'
+    }
     ar?.roomOpen?.(state.page === 'ar-room' && inUse())
     ar?.gym?.open(state.page === 'ar-gym' && isActiveAR(ar.state()) && inUse())
     if ((state.page!=='animate'||!inUse()) && (familiar?.animate.actor||familiar?.animate.mode)) familiar.stopAnimate(true)
@@ -1816,6 +1861,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       holdingTurn = false
     }
     function stow() {
+      if (wantsStudioGallery()) { studioGallery.close(); state.page = 'assets'; delete canvas.dataset.standardGallery }
       familiar?.stopAnimate(true)
       state.stow()
       heldHand = undefined
@@ -2161,7 +2207,16 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
   let keysHere = false
   window.addEventListener('pointerdown', event => { keysHere = event.target === face }, true)
   window.addEventListener('keydown', event => {
-    if (!(keysHere || document.activeElement === face) || !onPage || immersed() || state.page !== 'messages' || messages?.view !== 'type' || event.ctrlKey || event.metaKey || event.altKey) return
+    if (!(keysHere || document.activeElement === face) || !onPage || immersed() || event.ctrlKey || event.metaKey || event.altKey) return
+    if (state.page === 'studio-catalog-search' && studioGallery.status === 'ready') {
+      if (event.key === 'Enter') { studioGallery.setSearch(studioGallery.draft); state.page = 'studio-catalog' }
+      else if (event.key === 'Escape') state.page = 'studio-catalog'
+      else if (event.key === 'Backspace') studioGallery.draft = studioGallery.draft.slice(0,-1)
+      else if (event.key.length === 1) studioGallery.draft = (studioGallery.draft + event.key).slice(0,80)
+      else return
+      event.preventDefault(); event.stopImmediatePropagation(); sync(); return
+    }
+    if (state.page !== 'messages' || messages?.view !== 'type') return
     if (event.key === 'Enter') void messages.press('send')
     else if (event.key === 'Backspace') void messages.press('delete')
     else if (event.key === 'Escape') void messages.press('back')
@@ -2247,6 +2302,11 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     connectVault(controls: VaultTabletControls) { vault = controls; sync() },
     /** Whether the Steam shelf is open on the tablet now. */
     steamOpen() { return inUse() && (state.page === 'steam' || state.page === 'steam-search') },
+    connectStandardGallery(scope: { origin: string; bearer: string } | null) {
+      if (!studioGallery.connect(scope)) return
+      if (wantsStudioGallery()) state.page = scope ? 'assets' : 'items'
+      sync()
+    },
     connectResourceDecks(scope: { origin: string; bearer: string } | null) { decks.resourceScope(scope) },
     connectTarot(origin:()=>string) { decks.setTarotOrigin(origin) },
     connectToys(controls: ToyControls) { toys = controls; decks.connect(controls.deck); sync() },

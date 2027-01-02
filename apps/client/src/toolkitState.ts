@@ -53,7 +53,7 @@ export const MAKEOVER_ROW = [
   { action: 'avatar-hair-back', x: 32, width: 48 }, { action: 'avatar-head-hairstyle', x: 84, width: 196 }, { action: 'avatar-makeup', x: 286, width: 168 },
   { action: 'avatar-extra-freckles', x: 460, width: 92 }, { action: 'avatar-extra-tattoo', x: 556, width: 84 }, { action: 'avatar-extra-jewelry', x: 644, width: 92 },
 ] as const
-export type TabletPage = 'powers' | 'places' | 'account' | 'sheet' | 'items' | 'decks' | 'messages' | 'guestbook' | 'friends' | 'desktop' | 'desktop-keys' | 'steam' | 'steam-search' | 'comfort' | 'ar-comfort' | 'ar-targets' | 'ar-room' | 'ar-gym' | 'library' | 'looks' | 'media-3d' | 'artwork' | 'library-player' | 'avatar-wardrobe' | 'avatar-pieces' | 'avatar-head' | 'avatar-makeover' | 'sky' | EffectsPage | 'assets' | 'asset-transform' | 'cast' | 'fit' | 'vault' | 'vault-search' | 'gallery-tablet' | 'gallery-menu' | 'familiar' | 'animate' | 'pose-studio' | 'cat-edit'
+export type TabletPage = 'powers' | 'places' | 'account' | 'sheet' | 'items' | 'decks' | 'messages' | 'guestbook' | 'friends' | 'desktop' | 'desktop-keys' | 'steam' | 'steam-search' | 'comfort' | 'ar-comfort' | 'ar-targets' | 'ar-room' | 'ar-gym' | 'library' | 'looks' | 'media-3d' | 'artwork' | 'library-player' | 'avatar-wardrobe' | 'avatar-pieces' | 'avatar-head' | 'avatar-makeover' | 'sky' | EffectsPage | 'assets' | 'studio-catalog' | 'studio-catalog-search' | 'asset-transform' | 'cast' | 'fit' | 'vault' | 'vault-search' | 'gallery-tablet' | 'gallery-menu' | 'familiar' | 'animate' | 'pose-studio' | 'cat-edit'
 // The Holodeck Media library on the tablet: the same libraries as the desktop
 // browser, as pictures (libraryTablet.ts). These are the presses beside them.
 export type LibraryTabletAction = 'lib-up' | TransportAction | 'lib-mature' | 'lib-pin' | `lib-pin-key-${MaturePinKey}` |
@@ -145,7 +145,7 @@ export function tabOf(page: TabletPage | 'controls'): TabletTab | undefined {
   if (page === 'controls') return 'comfort'
   if (page === 'cat-edit') return 'places'
   if (page === 'pose-studio') return 'familiar'
-  if (page === 'assets' || page === 'decks' || page === 'asset-transform' || page === 'cast' || page === 'vault' || page === 'vault-search') return 'items'
+  if (page === 'assets' || page === 'studio-catalog' || page === 'studio-catalog-search' || page === 'decks' || page === 'asset-transform' || page === 'cast' || page === 'vault' || page === 'vault-search') return 'items'
   if (page === 'media-3d' || page === 'friends' || page === 'library') return 'library-player'
   if (page === 'fit' || page === 'ar-comfort' || page === 'ar-targets' || page === 'ar-room' || page === 'ar-gym') return 'comfort'
   if (page === 'avatar-pieces' || page === 'avatar-head' || page === 'avatar-makeover') return 'avatar-wardrobe'
@@ -343,7 +343,7 @@ export function tabletActionAt(page: TabletPage | 'controls', x: number, y: numb
     if (inside(272, 452, 464, 48)) return 'sky-save'
     return null
   }
-  if (page === 'steam-search' || page === 'vault-search') {
+  if (page === 'steam-search' || page === 'vault-search' || page === 'studio-catalog-search') {
     for (let row = 0; row < MEDIA_SEARCH_ROWS.length; row++) {
       for (let col = 0; col < MEDIA_SEARCH_ROWS[row]!.length; col++) {
         if (inside(32 + 71 * col, 210 + 52 * row, 65, 46))
