@@ -3,7 +3,7 @@
 import type { Solids } from '../superfamous/solids.ts'
 
 export type Vec3 = [number, number, number]
-export type Struck = { /** How far along the way, 0 to 1. */ at: number; point: Vec3; normal: Vec3 }
+export type Struck = { /** How far along the way, 0 to 1. */ at: number; point: Vec3; normal: Vec3; /** Part of somebody's own room: a bubble bursts on it. */ real?: true }
 export type World = {
   /** The first thing in the way of a ball this big. */
   trace(from: Vec3, to: Vec3, radius: number): Struck | null

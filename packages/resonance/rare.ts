@@ -9,7 +9,7 @@ import type { Resonance, ResonanceEvent } from './engine.ts'
 import { SIGNALS } from './effects.ts'
 import type { EffectProfile, Signal } from './effects.ts'
 import { RareCalendar } from './rareCalendar.ts'
-import { RARITY } from './rarity.ts'
+import { RARITY, odds } from './rarity.ts'
 import type { Rarity } from './rarity.ts'
 
 /** Signals between two bounds, held for so many seconds in one go. */
@@ -54,8 +54,6 @@ export function defineRare<const T extends RareSpec>(spec: T): T {
 export const SETTLE = 60, REST = 300
 /** One draw for each event in so many seconds, so that a song full of drops is not a row of draws. */
 const DRAW_EVERY = 60
-/** What a moment that passed without it adds to the next one's chance, and the most a chance ever is. */
-const LUCK = 0.08, MOST = 0.9
 /** How long an invitation stands. */
 const INVITED = 300
 
@@ -165,7 +163,7 @@ export class RareDirector {
     if ((!luck && !asked) || calendar.sinceAny < REST * wait || calendar.since(spec.id) < spec.cooldown * wait || calendar.taken) return false
     if (!asked && (this.music < SETTLE || calendar.clock - seat.drawn < DRAW_EVERY)) return false
     seat.drawn = calendar.clock
-    if (asked || this.random() < Math.min(MOST, (spec.chance + seat.missed * LUCK) * luck)) return true
+    if (asked || this.random() < odds(spec.chance, seat.missed, luck)) return true
     seat.missed++
     return false
   }
