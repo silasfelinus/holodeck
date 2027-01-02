@@ -1,8 +1,7 @@
 // The faces and backs of the cards (Conductor holodeck/t-205), painted on a canvas when a deck
 // is first called up: no picture is loaded or kept. Everything is drawn in a card's own 256 by
 // 356 points, so the same painting serves the card in a hand and the little one on the tablet.
-// A card without a rank gets a plate with its name: what the tarot and the Kind Robots cards
-// (t-206, t-207) put their pictures on.
+// Named Tarot and Kind Robots cards use title-forward faces; catalog images are not loaded here.
 import type { Card, Deck } from '../../../packages/toys/decks.ts'
 
 export const FACE = { w: 256, h: 356 }
@@ -185,7 +184,7 @@ export function paintFace(c: C, card: Card) {
   const t = themeOf(card), bots = t === ROBOTS, color = card.red ? t.red : t.black, { rank, suit } = card
   c.save()
   paper(c, t, t.line)
-  if (!rank || !suit) { named(c, card, t); c.restore(); return }
+  if (!rank || !suit) { named(c, card); c.restore(); return }
   if (bots) for (const turned of [0, 1]) { c.save(); if (turned) { c.translate(FACE.w, FACE.h); c.rotate(Math.PI) } c.globalAlpha = 0.5; line(c, [[FACE.w - 8, 120], [FACE.w - 22, 106], [FACE.w - 22, 40], [FACE.w - 42, 20], [FACE.w - 92, 20]], t.line, 2); disc(c, FACE.w - 95, 20, 3.6, t.line); c.restore() }
   if (rank === 'Joker') {
     frame(c, t, () => twice(c, () => { clipTop(c); jester(c, color, card.red ? 1 : 2) }))
@@ -215,13 +214,54 @@ function frame(c: C, t: Theme, inside: () => void) {
   inside(); c.restore()
   c.save(); line(c, [[x, 178], [x + w, 178]], t === ROBOTS ? t.line : DARK, 3.4); plate(c, x, y, w, h, 10, null, bots ? t.line : DARK, 3); c.restore()
 }
-/** A card that is somebody or something: a window for its picture, and its name. */
-function named(c: C, card: Card, t: Theme) {
+/** Named decks carry no approved image URLs. Make the title the face, not a placeholder. */
+function named(c: C, card: Card) {
   const { w, h } = FACE
-  plate(c, 20, 20, w - 40, h - 96, 10, t === ROBOTS ? '#0e1f27' : '#fbeecb', t.line, 3)
-  pip(c, '★', w / 2, 20 + (h - 96) / 2, 92, t.line)
-  plate(c, 20, h - 68, w - 40, 48, 8, t === ROBOTS ? '#0e1f27' : '#fbeecb', t.line, 3)
-  c.fillStyle = t.black; c.textAlign = 'center'; c.textBaseline = 'middle'; c.font = `bold 27px ${ROUND}`; c.fillText(card.label, w / 2, h - 43, w - 60)
+  const [source, variant] = card.id.split(':')
+  const tarot = source === 'tarot'
+  const colors: Readonly<Record<string, readonly [string, string, string]>> = {
+    superkate: ['#531742', '#ffe7e8', 'SUPERKATE TAROT'],
+    'kind-robots': ['#123e45', '#e9fff8', 'KIND ROBOTS TAROT'],
+    zuzu: ['#472c17', '#fff2cb', 'ZUZU TAROT'],
+  }
+  const [ink, panel, header] = tarot
+    ? colors[variant ?? ''] ?? ['#47316e', '#f2eaff', 'TAROT']
+    : source === 'kind-robots' && variant === 'character' ? ['#254762', '#edf8ff', 'CHARACTER']
+    : source === 'kind-robots' && variant === 'facet' ? ['#285035', '#f0fff2', 'FACET']
+    : ['#47316e', '#f2eaff', 'CATALOG CARD']
+  plate(c, 15, 15, w - 30, h - 30, 12, panel, ink, 3)
+  plate(c, 22, 22, w - 44, 51, 8, ink)
+  c.textAlign = 'center'; c.textBaseline = 'middle'
+  c.font = `bold 15px ${ROUND}`; c.fillStyle = panel
+  c.fillText(header, w / 2, 48, w - 62)
+  line(c, [[49, 96], [w - 49, 96]], ink, 2)
+  line(c, [[49, 261], [w - 49, 261]], ink, 2)
+  // Wrap words first, then fit long runs or dense names rather than clipping them.
+  const label = card.label.trim()
+  let lines: string[] = [], size = 43
+  for (; size > 15; size -= 2) {
+    c.font = `bold ${size}px ${INDEX}`
+    lines = []
+    for (const word of label.split(/\s+/)) {
+      const i = lines.length - 1
+      const joined = i >= 0 ? lines[i] + ' ' + word : word
+      if (i >= 0 && c.measureText(joined).width <= w - 66) lines[i] = joined
+      else lines.push(word)
+    }
+    if (lines.length * (size + 4) <= 148 && lines.every(line => c.measureText(line).width <= w - 66)) break
+  }
+  if (lines.length * (size + 4) > 148) lines = [label]
+  c.font = `bold ${size}px ${INDEX}`; c.fillStyle = ink
+  lines.forEach((text, i) => c.fillText(text, w / 2, 178 + (i - (lines.length - 1) / 2) * (size + 4), w - 66))
+  // Distinct small source marks leave the center clear for the name.
+  if (tarot) {
+    path(c, ink, () => { c.arc(128, 299, 19, 0.8, 5.48); c.quadraticCurveTo(125, 299, 141.2, 312.6) })
+  } else if (variant === 'character') {
+    disc(c, 128, 290, 10, ink)
+    plate(c, 112, 303, 32, 16, 8, ink)
+  } else {
+    pip(c, '♦', 128, 299, 41, ink)
+  }
 }
 /** The back. All of a deck have the same one, whatever it is made up of. */
 export function paintBack(c: C, bots: boolean) {
