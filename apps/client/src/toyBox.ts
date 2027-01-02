@@ -128,8 +128,7 @@ export class ToyBox implements Stage {
   /** Everything that could be knocked this frame, for whoever wants to know what is about. */
   solids: readonly Solid[] = []
   private changes: number | undefined
-  /** How long a knock-about took lately, in milliseconds, and how many knocks there have been. */
-  private cost = 0
+  /** How many knocks there have been. */
   private knocks = 0
   private readonly scores: ToyScores
   private readonly crowds = new Map<Shape, Crowd>()
@@ -703,14 +702,14 @@ export class ToyBox implements Stage {
   }
   /** Who ran into whom: one sound each, and a pulse for the hand that holds one of them. */
   private knockAbout(dt: number, scenery: ToyScene) {
-    const kit = this.kit!, before = performance.now(), all: Solid[] = []
+    const kit = this.kit!, all: Solid[] = []
     for (const one of this.loose) if (!one.pad) all.push(one.solid)
     for (const side of SIDES) { const held = this.hands[side]; if (held?.shown && !(held.id === 'boomerang' && this.boomerang?.busy)) all.push(this.heldSolid(side, held, dt)) }
     for (const id of ITEM_ORDER) { const more = kit.plays[id].solids?.(); if (more) all.push(...more) }
     const more = scenery.solids?.(); if (more) all.push(...more)
     this.solids = all
     const heard = this.contacts.step(dt, all, this.world).filter(touch => touch.fresh).sort((a, b) => b.hard - a.hard)
-    this.cost += (performance.now() - before - this.cost) * 0.05; this.knocks += heard.length
+    this.knocks += heard.length
     for (const { a, b, at, normal, hard } of heard.slice(0, 4)) {
       this.sound.knock(at, a.voice, b.voice, hard)
       for (const { side } of [a, b]) if (side) this.haptic(side, Math.min(0.9, 0.18 + hard * 0.07))
