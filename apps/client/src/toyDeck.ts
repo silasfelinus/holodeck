@@ -395,10 +395,10 @@ export class ToyDeck implements Play {
     const fresh = (slot: Slot) => { const old = out.get(slot); if (old && old.goal !== 'home') return old; if (old) this.bodies.splice(this.bodies.indexOf(old), 1); const body = this.body(slot); this.bodies.push(body); return body }
     for (const slot of table.slots('hand')) { const body = out.get(slot); if (body?.goal === 'fan') continue; this.intoFan(fresh(slot), side); this.flip(this.bodies.at(-1)!, 0, late++ * 0.01); if (late < 9) this.slide(null, 0.6, late * 0.03) }
     const lay = table.slots('table').filter(slot => { const body = out.get(slot); return !body || body.goal === 'fan' || body.goal === 'home' })
-    if (lay.length) this.layOut(lay.map(fresh))
+    if (lay.length) this.layOut(table.slots('table').map(fresh))
     for (const slot of table.slots('pile')) { const body = out.get(slot); if (body && body.goal !== 'home') this.goHome(body) }
   }
-  /** All in front of their owner, their faces up. */
+  /** All in front of their owner, their faces up; those that lay there already among them. */
   private layOut(cards: Body[]) {
     const { view } = this.host, spots = spread(cards.length)
     if (!view) return
@@ -488,7 +488,8 @@ export class ToyDeck implements Play {
     if (!this.headset && !this.lying && camera) { const { put, s, tall } = this.place(camera); put(pile, (tall ? 0.66 : 0.66) * s, tall ? -0.66 : -0.62, 0.56, -0.8) }
     else {
       frame.decompose(size, pile.turn, pile.at)
-      if (!this.lying) pile.at.addInPlace(p.copyFromFloats(0, 0.012, 0.055).applyRotationQuaternionInPlace(pile.turn))
+      // On top of the thumb, where the glove does not cover it.
+      if (!this.lying) pile.at.addInPlace(p.copyFromFloats(0, 0.048, 0.07).applyRotationQuaternionInPlace(pile.turn))
     }
     this.pile = pile
   }
