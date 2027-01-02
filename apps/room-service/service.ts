@@ -1,3 +1,4 @@
+import { isResourceKind } from '../../packages/toys/resource-decks.ts'
 import { PUBLIC_TAROT_PATH, publicTarotDecks } from '../../packages/toys/tarot-decks.ts'
 import type { DepthMovieConverter } from './depth-movie-local.ts'
 import type { DepthPhotoConverter } from './depth-photo.ts'
@@ -1111,7 +1112,7 @@ export function createRoomService(options: Options) {
           fail('invalid', 'Expected JSON')
         const body = exact(await readBody(req), ['kind'])
         const kind = body.kind
-        if (kind !== 'character' && kind !== 'facet') return fail('invalid', 'Unknown resource kind')
+        if (!isResourceKind(kind)) return fail('invalid', 'Unknown resource kind')
         if (!options.identity.resourceCards) return fail('unavailable', 'Resource catalog unavailable')
         respond(res, 200, { actorId: actor?.id ?? null, cards: await options.identity.resourceCards(bearer, actor?.id ?? null, kind) })
       } catch (error) {

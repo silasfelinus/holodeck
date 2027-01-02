@@ -73,6 +73,12 @@ const mockFetch: typeof fetch = async (input, init) => {
       ] : []),
     ] })
   }
+  if (url.pathname === '/api/holodeck/deck-catalog' && (!bearer || active.has(actor))) {
+    const source = url.searchParams.get('source')
+    assert.ok(['bots', 'dream-locations', 'scenarios'].includes(source ?? ''))
+    const cards = [{ id: 11, label: 'Public card' }, ...(bearer ? [{ id: 20 + actor, label: 'Exact owner card' }] : [])]
+    return Response.json({ success: true, data: { actorId: bearer ? actor : null, source, next: null, cards } })
+  }
   if (!active.has(actor)) return Response.json({ success: false }, { status: 401 })
   if (url.pathname === '/api/art/collection') {
     assert.equal(url.searchParams.get('counts'), 'false')
@@ -167,6 +173,10 @@ test('resource cards use only the verified bearer; public fallback never masks a
     assert.deepEqual(await ids(await fetch(run.base + path, { method: 'POST', headers: { Origin: origin, 'Content-Type': 'application/json' }, body: JSON.stringify(body) })), { actorId: null, ids: [11] })
     assert.deepEqual(await ids(await run.post(path, 1, body)), { actorId: 1, ids: [11, 21] })
     assert.deepEqual(await ids(await run.post(path, 2, body)), { actorId: 2, ids: [11, 22] })
+    for (const kind of ['bot', 'dream-location', 'scenario']) {
+      assert.deepEqual(await ids(await run.post(path, 1, { kind })), { actorId: 1, ids: [11, 21] })
+      assert.deepEqual(await ids(await run.post(path, 2, { kind })), { actorId: 2, ids: [11, 22] })
+    }
     assert.equal((await run.post(path, 7, body)).status, 403)
     assert.equal((await run.post(path, 1, { ...body, ownerId: 2 })).status, 400)
     assert.equal((await run.post(path, 1, body, 'https://unknown.example.test')).status, 403)

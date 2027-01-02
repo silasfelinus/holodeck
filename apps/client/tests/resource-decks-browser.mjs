@@ -42,7 +42,7 @@ try {
     }
     const assets = await openTab(page, 'items')
     await hit(assets.x, assets.y, assets.width, assets.height)
-    await hit(578, 456, 158, 46)
+    await hit(578, 456, 74, 46)
     const load = async (x, y, width, height) => {
       await Promise.all([page.waitForResponse(response => response.url().endsWith('/account/resource-cards') && response.status() === 200), hit(x, y, width, height)]).catch(async error => { console.error('Load state', { x, y, errors, page: await world.getAttribute('data-xr-tablet-page'), deck: await world.getAttribute('data-cards-deck'), face: await page.locator('#tablet-face').boundingBox() }); throw error })
     }
@@ -60,11 +60,17 @@ try {
     await hit(565, 458, 169, 40)
     await state('resource:facet:all:2', 2, 0, 0)
     await load(170, 200, 124, 40)
-    await hit(388, 246, 169, 40)
+    await hit(388, 276, 169, 40)
     await hit(565, 458, 169, 40)
     await state('resource:facet:DREAM_TYPE:1', 2, 0, 0)
     await hit(316, 244, 136, 42)
     await state('resource:facet:DREAM_TYPE:1', 0, 0, 2)
+    for (const [kind, x, y] of [['bot', 566, 154], ['dream-location', 32, 201], ['scenario', 210, 201]]) {
+      await load(170, 200, 124, 40)
+      await load(x, y, 169, 40)
+      await hit(565, 458, 169, 40)
+      await state('resource:' + kind + ':all:1', 2, 0, 0)
+    }
     assert.deepEqual(errors, [])
     await context.close()
     console.log('PASS Resources:', phone ? 'touch' : 'mouse')
