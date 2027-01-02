@@ -6,6 +6,9 @@ import { add, chances, dot, long, reflect, sub, unit } from './world.ts'
 import type { Vec3, World } from './world.ts'
 import { SUPERBALL_DEFAULT_LIMIT, isSuperballLimit } from '../cube-world/superballs.ts'
 import type { SuperballLimit } from '../cube-world/superballs.ts'
+import { round } from './contact.ts'
+import type { Solid } from './contact.ts'
+import { RUBBER } from './stuff.ts'
 
 export const BALL = { radius: 0.085, speed: 21, weight: 9, fresh: 0.3, seconds: 7, bounces: 10, luck: 0.32, sees: 11, fastest: 34 }
 export const BIG = { radius: 0.6, speed: 13, bounces: 7, seconds: 9, pieces: 12 }
@@ -42,10 +45,27 @@ export class Balls {
     return ball
   }
   clear() { this.list.length = 0 }
+  private readonly bodies = new WeakMap<Ball, Solid>()
+  /** One as the other toys meet it. Made before it first moves, so that nothing right in front of the barrel is stepped over. */
+  private body(ball: Ball): Solid {
+    let one = this.bodies.get(ball)
+    if (!one) this.bodies.set(ball, one = round(ball.at, ball.v, ball.radius, ball.big ? RUBBER.big : RUBBER.weight, { springs: RUBBER.springs, voice: 'rubber', met: (other, { normal, a, hard }) => {
+      const [end] = one!.ends
+      ball.at = [...end.at]; ball.v = [...end.v]
+      if (hard < 1) return
+      ball.squash = Math.min(1, hard / 14); ball.against = a === one ? normal : [-normal[0], -normal[1], -normal[2]]
+      // Off a toy is as good as off a wall; off another ball is not.
+      if (other.voice !== 'rubber') ball.bounces++
+    } }))
+    return one
+  }
+  /** All of them, where they are after a step. */
+  solids(): Solid[] { return this.list.map(ball => { const one = this.body(ball), [end] = one.ends; end.at = [...ball.at]; end.v = [...ball.v]; return one }) }
   step(seconds: number, world: World, targets: readonly Target[]): BallEvent[] {
     const events: BallEvent[] = [], dt = Math.min(0.05, Math.max(0, seconds)), done = new Set<Ball>()
     if (!dt) return events
     for (const ball of [...this.list]) {
+      this.body(ball)
       ball.age += dt; ball.squash = Math.max(0, ball.squash - dt * 7)
       // Until it first meets something it goes nearly where it was pointed.
       ball.v[1] -= BALL.weight * (ball.bounces ? 1 : BALL.fresh) * dt
