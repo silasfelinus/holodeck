@@ -37,9 +37,27 @@ Sound and the pulse in the hand are the toy box's: one of each for a touch, none
 
 ## Limits and cost
 
-Twelve loose toys and the chosen number of superballs, as before. In Node on a cloud machine on 2027-01-01 PT, the toys' own
-falling and the whole contact step took a median of 0.03 ms and 0.08 ms at the 95th percentile with 12 loose toys, 24
-balls and 9 cats at once, and 0.002 ms with 12 toys at rest. That is arithmetic on a desktop processor, not a Quest 2.
+Twelve loose toys and the chosen number of superballs, as before. Two measurements, both on 2027-01-01 PT and neither on a
+Quest 2.
+
+**The arithmetic alone**, in Node on a cloud machine: the toys' own falling and the whole contact step took a median of 0.03 ms,
+and 0.08 ms at the 95th percentile, with 12 loose toys, 24 balls and 9 cats at once. With 12 toys at rest it took 0.002 ms.
+
+**All of `ToyBox.update`**, sounds, sparks and drawing lists included, in an emulated Quest 3 in AR on a shared GitHub runner. "Storm"
+is made to be worse than play: two new balls and a toy dropped again and again, 12 loose toys and 24 balls always in the air.
+Milliseconds a frame, median and 95th percentile. 72 frames a second leave 13.9 for everything.
+
+| | Before | Knocking | Knocking, with a whole room (ar-room.md) |
+| --- | --- | --- | --- |
+| Storm, full speed | 2.9 / 6.9 | 3.7 / 8.5 | 4.3 / 8.1 |
+| Storm, processor slowed six times | 8.5 / 27.6 | 11.1 / 24.4 | 16.2 / 35.1 |
+| Twelve toys at rest, full speed | 0.7 / 4.8 | 0.5 / 2.9 | |
+| Twelve toys at rest, slowed six times | 2.8 / 8.1 | 3.1 / 8.1 | |
+
+At rest it costs nothing that can be told from noise. In a storm it costs about a third more, and about twice as much in a closed
+room, where the balls keep coming back. Nearly all of that is sounds and sparks, not arithmetic, so since then only the two
+hardest knocks of a frame are heard. If a Quest 2 drops frames with a room full of balls, a lower ball limit on the tablet is the
+first thing to try. A slowed runner is no headset: the number that counts is still to be read there.
 
 The middle of a long toy meets other toys, but only its two ends meet the room, so a club can hang a little way through the
 edge of a table. Toys do not touch a trampoline's frame, only its canvas. Nobody else in a room sees your toys yet.
