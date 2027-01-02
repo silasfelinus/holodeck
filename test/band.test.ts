@@ -68,6 +68,7 @@ test('hands are where the instrument is, on both builds', () => {
       const { pose } = p, head = leaning(pose[B.hYaw]!, pose[B.hPitch]!, pose[B.hRoll]!), lips = p.build.lips.map((v, i) => turned(head, p.build.lips)[i]! + at(rig, 'Head')[i]!)
       // A spin turns her head with the rest of her, which this does not follow.
       if (Math.abs(pose[B.turn]!) < 1e-6) assert.ok(apart(at(rig, 'RightHand'), lips) < 0.36, 'the mic is at her mouth')
+      assert.deepEqual(HAND_MIC.prop(p.build, p.hands).at, p.hands[RIGHT].at, 'and in her hand')
     }],
     [STAND_MIC, (rig, p) => {
       const mic = p.build, lips = [0, mic.skull + mic.lips[1], mic.ahead + mic.lips[2]], head = leaning(p.pose[B.hYaw]!, p.pose[B.hPitch]!, p.pose[B.hRoll]!), here = turned(head, mic.lips).map((v, i) => v + at(rig, 'Head')[i]!)

@@ -36,7 +36,8 @@ export type Job = {
   play: (hands: [Held, Held], c: Counts, build: Build, size: number) => void
   /** Roughly where each busy hand is, as a move would say it, so that shoulder and elbow go with it. */
   rest: Partial<Record<Side, { hand: Triple; elbow: Triple }>>
-  prop: (build: Build) => Prop
+  /** `hands` as `play` left them: a mic in the fist goes where the fist goes. */
+  prop: (build: Build, hands: readonly [Held, Held]) => Prop
 }
 
 const smooth = (t: number) => { const x = Math.max(0, Math.min(1, t)); return x * x * (3 - 2 * x) }
@@ -57,7 +58,7 @@ export const HAND_MIC: Job = {
     put(hands[RIGHT], 1, add(grip, scale([-0.05, -0.16, 0.07], 1 - up)), MIC_ALONG, MIC_PALM, 0.075, 'Head')
   },
   rest: { [RIGHT]: { hand: [0.1, 0.12, 0.42], elbow: [0.62, -0.75, 0.1] } },
-  prop: b => ({ at: micGrip(b), along: scale(MIC, -1), front: [0, 0, 1], on: 'Head' }),
+  prop: (_, hands) => ({ at: hands[RIGHT].at, along: scale(MIC, -1), front: [0, 0, 1], on: 'Head' }),
 }
 
 // ---- A microphone on a stand ----
