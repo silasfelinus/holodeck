@@ -28,8 +28,9 @@ try {
   assert.equal(await page.getByRole('button',{name:'Stage Cam: on'}).getAttribute('aria-pressed'),'true')
   const [x,y,z]=await getTarget()
   assert.ok([x,y,z].every(Number.isFinite))
+  const corners=JSON.parse(await stage.getAttribute('data-stage-feed-corners'))
   const preview=await stage.screenshot(process.env.HOLODECK_STAGE_FEED_SHOT?{path:process.env.HOLODECK_STAGE_FEED_SHOT}:{})
-  const livePixels=await page.evaluate(async src=>{
+  const livePixels=await page.evaluate(async ({src,corners})=>{
     const picture=new Image()
     picture.src='data:image/png;base64,'+src
     await picture.decode()
@@ -37,13 +38,15 @@ try {
     sample.width=picture.width;sample.height=picture.height
     const ctx=sample.getContext('2d')
     ctx.drawImage(picture,0,0)
-    // In the locked seated view this inset is within the center of the wall
-    // screen, clear of its frame and the apparatus uprights in front of it.
-    const pix=ctx.getImageData(Math.floor(sample.width*.455),Math.floor(sample.height*.293),Math.floor(sample.width*.09),Math.floor(sample.height*.09)).data
+    // Sample the actual world-screen projection rather than the obsolete
+    // fixed viewport rectangle from the pre-high-dive mounting point.
+    const [l,r]=[Math.min(...corners.map(([x])=>x)),Math.max(...corners.map(([x])=>x))]
+    const [t,b]=[Math.min(...corners.map(([,y])=>y)),Math.max(...corners.map(([,y])=>y))]
+    const pix=ctx.getImageData(Math.floor(sample.width*(l+(r-l)*.20)),Math.floor(sample.height*(t+(b-t)*.20)),Math.max(1,Math.floor(sample.width*(r-l)*.60)),Math.max(1,Math.floor(sample.height*(b-t)*.60))).data
     let colored=0
     for(let i=0;i<pix.length;i+=4)if(pix[i]>78&&pix[i]>pix[i+1]*1.3&&pix[i]>pix[i+2]*1.25)colored++
     return colored/(pix.length/4)
-  },preview.toString('base64'))
+  },{src:preview.toString('base64'),corners})
   assert.ok(livePixels>.035,'the wall is actually showing warm costume/prop pixels, not an empty or overexposed texture')
   await stage.focus()
   await page.keyboard.down('KeyD')
