@@ -87,7 +87,7 @@ try {
     await cdp.send('Emulation.setCPUThrottlingRate', { rate })
     await page.evaluate(() => window.__toys.press('away')); await frames(4)
     await measure('x' + rate + ' busy, floor only', rate === 1 ? 150 : 90, true)
-    await page.waitForTimeout(rate === 1 ? 9000 : 12000); await measure('x' + rate + ' twelve at rest', 60, false)
+    await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 }); await page.waitForFunction(() => { const t = window.__toys; return !t.open().balls.balls.list.length && t.loose.every(one => one.rest >= 1) }, null, { polling: 200, timeout: 90000 }); await cdp.send('Emulation.setCPUThrottlingRate', { rate }); await measure('x' + rate + ' twelve at rest', 60, false)
   }
   if (after) {
     await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 })
