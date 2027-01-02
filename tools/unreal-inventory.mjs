@@ -57,8 +57,13 @@ export function scratchBudget(workspace, packageBytes, env = process.env) {
     if (!entry.name.startsWith('unreal-inventory-')) continue
     count(checkedDirectory(join(workspace, entry.name)))
   }
-  if (!Number.isSafeInteger(packageBytes) || packageBytes < 1 || existing + packageBytes > ceiling)
-    throw Error('Unreal scratch budget exceeded; retain receipts and reclaim completed workspaces before retrying')
+  if (!Number.isSafeInteger(packageBytes) || packageBytes < 1) throw Error('Invalid package size')
+  const gb = bytes => (bytes / gib).toFixed(1) + ' GiB'
+  if (packageBytes > ceiling)
+    throw Error('Pack larger than scratch limit: needs ' + gb(packageBytes) + ', limit ' + gb(ceiling) + '; raise HOLODECK_SCRATCH_MAX_GIB')
+  if (existing + packageBytes > ceiling)
+    throw Error('Unreal scratch budget exceeded: needs ' + gb(packageBytes) + ', earlier work still holds ' + gb(existing) + ', limit ' + gb(ceiling) +
+      '; retain receipts and reclaim completed workspaces, or raise HOLODECK_SCRATCH_MAX_GIB')
   const disk = statfsSync(workspace)
   if (disk.bavail * disk.bsize < packageBytes + reserve)
     throw Error('Not enough space for packages plus configured free-space reserve')

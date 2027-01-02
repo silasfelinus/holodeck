@@ -416,3 +416,38 @@ test('an animated-only pack converts its animals; a finished pack is revisited o
   assert.deepEqual(passes.slice(3), [['Engine-e5', 'engine-textures', 25]])
   assert.equal(read(result.statePath).by('Engine-e5').delivered, 4)
 })
+
+test('a pack larger than the scratch limit waits without stopping the others', t => {
+  const { work, priv, inventory, ledger } = fixture(t)
+  const calls = { inventory: [], windows: [] }, base = fakes(calls)
+  const result = runVault(inventory, work, 'editor', ledger, priv, {}, { ...base,
+    inventory: (source, folder) => {
+      if (source.endsWith('Bad-b2')) throw Error('Unreal inventory failed: Pack larger than scratch limit: needs 50.0 GiB, limit 40.0 GiB')
+      return base.inventory(source, folder)
+    } })
+  const by = name => Object.values(JSON.parse(readFileSync(result.statePath, 'utf8')).packs).find(r => r.pack === name)
+  assert.equal(result.status, 'all-eligible-packs-visited')
+  assert.equal(by('Bad-b2').status, 'pending')
+  assert.equal(by('Bad-b2').attempts, 0)
+  assert.equal(by('Good-a1').status, 'done')
+})
+
+test('a pack finished before missing textures were allowed gets one visit for those models', t => {
+  const { work, priv, inventory, ledger } = fixture(t)
+  const passes = [], steps = { ...fakes({ inventory: [], windows: [] }),
+    plan: (inv, rows, source, kind) => kind === 'characters' ? { exportable: 0, held: 0, heldReasons: [], animals: 0, clipsFound: 0 }
+      : { exportable: kind ? 3 : 5, held: kind ? 0 : 3, heldReasons: [] },
+    windows: (source, w, editor, inv, l, p, options) => {
+      passes.push(options.kind ?? 'static')
+      return { status: 'end-of-pack', nextOffset: null, windows: [{ delivered: 2 }] }
+    } }
+  const go = () => runVault(inventory, work, 'editor', ledger, priv, { only: 'good' }, steps)
+  const { statePath } = go()
+  go()
+  assert.deepEqual(passes, ['static'])
+  const state = JSON.parse(readFileSync(statePath, 'utf8'))
+  delete Object.values(state.packs).find(r => r.pack === 'Good-a1').missingTexturePolicy
+  writeFileSync(statePath, JSON.stringify(state))
+  go(); go()
+  assert.deepEqual(passes, ['static', 'missing-textures'])
+})

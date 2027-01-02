@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto'
 import { lstatSync, readFileSync, realpathSync, writeFileSync, existsSync } from 'node:fs'
 import { basename, join, resolve, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { engineContentNote, planPackCandidates } from './fab-pack-policy.mjs'
+import { engineContentNote, missingTextureNote, planPackCandidates } from './fab-pack-policy.mjs'
 import { candidateManifest, stageProject } from './unreal-inventory.mjs'
 import { inspectFile } from './inspect-glb.mjs'
 import { runEngine } from './unreal-engine-run.mjs'
@@ -13,8 +13,9 @@ const hash = bytes => createHash('sha256').update(bytes).digest('hex')
 function check(ok, message) { if (!ok) throw Error(message) }
 
 // What one pass over a pack converts. "engine-textures" revisits a pack finished
-// before Epic's built-in textures were allowed and converts only those models.
-export const KINDS = ['static', 'characters', 'engine-textures']
+// before Epic's built-in textures were allowed and converts only those models;
+// "missing-textures" does the same for models that lack a picture.
+export const KINDS = ['static', 'characters', 'engine-textures', 'missing-textures']
 export const MAX_CLIPS = 32
 const everyday = [/idle/i, /walk/i, /run/i, /sit/i, /sleep|lie|lay/i, /eat|drink/i, /jump/i]
 const clipOrder = path => { const i = everyday.findIndex(word => word.test(path.split('.').pop())); return i < 0 ? everyday.length : i }
@@ -45,7 +46,7 @@ export function prepareBatch(inventory, ledger, source, { offset = 0, limit = 25
   const selected = candidates.slice(offset, offset + limit)
   check(selected.length > 0, characters ? 'No animals or characters in this window' : 'No static mesh candidates in this window')
   const decide = paths => {
-    const decision = planPackCandidates(inventory, ledger, source, paths, { characters })
+    const decision = planPackCandidates(inventory, ledger, source, paths, { characters, allowMissingTextures: true })
     check(decision.status === 'eligible-private-candidate', 'Pack export held: ' + decision.status)
     check(decision.registryPilot, 'Pack-level registry pilot policy not enabled')
     return decision
@@ -57,14 +58,15 @@ export function prepareBatch(inventory, ledger, source, { offset = 0, limit = 25
       held.push({ objectPath: entry.objectPath, reasons: entry.reasons })
       continue
     }
-    if (kind === 'engine-textures' && !entry.engineContent) continue
+    if (kind === 'engine-textures' && (!entry.engineContent || entry.missingTextures)) continue
+    if (kind === 'missing-textures' && !entry.missingTextures) continue
     const request = {
       schemaVersion: 1, inventorySha256: decision.plan.inventorySha256,
       objectPath: entry.objectPath, filename: entry.proposedFilename,
       approvalReference: 'Pack-level local registry pilot policy',
       approvalMode: 'pack-ledger-private-candidate', entitlement: decision.entitlement,
       dependencyAudit: 'registry-closure-only', engineReferences: entry.engineReferences,
-      ...engineContentNote(entry), generativeAI: 'not-authorized',
+      ...engineContentNote(entry), ...missingTextureNote(entry), generativeAI: 'not-authorized',
     }
     if (characters) {
       // A clip with an unapproved dependency is left out; the animal still converts.

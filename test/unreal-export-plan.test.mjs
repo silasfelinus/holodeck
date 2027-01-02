@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { test } from 'node:test'
-import { planStaticMeshExports } from '../tools/unreal-export-plan.mjs'
+import { looksLikeTexture, planStaticMeshExports } from '../tools/unreal-export-plan.mjs'
 
 const root = '/Game/CuteKitten/Prop'
 const material = '/Game/AlchemistsHouse/Mat'
@@ -147,4 +147,30 @@ test('a material\'s old preview mesh path does not hold a model; the same path f
   assert.match(plan((assets, old) => { assets[1].dependencies = [old] }).reasons[0], /Missing registry dependency: \/Game\/Kitten/)
   assert.equal(plan(assets => { assets[2].dependencies = ['/Game/Kitten/Character/SK_Dog'] }).status, 'blocked')
   assert.equal(plan(assets => { assets[2].dependencies.push('/Game/Kitten/Textures/T_Fur') }).status, 'blocked')
+})
+
+test('a missing texture is named instead of holding the model; other missing files still hold it', () => {
+  const plan = (missing, { allowMissingTextures = true, from = 'MaterialInstanceConstant' } = {}) => {
+    const mesh = '/Game/Animals/SK_Stag'
+    const assets = [
+      { packageName: mesh, assetName: 'SK_Stag', className: 'SkeletalMesh', dependencies: ['/Game/Animals/MI_Stag'] },
+      { packageName: '/Game/Animals/MI_Stag', assetName: 'MI_Stag', className: from, dependencies: missing },
+    ]
+    const bytes = Buffer.from(JSON.stringify({ schemaVersion: 1, assets }))
+    const review = { schemaVersion: 1, inventorySha256: createHash('sha256').update(bytes).digest('hex'),
+      packs: [{ pack: 'Animals', conversion: 'allowed', privateBrowserDelivery: 'allowed', evidence: 'Synthetic fixture' }] }
+    return planStaticMeshExports(bytes, review, [mesh + '.SK_Stag'], { characters: true, allowMissingTextures }).entries[0]
+  }
+  const lost = '/Game/DeerStagAndDoe/Textures/T_Stag_Specular'
+  const entry = plan([lost])
+  assert.equal(entry.status, 'eligible-for-export-review')
+  assert.deepEqual(entry.missingTextures, [lost])
+  assert.equal(plan([]).missingTextures, undefined)
+  assert.equal(plan([lost], { allowMissingTextures: false }).status, 'blocked')
+  assert.equal(plan([lost], { from: 'Skeleton' }).status, 'blocked')
+  assert.equal(plan([lost, '/Game/Animals/MI_Parent']).status, 'blocked')
+  for (const path of ['/Game/Materials/Pots/plantStand03_lp_BaseColor', '/Game/Bridge_v1/Textures/Iron/rust'])
+    assert.ok(looksLikeTexture(path), path)
+  for (const path of ['/Game/FX/Materials/Ghost/Godray', '/Game/G2/Materials/Skins/MI_BodySkin', '/Game/Elf/SKEL_Elf', '/Game/Kit/Textures/M_Base', '/Game/Kit/SM_Wall_Mask'])
+    assert.ok(!looksLikeTexture(path), path)
 })

@@ -35,6 +35,11 @@ export function engineContentNote(entry) {
   return entry.engineContent ? { engineContent: entry.engineContent, publicRelease: 'needs-licence-check' } : {}
 }
 
+// Pictures a model's materials ask for that the pack does not hold.
+export function missingTextureNote(entry) {
+  return entry.missingTextures ? { missingTextures: entry.missingTextures } : {}
+}
+
 // A trusted, local ledger records acquired edition and pack-level policy once.
 // Its entries are not claims made by marketplace listings or download names.
 export function planPackCandidates(inventory, ledger, source, selected, options = {}) {
@@ -64,7 +69,10 @@ export function planPackCandidates(inventory, ledger, source, selected, options 
     packs: [{ pack: row.mount, conversion: 'allowed', privateBrowserDelivery: 'allowed',
       evidence: row.license + ': ' + row.entitlement.kind + ': ' + row.entitlement.reference }],
   }
-  const plan = planStaticMeshExports(inventory, review, selected, options)
+  // A copied project folder can point at a neighbouring folder the owner still
+  // has, so its missing pictures keep holding the model until that is settled.
+  const plan = planStaticMeshExports(inventory, review, selected, {
+    ...options, allowMissingTextures: options.allowMissingTextures === true && !row.projectFolder })
   return { status, plan, registryPilot: row.registryPilot === true, generativeAI: 'not-authorized',
     entitlement: { license: row.license, kind: row.entitlement.kind,
       reference: row.entitlement.reference, mount: row.mount } }

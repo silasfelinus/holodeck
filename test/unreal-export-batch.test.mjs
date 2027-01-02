@@ -89,3 +89,23 @@ test('animals are paired with clips that share their skeleton, everyday clips fi
     assert.throws(() => prepareBatch(inventory, ledger, source, { kind: 'other' }), /Unknown conversion kind/)
   } finally { rmSync(root, { recursive: true, force: true }) }
 })
+
+test('models that lack a texture convert with it named, except in a copied project folder', () => {
+  const root = mkdtempSync(join(tmpdir(), 'fab-batch-'))
+  try {
+    const f = fixture(root), lost = '/Game/Elsewhere/Textures/T_Wood_D', at = '/Game/' + mount + '/'
+    const inventory = Buffer.from(JSON.stringify({ schemaVersion: 1, engine: '5.7.4', assets: [
+      { packageName: at + 'A', assetName: 'A', className: 'StaticMesh', dependencies: [at + 'MI_A'] },
+      { packageName: at + 'B', assetName: 'B', className: 'StaticMesh', dependencies: [at + 'MI_A', '/Engine/EngineMaterials/DefaultDiffuse'] },
+      { packageName: at + 'C', assetName: 'C', className: 'StaticMesh', dependencies: [] },
+      { packageName: at + 'MI_A', assetName: 'MI_A', className: 'MaterialInstanceConstant', dependencies: [lost] },
+    ] }))
+    const all = prepareBatch(inventory, f.ledger, f.source)
+    assert.deepEqual(all.requests.map(row => row.missingTextures), [[lost], [lost], undefined])
+    // The two extra visits never convert the same model twice.
+    assert.equal(prepareBatch(inventory, f.ledger, f.source, { kind: 'missing-textures' }).requests.length, 2)
+    assert.equal(prepareBatch(inventory, f.ledger, f.source, { kind: 'engine-textures' }).requests.length, 0)
+    f.ledger.packs[0].projectFolder = '/project/Content/Pack'
+    assert.equal(prepareBatch(inventory, f.ledger, f.source).held.length, 2)
+  } finally { rmSync(root, { recursive: true, force: true }) }
+})

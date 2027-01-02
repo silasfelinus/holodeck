@@ -38,12 +38,21 @@ const characterModules = new Set(['Engine', 'PhysicsCore', 'ClothingSystemRuntim
   'ClothingSystemRuntimeNv', 'ChaosCloth', 'AnimGraphRuntime', 'AnimationCore', 'AnimationModifiers',
   'AnimationBlueprintLibrary', 'AnimationData', 'IKRig', 'ControlRig', 'RigVM', 'NavigationSystem', 'InterchangeCore',
   'InterchangeEngine', 'InterchangeFactoryNodes', 'InterchangePipelines'].map(name => '/Script/' + name))
+// A reference that can only be a picture, judged by its name because the file
+// itself is absent: a texture prefix, a map suffix, or a Textures folder. A name
+// that says mesh, material, skeleton or the like is never taken for a picture.
+const otherKind = /^(?:M|MI|MM|MF|MPC|MAT|SM|SK|SKM|SKEL|ABP|BP|PHYS|PA|AM|AS|NS|NE|PS|S)_/i
+const mapName = /^(?:T|TX|TEX)_|_(?:BaseColou?r|Base_Colou?r|Albedo|Alb|Diffuse|Normal|Roughness|Metallic|Metalness|Specular|Emissive|Opacity|Occlusion|Height|Mask|BC|ORM|AO)$/i
+export function looksLikeTexture(path) {
+  const parts = path.split('/'), name = parts.pop()
+  return !otherKind.test(name) && (mapName.test(name) || parts.some(part => /^textures?$/i.test(part)))
+}
 function check(condition, message) {
   if (!condition) throw Error(message)
 }
 
 // Planning only: never authorization to load, export or distribute assets.
-export function planStaticMeshExports(bytes, review, selected, { characters = false } = {}) {
+export function planStaticMeshExports(bytes, review, selected, { characters = false, allowMissingTextures = false } = {}) {
   check(Buffer.isBuffer(bytes), 'Expected exact inventory bytes')
   const inventorySha256 = hash(bytes)
   const report = JSON.parse(bytes.toString('utf8'))
@@ -74,6 +83,10 @@ export function planStaticMeshExports(bytes, review, selected, { characters = fa
   const meshes = new Set(report.assets.filter(row => row.className === 'SkeletalMesh' || row.className === 'StaticMesh').map(row => row.assetName))
   const oldPreview = (row, path) => (row.className === 'Material' || row.className === 'MaterialInstanceConstant') &&
     packagePath.test(path) && !packages.has(path) && meshes.has(path.split('/').pop())
+  // Owner decision 2027-01-02: a picture the pack never shipped does not hold a
+  // model. Unreal exports it without that picture, so it is always named.
+  const lostTexture = (row, path) => allowMissingTextures && (row.className === 'Material' || row.className === 'MaterialInstanceConstant') &&
+    packagePath.test(path) && !packages.has(path) && looksLikeTexture(path)
   const candidates = new Map(manifest.candidates.map(row => [row.objectPath, row]))
   const entries = selected.map(objectPath => {
     const candidate = candidates.get(objectPath)
@@ -81,7 +94,7 @@ export function planStaticMeshExports(bytes, review, selected, { characters = fa
     const reasons = new Set()
     const visited = new Set()
     const reviewedPacks = new Set()
-    const engineReferences = new Set(), engineArt = new Set()
+    const engineReferences = new Set(), engineArt = new Set(), missingTextures = new Set()
     const root = objectPath.slice(0, objectPath.lastIndexOf('.'))
     if (!(characters ? ['SkeletalMesh', 'AnimSequence'] : ['StaticMesh']).includes(candidate.className))
       reasons.add('Only static meshes are supported by this pilot')
@@ -121,7 +134,9 @@ export function planStaticMeshExports(bytes, review, selected, { characters = fa
       for (const row of rows) {
         if (row.dependencies === null) reasons.add('Unknown registry dependencies: ' + path)
         else for (const dependency of row.dependencies) {
-          if (!visited.has(dependency) && !oldPreview(row, dependency)) pending.add(dependency)
+          if (visited.has(dependency) || oldPreview(row, dependency)) continue
+          if (lostTexture(row, dependency)) missingTextures.add(dependency)
+          else pending.add(dependency)
         }
       }
     }
@@ -131,6 +146,7 @@ export function planStaticMeshExports(bytes, review, selected, { characters = fa
       reasons: [...reasons].sort(), registryPackages: [...visited].sort(),
       engineReferences: [...engineReferences].sort(),
       ...(engineArt.size ? { engineContent: [...engineArt].sort() } : {}),
+      ...(missingTextures.size ? { missingTextures: [...missingTextures].sort() } : {}),
       evidence: [...reviewedPacks].sort().map(pack => ({ pack, reference: approvals.get(pack).evidence })),
       proposedFilename: hash(objectPath).slice(0, 32) + '.glb', executable: false,
     }
