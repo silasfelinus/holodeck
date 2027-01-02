@@ -4,11 +4,11 @@
 // fits any song. It takes over the hands it needs and leaves the others to the
 // dance. Lengths are for hips a metre from the floor and are scaled to hers.
 // Where an instrument goes is here too, so a prop and the hands on it agree.
-import { LEFT, RIGHT, S, arm, atEase } from './pose.ts'
+import { B, LEFT, RIGHT, S, arm, atEase } from './pose.ts'
 import type { Pose, Side, Triple } from './pose.ts'
 import { LOWERS, UPPERS } from './moves.ts'
 import type { Counts } from './moves.ts'
-import { add, cross, scale, unitVec } from './quat.ts'
+import { about, add, cross, leaning, scale, times, turned, unitVec } from './quat.ts'
 import type { Vec } from './quat.ts'
 import type { DanceRig, Held } from './rig.ts'
 import { DANCE_BONES } from './rig.ts'
@@ -133,4 +133,12 @@ export function settleArm(pose: Pose, job: Job, side: Side, much: number, spare:
   arm(spare, side, rest.hand, rest.elbow)
   const from = side * ARM_STEP + ARM_FROM
   for (let i = from; i < from + 9; i++) pose[i]! += (spare[i]! - pose[i]!) * much
+}
+/** Where the prop is once she has been solved, against where she stands: what goes along with her head or her back is turned with it. */
+export function propPlace(job: Job, build: Build, hands: readonly [Held, Held], pose: Pose, rig: DanceRig): Prop {
+  const prop = job.prop(build, hands)
+  if (!prop.on || prop.on === 'Hips') return prop
+  const [yaw, pitch, roll] = prop.on === 'Head' ? [B.hYaw, B.hPitch, B.hRoll] : [B.cYaw, B.cPitch, B.cRoll]
+  const way = times(about([0, 1, 0], pose[B.turn]!), leaning(pose[yaw]!, pose[pitch]!, pose[roll]!)), from = rig.places[DANCE_BONES.indexOf(prop.on)]!
+  return { at: add(from, turned(way, prop.at)), along: turned(way, prop.along), front: turned(way, prop.front) }
 }

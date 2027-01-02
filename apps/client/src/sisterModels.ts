@@ -7,8 +7,8 @@ import { AnimationGroup, BoundingInfo, Color3, Matrix, MorphTarget, PBRMaterial,
 import type { AbstractMesh, AssetContainer, BaseTexture, Mesh, Scene } from '@babylonjs/core'
 import { LoadAssetContainerAsync } from '@babylonjs/core/Loading/sceneLoader'
 import '@babylonjs/loaders/glTF/2.0'
-import { B, DANCE_BONES, DanceRig } from '../../../packages/choreography/index.ts'
-import type { Held, Pose } from '../../../packages/choreography/index.ts'
+import { B, DANCE_BONES, DanceRig, buildOf } from '../../../packages/choreography/index.ts'
+import type { Build, Held, Pose } from '../../../packages/choreography/index.ts'
 import type { CompanionSlug } from '../../../packages/scene-protocol/companion-appearance.ts'
 import type { PlayerAppearance } from '../../../packages/scene-protocol/player-appearance.ts'
 import { clothOf, dyePixels, dyesFor } from './sisterDye.ts'
@@ -135,7 +135,7 @@ function dress(container: AssetContainer, slug: CompanionSlug, scene: Scene) {
 }
 
 /** Her bones as she was rigged, for the dances. */
-function danceRig(container: AssetContainer): { solve: DanceRig; nodes: TransformNode[] } | null {
+export function danceRig(container: AssetContainer): { solve: DanceRig; nodes: TransformNode[] } | null {
   const nodes = DANCE_BONES.map(name => container.transformNodes.find(node => node.name === name))
   if (!nodes.every(node => !!node?.rotationQuaternion)) return null
   const bones = nodes as TransformNode[], unit = (bones[0]!.parent as TransformNode | null)?.scaling.x ?? 1
@@ -404,6 +404,8 @@ export class SisterModel {
   /** The pose she is to dance, how much of her movement it is, and what her hands are kept on; null leaves her to her clips. */
   dance(pose: Pose | null, much: number, held?: readonly Held[]) { this.dancing = pose && this.rig && much > 0 ? { pose, much, held } : null }
   build() { return { leg: this.rig?.solve.size ?? 1, size: this.root.scaling.y } }
+  /** What somebody who plays something has to know of her body; null while nothing can move it. */
+  frame(): Build | null { return this.rig ? buildOf(this.rig.solve) : null }
   private get danced() { return this.dancing ? this.dancing.much * this.free : 0 }
 
   /** Once a frame. She holds still for anybody further off than `awake`. */

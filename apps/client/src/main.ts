@@ -192,6 +192,7 @@ import { PowerButtons, forTouch } from './powerButtons'
 import { FindersKeepers, ROOMS } from './huntRoom'
 import { HuntDoor } from './huntDoor'
 import { LabRoom } from './labRoom'
+import { VelvetCrypt } from './velvetCrypt'
 import type { LabHand } from './labRoom'
 import { labSaves } from './labSaves'
 import { PortableCauldron } from './portableCauldron.ts'
@@ -685,7 +686,7 @@ export async function start(onFirstFrame: () => void) {
     roomSky.setRoom(zone === 'media-room' ? current : null)
     const environment = zone === 'media-room' ? current?.scene.environment : undefined
     // A gallery environment brings its own panorama and tints this light; everywhere else it is plain.
-    roomSky.cover(zone === 'constellation-garden' || zone === 'dream-theatre' || zone === 'neon' || zone === 'faerie' || zone === 'sunset' || zone === 'space-couch' || zone === 'superfamous' || zone === 'wizbattle' || zone === 'wasteland' || zone === 'abyssal' || zone === 'finders-keepers' || zone === 'alien-midwife' || zone === 'alchemy-lab' || zone === 'princess-bridge' || (zone === 'infinite-gallery' && galleryRoom.config.environment !== 'void'))
+    roomSky.cover(zone === 'velvet-crypt' || zone === 'constellation-garden' || zone === 'dream-theatre' || zone === 'neon' || zone === 'faerie' || zone === 'sunset' || zone === 'space-couch' || zone === 'superfamous' || zone === 'wizbattle' || zone === 'wasteland' || zone === 'abyssal' || zone === 'finders-keepers' || zone === 'alien-midwife' || zone === 'alchemy-lab' || zone === 'princess-bridge' || (zone === 'infinite-gallery' && galleryRoom.config.environment !== 'void'))
     ambient.diffuse = Color3.White(); ambient.groundColor = Color3.Black()
     if (environment) {
       const bg = Color3.FromHexString(environment.background)
@@ -730,6 +731,10 @@ export async function start(onFirstFrame: () => void) {
     } else if (zone === 'neon') {
       scene.clearColor = new Color4(.031, .019, .067, 1)
       ambient.diffuse = Color3.FromHexString('#dcceff'); ambient.intensity = .78
+    } else if (zone === 'velvet-crypt') {
+      // The club's own dark, and what its women stand in: warm from above, and the carpet from below.
+      scene.clearColor = new Color4(.05, .02, .08, 1)
+      ambient.diffuse = Color3.FromHexString('#ffe6d2'); ambient.groundColor = Color3.FromHexString('#8a4a90'); ambient.intensity = .92
     } else if (zone === 'constellation-garden') {
       scene.clearColor = new Color4(...CONSTELLATION_GARDEN.sky, 1)
       ambient.intensity = .7
@@ -1465,6 +1470,11 @@ export async function start(onFirstFrame: () => void) {
     toggle: () => { const view = scene.activeCamera; if (view && (immersiveAr || zone !== 'alchemy-lab')) portableCauldron.toggle(view, zone, portableAlchemyMode()) },
   })
   if (alchemy.floor) floors.push(alchemy.floor)
+  // The Velvet Crypt, where the women of Monstrique perform to whatever is playing (holodeck t-184).
+  const CRYPT_GATE = hubGateReturn('velvet-crypt'), crypt = new VelvetCrypt(scene, canvas, { sisters: () => ({ figures: companionFigures, here: mature() ? ['serendipity', 'sabrina'] : ['serendipity'] }), leave: () => leaveCrypt(), calm: () => matchMedia('(prefers-reduced-motion: reduce)').matches })
+  floors.push(crypt.floor)
+  function goCrypt() { if (zone === 'velvet-crypt') return; void crypt.prepare(); const { position, target, floor } = crypt.arrival(); standAt(position, target, floor); if (immersive) faceTo(0) }
+  function leaveCrypt() { standAt(CRYPT_GATE.position, CRYPT_GATE.target); if (immersive) faceTo(Math.atan2(CRYPT_GATE.target[0] - CRYPT_GATE.position[0], CRYPT_GATE.target[2] - CRYPT_GATE.position[2])) }
   const LAB_GATE = hubGateReturn('alchemy-lab')
   function goLab() { if (zone === 'alchemy-lab') return; alchemy.enter(); alchemy.toPot() }
   function leaveLab() { standAt(LAB_GATE.position, LAB_GATE.target); if (immersive) faceTo(Math.atan2(LAB_GATE.target[0] - LAB_GATE.position[0], LAB_GATE.target[2] - LAB_GATE.position[2])) }
@@ -1644,6 +1654,7 @@ export async function start(onFirstFrame: () => void) {
     else if (id === 'alien-midwife') goWard()
     else if (id === 'princess-bridge') goBridge()
     else if (id === 'alchemy-lab') goLab()
+    else if (id === 'velvet-crypt') goCrypt()
     else if (id === 'slime-city') { slimeRoom.prepare(); land(slimeCityPoint([0, 1.65, 1.2]), slimeCityPoint([0, 1.5, 6])) }
     else if (id === 'space-couch') land(couchPoint([0, 1.65, COUCH_ENTRY_DEPTH]), couchPoint([0, 1.4, COUCH_ENTRY_DEPTH + 4]))
     else if (id === 'zuzu-wasteland') goWasteland()
@@ -1673,7 +1684,7 @@ export async function start(onFirstFrame: () => void) {
   }, here: () => HERE[zone] ?? zone, go: goPlace, way: what => ways.act(what),
     world: () => { const at = ways?.here(), ahead = scene.activeCamera?.getForwardRay(1).direction; return at && { ...at, you: at.you && { ...at.you, yaw: ahead ? Math.atan2(ahead.x, ahead.z) : 0 } } } })
   const goBack = element<HTMLButtonElement>('go-back')
-  goBack.addEventListener('click', () => { if (zone === 'cat-room-starter') goCity(); else if (zone === 'finders-keepers') leaveHunt(); else if (zone === 'alien-midwife') leaveWard(); else if (zone === 'princess-bridge') leaveBridge(); else if (zone === 'alchemy-lab') leaveLab(); else if (zone === 'infinite-gallery') leaveGallery(); else if (zone === 'neon') backToChimera(); else if (zone === 'sunset') backToCauseway(); else if (zone === 'dream-theatre') toStreet(DREAM_FRONT); if (!immersive) blink(canvas); canvas.focus() })
+  goBack.addEventListener('click', () => { if (zone === 'cat-room-starter') goCity(); else if (zone === 'finders-keepers') leaveHunt(); else if (zone === 'alien-midwife') leaveWard(); else if (zone === 'princess-bridge') leaveBridge(); else if (zone === 'alchemy-lab') leaveLab(); else if (zone === 'velvet-crypt') leaveCrypt(); else if (zone === 'infinite-gallery') leaveGallery(); else if (zone === 'neon') backToChimera(); else if (zone === 'sunset') backToCauseway(); else if (zone === 'dream-theatre') toStreet(DREAM_FRONT); if (!immersive) blink(canvas); canvas.focus() })
   const TAP_KEY = 'holodeck-tap-to-go', tapButton = element<HTMLButtonElement>('tap-to-go')
   let tapToGo = storage()?.getItem(TAP_KEY) !== 'off'
   const showTap = () => { tapButton.setAttribute('aria-pressed', String(tapToGo)); tapButton.textContent = 'Tap to go: ' + (tapToGo ? 'on' : 'off') }
@@ -1763,12 +1774,14 @@ export async function start(onFirstFrame: () => void) {
   }
   // The music player that stands in a joined room (resonance-worlds t-005); each music world has the same one in a body of its own.
   const jukebox = new WorldPlayer(scene, mediaBrowser.desk, mediaBrowser.pictures, JUKEBOX, 'jukebox', jukeboxCase)
-  let jukeboxFor: Pose | undefined, jukeboxSaid = 0
+  let jukeboxFor: Pose | 'crypt' | undefined, jukeboxSaid = 0
   function updateJukebox(now: number) {
-    const spawn = cubeArena.active || !current?.roomId ? undefined : current.scene.spawn
+    // The Velvet Crypt has the same one by the door, for everybody, joined or not.
+    const spawn = cubeArena.active ? undefined : zone === 'velvet-crypt' ? 'crypt' : current?.roomId ? current.scene.spawn : undefined
     if (spawn !== jukeboxFor) {
       jukeboxFor = spawn
-      if (spawn) { const { position: [x, y, z], rotation: [a, b, c, d] } = jukeboxPose(spawn); jukebox.stand(new Vector3(x, y, -z), new Quaternion(-a, -b, c, d)) }
+      if (spawn === 'crypt') jukebox.stand(crypt.jukebox.position, Quaternion.RotationAxis(Vector3.Up(), crypt.jukebox.yaw))
+      else if (spawn) { const { position: [x, y, z], rotation: [a, b, c, d] } = jukeboxPose(spawn); jukebox.stand(new Vector3(x, y, -z), new Quaternion(-a, -b, c, d)) }
       else { jukebox.away(); delete canvas.dataset.jukebox }
     }
     if (!spawn) return
@@ -2626,6 +2639,7 @@ export async function start(onFirstFrame: () => void) {
     if (zone === 'superfamous' || zone === 'finders-keepers') return
     if (zone === 'band-stage' && bandRoom.pick(info.pickInfo)) return
     if (zone === 'neon' && pressWay(scene.createPickingRay(scene.pointerX, scene.pointerY, null, scene.activeCamera))) return
+    if (zone === 'velvet-crypt' && !immersive && crypt.press(scene.createPickingRay(scene.pointerX, scene.pointerY, null, scene.activeCamera))) return
     if (zone === 'neon' && !immersive && pressClub(scene.createPickingRay(scene.pointerX, scene.pointerY, null, scene.activeCamera))) return
     if (zone !== 'wasteland' && zone !== 'abyssal' && zone !== 'faerie' && zone !== 'sunset' && zone !== 'dream-theatre' && !tapGround()) handlePlacementPick(info.pickInfo)
   }, PointerEventTypes.POINTERPICK)
@@ -2979,6 +2993,7 @@ export async function start(onFirstFrame: () => void) {
     if (destination.mode === 'ward') { goWard(); return }
     if (destination.mode === 'lab') { goLab(); return }
     if (destination.mode === 'bridge') { goBridge(); return }
+    if (destination.mode === 'crypt') { goCrypt(); return }
     // Cube World's doorway stands open onto its studio: walking in is entering.
     if (HUB_WALK_IN.has(destination.id)) return
     showDoorNotice(destination)
@@ -2997,6 +3012,7 @@ export async function start(onFirstFrame: () => void) {
   if (!flatReturn && !sharedMode && new URLSearchParams(location.search).get('visit') === 'alien-midwife') goWard()
   if (!flatReturn && !sharedMode && new URLSearchParams(location.search).get('visit') === 'alchemy-lab') goLab()
   if (!flatReturn && !sharedMode && new URLSearchParams(location.search).get('visit') === 'princess-bridge') goBridge()
+  if (!flatReturn && !sharedMode && new URLSearchParams(location.search).get('visit') === 'velvet-crypt') goCrypt()
   canvas.addEventListener('pointerdown', () => canvas.focus())
   const updateDesktopLook = lockDesktopLook(canvas, button =>
     !immersive && !cubeArena.active && !wiz.inPlay && !games.inPlay && scene.activeCamera === camera &&
@@ -3282,12 +3298,15 @@ export async function start(onFirstFrame: () => void) {
     bridge.update(zone === 'princess-bridge' && !cubeArena.active, scene.activeCamera, Math.min(engine.getDeltaTime(), 100) / 1000, immersive, !document.hidden && (!immersive || headsetAwake()))
     if (zone === 'hub' && here && Math.hypot(here.x - LAB_GATE.position[0], here.z - LAB_GATE.position[2]) < 3.4) void alchemy.prepare()
     alchemy.update(zone === 'alchemy-lab' && !cubeArena.active && !immersiveAr, scene.activeCamera, Math.min(engine.getDeltaTime(), 100) / 1000, immersive, !document.hidden && (!immersive || headsetAwake()))
+    if (zone === 'hub' && here && Math.hypot(here.x - CRYPT_GATE.position[0], here.z - CRYPT_GATE.position[2]) < 3.4) void crypt.prepare()
+    if (zone === 'velvet-crypt' && here && crypt.crossed(here)) leaveCrypt()
+    crypt.update(zone === 'velvet-crypt' && !cubeArena.active && !immersiveAr, resonance.rack, here, engine.getDeltaTime())
     // A place in the city that somebody asked for while they were elsewhere: once they stand in it.
     if (wanted !== null && zone === 'superfamous' && !ladder.riding && here && city.within(here)) { const id = wanted; wanted = null; city.goTo(id) }
     placesPanel.here(zone)
     // A tab that was pressed under a sheet, by any hand, puts the sheet away.
     if (sidePanels.covered && !immersive && tabletOut() && toolkit.byKeys.page() !== 'sheet') sidePanels.close()
-    const way = zone === 'finders-keepers' ? '← Leave the hunt' : zone === 'alien-midwife' ? '← Leave the ward' : zone === 'princess-bridge' ? '← Leave the bridge' : zone === 'alchemy-lab' ? '← Leave the laboratory' : zone === 'infinite-gallery' ? '← Leave the gallery' : ''
+    const way = zone === 'finders-keepers' ? '← Leave the hunt' : zone === 'alien-midwife' ? '← Leave the ward' : zone === 'princess-bridge' ? '← Leave the bridge' : zone === 'alchemy-lab' ? '← Leave the laboratory' : zone === 'velvet-crypt' ? '← Leave the club' : zone === 'infinite-gallery' ? '← Leave the gallery' : ''
     powerButtons.update()
     const wayBack = zone === 'cat-room-starter' ? 'Back to Slime City' : zone === 'finders-keepers' && skyVisit ? 'Return to Holodeck' : zone === 'neon' ? 'Back to Chimera Heights' : zone === 'sunset' ? 'Back to Slag Causeway' : zone === 'dream-theatre' ? 'Back to Fuse Street' : way
     if (goBack.textContent !== wayBack) { goBack.textContent = wayBack; goBack.hidden = !wayBack }
@@ -3382,6 +3401,7 @@ export async function start(onFirstFrame: () => void) {
     bridge.dispose()
     homeLab.dispose(); portableCauldron.dispose()
     alchemy.dispose()
+    crypt.dispose()
     for (const { door } of huntDoors) door.dispose()
     games.dispose()
     cinema.dispose()
@@ -4258,6 +4278,7 @@ export async function start(onFirstFrame: () => void) {
           return
         }
         if (zone === 'sunset') { const side = event.inputSource.handedness; pressBeach(ray, side === 'left' || side === 'right' ? side : null); return }
+        if (zone === 'velvet-crypt' && crypt.press(ray)) { void pulseToolkitFeedback(canvas.dataset.toolHaptics === 'true', event.inputSource.gamepad); return }
         if (zone === 'neon') { const side = event.inputSource.handedness; if (pressClub(ray, side === 'left' || side === 'right' ? side : null)) void pulseToolkitFeedback(canvas.dataset.toolHaptics === 'true', event.inputSource.gamepad); return }
         if (zone === 'wasteland') { wasteland.pickRay(ray); return }
         if (zone === 'abyssal') {
