@@ -19,7 +19,7 @@ type Stuck={surfaceId:string; kind:'confirmed-wall'|'virtual-panel'; normal:Vec3
 export type PopShot={id:number; at:Vec3; direction:Vec3; seconds:number; stuck?:Stuck}
 export type PopEvent={kind:'target';targetId:number;shotId:number;score:number}
   |{kind:'stick';shotId:number;surfaceId:string;surfaceKind:Stuck['kind']}
-export type PopRoom={room:RoomModel;confirmedWallIds:readonly string[]}
+export type PopRoom={room:RoomModel;confirmedWallIds:readonly string[];virtualWallIds?:readonly string[]}
 export type PopView={eye:Vec3;face:Vec3}
 type Context={eye:Vec3;forward:Vec3;right:Vec3;panel:RoomPlane;fallback:RoomModel}
 
@@ -45,6 +45,7 @@ export class PlungerPop {
   private view:Context|null=null
   private binding:PopRoom|null=null
   private walls=new Map<string,Vec3>()
+  private virtualWalls=new Map<string,Vec3>()
   private shots:PopShot[]=[]
   private targets:PopTarget[]=[]
   private next=1
@@ -59,7 +60,7 @@ export class PlungerPop {
   get hasRealWall(){return this.walls.size>0}
   get practicePanel():RoomPlane|null {
     const p=this.view?.panel
-    return !this.hasRealWall&&p?{...p,center:[...p.center],normal:[...p.normal],u:p.u&&[...p.u]}:null
+    return !this.hasRealWall&&!this.virtualWalls.size&&p?{...p,center:[...p.center],normal:[...p.normal],u:p.u&&[...p.u]}:null
   }
   snapshot(){
     return {score:this.points,targets:this.targets.map(t=>({...t,at:[...t.at] as Vec3,normal:[...t.normal] as Vec3})),
@@ -84,6 +85,7 @@ export class PlungerPop {
   updateRoom(binding:PopRoom|null) {
     this.binding=binding
     this.walls=confirmedWalls(binding)
+    this.virtualWalls=confirmedWalls(binding?{...binding,confirmedWallIds:binding.virtualWallIds??[]}:null)
     this.clearAll()
     if(this.view)this.fill()
   }
@@ -91,7 +93,7 @@ export class PlungerPop {
   clearAll(){this.shots=[];this.targets=[]}
   clearShots(){this.shots=[]}
   drop(){
-    this.clearAll();this.points=0;this.offset=0;this.view=null;this.binding=null;this.walls.clear()
+    this.clearAll();this.points=0;this.offset=0;this.view=null;this.binding=null;this.walls.clear();this.virtualWalls.clear()
   }
   trackingLost(){this.drop()}
 
@@ -123,7 +125,7 @@ export class PlungerPop {
       if(s.stuck)continue
       const delta=scale(s.direction,TRAVEL*dt),to=add(s.at,delta)
       const physical=this.binding?.room.traceContact(s.at,to,RADIUS)
-      const virtual=this.hasRealWall?null:v.fallback.traceContact(s.at,to,RADIUS)
+      const virtual=this.hasRealWall||this.virtualWalls.size?null:v.fallback.traceContact(s.at,to,RADIUS)
       const panel=virtual?.surfaceId===PANEL?virtual:null
       const barrier=panel&&(!physical||panel.at<physical.at)?panel:physical
       let target:PopTarget|undefined,best=barrier?.at??Infinity
@@ -143,9 +145,9 @@ export class PlungerPop {
         this.fill(target.at)
       } else if(barrier){
         const id=barrier.surfaceId
-        const normal=barrier===panel?v.panel.normal:id?this.walls.get(id):undefined
+        const normal=barrier===panel?v.panel.normal:id?this.walls.get(id)??this.virtualWalls.get(id):undefined
         if(id&&normal&&Math.abs(dot(normal,barrier.normal))>.995){
-          const kind=barrier===panel?'virtual-panel':'confirmed-wall'
+          const kind=barrier===panel||this.virtualWalls.has(id)?'virtual-panel':'confirmed-wall'
           s.at=add(barrier.point,barrier.normal,-RADIUS)
           s.stuck={surfaceId:id,normal:barrier.normal,kind}
           events.push({kind:'stick',shotId:s.id,surfaceId:id,surfaceKind:kind})

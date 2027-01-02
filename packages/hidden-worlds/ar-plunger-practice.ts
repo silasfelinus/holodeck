@@ -13,9 +13,9 @@ export class ArPlungerPractice {
   private local([x,y,z]: Vec3): Vec3 { return [x,y-this.floor!,z] }
   private stage([x,y,z]: Vec3): Vec3 { return [x,y+this.floor!,z] }
   private bind() {
-    const { room, walls } = this.world.plungerSurfaces()
+    const { room, walls, virtual } = this.world.plungerSurfaces()
     this.room = room
-    return { room, confirmedWallIds: walls }
+    return { room, confirmedWallIds: walls, virtualWallIds: virtual }
   }
   equip(view: PopView) {
     this.drop()
