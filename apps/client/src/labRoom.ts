@@ -32,7 +32,7 @@ import { picturesOf, tileOf } from './labPictures'
 import type { LabPictures } from './labPictures'
 import { LabLooks, WORDS } from './labShaders'
 import { LabWonders } from './labWonders'
-import { HOME_CANDLES, bindingShape, boardShape, cauldronShape, discShape, domeShape, floorShape, footShape, meshOf, plainRoom, roomOf, shardShape, solidShape, squareShape, trayShape } from './labShapes'
+import { HOME_CANDLES, bindingShape, boardShape, cabinetOf, cauldronShape, discShape, domeShape, floorShape, footShape, meshOf, plainRoom, roomOf, shardShape, solidShape, squareShape, trayShape } from './labShapes'
 import type { RoomSet, Shape } from './labShapes'
 
 export const LAB_KEY = 'holodeck.alchemy-lab.v1'
@@ -156,7 +156,7 @@ export class LabRoom {
     for (const { mesh } of this.parts) { mesh.material?.dispose(); mesh.dispose() } this.parts.length = 0
     for (const of of this.home ? ['shelves'] as const : ['wedge', 'shelves', 'things'] as const) {
       const material = this.looks.make('room', 'room-' + of); material.setTexture('bake', set.bakes[of]); material.setTexture('glows', set.glows); material.setVector3('which', new Vector3(...(set.made ? { wedge: [1, 0, 0], shelves: [0, 1, 0], things: [0, 0, 1] }[of] : [1, 0, 0]) as Vec3))
-      const mesh = meshOf(this.scene, of, set.shapes[of], material); mesh.parent = this.root; this.parts.push({ mesh, of, crowd: of === 'things' ? null : new Crowd(mesh, 12, []) })
+      const mesh = meshOf(this.scene, of, this.home ? cabinetOf(set.shapes[of]) : set.shapes[of], material); mesh.parent = this.root; this.parts.push({ mesh, of, crowd: of === 'things' ? null : new Crowd(mesh, 12, []) })
     }
     const wedges = this.parts.find(p => p.of === 'wedge')?.crowd; if (wedges) { wedges.begin(); for (let side = 0; side < PLAN.sides; side++) wedges.add(placed([0, 0, 0], yawTurn(sideYaw(side)), 1), 0); wedges.end() } this.seen = -1; this.stamp = ''
   }
