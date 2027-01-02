@@ -63,6 +63,16 @@ const mockFetch: typeof fetch = async (input, init) => {
   })
   const bearer = new Headers(init?.headers).get('authorization')
   const actor = Number(bearer?.split('.').at(-1))
+  if (url.pathname === '/api/characters' && (!bearer || active.has(actor))) {
+    const row = { isActive: true, isMature: false, imagePath: '/fixture-unused' }
+    return Response.json({ success: true, data: [
+      { ...row, id: 11, name: 'Public character', isPublic: true },
+      ...(bearer ? [
+        { ...row, id: 20 + actor, name: 'Owner character', isPublic: false, userId: actor },
+        { ...row, id: 27, name: 'Other character', isPublic: false, userId: 7 },
+      ] : []),
+    ] })
+  }
   if (!active.has(actor)) return Response.json({ success: false }, { status: 401 })
   if (url.pathname === '/api/art/collection') {
     assert.equal(url.searchParams.get('counts'), 'false')
@@ -141,6 +151,27 @@ async function until<T>(predicate: () => T | undefined, message: string): Promis
 }
 const revision = (peer: { messages: any[] }, rev: number) =>
   peer.messages.find(m => m.snapshot?.revision === rev)?.snapshot
+
+test('resource cards use only the verified bearer; public fallback never masks auth failure', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'holodeck-resource-cards-'))
+  const run = await launch(root)
+  const path = '/account/resource-cards'
+  const body = { kind: 'character' }
+  const ids = async (reply: Response) => {
+    assert.equal(reply.status, 200)
+    assert.equal(reply.headers.get('cache-control'), 'no-store')
+    const { actorId, cards } = await reply.json()
+    return { actorId, ids: cards.map((card: any) => card.resource.sourceId) }
+  }
+  try {
+    assert.deepEqual(await ids(await fetch(run.base + path, { method: 'POST', headers: { Origin: origin, 'Content-Type': 'application/json' }, body: JSON.stringify(body) })), { actorId: null, ids: [11] })
+    assert.deepEqual(await ids(await run.post(path, 1, body)), { actorId: 1, ids: [11, 21] })
+    assert.deepEqual(await ids(await run.post(path, 2, body)), { actorId: 2, ids: [11, 22] })
+    assert.equal((await run.post(path, 7, body)).status, 403)
+    assert.equal((await run.post(path, 1, { ...body, ownerId: 2 })).status, 400)
+    assert.equal((await run.post(path, 1, body, 'https://unknown.example.test')).status, 403)
+  } finally { await run.service.close(); await rm(root, { recursive: true, force: true }) }
+})
 
 test('first admin sign-in makes one media room, then reuses it', async () => {
   const root = await mkdtemp(join(tmpdir(), 'holodeck-ensure-'))

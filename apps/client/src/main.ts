@@ -2097,8 +2097,13 @@ export async function start(onFirstFrame: () => void) {
       accountState === 'trouble' ? 'Room access ended. Open Account.' : 'Signed in. Rejoin from Account.'
     : 'Join a private room to play music'
   player.roomNotice = mediaBrowser.roomNotice
+  function publicResourceScope() {
+    try { return { origin: serviceOrigin(endpoint.value.trim()), bearer: '' } }
+    catch { return null }
+  }
   const connection = new RoomConnection(renderShared, state => {
     sunsetRoomConnected = state === 'connected'
+    toolkit.connectResourceDecks(sunsetRoomConnected ? connection.resourceScope(visiting) : state === 'disconnected' || state === 'denied' ? publicResourceScope() : null)
     if (!sunsetRoomConnected) clearSunsetMounts()
     guestbookTablet.setAvailable(state === 'connected' && !visiting)
     toys.joined(state === 'connected' && !visiting ? body => connection.toyScores(body) : null)
@@ -2866,6 +2871,7 @@ export async function start(onFirstFrame: () => void) {
   const backIn = () => { if (saved) { showSignedIn(true); signInStatus.textContent = 'Signing you back in…'; void enterWith(saved, true) } else askWho() }
   guestDoor = new GuestDoor({ service: () => endpoint.value.trim(), enter: visitAsGuest, declined: () => { if (!sharedMode) backIn() } })
   if (returned) guestDoor.leave()
+  toolkit.connectResourceDecks(publicResourceScope())
   if (!guestDoor.begin()) backIn()
   const codeForm = element<HTMLFormElement>('invite-code'), codeText = element<HTMLInputElement>('invite-code-text')
   codeForm.addEventListener('submit', event => {

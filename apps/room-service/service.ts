@@ -251,7 +251,7 @@ export function createRoomService(options: Options) {
   const desk = new GuestDesk(options.root), hostGraceMs = options.hostGraceMs ?? 120_000
   const hostLeft = new Map<string, number>()
   let guestRequests = 0
-  let avatarAccountRequests = 0, messageRequests = 0
+  let avatarAccountRequests = 0, messageRequests = 0, resourceCardRequests = 0
   let tarotRequest: Promise<unknown> | undefined
   let publicCabinetRequests = 0
   let highDiveRequests = 0
@@ -1098,6 +1098,28 @@ export function createRoomService(options: Options) {
     }
     // Account-only operations; no room ownership, peer ID or avatar revision
     // from presence can select another account. Kind Robots retains CAS authority.
+    if (url === '/account/resource-cards' && !closing) {
+      if (req.method !== 'POST') { respond(res, 405, { error: 'invalid' }); return }
+      if (resourceCardRequests >= 2) { respond(res, 503, { error: 'busy' }); return }
+      resourceCardRequests++
+      try {
+        // No authorization means public catalog. A malformed or expired token
+        // is not silently downgraded, and callers cannot select a viewer ID.
+        const bearer = req.headers.authorization === undefined ? '' : bearerOf(req)
+        const actor = bearer ? await authenticate(bearer) : null
+        if (req.headers['content-type']?.split(';')[0]?.trim().toLowerCase() !== 'application/json')
+          fail('invalid', 'Expected JSON')
+        const body = exact(await readBody(req), ['kind'])
+        const kind = body.kind
+        if (kind !== 'character' && kind !== 'facet') return fail('invalid', 'Unknown resource kind')
+        if (!options.identity.resourceCards) return fail('unavailable', 'Resource catalog unavailable')
+        respond(res, 200, { actorId: actor?.id ?? null, cards: await options.identity.resourceCards(bearer, actor?.id ?? null, kind) })
+      } catch (error) {
+        if (!res.destroyed && !res.headersSent) respond(res, httpStatus(error), { error: publicCode(error) })
+        else if (!res.destroyed) res.destroy()
+      } finally { resourceCardRequests-- }
+      return
+    }
     if (url === '/account/avatar' && !closing) {
       if (req.method !== 'POST') { respond(res, 405, { error: 'invalid' }); return }
       if (avatarAccountRequests >= 4) { respond(res, 503, { error: 'busy' }); return }
