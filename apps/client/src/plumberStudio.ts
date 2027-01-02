@@ -28,6 +28,7 @@ import { CANNON_REVEAL_SECONDS, cannonPresentation } from '../../../packages/hid
 import type { Piece } from '../../../packages/hidden-worlds/stunt-layout.ts'
 import { PIECES, courseSurface, emptyLevel, isHighBoard } from '../../../packages/hidden-worlds/stunt-layout.ts'
 import { DebbieAvatar } from './debbieAvatar.ts'
+import { studioXR } from './studioXR.ts'
 import { buildStudioPortals } from './studioPortals.ts'
 import { buildStudioGliders } from './studioGliders.ts'
 import { GLIDE_MODES } from '../../../packages/hidden-worlds/debbie-glide.ts'
@@ -597,7 +598,11 @@ function start() {
     const message=lastDive??label
     if(diveStatus.textContent!==message)diveStatus.textContent=message
   }
-  let catActionHeld=false
+  let catActionHeld=false, xrAim=0, wasAiming=false
+  const xr=studioXR(scene,canvas,$<HTMLButtonElement>('studio-xr'),$('studio-xr-status'),active=>{
+    clearInput()
+    if(active && !playing())updateMode('free')
+  },()=>!designer.editing() && $('bowl-playback').hidden === true)
   engine.runRenderLoop(() => {
     if (bowl.render(engine.getDeltaTime() / 1000)) return
     clockwork.update(mode==='free' && !document.hidden,engine.getDeltaTime()/1000)
@@ -624,10 +629,30 @@ function start() {
     refreshCannon()
     const dt = Math.min(.05, engine.getDeltaTime() / 1000)
     if (playing()) {
-      const pad = navigator.getGamepads?.().find(p => p?.connected)
+      const immersiveInput = xr.read()
+      const pad = immersiveInput ? undefined : navigator.getGamepads?.().find(p => p?.connected)
+      if (immersiveInput?.exit) xr.ending()
+      if (immersiveInput?.reset) $('reset').click()
+      // Use the same guarded interactions as the flat buttons. Equipment
+      // takes precedence only when a device is actually within reach.
+      if (immersiveInput?.use) {
+        if (!cannonControls.hidden && !cannonLaunch.disabled) cannonLaunch.click()
+        else if (!cannonControls.hidden && !cannonEnter.disabled) cannonEnter.click()
+        else if (!climbDive()) activateCat()
+      }
+      const atBoard = highDive.phase==='board' && !diveControls.hidden
+      if (atBoard && immersiveInput?.jumpEdge) diveClean.click()
+      const aiming=!!immersiveInput && controller.cannonPhase==='ready'
+      if (aiming && !wasAiming) xrAim=cannonAim.valueAsNumber
+      if(aiming && immersiveInput) {
+        xrAim=Math.max(-18,Math.min(18,xrAim+immersiveInput.x*24*dt))
+        controller.aimCannon(xrAim)
+        cannonAim.valueAsNumber=xrAim
+      }
+      wasAiming=aiming
       const dead = (v = 0) => Math.abs(v) > .15 ? v : 0
-      const x = Number(pressed('right','KeyD','ArrowRight')) - Number(pressed('left','KeyA','ArrowLeft')) + dead(pad?.axes[0])
-      const z = Number(pressed('up','KeyW','ArrowUp')) - Number(pressed('down','KeyS','ArrowDown')) - dead(pad?.axes[1])
+      const x = Number(pressed('right','KeyD','ArrowRight')) - Number(pressed('left','KeyA','ArrowLeft')) + (immersiveInput?.x ?? dead(pad?.axes[0]))
+      const z = Number(pressed('up','KeyW','ArrowUp')) - Number(pressed('down','KeyS','ArrowDown')) + (immersiveInput?.z ?? -dead(pad?.axes[1]))
       const stunt = mode === 'free' ? queuedStunt ?? STUNTS.find(name => {
         const [key, button] = stuntControls[name]
         return pressed(name,key) || !!pad?.buttons[button]?.pressed
@@ -641,7 +666,7 @@ function start() {
       queuedTurn = undefined
       const glide=mode==='free' ? queuedGlide : undefined
       queuedGlide=undefined
-      const input = { x, z, stunt, wallRun, airTurn, glide, jump: pressed('jump','Space') || !!pad?.buttons[0]?.pressed, slide: pressed('slide','ShiftLeft','ShiftRight') || !!pad?.buttons[1]?.pressed, crouch: pressed('crouch','KeyC') || !!pad?.buttons[2]?.pressed }
+      const input = { x, z, stunt, wallRun, airTurn, glide, jump: pressed('jump','Space') || !!pad?.buttons[0]?.pressed || (!atBoard && !!immersiveInput?.jump), slide: pressed('slide','ShiftLeft','ShiftRight') || !!pad?.buttons[1]?.pressed || !!immersiveInput?.slide, crouch: pressed('crouch','KeyC') || !!pad?.buttons[2]?.pressed || !!immersiveInput?.crouch }
       const catPressed = keys.has('KeyF') || !!pad?.buttons[10]?.pressed
       if (catPressed && !catActionHeld && !climbDive()) activateCat()
       catActionHeld=catPressed
@@ -717,7 +742,7 @@ function start() {
       const phase = mode === 'free' ? controller.cannonPhase : undefined
       const staged = activeCannon && phase ? cannonPresentation(activeCannon,actor.yaw,actor.position,phase === 'flight' ? cannonTime : undefined) : undefined
       if (phase === 'flight') cannonTime+=dt
-      if (mode === 'free') designer.aimCannon(activeCannon?.id,activeCannon ? activeCannon.turn*Math.PI/2 + cannonAim.valueAsNumber*Math.PI/180 : undefined)
+      if (mode === 'free') designer.aimCannon(activeCannon?.id,activeCannon ? activeCannon.turn*Math.PI/2 + (aiming ? xrAim : cannonAim.valueAsNumber)*Math.PI/180 : undefined)
       const turn = floorActor?.airTurn
       const renderPose = staged && turn ? airTurnPose(staged.pose,turn) : staged?.pose ?? actor.pose
       const renderPosition = staged?.position ?? actor.position
@@ -750,6 +775,13 @@ function start() {
       }
       feed.update(feedOn&&!document.hidden&&visible ? renderPosition : undefined,dt,undefined,midnightShot)
       feed.summarize(camera)
+      if (xr.active) xr.hint(controller.cannonPhase==='ready' ? 'Right stick: aim    •   Use equipment to launch'
+        : highDive.phase==='board' ? 'Jump to dive from the high board'
+        : catEquipment.active ? apparatusStatus.textContent ?? labels(actor.motion)
+        : !apparatusControls.hidden && !apparatusAction.disabled ? apparatusAction.textContent ?? labels(actor.motion)
+        : !diveControls.hidden && !diveClimb.disabled ? 'Use equipment to climb the ladder'
+        : !cannonControls.hidden && !cannonEnter.disabled ? 'Use equipment to enter the cannon'
+        : 'Walk to a gold ring or roam the gym.')
       report(actor.motion)
     } else {
       feed.update(undefined,0)
@@ -773,7 +805,7 @@ function start() {
   })
   const resize = new ResizeObserver(() => { engine.resize(); fitCamera() })
   resize.observe(canvas)
-  window.addEventListener('pagehide', event => { if (!event.persisted) { soundInputs.abort(); stuntSound.dispose(); resize.disconnect(); ++avatarEpoch; assetRequest?.abort(); feed.dispose(); midnight.dispose(); clockwork.dispose(); bowl.dispose(); debbie?.dispose(); body.dispose(); scene.dispose(); engine.dispose() } })
+  window.addEventListener('pagehide', event => { if (!event.persisted) { soundInputs.abort(); stuntSound.dispose(); resize.disconnect(); ++avatarEpoch; assetRequest?.abort(); xr.dispose(); feed.dispose(); midnight.dispose(); clockwork.dispose(); bowl.dispose(); debbie?.dispose(); body.dispose(); scene.dispose(); engine.dispose() } })
 }
 try { start() } catch (error) {
   const message = $('error')
