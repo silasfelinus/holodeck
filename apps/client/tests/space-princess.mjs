@@ -27,11 +27,18 @@ const fly = (page, seconds, until) => peek(page, (flight, flat, bridge, { second
 const cost = page => peek(page, (flight, flat, bridge) => new Promise(done => bridge.scene.onAfterRenderObservable.addOnce(() => { const { scene } = bridge, all = scene.getActiveMeshes(), drawn = all.data.slice(0, all.length).filter(m => m.name.startsWith('princess-') && m.isEnabled() && (!m.hasThinInstances || m.thinInstanceCount > 0)); done({ draws: drawn.length, triangles: Math.round(drawn.reduce((n, m) => n + m.getTotalIndices() / 3 * (m.hasThinInstances ? m.thinInstanceCount : 1), 0)), others: all.length - drawn.length }) })))
 export const MOST = { draws: 40, triangles: 200000 }
 const cheap = (now, when) => { assert.ok(now.draws <= MOST.draws && now.triangles <= MOST.triangles, 'over the budget ' + when + ': ' + JSON.stringify(now)); console.log('Space Princess VR ' + when + ': ' + JSON.stringify(now)) }
+/** The finished pieces come from Kind Robots' public files. Where those can't be reached, the bridge built in code is what is tested, and it says so. */
+const dressed = async page => {
+  const there = await page.evaluate(() => fetch('https://raw.githubusercontent.com/silasfelinus/kind_robots/main/public/holodeck/sets/space-princess/manifest.json', { credentials: 'omit' }).then(r => r.ok, () => false)); if (!there) { console.log('Space Princess VR: NOT TESTED in its finished look, whose files could not be reached'); return }
+  await waits(page, (flight, flat, bridge) => bridge.fine !== null, 'the finished pieces to be worn', 120000); await page.waitForTimeout(800)
+  const broken = await peek(page, (flight, flat, bridge) => bridge.scene.meshes.filter(m => m.name.startsWith('princess-') && m.isEnabled() && (!m.hasThinInstances || m.thinInstanceCount > 0) && !m.isReady(true)).map(m => m.name + ': ' + (m.material?.getEffect()?.getCompilationError?.() ?? 'no effect'))); assert.deepEqual(broken, [], 'everything worn can be drawn')
+  console.log('Space Princess VR: the finished look is worn')
+}
 const goOut = async (page, click = id => page.locator(id).click()) => { await click('#go-back'); await page.waitForFunction(() => document.querySelector('#world').dataset.zone === 'hub', undefined, { timeout: 10000 }) }
 
 export async function flyOnThePage(page, shots) {
   const picture = async name => { if (shots) await page.screenshot({ path: shots + '/holodeck-space-princess-' + name + '.png' }) }
-  await goTo(page, 'princess-bridge'); await stage(page, 'ready'); assert.equal(await page.locator('#go-back').textContent(), '← Leave the bridge'); await page.waitForTimeout(500); await picture('ready'); cheap(await cost(page), 'on the page')
+  await goTo(page, 'princess-bridge'); await stage(page, 'ready'); assert.equal(await page.locator('#go-back').textContent(), '← Leave the bridge'); await dressed(page); await picture('ready'); cheap(await cost(page), 'on the page')
   await point(page, LAUNCH); await waits(page, (flight, flat, bridge) => bridge.deskOver === 'go', 'the pointer to be over Launch'); await page.mouse.down(); await page.mouse.up(); await stage(page, 'flight')
   assert.equal(await peek(page, flight => flight.state.shots.length), 0, 'a press on the desk fires nothing')
   // The first picket comes: pointed at with a real mouse, until its collar breaks.
@@ -55,7 +62,7 @@ export async function flyByHand(page, click, shots) {
   await page.evaluate(() => { const d = window.__holodeckTestDevice; d.position.y = 1.02 }); await goTo(page, 'princess-bridge'); await stage(page, 'ready')
   await page.evaluate(() => { const d = window.__holodeckTestDevice; for (const [side, x] of [['left', -0.2], ['right', 0.2]]) { d.controllers[side].position.set(d.position.x + x, d.position.y - 0.25, d.position.z - 0.2); d.controllers[side].quaternion.set(0, 0, 0, 1) } })
   await waits(page, (flight, flat, bridge) => bridge.hands.length === 2 && bridge.settled >= 1.2, 'two hands and a seat')
-  const seat = await peek(page, (flight, flat, bridge) => { const at = bridge.scene.activeCamera.globalPosition, p = bridge.root.position; return [at.x - p.x, at.y - p.y - 1.2, at.z - p.z] }); assert.ok(Math.hypot(...seat) < 0.04, 'the chair is where they sit: ' + seat)
+  const seat = await peek(page, (flight, flat, bridge) => { const at = bridge.scene.activeCamera.globalPosition, p = bridge.root.position; return [at.x - p.x, at.y - p.y - 1.2, at.z - p.z] }); assert.ok(Math.hypot(...seat) < 0.04, 'the chair is where they sit: ' + seat); await dressed(page)
   const button = (name, value) => page.evaluate(([name, value]) => window.__holodeckTestDevice.controllers.right.updateButtonValue(name, value), [name, value])
   /** Turns the hand, a little at a time, until it points along a way of the bridge's. */
   const aim = async run => { for (let i = 0; i < 9; i++) {

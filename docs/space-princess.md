@@ -7,6 +7,17 @@ into outer space ahead, with ship and crew visible across an open bridge behind"
 In by its gate in the hall (between Cube World and the Space Couch), by **Space Princess VR** in the list
 of places, or with `?visit=princess-bridge`.
 
+## How it looks
+
+Technicolor Sublime, Silas's pick for the VR game on 2027-01-01 (the 2D game keeps Fever Dream). The rules are in
+Conductor, `projects/rainbow-bullet-hell-space-princess/TECHNICOLOR-SUBLIME.md`: scale before detail, a dark place
+so that color can shine, light from one side, and the rainbow only on whoever is free.
+
+The bridge, the estuary, the ships, everybody in the water and the sky are a set of 30 models and six pictures (about
+7 MB), made by `tools/space-princess-set` and kept in Kind Robots' `public/holodeck/sets/space-princess`. They are
+sent for when somebody is on the way, checked, made ready out of sight and put on all at once. Until then, or if any
+of it does not come, the bridge is the one built in code.
+
 ## What happens
 
 Pinkwake Estuary from the captain's chair: about 40 seconds of reef with collared pickets and a locked
@@ -33,13 +44,15 @@ nothing has to be heard.
 - `packages/space-princess/flight.ts`: what a viewport round somebody adds. Aim by pointing with a small
   pull, two companions for each picket (only the one that leads shoots), a seahorse that lasts, a moment to
   breathe after each hit, and who says what.
-- `plan.ts` where everything stands, `shapes.ts` every model as plain numbers, `lines.ts` the words,
+- `plan.ts` where everything stands, `shapes.ts` every stand-in model as plain numbers, `pieces.ts` the finished
+  ones: how they are read and where the estuary's own things stand, `lines.ts` the words,
   `sound.ts` all the sound (made as it is needed), `flat.ts` the page's pointer and keys.
-- `apps/client/src/princessBridge.ts` puts it on screen, `princessShaders.ts` is its look, and
-  `princessPaint.ts` draws the desk and the gate.
+- `apps/client/src/princessBridge.ts` puts it on screen, `princessSet.ts` gets the finished pieces ready,
+  `princessShaders.ts` is its look, and `princessPaint.ts` draws the desk and the gate.
 
-The crew are the Fever Dream portraits from Kind Robots (`public/space-princess-vr/bridge`), read from there
-like every other picture; without them the consoles stand empty and everything still works.
+The crew are pictures that stand at their consoles: Kind Robots' own portraits, cut out, each with its cat. They are
+the one part that is not yet modelled. Without the set they are the Fever Dream cards from
+`public/space-princess-vr/bridge`; without those the consoles stand empty and everything still works.
 
 ## Comfort
 
@@ -50,9 +63,10 @@ when they sit down and again when the headset is recentred.
 ## Cost
 
 One eye, as drawn: at most 40 draws and 200,000 triangles, held by `apps/client/tests/space-princess.mjs`.
-There are no lamps, shadows or post effects. The worst measured so far is the fight with everybody free:
-about 20 draws and 185,000 triangles. **The 72 frames a second of a Quest 2 are not measured yet**; an
-emulated headset says nothing about that.
+There are no lamps, shadows or post effects: a finished piece is one picture and a few sums for each pixel. The
+reef, the kelp and the buoys are only stood in the water when they are near, and a swimmer or a rock far off is a
+lighter copy. The worst counted so far is about 33 draws and 160,000 triangles. **The 72 frames a second of a
+Quest 2 are not measured yet**; an emulated headset says nothing about that.
 
 ## Tests
 

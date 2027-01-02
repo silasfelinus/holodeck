@@ -6,7 +6,8 @@ import type { Event, Input } from '../packages/space-princess/flight.ts'
 import { SAYS } from '../packages/space-princess/lines.ts'
 import { BUTTONS, CREW, DESK, EYES, WINDOW_SIDE, archAt, buttonAt, crewPlace, deskHit, deskPoint, shellPoint, windowAt } from '../packages/space-princess/plan.ts'
 import type { V3 } from '../packages/space-princess/plan.ts'
-import { guided3dTangent } from '../packages/space-princess/rules/path.ts'
+import * as pieces from '../packages/space-princess/pieces.ts'
+import { guided3dPoint, guided3dTangent } from '../packages/space-princess/rules/path.ts'
 import * as shapes from '../packages/space-princess/shapes.ts'
 
 const unit = (v: V3): V3 => { const l = Math.hypot(...v) || 1; return [v[0] / l, v[1] / l, v[2] / l] }, minus = (a: V3, b: V3): V3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
@@ -80,4 +81,26 @@ test('every model is whole, faces outward and costs what a Quest 2 can pay', () 
     // Babylon's front is the side from which the corners go round clockwise.
     let wrong = 0; for (let i = 0; i < s.indices.length; i += 3) { const [a, b, c] = [0, 1, 2].map(k => s.indices[i + k]!), P = (v: number): V3 => [s.positions[v * 3]!, s.positions[v * 3 + 1]!, s.positions[v * 3 + 2]!], u = minus(P(b!), P(a!)), v = minus(P(c!), P(a!)), g: V3 = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]], N = [0, 1, 2].map(k => s.normals[a! * 3 + k]! + s.normals[b! * 3 + k]! + s.normals[c! * 3 + k]!); if (g[0] * N[0]! + g[1] * N[1]! + g[2] * N[2]! > 1e-12) wrong++ } assert.equal(wrong, 0, name + ' has ' + wrong + ' triangles inside out')
   }
+})
+
+// ---- The finished pieces (tools/space-princess-set, kept with Kind Robots)
+/** A .glb as the tool writes them: one triangle, in the game's own axes. */
+function written(change: (book: { accessors: { count: number }[]; images: { mimeType: string }[] }) => void = () => {}) {
+  const blobs = [new Float32Array([1, 2, 3, 4, 5, 6, 7, 8, 10]), new Float32Array([0, 1, 0, 0, 1, 0, 0, 1, 0]), new Float32Array([0, 0, 1, 0, 1, 1]), new Uint8Array([0, 51, 102, 255, 0, 0, 0, 0, 255, 255, 0, 0]), new Uint16Array([0, 1, 2]), new Uint8Array([1, 2, 3, 4, 5])].map(a => new Uint8Array(a.buffer)), views: { byteOffset: number; byteLength: number }[] = []; let at = 0
+  for (const b of blobs) { at += -at & 3; views.push({ byteOffset: at, byteLength: b.length }); at += b.length } const blob = new Uint8Array(at + (-at & 3)); blobs.forEach((b, i) => blob.set(b, views[i]!.byteOffset))
+  const book = { bufferViews: views, accessors: [[5126, 3, 'VEC3'], [5126, 3, 'VEC3'], [5126, 3, 'VEC2'], [5121, 3, 'VEC4'], [5123, 3, 'SCALAR']].map(([componentType, count, type], bufferView) => ({ bufferView, componentType, count: count as number, type })), images: [{ bufferView: 5, mimeType: 'image/webp' }], meshes: [{ primitives: [{ attributes: { POSITION: 0, NORMAL: 1, TEXCOORD_0: 2, COLOR_0: 3 }, indices: 4 }] }] }; change(book)
+  let text = new TextEncoder().encode(JSON.stringify(book)); text = new Uint8Array([...text, ...Array<number>(-text.length & 3).fill(32)]); const out = new Uint8Array(28 + text.length + blob.length), head = new DataView(out.buffer); [0x46546c67, 2, out.length, text.length, 0x4e4f534a].forEach((v, i) => head.setUint32(i * 4, v, true)); out.set(text, 20); head.setUint32(20 + text.length, blob.length, true); head.setUint32(24 + text.length, 0x004e4942, true); out.set(blob, 28 + text.length); return out.buffer
+}
+test('a finished piece is read as it was made, and anything else is turned away', () => {
+  const p = pieces.readPiece(written())!; assert.deepEqual([...p.positions], [1, 2, 3, 4, 5, 6, 7, 8, 10], 'nothing is mirrored'); assert.deepEqual([...p.indices], [0, 1, 2]); assert.deepEqual([...p.ways.slice(0, 4)].map(v => Math.round(v * 10) / 10), [0, 0.2, 0.4, 1]); assert.deepEqual([...p.picture], [1, 2, 3, 4, 5])
+  assert.equal(pieces.readPiece(new ArrayBuffer(8)), null); assert.equal(pieces.readPiece(written().slice(0, -4)), null, 'cut short'); assert.equal(pieces.readPiece(written(b => { b.images[0]!.mimeType = 'text/html' })), null); assert.equal(pieces.readPiece(written(b => { b.accessors[0]!.count = 1e9 })), null); assert.equal(pieces.readPiece(written(b => { b.accessors[1]!.count = 2 })), null)
+})
+
+test('the way through the finished estuary is clear, and nothing stands in the foot of a road', () => {
+  const path = (z: number) => guided3dPoint(z * 15), e = pieces.estuary(path); assert.ok(e.reef.length > 60 && e.kelp.length > 30 && e.buoys.length > 30)
+  for (const kind of ['reef', 'kelp', 'buoys'] as const) for (const p of e[kind]) assert.ok(Math.abs(p.at[0] - path(p.at[2]).x) > 5.5, `${kind} at ${p.at}`)
+  for (const a of e.arches) { assert.equal(a.at[0], path(a.at[2]).x); for (const p of e.reef) assert.ok(Math.abs(p.at[2] - a.at[2]) >= 7 || Math.abs(Math.abs(p.at[0] - a.at[0]) - 15.5) >= 5.5) }
+  // What has its light painted on is hardly turned, or the light would come from elsewhere.
+  for (const p of e.reef) assert.ok(Math.abs(p.turn) < 0.6); assert.ok(Math.max(...e.arches.map(p => Math.abs(p.turn))) < 0.3)
+  for (const w of pieces.WING) assert.ok(Math.abs(w.at[0]) > 9 && w.at[2] > 12, w.name + ' keeps out of the line of fire')
 })
