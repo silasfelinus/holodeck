@@ -3835,6 +3835,9 @@ export async function start(onFirstFrame: () => void) {
           homeLab.read(frame, ref, scale, tracked, floor, engine.getDeltaTime() / 1000)
         }
         const hands: ToyHand[] = []
+        const poseHands: import('./poseHandlesXR.ts').PoseHandXR[] = []
+        const poseVR=!immersiveAr&&immersive&&!cubeArena.active
+        const poseRef=poseVR&&familiar.wantsPoseHands()?manager.referenceSpace:undefined
         if (immersive && !cubeArena.active && session.visibilityState === 'visible') for (const controller of xr.input.controllers) {
           const side = controller.inputSource.handedness, pad = padOf(controller.inputSource), shown = controller.motionController?.rootMesh
           if ((side !== 'left' && side !== 'right') || controller.inputSource.targetRayMode !== 'tracked-pointer') continue
@@ -3843,8 +3846,19 @@ export async function start(onFirstFrame: () => void) {
           const { trigger, face } = toolTablet.yours(side), holds = toys.holds(side)
           controller.pointer.computeWorldMatrix(true)
           hands.push({ side, at: (controller.grip ?? controller.pointer).absolutePosition, turn: controller.pointer.absoluteRotationQuaternion, way: toyRay.direction.clone(), closed: pad?.buttons[1]?.pressed === true, trigger: trigger && !toolTablet.owns(toyRay), face, tablet: toolTablet.holding(controller) })
+          if(poseRef&&!controller.inputSource.hand){
+            try {
+              const tracked=frame.getPose(controller.inputSource.gripSpace??controller.inputSource.targetRaySpace,poseRef)
+              if(tracked&&!tracked.emulatedPosition)poseHands.push({
+                side,at:hands.at(-1)!.at,turn:hands.at(-1)!.turn,ray:toyRay.clone(),
+                closed:pad?.buttons[1]?.pressed===true,blocked:holds||toolTablet.holding(controller)||toolTablet.owns(toyRay),
+              })
+            }catch{ /* tracking or reference lost this frame */ }
+          }
           if (shown && holds && !toyPads.has(shown)) { shown.setEnabled(false); toyPads.add(shown) } else if (shown && !holds && toyPads.delete(shown)) shown.setEnabled(true)
         }
+        const posed=familiar.poseHands(poseVR,poseHands)
+        if(posed){const hand=hands.find(hand=>hand.side===posed);if(hand)hand.closed=false}
         toys.headset(hands)
         familiar.hands = cat.hands = hands.map(hand => hand.at)
       })
@@ -4517,6 +4531,7 @@ export async function start(onFirstFrame: () => void) {
         bandPutDownHeld = a
       })
       session.addEventListener('end', () => {
+        familiar.poseHands(false,[])
         familiar.hands = cat.hands = []
         session.removeEventListener('visibilitychange', visibilityFx)
         manager.onXRFrameObservable.remove(voiceFrame); headsetHands = null

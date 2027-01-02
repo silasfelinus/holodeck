@@ -5,6 +5,7 @@ import { FamiliarMind } from '../../../packages/hidden-worlds/familiar-mind.ts'
 import { HERO_HEIGHT, sampleMotion, type V3 } from '../../../packages/hidden-worlds/plumber-motion.ts'
 import { FAMILIAR_DEFAULT_SIZE, FAMILIAR_HEIGHTS } from '../../../packages/hidden-worlds/familiar-clearance.ts'
 import { catRoomRoam } from '../../../packages/hidden-worlds/cat-room-starter.ts'
+import { PoseHandlesXR, type PoseHandXR } from './poseHandlesXR.ts'
 import { PoseStudio } from './poseStudioTablet.ts'
 import { DebbieAvatar } from './debbieAvatar.ts'
 import { DEBBIE_MOVES, DEBBIE_TEMPER } from './debbieMoves.ts'
@@ -34,12 +35,23 @@ export class DebbieFamiliar implements FamiliarControls {
   private heightNotice=''
   private readonly movement=new FamiliarMotion(new FamiliarMind(DEBBIE_TEMPER,DEBBIE_MOVES))
   private readonly ground:FamiliarGround
+  private readonly handles:PoseHandlesXR
+  private poseYaw?:number
   /** The player's hands this frame, in a headset. */
   hands:readonly Vector3[]=[]
   constructor(private scene:Scene, private canvas:HTMLCanvasElement, floors:readonly AbstractMesh[],private changed:()=>void, pathClear:(place:string,from:V3,to:V3,height:number)=>boolean, others?:()=>readonly {at:V3;reach:number}[]) {
     this.ground=new FamiliarGround(scene,floors,pathClear,others)
+    this.handles=new PoseHandlesXR(scene,this.poseStudio,canvas,changed)
+    scene.onDisposeObservable.addOnce(()=>this.handles.dispose())
     // A flip needs headroom. Without a map of the room there is none to be sure of.
     this.movement.allowed=(move,at)=>move.id!=='backflip'||!this.ar&&this.ground.fits(at,at,this.height*1.7)
+  }
+
+  wantsPoseHands(){return this.poseStudio.active||this.handles.ownsGrip}
+  poseHands(inVR:boolean,hands:readonly PoseHandXR[]){
+    if(this.poseStudio.spatial!==inVR){this.poseStudio.spatial=inVR;this.changed()}
+    if(!inVR){this.handles.end();return}
+    return this.handles.frame(hands)
   }
 
   private present(status:string){
@@ -187,6 +199,8 @@ export class DebbieFamiliar implements FamiliarControls {
       this.poseStudio.close();this.position=undefined;this.changed()
     }
     if(!!old!==!!frame)this.changed()
+    if(!this.poseStudio.canGrab||!this.canPose())this.handles.hide()
+    if(!this.poseStudio.active||!this.poseStudio.spatial)this.poseYaw=undefined
     const preview=!!frame&&showCat&&!this.opted
     if(!frame||(!this.enabled&&!preview)){
       this.position=undefined
@@ -227,7 +241,9 @@ export class DebbieFamiliar implements FamiliarControls {
     if(pose&&this.position){
       const [x,,z]=this.position.position
       const yaw=frame ? Math.atan2(frame.position[0]-x,frame.position[2]-z) : this.position.yaw
-      const joints=this.avatar.drawFamiliarPose(pose,this.position.position,yaw)
+      if(this.poseStudio.spatial)this.poseYaw??=yaw
+      const joints=this.avatar.drawFamiliarPose(pose,this.position.position,this.poseYaw??yaw)
+      this.handles.draw(this.avatar.familiarPoseBones(),this.height)
       // A non-personal diagnostic for the renderer integration tests.
       this.canvas.dataset.familiarPose=String(joints)
       this.canvas.dataset.familiarMotion='pose'

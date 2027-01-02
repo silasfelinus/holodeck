@@ -1,6 +1,10 @@
 import { boundPose, copyPose, MAX_POSES, MAX_SEQUENCES, POSE_IDS, POSE_SECONDS, poseAt, readPoseSequences } from '../../../packages/hidden-worlds/familiar-poses.ts'
-import type { FamiliarPose, PoseFrame, PoseSequence } from '../../../packages/hidden-worlds/familiar-poses.ts'
+import type { FamiliarPose, PoseFrame, PoseJoint, PoseSequence } from '../../../packages/hidden-worlds/familiar-poses.ts'
 
+export const MOVE_PARENT: Partial<Record<PoseJoint,PoseJoint>> = {
+  LeftForeArm:'LeftArm',RightForeArm:'RightArm',LeftHand:'LeftForeArm',RightHand:'RightForeArm',
+  LeftFoot:'LeftLeg',RightFoot:'RightLeg',
+}
 const key='holodeck.familiar.pose-studio.v1'
 const names=['Head','L shoulder','R shoulder','L elbow','R elbow','L wrist','R wrist','Hips','L knee','R knee','L ankle','R ankle']
 type Button={id:string;label:string;x:number;y:number;w:number;h:number;disabled?:boolean;on?:boolean}
@@ -20,14 +24,27 @@ export class PoseStudio {
   private pose:FamiliarPose={}
   private sequences:PoseSequence[]=[]
   active=false
+  spatial=false
+  allHandles=true
+  handleMode: 'rotate'|'move'='rotate'
   private readonly store: Pick<Storage,'getItem'|'setItem'> | undefined
   constructor(store?: Pick<Storage,'getItem'|'setItem'>){
     this.store=store
     try { this.sequences=readPoseSequences(store?.getItem(key)??'') } catch { /* browsing still works without storage */ }
   }
   get isPlaying(){return this.playing}
+  get selectedJoint(){return POSE_IDS[this.selected]!}
+  get canGrab(){return this.active&&this.spatial&&!this.playing&&!this.editingName}
+  selectHandle(joint:PoseJoint){
+    if(this.canGrab)this.selected=POSE_IDS.indexOf(joint)
+  }
+  updateHandle(joint:PoseJoint,angles:readonly number[]){
+    if(!this.canGrab)return
+    this.pose[joint]=boundPose(joint,angles.map(angle=>Math.round(angle*10)/10))
+  }
   open(){ this.close(); this.active=true }
   close(){
+    this.allHandles=true;this.handleMode='rotate'
     this.active=false;this.frames=[];this.pose={};this.time=0;this.playing=false;this.loop=false
     this.selected=0;this.seq=0;this.name='';this.note='';this.editingName=false
   }
@@ -102,7 +119,13 @@ export class PoseStudio {
     b('load',this.sequences[this.seq]?'Load '+this.sequences[this.seq]!.name:'No saved clips',91,402,341,43,!this.sequences[this.seq])
     b('next-seq','▶',440,402,51,43,this.sequences.length<2)
     b('cancel','Discard draft',505,402,231,43)
-    l(this.note||'Pose, capture, tap a later time on the bar, pose again.',32,480)
+    if(this.spatial){
+      b('handles',this.allHandles?'Handles: All':'Handles: Selected',32,453,243,40,!available,this.allHandles)
+      b('grab-mode',this.handleMode==='rotate'?'Grip: Rotate':'Grip: Move',286,453,226,40,!available,true)
+      l(this.note||(this.handleMode==='move'
+        ? 'Grip an elbow, wrist or ankle to move it without stretching.'
+        : 'Aim at or reach for a blue joint, then hold grip and turn.'),32,508)
+    } else l(this.note||'Pose, capture, tap a later time on the bar, pose again.',32,480)
     return {buttons,labels}
   }
   press(x:number,y:number,available:boolean):'handled'|'exit'|undefined {
@@ -110,7 +133,9 @@ export class PoseStudio {
     if(!b)return
     const id=b.id
     if(id==='exit'||id==='cancel'){this.close();return 'exit'}
-    if(id==='scrub'){
+    if(id==='handles')this.allHandles=!this.allHandles
+    else if(id==='grab-mode')this.handleMode=this.handleMode==='rotate'?'move':'rotate'
+    else if(id==='scrub'){
       this.time=Math.round((x-b.x)/b.w*POSE_SECONDS*4)/4;this.playing=false
       this.pose=poseAt(this.frames,this.time);this.note=''
     } else if(id==='capture'){this.playing=false;this.capture()}
