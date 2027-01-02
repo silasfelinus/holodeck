@@ -3,6 +3,7 @@
 // is let go, what it moves by itself each frame and how it is drawn in a hand.
 import type { Matrix, Quaternion, Vector3 } from '@babylonjs/core'
 import type { Target } from '../../../packages/toys/balls.ts'
+import type { Solid } from '../../../packages/toys/contact.ts'
 import type { ItemId, Side } from '../../../packages/toys/items.ts'
 import type { Pad } from '../../../packages/toys/springs.ts'
 import type { Shape } from '../../../packages/toys/shapes.ts'
@@ -72,6 +73,8 @@ export interface Play {
   rest?(side: Side): void
   /** The ends of it that can touch something. */
   tips?(): { side: Side; at: Vec3; reach: number }[]
+  /** Its own things that the other toys knock into, after `step`. The same one each frame for the same thing (docs/toy-contact.md). */
+  solids?(): readonly Solid[]
   /** In a hand, or lying about: then there is no grip, only where it is. A trampoline that lies about is a `pad`, this far open. */
   draw(frame: Matrix, kick: number, warm: number, ready: boolean, tone: number, pad?: Pad | null, open?: number): void
   /** Its own things in the air. */

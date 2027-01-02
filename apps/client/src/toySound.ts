@@ -1,5 +1,6 @@
 // What the toys sound like, made on the spot: rubber that goes up a note with every
 // bounce, a spring for the hammer, teeth on a hard floor. Nothing plays before a touch.
+import type { Voice } from '../../../packages/toys/stuff.ts'
 import type { Vec3 } from '../../../packages/toys/world.ts'
 
 type Where = Vec3 | null
@@ -56,6 +57,17 @@ export class ToySound {
   poof(where: Where) { this.hiss(where, 0.22, 700, 4200, 0.3); this.note(where, 300, 0.2, 0.22, 'sine', 2.6) }
   away(where: Where) { this.hiss(where, 0.2, 3600, 400, 0.22); this.note(where, 700, 0.18, 0.16, 'sine', 0.4) }
   thud(where: Where, hard: number) { this.note(where, 130, 0.14, 0.2 + 0.3 * hard, 'sine', 0.5); this.note(where, 1450, 0.07, 0.09 + 0.1 * hard, 'square', 0.8); this.hiss(where, 0.08, 1600, 300, 0.2 * hard) }
+  /** Two toys that run into each other: one short sound, made of what both are made of. */
+  knock(where: Vec3, a: Voice, b: Voice, hard: number) {
+    const loud = Math.min(1, 0.25 + hard / 9)
+    for (const voice of new Set([a, b])) {
+      if (voice === 'rubber') this.note(where, 330, 0.1, 0.2 * loud, 'sine', 1.6)
+      else if (voice === 'wood') { this.note(where, 980, 0.06, 0.24 * loud, 'triangle', 0.72); this.note(where, 410, 0.07, 0.16 * loud, 'sine', 0.8) }
+      else if (voice === 'metal') { this.note(where, 2150, 0.22, 0.1 * loud, 'triangle', 0.98); this.note(where, 640, 0.07, 0.12 * loud, 'square', 0.8) }
+      else if (voice === 'soft') { this.hiss(where, 0.07, 900, 240, 0.34 * loud); this.note(where, 150, 0.08, 0.2 * loud, 'sine', 0.6) }
+      else { this.note(where, 240, 0.08, 0.2 * loud, 'sine', 0.6); this.note(where, 1450, 0.04, 0.08 * loud, 'square', 0.8) }
+    }
+  }
   /** Ready for something bigger. */
   charged(where: Where) { for (const [i, f] of [660, 880, 1320].entries()) this.note(where, f, 0.16, 0.14, 'triangle', 1, i * 0.07) }
   empty(where: Where) { this.note(where, 190, 0.07, 0.16, 'square', 0.7) }
