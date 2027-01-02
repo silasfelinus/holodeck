@@ -49,17 +49,21 @@ export class Cats {
   /** Everybody back in at once, for when the bazooka goes. */
   clear() { for (const cat of this.list) cat.does = 'in' }
   private readonly bodies = new WeakMap<Cat, Solid>()
+  private heart(cat: Cat): Vec3 { return [cat.at[0], cat.at[1] + (cat.does === 'fly' ? 0 : CATS.radius), cat.at[2]] }
+  private body(cat: Cat): Solid {
+    let one = this.bodies.get(cat)
+    if (!one) this.bodies.set(cat, one = round(this.heart(cat), cat.v, CATS.radius, CAT.weight, { springs: CAT.springs, voice: 'soft', kin: 'cat', met: () => { if (cat.does === 'fly') { cat.at = [...one!.ends[0].at]; cat.v = [...one!.ends[0].v] } } }))
+    return one
+  }
   /** As the other toys meet them, after a step: one in the air is turned aside a little, one that walks goes on and bats
    *  whatever is in its way. None of it hurts, and none of them minds another cat or the bazooka. */
   solids(): Solid[] {
     const out: Solid[] = []
     for (const cat of this.list) {
       if (cat.does !== 'fly' && cat.does !== 'walk' && cat.does !== 'land') { this.bodies.delete(cat); continue }
-      const flies = cat.does === 'fly', at: Vec3 = [cat.at[0], cat.at[1] + (flies ? 0 : CATS.radius), cat.at[2]]
-      let one = this.bodies.get(cat)
-      if (!one) this.bodies.set(cat, one = round(at, cat.v, CATS.radius, CAT.weight, { springs: CAT.springs, voice: 'soft', kin: 'cat', met: () => { if (cat.does === 'fly') { cat.at = [...one!.ends[0].at]; cat.v = [...one!.ends[0].v] } } }))
+      const flies = cat.does === 'fly', one = this.body(cat)
       const [end] = one.ends
-      end.at = at; one.firm = !flies
+      end.at = this.heart(cat); one.firm = !flies
       const pace = cat.does === 'walk' ? CATS.walks : 0
       end.v = flies ? [...cat.v] : [Math.sin(cat.yaw) * pace, 0, Math.cos(cat.yaw) * pace]
       out.push(one)
@@ -71,6 +75,7 @@ export class Cats {
     const events: CatEvent[] = [], dt = Math.min(0.05, Math.max(0, seconds))
     for (const cat of this.list) {
       if (cat.does === 'in') continue
+      if (cat.does === 'fly') this.body(cat)
       cat.since += dt; cat.out += dt
       if (cat.does === 'fly') this.fly(cat, dt, world, targets, events)
       else if (cat.does === 'ride') this.ride(cat, dt, targets, events)

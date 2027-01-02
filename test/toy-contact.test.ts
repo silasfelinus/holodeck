@@ -59,6 +59,16 @@ test('the fastest ball never steps over the thinnest club, from anywhere', () =>
     assert.ok(met, speed + ' from ' + i)
   }
 })
+test('one fired from close by, in a slow frame, still hits what is right in front of the barrel', () => {
+  for (const seconds of [DT, 0.05]) for (const far of [0.3, 0.6, 1]) {
+    const pin = club([0, 0.2, far], [0, 1, 0]), balls = new Balls(2), cats = new Cats(2), contacts = new Contacts(); standUp(pin, 0)
+    balls.shoot([0, 0.25, 0], [0, 0, 1]); let met = 0
+    for (let i = 0; i < 4; i++) { balls.step(seconds, floor, []); met += contacts.step(seconds, [pin.solid, ...balls.solids()], floor).length }
+    assert.ok(met, 'ball ' + seconds + ' ' + far); standUp(pin, 0); met = 0
+    cats.fire([0, 0.25, 0], [0, 0, 1]); for (let i = 0; i < 6; i++) { cats.step(seconds, floor, [], null, 0); met += contacts.step(seconds, [pin.solid, ...cats.solids()], floor).length }
+    assert.ok(met, 'cat ' + seconds + ' ' + far)
+  }
+})
 test('a nudge makes a club wobble and a knock makes it fall, and nothing else moves it', () => {
   const at = (push: number) => { const pin = club([0, 0.2, 0], [0, 1, 0]); standUp(pin, 0); pin.rest = pin.rod!.rest = 0; pin.rod!.ends[1].v = [push, 0, 0]; play(4, [pin]); return pin }
   assert.ok(wayOf(at(0.3))![1] > 0.99); assert.ok(Math.abs(wayOf(at(1.4))![1]) < 0.3)

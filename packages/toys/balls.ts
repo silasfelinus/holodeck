@@ -46,26 +46,26 @@ export class Balls {
   }
   clear() { this.list.length = 0 }
   private readonly bodies = new WeakMap<Ball, Solid>()
-  /** As the other toys meet them, after a step. Off a toy is as good as off a wall; off another ball is not. */
-  solids(): Solid[] {
-    return this.list.map(ball => {
-      let one = this.bodies.get(ball)
-      if (!one) this.bodies.set(ball, one = round(ball.at, ball.v, ball.radius, ball.big ? RUBBER.big : RUBBER.weight, { springs: RUBBER.springs, voice: 'rubber', met: (other, { normal, a, hard }) => {
-        const [end] = one!.ends
-        ball.at = [...end.at]; ball.v = [...end.v]
-        if (hard < 1) return
-        ball.squash = Math.min(1, hard / 14); ball.against = a === one ? normal : [-normal[0], -normal[1], -normal[2]]
-        if (other.voice !== 'rubber') ball.bounces++
-      } }))
-      const [end] = one.ends
-      end.at = [...ball.at]; end.v = [...ball.v]
-      return one
-    })
+  /** One as the other toys meet it. Made before it first moves, so that nothing right in front of the barrel is stepped over. */
+  private body(ball: Ball): Solid {
+    let one = this.bodies.get(ball)
+    if (!one) this.bodies.set(ball, one = round(ball.at, ball.v, ball.radius, ball.big ? RUBBER.big : RUBBER.weight, { springs: RUBBER.springs, voice: 'rubber', met: (other, { normal, a, hard }) => {
+      const [end] = one!.ends
+      ball.at = [...end.at]; ball.v = [...end.v]
+      if (hard < 1) return
+      ball.squash = Math.min(1, hard / 14); ball.against = a === one ? normal : [-normal[0], -normal[1], -normal[2]]
+      // Off a toy is as good as off a wall; off another ball is not.
+      if (other.voice !== 'rubber') ball.bounces++
+    } }))
+    return one
   }
+  /** All of them, where they are after a step. */
+  solids(): Solid[] { return this.list.map(ball => { const one = this.body(ball), [end] = one.ends; end.at = [...ball.at]; end.v = [...ball.v]; return one }) }
   step(seconds: number, world: World, targets: readonly Target[]): BallEvent[] {
     const events: BallEvent[] = [], dt = Math.min(0.05, Math.max(0, seconds)), done = new Set<Ball>()
     if (!dt) return events
     for (const ball of [...this.list]) {
+      this.body(ball)
       ball.age += dt; ball.squash = Math.max(0, ball.squash - dt * 7)
       // Until it first meets something it goes nearly where it was pointed.
       ball.v[1] -= BALL.weight * (ball.bounces ? 1 : BALL.fresh) * dt
