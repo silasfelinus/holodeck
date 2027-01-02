@@ -88,3 +88,12 @@ test('the music worlds are on the first Places page with a picture each, and bes
     for (const { key, ...rect } of spots) assert.deepEqual(placesAt(page, ...middle(rect)), key === 'back' ? { turn: -1 } : key === 'next' ? { turn: 1 } : key === 'player' || key === 'screen' ? { way: key } : { go: key }, id + ' ' + key)
   }
 })
+
+test('Debbie’s Places cards point to the same canonical artwork as the city studio', () => {
+  const places = placeGroups(false, true, true).flatMap(group => group.places)
+  for (const id of ['break-a-leg', 'cat-room-playground']) {
+    const place = places.find(entry => entry.id === id)
+    assert.ok(place, id)
+    assert.equal(placePicture(place), '/kr-play/arcade/break-a-leg.webp')
+  }
+})
