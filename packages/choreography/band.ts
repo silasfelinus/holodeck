@@ -21,6 +21,7 @@ const rise = (at: number, from: number, to: number) => { const t = Math.max(0, M
 const held = (at: number, up = 0.14, off = 0.82) => rise(at, 0, up) * (1 - rise(at, off, 1))
 const to = (a: Triple, b: Triple, t: number): Triple => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]
 const HIP: Triple = [0.02, -0.63, 0.06], HIP_ELBOW: Triple = [1, -0.1, -0.35], REST: Triple = [0.2, -0.8, 0.25]
+const EASE = atEase()
 const NOBODY = { serendipity: 0, sabrina: 0 }
 const mark = (id: string, counts: number, draw: Moment['draw'], frees?: readonly Side[]): Moment => ({ id, counts, likes: NOBODY, draw, ...(frees ? { frees, handed: true as const } : {}) })
 
@@ -181,7 +182,8 @@ export class Performer {
   /** Once a frame, after she has danced. `much` is how much of her is performing. */
   play(count: number, size: number, much: number, deltaMs: number) {
     const { pose, hands, job, counts, spare, busy, dancer } = this
-    pose.set(dancer.pose)
+    // Between songs she stands at ease; nothing else moves her bones.
+    for (let i = 0; i < pose.length; i++) pose[i] = EASE[i]! + (dancer.pose[i]! - EASE[i]!) * much
     for (const hand of hands) hand.much = 0
     if (!job) return
     counts.t = count - (dancer.style.late ?? 0)
@@ -192,7 +194,9 @@ export class Performer {
       const want = frees?.includes(side) ? 0 : 1
       busy[side] += Math.max(-deltaMs / 420, Math.min(deltaMs / 420, want - busy[side]))
       const at = busy[side], on = at * at * (3 - 2 * at) * hands[side].much
-      hands[side].much = on * much
+      // What is in her hand stays in it when the music stops, and hangs a little lower.
+      if (hands[side].on === 'Head') hands[side].at = [hands[side].at[0] - 0.03 * (1 - much), hands[side].at[1] - 0.17 * (1 - much), hands[side].at[2] + 0.05 * (1 - much)]
+      hands[side].much = on
       settleArm(pose, job, side, on, spare)
     }
     // A microphone that stands still wants a mouth that does nearly the same.

@@ -8,7 +8,7 @@ import { COMPANION_SPOTS, companionCast } from './companionCast.ts'
 import { buildRigBody } from './rigBody.ts'
 import type { PlayerAppearance } from '../../../packages/scene-protocol/player-appearance.ts'
 import { SisterModel } from './sisterModels.ts'
-import type { Held, Pose, Troupe } from '../../../packages/choreography/index.ts'
+import type { Build, Held, Pose, Troupe } from '../../../packages/choreography/index.ts'
 import type { Outfit, Wall } from '../../../packages/costumes/index.ts'
 
 /** How far each steps aside to dance, in metres, so that open arms do not meet. */
@@ -108,6 +108,8 @@ export class CompanionFigures {
   whereabouts(slug: CompanionSlug): Vector3 { return this.figures.get(slug)?.root.position ?? Vector3.Zero() }
   /** How high her hips are and how large she is drawn, which a walk has to know. */
   build(slug: CompanionSlug): { leg: number; size: number } { return this.figures.get(slug)?.model?.build() ?? { leg: 1, size: 1 } }
+  /** The same for whoever plays something; null without a model of her own. */
+  frame(slug: CompanionSlug): Build | null { return this.figures.get(slug)?.model?.frame() ?? null }
   present(): CompanionSlug[] { return [...this.figures.keys()] }
   update(list: readonly CompanionAccount[] | null) {
     this.previewGeneration++

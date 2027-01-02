@@ -80,6 +80,8 @@ teleports you between rooms, and nothing closes the page or the VR session.
 - **Space Princess VR's gate** stands between Cube World and the Space Couch, a
   short look to the right of where somebody arrives; it leads to the captain's
   chair in `space-princess.md`. It took the place of one more planter.
+- **The Velvet Crypt's gate** stands across the hall from it, between the Tarot
+  Room and Slime City, in place of another; it leads to the club in `velvet-crypt.md`.
 - **Opening a doorway:** walk into it, point a controller at it and pull the
   trigger, or click it on desktop from within 6 m (a click to focus the canvas
   from across the hall does nothing).

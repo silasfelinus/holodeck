@@ -9,7 +9,7 @@ const layout = hubLayout()
 
 test('one doorway per room, each on its own side; only an open walk-in room behind the spawn', () => {
   assert.deepEqual(HUB_DESTINATIONS.map(d => d.id),
-    ['media-room', 'cube-world', 'band-stage', 'arcade', 'space-couch', 'tarot', 'slime-city', 'kind-robots-world', 'infinite-gallery', 'superfamous', 'alien-midwife', 'alchemy-lab', 'princess-bridge'])
+    ['media-room', 'cube-world', 'band-stage', 'arcade', 'space-couch', 'tarot', 'slime-city', 'kind-robots-world', 'infinite-gallery', 'superfamous', 'alien-midwife', 'alchemy-lab', 'princess-bridge', 'velvet-crypt'])
   assert.equal(HUB_SIDES['cube-world'], 2, 'Cube World is to the right of the spawn, on a straight side')
   const sides = Object.values(HUB_SIDES)
   assert.equal(new Set(sides).size, sides.length)
@@ -92,7 +92,7 @@ test('walking into any doorway is noticed, built or not', () => {
   assert.equal(portalAt(at(7, stop), layout.portals), 'kind-robots-world', 'an unbuilt room still answers, with a notice')
 })
 
-for (const [id, mode] of [['infinite-gallery', 'gallery'], ['superfamous', 'city'], ['alien-midwife', 'ward'], ['alchemy-lab', 'lab'], ['princess-bridge', 'bridge']] as const) test('the ' + id + ' is entered from inside the hall, through its own gate', () => {
+for (const [id, mode] of [['infinite-gallery', 'gallery'], ['superfamous', 'city'], ['alien-midwife', 'ward'], ['alchemy-lab', 'lab'], ['princess-bridge', 'bridge'], ['velvet-crypt', 'crypt']] as const) test('the ' + id + ' is entered from inside the hall, through its own gate', () => {
   // Owner direction 2026-12-21: "Link should be inside the holodeck hub, not only reachable outside for testing."
   const gate = layout.portals.find(p => p.destination.id === id)!
   assert.equal(gate.destination.mode, mode)
@@ -100,10 +100,10 @@ for (const [id, mode] of [['infinite-gallery', 'gallery'], ['superfamous', 'city
   const [cx, , cz] = HUB.center
   const radialOf = (p: readonly number[]) => Math.sin(gate.yaw) * (p[0]! - cx) + Math.cos(gate.yaw) * (p[2]! - cz)
   assert.ok(Math.abs(radialOf(gate.membrane) - HUB_GATE.radial) < 0.01)
-  // Ahead of the spawn: inside a flat page's view without turning (the bridge's is a short look to the right), and nothing solid stands in the straight walk there.
+  // Ahead of the spawn: inside a flat page's view without turning (the bridge's is a short look to the right, and the club's one to the left), and nothing solid stands in the straight walk there.
   const [sx, , sz] = HUB_SPAWN.position
   const bearing = Math.atan2(gate.membrane[0] - sx, gate.membrane[2] - sz)
-  assert.ok(Math.abs(bearing) < (id === 'princess-bridge' ? 1.1 : id === 'alien-midwife' || id === 'alchemy-lab' ? 0.65 : 0.35), 'bearing ' + bearing)
+  assert.ok(Math.abs(bearing) < (id === 'princess-bridge' || id === 'velvet-crypt' ? 1.1 : id === 'alien-midwife' || id === 'alchemy-lab' ? 0.65 : 0.35), 'bearing ' + bearing)
   const solid = layout.parts.filter(p => p.collision)
   const blockedAt = (x: number, z: number, parts = solid) => parts.find(part => {
     const yaw = part.rotation?.[1] ?? 0, dx = x - part.position[0], dz = z - part.position[2]
@@ -179,7 +179,7 @@ test('orbit markers circle the halo ring', () => {
 
 test('atrium planter footprints preserve every radial doorway approach', () => {
   const planters = layout.parts.filter(part => part.material === 'soil')
-  assert.equal(planters.length, 3, 'the five gates stand in place of the others')
+  assert.equal(planters.length, 2, 'the six gates stand in place of the others')
   for (const portal of layout.portals) {
     for (const part of planters) {
       const dx = part.position[0] - HUB.center[0], dz = part.position[2] - HUB.center[2]
