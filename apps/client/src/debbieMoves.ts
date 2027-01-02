@@ -22,6 +22,13 @@ export const DEBBIE_MOVES:readonly Move[]=[
   {id:'giggle',act:'petted',seconds:[1.6,2.4],eyes:'player'},
 ]
 const IDLE:BodyClip={name:'Idle',loop:true}
+// This is the pinned Idle's measured 1.6s frame: both wrists hang near the
+// hips, not at opposite extremes of the performance swing. Keep breathing,
+// gaze, small arm motion and finger tracks; only soften the standing arm chain.
+const QUIET_ARMS={phase:.4,weight:.88,bones:[
+  'LeftShoulder','LeftArm','LeftForeArm','LeftHand',
+  'RightShoulder','RightArm','RightForeArm','RightHand',
+]} as const
 const sin=(t:number,hz:number)=>Math.sin(t*hz*Math.PI*2)
 /** A stunt from the movement set, in place of the idle. */
 const stunt=(motion:Motion,seconds:number)=>(t:number):BodyPose=>{
@@ -32,8 +39,8 @@ const stunt=(motion:Motion,seconds:number)=>(t:number):BodyPose=>{
 const LENGTHS:Partial<Record<Motion,number>>={somersault:.66,cartwheel:.87,idleStretch:2.2}
 
 const MOVES:Record<string,BodyMove>={
-  stand:{clip:IDLE,ease:.3},
-  gaze:{clip:IDLE,ease:.3},
+  stand:{clip:IDLE,ease:.3,quiet:QUIET_ARMS},
+  gaze:{clip:IDLE,ease:.3,quiet:QUIET_ARMS},
   walk:{clip:{name:'Walk',loop:true},stride:1.2},
   trot:{clip:{name:'Run',loop:true},stride:1.5},
   run:{clip:{name:'Run',loop:true},stride:1.5},
