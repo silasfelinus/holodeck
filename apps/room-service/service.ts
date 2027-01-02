@@ -1,3 +1,4 @@
+import { PUBLIC_TAROT_PATH, publicTarotDecks } from '../../packages/toys/tarot-decks.ts'
 import type { DepthMovieConverter } from './depth-movie-local.ts'
 import type { DepthPhotoConverter } from './depth-photo.ts'
 import { Guestbooks, guestbookPlace } from './guestbook.ts'
@@ -118,6 +119,7 @@ type Options = {
   mediaOrigins?: readonly string[]
   identity: IdentityAdapter
   cabinet?: ReturnType<typeof arcadeCabinetHost>
+  tarotReader?: () => Promise<unknown>
   publicCabinet?: ReturnType<typeof publicArcadeCabinetHost>
   tls?: { key: Buffer; cert: Buffer }
   ticketMs?: number
@@ -250,6 +252,7 @@ export function createRoomService(options: Options) {
   const hostLeft = new Map<string, number>()
   let guestRequests = 0
   let avatarAccountRequests = 0, messageRequests = 0, resourceCardRequests = 0
+  let tarotRequest: Promise<unknown> | undefined
   let publicCabinetRequests = 0
   let highDiveRequests = 0
   const playback = options.media ? new PlaybackSessions(options.media, options.mediaIdentity ?? options.identity, () => Date.now(), sharedPlaybackScope, options.audioConverter, options.videoStreamer, options.photoPreviews, options.depthPhotoConverter, options.depthMovieConverter) : undefined
@@ -1029,6 +1032,16 @@ export function createRoomService(options: Options) {
     }
     res.setHeader('Access-Control-Allow-Origin', origin)
     res.setHeader('Vary', 'Origin')
+    if (url === PUBLIC_TAROT_PATH && !closing) {
+      res.setHeader('Cache-Control', 'private, no-store')
+      if (req.method !== 'GET') { respond(res, 405, { error: 'invalid' }); return }
+      if (!options.tarotReader) { respond(res, 404, { error: 'unavailable' }); return }
+      try {
+        tarotRequest ??= options.tarotReader().finally(() => { tarotRequest=undefined })
+        respond(res, 200, { decks: publicTarotDecks(await tarotRequest) })
+      } catch { respond(res, 503, { error: 'unavailable' }) }
+      return
+    }
     if (options.media && url.startsWith('/media/')) res.setHeader('Access-Control-Allow-Credentials', 'true')
     if (req.method === 'OPTIONS') {
       res.setHeader('Access-Control-Allow-Methods', options.media ? 'GET, HEAD, POST, OPTIONS' : 'POST, OPTIONS')

@@ -2491,6 +2491,7 @@ export async function start(onFirstFrame: () => void) {
   // The items of the tablet's Assets tab (toyBox.ts): on the page the pointer shoots while there is one in the hand.
   const toys = new ToyBox(scene, canvas, storage(), matchMedia('(prefers-reduced-motion: reduce)').matches, () => wizStow()), toyRooms = new MeshWorld(scene, mesh => floors.includes(mesh as (typeof floors)[number])), cityToys = boxWorld(city.solids, CITY_SPACE.origin)
   toolkit.connectToys(toys)
+  toolkit.connectTarot(() => serviceOrigin(endpoint.value || defaultEndpoint(storage(), __HOLODECK_ROOM_SERVICE__, location, __HOLODECK_PUBLIC_HOSTS__)))
   toys.song = hearSong(resonance.rack, resonance.colors)
   toyInHand = () => toys.holds('left') || toys.holds('right')
   /** From an armed press until the next one: that click is the item's, and nothing behind it answers. */

@@ -1,5 +1,6 @@
 import { resourceDeck, type ResourceCard, type ResourceKind } from '../../../packages/toys/resource-decks.ts'
 import { ResourceCatalog } from './resourceCatalog'
+import { PUBLIC_TAROT_PATH, tarotDeckReply } from '../../../packages/toys/tarot-decks.ts'
 import { DeckTable, PLAYING_DECKS, customDeck } from '../../../packages/toys/decks.ts'
 import type { Card, Deck } from '../../../packages/toys/decks.ts'
 import { cardPicture } from './cardArt'
@@ -8,7 +9,7 @@ import { FRONT, tabletSurface } from './tabletFront'
 
 type Button = (label: string, x: number, y: number, w: number, h: number, active?: boolean, disabled?: boolean, size?: number) => void
 type Control = { label: string; x: number; y: number; w: number; h: number; action: () => void; active?: boolean; disabled?: boolean }
-type Mode = 'hand' | 'table' | 'build'
+type Mode = 'hand' | 'table' | 'build' | 'choose'
 const ACROSS = 12, PAGE_SIZE = ACROSS * 2
 export const DECK_ENTRY = { x: 578, y: 456, w: 158, h: 46 } // Beside the existing Models shortcut.
 /** Into a hand, or away again. */
@@ -40,16 +41,20 @@ export class DeckTablet {
       this.#request++
       this.#resources = []
       this.#browse = false
-      this.#mode = 'hand'
-      this.#page = 0
       if (this.table.deck.id.startsWith('resource:')) this.#deal(PLAYING_DECKS[0]!)
       this.changed()
     })
   }
   resourceScope(scope: { origin: string; bearer: string } | null) { this.#catalog.connect(scope) }
   #deal(deck: Deck) { if (this.#room) this.#room.deal(deck); else this.table.deal(deck); this.#mode = 'hand'; this.#page = 0 }
+  #validateActive(kind: ResourceKind, cards: readonly ResourceCard[]) {
+    const active = this.table.deck
+    if (!active.id.startsWith('resource:' + kind + ':')) return
+    const [, , taxonomy, volume] = active.id.split(':')
+    const fresh = resourceDeck(cards, kind, taxonomy === 'all' ? undefined : taxonomy, Number(volume) - 1)
+    if (!fresh || JSON.stringify(fresh.cards) !== JSON.stringify(active.cards)) this.#deal(PLAYING_DECKS[0]!)
+  }
   #load(kind: ResourceKind) {
-    if (this.table.deck.id.startsWith('resource:')) this.#deal(PLAYING_DECKS[0]!)
     this.#kind = kind
     this.#filter = undefined
     this.#volume = this.#catalogPage = 0
@@ -58,11 +63,13 @@ export class DeckTablet {
     const request = ++this.#request
     void this.#catalog.load(kind).then(cards => {
       if (request !== this.#request || !cards) return
+      this.#validateActive(kind, cards)
       this.#resources = cards
       this.#message = cards.length ? '' : 'No available cards'
       this.changed()
     }).catch(() => {
       if (request !== this.#request) return
+      this.#validateActive(kind, [])
       this.#message = 'Catalog unavailable. Choose the source to retry.'
       this.changed()
     })
@@ -94,10 +101,41 @@ export class DeckTablet {
       }, false, !selection),
     ]
   }
+  #tarot: Deck[] = []
+  #tarotOrigin?: () => string
+  #checking = false
+  #next = 0
+  #origin = ''
+  #note = ''
+  setTarotOrigin(origin:()=>string) { this.#tarotOrigin=origin }
+  #change(decks:Deck[]) {
+    const current=this.table.deck, previous=JSON.stringify(this.#tarot), next=JSON.stringify(decks)
+    this.#tarot=decks
+    if(previous!==next && current.id.startsWith('tarot:')){
+      const match=decks.find(deck=>deck.id===current.id)
+      if(!match || JSON.stringify(match)!==JSON.stringify(current))this.#deal(PLAYING_DECKS[0]!)
+    }
+  }
+  tick(now:number) {
+    if(this.#mode!=='choose' && !this.table.deck.id.startsWith('tarot:'))return
+    let origin=''
+    try { origin=this.#tarotOrigin?.()??'' } catch { /* no valid room origin */ }
+    if(origin!==this.#origin){this.#origin=origin;this.#next=0;this.#change([])}
+    if(!origin || this.#checking || now<this.#next)return
+    this.#checking=true;this.#next=now+15000
+    void fetch(origin+PUBLIC_TAROT_PATH,{cache:'no-store',credentials:'omit',redirect:'error',signal:AbortSignal.timeout(6000)})
+      .then(async response => {
+        if(!response.ok)throw Error('Unavailable')
+        const decks=tarotDeckReply(await response.json())
+        if(origin!==this.#origin)return
+        this.#change(decks)
+        this.#note=decks.length?'Public Kind Tarot · unillustrated cards':'No current public Tarot decks'
+      }).catch(()=>{if(origin===this.#origin){this.#change([]);this.#note='Tarot is unavailable right now'}}).finally(()=>{this.#checking=false})
+  }
   get table() { return this.#room?.table ?? this.#own }
   connect(room: CardControls | undefined) { this.#room = room }
   /** Everything that the page shows of the deck, which the room can change as well. */
-  signature() { const { table } = this, room = this.#room; return [table.deals, table.left, table.hand.length, table.table.length, room?.where, room?.faceUp, this.#browse, this.#kind, this.#resources.length, this.#message, this.#catalogPage, this.#filter, this.#volume].join() }
+  signature() { const { table } = this, room = this.#room; return [table.deals, table.left, table.hand.length, table.table.length, room?.where, room?.faceUp, this.#browse, this.#kind, this.#resources.length, this.#message, this.#catalogPage, this.#filter, this.#volume, this.#mode, this.#note, this.#checking, ...this.#tarot.map(d => d.id)].join() }
 
   #showing(): readonly Card[] { return this.#mode === 'build' ? this.#pool : this.#mode === 'hand' ? this.table.hand : this.table.table }
   #last(showing: readonly Card[]) { return Math.max(0, Math.ceil(showing.length / PAGE_SIZE) - 1) }
@@ -107,6 +145,10 @@ export class DeckTablet {
     this.#page = Math.min(this.#page, max)
     const mode = (m: Mode) => { this.#mode = m; this.#page = 0 }
     const deal = (deck: Deck) => this.#deal(deck)
+    if(this.#mode==='choose')return [
+      {label:'‹ Card decks',x:32,y:154,w:150,h:42,action:()=>mode('hand')},
+      ...(this.#checking?[]:this.#tarot).map((deck,i)=>({label:deck.name,x:32,y:250+i*59,w:704,h:48,action:()=>deal(deck)})),
+    ]
     return [
       { label: '‹ Assets', x: 32, y: 154, w: 120, h: 42, action: back },
       { label: 'Classic', x: 160, y: 154, w: 130, h: 42, action: () => deal(PLAYING_DECKS[0]!), active: !building && table.deck.id === 'classic' },
@@ -129,6 +171,7 @@ export class DeckTablet {
           ['Hand (' + table.hand.length + ')', () => mode('hand'), false],
           ['Table (' + table.table.length + ')', () => mode('table'), false],
         ] as [string, () => void, boolean][]).map(([label, action, disabled], i) => ({ label, action, disabled, x: 32 + i * 142, y: 244, w: 136, h: 42, active: i === (this.#mode === 'hand' ? 3 : 4) })),
+        { label: 'Tarot…', x: 32, y: 200, w: 110, h: 40, action: () => { this.#note='Checking the current public decks…';this.#next=0;mode('choose');this.tick(performance.now()) } },
         { label: 'Shuffle', x: 250, y: 458, w: 116, h: 42, disabled: table.left < 2, action: () => room ? room.shuffle() : table.shuffle() },
         ...(room ? [{ label: room.faceUp ? 'Deals face up' : 'Deals face down', x: 374, y: 458, w: 176, h: 42, active: room.faceUp, action: () => { room.faceUp = !room.faceUp } }] : []),
       ]),
@@ -147,7 +190,8 @@ export class DeckTablet {
       c.fillText(this.#message || (resourceDeck(this.#resources, this.#kind, this.#filter, this.#volume)?.name ?? 'Choose a source'), 32, 226, 704)
       return
     }
-    c.fillText(building ? this.#selected.size + ' selected • choose cards, then Use selected' : table.deck.name + '  /  ' + table.left + ' in the deck', !building && this.#catalog.available ? 304 : 32, 226, building ? 704 : this.#catalog.available ? 246 : 510)
+    if(this.#mode==='choose'){c.fillText(this.#note || 'Checking the current public decks…',32,226,704);return}
+    c.fillText(building ? this.#selected.size + ' selected • choose cards, then Use selected' : table.deck.name + '  /  ' + table.left + ' in the deck', building ? 32 : this.#catalog.available ? 304 : 151, 226, building ? 704 : this.#catalog.available ? 246 : 400)
     for (const [i, card] of showing.slice(this.#page * PAGE_SIZE, (this.#page + 1) * PAGE_SIZE).entries()) {
       const { x, y, w, h } = this.#cardRect(i), chosen = building && this.#selected.has(card.id)
       c.save(); c.beginPath(); c.roundRect(x, y, w, h, 5); c.clip(); c.drawImage(cardPicture(card), x, y, w, h)
