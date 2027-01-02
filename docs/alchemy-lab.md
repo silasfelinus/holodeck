@@ -91,6 +91,7 @@ Measured with every shelf full, without a headset:
 | --- | --- | --- | --- |
 | The cauldron, turning all the way round: the most at once | 3 to 7 | 18 | 159,000 |
 | Behind the book, everything in view | 10 | 18 | 184,000 |
+
 At home with every shelf full, seated, turning about: at most 22 draws and 27,000 triangles, the box and its keys included.
 
 A held globe, shards, a card or words in the air add up to one draw each. **Not measured:** the frame rate on a real Quest 2.
