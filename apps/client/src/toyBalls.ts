@@ -86,5 +86,6 @@ export class ToyBalls implements Play {
       if (fast > 5) { const p = fx.local(ball.at), k = ball.big ? 0.05 : 0.03 + 0.004 * ball.bounces; fx.air.draw('streak', [p[0] - ball.v[0] * k, p[1] - ball.v[1] * k, p[2] - ball.v[2] * k], ball.radius * 0.9, tone, 0.5 + 0.06 * ball.bounces, [ball.v[0] * k, ball.v[1] * k, ball.v[2] * k]) }
     }
   }
+  solids() { return this.balls.solids() }
   clear() { this.balls.clear() }
 }

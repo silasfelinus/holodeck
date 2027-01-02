@@ -5,6 +5,9 @@
 import { add, chances, dot, long, reflect, sub } from './world.ts'
 import type { Vec3, World } from './world.ts'
 import type { Target } from './balls.ts'
+import { round } from './contact.ts'
+import type { Solid } from './contact.ts'
+import { CAT } from './stuff.ts'
 
 export const CATS = { lives: 9, speed: 15, weight: 10, radius: 0.17, rides: 2.2, claws: 0.3, walks: 2.1, trots: 4.4, bored: 14, hops: 0.5, reach: 1.1 }
 export const COATS = ['#f08a2c', '#2d2735', '#f3ead6', '#8b8794', '#b5703a', '#5b6b8c', '#e7c07a', '#3f8f7a', '#d56aa0'] as const
@@ -45,6 +48,24 @@ export class Cats {
   }
   /** Everybody back in at once, for when the bazooka goes. */
   clear() { for (const cat of this.list) cat.does = 'in' }
+  private readonly bodies = new WeakMap<Cat, Solid>()
+  /** As the other toys meet them, after a step: one in the air is turned aside a little, one that walks goes on and bats
+   *  whatever is in its way. None of it hurts, and none of them minds another cat or the bazooka. */
+  solids(): Solid[] {
+    const out: Solid[] = []
+    for (const cat of this.list) {
+      if (cat.does !== 'fly' && cat.does !== 'walk' && cat.does !== 'land') { this.bodies.delete(cat); continue }
+      const flies = cat.does === 'fly', at: Vec3 = [cat.at[0], cat.at[1] + (flies ? 0 : CATS.radius), cat.at[2]]
+      let one = this.bodies.get(cat)
+      if (!one) this.bodies.set(cat, one = round(at, cat.v, CATS.radius, CAT.weight, { springs: CAT.springs, voice: 'soft', kin: 'cat', met: () => { if (cat.does === 'fly') { cat.at = [...one!.ends[0].at]; cat.v = [...one!.ends[0].v] } } }))
+      const [end] = one.ends
+      end.at = at; one.firm = !flies
+      const pace = cat.does === 'walk' ? CATS.walks : 0
+      end.v = flies ? [...cat.v] : [Math.sin(cat.yaw) * pace, 0, Math.cos(cat.yaw) * pace]
+      out.push(one)
+    }
+    return out
+  }
   /** `home` is the mouth of the barrel, or where the bazooka lies; null while it is nowhere. */
   step(seconds: number, world: World, targets: readonly Target[], home: Vec3 | null, floor: number): CatEvent[] {
     const events: CatEvent[] = [], dt = Math.min(0.05, Math.max(0, seconds))

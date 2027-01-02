@@ -9,6 +9,8 @@ export type World = {
   trace(from: Vec3, to: Vec3, radius: number): Struck | null
   /** The highest thing to stand on here that is not above `y`. */
   under(x: number, z: number, y: number): number
+  /** Another number whenever something to lie on has come or gone at once: what lies still then looks again. */
+  readonly changes?: number
 }
 export const sub = (a: Vec3, b: Vec3): Vec3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
 export const add = (a: Vec3, b: Vec3, k = 1): Vec3 => [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k]
