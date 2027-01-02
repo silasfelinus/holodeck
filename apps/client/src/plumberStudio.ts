@@ -29,7 +29,7 @@ import type { Piece } from '../../../packages/hidden-worlds/stunt-layout.ts'
 import { PIECES, courseSurface, emptyLevel, isHighBoard } from '../../../packages/hidden-worlds/stunt-layout.ts'
 import { DebbieAvatar } from './debbieAvatar.ts'
 import { studioXR } from './studioXR.ts'
-import { STUDIO_DEFAULTS, loadStudioPreferences, saveStudioPreferences, studioLevel, studioPreferencesFrom, studioReduced } from '../../../packages/hidden-worlds/studio-preferences.ts'
+import { STUDIO_DEFAULTS, STUDIO_WALL_DEFAULT, STUDIO_WALL_SWATCHES, loadStudioPreferences, saveStudioPreferences, studioLevel, studioPreferencesFrom, studioReduced } from '../../../packages/hidden-worlds/studio-preferences.ts'
 import type { StudioPreferences } from '../../../packages/hidden-worlds/studio-preferences.ts'
 import { buildStudioPortals } from './studioPortals.ts'
 import { buildStudioGliders } from './studioGliders.ts'
@@ -610,7 +610,23 @@ function start() {
   const motionSetting=$<HTMLSelectElement>('studio-motion'), textSetting=$<HTMLInputElement>('studio-text')
   const contrastSetting=$<HTMLInputElement>('studio-contrast'), prefsStatus=$('studio-preferences-status')
   let lastReduced = reduced()
+  const wallColor=$<HTMLInputElement>('studio-wall-color')
+  const swatches=STUDIO_WALL_SWATCHES.map(([name,hex])=>{
+    const button=document.createElement('button'), chip=document.createElement('span')
+    button.type='button'
+    chip.className='studio-wall-swatch'
+    chip.style.backgroundColor=hex
+    chip.setAttribute('aria-hidden','true')
+    button.append(chip,name)
+    button.onclick=()=>updatePreferences({wallColor:hex})
+    $('studio-wall-swatches').append(button)
+    return {button,hex}
+  })
   const applyPreferences=()=>{
+    dressing.setWallColor(preferences.wallColor)
+    wallColor.value=preferences.wallColor.toLowerCase()
+    $('studio-wall-value').textContent=preferences.wallColor
+    for(const {button,hex} of swatches) button.setAttribute('aria-pressed',String(hex===preferences.wallColor))
     document.documentElement.dataset.studioText=preferences.largerText?'large':'standard'
     document.documentElement.dataset.studioContrast=preferences.highContrast?'high':'standard'
     document.documentElement.dataset.studioMotion=reduced()?'reduced':'standard'
@@ -635,6 +651,9 @@ function start() {
     prefsStatus.textContent=saveStudioPreferences(store,preferences)
       ? 'Settings saved in this browser.' : 'Settings apply only while this page is open.'
   }
+  wallColor.addEventListener('input',()=>updatePreferences({wallColor:wallColor.value}))
+  wallColor.addEventListener('change',()=>updatePreferences({wallColor:wallColor.value}))
+  $('studio-wall-reset').onclick=()=>updatePreferences({wallColor:STUDIO_WALL_DEFAULT})
   volume.addEventListener('input',()=>updatePreferences({volume:volume.valueAsNumber}))
   mute.onclick=()=>{ updatePreferences({muted:!preferences.muted}); if (!preferences.muted) stuntSound.unlock() }
   motionSetting.onchange=()=>updatePreferences({motion:motionSetting.value as StudioPreferences['motion']})

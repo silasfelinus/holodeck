@@ -45,3 +45,6 @@ hr{width:100%;border:0;border-top:1px solid #43516b}label{font-size:.88rem;font-
 [data-studio-contrast="high"] :is(a,.controls summary,.eyebrow){color:#a5ffff}
 [data-studio-contrast="high"] button[aria-pressed=true]{color:#000;background:#a5ffff;border-color:#a5ffff}
 [data-studio-contrast="high"] :focus-visible{outline:3px solid #ffdf61;outline-offset:3px}
+
+#studio-wall-colors { min-inline-size: 0; }
+.studio-wall-swatch { display:inline-block; width:1em; height:1em; margin-inline-end:.4em; border:1px solid currentColor; vertical-align:middle; }
