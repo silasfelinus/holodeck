@@ -413,7 +413,7 @@ function start() {
       const next = await DebbieAvatar.load(file, scene, () => epoch === avatarEpoch && !scene.isDisposed && !request.signal.aborted, signal)
       if (!next) return
       debbie = next
-      avatarStatus.textContent = 'Debbie is ready on Floor. Other stations use the stand-in.'
+      avatarStatus.textContent = 'Debbie is ready. Practice stations use poses on her rig; the transition gallery uses the stand-in.'
       if (file) {
         resetFloor()
         updateMode('free')
@@ -705,7 +705,8 @@ function start() {
       const renderPosition = staged?.position ?? actor.position
       const waitsOnTallBoard=diveFrame && highDive.piece?.kind==='ceilingBoard' && highDive.phase==='board' && actor.motion==='idle'
       const clip = waitsOnTallBoard ? debbie?.draw('idle',actor.pose,actor.position,actor.yaw,dt)
-        : catFrame || diveFrame ? debbie?.drawApparatus(actor.motion,actor.pose,actor.position,actor.yaw,actor.grip)
+        : catFrame || diveFrame || mode==='rope' || mode==='trapeze' || mode==='pole' || mode==='pool'
+          ? debbie?.drawApparatus(actor.motion,actor.pose,actor.position,actor.yaw,actor.grip)
         : visible && (mode==='free' || mode==='portal')
           ? debbie?.draw(actor.motion,renderPose,renderPosition,actor.yaw,dt,turn ? undefined : staged) : undefined
       const crop = !clip && staged?.crop ? Plane.FromPositionAndNormal(Vector3.FromArray(staged.crop.point),Vector3.FromArray(staged.crop.normal)) : null
