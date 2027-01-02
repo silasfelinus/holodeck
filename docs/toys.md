@@ -42,6 +42,34 @@ If the path back is obstructed, it returns to your hand after a short wait; do n
 Pick either hand in Assets; choosing the other hand transfers it instead of cloning it.
 Putting it away, switching rooms or losing controller tracking cancels the flight.
 
+### The deck of cards
+
+Conductor holodeck/t-205. Silas on 2027-01-01: "I expect to be able to hold virtual deck that can be set to pull tarot
+cards, kind robots resource objects like characters, or standard cards." There is one deck. Assets → **Card decks**
+sets what is in it: the classic 52, Kind Robots with two Jokers, or a choice of cards from both. Tarot (t-206) and
+resource cards (t-207) are more choices on that page. A card is only ever a card: none of them does or calls anything.
+
+| | headset | page |
+| --- | --- | --- |
+| Draw | the other hand at the deck: grip or trigger | click the deck |
+| Deal to where you point | trigger of the hand with the deck | click the felt, or the floor |
+| Shuffle | A or X of that hand | T |
+| Turn over | trigger: the cards in the hand, or the one it is at | click it |
+| Play one | A or X: the front card goes where the hand points | click it in your hand, then a place |
+| Lay down, throw | open the hand; over the deck they go back on it | |
+| Take one up | grip at it, or point at it from up to four metres | |
+| Put the deck down | open the hand; the trigger of an empty hand still draws from it | G |
+
+Cards lie on tables and the floor, and on each other. AR does not know most real tables: lay a card on one gently
+and there is a table from then on, an arm's length wide, which the next cards land on too. On the page they lie on a
+felt before the picture. Everything a hand does is on the tablet as well, for one hand or a phone, and happens in the
+room at once. Going somewhere else or putting the deck away brings every card home. There are two things that no
+label mentions.
+
+`packages/toys/decks.ts` knows which card is where, `cards.ts` how cards fan, lie and fly, `cardArt.ts` paints them,
+`cardMesh.ts` draws all of them in one call, and `toyDeck.ts` is the hands. A new kind of card needs a `Deck` of cards
+and, in `paintFace`, its face. The faces are painted in code; illustrated ones come with t-206.
+
 ### The Party shelf
 
 Asked for on 2026-12-26 ("things that will make good dance party effects. Sparklers, air painting
