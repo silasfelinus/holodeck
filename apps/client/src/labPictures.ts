@@ -52,6 +52,8 @@ export class LabPictures {
   private readonly near: ({ id: string; since: number } | null)[] = Array.from({ length: LARGE.across * LARGE.down }, () => null); private readonly coming = new Set<string>()
   private readonly canvas = document.createElement('canvas'); private readonly paper: CanvasRenderingContext2D
   private readonly blobs = new Map<string, Blob>(); private frame = 0; private readonly slow: string[] = []; private gone = false
+  /** What is written in each place of `words`: its riddle (0), its name (1) or nothing yet. */
+  readonly told = new Int8Array(ELEMENTS.length).fill(-1)
   /** Goes up when a picture has come. */
   version = 0
 
@@ -109,4 +111,7 @@ export class LabPictures {
   get waiting() { return this.queue.length + this.busy + this.slow.length }
   dispose() { this.gone = true; for (const link of this.links.values()) URL.revokeObjectURL(link); for (const p of this.kept.values()) p.close(); for (const s of [this.small, this.large, this.words]) s.texture.dispose() }
 }
+/** The tower and somebody's own room show the same globes, never at the same moment: one set of pictures serves both. */
+const shared = new WeakMap<Scene, LabPictures>()
+export function picturesOf(scene: Scene): LabPictures { let own = shared.get(scene); if (!own) { shared.set(scene, own = new LabPictures(scene)); const made = own; scene.onDisposeObservable.addOnce(() => { made.dispose() }) } return own }
 export const ALL = ELEMENTS.length

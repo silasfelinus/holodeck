@@ -1,5 +1,5 @@
 import { EffectRegistry } from '../../../packages/hidden-worlds/effect-registry.ts'
-import type { ComfortSettings, Point } from '../../../packages/hidden-worlds/effect-registry.ts'
+import type { ComfortSettings, Effect, Point } from '../../../packages/hidden-worlds/effect-registry.ts'
 
 /** First renderer in the room register: Holodeck's transient toy sprites, not held/placed props. */
 type WallMarkView = { policy(opacity: number, motion: number): void; clear(): void }
@@ -58,6 +58,16 @@ export class ArEffects {
       remove: () => this.wallMarks?.clear(),
     })
   }
+  /** A larger thing signs in with all its parts: the same Clear all, comfort and fading hold for it. False, and nothing is kept, when they do not fit. */
+  join(parts: readonly Effect[]): boolean {
+    const { registry } = this, done: Effect[] = []
+    if (!registry) return false
+    for (const part of parts) { if (registry.register(part)) { done.push(part); continue } for (const p of done) registry.remove(p.id); return false }
+    registry.tick({ seconds: 0, tracked: this.tracked, feet: this.feet })
+    return true
+  }
+  /** It has gone by itself. */
+  part(ids: readonly string[]) { for (const id of ids) this.registry?.remove(id) }
   clear() {
     if (!this.registry) return
     this.registry.clear()

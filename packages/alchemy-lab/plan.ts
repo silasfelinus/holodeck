@@ -27,7 +27,7 @@ export const alcoveSide = (alcove: number) => alcove + (alcove < plan.door - 1 ?
 export const alcoveAt = (side: number): number | null => side === plan.window || side === plan.door ? null : side < plan.door ? side - 1 : side - 2
 
 /** `yaw` is the way a globe's plaque faces: into the room. */
-export type Place = { at: Vec3; yaw: number }
+export type Place = { at: Vec3; yaw: number; /** Beside a globe of the tower's; 1 when nothing is said. */ size?: number }
 /** The top of a board. The first shelf is the highest. */
 export const boardTop = (row: number) => plan.shelf.first + (4 - row) * plan.shelf.pitch
 /** Where the element with this permanent slot stands, by the foot of its globe. */
@@ -54,7 +54,7 @@ export function alcoveStand(alcove: number): Stand {
   const side = alcoveSide(alcove)
   return { at: along(side, LAB.apothem - 0.95, 0, 0), yaw: sideYaw(side) }
 }
-export const CAULDRON = { at: [0, 0, 0] as Vec3, ...plan.cauldron } as const
+export const CAULDRON = { at: [0, 0, 0] as Vec3, ...plan.cauldron, /** How far what was made comes up out of it. */ rise: 0.62 } as const
 export const BOOK = plan.book as { at: Vec3; yaw: number; lean: number; width: number; height: number; foot: number }
 export const CANDLES = plan.candles as [number, number, number, number][]
 
@@ -73,18 +73,4 @@ export function nearestSide(x: number, z: number): { side: number; left: number 
 export function walkable(x: number, z: number, body = 0.22): boolean {
   const { side, left } = nearestSide(x, z)
   return left > body + (alcoveAt(side) === null ? 0.05 : plan.shelf.depth) && SOLID.every(s => Math.hypot(x - s.x, z - s.z) > s.radius + body)
-}
-
-/** How far to each side of straight ahead a collection still counts as in sight. A headset sees about 50 degrees; the rest is for a quick turn of the head. */
-export const SEEN = 82 * Math.PI / 180
-/** Which collections somebody at `at` who looks `ahead` could have in view, one bit for each. The others are not drawn at all. */
-export function inView(at: Vec3, ahead: Vec3): number {
-  const flat = Math.hypot(ahead[0], ahead[2])
-  if (flat < 0.5) return 1023
-  let mask = 0
-  for (let a = 0; a < 10; a++) for (const right of [-0.8, 0, 0.8]) {
-    const p = along(alcoveSide(a), LAB.apothem - 0.15, right, 0), x = p[0] - at[0], z = p[2] - at[2], l = Math.hypot(x, z)
-    if (l < 0.9 || (x * ahead[0] + z * ahead[2]) / l / flat > Math.cos(SEEN)) mask |= 1 << a
-  }
-  return mask
 }

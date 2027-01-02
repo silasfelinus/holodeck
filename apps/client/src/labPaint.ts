@@ -71,8 +71,8 @@ export function paintPlace(c: Ctx, wide: number, high: number, name: number, slo
   if (found) { const { rows, size } = fitted(c, e.name, wide - 12, name, 27, 13, s => `bold ${s}px ${SERIF}`); c.font = `bold ${size}px ${SERIF}`; c.fillText(rows.length > 1 ? e.name : rows[0]!, wide / 2, name / 2 + 1, wide - 10); return }
   const { rows, lead } = fitted(c, e.riddle, wide - 22, high - 22, 25, 12, s => `italic bold ${s}px ${SERIF}`); rows.forEach((row, i) => c.fillText(row, wide / 2, high / 2 + (i - (rows.length - 1) / 2) * lead))
 }
-export function paintSign(c: Ctx, y: number, wide: number, high: number, name: string, found: number, all: number) {
-  c.fillStyle = '#000'; c.fillRect(0, y, wide, high); c.fillStyle = '#fff'; c.textBaseline = 'middle'; c.textAlign = 'left'; c.font = `bold ${high * 0.56}px ${SERIF}`; c.fillText(name, high * 0.42, y + high * 0.53, wide - high * 2.6); c.textAlign = 'right'; c.font = `bold ${high * 0.46}px ${SERIF}`; c.fillText(found + '/' + all, wide - high * 0.36, y + high * 0.54)
+export function paintSign(c: Ctx, y: number, wide: number, high: number, name: string, found: number, all: number, turns = false) {
+  c.fillStyle = '#000'; c.fillRect(0, y, wide, high); c.fillStyle = '#fff'; c.textBaseline = 'middle'; c.textAlign = 'left'; c.font = `bold ${high * 0.56}px ${SERIF}`; if (turns) { c.fillText('‹', high * 0.34, y + high * 0.48); c.textAlign = 'center'; c.fillText(name + '  ' + found + '/' + all, wide / 2, y + high * 0.53, wide - high * 2.4); c.textAlign = 'right'; c.fillText('›', wide - high * 0.34, y + high * 0.48); return } c.fillText(name, high * 0.42, y + high * 0.53, wide - high * 2.6); c.textAlign = 'right'; c.font = `bold ${high * 0.46}px ${SERIF}`; c.fillText(found + '/' + all, wide - high * 0.36, y + high * 0.54)
 }
 /** Words in the air: a line, and a smaller one that may run on. Returns how much of the height it took. */
 export function paintSaying(c: Ctx, wide: number, high: number, line: string, more: string, grow = 1, boxed = false, strong = false) {
