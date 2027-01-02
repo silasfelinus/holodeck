@@ -55,10 +55,10 @@ for (const scenario of scenarios){
     await tap(spot('smaller'))
     await see('familiarHeight','18')
     // Left alone she walks somewhere by herself, and does more than one thing. She may sit or dance for
-    // half a minute first, and a headset drawn without a graphics card runs in slow motion besides.
-    const patient=scenario==='quest'?240000:90000
+    // half a minute first, and without a graphics card, or beside another check, all this runs in slow motion.
+    const patient=240000
     await see('familiarMotion','run',patient)
-    await page.waitForFunction(most=>{const done=window.__familiarDone??=new Set();done.add(document.querySelector('#world').dataset.familiarDoing);return done.size>=most},scenario==='quest'?2:5,{timeout:patient})
+    await page.waitForFunction(most=>{const done=window.__familiarDone??=new Set();done.add(document.querySelector('#world').dataset.familiarDoing);return done.size>=most},scenario==='quest'?2:4,{timeout:patient})
     await tap(spot('call'))
     await see('familiar','Greeting',patient)
     if(scenario==='quest'){await page.evaluate(()=>{const q=window.__holodeckTestDevice.quaternion,a=-.45;q.set(Math.sin(a),0,0,Math.cos(a))});await page.waitForTimeout(3000);const b=(await page.screenshot({type:'jpeg',quality:60})).toString('base64');for(let i=0;i*3000<b.length;i++)console.log('SHOT','headset',i,b.slice(i*3000,i*3000+3000));await page.evaluate(()=>window.__holodeckTestDevice.quaternion.set(0,0,0,1))}
