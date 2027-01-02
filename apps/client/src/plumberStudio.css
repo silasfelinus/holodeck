@@ -30,3 +30,18 @@ hr{width:100%;border:0;border-top:1px solid #43516b}label{font-size:.88rem;font-
 
 #stunt-designer fieldset{min-width:0;border:1px solid #69819c;border-radius:8px;margin:8px 0;padding:8px}#stunt-designer select,#stunt-designer input:not([type=file]){width:100%;min-width:0;font:inherit}#stunt-designer input:not([type=file]){color:inherit;background:#2d4059;border:1px solid #69819c;border-radius:6px;min-height:40px;padding:4px 8px}#stunt-designer .actions{margin:6px 0}#stunt-designer .maker-coords{display:grid;grid-template-columns:1fr 1fr;gap:4px;align-items:center}#stunt-designer [hidden]{display:none}
 .courses[hidden]{display:none}
+
+.controls details .studio-check{display:flex;align-items:center;gap:.65rem;min-height:44px}
+.studio-check input{width:1.2em;height:1.2em}
+#studio-motion{width:100%;min-width:0}
+:root[data-studio-text="large"]{font-size:20px}
+:root[data-studio-text="large"] .controls p{font-size:.94rem}
+:root[data-studio-text="large"] .controls button{overflow-wrap:anywhere}
+@media(min-width:761px){:root[data-studio-text="large"] .workspace{grid-template-columns:minmax(0,1fr) 340px}}
+:root[data-studio-contrast="high"],
+[data-studio-contrast="high"] :is(.controls,.readout,button,select,#stunt-designer input:not([type=file])){color:#fff;background:#000}
+[data-studio-contrast="high"] :is(.controls p,.readout span){color:#fff}
+[data-studio-contrast="high"] :is(.controls,.courses,button,select,.controls details,#stunt-designer fieldset){border-color:#fff}
+[data-studio-contrast="high"] :is(a,.controls summary,.eyebrow){color:#a5ffff}
+[data-studio-contrast="high"] button[aria-pressed=true]{color:#000;background:#a5ffff;border-color:#a5ffff}
+[data-studio-contrast="high"] :focus-visible{outline:3px solid #ffdf61;outline-offset:3px}

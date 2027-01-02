@@ -47,18 +47,18 @@ export function clockworkRehearsal(scene:Scene,canvas:HTMLCanvasElement) {
   const start=document.querySelector<HTMLButtonElement>('#clockwork-start')!, knock=document.querySelector<HTMLButtonElement>('#clockwork-knock')!
   const mute=document.querySelector<HTMLButtonElement>('#clockwork-mute')!
   const reset=document.querySelector<HTMLButtonElement>('#clockwork-reset')!, status=document.querySelector('#clockwork-status')!
-  const reduce=matchMedia('(prefers-reduced-motion: reduce)')
+  let reduce=false, level=.60
   let context:AudioContext|undefined, gain:GainNode|undefined, buffer:AudioBuffer|undefined, voice:AudioBufferSourceNode|undefined
   let enabled=false, muted=false, clock=0, previous:BandPhase|undefined
   function unlock(){ if(!context){context=new AudioContext();gain=context.createGain();gain.connect(context.destination);buffer=synth(context)}
-    gain!.gain.value=.252; void context.resume().catch(()=>{})
+    gain!.gain.value=level*.42; void context.resume().catch(()=>{})
   }
   function stop(){if(voice){voice.stop();voice.disconnect();voice=undefined}}
-  function gate(){if(!enabled||plate.phase!=='on'||muted||document.hidden){stop();return}
+  function gate(){if(!enabled||plate.phase!=='on'||muted||level===0||document.hidden){stop();return}
     if(!voice&&context&&gain&&buffer){voice=context.createBufferSource();voice.buffer=buffer;voice.loop=true;voice.connect(gain);voice.start()}
   }
   function cough(){
-    if(muted||document.hidden||!context||!gain)return
+    if(muted||level===0||document.hidden||!context||!gain)return
     const n=context.createBuffer(1,Math.round(context.sampleRate*.14),context.sampleRate)
     const d=n.getChannelData(0);let seed=47, low=0
     for(let i=0;i<d.length;i++){seed=(Math.imul(seed,1664525)+1013904223)>>>0;low+=.24*((seed/2**31-1)-low);d[i]=low*Math.sin(Math.PI*i/d.length)*.30}
@@ -70,11 +70,11 @@ export function clockworkRehearsal(scene:Scene,canvas:HTMLCanvasElement) {
       canvas.dataset.clockwork=state; knock.disabled=state!=='on'; if(state==='cough')cough();previous=state
     }
     gate();deck.material=wire.material=state==='on'?hot:off
-    basil.position.x=plate.foot;basil.position.y=state==='follow'&&!reduce.matches ? .012*Math.abs(Math.sin(plate.time*23)):0
+    basil.position.x=plate.foot;basil.position.y=state==='follow'&&!reduce ? .012*Math.abs(Math.sin(plate.time*23)):0
     const bait=state==='lure'||state==='follow';lure.setEnabled(bait);string.setEnabled(bait)
     lure.position.x=string.position.x=.27+plate.foot
     lure.position.y=.13+Math.max(0,1.4-plate.time)*.24;string.position.y=lure.position.y+.15
-    gears.forEach((g,i)=>{g.rotation.z=state==='on'&&!reduce.matches?Math.sin(clock*18+i)*.27:0})
+    gears.forEach((g,i)=>{g.rotation.z=state==='on'&&!reduce?Math.sin(clock*18+i)*.27:0})
   }
   start.addEventListener('click',()=>{try{unlock()}catch{/* Silent visual fallback. */}enabled=true;stop();plate.start();refresh()})
   knock.addEventListener('click',()=>{plate.knockOff();refresh()})
@@ -84,6 +84,7 @@ export function clockworkRehearsal(scene:Scene,canvas:HTMLCanvasElement) {
   document.addEventListener('visibilitychange',hidden)
   root.setEnabled(false)
   return {
+    setPreferences(volume:number,reduced:boolean){level=volume;reduce=reduced;if(gain)gain.gain.value=level*.42;gate()},
     update(show:boolean,dt:number){start.disabled=!show;root.setEnabled(show&&enabled);if(!show){plate.reset();enabled=false}else if(enabled){clock=(clock+Math.min(.1,Math.max(0,dt)))%1000;plate.step(dt)}refresh()},
     dispose(){document.removeEventListener('visibilitychange',hidden);stop();void context?.close();root.dispose();}
   }

@@ -5,6 +5,7 @@ import { StudioXRControls } from '../../../packages/hidden-worlds/studio-xr-cont
 /** Opt-in immersed spectator, anchored to the authored virtual stage, not an actual room scan. */
 export function studioXR(scene: Scene, canvas: HTMLCanvasElement, button: HTMLButtonElement, status: HTMLElement, changed: (active:boolean) => void, canEnter:()=>boolean) {
   let helper: WebXRExperienceHelper | undefined, disposed = false
+  let largerText=false, highContrast=false
   let active = false, sign: ReturnType<typeof makeSign> | undefined
   const mapping = new StudioXRControls()
   const unavailable = () => { status.textContent = 'Immersive VR is unavailable here. Keyboard, touch and standard gamepads still work.' }
@@ -25,7 +26,7 @@ export function studioXR(scene: Scene, canvas: HTMLCanvasElement, button: HTMLBu
         button.disabled = state === WebXRState.ENTERING_XR || state === WebXRState.EXITING_XR
         if (state !== WebXRState.IN_XR && state !== WebXRState.NOT_IN_XR) return
         active = state === WebXRState.IN_XR
-        if (active) { instance.camera.compensateOnFirstFrame = false; sign ??= makeSign(scene) }
+        if (active) { instance.camera.compensateOnFirstFrame = false; sign ??= makeSign(scene); sign.appearance(largerText,highContrast) }
         sign?.panel.setEnabled(active)
         button.textContent = active ? 'Leave VR' : 'Enter VR'
         canvas.dataset.studioXR = active ? 'vr' : 'flat'
@@ -58,6 +59,7 @@ export function studioXR(scene: Scene, canvas: HTMLCanvasElement, button: HTMLBu
     },
     ending,
     hint: (text:string) => sign?.hint(text),
+    appearance(large:boolean, contrast:boolean) { largerText=large;highContrast=contrast;sign?.appearance(large,contrast) },
     dispose() { disposed = true; ending(); helper?.dispose(); sign?.dispose() },
   }
 }
@@ -73,13 +75,13 @@ function makeSign(scene: Scene) {
   material.emissiveColor = Color3.White()
   panel.material = material
   const ctx = image.getContext()
-  let shown: string | undefined
+  let shown: string | undefined, largerText=false, highContrast=false
   const hint = (text:string) => {
     if (text===shown) return
     shown=text
-    ctx.fillStyle='#142036'; ctx.fillRect(0,0,768,384)
-    ctx.fillStyle='#ffcf80'; ctx.font='bold 44px sans-serif'; ctx.fillText('CAT ROOM · PLAY ANYWHERE',30,64,708)
-    ctx.fillStyle='#fff'; ctx.font='34px sans-serif'
+    ctx.fillStyle=highContrast?'#000':'#142036'; ctx.fillRect(0,0,768,384)
+    ctx.fillStyle='#ffcf80'; ctx.font=largerText?'bold 50px sans-serif':'bold 44px sans-serif'; ctx.fillText('CAT ROOM · PLAY ANYWHERE',30,64,708)
+    ctx.fillStyle='#fff'; ctx.font=largerText?'40px sans-serif':'34px sans-serif'
     const rows=['Right stick: move   •   Right trigger / A: jump',
       'Left trigger / B: use equipment   •   Grip: slide',
       'X: retry   •   Y or headset menu: leave VR', text]
@@ -87,5 +89,5 @@ function makeSign(scene: Scene) {
     image.update()
   }
   hint('Follow the gold rings to equipment.')
-  return {panel,hint,dispose:()=>{panel.dispose();material.dispose();image.dispose()}}
+  return {panel,hint,appearance(large:boolean,contrast:boolean){largerText=large;highContrast=contrast;const text=shown;shown=undefined;if(text)hint(text)},dispose:()=>{panel.dispose();material.dispose();image.dispose()}}
 }

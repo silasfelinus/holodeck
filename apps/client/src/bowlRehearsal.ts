@@ -44,6 +44,7 @@ interface Options {
   clearInput: () => void
   quietStage: () => void
   soundLevel: () => number
+  reduced: () => boolean
 }
 
 async function prepare(engine: Engine, source: Raw): Promise<BowlScene> {
@@ -114,7 +115,6 @@ export function bowlRehearsal(engine: Engine, stage: HTMLCanvasElement, ui: Opti
   const replay = $<HTMLButtonElement>('bowl-replay')
   const exit = $<HTMLButtonElement>('bowl-exit')
   const listeners = new AbortController()
-  const reduced = matchMedia('(prefers-reduced-motion: reduce)')
   const otherControls = new Map<HTMLElement, boolean>()
   let sceneSet: BowlScene | undefined, loaded = false, loading = false, active = false
   let qualified = false, paused = false, overhead = true, time = 0, lifecycle = 0
@@ -271,7 +271,7 @@ export function bowlRehearsal(engine: Engine, stage: HTMLCanvasElement, ui: Opti
     overhead = true
     staticView()
     selectTime(0)
-    setPause(reduced.matches)
+    setPause(ui.reduced())
     stage.dataset.bowlState = 'active'
     readout = { mode: mode.textContent ?? '', motion: motion.textContent ?? '' }
     mode.textContent = 'Goldfish bowl rehearsal'
@@ -291,9 +291,9 @@ export function bowlRehearsal(engine: Engine, stage: HTMLCanvasElement, ui: Opti
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) silence()
   }, { signal: listeners.signal })
-  reduced.addEventListener('change', () => { if (active && reduced.matches) setPause(true) }, { signal: listeners.signal })
   refresh()
   return {
+    motionChanged() { if (active && ui.reduced()) setPause(true) },
     recordDive(outcome: 'clean' | 'flop') {
       qualified = outcome === 'clean'
       refresh()

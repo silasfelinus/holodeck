@@ -71,3 +71,9 @@ Open **Cat Room → Cat Room Playground**, then choose **Enter VR** on the Movem
 - Left trigger or **B** uses nearby equipment, including climbing the high-board ladder, entering/launching the cartoon cannon, or climbing out of the pool. The right stick aims while Debbie is loaded in the cannon.
 - **X** retries the current layout; **Y** exits with both controllers connected. With one tracked controller, its stick and trigger move/jump, its grip slides and its secondary face button uses equipment. Use the headset menu to leave if no left **Y** is available.
 - Gold rings identify equipment entrances. On the trapeze, up/down pumps the swing; on the pole, up climbs and down slides; in the pool, steer to swim and use equipment to climb out. The gym is free play: you can take a different route or retry at any time.
+
+### Studio accessibility settings
+
+**Sound effects** contains master volume and mute for stunt cues, the Clockworkestra rehearsal, and uploaded Bowl rehearsal splash cues. The band’s own mute still applies to the band alone. **Appearance and motion** lets you follow your device, reduce optional effects, or restore standard effects. Reduced effects switches off the automatic Stage Cam default, suppresses Midnight’s optional close-up and enlarging splash motion, quiets decorative Clockworkestra motion, and opens the Bowl paused. It never changes Debbie’s movement, collisions, or jumps. The Stage Cam switch remains available separately.
+
+Larger text and high contrast affect the browser controls and the seated VR help card, not the authored set colors. Set them in the browser before entering VR. Settings stay in that browser across Studio visits; **Reset studio preferences** restores the defaults without changing the layout or progress. If storage is disabled, changes still apply until the page closes.

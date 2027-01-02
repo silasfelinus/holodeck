@@ -100,10 +100,24 @@
           <div class="actions"><button id="portal-action" type="button">Enter through wall curtain</button><button id="portal-retry" type="button">Reset entrance</button></div>
         </div>
       </section>
-      <details>
+      <details id="studio-sound">
         <summary>Sound effects</summary>
-        <label for="stunt-volume">Stunt effects volume</label><input id="stunt-volume" type="range" min="0" max="100" value="60">
-        <button id="stunt-mute" type="button" aria-pressed="false">Mute stunt effects</button>
+        <label for="stunt-volume">Studio volume</label><input id="stunt-volume" type="range" min="0" max="100" value="60">
+        <button id="stunt-mute" type="button" aria-pressed="false">Mute studio</button>
+      </details>
+      <details id="studio-access">
+        <summary>Appearance and motion</summary>
+        <label for="studio-motion">Optional motion effects</label>
+        <select id="studio-motion" aria-describedby="studio-motion-help">
+          <option value="system">Follow device setting</option>
+          <option value="reduced">Reduced</option>
+          <option value="standard">Standard</option>
+        </select>
+        <p id="studio-motion-help">Reduces decorative motion and close-ups. Debbie’s moves and controls stay the same.</p>
+        <label class="studio-check"><input type="checkbox" id="studio-text"> Larger text</label>
+        <label class="studio-check"><input type="checkbox" id="studio-contrast"> High contrast</label>
+        <button id="studio-preferences-reset" type="button">Reset studio preferences</button>
+        <p id="studio-preferences-status" role="status">Settings stay in this browser.</p>
       </details>
       <details>
         <summary>Debbie character preview</summary>
