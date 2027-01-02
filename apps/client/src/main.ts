@@ -159,6 +159,7 @@ import { boundedCharacterStep } from './characterStepTarget'
 import { placeCatalogProp } from './catalogProp'
 import { AR_FAMILIAR_PLACE, DebbieFamiliar } from './debbieFamiliar.ts'
 import { CatFamiliar } from './catFamiliar.ts'
+import { midnight } from './midnight.ts'
 import { CatRoomEditor } from './catRoomEditor.ts'
 import { CatRoomStarter } from './catRoomStarter.ts'
 import { CAT_ARRIVAL } from '../../../packages/hidden-worlds/cat-room-starter.ts'
@@ -342,8 +343,8 @@ export async function start(onFirstFrame: () => void) {
   const catStarter = new CatRoomStarter(scene)
   const familiarPath = (place: string, from: Vec3, to: Vec3, height: number) => place !== 'superfamous' || city.familiarPathClear(from,to,height)
   const familiar: DebbieFamiliar = new DebbieFamiliar(scene, canvas, floors, () => toolkit.refreshFamiliar(), familiarPath, () => cat.position ? [{ at: cat.position, reach: .2 }] : [])
-  // A cat from the owner's private 3D library, for this viewer alone.
-  const cat: CatFamiliar = new CatFamiliar({ scene, canvas, floors, changed: () => toolkit.refreshFamiliar(), pathClear: familiarPath, store: storage(),
+  // Midnight, or a cat from the owner's private 3D library, for this viewer alone.
+  const cat: CatFamiliar = new CatFamiliar({ scene, canvas, floors, changed: () => toolkit.refreshFamiliar(), pathClear: familiarPath, store: storage(), house: midnight(library => !maturity.isMature(library)),
     access: () => sharedMedia.catalogAccess(), allows: library => !maturity.isMature(library),
     others: () => { const debbie = familiar.bubbleContact(); return debbie ? [{ at: debbie.at, reach: .2 }] : [] } })
   // Cube World's studio, in the wing east of the hall.

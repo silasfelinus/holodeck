@@ -1,6 +1,13 @@
 # Owner-local Familiar playback boundary
 
-The tablet's cat (`catFamiliar.ts`) is the first familiar behind this seam. Its
+Midnight is not behind this seam. He is the same cat for everybody, so his file
+may sit in any 3D library the account can read, shared or not: `Midnight Cat.glb`,
+looked for in the 3D assets library (`kindrobots/3d-assets`) first. `midnight.ts`
+pins its size and SHA-256, and another file under that name is refused. The
+tablet's arrows go from him to the owner's own cats and back, and a library cat
+still comes only through everything below.
+
+The library cat (`catFamiliar.ts`) is the first familiar behind this seam. Its
 resolver is the owner's own tap, kept by `catKeeper.ts`:
 
 - It captures the signed-in account once, and asks everything with that sign-in.
