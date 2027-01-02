@@ -16,7 +16,7 @@ export type MachineInput = { x: number; z: number; use?: boolean; left?: boolean
 export type MachineMove = Extract<StuntMove, 'machine-launch' | 'bumper-bounce' | 'flipper-shot' | 'target-hit'>
 export type MachineCue = 'windup' | 'launch' | 'gate' | 'bump' | 'lift' | 'pop' | 'bumper' | 'flipper' | 'target' | 'cleared' | 'wash'
 /** `amount` is the 0 to 1 travel of the moving part, for drawing and for contact. */
-export type PieceState = { phase: 'rest' | 'windup' | 'active'; time: number; amount: number; /** Which way a fork is set: -1 left, 1 right. */ side?: -1 | 1; /** Recent knocks, so a tired bumper lets go. */ heat?: number; /** Seconds left of a brush's extra pass; spent once it has run out. */ again?: number }
+export type PieceState = { phase: 'rest' | 'windup' | 'active'; time: number; amount: number; /** Which way a fork is set: -1 left, 1 right. */ side?: -1 | 1; /** Recent knocks, so a tired bumper lets go. */ heat?: number; /** Knocks since reset: each kick leans a little differently, so no two passes are alike. */ knocks?: number; /** Seconds left of a brush's extra pass; spent once it has run out. */ again?: number }
 /** Something for her costume. The run reports it and never reads it back. */
 export type Splash = { what: Coat | 'scrub' | 'dry'; amount: number }
 export type Body = {
@@ -39,6 +39,8 @@ export type Body = {
 }
 /** A clear ball nobody is in. */
 export type IdleBall = { id: string; at: V3 }
+/** A landing mat the ball pops open on: its middle on the floor plan, half-size each way, and its top. */
+export type Pad = { x: number; z: number; w: number; d: number; top: number }
 /** A piece as the run sees it: the contract resolved once, plus its state. */
 export type Part = { id: string; kind: MachineKind; m: Machine; f: Frame; state: PieceState; touched: boolean; lines: V3[][] }
 type Local = { p: V3; v: V3; r: number }
@@ -130,6 +132,8 @@ export function deckFunnel({ m: { size: [w, , d] } }: Pick<Part, 'm'>): [from: V
   return [-1, 1].map(s => [[s * w / 2, 0, end + (w / 2 - half) * .62], [s * half, 0, end]])
 }
 const KNOCK_COOL = 1.4
+/** The most a bumper's kick varies, in radians from side to side. */
+const LEAN = .5
 /** 1 carries forward to the belt's exit, -1 back to its entry. */
 export const beltWay = ({ state }: Pick<Part, 'state'>): 1 | -1 => state.phase === 'active' ? 1 : -1
 
@@ -239,7 +243,9 @@ const RULES: Record<MachineKind, Rules> = {
       // Every quick repeat is weaker, so two bumpers can never juggle her for good.
       const heat = part.state.heat ?? 0, kick = part.m.speed * Math.max(.15, 1 - heat * .17)
       rebound(b, n, 0)
-      for (const i of [0, 2] as const) b.v[i] += n[i] * kick
+      const knocks = part.state.knocks = (part.state.knocks ?? 0) + 1, lean = (knocks * .618 % 1 - .5) * LEAN
+      b.v[0] += (n[0] * Math.cos(lean) + n[2] * Math.sin(lean)) * kick
+      b.v[2] += (n[2] * Math.cos(lean) - n[0] * Math.sin(lean)) * kick
       part.state.heat = heat + 1
       cue('bumper')
       if (heat < 5) { move('bumper-bounce'); coat(part.m.coat, .24) }
@@ -349,7 +355,11 @@ export class MachineRun {
   private still = 0
   private stuck = 0
   private tries = 0
+  /** Popped balls, and the seconds until a fresh one waits at home. */
   private gone: { id: string; time: number }[] = []
+  /** The last ride ended the proper way: out of the ball and onto a mat. */
+  finished = false
+  private readonly pads: readonly Pad[]
   private heard: MachineCue[] = []
   private moves: MachineMove[] = []
   private coats: Splash[] = []
@@ -359,7 +369,8 @@ export class MachineRun {
   private pressed = false
   private used = false
 
-  constructor(pieces: readonly PlacedMachine[]) {
+  constructor(pieces: readonly PlacedMachine[], pads: readonly Pad[] = []) {
+    this.pads = pads
     this.parts = pieces.map(piece => {
       const m = machineOf(piece)
       const lines = tubeLines(piece.kind, m)
@@ -378,6 +389,7 @@ export class MachineRun {
     this.body = undefined
     this.idle = this.homes()
     this.gone = []
+    this.finished = false
     this.steps = this.spare = this.still = this.stuck = this.tries = 0
     this.heard = []; this.moves = []; this.coats = []
     this.around = 0
@@ -402,12 +414,13 @@ export class MachineRun {
     this.idle = this.idle.filter(b => b !== ball)
     const body = this.tumble(ball.at, [0, 0, 0], yaw)
     body.p = [...ball.at]; body.r = BALL_RADIUS; body.ball = ball.id
+    this.finished = false
     return true
   }
   /** She may climb out of a ball that has nearly stopped on the floor. */
   get canClimbOut() {
     const b = this.body
-    return !!b?.ball && !b.held && !b.inside && b.p[1] < b.r + .15 && size(b.v) < .45
+    return !!b?.ball && !b.held && !b.inside && b.p[1] < b.r + .15 && size(b.v) < .3
   }
   climbOut(): boolean {
     const b = this.body
@@ -495,28 +508,59 @@ export class MachineRun {
   get standing(): { position: V3; yaw: number } | undefined {
     const b = this.body
     if (!b || (!this.freed && (b.ball || this.still < .18))) return
-    return { position: [b.p[0], 0, b.p[2]], yaw: b.yaw }
+    return { position: [b.p[0], this.ground(b), b.p[2]], yaw: b.yaw }
   }
 
   /** The rider steps away from the machine. Call once she has been handed back. */
   release() { this.body = undefined; this.freed = false; this.still = 0 }
 
+  /** The floor under a body: the stage, or a mat she has tumbled onto. */
+  private ground({ p, ball }: Body): number {
+    let top = 0
+    if (!ball) for (const pad of this.pads) if (p[1] > pad.top && Math.abs(p[0] - pad.x) < pad.w && Math.abs(p[2] - pad.z) < pad.d) top = Math.max(top, pad.top)
+    return top
+  }
+  /** Rolling into a mat bursts the ball, and drops her on it. */
+  private burst(body: Body) {
+    if (!body.ball || body.inside || body.p[1] > body.r + .05) return
+    // It has to roll onto the mat, not just brush past the edge of one.
+    const pad = this.pads.find(({ x, z, w, d }) => {
+      const dx = clamp(body.p[0], x - w, x + w) - body.p[0], dz = clamp(body.p[2], z - d, z + d) - body.p[2], far = Math.hypot(dx, dz)
+      return far < body.r / 2 && (far === 0 || dx * body.v[0] + dz * body.v[2] > .1 * far)
+    })
+    if (!pad) return
+    this.gone.push({ id: body.ball, time: 1.5 })
+    const way: V3 = [pad.x - body.p[0], 0, pad.z - body.p[2]], far = Math.hypot(way[0], way[2]), up = 1.5
+    // Thrown just far enough to come down in the middle.
+    const air = 2 * up / GRAVITY
+    body.v = [way[0] / air, up, way[2] / air]
+    body.p[1] = Math.max(body.p[1], pad.top + LOOSE_RADIUS)
+    if (far > .05) body.yaw = Math.atan2(way[0], way[2])
+    body.r = LOOSE_RADIUS
+    body.ball = undefined
+    this.finished = true
+    this.cue('pop')
+  }
+
   private advance(input: MachineInput, dt: number) {
     this.steps++
+    for (const ball of this.gone) ball.time -= dt
+    for (const { id } of this.gone.filter(b => b.time <= 0)) this.idle = [...this.idle, ...this.homes().filter(b => b.id === id)]
+    this.gone = this.gone.filter(b => b.time > 0)
     const body = this.body
-    if (body) this.move(body, input, dt)
+    if (body) { this.move(body, input, dt); this.burst(body) }
     for (const part of this.parts) this.runPart(part, input, dt)
     if (this.cleared !== this.wasCleared) { this.wasCleared = this.cleared; if (this.cleared) this.cue('cleared') }
     if (!body) return
     this.unstick(body, dt)
     const speed = size(body.v)
-    const resting = !body.held && body.grounded && speed < .3 && body.p[1] < body.r + .03
+    const resting = !body.held && body.grounded && speed < .3 && body.p[1] < this.ground(body) + body.r + .03
     this.still = resting ? this.still + dt : 0
   }
 
   /** Nothing can trap her: a wriggle, then a harder one, then the stagehands carry her to a ball's home. */
   private unstick(body: Body, dt: number) {
-    const caught = !body.held && (!!body.inside || body.p[1] > body.r + .05), loose = caught && size(body.v) < .07
+    const caught = !body.held && (!!body.inside || body.p[1] > this.ground(body) + body.r + .05), loose = caught && size(body.v) < .07
     this.stuck = loose ? this.stuck + dt : Math.max(0, this.stuck - dt * 2)
     if (size(body.v) > .6) this.tries = Math.max(0, this.tries - dt * .25)
     // Busy but going nowhere, like a ball juggled between two bumpers, counts as stuck too.
@@ -575,8 +619,9 @@ export class MachineRun {
       this.world(part, b, body)
       if (n && turnOut(part.f, n)[1] > .5) body.grounded = true
     }
-    if (body.p[1] < body.r) {
-      body.p[1] = body.r
+    const low = this.ground(body) + body.r
+    if (body.p[1] < low) {
+      body.p[1] = low
       rebound(body, [0, 1, 0], .25)
       body.grounded = true
     }

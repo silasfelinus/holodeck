@@ -28,6 +28,17 @@ A kind accepts only the settings it declares; anything else is refused when a la
 
 To add a kind: add its entry to `MACHINES`, its behavior to `RULES`, and its shape to `BUILD`. The level designer's tray and settings form fill themselves from the contract.
 
+## The Reluctant Pinball
+
+The first whole run, in [`reluctant-pinball.ts`](../packages/hidden-worlds/reluctant-pinball.ts). Open `/plumber.html` and press **The Reluctant Pinball**, or go straight to `/plumber.html?course=reluctant-pinball`.
+
+1. Walk left into the clear ball. The spring sends it through the tube and up the lift.
+2. Hold left or right before the fork.
+3. Flip her up into the target. A miss drops her on the belt, which brings her round for another go. The left side is kinder; the right side needs the flippers.
+4. Once the target is lit, the belt turns round, the car wash opens, and the ball pops on the crash pad.
+
+**Retry course** (X in VR) puts everything back at any moment. In VR the right stick walks and steers, and the two triggers are the flippers. It is plain layout data: **Edit layout** takes it apart.
+
 ## Using them
 
 Open `/plumber.html`, then **Level designer → Edit layout**. Pick a piece, set it up and place it. A new piece joins the nearest free end; **Join to nearest end** does the same for a placed one. **Play layout** and walk Debbie in.
@@ -36,13 +47,13 @@ Open `/plumber.html`, then **Level designer → Edit layout**. Pick a piece, set
 
 - **Spring launcher:** catches whoever rolls or walks in, winds up, and throws them forward.
 - **Circus gate:** shut and solid until its trigger opens it.
-- **Clear hamster ball:** walk up and climb in (F, left stick click, or the left trigger in VR). Steer it with the movement controls; climb out once it has nearly stopped.
+- **Clear hamster ball:** walk up and climb in (F, left stick click, or the left trigger in VR). Steer it with the movement controls; climb out once it has nearly stopped. It pops open when it rolls onto a crash pad, and a fresh one waits where it started.
 - **Ball lift:** carries whoever rolls in up to its exit, then comes back down.
 - **Clear, sloped and curved tubes:** for the ball, or for Debbie on her own. Without the ball she slides down and can crawl back up.
 - **Forked tube:** hold left or right before the split to choose; the signpost shows which way it is set. With no choice it goes the way its direction setting says.
 
 - **Pinball table:** a tilted table with side walls that lead down to a padded drain. Flippers, bumpers and targets placed over it stand on it and tilt to match. On a table steering is only a nudge.
-- **Bumper:** throws her away. Set how hard, how big, and what it leaves on her. Quick repeats get weaker.
+- **Bumper:** throws her away. Set how hard, how big, and what it leaves on her. Quick repeats get weaker, and each kick leans a little differently, so no two passes are alike.
 - **Flipper:** Space or A swings every flipper; Q or LB the left ones and E or RB the right ones. In VR the left and right triggers. Early flips send her across the table, late ones straight up.
 - **Target:** lights once and stays lit until reset, or for as long as its setting says.
 - **Soft return belt:** catches her without a bounce and carries her along. Set to start with the targets, it takes her back the way she came until they are all lit.
@@ -67,4 +78,4 @@ On a flat screen a ride-along camera follows through the clear walls. It can be 
 
 Try it under **Make a mess of Debbie** in Movement Studio. `messLook.ts` paints the coats in her own material, so they bend with her; while she is clean that code is compiled out.
 
-These are simple shapes in a virtual room, tested in a desktop browser. Nothing here has been tried on a headset.
+These are simple shapes in a virtual room, tested in a desktop browser and a simulated headset (`apps/client/tests/reluctant-pinball.mjs`). Nothing here has been tried on a real one.

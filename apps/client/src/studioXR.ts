@@ -58,7 +58,7 @@ export function studioXR(scene: Scene, canvas: HTMLCanvasElement, button: HTMLBu
       return active ? result : undefined
     },
     ending,
-    hint: (text:string) => sign?.hint(text),
+    hint: (text:string, title?:string) => sign?.hint(text, title),
     appearance(large:boolean, contrast:boolean) { largerText=large;highContrast=contrast;sign?.appearance(large,contrast) },
     dispose() { disposed = true; ending(); helper?.dispose(); sign?.dispose() },
   }
@@ -72,15 +72,16 @@ function makeSign(scene: Scene) {
   const material = new StandardMaterial('Seated VR controls',scene)
   material.disableLighting = true
   material.emissiveTexture = image
-  material.emissiveColor = Color3.White()
+  // The picture is the light; a white glow on top of it washes the words out.
+  material.diffuseColor = Color3.Black(); material.specularColor = Color3.Black(); material.emissiveColor = Color3.Black()
   panel.material = material
   const ctx = image.getContext()
-  let shown: string | undefined, largerText=false, highContrast=false
-  const hint = (text:string) => {
-    if (text===shown) return
-    shown=text
+  let shown: string | undefined, named = 'Cat Room', largerText=false, highContrast=false
+  const hint = (text:string, title = 'Cat Room') => {
+    if (text===shown && title===named) return
+    shown=text; named=title
     ctx.fillStyle=highContrast?'#000':'#142036'; ctx.fillRect(0,0,768,384)
-    ctx.fillStyle='#ffcf80'; ctx.font=largerText?'bold 50px sans-serif':'bold 44px sans-serif'; ctx.fillText('CAT ROOM · PLAY ANYWHERE',30,64,708)
+    ctx.fillStyle='#ffcf80'; ctx.font=largerText?'bold 50px sans-serif':'bold 44px sans-serif'; ctx.fillText(named.toUpperCase() + (named==='Cat Room' ? ' · PLAY ANYWHERE' : ''),30,64,708)
     ctx.fillStyle='#fff'; ctx.font=largerText?'40px sans-serif':'34px sans-serif'
     const rows=['Right stick: move   •   Right trigger / A: jump',
       'Left trigger / B: use equipment   •   Grip: slide',
@@ -89,5 +90,5 @@ function makeSign(scene: Scene) {
     image.update()
   }
   hint('Follow the gold rings to equipment.')
-  return {panel,hint,appearance(large:boolean,contrast:boolean){largerText=large;highContrast=contrast;const text=shown;shown=undefined;if(text)hint(text)},dispose:()=>{panel.dispose();material.dispose();image.dispose()}}
+  return {panel,hint,appearance(large:boolean,contrast:boolean){largerText=large;highContrast=contrast;const text=shown;shown=undefined;if(text)hint(text,named)},dispose:()=>{panel.dispose();material.dispose();image.dispose()}}
 }

@@ -335,7 +335,7 @@ export function buildStuntEditor(scene: Scene, floor: Mesh, changed: (level: Lev
     }
   })
   const onOpen = new URL(location.href).searchParams.get('course')
-  if (onOpen === 'cat-room-playground') {
+  if (onOpen === 'cat-room-playground' || onOpen === 'reluctant-pinball') {
     preset = onOpen
     layout = openStuntPreset(onOpen)
   }
