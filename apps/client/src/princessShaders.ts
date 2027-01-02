@@ -1,8 +1,10 @@
-// How the bridge and everything outside it are drawn: bold light and violet shadow with an ink
-// edge, like the game's Fever Dream pictures, worked out from the corners alone. No lamps, no
-// shadows, no pictures but the crew's own, so a Quest 2 has little to do for each pixel.
+// How the bridge and everything outside it are drawn, twice over. The finished pieces (`painted`
+// and the three after it) have their color, folds and shade in a picture, and here get a warm
+// light, a cool moon, a thin bright edge and, once free, every color there is. What is built in
+// code when those do not come is bold light and violet shadow with an ink edge, worked out from
+// the corners alone. No lamps, no shadows and one picture each, so a Quest 2 has little to do.
 import { Constants, ShaderMaterial, Vector3, Vector4 } from '@babylonjs/core'
-import type { Scene } from '@babylonjs/core'
+import type { Scene, Texture } from '@babylonjs/core'
 import { RAINBOW } from '../../../packages/space-princess/shapes.ts'
 
 const HEAD = `precision highp float;
@@ -11,7 +13,7 @@ uniform mat4 viewProjection;`
 const BOW = `vec3 bow(float t) { t = fract(t) * 7.0; ${RAINBOW.map((hex, i) => `vec3 r${i} = vec3(${[1, 3, 5].map(k => (parseInt(hex.slice(k, k + 2), 16) / 255).toFixed(3)).join(', ')});`).join(' ')}
   vec3 a = t < 1.0 ? r0 : t < 2.0 ? r1 : t < 3.0 ? r2 : t < 4.0 ? r3 : t < 5.0 ? r4 : t < 6.0 ? r5 : r6, b = t < 1.0 ? r1 : t < 2.0 ? r2 : t < 3.0 ? r3 : t < 4.0 ? r4 : t < 5.0 ? r5 : t < 6.0 ? r6 : r0; return mix(a, b, smoothstep(0.3, 0.7, fract(t))); }`
 /** What is far off goes the color of the horizon behind it. */
-const HAZE = `uniform vec4 haze; vec3 hazed(vec3 c, float far) { return mix(c, vec3(0.47, 0.13, 0.55), haze.x * smoothstep(haze.y, haze.z, far)); }`
+const HAZE = `uniform vec4 haze; uniform vec3 air; vec3 hazed(vec3 c, float far) { return mix(c, air, haze.x * smoothstep(haze.y, haze.z, far)); }`
 
 const toon = (many: boolean, parts: boolean) => ({ vertex: `${HEAD}
 attribute vec3 position; attribute vec3 normal; attribute vec2 uv; attribute vec4 color;${many ? ' attribute vec4 tint;' : ''}
@@ -43,6 +45,57 @@ void main() {
   k = mix(k, flash.rgb, flash.a);
   gl_FragColor = vec4(hazed(k, far), 1.0);
 }` })
+
+/** A finished piece. Its picture has the folds in it; a piece that never turns has its light in it as well (`plain`). `swim` is how far what sways goes, how much later the far end does, when it is, and how far all of it bends. For many of one, `tint` is how bright, when it began to sway, nothing, and how free it is. */
+const painted = (many: boolean, plain: boolean) => ({ vertex: `${HEAD}
+attribute vec3 position; attribute vec3 normal; attribute vec2 uv; attribute vec4 color;${many ? ' attribute vec4 tint;' : ''}
+uniform vec4 swim; uniform vec4 home; uniform vec3 eye; varying vec3 vN; varying vec2 vU; varying vec4 vC; varying vec3 vV;${many ? ' varying vec2 vT;' : ''}
+vec3 own(vec3 v) { return vec3(v.x * home.x - v.z * home.y, v.y, v.x * home.y + v.z * home.x); }
+void main() {
+  #include<instancesVertex>
+  float t = swim.z${many ? ' + tint.y * 6.28' : ''}, u = color.x * swim.y;
+  vec3 p = position + (swim.x * color.w + swim.w * color.x) * vec3(sin(t * 1.3 + u), 0.6 * cos(t * 1.1 + u * 0.8), 0.5 * sin(t * 0.9 + u * 1.2));
+  vec4 at = finalWorld * vec4(p, 1.0); gl_Position = viewProjection * at; vN = own(mat3(finalWorld) * normal); vV = own(eye - at.xyz); vU = uv; vC = color;${many ? ' vT = tint.xw;' : ''}
+}`, fragment: `precision highp float;
+varying vec3 vN; varying vec2 vU; varying vec4 vC; varying vec3 vV;${many ? ' varying vec2 vT;' : ''}
+uniform sampler2D page; uniform vec4 flash; uniform float happy; uniform float time; uniform float edge;
+${BOW} ${HAZE}
+void main() {
+  float far = length(vV); vec3 v = vV / far, n = normalize(vN); float face = dot(n, v); if (face < 0.0) { n = -n; face = -face; }
+  vec3 c = texture2D(page, vU).rgb; float joy = vC.y * ${many ? 'vT.y' : 'happy'};
+  if (joy > 0.01) c = mix(c, bow(vC.x * 1.5 + n.y * 0.10 - time * 0.05) * (0.35 + 1.1 * dot(c, vec3(0.30, 0.55, 0.15))), joy);
+  vec3 k = ${plain ? 'c' : `c * (vec3(0.30, 0.20, 0.38) * (0.75 + 0.25 * n.y) + vec3(1.02, 0.80, 0.76) * pow(clamp(dot(n, vec3(-0.6226, 0.5222, -0.5825)) * 0.72 + 0.28, 0.0, 1.0), 1.3) + vec3(0.20, 0.36, 0.42) * pow(clamp(dot(n, vec3(-0.4521, 0.3416, 0.8239)) * 0.7 + 0.3, 0.0, 1.0), 1.6))`};
+  float rim = 1.0 - face; k += rim * rim * rim * edge * mix(vec3(0.42, 0.12, 0.34), vec3(0.16, 0.42, 0.50), 0.5 + 0.5 * n.y);
+  k = mix(k, c * 1.25 + 0.05, vC.z);${many ? ' k *= vT.x;' : ''} k = mix(k, flash.rgb, flash.a);
+  gl_FragColor = vec4(hazed(k, far), 1.0);
+}` })
+
+/** The painted sky. A star is four corners of its own in the same mesh: its `color` is where in itself a corner is, which star, and how bright. */
+const HEAVEN = { vertex: `${HEAD} attribute vec3 position; attribute vec2 uv; attribute vec4 color; varying vec2 vU; varying vec4 vC; void main() {
+  #include<instancesVertex>
+  vU = uv; vC = color; gl_Position = viewProjection * finalWorld * vec4(position, 1.0); gl_Position.z = gl_Position.w * (color.w > 0.0 ? 0.99998 : 0.99999); }`, fragment: `precision highp float;
+varying vec2 vU; varying vec4 vC; uniform sampler2D page; uniform float time; uniform float calm;
+void main() { vec3 c = texture2D(page, vU).rgb; if (vC.w > 0.0) { vec2 q = abs(vC.xy); float r = length(q), beat = 1.0 - 0.3 * (1.0 - calm) * (0.5 + 0.5 * sin(time * (0.6 + vC.z * 1.7) + vC.z * 90.0)); c += vC.w * beat * mix(vec3(1.0, 0.84, 0.76), vec3(0.76, 0.92, 1.0), fract(vC.z * 7.0)) * (smoothstep(0.34, 0.0, r) + 0.5 * smoothstep(0.10, 0.0, min(q.x, q.y)) * smoothstep(1.0, 0.1, r)); }
+  gl_FragColor = vec4(c, 1.0); }` }
+
+/** Dark water that has the whole sky in it, a road of moonlight, and a pale line along the near waves. */
+const MIRROR = { vertex: `${HEAD} attribute vec3 position; uniform vec4 home; uniform vec3 eye; varying vec3 vP; varying vec3 vV; void main() {
+  #include<instancesVertex>
+  vec4 at = finalWorld * vec4(position, 1.0); vec3 d = at.xyz - eye; vP = position; vV = vec3(d.x * home.x - d.z * home.y, d.y, d.x * home.y + d.z * home.x); gl_Position = viewProjection * at; }`, fragment: `precision highp float;
+varying vec3 vP; varying vec3 vV; uniform sampler2D page; uniform vec3 drift; uniform float time; uniform vec3 moon; ${HAZE}
+void main() {
+  float far = length(vV); vec3 v = vV / far; vec2 w = vP.xz - drift.xz; float near = smoothstep(420.0, 10.0, far), slow = time * 0.35;
+  // Three swells across each other, and a ripple that is only there close by.
+  vec2 a = vec2(0.20, 0.97), b = vec2(-0.86, 0.51), d = vec2(0.72, 0.69); float p = dot(w, a) * 0.11 + slow, q = dot(w, b) * 0.19 - slow * 1.3 + sin(p) * 0.8, s = dot(w, d) * 0.47 + slow * 2.1 + sin(q) * 1.1;
+  vec2 lean = a * cos(p) * 0.055 + b * cos(q) * 0.060 + d * cos(s) * 0.050 * near + vec2(cos(w.x * 1.7 + sin(w.y * 1.1 + slow * 3.0)), cos(w.y * 1.9 - slow * 4.0 + sin(w.x * 0.9))) * 0.035 * near * near; lean *= mix(0.45, 1.0, near);
+  vec3 n = normalize(vec3(-lean.x, 1.0, -lean.y)), r = reflect(v, n); r.y = abs(r.y) + 0.005; r = normalize(r);
+  vec3 sky = texture2DLodEXT(page, vec2(atan(r.x, r.z) / 6.2831853 + 0.5, (90.0 - asin(r.y) * 57.29578) / ${(90 + 12).toFixed(1)}), 2.0).rgb;
+  float glance = 1.0 - max(0.0, dot(-v, n)); glance *= glance; glance = 0.10 + 0.86 * glance * glance;
+  vec3 c = mix(mix(vec3(0.055, 0.045, 0.125), vec3(0.07, 0.17, 0.23), 0.5 + 0.5 * sin(q)), sky * vec3(0.86, 0.82, 0.96), glance);
+  float road = max(0.0, dot(r, moon)); road *= road; road *= road; road *= road; road *= road; c += vec3(0.34, 0.78, 0.84) * (road * road * 0.16 + pow(road, 9.0) * 0.9);
+  c += vec3(0.50, 0.36, 0.48) * smoothstep(0.93, 1.0, sin(s)) * smoothstep(90.0, 12.0, far) * 0.30;
+  gl_FragColor = vec4(mix(c, air, smoothstep(180.0, 860.0, far) * 0.96), 1.0);
+}` }
 
 const SKY = { vertex: `${HEAD} attribute vec3 position; varying vec3 vD; void main() {
   #include<instancesVertex>
@@ -97,22 +150,22 @@ const PAGE = { vertex: `${HEAD} attribute vec3 position; attribute vec2 uv; vary
   vUV = uv; gl_Position = viewProjection * finalWorld * vec4(position, 1.0); }`, fragment: `precision highp float; varying vec2 vUV; uniform sampler2D page; uniform vec4 how; uniform float time;
 void main() { vec4 c = texture2D(page, vUV); float line = 0.86 + 0.14 * sin(vUV.y * 150.0 - time * 5.0); c.rgb = mix(c.rgb * how.x, c.rgb * line + vec3(0.02, 0.10, 0.16), how.y); c.a *= how.z * mix(1.0, 0.93 * smoothstep(0.0, 0.16, 1.0 - vUV.y + 0.02) , how.y); if (c.a < 0.02) discard; gl_FragColor = c; }` }
 
-export type Look = 'toon' | 'many' | 'creature' | 'creatures' | 'sky' | 'water' | 'dab' | 'page' | 'aim'
-const SOURCE = { toon: toon(false, false), many: toon(true, false), creature: toon(false, true), creatures: toon(true, true), sky: SKY, water: WATER, dab: DAB, aim: DAB, page: PAGE }
+export type Look = 'toon' | 'many' | 'creature' | 'creatures' | 'sky' | 'water' | 'dab' | 'page' | 'aim' | 'painted' | 'paintedMany' | 'plain' | 'plainMany' | 'heaven' | 'mirror'
+const SOURCE = { painted: painted(false, false), paintedMany: painted(true, false), plain: painted(false, true), plainMany: painted(true, true), heaven: HEAVEN, mirror: MIRROR, toon: toon(false, false), many: toon(true, false), creature: toon(false, true), creatures: toon(true, true), sky: SKY, water: WATER, dab: DAB, aim: DAB, page: PAGE }
 const LAMP = new Vector3(-0.38, 0.72, -0.34).normalize()
 
 /** Every material of the place, and the few numbers that all of them want each frame. */
 export class PrincessLooks {
-  readonly all: ShaderMaterial[] = []; time = 0; calm = 0
+  readonly all: ShaderMaterial[] = []; time = 0; calm = 0; /** Where the chair is and how far it is turned, so that the light keeps its side. */ readonly home = new Vector4(1, 0, 0, 0); readonly air = new Vector3(0.47, 0.13, 0.55)
   private readonly scene: Scene
   constructor(scene: Scene) { this.scene = scene }
-  make(look: Look, name: string, inside = false): ShaderMaterial {
-    const { scene } = this, attributes = ['position', 'normal', 'uv', 'color', ...(look === 'many' || look === 'creatures' ? ['tint'] : look === 'dab' || look === 'aim' ? ['tint', 'how'] : [])], blend = look === 'dab' || look === 'aim' || look === 'page'
-    const m = new ShaderMaterial('princess-' + name, scene, { vertexSource: SOURCE[look].vertex, fragmentSource: SOURCE[look].fragment }, { attributes, uniforms: ['world', 'view', 'viewProjection', 'eye', 'swim', 'flash', 'lamp', 'ink', 'time', 'haze', 'back', 'belly', 'fin', 'happy', 'calm', 'drift', 'how'], samplers: look === 'page' ? ['page'] : [], needAlphaBlending: blend })
+  make(look: Look, name: string, inside = false, picture: Texture | null = null): ShaderMaterial {
+    const { scene } = this, paged = look === 'page' || picture !== null, attributes = ['position', 'normal', 'uv', 'color', ...(look === 'many' || look === 'creatures' || look === 'paintedMany' || look === 'plainMany' ? ['tint'] : look === 'dab' || look === 'aim' ? ['tint', 'how'] : [])], blend = look === 'dab' || look === 'aim' || look === 'page'
+    const m = new ShaderMaterial('princess-' + name, scene, { vertexSource: SOURCE[look].vertex, fragmentSource: SOURCE[look].fragment }, { attributes, uniforms: ['world', 'view', 'viewProjection', 'eye', 'swim', 'flash', 'lamp', 'ink', 'time', 'haze', 'back', 'belly', 'fin', 'happy', 'calm', 'drift', 'how', 'home', 'air', 'edge', 'moon'], samplers: paged ? ['page'] : [], needAlphaBlending: blend })
     if (blend) m.disableDepthWrite = true; if (look === 'aim') m.depthFunction = Constants.ALWAYS
-    m.backFaceCulling = look !== 'page' && look !== 'sky' && look !== 'dab' && look !== 'aim'
-    m.setVector3('lamp', LAMP).setVector4('flash', new Vector4(0, 0, 0, 0)).setVector4('swim', new Vector4(0, 0, 0, 0)).setFloat('ink', inside ? 0.35 : 1).setVector4('haze', inside ? new Vector4(0, 1, 2, 0) : new Vector4(0.82, 70, 420, 0)).setVector4('how', new Vector4(1, 0, 1, 0)).setVector3('drift', Vector3.Zero())
-    m.onBindObservable.add(() => { const effect = m.getEffect(), at = scene.activeCamera?.globalPosition; if (at) effect.setVector3('eye', at); effect.setFloat('time', this.time); effect.setFloat('calm', this.calm) })
+    m.backFaceCulling = look !== 'page' && look !== 'sky' && look !== 'dab' && look !== 'aim' && look !== 'heaven' && look !== 'mirror' && !look.startsWith('pa') && !look.startsWith('plain'); if (picture) m.setTexture('page', picture)
+    m.setVector3('lamp', LAMP).setVector4('flash', new Vector4(0, 0, 0, 0)).setVector4('swim', new Vector4(0, 0, 0, 0)).setFloat('ink', inside ? 0.35 : 1).setVector4('haze', inside ? new Vector4(0, 1, 2, 0) : new Vector4(0.82, 70, 420, 0)).setVector4('how', new Vector4(1, 0, 1, 0)).setVector3('drift', Vector3.Zero()).setFloat('edge', 0.55).setFloat('happy', 0)
+    m.onBindObservable.add(() => { const effect = m.getEffect(), at = scene.activeCamera?.globalPosition; if (at) effect.setVector3('eye', at); effect.setFloat('time', this.time); effect.setFloat('calm', this.calm); effect.setVector4('home', this.home); effect.setVector3('air', this.air) })
     this.all.push(m); return m
   }
   dispose() { for (const m of this.all) m.dispose(); this.all.length = 0 }
