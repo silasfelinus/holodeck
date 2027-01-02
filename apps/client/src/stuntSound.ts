@@ -1,4 +1,7 @@
-import type { StuntCue } from '../../../packages/hidden-worlds/plumber-controller.ts'
+import type { StuntCue as FloorCue } from '../../../packages/hidden-worlds/plumber-controller.ts'
+import type { MachineCue } from '../../../packages/hidden-worlds/machine-run.ts'
+
+export type StuntCue = FloorCue | MachineCue
 
 type Shape = [seconds: number, sweepFrom: number, sweepTo: number, cutoff: number, air: number, body: number, tail: number]
 // Single, original foley gestures, not tunes or loops.
@@ -8,6 +11,10 @@ const SHAPES: Record<StuntCue, Shape> = {
   wallContact: [.065, 270, 115, 4000, .61, .37, 7],
   kickOff: [.153, 270, 66, 1250, .77, .22, 3.3],
   crashPad: [.231, 79, 37, 450, .46, .74, 4.4],
+  windup: [.34, 60, 190, 900, .34, .22, .6],
+  launch: [.29, 420, 70, 1800, .42, .62, 3.1],
+  gate: [.22, 150, 240, 1400, .5, .3, 2.6],
+  bump: [.12, 330, 140, 2600, .3, .6, 4.2],
 }
 
 export function makeStuntCue(cue: StuntCue, rate: number): Float32Array {

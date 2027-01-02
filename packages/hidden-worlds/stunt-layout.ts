@@ -1,3 +1,6 @@
+import { fitsStage, isMachine, MACHINES, parseSettings, STAGE_TOP } from './machine-piece.ts'
+import type { MachineSettings, PlacedMachine } from './machine-piece.ts'
+
 // A synthetic local practice room, not a real-room snapshot or shared save.
 export const PIECES = {
   platform: { label: 'Platform', size: [.66, .18, .65], color: '#3cb7a5', contact: 'solid' },
@@ -8,10 +11,14 @@ export const PIECES = {
   highBoard: { label: 'High diving board', size: [.34, .57, .74], color: '#60b7d2', contact: 'solid' },
   ceilingBoard: { label: 'Ceiling high dive', size: [.34, 2.05, .74], color: '#60b7d2', contact: 'solid' },
   rope: { label: 'Balance rope', size: [.18, .24, 1.24], color: '#e3bc6c', contact: 'rope' },
+  // Obstacle-machine pieces carry their own settings; see machine-piece.ts.
+  ...MACHINES,
 } as const
 export type PieceKind = keyof typeof PIECES
-export type Piece = { id: string; kind: PieceKind; x: number; y: number; z: number; turn: number }
+export type Piece = { id: string; kind: PieceKind; x: number; y: number; z: number; turn: number; set?: MachineSettings }
 export type Level = { version: 1; name: string; pieces: Piece[]; start?: [number, number]; theme?: 'cat-playground' }
+/** The obstacle-machine pieces among these, in layout order. */
+export const machinesIn = (pieces: readonly Piece[]) => pieces.filter((p): p is PlacedMachine => isMachine(p.kind))
 export function isHighBoard(kind:PieceKind):kind is 'highBoard'|'ceilingBoard' { return kind==='highBoard'||kind==='ceilingBoard' }
 export type Landing = { height: number; contact: 'solid' | 'crash' | 'spring' | 'rope' }
 export const MAX_PIECES = 40
@@ -34,9 +41,16 @@ export function parseLevel(value: unknown): Level {
   const pieces: Piece[] = value.pieces.map(p => {
     if (!record(p) || typeof p.id !== 'string' || !/^[a-zA-Z0-9_-]{1,50}$/.test(p.id) || ids.has(p.id) ||
       typeof p.kind !== 'string' || !Object.hasOwn(PIECES,p.kind) || !num(p.x,-1.4,1.4) || !num(p.z,-1.4,1.4) ||
-      !num(p.y,0,1.4) || !num(p.turn,0,3) || !Number.isInteger(p.turn))
+      !num(p.y,0,isMachine(p.kind) ? STAGE_TOP : 1.4) || !num(p.turn,0,3) || !Number.isInteger(p.turn))
       throw new Error('A piece has an invalid type, placement, rotation, or duplicate identity.')
     const kind = p.kind as PieceKind
+    if (isMachine(kind)) {
+      const set = parseSettings(kind,p.set)
+      const machine: PlacedMachine = {id:p.id,kind,x:p.x,y:p.y,z:p.z,turn:p.turn,...(set ? {set} : {})}
+      if (!fitsStage(machine)) throw new Error('Keep the whole piece inside the room.')
+      ids.add(p.id)
+      return machine
+    }
     const [w,,d] = PIECES[kind].size
     if (kind==='ceilingBoard' && p.y!==0) throw new Error('Keep the ceiling high dive on the floor.')
     const turn = p.turn
@@ -72,7 +86,7 @@ export function readSlots(raw: string | null): SaveSlot[] {
 export function courseSurface(pieces: readonly Piece[], x: number, z: number, maxHeight: number): Landing {
   let best: Landing = { height:0, contact:'solid' }
   for (const p of pieces) {
-    if (p.kind === 'cannon' || isHighBoard(p.kind)) continue
+    if (p.kind === 'cannon' || isHighBoard(p.kind) || isMachine(p.kind)) continue
     const dims = PIECES[p.kind]
     const [w,h,d] = dims.size
     const a = p.turn*Math.PI/2, cos = Math.cos(a), sin = Math.sin(a)

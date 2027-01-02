@@ -1,11 +1,15 @@
 import { Color3, Mesh, MeshBuilder, PointerEventTypes, StandardMaterial, VertexData } from '@babylonjs/core'
 import type { Scene } from '@babylonjs/core'
 import { highBoardHeight, highBoardRungCount, HIGH_BOARD_LENGTH, HIGH_BOARD_RUNG_SPACING, HIGH_BOARD_WIDTH } from '../../../packages/hidden-worlds/high-dive.ts'
-import { emptyLevel, isHighBoard, MAX_LEVEL_BYTES, parseLevel, parseLevelJson, PIECES, readSlots } from '../../../packages/hidden-worlds/stunt-layout.ts'
+import { emptyLevel, isHighBoard, machinesIn, MAX_LEVEL_BYTES, parseLevel, parseLevelJson, PIECES, readSlots } from '../../../packages/hidden-worlds/stunt-layout.ts'
 import type { Level, Piece, PieceKind, SaveSlot } from '../../../packages/hidden-worlds/stunt-layout.ts'
 import { openStuntPreset, STUNT_PRESETS } from '../../../packages/hidden-worlds/stunt-presets.ts'
 import type { StuntPreset } from '../../../packages/hidden-worlds/stunt-presets.ts'
 
+import { isMachine, machineOf, MACHINES, snapPiece } from '../../../packages/hidden-worlds/machine-piece.ts'
+import type { MachineSettings, MachineSpec, PlacedMachine } from '../../../packages/hidden-worlds/machine-piece.ts'
+import { machineLook } from './stuntMachines.ts'
+import type { MachineLook } from './stuntMachines.ts'
 import { CANNON_MOUTH } from '../../../packages/hidden-worlds/stunt-cannon-presentation.ts'
 
 const STORAGE = 'holodeck.break-a-leg.layouts.v1'
@@ -94,6 +98,7 @@ export function buildStuntEditor(scene: Scene, floor: Mesh, changed: (level: Lev
   let slots: SaveSlot[] = []
   try { slots = readSlots(localStorage.getItem(STORAGE)) } catch { /* file export still works */ }
   const meshes = new Map<string,Mesh>()
+  const looks = new Map<string,MachineLook>()
   const mouthMaterial = new StandardMaterial('cannon-mouth-shadow',scene)
   mouthMaterial.diffuseColor = Color3.FromHexString('#341123')
   mouthMaterial.specularColor = Color3.Black()
@@ -101,12 +106,59 @@ export function buildStuntEditor(scene: Scene, floor: Mesh, changed: (level: Lev
   for (const key of Object.keys(PIECES) as PieceKind[]) {
     const spec = PIECES[key]
     menu('kind').append(option(spec.label,key))
+    if (isMachine(key)) continue
     const mat = new StandardMaterial('stunt-' + key,scene)
     mat.diffuseColor = Color3.FromHexString(spec.color); mat.specularColor = Color3.Black()
     mat.backFaceCulling = false
     materials.set(key,mat)
   }
   const message = (text: string) => { $('status').textContent = text }
+  // Settings come straight from the piece's own contract, so a new kind needs no new form.
+  const fields = new Map<string,HTMLInputElement|HTMLSelectElement>()
+  const settingFields = (piece?: Piece) => {
+    const kind = piece?.kind ?? menu('kind').value as PieceKind, box = $('settings')
+    fields.clear(); box.replaceChildren(); box.hidden = !isMachine(kind)
+    if (!isMachine(kind)) return
+    const spec: MachineSpec = MACHINES[kind], m = machineOf({kind,set:piece?.set})
+    const add = (key: string, text: string, input: HTMLInputElement|HTMLSelectElement) => {
+      const label = document.createElement('label')
+      input.id = 'maker-set-' + key; label.htmlFor = input.id; label.textContent = text
+      fields.set(key,input); box.append(label,input)
+    }
+    const number = (key: string, text: string, value: number, low: number, high: number, step: number) => {
+      const input = document.createElement('input')
+      input.type = 'number'; input.min = String(low); input.max = String(high); input.step = String(step); input.value = String(value)
+      add(key,text,input)
+    }
+    const pick = (key: string, text: string, choices: readonly (readonly [string,string])[], value: string) => {
+      const input = document.createElement('select')
+      input.append(...choices.map(([id,name]) => option(name,id))); input.value = value
+      add(key,text,input)
+    }
+    for (const [i,name] of ['Width','Height','Length'].entries())
+      if (spec.min[i]! < spec.max[i]!) number('size'+i,name+' (m)',m.size[i]!,spec.min[i]!,spec.max[i]!,.01)
+    const names = { speed:['Speed (m/s)',.1], delay:['Wind-up (s)',.1], hold:['Stays on (s), 0 = until reset',.1], angle:['Swing (°)',5], pitch:['Tilt (°)',1] } as const
+    for (const key of Object.keys(names) as (keyof typeof names)[]) {
+      const range = spec.range[key]
+      if (range) number(key,names[key][0],m[key],range[0],range[1],names[key][1])
+    }
+    const triggers = { always:'Always on', touch:'When touched', use:'When you press', targets:'When every target is lit' }
+    if (spec.triggers.length > 1) pick('trigger','Starts',spec.triggers.map(t => [t,triggers[t]]),m.trigger)
+    if (spec.reversible) pick('dir','Direction',[['1','Right / forward'],['-1','Left / backward']],String(m.dir))
+    if (spec.coats) pick('coat','Leaves on Debbie',[['','Nothing'],['mud','Mud'],['slime','Slime'],['soap','Soap'],['water','Water']],m.coat ?? '')
+  }
+  const settingValues = (): MachineSettings | undefined => {
+    const kind = menu('kind').value as PieceKind
+    if (!isMachine(kind) || !fields.size) return
+    const base = machineOf({kind}), set: MachineSettings = {}, size = [...base.size] as [number,number,number]
+    for (const [key,input] of fields) {
+      if (key.startsWith('size')) size[Number(key[4])] = Number(input.value)
+      else if (key === 'trigger' || key === 'coat') { if (input.value && input.value !== base[key]) Object.assign(set,{[key]:input.value}) }
+      else { const k = key as 'speed'|'delay'|'hold'|'angle'|'pitch'|'dir'; if (Number(input.value) !== base[k]) Object.assign(set,{[k]:Number(input.value)}) }
+    }
+    if (size.some((n,i) => n !== base.size[i])) set.size = size
+    return Object.keys(set).length ? set : undefined
+  }
   const refreshCourse = () => {
     for (const id of Object.keys(STUNT_PRESETS)) button(id).setAttribute('aria-pressed',String(preset === id))
     button('retry').disabled = !layout.start
@@ -132,9 +184,11 @@ export function buildStuntEditor(scene: Scene, floor: Mesh, changed: (level: Lev
       menu('kind').value = piece.kind
       for (const k of ['x','y','z','turn'] as const) coord(k).value = String(piece[k])
     }
+    settingFields(piece)
+    button('snap').disabled = !piece || !isMachine(piece.kind)
     button('update').disabled = !piece
     button('remove').disabled = !piece
-    for (const [key, mesh] of meshes) {
+    for (const [key, body] of meshes) for (const mesh of [body, ...looks.has(key) ? body.getChildMeshes() : []]) {
       mesh.renderOutline = editing && key === selected
       mesh.outlineColor = Color3.FromHexString('#fff0bc')
       mesh.outlineWidth = .014
@@ -144,8 +198,13 @@ export function buildStuntEditor(scene: Scene, floor: Mesh, changed: (level: Lev
     resetPadPulse()
     ++epoch; layout = next; dirty = modified
     for (const mesh of meshes.values()) mesh.dispose()
-    meshes.clear()
+    meshes.clear(); looks.clear()
+    for (const p of machinesIn(layout.pieces)) {
+      const look = machineLook(scene,p)
+      looks.set(p.id,look); meshes.set(p.id,look.mesh)
+    }
     for (const p of layout.pieces) {
+      if (isMachine(p.kind)) continue
       const mesh = backdropMesh(scene,p,mouthMaterial)
       mesh.position.set(p.x,p.y + (p.kind === 'ramp' || p.kind === 'rope' || isHighBoard(p.kind) ? 0 : PIECES[p.kind].size[1]/2),p.z)
       mesh.rotation.y = p.turn*Math.PI/2
@@ -160,14 +219,20 @@ export function buildStuntEditor(scene: Scene, floor: Mesh, changed: (level: Lev
     refreshCourse()
     changed(layout)
   }
-  const candidate = (pieceId: string): Piece => ({
-    id:pieceId,kind:menu('kind').value as PieceKind,
-    x:coord('x').valueAsNumber,y:coord('y').valueAsNumber,z:coord('z').valueAsNumber,turn:Number(menu('turn').value),
-  })
+  const candidate = (pieceId: string): Piece => {
+    const set = settingValues()
+    return {
+      id:pieceId,kind:menu('kind').value as PieceKind,
+      x:coord('x').valueAsNumber,y:coord('y').valueAsNumber,z:coord('z').valueAsNumber,turn:Number(menu('turn').value),
+      ...(set ? {set} : {}),
+    }
+  }
   const rename = () => { layout = parseLevel({ ...layout, name:coord('name').value }) }
   const put = (existing?: string) => {
     try {
-      const p = candidate(existing ?? id())
+      const made = candidate(existing ?? id())
+      // A new machine piece joins the nearest free end; moving one by hand never jumps.
+      const p = !existing && isMachine(made.kind) ? snapPiece(made as PlacedMachine,machinesIn(layout.pieces)) : made
       const pieces = existing ? layout.pieces.map(old => old.id === existing ? p : old) : [...layout.pieces,p]
       render(parseLevel({...layout, name:coord('name').value, pieces}),p.id)
       message(PIECES[p.kind].label + (existing ? ' updated.' : ' placed.'))
@@ -187,6 +252,17 @@ export function buildStuntEditor(scene: Scene, floor: Mesh, changed: (level: Lev
   button('add').onclick = () => put()
   button('place').onclick = () => { armed = true; message('Tap the room floor to add this piece.') }
   button('update').onclick = () => { if (selected) put(selected) }
+  button('snap').onclick = () => {
+    const p = layout.pieces.find(p => p.id === selected)
+    if (!p || !isMachine(p.kind)) return
+    try {
+      const joined = snapPiece(p as PlacedMachine,machinesIn(layout.pieces))
+      if (joined === p) { message('No free end close enough. Move it nearer first.'); return }
+      render(parseLevel({...layout,name:coord('name').value,pieces:layout.pieces.map(old => old.id === p.id ? joined : old)}),p.id)
+      message(PIECES[p.kind].label + ' joined to the nearest end.')
+    } catch(error) { reportError(error) }
+  }
+  menu('kind').onchange = () => settingFields()
   button('remove').onclick = () => {
     try {
       render(parseLevel({...layout,name:coord('name').value,pieces:layout.pieces.filter(p => p.id !== selected)}))
@@ -267,6 +343,7 @@ export function buildStuntEditor(scene: Scene, floor: Mesh, changed: (level: Lev
   render(layout,undefined,false)
   return {
     editing: () => editing,
+    looks: () => looks,
     isCatPlayground: () => layout.theme === 'cat-playground',
     show: (on: boolean) => { for (const mesh of meshes.values()) mesh.setEnabled(on) },
     flexHighBoard(id?:string,flex=0) {

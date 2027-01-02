@@ -149,8 +149,10 @@
             <label for="maker-y">Height</label><input id="maker-y" type="number" step=".05" value="0">
           </div>
           <label for="maker-turn">Rotation</label><select id="maker-turn"><option value="0">0°</option><option value="1">90°</option><option value="2">180°</option><option value="3">270°</option></select>
+          <div id="maker-settings" class="maker-coords" role="group" aria-label="Piece settings" hidden></div>
           <div class="actions"><button id="maker-place" type="button">Place with tap</button><button id="maker-add" type="button">Add at coordinates</button></div>
           <div class="actions"><button id="maker-update" type="button">Move / rotate</button><button id="maker-remove" type="button">Remove piece</button></div>
+          <button id="maker-snap" type="button" disabled>Join to nearest end</button>
         </fieldset>
         <p id="maker-count">0 pieces</p>
         <label for="maker-name">Layout name</label><input id="maker-name" maxlength="60" value="My stunt room">
