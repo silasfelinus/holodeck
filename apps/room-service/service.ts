@@ -1,3 +1,4 @@
+import { isStudioGallerySource } from '../../packages/scene-protocol/studio-gallery.ts'
 import { PUBLIC_TAROT_PATH, publicTarotDecks } from '../../packages/toys/tarot-decks.ts'
 import type { DepthMovieConverter } from './depth-movie-local.ts'
 import type { DepthPhotoConverter } from './depth-photo.ts'
@@ -252,7 +253,7 @@ export function createRoomService(options: Options) {
   const desk = new GuestDesk(options.root), hostGraceMs = options.hostGraceMs ?? 120_000
   const hostLeft = new Map<string, number>()
   let guestRequests = 0
-  let avatarAccountRequests = 0, messageRequests = 0, resourceCardRequests = 0
+  let avatarAccountRequests = 0, messageRequests = 0, resourceCardRequests = 0, studioGalleryRequests = 0
   let tarotRequest: Promise<unknown> | undefined
   let publicCabinetRequests = 0
   let highDiveRequests = 0
@@ -1099,6 +1100,27 @@ export function createRoomService(options: Options) {
     }
     // Account-only operations; no room ownership, peer ID or avatar revision
     // from presence can select another account. Kind Robots retains CAS authority.
+    if (url === '/account/studio-gallery' && !closing) {
+      if (req.method !== 'POST') { respond(res, 405, { error: 'invalid' }); return }
+      if (studioGalleryRequests >= 2) { respond(res, 503, { error: 'busy' }); return }
+      studioGalleryRequests++
+      try {
+        const bearer = bearerOf(req), actor = await authenticate(bearer)
+        if (!actor.admin) fail('forbidden', 'Administrator required')
+        if (req.headers['content-type']?.split(';')[0]?.trim().toLowerCase() !== 'application/json')
+          fail('invalid', 'Expected JSON')
+        const { source } = exact(await readBody(req), ['source'])
+        if (!isStudioGallerySource(source)) return fail('invalid', 'Unknown standard gallery')
+        if (!options.identity.studioGallery) return fail('unavailable', 'Standard gallery unavailable')
+        respond(res, 200, { actorId: actor.id, source, gallery: await options.identity.studioGallery(bearer, source) })
+      } catch (error) {
+        if (!res.destroyed && !res.headersSent) respond(res, error instanceof AvatarAccountError && error.code === 'forbidden' ? 403 : httpStatus(error), {
+          error: error instanceof AvatarAccountError && error.code === 'forbidden' ? 'forbidden' : publicCode(error),
+        })
+        else if (!res.destroyed) res.destroy()
+      } finally { studioGalleryRequests-- }
+      return
+    }
     if (url === '/account/resource-cards' && !closing) {
       if (req.method !== 'POST') { respond(res, 405, { error: 'invalid' }); return }
       if (resourceCardRequests >= 2) { respond(res, 503, { error: 'busy' }); return }

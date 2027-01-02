@@ -94,6 +94,13 @@ const mockFetch: typeof fetch = async (input, init) => {
     id: actor, username: 'Account ' + actor, authKind: 'jwt', isServerKey: false, isActive: true,
     roles: actor === 1 ? ['ADMIN'] : actor === 4 ? ['USER'] : ['FAMILY'], isAdmin: actor === 1,
   } })
+  if (url.pathname === '/api/animator-studio/model-catalog') {
+    assert.equal(actor,1)
+    assert.equal(url.searchParams.get('source'),'poly-haven')
+    return Response.json({success:true,data:{models:[{id:'Chair',title:'Licensed furniture',
+      categories:[],tags:[],sourceUrl:'https://polyhaven.com/a/Chair',thumbnail:null, privateInternal:'must not be forwarded',
+    }]}})
+  }
   if (url.pathname === '/api/users/me/holodeck-avatar') return Response.json({ success: true, data: {
     version: 1, revision: actor, appearance: { body: 'default', skin: appearanceOverrides.get(actor) ?? (actor === 2 ? '#abcdef' : '#123456'),
       hair: '#123456', outfit: '#456789', gloves: '#abcdef',
@@ -175,6 +182,26 @@ test('resource cards use only the verified bearer; public fallback never masks a
     assert.equal((await run.post(path, 1, { ...body, ownerId: 2 })).status, 400)
     assert.equal((await run.post(path, 1, body, 'https://unknown.example.test')).status, 403)
   } finally { await run.service.close(); await rm(root, { recursive: true, force: true }) }
+})
+
+test('standard Studio gallery uses only the current admin bearer and requested provider', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'holodeck-studio-gallery-')), run = await launch(root)
+  const path = '/account/studio-gallery', body = { source:'poly-haven' }
+  try {
+    assert.equal((await fetch(run.base + path, {method:'POST',headers:{Origin:origin,'Content-Type':'application/json'},body:JSON.stringify(body)})).status,403)
+    assert.equal((await run.post(path,2,body)).status,403)
+    assert.equal((await run.post(path,1,{source:'adult'})).status,400)
+    assert.equal((await run.post(path,1,{...body,actorId:2})).status,400)
+    assert.equal((await run.post(path,1,body,'https://foreign.test')).status,403)
+    const response = await run.post(path,1,body)
+    assert.equal(response.status,200)
+    assert.equal(response.headers.get('cache-control'),'no-store')
+    assert.deepEqual(await response.json(),{actorId:1,source:'poly-haven',gallery:{models:[{
+      id:'Chair',title:'Licensed furniture',categories:[],tags:[],sourceUrl:'https://polyhaven.com/a/Chair',thumbnail:null,
+    }]}})
+    active.delete(1)
+    assert.equal((await run.post(path,1,body)).status,403)
+  } finally { active.add(1); await run.service.close(); await rm(root,{recursive:true,force:true}) }
 })
 
 test('first admin sign-in makes one media room, then reuses it', async () => {

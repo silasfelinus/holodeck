@@ -2130,6 +2130,7 @@ export async function start(onFirstFrame: () => void) {
   const connection = new RoomConnection(renderShared, state => {
     sunsetRoomConnected = state === 'connected'
     toolkit.connectResourceDecks(sunsetRoomConnected ? connection.resourceScope(visiting) : state === 'disconnected' || state === 'denied' ? publicResourceScope() : null)
+    toolkit.connectStandardGallery(sunsetRoomConnected && !visiting ? connection.resourceScope(false) : null)
     if (!sunsetRoomConnected) clearSunsetMounts()
     guestbookTablet.setAvailable(state === 'connected' && !visiting)
     toys.joined(state === 'connected' && !visiting ? body => connection.toyScores(body) : null)

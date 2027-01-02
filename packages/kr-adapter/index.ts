@@ -1,3 +1,4 @@
+import { parseStudioGallery, type StudioGallery, type StudioGallerySource } from '../scene-protocol/studio-gallery.ts'
 import { projectResourceCards, type ResourceCard, type ResourceKind } from '../toys/resource-decks.ts'
 import { createHash } from 'node:crypto'
 import { MAX_BUILT_BYTES, parseBuiltReference, sentCharacters } from '../scene-protocol/built-character.ts'
@@ -47,6 +48,7 @@ function refused(response: Response) {
 }
 /** Both access checks reject with NoAnswerError when Kind Robots gave no answer. */
 export interface IdentityAdapter {
+  studioGallery?(bearer: string, source: StudioGallerySource): Promise<StudioGallery>
   resourceCards?(bearer: string, ownerId: number | null, kind: ResourceKind): Promise<ResourceCard[]>
   identify(bearer: string): Promise<Principal | null>
   authorize(bearer: string, ref: Reference): Promise<boolean>
@@ -137,6 +139,25 @@ export function kindRobotsAdapter(base: string, request: typeof fetch = fetch): 
         json += decoder.decode(result.value, { stream: true })
       }
     } finally { await reader.cancel().catch(() => {}) }
+  }
+  async function studioGallery(bearer: string, source: StudioGallerySource): Promise<StudioGallery> {
+    if (!bearer) throw new AvatarAccountError('forbidden')
+    try {
+      const path = source === 'quaternius' ? '/api/animator-studio/animation-catalog' :
+        '/api/animator-studio/model-catalog?source=' + source
+      const reply = await request(new URL(path, origin), {
+        headers: { Accept: 'application/json', Authorization: 'Bearer ' + bearer },
+        credentials: 'omit', cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(18_000),
+      })
+      if (reply.status === 401 || reply.status === 403) throw new AvatarAccountError('forbidden')
+      if (!reply.ok) throw new NoAnswerError()
+      const body = await resourceJson(reply)
+      if (body.success !== true) throw new NoAnswerError()
+      return parseStudioGallery(source, body.data)
+    } catch (error) {
+      if (error instanceof AvatarAccountError) throw error
+      throw new NoAnswerError()
+    }
   }
   async function resourceCards(bearer: string, ownerId: number | null, kind: ResourceKind): Promise<ResourceCard[]> {
     const collected = new Map<string, ResourceCard>()
@@ -485,6 +506,7 @@ export function kindRobotsAdapter(base: string, request: typeof fetch = fetch): 
       return readArtCollections(response)
     },
     resourceCards,
+    studioGallery,
     avatarAccount: bearer => account(bearer),
     saveAvatarAccount: (bearer, update) => account(bearer, update),
     async identify(bearer) {
