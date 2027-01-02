@@ -60,7 +60,7 @@ export class DeckTablet {
   get table() { return this.#room?.table ?? this.#own }
   connect(room: CardControls | undefined) { this.#room = room }
   /** Everything that the page shows of the deck, which the room can change as well. */
-  signature() { const { table } = this, room = this.#room; return [table.deals, table.left, table.hand.length, table.table.length, room?.where, room?.faceUp, this.#mode, this.#note, this.#checking, ...this.#tarot.map(d=>d.id)].join() }
+  signature() { const { table } = this, room = this.#room; return [table.deals, table.left, table.hand.length, table.table.length, room?.where, room?.faceUp, room?.hasRoomTable, this.#mode, this.#note, this.#checking, ...this.#tarot.map(d=>d.id)].join() }
 
   #showing(): readonly Card[] { return this.#mode === 'build' ? this.#pool : this.#mode === 'hand' ? this.table.hand : this.table.table }
   #last(showing: readonly Card[]) { return Math.max(0, Math.ceil(showing.length / PAGE_SIZE) - 1) }
@@ -92,6 +92,7 @@ export class DeckTablet {
           ['Table (' + table.table.length + ')', () => mode('table'), false],
         ] as [string, () => void, boolean][]).map(([label, action, disabled], i) => ({ label, action, disabled, x: 32 + i * 142, y: 244, w: 136, h: 42, active: i === (this.#mode === 'hand' ? 3 : 4) })),
         { label: 'Tarot…', x: 32, y: 200, w: 110, h: 40, action: () => { this.#note='Checking the current public decks…';this.#next=0;mode('choose');this.tick(performance.now()) } },
+        ...(room?.hasRoomTable ? [{ label: 'Lay nine · 3 × 3', x: 401, y: 200, w: 151, h: 40, disabled: room.where==='away' || table.left<9 || table.table.length>0, action: () => {room.layNine?.(); mode('table')} }] : []),
         { label: 'Shuffle', x: 250, y: 458, w: 116, h: 42, disabled: table.left < 2, action: () => room ? room.shuffle() : table.shuffle() },
         ...(room ? [{ label: room.faceUp ? 'Deals face up' : 'Deals face down', x: 374, y: 458, w: 176, h: 42, active: room.faceUp, action: () => { room.faceUp = !room.faceUp } }] : []),
       ]),
@@ -107,7 +108,7 @@ export class DeckTablet {
     for (const item of controls) if (item.label) button(item.label, item.x, item.y, item.w, item.h, item.active, item.disabled, 19)
     c.fillStyle = FRONT.ink; c.font = 'bold 21px system-ui'
     if(this.#mode==='choose'){c.fillText(this.#note || 'Checking the current public decks…',32,226,704);return}
-    c.fillText(building ? this.#selected.size + ' selected • choose cards, then Use selected' : table.deck.name + '  /  ' + table.left + ' in the deck', 151, 226, building ? 585 : 400)
+    c.fillText(building ? this.#selected.size + ' selected • choose cards, then Use selected' : table.deck.name + '  /  ' + table.left + ' in the deck', 151, 226, building ? 585 : this.#room?.hasRoomTable ? 240 : 400)
     for (const [i, card] of showing.slice(this.#page * PAGE_SIZE, (this.#page + 1) * PAGE_SIZE).entries()) {
       const { x, y, w, h } = this.#cardRect(i), chosen = building && this.#selected.has(card.id)
       c.save(); c.beginPath(); c.roundRect(x, y, w, h, 5); c.clip(); c.drawImage(cardPicture(card), x, y, w, h)

@@ -15,6 +15,8 @@ import { SIDES } from '../../../packages/toys/items.ts'
 import type { Side } from '../../../packages/toys/items.ts'
 import type { Pad } from '../../../packages/toys/springs.ts'
 import type { Vec3, World } from '../../../packages/toys/world.ts'
+import { cardTableWorld, tablePoint, CARD_TABLE, CARD_TABLE_NINE, CARD_TABLE_PARK } from '../../../packages/toys/card-table.ts'
+import type { CardTablePose } from '../../../packages/toys/card-table.ts'
 import { CardMesh } from './cardMesh'
 import type { Grip, Play, Stage } from './toyStage'
 
@@ -50,6 +52,8 @@ export type CardControls = {
   /** In which hand it is, or that it lies somewhere, or that it is put away. */
   readonly where: Side | 'lying' | 'away'
   faceUp: boolean
+  readonly hasRoomTable?: boolean
+  layNine?(): void
   deal(deck: Deck): void; hold(): void; shuffle(): void
 }
 
@@ -66,6 +70,7 @@ const yawOf = (turn: Quaternion) => { const x = Vector3.Right().applyRotationQua
 export class ToyDeck implements Play {
   readonly table = new DeckTable()
   faceUp = false
+  tablePose: CardTablePose | null = null
   private mesh: CardMesh | null = null
   private bodies: Body[] = []
   private deals = -1
@@ -98,7 +103,7 @@ export class ToyDeck implements Play {
 
   // ----- what others ask -----
   get busy() { return this.bodies.length > 0 }
-  get world(): World { return this.tops.over(this.stage.world) }
+  get world(): World { const base=this.tops.over(this.stage.world); return this.tablePose ? cardTableWorld(base,this.tablePose) : base }
   get out() { return this.pile !== null || this.bodies.length > 0 }
   get liesAbout() { return this.pile !== null && this.lying }
   private inFan(side: Side) { return this.bodies.filter(body => body.goal === 'fan' && body.side === side) }
@@ -403,6 +408,16 @@ export class ToyDeck implements Play {
     const { view } = this.host, spots = spread(cards.length)
     if (!view) return
     cards.forEach((body, i) => { if (i % 4 === 0 && i < 56) this.slide(null, 0.5, i * 0.014) })
+    const table=this.tablePose
+    if(table){
+      const maxX=Math.max(.001,...spots.map(({x})=>Math.abs(x))), maxZ=Math.max(.001,...spots.map(({z})=>Math.abs(z)))
+      const scale=Math.min(1,(CARD_TABLE.playX-.05)/maxX,(CARD_TABLE.playZ-.05)/maxZ)
+      cards.forEach((body,i)=>{
+        const spot=spots[i]!, [x,z]=cards.length===9 ? CARD_TABLE_NINE[i]! : [spot.x*scale,spot.z*scale]
+        this.moveTo(body,tablePoint(table,x,z),table.yaw,{over:0,after:i*.014})
+      })
+      return
+    }
     if (this.felt.shown && !this.headset) {
       const most = Math.max(...spots.map(spot => spot.x), 0.001), deep = Math.max(...spots.map(spot => spot.z), 0.001), kx = Math.min(1, (this.felt.wide / 2 - CARD.w * 0.62) / most), kz = Math.min(1, (this.felt.long / 2 - CARD.h * 0.58) / deep)
       cards.forEach((body, i) => this.moveTo(body, [spots[i]!.x * kx, 0, spots[i]!.z * kz], 0, { over: 0, felt: true, after: i * 0.014 }))
@@ -433,7 +448,7 @@ export class ToyDeck implements Play {
         into.at.copyFromFloats(0, 0.062, 0.03).applyRotationQuaternionInPlace(hand.turn).addInPlace(hand.at)
         hand.turn.multiplyToRef(Quaternion.RotationYawPitchRollToRef(0, 0.42, 0, q), into.turn)
       }
-    } else if (camera) this.place(camera)
+    } else if (camera) { this.place(camera); if (this.tablePose) this.felt.shown=false }
     this.sync()
     if (!this.headset && host.clicks !== this.clicked) this.click()
     this.clicked = host.clicks
@@ -543,7 +558,9 @@ export class ToyDeck implements Play {
   dispose() { this.mesh?.dispose(); this.mesh = null }
   state() {
     const lie = this.bodies.filter(body => body.lies), round = (v: number) => Math.round(v * 100) / 100
-    return { deck: this.table.deck.id, where: this.where, pile: this.table.left, left: this.inFan('left').length, right: this.inFan('right').length, down: lie.length, up: lie.filter(body => !body.to).length, felt: lie.filter(body => body.felt).length, air: this.bodies.filter(body => body.goal !== 'lie' && body.goal !== 'fan').length,
+    const table = this.tablePose, dock=table && tablePoint(table,...CARD_TABLE_PARK)
+    const parked = !!(dock && this.lying && this.pile && Vector3.Distance(this.pile.at,new Vector3(...dock))<.045)
+    return { tableHeight: table ? round(table.at[1]+CARD_TABLE.height) : null, parked, deck: this.table.deck.id, where: this.where, pile: this.table.left, left: this.inFan('left').length, right: this.inFan('right').length, down: lie.length, up: lie.filter(body => !body.to).length, felt: lie.filter(body => body.felt).length, air: this.bodies.filter(body => body.goal !== 'lie' && body.goal !== 'fan').length,
       drawn: this.drawn, dealt: this.dealtOut, flips: this.flips, shuffles: this.shuffles, tops: this.tops.list.length, shown: this.mesh?.count ?? 0, last: lie.length ? vec(lie.at(-1)!.at).map(round) : null }
   }
 }

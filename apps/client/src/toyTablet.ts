@@ -34,7 +34,7 @@ export type ToyView = {
   out: number
 }
 export type ToyAction = ItemId | Side | Shelf | 'horde' | 'away' | 'limit' | 'brush-color' | 'brush-erase' | 'brush-clear' | 'brush-save' | 'brush-open' | 'wind-direction' | 'wind-strength' | { letter: number }
-export type ToyControls = { view(): ToyView; press(action: ToyAction): void; /** The deck of cards, for its own page. */ readonly deck?: CardControls }
+export type ToyControls = { view(): ToyView; press(action: ToyAction): void; readonly cardTableState?: 'away' | 'placed' | 'blocked'; toggleCardTable?(): void; /** The deck of cards, for its own page. */ readonly deck?: CardControls }
 export type ToyPicture = (id: ItemId) => CanvasImageSource & { width: number; height: number } | null
 type Rect = { x: number; y: number; width: number; height: number }
 type Spot = Rect & { key: string; action: ToyAction | 'models' }
