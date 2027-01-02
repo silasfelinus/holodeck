@@ -6,7 +6,7 @@ import type { Level, Piece, PieceKind, SaveSlot } from '../../../packages/hidden
 import { openStuntPreset, STUNT_PRESETS } from '../../../packages/hidden-worlds/stunt-presets.ts'
 import type { StuntPreset } from '../../../packages/hidden-worlds/stunt-presets.ts'
 
-import { isMachine, machineOf, MACHINES, snapPiece } from '../../../packages/hidden-worlds/machine-piece.ts'
+import { isMachine, machineOf, MACHINES, snapPiece, standOnDeck } from '../../../packages/hidden-worlds/machine-piece.ts'
 import type { MachineSettings, MachineSpec, PlacedMachine } from '../../../packages/hidden-worlds/machine-piece.ts'
 import { machineLook } from './stuntMachines.ts'
 import type { MachineLook } from './stuntMachines.ts'
@@ -232,7 +232,7 @@ export function buildStuntEditor(scene: Scene, floor: Mesh, changed: (level: Lev
     try {
       const made = candidate(existing ?? id())
       // A new machine piece joins the nearest free end; moving one by hand never jumps.
-      const p = !existing && isMachine(made.kind) ? snapPiece(made as PlacedMachine,machinesIn(layout.pieces)) : made
+      const p = !existing && isMachine(made.kind) ? snapPiece(standOnDeck(made as PlacedMachine,machinesIn(layout.pieces)),machinesIn(layout.pieces)) : made
       const pieces = existing ? layout.pieces.map(old => old.id === existing ? p : old) : [...layout.pieces,p]
       render(parseLevel({...layout, name:coord('name').value, pieces}),p.id)
       message(PIECES[p.kind].label + (existing ? ' updated.' : ' placed.'))
@@ -335,7 +335,7 @@ export function buildStuntEditor(scene: Scene, floor: Mesh, changed: (level: Lev
     }
   })
   const onOpen = new URL(location.href).searchParams.get('course')
-  if (onOpen === 'cat-room-playground') {
+  if (onOpen === 'cat-room-playground' || onOpen === 'reluctant-pinball') {
     preset = onOpen
     layout = openStuntPreset(onOpen)
   }

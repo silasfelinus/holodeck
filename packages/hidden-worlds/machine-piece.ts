@@ -66,6 +66,18 @@ const cup = ([w, , d]: V3): Port[] => [
   port('right', 'in', [w / 2, BORE, 0], [1, 0, 0]),
   port('out', 'out', [0, BORE, d / 2], [0, 0, 1]),
 ]
+/** Inside of a tube, and the one clear ball that fits every piece. */
+export const BORE_INSIDE = .232
+export const BALL_RADIUS = .2
+/** How far a fork's two exits sit from its middle. */
+const fork = ([w]: V3) => w / 2 - BORE
+/** The four stages of a car wash share one shape and one belt; each does its own job. */
+const washStage = (label: string, color: string) => ({
+  label, color, contact: 'machine',
+  size: [.56, .66, .34], min: [.5, .6, .24], max: [.9, 1, 1],
+  triggers: ['touch', 'always', 'targets'], tuning: { speed: .42, hold: .7 },
+  range: { speed: [.15, 1.5], hold: [.1, 6] }, ports: through,
+}) as const satisfies MachineSpec
 
 export const MACHINES = {
   launcher: {
@@ -82,7 +94,92 @@ export const MACHINES = {
     range: { delay: [0, 4], hold: [0, 10] },
     ports: through,
   },
+  ball: {
+    label: 'Clear hamster ball', color: '#bfeaf7', contact: 'machine',
+    size: [.4, .4, .4], min: [.4, .4, .4], max: [.4, .4, .4],
+    triggers: ['use'], tuning: {}, range: {}, ports: () => [],
+  },
+  lift: {
+    label: 'Ball lift', color: '#3cb7a5', contact: 'machine',
+    size: [.52, 1.6, .52], min: [.52, .9, .52], max: [.6, 2.4, .6],
+    triggers: ['touch', 'use'], tuning: { speed: 1.1, delay: .4, hold: .5 },
+    range: { speed: [.3, 2.5], delay: [0, 4], hold: [.2, 4] },
+    ports: size => [...cup(size).filter(p => p.role === 'in'),
+      port('back', 'in', [0, BORE, -size[2] / 2], [0, 0, -1]),
+      port('out', 'out', [0, size[1] - BORE, size[2] / 2], [0, 0, 1])],
+  },
+  tube: {
+    label: 'Clear tube', color: '#bfeaf7', contact: 'machine',
+    size: [.48, .48, .6], min: [.48, .48, .2], max: [.48, .48, 2.4],
+    triggers: ['always'], tuning: {}, range: {}, ports: through,
+  },
+  slope: {
+    label: 'Sloped tube', color: '#bfeaf7', contact: 'machine',
+    size: [.48, .78, .8], min: [.48, .5, .3], max: [.48, 1.6, 2.4],
+    triggers: ['always'], tuning: {}, range: {},
+    ports: ([, h, d]) => [port('in', 'in', [0, h - BORE, -d / 2], [0, 0, -1]), port('out', 'out', [0, BORE, d / 2], [0, 0, 1])],
+  },
+  bend: {
+    label: 'Curved tube', color: '#bfeaf7', contact: 'machine',
+    size: [.5, .48, .5], min: [.49, .48, .49], max: [1.2, .48, 1.2],
+    triggers: ['always'], tuning: {}, range: {}, reversible: true,
+    ports: ([w, , d], dir) => [
+      port('in', 'in', [-dir * (w / 2 - BORE), BORE, -d / 2], [0, 0, -1]),
+      port('out', 'out', [dir * w / 2, BORE, d / 2 - BORE], [dir, 0, 0]),
+    ],
+  },
+  fork: {
+    label: 'Forked tube', color: '#bfeaf7', contact: 'machine',
+    size: [1.2, .74, .6], min: [.98, .5, .45], max: [2, 1.4, 1.4],
+    triggers: ['always'], tuning: {}, range: {}, reversible: true,
+    ports: size => [
+      port('in', 'in', [0, size[1] - BORE, -size[2] / 2], [0, 0, -1]),
+      port('left', 'out', [-fork(size), BORE, size[2] / 2], [0, 0, 1]),
+      port('right', 'out', [fork(size), BORE, size[2] / 2], [0, 0, 1]),
+    ],
+  },
+  deck: {
+    label: 'Pinball table', color: '#5b4bb0', contact: 'machine',
+    size: [2.1, .2, 1.9], min: [1.5, .16, 1.3], max: [3, .3, 2.6],
+    triggers: ['always'], tuning: {}, range: { pitch: [4, 32] }, ports: () => [],
+  },
+  bumper: {
+    label: 'Bumper', color: '#e8554f', contact: 'machine',
+    size: [.2, .24, .2], min: [.12, .16, .12], max: [.4, .4, .4],
+    triggers: ['touch'], tuning: { speed: 1.7, hold: .16 },
+    range: { speed: [.3, 4], pitch: [0, 32] }, coats: true, ports: () => [],
+  },
+  flipper: {
+    label: 'Flipper', color: '#f2b53c', contact: 'machine',
+    size: [.4, .16, .07], min: [.24, .12, .05], max: [.7, .3, .12],
+    triggers: ['use', 'touch'], tuning: { speed: 3, angle: 56, hold: .12 },
+    range: { speed: [.5, 4.5], angle: [20, 90], pitch: [0, 32] }, reversible: true, ports: () => [],
+  },
+  target: {
+    label: 'Target', color: '#3cb7a5', contact: 'machine',
+    size: [.28, .28, .06], min: [.16, .2, .04], max: [.6, .5, .12],
+    triggers: ['touch'], tuning: { hold: 0 },
+    range: { hold: [0, 20], pitch: [0, 32] }, coats: true, ports: () => [],
+  },
+  lane: {
+    label: 'Soft return belt', color: '#9876de', contact: 'machine',
+    size: [.5, .2, 1], min: [.48, .1, .4], max: [.8, .4, 2.8],
+    // Until it is triggered it carries everything back the way it came.
+    triggers: ['always', 'targets'], tuning: { speed: .9 },
+    range: { speed: [.2, 2] }, ports: through,
+  },
+  brush: washStage('Scrubbing brushes', '#e8554f'),
+  soaper: washStage('Soap arch', '#f4b6d2'),
+  rinse: washStage('Rinse arch', '#58b7e8'),
+  dryer: washStage('Blow dryer', '#f2b53c'),
 } as const satisfies Record<string, MachineSpec>
+
+/** What each wash stage does to her costume, per second under it. */
+export const WASH = {
+  brush: { what: 'scrub', rate: 1.5 }, soaper: { what: 'soap', rate: 1.2 },
+  rinse: { what: 'water', rate: 1.7 }, dryer: { what: 'dry', rate: 1.9 },
+} as const satisfies Partial<Record<MachineKind, { what: Coat | 'scrub' | 'dry'; rate: number }>>
+export const isWash = (kind: MachineKind): kind is keyof typeof WASH => Object.hasOwn(WASH, kind)
 
 export type MachineKind = keyof typeof MACHINES
 export type PlacedMachine = { id: string; kind: MachineKind; x: number; y: number; z: number; turn: number; set?: MachineSettings }
@@ -96,6 +193,22 @@ export function machineOf(piece: Pick<PlacedMachine, 'kind' | 'set'>): Machine {
     speed: 0, dir: 1, delay: 0, hold: 0, angle: 0, pitch: 0, trigger: spec.triggers[0],
     ...spec.tuning, ...piece.set, size: [...(piece.set?.size ?? spec.size)],
   }
+}
+
+/** Centre lines of a tube piece, entry first. A fork has two: left, then right. */
+export function tubeLines(kind: MachineKind, { size: [w, h, d], dir }: Pick<Machine, 'size' | 'dir'>): V3[][] {
+  const steps = 20, ease = (t: number) => t * t * (3 - 2 * t)
+  const line = (at: (t: number) => V3) => [Array.from({ length: steps + 1 }, (_, i) => at(i / steps))]
+  const down = (t: number) => h - BORE - (h - 2 * BORE) * ease(t)
+  if (kind === 'tube') return line(t => [0, BORE, (t - .5) * d])
+  if (kind === 'slope') return line(t => [0, down(t), (t - .5) * d])
+  if (kind === 'bend') {
+    // A quarter ellipse: in facing forward, out facing sideways.
+    const across = w - BORE, along = d - BORE
+    return line(t => [dir * (BORE - w / 2 + across * (1 - Math.cos(t * Math.PI / 2))), BORE, -d / 2 + along * Math.sin(t * Math.PI / 2)])
+  }
+  if (kind === 'fork') return [-1, 1].flatMap(side => line(t => [side * (w / 2 - BORE) * ease(t), down(t), (t - .5) * d]))
+  return []
 }
 
 const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v)
@@ -184,6 +297,29 @@ export function connections(pieces: readonly PlacedMachine[], reach = .015): { f
   const ports = pieces.flatMap(portsOf)
   return ports.filter(p => p.role === 'out').flatMap(from =>
     ports.filter(to => meets(from, to, reach)).map(to => ({ from, to })))
+}
+
+/** Top of a pinball table's playing surface, in its own space. */
+export const DECK_TOP = .04
+/**
+ * The drain: half its width, and how far it reaches up from the low edge. A
+ * ball that gets past the flippers meets the padded front board and drops
+ * straight down, never off into the room. `up` is where the side walls end.
+ */
+export const DECK_MOUTH = { half: .6, hole: .46, up: .52 } as const
+/** Stand a piece on whichever table is under it, tilted to match. */
+export function standOnDeck(piece: PlacedMachine, others: readonly PlacedMachine[]): PlacedMachine {
+  if (!specOf(piece.kind).range.pitch || piece.kind === 'deck' || piece.kind === 'launcher') return piece
+  for (const deck of others) {
+    if (deck.kind !== 'deck' || deck.id === piece.id) continue
+    const m = machineOf(deck), f = frameOf(deck, m.pitch), flat = frameOf(deck)
+    const [u, , along] = toLocal({ ...flat, origin: toWorld(f, [0, DECK_TOP, 0]) }, [piece.x, 0, piece.z])
+    const v = along / Math.cos(m.pitch * Math.PI / 180)
+    if (Math.abs(u) > m.size[0] / 2 || Math.abs(v) > m.size[2] / 2) continue
+    const [x, y, z] = toWorld(f, [u, DECK_TOP, v])
+    return { ...piece, x: tidy(x), y: tidy(y), z: tidy(z), turn: deck.turn, set: { ...piece.set, pitch: m.pitch } }
+  }
+  return piece
 }
 
 const tidy = (n: number) => Math.round(n * 1e4) / 1e4 || 0

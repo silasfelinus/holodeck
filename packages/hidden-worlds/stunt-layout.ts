@@ -19,6 +19,11 @@ export type Piece = { id: string; kind: PieceKind; x: number; y: number; z: numb
 export type Level = { version: 1; name: string; pieces: Piece[]; start?: [number, number]; theme?: 'cat-playground' }
 /** The obstacle-machine pieces among these, in layout order. */
 export const machinesIn = (pieces: readonly Piece[]) => pieces.filter((p): p is PlacedMachine => isMachine(p.kind))
+/** The crash pads on the floor, which is where a clear ball pops open. */
+export const padsIn = (pieces: readonly Piece[]) => pieces.filter(p => p.kind === 'crash' && p.y < .05).map(({ x, y, z, turn }) => {
+  const [w, h, d] = PIECES.crash.size
+  return { x, z, w: (turn % 2 ? d : w) / 2, d: (turn % 2 ? w : d) / 2, top: y + h }
+})
 export function isHighBoard(kind:PieceKind):kind is 'highBoard'|'ceilingBoard' { return kind==='highBoard'||kind==='ceilingBoard' }
 export type Landing = { height: number; contact: 'solid' | 'crash' | 'spring' | 'rope' }
 export const MAX_PIECES = 40

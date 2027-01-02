@@ -1,4 +1,5 @@
 import { openCatPlayground } from './cat-playground.ts'
+import { openReluctantPinball } from './reluctant-pinball.ts'
 import { PRACTICE_WALL } from './plumber-controller.ts'
 import type { RoomPlane } from './room-model.ts'
 import { parseLevel } from './stunt-layout.ts'
@@ -8,6 +9,10 @@ export const STUNT_PRESETS = {
   'cat-room-playground': {
     name:'Cat Room Playground',
     hint:'No timer. Follow the ramps and ropes, or use the gold rings to climb, swing and swim.',
+  },
+  'reluctant-pinball': {
+    name:'The Reluctant Pinball',
+    hint:'Walk left into the clear ball. Hold left or right at the fork, flip her up into the target, and the car wash opens.',
   },
   warmup: {
     name: 'Wall-to-Pad Warm-up',
@@ -32,6 +37,7 @@ export type StuntPreset = keyof typeof STUNT_PRESETS
 
 export function openStuntPreset(id: StuntPreset): Level {
   if (id === 'cat-room-playground') return openCatPlayground()
+  if (id === 'reluctant-pinball') return openReluctantPinball()
   const spec=STUNT_PRESETS[id]
   return parseLevel({version:1,name:spec.name,start:[...spec.start],
     pieces:[{id:'finish-pad',kind:'crash',x:spec.pad[0],y:0,z:spec.pad[1],turn:0},

@@ -29,6 +29,7 @@
       <section class="courses" aria-label="Practice courses">
         <h3>Try a stunt course</h3>
         <div class="actions"><button id="maker-warmup" type="button" aria-pressed="false">Wall-to-Pad</button><button id="maker-corner" type="button" aria-pressed="false">Two-Wall Rebound</button><button id="maker-cannon" type="button" aria-pressed="false">Across the Big Top</button></div>
+        <button id="maker-reluctant-pinball" type="button" aria-pressed="false">The Reluctant Pinball</button>
         <button id="maker-cat-room-playground" type="button" aria-pressed="false">Cat Room Playground</button>
         <p id="maker-course-hint" role="status">Pick a course or keep exploring the floor.</p>
         <button id="maker-retry" type="button" disabled>Retry course</button>
@@ -38,6 +39,14 @@
         <p id="cat-apparatus-status" role="status">Walk to a gold ring to use equipment.</p>
         <button id="cat-apparatus-action" type="button" disabled>Use equipment</button>
         <p id="cat-apparatus-bindings" class="note">F or left stick click to use nearby equipment.</p>
+      </section>
+      <section id="machine-controls" class="courses" aria-label="Obstacle machine" hidden>
+        <h3>Obstacle machine</h3>
+        <p id="machine-status" role="status">Walk into a machine to start it.</p>
+        <p id="machine-score" hidden></p>
+        <button id="machine-climb" type="button" disabled>Climb in the ball</button>
+        <p class="note">F, or left stick click, climbs in and out.</p>
+        <button id="machine-follow" type="button" aria-pressed="true">Ride-along camera: on</button>
       </section>
       <section id="high-dive-controls" class="courses" aria-label="High diving board" hidden>
         <h3>High diving board</h3>
